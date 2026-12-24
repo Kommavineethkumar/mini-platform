@@ -74,7 +74,7 @@ function Harness({ edit, workspace }: { edit?: boolean; workspace?: string }) {
   const { boot } = useBoot("acct", "acme", { section: "workspaces", params: workspace ? { workspace } : {} }, () => {});
   if (boot.state !== "ready") return null;
   const s = boot.session;
-  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}${s.nav.params.openWorkspace ? `:${s.nav.params.openWorkspace}` : ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
 beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.terminal = undefined; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
@@ -107,6 +107,17 @@ it("opens a workspace from its row and offers a way back", async () => {
   await findText("All your workspaces");
   click("All your workspaces");
   await findText("at:workspaces:");
+});
+
+it("leads from a workspace the person is in to its work on the Projects page, and from no other", async () => {
+  state.workspaces = [ws("product", "Product", "viewer"), ws("platform", "Platform")];
+  mount();
+  await findText("Platform");
+  const ways = [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === "See work");
+  expect(ways.map((b) => b.getAttribute("aria-label"))).toEqual(["See work in Product"]);
+  await act(() => ways[0]?.click());
+  await findText("at:projects::product");
+  expect(state.requests.every((r) => r.startsWith("GET "))).toBe(true);
 });
 
 it.each([false, true])("distinguishes duplicate Mine workspace names with known slugs (reversed: %s)", async reversed => {
@@ -691,7 +702,7 @@ it("keeps one board button and one menu on each project row", async () => {
   await act(() => render(h(Harness, { edit: true }), root));
   await findText("P1");
   const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
-  expect(names()).toEqual(expect.arrayContaining(["Board", "More for P1"]));
+  expect(names()).toEqual(expect.arrayContaining(["Board of P1", "More for P1"]));
   for (const moved of ["Members", "Rename P1", "Delete P1"]) expect(names()).not.toContain(moved);
   const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((m) => m.textContent);
   await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for P1"]')?.click(); });

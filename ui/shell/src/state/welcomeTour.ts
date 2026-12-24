@@ -28,17 +28,13 @@ export const TOUR_CARDS: Partial<Record<Step, TourCard>> = {
   welcome: {
     title: "Welcome to Mini",
     line: `One window for your apps, the web and the agent. ${formatShortcut("Mod+K")} opens the command bar from anywhere, to find, open or ask.`,
-    anchors: ['[aria-label="Search, open or ask"]'],
+    // A button, by how its name starts (its key is said after it): the command bar's own field has the same name.
+    anchors: ['button[aria-label^="Search, open or ask"]'],
   },
   workspace: {
     title: "Your workspace",
     line: `Everything you open lives in a workspace. Its name sits at the top of the sidebar; ${where("workspaces")} renames it.`,
     anchors: [".ctx-btn", '[data-mini-region="shell.sidebar.header"]'],
-  },
-  team: {
-    title: "Working with a team",
-    line: "Mini works on its own. To join your organisation's portal later, use Settings › Accounts.",
-    anchors: [],
   },
   engine: {
     title: "The browser engine",

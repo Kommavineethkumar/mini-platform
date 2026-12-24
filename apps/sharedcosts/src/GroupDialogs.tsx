@@ -1,7 +1,8 @@
 // The dialogs about a group itself: a new one, its name and currency, and its people.
-import { BusyButton, Button, Dialog, ErrorNote, Field, Select, useListMotion } from "@mini/kit";
+import { addName, BusyButton, Button, DateField, Dialog, ErrorNote, Field, PickContact, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { currencyOptions } from "./CostForm";
+import { addDays, isDay } from "./days";
 import { andWords, NAME_MAX, splitNames } from "./group";
 import { costs, type Desk, type GroupFull, messageOf } from "./shared";
 import { countWord } from "./words";
@@ -20,14 +21,15 @@ export function NewGroupDialog({ name: given = "", sub, currency: usual, trip, o
     try { await (use ? trip?.onUse(use) : onSave({ name, people, currency })); } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   return (
-    <Dialog title={trip ? "Split what this trip costs" : "New group"} sub={trip ? "Its costs are kept in one group, which says who owes whom." : sub} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{use ? "Use this group" : "Make group"}</BusyButton></>}>
+    <Dialog title={trip ? "Split what this trip costs" : "Add group"} sub={trip ? "Its costs are kept in one group, which says who owes whom." : sub} width={420} typed={[name, typed, currency, use]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{use ? "Use this group" : "Add group"}</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote id="group-says" error={error} />
         {!!trip?.groups.length && <Select label="Keep them in" value={use} options={[{ value: FRESH, label: "A new group" }, ...trip.groups.map((g) => ({ value: g.id, label: g.name }))]} onChange={(v) => { setError(null); setUse(v); }} hint={use ? "The costs in it already stay there, with the same people." : undefined} />}
         {!use && <>
         <Field label="Name" value={name} placeholder="Weekend at the lake" invalid={!!error && !name.trim()} describedBy="group-says" onInput={(v) => { setError(null); setName(v); }} />
         <Field label="Who else is in it" value={typed} placeholder="Ana, Ben, Carla" invalid={!!error && !!name.trim() && !people.length} describedBy="group-says" onInput={(v) => { setError(null); setTyped(v); }}
-          hint={people.length ? `${andWords(["You", ...people])}: ${countWord(people.length + 1, "person", "people")}` : "Their names, with commas between. You are in it already."} />
+          hint={people.length ? `${andWords(["You", ...people])}: ${countWord(people.length + 1, "person", "people")}` : "Their names, with commas between. You are in it already."}
+          trailing={<PickContact onPick={(who) => { setError(null); setTyped((v) => addName(v, who)); }} />} />
         <Select label="Currency" value={currency} options={currencyOptions} onChange={setCurrency} />
         </>}
         <button type="submit" hidden>Save</button>
@@ -46,11 +48,39 @@ export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFul
     try { await onSave({ ...(name === hadName ? {} : { name }), ...(currency === hadCurrency ? {} : { currency }) }); } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   return (
-    <Dialog title="Name and currency" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
+    <Dialog title="Name and currency" width={400} typed={[name, currency]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote id="group-says" error={error} />
         <Field label="Name" value={name} invalid={!!error && !name.trim()} describedBy="group-says" onInput={(v) => { setError(null); setName(v); }} />
         <Select label="Currency" value={currency} options={currencyOptions} onChange={setCurrency} disabled={fixed} hint={fixed ? `It stays as it is ${g.shared ? "while the group is shared" : "once there are costs"}. One cost can have its own currency, under More details.` : undefined} />
+        <button type="submit" hidden>Save</button>
+      </form>
+    </Dialog>
+  );
+}
+
+/** The day everyone settles up by. Whoever still owes then reads it in the group and in their Schedule. */
+export function DayDialog({ desk, group: g, onSave, onClose }: { desk: Desk; group: GroupFull; /** "" for no day. */ onSave: (day: string) => Promise<void>; onClose: () => void }) {
+  const [day, setDay] = useState(g.settleBy && g.settleBy >= desk.today ? g.settleBy : addDays(desk.today, 7)), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  async function save(to: string): Promise<void> {
+    if (!isDay(to) || to < desk.today) { setError("Pick today or a day after it."); return; }
+    await keep(to);
+  }
+  async function keep(to: string): Promise<void> {
+    setBusy(true);
+    try { await onSave(to); } catch (e) { setError(messageOf(e)); setBusy(false); }
+  }
+  return (
+    <Dialog title="Settle up by" sub={`${g.shared ? "Everyone in the group sees the day, and whoever still owes has it in their Schedule." : "The day shows here and in your Schedule, until nobody owes anything."} Mini moves no money.`} width={400} typed={[day]} onClose={onClose} footer={
+      <>
+        {g.settleBy && <Button kind="ghost" class="to-start" disabled={busy} onClick={() => void keep("")}>No day</Button>}
+        <Button onClick={onClose}>Cancel</Button>
+        <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save(day)}>Set the day</BusyButton>
+      </>
+    }>
+      <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(day); }}>
+        <ErrorNote id="day-says" error={error} />
+        <DateField label="Day" value={day} invalid={!!error} describedBy="day-says" onInput={(v) => { setError(null); setDay(v); }} />
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>
@@ -74,9 +104,9 @@ export function PeopleDialog({ desk, group: g, onNotMe, onClose }: { desk: Desk;
     if (name && name !== was && !(await run(id, () => costs.call("sharedcosts.person.save.v1", { group: g.id, person: id, name })))) return;
     setNames(({ [id]: _done, ...rest }) => rest);
   }
-  async function add(): Promise<void> {
-    if (!fresh.trim()) return;
-    if (await run("new", () => costs.call("sharedcosts.person.save.v1", { group: g.id, name: fresh }))) setFresh("");
+  async function add(name = fresh): Promise<void> {
+    if (!name.trim()) return;
+    if (await run("new", () => costs.call("sharedcosts.person.save.v1", { group: g.id, name }))) setFresh("");
     adding.current?.querySelector("input")?.focus();
   }
   const remove = async (id: string): Promise<void> => { if (await run(id, () => costs.call("sharedcosts.person.remove.v1", { group: g.id, person: id }))) adding.current?.querySelector("input")?.focus(); };
@@ -84,9 +114,10 @@ export function PeopleDialog({ desk, group: g, onNotMe, onClose }: { desk: Desk;
   const others = g.people.filter((p) => !p.me || g.shared), few = g.people.length <= 2, list = useRef<HTMLUListElement>(null);
   useListMotion(list, others.map((p) => p.id));
   return (
-    <Dialog title="People" sub="Someone new joins new costs only. To count them in an older cost, edit it." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title="People" sub="Someone new joins new costs only. To count them in an older cost, edit it." width={420} typed={[fresh.trim()]} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <div ref={adding} class="add-person">
-        <Field label="Add a person" value={fresh} placeholder="Dan" onInput={(v) => { setError(null); setFresh(v.slice(0, NAME_MAX)); }} onEnter={() => void add()} invalid={error?.id === "new"} describedBy="person-says" />
+        <Field label="Add a person" value={fresh} placeholder="Dan" onInput={(v) => { setError(null); setFresh(v.slice(0, NAME_MAX)); }} onEnter={() => void add()} invalid={error?.id === "new"} describedBy="person-says"
+          trailing={<PickContact onPick={(name) => { setFresh(name.slice(0, NAME_MAX)); void add(name.slice(0, NAME_MAX)); }} />} />
         <Button onClick={() => void add()} disabled={!fresh.trim()}>Add</Button>
         <p id="person-says" class={error?.id === "new" ? "problem" : "hint"} role={error?.id === "new" ? "alert" : "status"}>{error?.id === "new" ? error.help : said}</p>
       </div>

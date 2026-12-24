@@ -20,7 +20,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .own-words { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .notes .own-words svg { flex: none; }
 .notes .view-only { flex: none; }
-.notes .peer-editing { flex: 0 1 auto; min-width: 0; max-width: calc(var(--sp-12) * 5); overflow: hidden; text-overflow: ellipsis; /* a long name gives way, not the bar's buttons */ margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair)); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; }
+.notes .peer-editing { flex: 0 1 auto; min-width: 0; max-width: calc(var(--sp-12) * 5); overflow: hidden; text-overflow: ellipsis; /* a long name gives way, not the bar's buttons */ margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair)); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .notes textarea.body[aria-readonly="true"] { color: var(--ink2); }
 
 /* ---------------------------------------------------------------- Left sidebar (240px, --side, 1px --hair) */
@@ -28,7 +28,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .list { width: 100%; border-right: 0; }
 .notes .list-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); flex: none; }
 .notes .list-head .grow { flex: 1; min-width: 0; }
-.notes .list-head .inp { height: max(30px, var(--hit-sm)); border-radius: var(--r-pill); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); padding-right: var(--sp-25); font-size: calc(12.5px * var(--text-scale)); }
+.notes .list-head .inp { height: max(30px, var(--hit-sm)); border-radius: var(--r-pill); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); padding-right: var(--sp-25); font-size: var(--fs-sm); }
 .notes .list-head .search-key { display: flex; pointer-events: none; padding-right: var(--sp-1); }
 .notes .list-head span:has(> .search-key) { pointer-events: none; }
 .notes .list-head .inp:focus + span > .search-key { display: none; }
@@ -37,11 +37,17 @@ body { overflow: hidden; background: var(--ground); }
 .notes .list-head .inp:focus { background: var(--ground); box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); outline: none; }
 .notes .list-head .ib { width: var(--hit); height: var(--hit); border-radius: var(--c-btn-r, 7px); }
 .notes .list-head .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+/* The button that clears the search sits in the box, so it is smaller than the ones beside it. */
+.notes .list-head :where(.inp + span) > .ib { width: var(--hit-sm); height: var(--hit-sm); }
+.notes .list-head .inp:not(:placeholder-shown) { padding-right: calc(var(--sp-6) + var(--sp-1)); }
+/* What a search that found nothing offers: a spelling that finds something, then a note of that name. */
+.notes .no-match { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); max-width: 100%; }
+.notes .no-match .near { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .notes .scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-05) 0 var(--sp-25); }
 /* An empty marker, not `none`: WebKit stops calling it a list when there is none. */
 .notes .rows { list-style-type: ""; margin: 0; padding: 0; }
 /* The caption starts where the rows' titles do: the row's own margin and padding. */
-.notes .sec { margin: 0; font-family: inherit; line-height: inherit; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4) var(--sp-1); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -0.005em; text-transform: none; color: var(--muted); }
+.notes .sec { margin: 0; font-family: inherit; line-height: inherit; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4) var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; text-transform: none; color: var(--muted); }
 .notes .sec:has(> .mini-project-dot) { align-items: center; justify-content: flex-start; }
 .notes .sec-order { font-size: var(--fs-meta); font-weight: var(--fw-regular); letter-spacing: 0; }
 
@@ -52,18 +58,20 @@ body { overflow: hidden; background: var(--ground); }
 .notes .item[aria-current="true"] :is(.when, .sub, .tasks) { color: var(--ink2); }
 .notes .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes .item .top { display: flex; align-items: center; gap: var(--sp-15); }
-.notes .item .title { flex: 1; min-width: 0; font-weight: 550; font-size: var(--fs-body); letter-spacing: -0.008em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes .item .title { flex: 1; min-width: 0; font-weight: var(--fw-medium); font-size: var(--fs-body); letter-spacing: var(--track-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .item .pin, .notes .item .kind { display: inline-flex; color: var(--muted); flex: none; }
 .notes .item .tasks { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .notes .item .when { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .notes .item .second { display: flex; align-items: baseline; gap: var(--sp-15); margin-top: var(--sp-05); }
-.notes .item .sub { font-size: var(--fs-sm); line-height: 1.35; color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes .item .sub { font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .item mark { background: var(--sel); color: var(--ink); border-radius: 3px; font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- Right editor & quiet empty state */
 .notes .editor { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
-.notes .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); min-height: 38px; padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--ground); font-size: calc(12.5px * var(--text-scale)); }
-.notes .bar .grow { flex: 1; min-width: 0; color: var(--ink); font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); min-height: 38px; padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--ground); font-size: var(--fs-sm); }
+/* The toolbar and the quiet lines under it (daily note, also on, hand-off) read as one header: one line, under the last of them. */
+.notes :is(.bar, .day-strip, .surface-strip, .baton-strip, .collaboration):has(+ :is(.day-strip, .surface-strip, .baton-strip, .collaboration)) { border-bottom: 0; }
+.notes .bar .grow { flex: 1; min-width: 0; color: var(--ink); font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: var(--track-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .bar .ib, .notes .bar .mk-swap-ib { width: var(--hit); min-width: var(--hit); height: var(--hit); border-radius: var(--c-btn-r, var(--r-sm)); }
 .notes .bar .ib:hover:not(:disabled), .notes .bar .mk-swap-ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 /* The pin stands beside History: on, both are the same quiet fill, with no outline that would make one the heaviest thing in the bar. */
@@ -77,11 +85,11 @@ body { overflow: hidden; background: var(--ground); }
 .notes .editor-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-05); max-width: 100%; margin-left: auto; }
 .notes.in-shell .bar { padding-left: var(--sp-2); }
 
-.notes textarea.body { flex: 1; min-height: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--ink); padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); font-family: var(--font); font-size: calc(14.5px * var(--text-scale)); line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: -0.003em; tab-size: 2; caret-color: var(--ink); }
+.notes textarea.body { flex: 1; min-height: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--ink); padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); font-family: var(--font); font-size: var(--fs-title); line-height: var(--lh-loose); font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: var(--track-body); tab-size: 2; caret-color: var(--ink); }
 .notes.compact textarea.body { padding: var(--sp-4) var(--sp-4) 22px; font-size: var(--fs-title); }
 .notes textarea.body::placeholder { color: var(--faint); }
 
-.notes .foot { flex: none; min-height: 28px; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-35); border-top: 1px solid var(--hair); background: var(--ground); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+.notes .foot { flex: none; min-height: 28px; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-35); border-top: 1px solid var(--hair); background: var(--ground); font-size: var(--fs-meta); color: var(--muted); }
 /* The reason wraps beside its button, never over it. */
 .notes .foot .err { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) 0; color: var(--danger-ink); }
 .notes .foot .err .btn { flex: none; }
@@ -99,6 +107,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .btn.on-tasks { flex: 0 1 auto; min-width: 0; justify-content: flex-start; }
 .notes .foot :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-size: inherit; font-weight: inherit; }
 .notes .foot .on-tasks { display: inline-flex; align-items: center; }
+/* Kept to speak when something changes; empty, it takes no gap of its own. */
+.notes .foot .on-tasks:empty { margin-inline-start: calc(-1 * var(--sp-2)); }
 .notes .foot .btn.on-tasks > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Where the counts beside it leave no room for a word or two, it is its icon alone, not half a letter. */
 @container (max-width: 52em) { .notes .foot:has(.reads-count):has(.nc-count) .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
@@ -108,7 +118,7 @@ body { overflow: hidden; background: var(--ground); }
 /* The empty library (ui/FirstNote.tsx): a new note, and three to begin with: rows, or side by side where all three fit. */
 .notes .first-note { container-type: inline-size; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; box-sizing: border-box; width: 100%; padding: 0 var(--sp-6) var(--sp-6); }
 .notes .first-note .mini-empty-panel { flex: none; padding: var(--sp-6) 0; }
-.notes .first-note h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.notes .first-note h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 .notes .first-note ul { flex: none; list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); width: min(100%, 340px); }
 .notes .first-note li { display: flex; min-width: 0; }
 .notes .first-note li button { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-05) var(--sp-25); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
@@ -141,7 +151,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .history-room { display: contents; }
 .notes .history { flex: none; padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--wash); }
 .notes .history-load { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
-.notes .rev-preview { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); font-family: var(--font); font-size: calc(14.5px * var(--text-scale)); line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); }
+.notes .rev-preview { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); font-family: var(--font); font-size: var(--fs-title); line-height: var(--lh-loose); font-kerning: normal; font-feature-settings: var(--font-features); }
 .notes.compact .rev-preview { padding: var(--sp-4) var(--sp-4) 22px; }
 .notes .rev-preview.drawn { white-space: normal; }
 .notes .rev-preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -175,7 +185,7 @@ body { overflow: hidden; background: var(--ground); }
 /* The import report: each skipped file with its reason under it; a long list scrolls inside the dialog. */
 .import-skipped { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; display: grid; gap: var(--sp-2); }
 .import-skipped li { display: grid; gap: var(--sp-05); min-width: 0; }
-.import-skipped .import-file { font-weight: 600; overflow-wrap: anywhere; }
+.import-skipped .import-file { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 
 /* Quiet borderless editorial prompt when no note is open */
 
@@ -183,6 +193,7 @@ body { overflow: hidden; background: var(--ground); }
   .notes .item[aria-current="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); }
 }
 @media (forced-colors: active) {
+  .notes .md .md-code { border: 1px solid CanvasText; }
   .notes .item[aria-current="true"], .notes .hist-toggle.on, .notes .rail-row[aria-current="page"], .notes .brief-section.sel { outline: 1px solid Highlight; }
 }
 @media (pointer: coarse) {
@@ -194,7 +205,7 @@ body { overflow: hidden; background: var(--ground); }
 /* ---- Notes 2.0: tag pills, Trash, Write / Split / Preview, rendered Markdown, backlinks */
 .notes .tags { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25) var(--sp-2); margin-top: calc(-1 * var(--sp-1)); max-height: calc(132px * var(--text-scale)); overflow: auto; }
 /* Under the last row, while the list is not all of the notes. */
-.notes .list-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.notes .list-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .notes .list-more p { margin: 0; font-variant-numeric: tabular-nums; }
 .notes .list-foot { flex: none; display: flex; padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
 .notes .trash-open { gap: var(--sp-15); color: var(--muted); }
@@ -220,7 +231,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes:not(.compact) .panes.mode-split textarea.body { box-sizing: border-box; flex: 0 0 50%; flex-basis: round(down, 50%, 1px); }
 .notes.compact .panes.mode-split { flex-direction: column; }
 .notes.compact .panes.mode-split textarea.body { border-right: 0; border-bottom: 1px solid var(--hair); }
-.notes .preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); color: var(--ink); overflow-wrap: anywhere; font-family: var(--font); font-size: calc(14.5px * var(--text-scale)); line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: -0.003em; } /* style-ok: the write box's own column, line for line (textarea.body above) */
+.notes .preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) var(--sp-10); color: var(--ink); overflow-wrap: anywhere; font-family: var(--font); font-size: var(--fs-title); line-height: var(--lh-loose); font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: var(--track-body); } /* style-ok: the write box's own column, line for line (textarea.body above) */
 .notes.compact .preview { padding: var(--sp-4) var(--sp-4) 22px; font-size: var(--fs-title); } /* style-ok: the write box's own column, line for line (textarea.body above) */
 /* The reading measure is of each half: taken from the whole width, a wide window left a strip a word wide in both. */
 .notes:not(.compact) .panes.mode-split :is(textarea.body, .preview) { padding-inline: max(28px, calc((50% - 720px) / 2)); } /* style-ok: the same measure and edge as textarea.body above */
@@ -229,17 +240,18 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md > :first-child { margin-top: 0; }
 .notes .md > :last-child, .notes .md blockquote > :last-child { margin-bottom: 0; }
 .notes .md p, .notes .md .md-list, .notes .md blockquote, .notes .md .md-code, .notes .md .md-table { margin: 0 0 var(--sp-3); }
-.notes .md h1, .notes .md h2, .notes .md h3, .notes .md h4, .notes .md h5, .notes .md h6 { margin: 18px 0 var(--sp-2); line-height: 1.3; font-weight: 650; }
-.notes .md h1 { margin-bottom: var(--sp-25); font-size: calc(22px * var(--text-scale)); } .notes .md h2 { font-size: calc(18px * var(--text-scale)); } .notes .md h3 { font-size: calc(15.5px * var(--text-scale)); }
+.notes .md h1, .notes .md h2, .notes .md h3, .notes .md h4, .notes .md h5, .notes .md h6 { margin: var(--sp-5) 0 var(--sp-2); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.notes .md h1 { font-size: calc(var(--fs-head) * 1.1); letter-spacing: var(--track-head); } .notes .md h2 { font-size: calc(var(--fs-head) * .9); } .notes .md h3 { font-size: var(--fs-lg); }
 .notes .md h4, .notes .md h5, .notes .md h6 { font-size: inherit; }
 .notes .md h5 { font-size: var(--fs-body); color: var(--ink2); } .notes .md h6 { font-size: var(--fs-sm); color: var(--muted); }
 .notes .md hr { border: 0; border-top: 1px solid var(--hair); margin: var(--sp-4) 0; }
 .notes .md a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 .notes .md a:focus-visible, .notes .md-wiki:focus-visible, .notes .md-tag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 3px; }
-.notes .md code { -webkit-box-decoration-break: clone; box-decoration-break: clone; background: var(--fill2); border-radius: var(--r-xs); padding: 1px 5px; font-size: calc(12.5px * var(--text-scale)); }
-.notes .md :is(h1, h2, h3, h4, h5, h6, .md-table) code { font-size: .88em; } /* style-ok: a share of the heading it stands in, which carries the text size */
-.notes .md .md-code { background: var(--wash); border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-25) var(--sp-3); overflow: auto; font-size: calc(12.5px * var(--text-scale)); line-height: 1.55; white-space: pre; }
-.notes .md .md-code code { background: transparent; padding: 0; }
+.notes .md code { -webkit-box-decoration-break: clone; box-decoration-break: clone; background: var(--fill2); border-radius: var(--r-xs); padding: 1px 5px; font-size: .88em; } /* style-ok: a share of the words it stands in, which carry the text size */
+.notes .md .md-code { background: var(--fill); border-radius: var(--r-md); padding: var(--sp-25) var(--sp-3); overflow: auto; font-size: var(--fs-sm); line-height: var(--lh); white-space: pre; }
+@media (prefers-contrast: more) { .notes .md .md-code { box-shadow: inset 0 0 0 1px var(--hair); } }
+:root[data-contrast="more"] .notes .md .md-code { box-shadow: inset 0 0 0 1px var(--hair); }
+.notes .md .md-code code { background: transparent; padding: 0; font-size: inherit; }
 .notes .md blockquote { border-left: 3px solid var(--hair3); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); color: var(--muted); }
 .notes .md .md-list { list-style: none; padding: 0; }
 .notes .md .md-list li { display: flex; gap: var(--sp-2); align-items: baseline; padding: 1px 0; }
@@ -266,7 +278,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md-wiki:hover { color: color-mix(in srgb, var(--link) 80%, var(--ink)); }
 .notes .md-wiki.missing { color: var(--muted); text-decoration-style: dashed; }
 .notes .md-wiki.missing:hover { color: var(--ink); }
-.notes .md-tag { background: var(--fill2); color: var(--ink2); border-radius: var(--r-pill); padding: 0 7px; font-size: calc(12.5px * var(--text-scale)); }
+.notes .md-tag { background: var(--fill2); color: var(--ink2); border-radius: var(--r-pill); padding: 0 7px; font-size: var(--fs-sm); }
 .notes button.md-tag:hover { background: linear-gradient(var(--hover), var(--hover)), var(--fill2); color: var(--ink); }
 /* Stain (Labs, round seventy-eight): a value the Agent wrote here from a web page. A quiet dotted underline, never a fill;
    its tooltip says where it came from. Forced colours keep the underline in the text's own colour. */
@@ -280,7 +292,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .backlinks { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-35); border-top: 1px solid var(--hair); max-height: 72px; overflow: auto; }
 /* In a narrow pane the note's text starts 16px in: the rows round it start there too. */
 .notes.compact :is(.collaboration, .surface-strip, .baton-strip, .history, .backlinks, .foot) { padding-inline: var(--sp-4); }
-.notes .backlinks-label { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-right: var(--sp-1); }
+.notes .backlinks-label { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--muted); margin-right: var(--sp-1); }
 .notes .backlink { max-width: 220px; }
 /* In a narrow pane the links keep to one row that scrolls sideways: wrapped, they took the note's room and were cut mid-chip. */
 .notes.compact .backlinks { flex-wrap: nowrap; }
@@ -347,7 +359,7 @@ body { overflow: hidden; background: var(--ground); }
 @media (hover: none), (prefers-contrast: more), (forced-colors: active) { .notes .brief-read .brief-del { opacity: 1; } }
 .notes .brief-drafts ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .notes .brief-drafts li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
-.notes .brief-drafts h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }
+.notes .brief-drafts h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .notes .brief-diff { list-style: none; margin: 0; padding: 0; font-family: var(--mono, monospace); font-size: var(--fs-sm); white-space: pre-wrap; }
 /* A long line wraps under its own words, not under the tag that says whose it is. */
 .notes .brief-diff > * { display: flex; min-height: 1lh; padding: 0 var(--sp-1); overflow-wrap: anywhere; }

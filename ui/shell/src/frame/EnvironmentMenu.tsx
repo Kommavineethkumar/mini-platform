@@ -65,7 +65,7 @@ function AddForm({ current, onDone, onCancel }: { current: () => boolean; onDone
     try {
       await api.addEnvironment(l, n);
     } catch (e) {
-      setLinkError(messageOf(e, "Could not add the environment."));
+      setLinkError(messageOf(e, "Could not add the computer."));
       submitting.current = false;
       setBusy(false);
       return;
@@ -78,7 +78,7 @@ function AddForm({ current, onDone, onCancel }: { current: () => boolean; onDone
   };
 
   return (
-    <form ref={form} class="env-form" aria-label="Add environment" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form ref={form} class="env-form" aria-label="Add a computer" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Field label="Name" value={name} autoFocus disabled={busy} error={nameError} onInput={(v) => setName(v.slice(0, NAME_MAX))} onEnter={() => void submit()} />
       <Field label="Pairing link" value={link} mono disabled={busy} error={linkError} onInput={setLink} onEnter={() => void submit()} />
       <div class="env-actions">
@@ -108,7 +108,7 @@ function EnvRow({ env, error, busy, onChoose, onRemove }: {
   return (
     <div class="env-item">
       <div class="env-row" role="none" onKeyDown={onRowKey}>
-        <MenuItem check={isCurrent} disabled={busy} sub={busy ? "switching…" : remote ? linkLabel(env.link) : undefined} onClick={onChoose}>{env.name}</MenuItem>
+        <MenuItem icon={remote ? "server" : "laptop"} check={isCurrent} disabled={busy} sub={busy ? "switching…" : remote ? linkLabel(env.link) : undefined} onClick={onChoose}>{env.name}</MenuItem>
         {remote && (
           <IconButton icon="more" label={`Actions for ${env.name}`} haspopup="menu" size={14} onClick={(e) => actionsAt(e.currentTarget as HTMLElement)} />
         )}
@@ -127,7 +127,7 @@ export function EnvironmentList({ onClose, sep = true }: { onClose: () => void; 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const group = useRef<HTMLFieldSetElement>(null);
-  // Escape or Cancel leaves the form for the list: focus goes back to "+ Add environment…", not to `body`.
+  // Escape or Cancel leaves the form for the list: focus goes back to "Add a computer…", not to `body`.
   const refocusAdd = useRef(false);
   const retireAdd = () => { addRevision.current++; setAdding(null); };
   const leave = () => { refocusAdd.current = true; retireAdd(); };
@@ -172,13 +172,13 @@ export function EnvironmentList({ onClose, sep = true }: { onClose: () => void; 
   const askRemove = (env: EnvironmentView) => {
     setRowMenu(null);
     askConfirm({
-      title: "Remove environment",
-      body: `Remove ${env.name}? This Mini will need to be paired again to reconnect.`,
+      title: "Remove this computer",
+      body: `Remove ${env.name}? You need a new pairing link to connect to it again.`,
       confirm: "Remove",
       danger: true,
       run: async () => {
         // The confirmation takes focus from the menu, which closes it (the row would be gone with it): a failure is a toast.
-        try { await api.removeEnvironment(env.id); } catch (e) { toast(messageOf(e, "Could not remove the environment."), { icon: "warn" }); return; }
+        try { await api.removeEnvironment(env.id); } catch (e) { toast(messageOf(e, "Could not remove the computer."), { icon: "warn" }); return; }
         try { await refreshEnvironments(); } catch { /* the remove itself went through */ }
       },
     });
@@ -188,22 +188,22 @@ export function EnvironmentList({ onClose, sep = true }: { onClose: () => void; 
 
   return (
     <>
-      <fieldset ref={group} aria-label="Environment" class="env-group">
-        <div class="sb-mh">Environment</div>
+      <fieldset ref={group} aria-label="Computers" class="env-group">
+        <div class="sb-mh">Computers</div>
         {adding !== null ? <AddForm key={adding} current={() => addRevision.current === adding} onDone={retireAdd} onCancel={leave} /> : (
           <>
             {rows.map((env) => (
               <EnvRow key={env.id} env={env} error={errors[env.id]} busy={busyId === env.id} onChoose={() => void choose(env)}
                 onRemove={(x, y) => setRowMenu({ id: env.id, x, y })} />
             ))}
-            <MenuItem onClick={() => setAdding(++addRevision.current)}>+ Add environment…</MenuItem>
+            <MenuItem icon="plus" onClick={() => setAdding(++addRevision.current)}>Add a computer…</MenuItem>
           </>
         )}
       </fieldset>
       {sep && <MenuSep />}
       {menuEnv && rowMenu && (
-        <Popover x={rowMenu.x} y={rowMenu.y} width={180} onClose={() => setRowMenu(null)} label="Environment actions">
-          <MenuItem danger disabled={menuEnv.id === current.value.id} onClick={() => askRemove(menuEnv)}>Remove…</MenuItem>
+        <Popover x={rowMenu.x} y={rowMenu.y} width={180} onClose={() => setRowMenu(null)} label="Computer actions">
+          <MenuItem icon="trash" danger disabled={menuEnv.id === current.value.id} onClick={() => askRemove(menuEnv)}>Remove…</MenuItem>
         </Popover>
       )}
     </>

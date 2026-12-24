@@ -3,9 +3,10 @@ import { nextRun, scheduleExpression } from "../core/scheduler";
 // (Recipes routines) and schedule suggestion, their working state, and Save as recipe. The controller owns the chat and
 // run state these share and exposes each action under the same name (controller.ts).
 import type { Mini } from "@mini/sdk";
+import { type BotIconAsk, drawBotIcon, type DrawnBotIcon } from "../core/bot-icon";
 import { type Drafted, type DraftedBot, type DraftModel, draftBotWith, draftInstructionsWith } from "../core/bot-drafting";
 import { type BotVersion, readBotHistory, recordBotVersion, restorePatch } from "../core/bot-history";
-import { BOT_LIMITS, BOT_NAME_MAX, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
+import { BOT_LIMITS, BOT_NAME_MAX, heldPicture, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
 import { parseModelKey } from "../platform/common";
 import { parsePrecheck, prunePrechecks, readPrecheckLast, readPrechecks, runPrecheck, setPrecheck, type BotPrecheck, type PrecheckLast, type PrecheckResult } from "../core/bot-precheck";
 import { clearBotState, readBotState } from "../core/bot-state";
@@ -69,6 +70,9 @@ export interface BotHost {
   /** The app's one-off model call (no run, no tools, nothing saved): what a draft is asked through. */
   complete: DraftModel["complete"];
 }
+
+/** How long a drawn icon waits between tries to be kept, while its bot is working (ms). */
+const ICON_WAITS = [0, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000] as const;
 
 /** Minutes a time zone is ahead of UTC right now. The device's own offset when the zone cannot be read. */
 const zoneOffsetMinutes = (timeZone: string, at = Date.now()): number => zoneOffset(timeZone, at);
@@ -166,7 +170,7 @@ export class BotActions {
     if (!was?.bot) throw new Error("Only a bot has a history.");
     const version = (await readBotHistory(this.h.kv, id)).find((v) => v.at === at);
     if (!version) throw new Error("That version is no longer kept. Nothing was changed.");
-    await this.saveKept(id, was, restorePatch(version, !!was.botIdentity?.look?.picture), version.at);
+    await this.saveKept(id, was, restorePatch(version, heldPicture(was.botIdentity?.look)), version.at);
     this.h.announce();
   }
 
@@ -244,7 +248,7 @@ export class BotActions {
     if (!title || title.length > BOT_NAME_MAX) throw new Error(`Enter a name of up to ${BOT_NAME_MAX} characters.`);
     const conv = await this.h.store.getConversation(id);
     if (!conv?.bot) throw new Error("Only a bot has a profile.");
-    const kept = portableBotIdentity(identity, !!conv.botIdentity?.look?.picture) ?? {};
+    const kept = portableBotIdentity(identity, heldPicture(conv.botIdentity?.look)) ?? {};
     await this.saveKept(id, conv, { title, titleSet: true, ...botExtras({ identity: kept }, true) });
     this.h.announce();
   }
@@ -262,6 +266,38 @@ export class BotActions {
     await this.keepBotPicture(id, await readBotPicture(file));
   }
 
+  /** Give a bot an icon that was drawn for it (`drawBotIcon`): kept as its picture, and shown in its own outline. */
+  async setDrawnBotIcon(id: string, drawing: string): Promise<void> {
+    const src = botPictureSrc(drawing);
+    if (!src) throw new Error("That drawing cannot be kept.");
+    await this.keepBotPicture(id, src, true);
+  }
+
+  /** Draw an icon for a bot with the person's model (two to four requests). Nothing is saved: the caller shows it and keeps it, or not. */
+  drawBotIcon(about: BotIconAsk, o: { model?: string | undefined; signal?: AbortSignal | undefined } = {}): Promise<DrawnBotIcon> {
+    return drawBotIcon(this.draftModel(o.model), about, o.signal ?? new AbortController().signal);
+  }
+
+  /**
+   * A new bot's own icon, drawn after the bot exists so that nobody waits for it. Until it is there, and when it does not come out, the
+   * bot wears the one of Mini's icons that goes with its job. A face the person chose meanwhile is left alone, and so is a bot of someone
+   * on the Classic icons, who asked for no drawings.
+   */
+  async drawNewBotIcon(id: string): Promise<void> {
+    const free = (c: Conversation | undefined): c is Conversation => { const l = c?.botIdentity?.look; return !!c?.bot && !l?.picture && !l?.glyph && !l?.icon; };
+    if (typeof document !== "undefined" && document.documentElement.dataset.iconPack === "classic") return;
+    const conv = await this.h.store.getConversation(id);
+    if (!free(conv) || !this.draftModel(conv.botModel)) return;
+    const out = await this.drawBotIcon({ name: conv.title, role: conv.botRole, tagline: conv.botIdentity?.tagline, instructions: conv.botInstructions, hue: conv.botIdentity?.look?.hue }, { model: conv.botModel });
+    if (!out.ok) return;
+    // A bot that is answering its first message refuses a change to its record: the icon waits for it.
+    for (const wait of ICON_WAITS) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      if (this.disposed || !free(await this.h.store.getConversation(id))) return;
+      if (await this.setDrawnBotIcon(id, out.src).then(() => true, () => false)) return;
+    }
+  }
+
   /**
    * Give bot `to` a copy of bot `from`'s picture, under `to`'s own key, so each bot's picture is deleted with that bot
    * alone. False, and nothing is changed, when `from` has no picture that can be shown.
@@ -269,12 +305,12 @@ export class BotActions {
   async copyBotPicture(from: string, to: string): Promise<boolean> {
     const src = botPictureSrc(await this.h.kv.get<unknown>(K.botPicture(from)));
     if (!src) return false;
-    await this.keepBotPicture(to, src);
+    await this.keepBotPicture(to, src, heldPicture((await this.h.store.getConversation(from))?.botIdentity?.look) === "drawn");
     return true;
   }
 
   /** Store `src` as a bot's picture and have its record say so; the key is put back as it was if the record refuses. */
-  private async keepBotPicture(id: string, src: string): Promise<void> {
+  private async keepBotPicture(id: string, src: string, drawn = false): Promise<void> {
     const { h } = this;
     const conv = await h.store.getConversation(id);
     if (!conv?.bot) throw new Error("Only a bot can be given a picture.");
@@ -282,7 +318,8 @@ export class BotActions {
     const before = await h.kv.get<unknown>(key);
     await h.kv.set(key, src);
     try {
-      if (!conv.botIdentity?.look?.picture) await h.patchConv(id, { botIdentity: portableBotIdentity(conv.botIdentity ?? {}, true) });
+      const held = drawn ? "drawn" : true;
+      if (heldPicture(conv.botIdentity?.look) !== held) await h.patchConv(id, { botIdentity: portableBotIdentity(conv.botIdentity ?? {}, held) });
       if (!(await h.store.getConversation(id))?.botIdentity?.look?.picture) throw new Error("That bot is no longer here.");
     } catch (e) {
       await (before === undefined ? h.kv.delete?.(key) : h.kv.set(key, before))?.catch(() => undefined);

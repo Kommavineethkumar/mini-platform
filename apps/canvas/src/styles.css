@@ -116,9 +116,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Layers shares the panel header of Comments and Chat (.chat-head): the same title, close button and hairline. */
 .canvas-app .layers-head { flex: none; }
 /* A small "New" mark beside a menu row that has just arrived. */
-.canvas-app .canvas-new, .canvas-new { display: inline-block; margin-left: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: 600; line-height: 1.6; vertical-align: 1px; }
+.canvas-app .canvas-new, .canvas-new { display: inline-block; margin-left: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); vertical-align: 1px; }
 /* How many shapes the board has, beside the Layers title. */
-.canvas-app .layers-total { margin-left: var(--sp-15); font-weight: 400; vertical-align: 1px; }
+.canvas-app .layers-total { margin-left: var(--sp-15); font-weight: var(--fw-regular); vertical-align: 1px; }
 /* Find a layer: the search above the list, and how many rows it keeps. */
 .canvas-app .layers-find { display: flex; align-items: center; gap: var(--sp-1); flex: none; padding: var(--sp-2) var(--sp-2) var(--sp-1); }
 .canvas-app .layers-find > :first-child { flex: 1; min-width: 0; }
@@ -172,10 +172,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .handoff-notice { min-width: 300px; max-width: 560px; }
 .canvas-app .handoff-notice .ta { display: inline-flex; gap: var(--sp-1); }
 /* Trail (Labs, trail.ts): the path's chips stand where "From X: title" was, the count under them. */
-.canvas-app .handoff-notice .tt.handoff-trail { display: flex; flex-direction: column; gap: var(--sp-05); font-weight: 400; overflow: visible; }
+.canvas-app .handoff-notice .tt.handoff-trail { display: flex; flex-direction: column; gap: var(--sp-05); font-weight: var(--fw-regular); overflow: visible; }
 
 .canvas-app .chat { flex: none; display: flex; flex-direction: column; width: 300px; max-width: 50%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
 .canvas-app .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); }
+/* Bold words are the kit's semibold, not the browser's heavier bold. */
+:where(.canvas-app, .mini-sheet, .mini-dialog) :where(b, strong) { font-weight: var(--fw-semibold); }
 .canvas-app .chat-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 /* The Comments title is a real heading; keep it looking like the other panel titles. */
 .canvas-app h2.chat-title { margin: 0; font-family: inherit; letter-spacing: inherit; }
@@ -296,7 +298,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-steps li[data-done] { color: var(--ok-ink); border-color: var(--ok); }
 .canvas-app .wk-steps li[aria-current="step"] { color: var(--ink); font-weight: var(--fw-semibold); border-color: var(--focus-ring); }
 .canvas-app .wk-section { padding: var(--sp-1) 0 var(--sp-2); border-top: 1px solid var(--hair); }
-.canvas-app .wk-section h3 { margin: 0; padding: var(--sp-2) var(--sp-3) 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.canvas-app .wk-section h3 { margin: 0; padding: var(--sp-2) var(--sp-3) 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .canvas-app .wk-list { margin: 0; padding: 0; list-style: none; }
 .canvas-app .wk-item { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-3); }
 .canvas-app .wk-item[data-chosen] { background: var(--ok-wash); }
@@ -407,7 +409,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Above the frame comment markers (.fb-pins), under the notices. */
 .canvas-app .annot-dock { position: absolute; left: var(--sp-25); top: var(--sp-25); z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); max-height: calc(100% - 24px); } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10) */
 .canvas-app .annot-tray { display: flex; flex-direction: column; width: 300px; max-width: calc(100vw - 32px); min-height: 0; overflow: hidden; border-radius: var(--c-pop-r, var(--r-md)); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); }
-.canvas-app .annot-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.canvas-app .annot-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .canvas-app .annot-list { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--sp-1) 0; list-style: none; }
 .canvas-app .annot-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); }
 .canvas-app .annot-row .mini-check { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -426,7 +428,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .fb-on { margin: 0 var(--sp-3); color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .review-body { padding: var(--sp-1) 0; }
 .canvas-app .review-section { padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); }
-.canvas-app .review-title { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.canvas-app .review-title { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .canvas-app .review-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); }
 .canvas-app .review-field { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15); border-radius: var(--c-field-r, var(--r-sm)); background: var(--field, var(--wash)); font-size: var(--fs-meta); }
 .canvas-app .review-field span:first-child { color: var(--muted); }
@@ -705,7 +707,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* Cursor chat (Labs, SayBubble.tsx): a bubble in the writer's colour just below their pointer's name tag. It takes no
    pointer, so the board under it stays in reach; my own, while I type, is a field. Sent, it lingers, then fades. */
-.canvas-app .say-bubble { position: absolute; left: 0; top: 0; z-index: 6; max-width: 22em; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-2xs) var(--r-xl) var(--r-xl) var(--r-xl); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font: inherit; font-size: var(--fs-sm); line-height: 1.3; overflow-wrap: anywhere; box-shadow: var(--pop-shadow); pointer-events: none; will-change: transform; transition: transform var(--dur-fast) var(--ease-linear); animation: canvas-say-in var(--dur-fast) var(--ease); } /* style-ok: z-index 6 sits just over the peer cursors (5), below the toasts (10) */
+.canvas-app .say-bubble { position: absolute; left: 0; top: 0; z-index: 6; max-width: 22em; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-2xs) var(--r-xl) var(--r-xl) var(--r-xl); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font: inherit; font-size: var(--fs-sm); line-height: var(--lh-tight); overflow-wrap: anywhere; box-shadow: var(--pop-shadow); pointer-events: none; will-change: transform; transition: transform var(--dur-fast) var(--ease-linear); animation: canvas-say-in var(--dur-fast) var(--ease); } /* style-ok: z-index 6 sits just over the peer cursors (5), below the toasts (10) */
 .canvas-app .say-bubble[data-done] { animation-name: canvas-say-out; animation-fill-mode: both; animation-timing-function: var(--ease); }
 .canvas-app input.say-input { pointer-events: auto; width: 16em; border: 0; outline: none; }
 .canvas-app .say-input, .canvas-app .say-draft-cue {
@@ -733,7 +735,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    shapes the tab breathes, so a glance at the edge says where the action is. The tabs sit over the board's pointers and
    bubbles and under its notes. */
 .canvas-app .edge-marks { position: absolute; inset: 0; z-index: 7; pointer-events: none; } /* style-ok: z-index 7 keeps the tabs over the bubbles (6), under the toasts (10) */
-.canvas-app .edge-mark { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: var(--sp-6); height: var(--sp-6); padding: 0; border: 0; border-radius: var(--r-round); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font: inherit; font-size: var(--fs-sm); font-weight: 600; box-shadow: var(--pop-shadow); cursor: pointer; pointer-events: auto; transition: transform var(--dur-fast) var(--ease-linear); }
+.canvas-app .edge-mark { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: var(--sp-6); height: var(--sp-6); padding: 0; border: 0; border-radius: var(--r-round); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); box-shadow: var(--pop-shadow); cursor: pointer; pointer-events: auto; transition: transform var(--dur-fast) var(--ease-linear); }
 .canvas-app .edge-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .edge-mark-arrow { position: absolute; inset: 0; pointer-events: none; }
 .canvas-app .edge-mark-arrow::after { content: ""; position: absolute; top: 50%; right: calc(-1 * var(--sp-15)); border: 5px solid transparent; border-left: 7px solid var(--peer, var(--accent)); transform: translateY(-50%); }
@@ -750,7 +752,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    else's asks, in their colour, whether to follow, and nobody's view moves until they press Follow. When the Follow note is
    up too, this one sits just under it. My dot breathes while the spotlight is on. */
 .canvas-app .spotlight-pill { position: absolute; left: 50%; top: var(--sp-3); z-index: 7; display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: max-content; max-width: calc(100% - 2 * var(--sp-3)); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 keeps the note over the bubbles (6), under the toasts (10) */
-.canvas-app .follow-pill ~ .spotlight-pill { top: calc(var(--sp-3) + var(--sp-10)); }
+/* What is said at the top of the board stacks, one line each: an invitation to follow never lies over a vote, a focused frame or
+   the search. Each step counts one more line above it, in the order the board draws them. */
+.canvas-app :is(.follow-pill, .spotlight-pill) { --above: 0; top: calc(var(--sp-3) + var(--above) * (var(--sp-3) + var(--row) + var(--sp-2))); }
+.canvas-app :is(.find-bar, .focus-pill, .vote-pill, .follow-pill) ~ :is(.follow-pill, .spotlight-pill) { --above: 1; }
+.canvas-app :is(.find-bar, .focus-pill, .vote-pill, .follow-pill) ~ :is(.focus-pill, .vote-pill, .follow-pill) ~ :is(.follow-pill, .spotlight-pill) { --above: 2; }
+.canvas-app .find-bar ~ .focus-pill ~ .vote-pill ~ :is(.follow-pill, .spotlight-pill) { --above: 3; }
+/* Narrow, with a timer in the corner, the vote starts a line lower, so what comes after it does too. */
+@media (max-width: 760px) {
+  .canvas-app:has(.timer-pill) .vote-pill ~ :is(.follow-pill, .spotlight-pill) { --above: 2; }
+  .canvas-app:has(.timer-pill) .vote-pill ~ .follow-pill ~ .spotlight-pill { --above: 3; }
+}
 .canvas-app .spotlight-dot { position: relative; flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--peer, var(--accent)); }
 .canvas-app .spotlight-pill[data-mine] .spotlight-dot { background: var(--accent); }
 .canvas-app .spotlight-pill[data-mine] .spotlight-dot::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: canvas-pin-pulse var(--dur-loop) var(--ease) infinite; }
@@ -779,10 +791,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Quick reactions (Labs, Cheer.tsx): the row of six that opens at the pointer on E, and the reactions that rise from people's
    pointers and fade. The layer takes no pointer, so the board stays in reach under it. */
 .canvas-app .cheer-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; } /* style-ok: above the overview (3), below the toast (10) */
-.canvas-app .cheer-burst { position: absolute; font-size: var(--fs-title); line-height: 1; transform: translate(-50%, -100%); opacity: 1; transition: transform var(--dur-loop) var(--ease, ease-out), opacity var(--dur-loop) var(--ease, ease-out); }
+.canvas-app .cheer-burst { position: absolute; font-size: var(--fs-title); line-height: var(--lh-flat); transform: translate(-50%, -100%); opacity: 1; transition: transform var(--dur-loop) var(--ease, ease-out), opacity var(--dur-loop) var(--ease, ease-out); }
 .canvas-app .cheer-burst[data-go] { transform: translate(-50%, calc(-100% - var(--sp-12))) scale(1.2); opacity: 0; }
 .canvas-app .cheer-picker { position: absolute; display: flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); transform: translate(-50%, calc(-100% - var(--sp-2))); z-index: 5; animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; } /* style-ok: above the reactions (4), below the toast (10) */
-.canvas-app .cheer-pick { display: grid; place-items: center; min-width: var(--row); min-height: var(--row); padding: 0; border: 0; border-radius: var(--r-pill); background: none; font-size: var(--fs-lg); line-height: 1; cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out); }
+.canvas-app .cheer-pick { display: grid; place-items: center; min-width: var(--row); min-height: var(--row); padding: 0; border: 0; border-radius: var(--r-pill); background: none; font-size: var(--fs-lg); line-height: var(--lh-flat); cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out); }
 .canvas-app .cheer-pick:hover { background: var(--hover); }
 .canvas-app .cheer-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-motion="reduced"] .canvas-app .cheer-burst { transition: opacity var(--dur-loop) linear; }
@@ -792,7 +804,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .peek-layer { position: absolute; inset: 0; cursor: crosshair; z-index: 6; } /* style-ok: above the reactions (5), below the toast (10) */
 .canvas-app .peek-box { position: absolute; box-sizing: border-box; border: 2px solid var(--accent); border-radius: var(--r-sm); background: var(--a-drop); pointer-events: none; transition: left var(--dur-fast) var(--ease, ease-out), top var(--dur-fast) var(--ease, ease-out), width var(--dur-fast) var(--ease, ease-out), height var(--dur-fast) var(--ease, ease-out); }
 .canvas-app .peek-box.is-frame { border-radius: var(--r-xs); }
-.canvas-app .peek-name { position: absolute; left: 0; bottom: 100%; margin-bottom: var(--sp-05); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-sm); line-height: 1.2; white-space: nowrap; }
+.canvas-app .peek-name { position: absolute; left: 0; bottom: 100%; margin-bottom: var(--sp-05); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-sm); line-height: var(--lh-tight); white-space: nowrap; }
 .canvas-app .peek-hint { position: absolute; left: 50%; bottom: var(--sp-4); width: max-content; max-width: calc(100% - 2 * var(--sp-4)); box-sizing: border-box; margin: 0; padding: var(--sp-1) var(--sp-3); transform: translateX(-50%); border-radius: var(--r-pill); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); font-size: var(--fs-sm); color: var(--ink2); pointer-events: none; animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; }
 :root[data-motion="reduced"] .canvas-app .peek-box { transition: none; }
 
@@ -804,7 +816,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .timer-left { fill: none; stroke: var(--peer, var(--accent)); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dasharray var(--dur-fast) linear; }
 .canvas-app .timer-pill[data-up] .timer-track { stroke: currentColor; opacity: 0.4; }
 .canvas-app .timer-who { color: var(--muted); }
-.canvas-app .timer-time { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); min-width: 3.5ch; }
+.canvas-app .timer-time { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--ink); min-width: 3.5ch; }
 .canvas-app .timer-pill[data-up] :is(.timer-time, .timer-who) { color: inherit; }
 .canvas-app .timer-btn { min-height: var(--row); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: inherit; font: inherit; cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out); }
 .canvas-app .timer-btn:hover { background: var(--hover); }
@@ -816,12 +828,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .focus-pill { position: absolute; left: 50%; top: var(--sp-3); z-index: 7; display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: max-content; max-width: calc(100% - 12rem); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 matches the board timer: over the bubbles (6), under the toasts (10) */
 /* The selection's own drops float over a focused frame's top edge: the note steps down to the foot of the board for them. */
 .canvas-app:has(.canvas-droplet) .focus-pill { top: auto; bottom: calc(var(--sp-4) + var(--bottom-inset, 0px)); }
-.canvas-app .focus-name { min-width: 0; overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .focus-name { min-width: 0; overflow: hidden; color: var(--ink); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .canvas-app .focus-here { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); white-space: nowrap; }
 .canvas-app .focus-dots { display: inline-flex; }
 .canvas-app .focus-dot { width: var(--sp-2); height: var(--sp-2); border: 2px solid var(--pop); border-radius: var(--r-pill); background: var(--peer, var(--accent)); box-sizing: content-box; }
 .canvas-app .focus-dot + .focus-dot { margin-left: calc(-1 * var(--sp-1)); }
-.canvas-app .focus-done { min-height: var(--row); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out); }
+.canvas-app .focus-done { min-height: var(--row); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: inherit; font: inherit; font-weight: var(--fw-semibold); cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out); }
 .canvas-app .focus-done:hover { background: var(--hover); }
 .canvas-app .focus-done:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-motion="reduced"] .canvas-app .focus-pill { animation: none; }
@@ -835,9 +847,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (max-width: 560px) { .canvas-app:not(:has(.timer-pill)) :is(.vote-pill, .focus-pill) { max-width: calc(100% - 2 * var(--sp-3)); } }
 .canvas-app .focus-pill ~ .vote-pill { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
 .canvas-app .vote-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--peer, var(--accent)); }
-.canvas-app .vote-title { color: var(--ink); font-weight: 600; white-space: nowrap; }
+.canvas-app .vote-title { color: var(--ink); font-weight: var(--fw-semibold); white-space: nowrap; }
 .canvas-app .vote-words { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.canvas-app .vote-btn { flex: none; min-height: var(--row); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out); }
+.canvas-app .vote-btn { flex: none; min-height: var(--row); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: inherit; font: inherit; font-weight: var(--fw-semibold); cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out); }
 .canvas-app .vote-btn:hover { background: var(--hover); }
 .canvas-app .vote-btn.vote-show { background: var(--accent-fill); color: var(--on-accent); }
 .canvas-app .vote-btn.vote-show:hover { background: color-mix(in srgb, var(--accent-fill) 88%, var(--ink)); }
@@ -848,7 +860,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* On a phone the ways and Put back take a row of their own, or the words beside them are a letter wide. */
 @media (max-width: 560px) { .canvas-app .lineup-note { flex-wrap: wrap; row-gap: var(--sp-1); } .canvas-app .lineup-note > .tt { flex-basis: calc(100% - 5rem); } .canvas-app .lineup-note > :is(.lineup-ways, .lineup-back) { order: 1; } }
 .canvas-app .lineup-ways { flex: none; display: inline-flex; min-inline-size: 0; margin: 0; border: 0; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--hover); }
-.canvas-app .lineup-way, .canvas-app .lineup-back { flex: none; min-height: calc(var(--row) - var(--sp-1)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out), color var(--dur-fast) var(--ease, ease-out), box-shadow var(--dur-fast) var(--ease, ease-out); }
+.canvas-app .lineup-way, .canvas-app .lineup-back { flex: none; min-height: calc(var(--row) - var(--sp-1)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease, ease-out), color var(--dur-fast) var(--ease, ease-out), box-shadow var(--dur-fast) var(--ease, ease-out); }
 .canvas-app .lineup-way:hover, .canvas-app .lineup-back:hover { color: var(--ink); }
 .canvas-app .lineup-way[aria-pressed="true"] { background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); }
 .canvas-app .lineup-back { color: var(--ink2); }
@@ -864,7 +876,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .find-field::-webkit-search-cancel-button { display: none; }
 .canvas-app .find-count { flex: none; max-width: 14em; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .canvas-app .find-where { color: var(--ink2); }
-.canvas-app .find-all { flex: none; min-height: var(--row); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; transition: filter var(--dur-fast) var(--ease, ease-out); }
+.canvas-app .find-all { flex: none; min-height: var(--row); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; transition: filter var(--dur-fast) var(--ease, ease-out); }
 .canvas-app .find-all:hover { filter: brightness(1.08); }
 .canvas-app .find-all:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .find-bar:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 0; }
@@ -887,6 +899,6 @@ button.board-name:hover { background: var(--hover); }
 .new-board-means { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .canvas-app div.cap-note > details { flex-basis: 100%; }
 .canvas-app .cap-note > p { margin: 0 0 var(--sp-15); }
-.canvas-app .cap-note > textarea.inp { display: block; height: auto; min-height: 0; max-width: 60em; padding-block: var(--sp-15); line-height: 1.4; resize: none; }
+.canvas-app .cap-note > textarea.inp { display: block; height: auto; min-height: 0; max-width: 60em; padding-block: var(--sp-15); line-height: var(--lh); resize: none; }
 .canvas-app .cap-note > textarea.inp + .btn { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
 .canvas-app .cap-note > details.set-disc > summary { color: var(--ink2); }

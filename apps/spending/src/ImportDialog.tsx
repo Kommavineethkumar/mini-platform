@@ -66,7 +66,7 @@ export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
 
   const adds = preview?.adds ?? 0;
   return (
-    <Dialog title="Import a file" width={480} onClose={onClose} sub="A CSV file from your bank, or one that Spending exported. You see what it would add before anything changes." footer={
+    <Dialog title="Import a file" width={480} typed={adds ? [file?.name, choices] : []} onClose={onClose} sub="A CSV file from your bank, or one that Spending exported. You see what it would add before anything changes." footer={
       <>
         <Button onClick={onClose}>{preview && !adds ? "Close" : "Cancel"}</Button>
         {adds > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{`Add ${entriesWord(adds)}`}</BusyButton>}

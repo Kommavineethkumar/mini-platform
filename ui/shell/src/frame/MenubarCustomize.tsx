@@ -6,16 +6,19 @@ import { Button, Checkbox, Dialog, Icon } from "@mini/kit";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "../state/glanceModel";
 import {
   addMenubarWidget, customizeRows, isMenubarDefault, menubarActionsFull, menubarPrefs, menubarChoices, menubarWidgetsFull, pinMenubarAction,
-  removeMenubarWidget, resetMenubar, saveMenubar, setMenubarAppShown, unpinMenubarAction,
+  removeMenubarWidget, resetMenubar, saveMenubar, setMenubarAppShown, unpinMenubarAction, wireMenubarPrefs,
 } from "../state/menubarPrefs";
 import { menubarNote, readForNotes } from "../state/menubarNote";
 import { appById, apps } from "../state/store";
+import { canChoose, choiceLine, menubarId, openChoices, titleWithChoice } from "../state/widgetOptions";
+import { instanceKey } from "../state/widgetsModel";
+import { AppIcon } from "../pages/common/ui";
 import "./topbarActions.css";
 import "./menubarCustomize.css";
 
-/** What the row says now, or that it waits until there is something to say. */
-function WidgetNote({ w }: { w: { app: string; widget: string } }) {
-  const note = menubarNote(w);
+/** What the row says now, or that it waits until there is something to say; and that what the person chose is not there any more. */
+function WidgetNote({ w }: { w: { app: string; widget: string; input?: Record<string, unknown> } }) {
+  const note = choiceLine(w)?.text ?? menubarNote(w);
   return note ? <p class="mbc-note">{note}</p> : null;
 }
 
@@ -25,7 +28,9 @@ export function MenubarCustomizeBody() {
   const rows = customizeRows(p, apps.value);
   const wFull = menubarWidgetsFull(p);
   const aFull = menubarActionsFull(p);
-  const offered = rows.widgets.map((w) => `${w.app}/${w.widget}`).join();
+  // In a browser nothing else has read them: without this a change here would be saved over the choices made in the app.
+  useEffect(wireMenubarPrefs, []);
+  const offered = rows.widgets.map((w) => instanceKey(w.app, w.widget, w.input)).join();
   useEffect(() => { let gone = false; void readForNotes(rows.widgets, () => gone); return () => { gone = true; }; }, [offered]);
   return (
     <>
@@ -35,13 +40,14 @@ export function MenubarCustomizeBody() {
           <ul class="tb-cust">
             {rows.widgets.map((w) => (
               <li key={`${w.app}/${w.widget}`} class="tb-cust-row">
-                {/* An icon-wide gap, so the widget checkboxes line up with the quick actions' below. */}
-                <span class="mbc-ico-gap" aria-hidden="true" />
+                {/* Its app's picture, where the quick actions below have their icon: the checkboxes stand in one line. */}
+                <span class="mbc-ico" aria-hidden="true"><AppIcon appId={w.app} name={w.appName} size={15} /></span>
                 <span class="tb-cust-t">
-                  <Checkbox checked={w.on} disabled={!w.on && wFull} label={<>{w.title}<span class="mbc-from"> {w.appName}</span></>}
+                  <Checkbox checked={w.on} disabled={!w.on && wFull} label={<>{w.on ? titleWithChoice(w, w.title) : w.title}<span class="mbc-from"> {w.appName}</span></>}
                     onChange={(on) => void saveMenubar(on ? addMenubarWidget(menubarPrefs.peek(), w) : removeMenubarWidget(menubarPrefs.peek(), w, appById.peek()))} />
                   <WidgetNote w={w} />
                 </span>
+                {w.on && canChoose(w) && <Button size="sm" kind="ghost" label={`Choose what ${w.title} shows`} onClick={() => openChoices("menubar", menubarId(w))}>Choose what it shows…</Button>}
               </li>
             ))}
           </ul>

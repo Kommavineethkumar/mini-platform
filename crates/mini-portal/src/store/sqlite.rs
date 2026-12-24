@@ -1557,6 +1557,8 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "message_reactions", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_reactions(message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, emoji TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(message_id, emoji, user_id)) WITHOUT ROWID;" },
     // When its author corrected a message, or took it back (docs/design/collaboration-framework.md § Correcting a message).
     Migration { name: "message_changes", hooks: &[message_change_columns], sql: "SELECT 1;" },
+    // Messages kept at the top of their conversation (docs/design/collaboration-framework.md § Kept at the top).
+    Migration { name: "message_pins", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_pins(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, by_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY(conversation_id, message_id)) WITHOUT ROWID;" },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -5565,7 +5567,8 @@ impl SqliteTx<'_> {
             "SELECT n.id,n.task_id,n.comment_id,n.body,n.created_at,n.read_at,u.name,t.workspace_id,t.project_id,t.title, \
              n.conversation_id,n.message_id,c.scope_kind,c.scope_id,c.workspace_id,c.title,n.kind,n.address,n.state, \
              CASE WHEN c.kind='dm' THEN 'direct' WHEN EXISTS(SELECT 1 FROM messages m JOIN messages p ON p.id=m.reply_to \
-               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END, t.due \
+               WHERE m.id=n.message_id AND p.from_address='user:'||n.recipient_id) THEN 'reply' END, t.due, \
+             EXISTS(SELECT 1 FROM messages m WHERE m.id=n.message_id AND m.subject='question' AND m.body=n.body) \
              FROM org_notifications n JOIN users u ON u.id=n.sender_id LEFT JOIN tasks t ON t.id=n.task_id LEFT JOIN conversations c ON c.id=n.conversation_id \
              WHERE n.org_id=?1 AND n.recipient_id=?2 ORDER BY n.created_at DESC LIMIT 100",
             params![org, recipient],
@@ -5610,6 +5613,10 @@ impl SqliteTx<'_> {
                     v["messageId"] = r.get::<_, Option<String>>(11)?.into();
                     if let Some(why) = r.get::<_, Option<String>>(19)? {
                         v["why"] = why.into();
+                    }
+                    // A question with answers to pick (sdk/types/itemQuestion.ts), when `body` has all of them.
+                    if r.get::<_, bool>(21)? {
+                        v["question"] = true.into();
                     }
                     v["workspaceId"] = match scope_kind.as_deref() {
                         Some("workspace") => scope_id.clone().into(),
@@ -5657,6 +5664,21 @@ impl SqliteTx<'_> {
         self.exec(
             &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND kind = 'mention' AND NOT {waits}"),
             params![task, user, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
+    /// `user` looked at the task's comments up to the one with id `upto`: what teammates wrote to them there is read. What waits
+    /// for an answer stays: the task or a request for it, and a question.
+    pub fn notifications_looked(&mut self, task: &str, user: &str, upto: &str) -> MiniResult<()> {
+        let waits = note_to_reader(&[&HANDED[..], &WANTED, &TO_REVIEW].concat());
+        self.exec(
+            &format!(
+                "UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND kind = 'mention' AND NOT {waits} \
+                 AND instr(body, '?') = 0 AND instr(body, '\u{ff1f}') = 0 \
+                 AND comment_id IN (SELECT c.id FROM task_comments c JOIN task_comments last ON last.id = ?4 AND last.task_id = c.task_id \
+                   WHERE c.task_id = ?1 AND (c.created_at, c.id) <= (last.created_at, last.id))"
+            ),
+            params![task, user, mini_contract::now_ms(), upto],
         )?;
         Ok(())
     }
@@ -8200,6 +8222,29 @@ impl SqliteTx<'_> {
         };
         Ok(n > 0)
     }
+    /// `(message, who, when)` of what is kept at the top of a conversation, the newest first.
+    pub fn message_pins(&mut self, conversation: &str) -> MiniResult<Vec<(MessageRow, String, i64)>> {
+        let kept: Vec<(String, String, i64)> = self.many(
+            "SELECT message_id, by_id, at FROM message_pins WHERE conversation_id = ?1 ORDER BY at DESC, message_id",
+            params![conversation],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let mut out = Vec::with_capacity(kept.len());
+        for (id, by, at) in kept {
+            if let Some(m) = self.message_by_id(&id)? {
+                out.push((m, by, at));
+            }
+        }
+        Ok(out)
+    }
+    /// Keeps a message at the top (by whom, when) or takes it down; whether that changed anything.
+    pub fn message_pin_set(&mut self, conversation: &str, message: &str, keep: Option<(&str, i64)>) -> MiniResult<bool> {
+        let n = match keep {
+            Some((by, at)) => self.exec("INSERT OR IGNORE INTO message_pins(conversation_id, message_id, by_id, at) VALUES(?1, ?2, ?3, ?4)", params![conversation, message, by, at])?,
+            None => self.exec("DELETE FROM message_pins WHERE conversation_id = ?1 AND message_id = ?2", params![conversation, message])?,
+        };
+        Ok(n > 0)
+    }
     pub fn message_by_client_id(&mut self, conversation: &str, sender: &str, client_id: &str) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
@@ -8213,6 +8258,17 @@ impl SqliteTx<'_> {
             format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3")
         });
         self.many(sql, params![conversation, since, limit as i64], message_row)
+    }
+    /// The questions with answers to pick that `from` asked since then, newest first.
+    pub fn messages_asked(&mut self, org: &str, from: &Address, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>> {
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!(
+                "SELECT {MESSAGE_COLS_M} FROM messages m JOIN conversations c ON c.id = m.conversation_id \
+                 WHERE m.from_address = ?1 AND m.at >= ?2 AND m.subject = 'question' AND c.org_id = ?3 ORDER BY m.at DESC LIMIT ?4"
+            )
+        });
+        self.many(sql, params![from.to_string(), since, org, limit as i64], message_row)
     }
     pub fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();

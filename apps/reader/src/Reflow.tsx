@@ -12,6 +12,7 @@ import { noteRanges, NoteSpans } from "./reviewMarks/NoteSpans";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
 import type { TableBlock } from "./labs/useTables";
 import type { TermIndex, TermUse } from "./labs/terms";
+import type { PassApi, PassPage } from "./passon/switch";
 import { TeamSpans, TeamSpots, teamRanges, type TeamReading, type TeamSpot } from "./team/ReadingMarks";
 import { normalizeText, type Block, type ReadingModel, type Span } from "./reading/model";
 import { fold } from "./reading/queries";
@@ -89,7 +90,7 @@ function BlockView({ block, query, lit, uses, notes, team, onTable }: { block: B
     }
     case "table": {
       const table = <div class="tablewrap" tabIndex={0} role="region" aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></div>;
-      return onTable ? <>{table}<div class="tbl-under"><Button size="sm" icon="grid" onClick={() => onTable(block)}>Copy table</Button></div></> : table;
+      return onTable ? <>{table}<div class="tbl-under"><Button size="sm" icon="copy" onClick={() => onTable(block)}>Copy table</Button></div></> : table;
     }
   }
 }
@@ -111,45 +112,56 @@ export interface ReflowProps {
   notes?: ReviewMarks | null;
   /** Team highlights (Labs): the passages teammates highlighted, and their marks. */
   team?: TeamReading | null;
+  /** Turn words into a task, event or card (Labs): what came of passages, before their paragraph and over the page. */
+  pass?: PassApi | null;
+  /** Read to here (Labs): the line to stop at, after its page. */
+  stop?: { page: number; line: JSX.Element } | null;
+  /** Where your notes quote this PDF (Labs): what stands in the margin of a page, right before it. */
+  beside?: (page: number) => ComponentChildren;
 }
 
 const Markers = ({ marks, current, onPick }: { marks: readonly NoteMark[]; current: string | null; onPick: ReviewMarks["pick"] }) => (
   <div class="note-side">{marks.map((m) => <Marker key={m.key} mark={m} current={m.key === current} onPick={onPick} />)}</div>
 );
 
-const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, lit, terms, onTable, notes, current = null, onPick, team, onTeam }: { team?: ReturnType<TeamReading["page"]>; onTeam?: TeamReading["onPick"]; notes?: ReturnType<ReviewMarks["reading"]>; current?: string | null; onPick?: ReviewMarks["pick"]; page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean; lit?: string | null; terms?: TermIndex | null; onTable?: (b: TableBlock) => void }) {
+const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, lit, terms, onTable, notes, current = null, onPick, team, onTeam, pass, end }: { pass?: PassPage; end?: JSX.Element; team?: ReturnType<TeamReading["page"]>; onTeam?: TeamReading["onPick"]; notes?: ReturnType<ReviewMarks["reading"]>; current?: string | null; onPick?: ReviewMarks["pick"]; page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean; lit?: string | null; terms?: TermIndex | null; onTable?: (b: TableBlock) => void }) {
   const first = terms?.first(page);
   return (
     <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} style={isLast ? LAST_PAGE : undefined}>
       <div class="pagemark" aria-hidden="true">Page {page.label}</div>
       {notes && notes.top.length > 0 && onPick && <Markers marks={notes.top} current={current} onPick={onPick} />}
       {team && team.top.length > 0 && onTeam && <TeamSpots spots={team.top} onPick={onTeam} />}
+      {pass?.top}
       {page.pending ? <p class="small pending">{incomplete ? "Text couldn't be prepared for this page." : "Reading this page…"}</p> : page.blocks.map((b) => {
-        const marks = notes?.blocks.get(b.id), spots = team?.blocks.get(b.id);
+        const marks = notes?.blocks.get(b.id), spots = team?.blocks.get(b.id), passed = pass?.blocks.get(b.id);
         const block = <BlockView key={b.id} block={b} query={query} lit={b.id === lit} uses={first?.get(b.id)} notes={marks && { marks, current }} team={spots} onTable={onTable} />;
-        return (marks && onPick) || (spots && onTeam) ? (
+        return (marks && onPick) || (spots && onTeam) || passed ? (
           <Fragment key={b.id}>
             {marks && onPick && <Markers marks={marks} current={current} onPick={onPick} />}
             {spots && onTeam && <TeamSpots spots={spots} onPick={onTeam} />}
+            {passed}
             {block}
           </Fragment>
         ) : block;
       })}
+      {pass?.over}
+      {end}
     </section>
   );
 });
 
-export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms, onTable, notes, team }: ReflowProps) {
+export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms, onTable, notes, team, pass, stop, beside }: ReflowProps) {
   const first = model.pages[0]?.blocks[0];
   const titleBlock = first?.type === "heading" && normalizeText(title) !== "" && normalizeText(first.text) === normalizeText(title) ? first : null;
   const lastIdx = model.pages.length - 1;
   return (
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
       <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
-      {model.pages.map((page, i) => (
+      {model.pages.map((page, i) => [
+        beside?.(page.pageNumber),
         <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} incomplete={incomplete} lit={lit && page.blocks.some((b) => b.id === lit) ? lit : null} terms={terms} onTable={onTable}
-          notes={notes?.reading(page.pageNumber)} current={notes?.index.page(page.pageNumber).some((m) => m.key === notes.current) ? notes.current : null} onPick={notes?.pick} team={team?.page(page.pageNumber)} onTeam={team?.onPick} />
-      ))}
+          notes={notes?.reading(page.pageNumber)} current={notes?.index.page(page.pageNumber).some((m) => m.key === notes.current) ? notes.current : null} onPick={notes?.pick} team={team?.page(page.pageNumber)} onTeam={team?.onPick} pass={pass?.reading(page.pageNumber)} end={stop?.page === page.pageNumber ? stop.line : undefined} />,
+      ])}
     </article>
   );
 });

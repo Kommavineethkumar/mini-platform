@@ -1,7 +1,7 @@
 // On Home: a teammate handed work over to this person here (state/handWork.ts). Their note, and each thing one press away. It is for
 // the reader alone and stays until "Got it", as the work does not go away by itself.
 import { useEffect, useState } from "preact/hooks";
-import { AppIcon, Avatar, Button, Icon, ago } from "@mini/kit";
+import { AppIcon, Avatar, Button, Icon, ago, markWords } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { api } from "../api/client";
 import { countOf, countWords, overTitle, rowsOf, type Over } from "../state/handWork";
@@ -9,6 +9,7 @@ import { gotOver, handed, handedCame, lookHanded, openHandedRow } from "../state
 import { teamPlace } from "../state/homeTeamStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { connection, eventTaps } from "../state/store";
+import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
 import "./handWork.css";
@@ -32,7 +33,7 @@ function Handed({ scope, over }: { scope: CollabScope; over: Over }) {
         <Avatar name={over.by.name} size={28} />
         <div class="handed-head"><h2 id={title}>{overTitle(over)}</h2><p>{[what, ago(over.at)].filter(Boolean).join(", ")}</p></div>
       </div>
-      {over.words && <p class="handed-words">{over.words}</p>}
+      {over.words && <p class="handed-words">{markWords(over.words, wordsIn(scope), openWord)}</p>}
       {!!rows.length && (
         <ul class="home-list handed-things" aria-label={`What ${over.by.name} handed over`}>
           {shown.map((r) => (

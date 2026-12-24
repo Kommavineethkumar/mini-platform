@@ -26,6 +26,8 @@ export interface Sent {
   /** A day and a time may be read from `text`: not from the notes of an event (`create.event`). */
   reads: boolean;
   origin: Origin | null;
+  /** The sender means an event for everyone on this schedule, so it is not made as an Only me event instead. */
+  everyone?: true;
 }
 
 /** How much of what arrives is looked at, how much of that is read for a date, and in how many pieces. */
@@ -64,10 +66,12 @@ export function readSent(params: unknown): Sent | null {
   const title = oneLine(data.title, LIMITS.title);
   if (!title && !text && !url) return null;
   const app = appId(params.from), back = readBack(data.back);
+  const everyone = event && data.everyone === true ? { everyone: true as const } : {};
   const named = title || firstLine(text)?.words || hostOf(url) || "";
   return {
     title, text, url, words, card: words && !!text && typeof back?.params.card === "string", reads: !event, when: event ? whenOf(data.start, data.end) : null,
-    origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}) } : null,
+    origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}), ...everyone } : null,
+    ...everyone,
   };
 }
 
@@ -121,7 +125,7 @@ export const spokenTimes = (s: string): string => s.replace(/\b(\d{4}-\d\d-\d\d)
 });
 
 /** "Dec 29: Submit the report", "due Dec 29.": the mark after a date is no part of it, and the line reader takes one for a clock time. */
-const AFTER_DATE = /\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?)[:.](?=\s|$)/gi;
+const AFTER_DATE = /\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s+20\d\d)?)(?<=\d(?:st|nd|rd|th)?)[:.](?=\s|$)/gi;
 export const plainDates = (s: string): string => s.replace(AFTER_DATE, "$1,");
 
 export interface Found { typed: Typed; /** The last of several whole days that it names. */ last: number | null; /** The piece of text it was read from. */ from: string; /** A time zone named beside the time. */ zone: string | null }

@@ -6,7 +6,7 @@ For a short answer to "which capability, when, and how do I call it", read the g
 
 Three rules apply to all of them:
 
-1. Declare it with a `reason` the person will understand. Without a declaration the call fails with `capability_not_declared`; without a grant, `capability_not_granted`.
+1. Declare it with a `reason` the person will understand. Without a declaration the call fails with `capability_not_declared`; without a grant, `capability_not_granted`. The person can allow what they declined or revoked at any time, on your app's page in the Library; nothing in your app can.
 2. Ask for the least that works: one folder, one host, one command.
 3. Expect refusal. A rule, an agent mode or an organisation policy can stop any call with `denied_by_rule`, or turn it into a request. Show the message; it is written for people.
 
@@ -60,7 +60,7 @@ Read and write files inside folders you name. Every path is resolved by the oper
 { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write a small file into your workspace folder" }
 ```
 
-`roots` accepts `${workspace}` (the workspace's folder), `${home}` or `~`, and absolute paths. `mode` is `"r"` (default) or `"rw"`. A relative path starts at the first root. Ops: `read`, `write`, `list`, `stat`, `mkdir`, `remove`. Files over 10 MB are refused; `write` takes `createDirs` and `append`; `watch` is not supported yet. A workspace with no folder gives `invalid_input` ("this workspace has no folder"). The review reads "Read and change files in [...]" and shows your folders.
+`roots` accepts `${workspace}` (the workspace's folder), `${home}` or `~`, and absolute paths. `mode` is `"r"` (default) or `"rw"`. A relative path starts at the first root. Ops: `read`, `write`, `list`, `stat`, `mkdir`, `remove`, and the ones for [a SQLite file](#a-sqlite-file). Files over 10 MB are refused; `write` takes `createDirs` and `append`; `watch` is not supported yet. A workspace with no folder gives `invalid_input` ("this workspace has no folder"). The review reads "Read and change files in [...]" and shows your folders.
 
 ```ts file=examples/cap-tour/src/worker.ts region=fs
 // host.fs: paths must stay inside the roots the manifest declared. A relative path starts at the first root,
@@ -73,6 +73,20 @@ async "captour.fs.v1"(input, ctx) {
   return { path, content: read.content, entries: list.entries.map((e) => e.name) };
 },
 ```
+
+### A SQLite file
+
+`mini.db` reads a SQLite database inside your roots, while the program that owns it goes on working: Mini takes no lock and makes no file beside it. It only reads. `mode: "r"` is enough. An agent is refused, also when it runs one of your actions, so call these from your UI.
+
+```ts
+const { tables } = await mini.db.tables("shop.db");                      // names, columns, row counts, foreign keys
+const page = await mini.db.rows("shop.db", { table: "orders", where: [{ column: "customer_id", is: "equals", value: 7 }], sort: { column: "id", down: true }, count: true });
+const some = await mini.db.query("shop.db", "SELECT city, count(*) FROM customers GROUP BY city");
+const mark = await mini.db.mark("shop.db");                              // … the program does something …
+const what = await mini.db.changes("shop.db", mark.markId);              // rows added, changed and removed, table by table
+```
+
+A cell is null, a number, a text, or an object for what JSON cannot hold: `{ text, size }` for a long text that was cut, `{ blob, type?, data? }` for bytes, `{ int }` for a very large whole number. `mini.db.cell` gets all of one cell, up to 5 MB. A page has at most 500 rows, a query 10 seconds. The error's `detail.reason` says what is wrong with the file (`encrypted`, `damaged`, `busy`, …) or with the SQL (`sql`, with `detail.at`).
 
 ## host.process
 
@@ -89,6 +103,8 @@ async "captour.process.v1"(input, ctx) {
   return { stdout: r.stdout.trim(), code: r.code };
 },
 ```
+
+`runClosed` and `runOnline` take the same arguments and hold the program in: it changes files only in the granted folder (`roots`, the workspace folder when left out), and has no internet (`runClosed`) or only web addresses (`runOnline`). Prefer them for anything an agent or a project's own files decide. They are refused, never run openly, on a computer that cannot enforce the limits (Windows today); ask `limits` first if you want to say so yourself. `run` reaches everything the person can.
 
 Name commands exactly; `["git"]` allows `git`, not `/usr/bin/git`. Prefer a specific command over a shell: a `sh` entry lets the app run anything. The review reads "Run programs on this computer".
 
@@ -322,7 +338,7 @@ async "captour.invoke.v1"(_input, ctx) {
 
 From a view, `mini.invoke`, `mini.call` and `mini.invokeOrWait` use the same path (a view does not need to declare `actions.invoke` to call its **own** actions). The Agent app alone may declare `{"id": "actions.invoke", "as": "agent"}` to run calls as an agent.
 
-When you call other apps' actions for one purpose, say which with `actions`, and the app can call nothing else, whatever happens to its code. Each entry is an exact action id or `*.` and the tail every provider's id shares. The install review lists them ("Can use only these actions of other apps: …"), and any other call is `forbidden` with `detail.reason: "action_not_declared"`:
+When you call other apps' actions for one purpose, say which with `actions`, and the app can call nothing else, whatever happens to its code. Each entry is an exact action id or `*.` and the tail every provider's id shares. The install review names them by their titles ("Can use only these actions of other apps: Spending (add spending, …)"), and any other call is `forbidden` with `detail.reason: "action_not_declared"`:
 
 ```json
 { "id": "actions.invoke", "reason": "Show what your other apps keep about a page", "actions": ["*.kept.list.v1", "*.kept.about.v1"] }
@@ -348,6 +364,8 @@ The view-side helpers (`mini.ui.toast`, `mini.ui.island`, `mini.status`) wrap th
 Run one of your own **worker** actions on a timer while Mini is open: `every` (`"15m"`, `"2h"`, `"1d"`), `daily: "HH:MM"` with `days` or `weekdays`, or a `cron` expression. Up to 50 per app per workspace. The host wakes at each minute boundary and invokes due entries through the normal dispatcher as your app; runs that need a decision raise a request, and every run is written to activity. Runs missed while Mini was closed fire once at the next tick.
 
 Only your app's own code manages its schedules: a **view** (with its app token), or your **worker** while it runs any of your actions, whoever called the action (your app, the person, an agent, or another app the person uses, such as Notes asking Recipes to put a recipe note on a schedule). The entries are always your app's and always fire as your app, so a caller gains nothing it could not already ask your action for. Decide in the action who may cause a schedule. A shell or agent token calling the `schedule` capability over HTTP, with no app code behind it, gets `forbidden` ("Only the app itself can manage its schedules."). The usual pattern is a view that sets the schedule when the person turns a feature on.
+
+If the person revokes `schedule`, what you set stays but does not run, and it runs again if they allow it later: you have nothing to set up a second time.
 
 ```ts file=examples/cap-tour/src/views.ts region=schedule
 // schedule: ask the host to run one of your own worker actions on a timer. Call it from your view (the app itself).
@@ -563,7 +581,7 @@ Models come from a fixed list in each Mini release, and each download is checked
 | Code | Typical cause | What to show |
 | --- | --- | --- |
 | `capability_not_declared` | You forgot the manifest entry | A bug in your app: fix the manifest |
-| `capability_not_granted` | The person declined, or revoked it later | "<App> is not allowed to ... Allow it in the app's settings." |
+| `capability_not_granted` | The person declined, or revoked it later | The message itself: it says what your app may not use, in plain words, and that the person can allow it on your app's page in the Library. `detail.capability` has the id. Your app cannot ask again by itself |
 | `denied_by_rule` / `request_denied` | A rule or a person said no | "That was not allowed." Do not retry in a loop |
 | `request_expired` | Nobody answered in time | "Nobody answered the approval request in time." |
 | `forbidden` | A path outside the roots, a host or command not on the list | The message already names the problem |

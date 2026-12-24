@@ -311,7 +311,7 @@ function NeverDone({ notice }: { notice: NonNullable<ReturnType<typeof neverNoti
       <span class="la-done-t">Mini won’t keep pages from {host}.</span>
       <Button size="sm" kind="ghost" disabled={busy} label={`Undo: keep pages from ${host} again`}
         onClick={() => void undo()}>Undo</Button>
-      {problem && <span role="alert">Browser couldn’t undo this preference. Try again.</span>}
+      {problem && <span class="la-done-e" role="alert">Browser couldn’t undo this preference. Try again.</span>}
     </span>
   );
 }

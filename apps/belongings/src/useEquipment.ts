@@ -6,8 +6,10 @@ import { mini, type CollabOp, type CollabRoom, type CollabScope } from "@mini/sd
 import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
+import { CARE_MAX, type Care, careDone, careKey, careOf, type CareTold } from "./care";
 import { CHECK_KEY, type Check, checkOf, type Seen, seenKey } from "./check";
-import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, itemKey, leftOver, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
+import { type Offer, offerKey } from "./keeper";
+import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, inOrder, itemKey, leftOver, lookedAfterBy, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
 import { problem } from "./thing";
 import { useNews } from "./useNews";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
@@ -63,6 +65,14 @@ export interface Equipment {
   endCheck: () => Promise<Back>;
   /** I looked for it, and it is there or it is not. */
   looked: (row: Row, found: boolean) => Promise<Back>;
+  /** Somebody else is wanted to look after these. */
+  offer: (rows: readonly Row[]) => Promise<Back>;
+  endOffer: (row: Row) => Promise<Back>;
+  lookAfter: (row: Row) => Promise<Back>;
+  /** What it needs every so often; null: nothing more. */
+  setCare: (row: Row, told: CareTold | null) => Promise<Back>;
+  /** It was done today, by me. */
+  caredFor: (row: Row) => Promise<Back>;
   /** Said to the one who asks. They may ask again. */
   notNow: (who: AskRow) => Promise<void>;
 }
@@ -84,7 +94,7 @@ async function both(r: Room, item: Op, picture: Op[]): Promise<number> {
 /** The thing first: when somebody changed it meanwhile it stays, with its picture. */
 async function gone(r: Room, key: string, ifSeq: number): Promise<void> {
   await r.remove(key, { ifSeq });
-  for (const id of [pictureKey(key), seenKey(key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever put it there clears it away */ });
+  for (const id of [pictureKey(key), seenKey(key), offerKey(key), careKey(key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever put it there clears it away */ });
 }
 
 /** Puts a change in the team's "What changed" list, under the name of the thing. Everybody there reads it: what was done, never who has it or a note. */
@@ -148,8 +158,22 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
   });
   /** The thing as it is by now. What is being typed about it does not have to be typed again because it changed hands meanwhile. */
   const now = (row: Row): Row => { const e = room?.get(row.key); return e?.value.kind === "item" ? { ...row, item: e.value, seq: e.seq } : row; };
-  /** It is in somebody's hands, so an earlier "not found" is over. */
-  const found = async (back: Back, row: Row): Promise<Back> => { if (row.last?.not) await room?.remove(seenKey(row.key)).catch(() => { /* the later day counts */ }); return back; };
+  /** It is in somebody's hands, so an earlier "not found" is over; taken back, it is said again, unless somebody looked since. */
+  const found = async (back: Back, row: Row): Promise<Back> => {
+    const id = seenKey(row.key), was = row.last?.not ? room?.get(id)?.value : undefined;
+    if (!was) return back;
+    await room?.remove(id).catch(() => { /* the later day counts */ });
+    return async () => { await back(); if (!room?.get(id)) await room?.update(id, was, { ifSeq: 0 }).catch(() => { /* somebody just looked */ }); };
+  };
+  const care = (row: Row, change: (was: Care | undefined) => Care | null, words: string): Promise<Back> => run(async (r) => {
+    const id = careKey(row.key), e = r.get(id), was = e?.value.kind === "care" ? e.value : undefined, ifSeq = e?.seq ?? 0;
+    if (JSON.stringify(inOrder(was)) !== JSON.stringify(inOrder(row.care))) throw Object.assign(new Error(), { collabCode: "collab_conflict" });
+    const next = change(was);
+    let seq = 0;
+    if (next) seq = (await r.update(id, next, { ifSeq })).seq; else if (was) await r.remove(id, { ifSeq });
+    did(row.key, row.item, words);
+    return () => run(async (q) => { if (was) await q.update(id, was, { ifSeq: seq }); else await q.remove(id, { ifSeq: seq }); did(row.key, row.item, UNDID); });
+  });
   const mine = (row: Row) => row.mine ?? row.asks.find((a) => a.id === me.id);
 
   return {
@@ -194,9 +218,10 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     broken: (row, note) => put(now(row), (item) => broken(item, me, note, today), "said it does not work"),
     works: (row) => put(now(row), works, "said it works again"),
     stop: (row) => run(async (r) => {
+      const cared = r.get(careKey(row.key))?.value;
       await gone(r, row.key, seqOf(r, row));
       did(row.key, row.item, "stopped sharing it");
-      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: q.get(row.key)?.seq ?? 0 }, showing(q, row.key, row.picture ?? "")); did(row.key, row.item, UNDID); });
+      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: q.get(row.key)?.seq ?? 0 }, [...showing(q, row.key, row.picture ?? ""), ...(cared ? [{ op: "set" as const, id: careKey(row.key), value: cared }] : [])]); did(row.key, row.item, UNDID); });
     }),
     ask: (row, note) => run(async (r) => {
       const { id, value } = askOf(row, me, note);
@@ -224,11 +249,34 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     }),
     // That a thing is where it should be is no news, and thirty of them would hide what is.
     looked: (row, there) => run(async (r) => {
-      const id = seenKey(row.key), was = r.get(id)?.value, value: Seen = { kind: "seen", id: me.id, name: me.name, on: today, ...(there ? {} : { not: true }) };
+      // Where it is still the day before, looking now answers whoever asked where it is tomorrow already.
+      const id = seenKey(row.key), was = r.get(id)?.value, value: Seen = { kind: "seen", id: me.id, name: me.name, on: check && check.on > today ? check.on : today, ...(there ? {} : { not: true }) };
       const { seq } = await r.update(id, value);
       if (!there) did(row.key, row.item, "did not find it");
       return () => run(async (q) => { if (was) await q.update(id, was, { ifSeq: seq }); else await q.remove(id, { ifSeq: seq }); });
     }),
+    offer: (all) => run(async (r) => {
+      const { id, name } = me, ops = all.map((row): Op => ({ op: "set", id: offerKey(row.key), value: { kind: "offer", id, name, on: today, of: row.item.owner.id } }));
+      await r.batch(ops);
+      const [one] = all, words = "asked for someone else to look after";
+      if (all.length === 1 && one) did(one.key, one.item, `${words} it`); else mini.shared?.did?.(`${words} ${all.length} things`);
+      return () => run(async (q) => { for (const op of ops) if (q.get(op.id)) await q.remove(op.id); if (all.length === 1 && one) did(one.key, one.item, UNDID); });
+    }),
+    endOffer: (row) => run(async (r) => {
+      const id = offerKey(row.key), was = r.get(id)?.value;
+      if (was) await r.remove(id);
+      return async () => { if (was) await run((q) => q.update(id, was, { ifSeq: q.get(id)?.seq ?? 0 })); };
+    }),
+    // The thing first: when a teammate was quicker, the ask that they answered is theirs to have cleared away.
+    lookAfter: async (row) => {
+      const n = now(row), was: Offer | undefined = row.offer;
+      const back = await put(n.item.owner.id === row.item.owner.id ? n : row, (item) => lookedAfterBy(item, me), "looks after it now");
+      await room?.remove(offerKey(row.key)).catch(() => { /* it counts no longer */ });
+      return async () => { await back(); if (was) await run((q) => q.update(offerKey(row.key), was)); };
+    },
+    // Somebody may have changed it while it was typed over: theirs stays, and the person is told.
+    setCare: (row, told) => care(row, (was) => (told ? careOf({ ...told, what: clean(told.what, CARE_MAX) }, me, was) : null), told ? (row.care ? "changed its regular care" : "wrote down its regular care") : "ended its regular care"),
+    caredFor: (row) => care(row, (was) => (was ? careDone(was, me, today) : null), "did its regular care"),
     // Not told in "What changed": a no is between the two of them.
     notNow: (who) => run(async (r) => { await r.update(who.key, { kind: "ask", name: who.name, ...(who.note ? { note: who.note } : {}), no: me.name }, { ifSeq: who.seq }); }),
   };

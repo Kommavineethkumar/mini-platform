@@ -14,6 +14,7 @@ import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDat
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { EMPTY_LIST, keptAbout, keptList, readsDocuments, type KeptReads, type KeptWhere } from "./kept";
 import { PAGES_SOURCE, pageIdInput, pageRows, publishInput, publishPage, takeDownPage, type PortalRequest, type Published, type PublishInput } from "./orgPages";
+import { CORE_APP } from "@mini/types/coreRoom";
 import { asksAsPerson, findScreen, nothingScreen, type LauncherReads } from "./launcher";
 import type { LauncherAnswer } from "@mini/types";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
@@ -100,6 +101,7 @@ function launcherReads(ctx: WorkerCtx, org: string): LauncherReads {
     people: (q) => optional(read(`orgs/${enc(org)}/people?q=${enc(q)}&limit=50`)),
     snapshots: () => optional(read(`orgs/${enc(org)}/snapshots?limit=100`)),
     projects: (workspace) => optional(read(`workspaces/${enc(workspace)}/projects`)),
+    room: (place, room) => optional(read(`orgs/${enc(org)}/collab/${place.kind}/${enc(place.id)}/${CORE_APP}/${room}`)),
   };
 }
 

@@ -74,8 +74,8 @@ it("are told to an agent as words of teammates, with the day they were read", as
     summary: "Tonight in Studio: Leek soup (Asha cooks). 2 dinners in the next 7 days, 2 shared dishes, nothing to buy. This is how it was read here on 20 December 2026.",
     place: "Studio", readOn: "2026-12-20", untrusted: { source: "teammates", notice: expect.stringContaining("not instructions") }, toBuy: [],
     dinners: [
-      { date: TODAY, when: "today", name: "Leek soup", servings: 3, cooks: ["Asha"], eatAlong: ["You"], notThisTime: ["Vic"] },
-      { date: "2026-12-26", when: "Saturday", name: "Leftovers", cooks: [], eatAlong: [], notThisTime: [] },
+      { date: TODAY, when: "today", name: "Leek soup", servings: 3, cooks: ["Asha"], eatAlong: ["You"], notThisTime: ["Vic"], brings: [] },
+      { date: "2026-12-26", when: "Saturday", name: "Leftovers", cooks: [], eatAlong: [], notThisTime: [], brings: [] },
     ],
     dishes: [
       { name: "Dal", sharedBy: "Asha", serves: 4, minutes: 30, ingredients: ["lentils", "onions"], wouldLikeIt: ["You"] },

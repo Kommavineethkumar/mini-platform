@@ -6,6 +6,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetUnsent } from "./unsent";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
@@ -155,7 +156,7 @@ function reset() {
 }
 
 const root = document.createElement("div");
-beforeEach(() => { reset(); world.mailError = null; document.body.append(root); });
+beforeEach(() => { reset(); forgetUnsent(); world.mailError = null; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
 
 function session(params: Record<string, string> = {}, role = "member"): Session {
@@ -246,7 +247,7 @@ describe("the list", () => {
       await act(() => { clear.dispatchEvent(new MouseEvent("click", { bubbles:true, detail:0 })); });
       await settle();
       expect(search.value).toBe("");
-      expect(button(/^All$/).getAttribute("aria-selected")).toBe("true");
+      expect(button(/^All$/).getAttribute("aria-checked")).toBe("true");
       expect(rows()).toHaveLength(3);
       expect(document.activeElement).toBe(search);
       expect(button(/^Clear filters$/)).toBeUndefined();
@@ -1402,7 +1403,7 @@ describe("sending outside (PTL-03)", () => {
       await mount();
       await act(() => button(/^New$/).click());
       const dialog = must(root.querySelector('[role="dialog"]'));
-      const mail = must([...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(el => el.textContent === "Mail"));
+      const mail = must([...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(el => el.textContent === "Mail"));
       await act(() => mail.click());
       const to = must(dialog.querySelector<HTMLInputElement>("#msg-new-to"));
       to.focus();
@@ -1726,7 +1727,7 @@ it("shows Mail recipient suggestions again on a focused edit after Escape", asyn
   await mount();
   await act(() => button(/^New$/).click());
   const dialog = must(root.querySelector('[role="dialog"]'));
-  await act(() => must([...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(el => el.textContent === "Mail")).click());
+  await act(() => must([...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(el => el.textContent === "Mail")).click());
   const to = must(dialog.querySelector<HTMLInputElement>("#msg-new-to"));
   const list = () => dialog.querySelector('[role="listbox"]');
   const subject = must(dialog.querySelector<HTMLInputElement>('input[id]:not(#msg-new-to)'));
@@ -1939,14 +1940,14 @@ it("filters Portal Mail by the current person's loaded unread rows and clears wi
   expect(unread.getAttribute("aria-pressed")).toBe("true");
   expect(keys()).toEqual(["person-unread"]);
   expect(search.value).toBe("Design review");
-  expect(button(/^Mail$/).getAttribute("aria-selected")).toBe("true");
+  expect(button(/^Mail$/).getAttribute("aria-checked")).toBe("true");
   await type(search, "Unavailable subject");
   expect(root.textContent).toContain("No unread in the loaded conversations matching these filters.");
   const clear = must(button(/^Clear filters$/));
   await act(() => clear.click());
   expect(unread.getAttribute("aria-pressed")).toBe("false");
   expect(search.value).toBe("");
-  expect(button(/^All$/).getAttribute("aria-selected")).toBe("true");
+  expect(button(/^All$/).getAttribute("aria-checked")).toBe("true");
   expect(keys()).toEqual(["person-unread", "read-copy", "bot-unread"]);
   expect(world.calls).toEqual(calls);
 });

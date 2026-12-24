@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.11.0",
+ "version": "0.15.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -44,6 +44,9 @@
   }
  ],
  "launcher": {
+  "search": {
+   "action": "sharedcosts.launcher.find.v1"
+  },
   "commands": [
    {
     "id": "add",
@@ -216,6 +219,10 @@
         "trip": {
          "type": "string",
          "description": "The id of the trip in the Trips app that these costs are for"
+        },
+        "settleBy": {
+         "type": "string",
+         "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
         },
         "shared": {
          "type": "object",
@@ -406,6 +413,10 @@
      "trip": {
       "type": "string",
       "description": "The id of the trip in the Trips app that these costs are for"
+     },
+     "settleBy": {
+      "type": "string",
+      "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
      },
      "shared": {
       "type": "object",
@@ -715,6 +726,34 @@
           ]
          }
         },
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "what": {
+            "type": "string"
+           },
+           "amount": {
+            "type": "number",
+            "description": "What it cost, in the cost's currency"
+           },
+           "for": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            },
+            "description": "Who had it, by name"
+           }
+          },
+          "required": [
+           "what",
+           "amount",
+           "for"
+          ]
+         },
+         "description": "The items of a bill that is split by who had what; split is amounts then"
+        },
         "rate": {
          "type": "string"
         },
@@ -816,6 +855,10 @@
      "trip": {
       "type": "string",
       "description": "The id of the trip in the Trips app that these costs are for"
+     },
+     "settleBy": {
+      "type": "string",
+      "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
      },
      "shared": {
       "type": "object",
@@ -1116,6 +1159,34 @@
       },
       "description": "Each person's share, when split is parts, amounts or percent."
      },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ]
+        },
+        "for": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Who had it, by name. Without it, everyone in the group."
+        }
+       },
+       "required": [
+        "amount"
+       ]
+      },
+      "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+     },
      "currency": {
       "type": "string",
       "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
@@ -1225,6 +1296,34 @@
           "part"
          ]
         }
+       },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
        },
        "rate": {
         "type": "string"
@@ -1361,6 +1460,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -1547,6 +1650,34 @@
       },
       "description": "Each person's share, when split is parts, amounts or percent."
      },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ]
+        },
+        "for": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Who had it, by name. Without it, everyone in the group."
+        }
+       },
+       "required": [
+        "amount"
+       ]
+      },
+      "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+     },
      "currency": {
       "type": "string",
       "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
@@ -1660,6 +1791,34 @@
           "part"
          ]
         }
+       },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
        },
        "rate": {
         "type": "string"
@@ -1796,6 +1955,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -1985,6 +2148,34 @@
          ]
         }
        },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
+       },
        "rate": {
         "type": "string"
        },
@@ -2120,6 +2311,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -2317,6 +2512,34 @@
          ]
         }
        },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
+       },
        "rate": {
         "type": "string"
        },
@@ -2452,6 +2675,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -2645,6 +2872,34 @@
          ]
         }
        },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
+       },
        "rate": {
         "type": "string"
        },
@@ -2780,6 +3035,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -2997,6 +3256,34 @@
          ]
         }
        },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
+       },
        "rate": {
         "type": "string"
        },
@@ -3132,6 +3419,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -3344,6 +3635,34 @@
          ]
         }
        },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
+       },
        "rate": {
         "type": "string"
        },
@@ -3479,6 +3798,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -3672,6 +3995,34 @@
          ]
         }
        },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
+       },
        "rate": {
         "type": "string"
        },
@@ -3807,6 +4158,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -3996,6 +4351,34 @@
          ]
         }
        },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
+       },
        "rate": {
         "type": "string"
        },
@@ -4131,6 +4514,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -4324,6 +4711,34 @@
          ]
         }
        },
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "What it cost, in the cost's currency"
+          },
+          "for": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Who had it, by name"
+          }
+         },
+         "required": [
+          "what",
+          "amount",
+          "for"
+         ]
+        },
+        "description": "The items of a bill that is split by who had what; split is amounts then"
+       },
        "rate": {
         "type": "string"
        },
@@ -4459,6 +4874,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -4641,6 +5060,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -4733,7 +5156,7 @@
   {
    "id": "sharedcosts.group.update.v1",
    "title": "Change a group",
-   "description": "Renames a group, archives it or takes it out of the archive, or changes its currency while it has no costs.",
+   "description": "Renames a group, archives it or takes it out of the archive, sets the day everyone settles up by, or changes its currency while it has no costs.",
    "input": {
     "type": "object",
     "properties": {
@@ -4759,6 +5182,10 @@
       "type": "string",
       "maxLength": 64,
       "description": "The id of the trip in the Trips app that these costs are for. Empty takes the link away."
+     },
+     "settleBy": {
+      "type": "string",
+      "description": "A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away."
      }
     },
     "required": [
@@ -4820,6 +5247,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -4982,6 +5413,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -5142,6 +5577,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -5314,6 +5753,10 @@
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
        },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -5479,6 +5922,10 @@
        "trip": {
         "type": "string",
         "description": "The id of the trip in the Trips app that these costs are for"
+       },
+       "settleBy": {
+        "type": "string",
+        "description": "The day the group agreed to settle up by, YYYY-MM-DD. Not there once everyone was even"
        },
        "shared": {
         "type": "object",
@@ -5814,12 +6261,355 @@
    "handler": "worker"
   },
   {
+   "id": "sharedcosts.import.preview.v1",
+   "title": "Check a file of shared costs before importing",
+   "description": "Says what importing the CSV export of a Splitwise group, or a file Shared costs saved, would add, what is already here and what is left out and why. Changes nothing.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "The content of the CSV file.",
+      "maxLength": 1000000
+     },
+     "name": {
+      "type": "string",
+      "description": "The file's name. A new group is named after it.",
+      "maxLength": 200
+     },
+     "me": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Which of the people in the file keeps this group, by place: the first is 0. Left out, it is known from the file or from the person's own name."
+     },
+     "target": {
+      "type": "string",
+      "description": "The group it goes to, by its id, or “new”. Left out: the group that has everyone in the file, else a new one.",
+      "maxLength": 80
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "adds": {
+      "type": "integer"
+     },
+     "message": {
+      "type": "string"
+     },
+     "sample": {
+      "type": "array",
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "description": "The first of what would be added"
+     },
+     "notes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "What is already here and what does not come along"
+     },
+     "leftOut": {
+      "type": "integer"
+     },
+     "leftReasons": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "leftRows": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "line": {
+         "type": "integer"
+        },
+        "text": {
+         "type": "string"
+        },
+        "reason": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text",
+        "reason"
+       ]
+      }
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The people in the file"
+     },
+     "me": {
+      "type": "integer",
+      "description": "Which of them is the person, -1 when that is not clear"
+     },
+     "targets": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "value": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "value",
+        "label"
+       ]
+      },
+      "description": "The groups it can go to"
+     },
+     "target": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "adds",
+     "message",
+     "sample",
+     "notes",
+     "leftOut",
+     "leftReasons",
+     "leftRows",
+     "people",
+     "me",
+     "targets",
+     "target"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.import.v1",
+   "title": "Import shared costs",
+   "description": "Adds the costs and payments of a Splitwise group's CSV export, or of a file Shared costs saved, to a group or to a new one. Entries that are already here are not added again. Check it first with sharedcosts.import.preview.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "The content of the CSV file.",
+      "maxLength": 1000000
+     },
+     "name": {
+      "type": "string",
+      "description": "The file's name. A new group is named after it.",
+      "maxLength": 200
+     },
+     "me": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Which of the people in the file keeps this group, by place: the first is 0. Left out, it is known from the file or from the person's own name."
+     },
+     "target": {
+      "type": "string",
+      "description": "The group it goes to, by its id, or “new”. Left out: the group that has everyone in the file, else a new one.",
+      "maxLength": 80
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "added": {
+      "type": "integer"
+     },
+     "alreadyHere": {
+      "type": "integer"
+     },
+     "leftOut": {
+      "type": "integer"
+     },
+     "group": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: one of Shared costs's own actions and its input, with what it does. Mini's bar offers it on the person's press."
+     }
+    },
+    "required": [
+     "id",
+     "added",
+     "alreadyHere",
+     "leftOut",
+     "message"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Adds the costs in {name} that are not here yet; Undo takes them back"
+   }
+  },
+  {
+   "id": "sharedcosts.import.undo.v1",
+   "title": "Take back an import",
+   "description": "Removes the entries one import added, and the group it made. Entries the person changed since then stay.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The import's id, from sharedcosts.import.v1 or sharedcosts.import.last.v1."
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "removed": {
+      "type": "integer"
+     },
+     "deletedGroup": {
+      "type": "string",
+      "description": "The id of a group that went away with it"
+     },
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "removed",
+     "message"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Removes the entries that import added, except the ones changed since"
+   }
+  },
+  {
+   "id": "sharedcosts.import.last.v1",
+   "title": "See the last import",
+   "description": "The last file that was imported and can still be taken back, or null.",
+   "input": {
+    "type": "object",
+    "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "last": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "group": {
+        "type": "string"
+       },
+       "count": {
+        "type": "integer"
+       },
+       "at": {
+        "type": "integer"
+       }
+      }
+     }
+    },
+    "required": [
+     "last"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "sharedcosts.launcher.balances.v1",
    "title": "Who owes whom, for the launcher",
    "description": "The groups in use as a launcher screen.",
    "input": {
     "type": "object",
     "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "additionalProperties": true
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.launcher.find.v1",
+   "title": "Find a group in the launcher",
+   "description": "The groups in use by name and by who is in them, for Mini's launcher.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     }
+    }
    },
    "output": {
     "type": "object",

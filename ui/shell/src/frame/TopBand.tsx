@@ -2,9 +2,9 @@ import { stageInstant } from "./instantSidebar";
 import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { batch, effect, signal } from "@preact/signals";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
-import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
+import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, itemTitle, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
 import { sidebarGlidingIn, sidebarGlidingOut } from "./sidebarSlide";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
@@ -59,7 +59,7 @@ import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
-import { centredRoom } from "./voice/geometry";
+import { TITLE_NAME_MAX, centredRoom, pillShift, titleTaken } from "./voice/geometry";
 import { SeasonChip } from "./SeasonChip";
 import { TabletRoomsButton } from "./TabletRooms";
 
@@ -170,6 +170,8 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   // The window count is drawn for the eye only; the same news reaches assistive tech as the button's description.
   const note = !live && others > 0 ? `${others} other window${others === 1 ? "" : "s"} open` : "";
   const noteId = useId();
+  // The kit's tip, as on the buttons beside it: the system's own came up over the open menu.
+  const { anchor: { ref: tipRef, ...anchor }, tip } = useTooltip({ label: "Controls: presenting, Do Not Disturb, windows" });
   const close = () => { setAt(null); setDndPick(false); setQuietPick(false); };
   const place = (el: HTMLElement) => { const r = el.getBoundingClientRect(); setAt({ x: r.right - 248, y: r.bottom + 6 }); };
   const open = (e: MouseEvent) => {
@@ -186,11 +188,12 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   }, [ask]);
   return (
     <span class="tb-ctl nodrag">
-      <button ref={btn} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-describedby={note ? noteId : undefined} aria-haspopup="menu" aria-expanded={!!at} title="Controls: presenting, Do Not Disturb, windows" onClick={(e) => open(e as unknown as MouseEvent)}>
+      <button ref={(el) => { btn.current = el; tipRef(el); }} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-haspopup="menu" aria-expanded={!!at} {...anchor} aria-describedby={note ? noteId : undefined} onClick={(e) => open(e as unknown as MouseEvent)}>
         <Icon name="sliders" size={BAND_ICON} />
         {live && <span class="tb-ctl-dot" aria-hidden="true" />}
-        {others > 0 && !live && <span class="tb-act-n num" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
+        {others > 0 && !live && <span class="quiet-n" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
       </button>
+      {tip}
       {note && <span id={noteId} hidden>{note}</span>}
       {at && (
         <Popover x={at.x} y={at.y} width={248} label="Controls" onClose={close}>
@@ -203,8 +206,9 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
               : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
           {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
           {!dndPick && !quietPick && <FocusMenuItems close={close} />}
-          {!focusMode && <MenuSep />}
-          {!focusMode && <MenuItem icon="columns" sub={others ? `Other windows and runtimes · ${others} open` : "Other windows and runtimes"} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
+          {/* With no other window there is nothing to switch to: the key and the command still open it. */}
+          {!focusMode && (others > 0 || relayInMenu) && <MenuSep />}
+          {!focusMode && others > 0 && <MenuItem icon="window" sub={`${others} other ${others === 1 ? "window is" : "windows are"} open`} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
           {relayInMenu && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>{REMOTE_LABEL}</MenuItem>}
         </Popover>
       )}
@@ -313,6 +317,12 @@ function ShowSidebarButton({ hidden }: { hidden: boolean }) {
   );
 }
 
+/**
+ * Where the band writes what the card and the voice chip read. On the shell, never the root: a value on the root made the browser
+ * work out and draw the whole window again, every row of the sidebar with it, at each switch between apps (restyleCost.test.ts).
+ */
+const shellOf = (el: HTMLElement | null): HTMLElement => el?.closest<HTMLElement>(".shell") ?? document.documentElement;
+
 export function TopBand() {
   // Zero redundancy: a view is named once. Alone on the stage (store `soloPane`) the band names it and carries its
   // controls; among others each pane names itself, so the band only says what nothing else on screen does: the
@@ -370,22 +380,26 @@ export function TopBand() {
   const spaceRef = useRef<HTMLSpanElement>(null);
   // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
   useEffect(() => { wireToolbar(); }, []);
-  // The page's own colour in the card's strip (state/cardInk.ts): three variables on the root, only while a Browser is hosted.
-  useEffect(() => wireCardInk(document.documentElement, pageCardInk), []);
+  // The page's own colour in the card's strip (state/cardInk.ts): three variables on the shell, only while a Browser is hosted.
+  useEffect(() => wireCardInk(document.documentElement, pageCardInk, undefined, shellOf(headerRef.current)), []);
   const bv = bandView.value;
   const workspaceNamed = sidebarMode.value === "full" || (!bv && !solo && !!workspace);
   const bandRoom = useBandRooms(headerRef, !!bv);
   const bandFit = useBandFit(bv, bandRoom);
   const hideLayouts = bandHidesLayouts.value;
   const stripApp = topbarStrip.value?.appId;
+  const measureTitle = useRef<(() => void) | null>(null);
   // The shell's microphone chip sits left of the band's right-hand controls, wherever they end up (voice/voice.css `.vi-mic`).
   useEffect(() => {
     const el = rightRef.current;
     if (!el) return;
-    const root = document.documentElement;
+    const shell = shellOf(el);
     const free = spaceRef.current, band = headerRef.current;
     let lastRight = -1;
     let lastRoom = -1;
+    let lastTitle = "";
+    let lastShift = 0;
+    const pill = band?.querySelector<HTMLElement>(".tb-center > *");
     const write = (entries?: ResizeObserverEntry[]) => {
       if (band?.parentElement?.classList.contains("sb-anim")) return;
       const checkRight = !entries || entries.some((e) => e.target === el);
@@ -393,30 +407,62 @@ export function TopBand() {
         const rw = Math.round(el.getBoundingClientRect().width);
         if (rw !== lastRight) {
           lastRight = rw;
-          root.style.setProperty("--tb-right-w", `${rw}px`);
+          shell.style.setProperty("--tb-right-w", `${rw}px`);
         }
       }
       // The widest pill that fits in the middle of the band without covering the buttons either side (styles.css `.island-wrap`).
       // Written on the band itself (not :root) so resizing the band during sidebar transitions never invalidates the whole shell's styles.
       if (free && band) {
-        const room = centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect());
+        const b = band.getBoundingClientRect(), f = free.getBoundingClientRect();
+        // The title takes all the band has left of the pill (styles.css `.tb-title`), but the pill's own room only leaves it the
+        // view's name: otherwise a long title would hold the pill at the width it has now.
+        const title = band.querySelector<HTMLElement>(".tb-title");
+        let left = f.left;
+        if (title && b.width > 0 && title.getClientRects().length) {
+          const t = title.getBoundingClientRect(), after = f.left - t.right;
+          const name = title.querySelector<HTMLElement>(".app, .a");
+          const named = name ? Math.min(TITLE_NAME_MAX, Math.ceil(name.getBoundingClientRect().left - t.left + name.scrollWidth) + 1) : 0;
+          left = Math.min(f.left, t.left + named + after);
+          const taken = titleTaken({ lead: t.left - b.left, after, pill: pill?.getBoundingClientRect().width ?? 0 });
+          // Half the band is a percentage, so the title follows a gliding sidebar or a resize without another measure. Under Liquid
+          // Glass the title's box is its own capsule, not the band, so there it is written out.
+          const cs = getComputedStyle(band), pads = (Number.parseFloat(cs.paddingLeft) || 0) + (Number.parseFloat(cs.paddingRight) || 0);
+          const boxed = title.parentElement !== band && getComputedStyle(title.parentElement!).display !== "contents";
+          const most = boxed ? `${Math.floor(b.width / 2 - taken)}px` : `calc(50% - ${Math.ceil(taken - pads / 2)}px)`;
+          const next = `max(${named}px, ${most})`;
+          if (next !== lastTitle) { lastTitle = next; band.style.setProperty("--tb-title-w", next); }
+        }
+        const room = centredRoom(b, { left, right: f.right });
         if (room !== lastRoom) {
           lastRoom = room;
           band.style.setProperty("--tb-room-w", `${room}px`);
         }
+        // Beside a long row of an app's own buttons the band's middle is taken: the pill then stands just before them.
+        const c = pill?.parentElement?.getBoundingClientRect();
+        const shift = c && pill ? pillShift(c.left + c.width / 2, f, pill.getBoundingClientRect().width) : 0;
+        if (shift !== lastShift) {
+          lastShift = shift;
+          if (shift) band.style.setProperty("--tb-pill-x", `${shift}px`);
+          else band.style.removeProperty("--tb-pill-x");
+        }
       }
     };
     write();
-    // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
-    const clear = () => { root.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); };
+    measureTitle.current = () => write([]);
+    // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the shell.
+    const clear = () => { shell.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); band?.style.removeProperty("--tb-pill-x"); band?.style.removeProperty("--tb-title-w"); measureTitle.current = null; };
     const onSettled = () => write();
     window.addEventListener("mini:sidebar-settled", onSettled);
     if (typeof ResizeObserver === "undefined") return () => { window.removeEventListener("mini:sidebar-settled", onSettled); clear(); };
     const ro = new ResizeObserver((entries) => write(entries));
     ro.observe(el);
     if (free) ro.observe(free);
+    if (pill) ro.observe(pill);
     return () => { window.removeEventListener("mini:sidebar-settled", onSettled); ro.disconnect(); clear(); };
   }, []);
+  // Another view may have a longer name while its title keeps the same width, which no observer sees.
+  const named = solo ? itemTitle(solo).app : title;
+  useLayoutEffect(() => { measureTitle.current?.(); }, [named, solo?.id, bv?.itemId]);
   return (
     <>
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" {...swipe} onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
@@ -438,8 +484,8 @@ export function TopBand() {
           </>
         ) : title ? (
           <div class="tb-title" aria-live="off" data-mini-region="shell.topband.title" data-mini-region-label="Title">
-            <div class="a">{title}</div>
-            {sub && <div class="b">{sub}</div>}
+            <div class="a" dir="auto">{title}</div>
+            {sub && <div class="b" dir="auto">{sub}</div>}
           </div>
         ) : null}
       </div>
@@ -487,8 +533,9 @@ export function TopBand() {
         <LayoutPickerButton />
       </div>}
       {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}
-      {/* Rests quiet until hovered or focused, unless editing; the Layout picker has the same row (Mod+Shift+E). */}
-      <span data-rest={isEditing.value ? undefined : "hover"}><EditLayoutButton /></span>
+      {/* While editing, or when the layout buttons beside it are hidden or away; otherwise their menu has Edit layout (Mod+Shift+E),
+          so the band says it once. */}
+      {(isEditing.value || focusMode || hideLayouts || winW.value <= 720) && <EditLayoutButton />}
       <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} now={status.now} />
       <IconButton icon="agent" size={BAND_ICON} label={agentOpen ? "Close agent panel" : "Open agent panel"} color={agentOpen ? "var(--agent-mark, var(--agent))" : "var(--card-ink-muted, var(--muted))"} active={agentOpen} onClick={toggleAgentPanel} />
       </div>

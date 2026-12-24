@@ -197,7 +197,7 @@ export function App() {
   const go = useCallback((params: unknown) => {
     const place = placeOf(params);
     if (!place) return;
-    if (place.tab) { search.close(); setTab(place.tab); setSiteId(null); setMarksOn(!!place.marks); }
+    if (place.tab) { search.close(); setTab(place.tab); setSiteId(place.site ?? null); setMarksOn(!!place.marks); }
     if (place.reading) { from.current = null; setReading(place.reading); if (place.reading.kind === "post") void store.mark([place.reading], true); }
     if (place.mark) { const mark = place.mark; void store.renewMarked().then(() => setAsked(mark)); }
     if (place.add) setAdd(place.add);
@@ -238,7 +238,7 @@ export function App() {
         if (at >= 0) to?.click();
         return;
       }
-      const at = all.indexOf(document.activeElement as HTMLElement), stop = all.findIndex((r) => r.tabIndex === 0);
+      const here = document.activeElement as HTMLElement | null, at = all.indexOf((here?.closest(".row-end")?.closest(".row")?.querySelector("[data-row]") ?? here) as HTMLElement), stop = all.findIndex((r) => r.tabIndex === 0);
       const to = at >= 0 ? all[Math.max(0, Math.min(all.length - 1, at + by))] : all[Math.max(0, stop)];
       to?.focus({ preventScroll: true });
       to?.closest(".row")?.scrollIntoView?.({ block: "nearest" });
@@ -296,10 +296,11 @@ export function App() {
             <span class="grow" />
             <span class="to-search"><IconButton icon="search" label="Search" shortcut="/" onClick={openSearch} /></span>
             <MoreMenu>{(close) => <>
-              <MenuItem icon="refresh" shortcut="R" disabled={state.looking || !state.sites.length} onClick={() => { close(); void store.look(); }}>Look for new posts</MenuItem>
+              {/* Nothing followed yet, nothing to look for: these come with the first site. */}
+              {state.sites.length > 0 && <><MenuItem icon="refresh" shortcut="R" disabled={state.looking} onClick={() => { close(); void store.look(); }}>Look for new posts</MenuItem>
               <MenuItem icon="check" disabled={!unread} onClick={() => { close(); void store.markAll(); }}>Mark all as read</MenuItem>
-              {state.sites.length > 0 && <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words" }); }}>Words to watch or leave out</MenuItem>}
-              <MenuSep />
+              <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words" }); }}>Words to watch or leave out</MenuItem>
+              <MenuSep /></>}
               <MenuItem icon="upload" disabled={bringer.busy} onClick={() => { close(); setBringing(true); }}>Bring sites from another reader</MenuItem>
               {state.sites.length > 0 && <MenuItem icon="download" onClick={() => { close(); takeSites(store); }}>Take your sites with you</MenuItem>}
               <MenuSep />
