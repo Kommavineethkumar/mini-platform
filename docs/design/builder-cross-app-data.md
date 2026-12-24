@@ -45,8 +45,8 @@ Nothing in Rust was changed.
 - **Not run against a real host.** Everything is tested with a stubbed Mini. That an app actor's call to another app's
   `sideEffect: "none"` action is allowed without a further question, once the install is approved, is read from the
   docs and `dispatch.rs`, not exercised.
-- **Changes to an app** do not show the model the catalog (only the planner sees it, and it runs for new apps), so a
-  change can keep or drop a use but will rarely add one well.
+- **Changes to an app** are shown the actions the change's own words name (`catalogText(…, matchingOnly)`), and none when
+  they name none, so "add my notes to this" can be made but "make it green" carries no list.
 - **The preview shows the empty state**, never the person's real data. Builder could read the data itself to fill the
   preview, but that would put the person's notes into unreviewed generated code, so it does not.
 - **Output shapes** are only as good as each action's `output` schema; many say just `{type: "object"}`.

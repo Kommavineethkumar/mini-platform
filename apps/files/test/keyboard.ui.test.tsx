@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { draftKey } from "../src/draftKeep";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 import { menuItem, moreButton } from "./menus";
@@ -40,9 +41,10 @@ vi.mock("../src/api", () => {
     },
   };
 });
-const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn() }));
+const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), settings: {} as Record<string, unknown> }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "fixture" },
+  get settings() { return sdk.settings; },
   view: { params: {}, slot: "full-page" },
   on: () => () => {},
   handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
@@ -57,7 +59,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const root = document.body.appendChild(document.createElement("div"));
 afterEach(async () => {
   await act(() => render(null, root));
-  sdk.saved.clear(); sdk.toast.mockClear(); sdk.kvSet.mockClear();
+  sdk.saved.clear(); sdk.toast.mockClear(); sdk.kvSet.mockClear(); sdk.settings = {};
 });
 
 async function mount(files: Record<string, string>) {
@@ -75,8 +77,8 @@ const press = async (el: HTMLElement) => { await act(async () => { el.focus(); e
 const fileAction = async (name: string) => { await press(need(moreButton(root, "file"), "file More")); await press(need(menuItem(name), name)); };
 const list = () => need(root.querySelector<HTMLElement>('[role="listbox"]'), "list");
 const cursor = () => list().querySelector('[aria-selected="true"]')?.getAttribute("title");
-const key = async (name: string) => {
-  const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+const key = async (name: string, init: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent("keydown", { key: name, ...init, bubbles: true, cancelable: true });
   await act(async () => { focused().dispatchEvent(event); });
   await settle();
   return event;
@@ -103,6 +105,42 @@ it("jumps to the ends of the list with Home and End and opens a folder with Spac
   list().focus();
   await key(" ");
   await vi.waitFor(() => expect(list().textContent).toContain("inside.md"));
+});
+
+it("keeps Space, Home and End clear of picking several files: Space picks, Shift with an end picks up to it", async () => {
+  sdk.settings = { labsPick: true };
+  await mount({ "a.md": "a", "b.md": "b", "c.md": "c", "d.md": "d" });
+  const picked = () => [...list().querySelectorAll('[aria-selected="true"]')].map((row) => row.getAttribute("title"));
+  list().focus();
+  await key("Home");
+  await key("ArrowDown");
+  expect(picked()).toEqual([]);
+  await key(" ");
+  expect(picked()).toEqual(["b.md"]);
+  await key("End", { shiftKey: true });
+  expect(picked()).toEqual(["b.md", "c.md", "d.md"]);
+  await key("Home");
+  expect(picked()).toEqual(["b.md", "c.md", "d.md"]);
+  expect(list().querySelector(".at-cursor")?.getAttribute("title")).toBe("a.md");
+});
+
+it("leaves focus in the list when unsaved edits come back with the file it moves to", async () => {
+  await mount({ "a.md": "a", "b.md": "b" });
+  await opened("a.md");
+  sdk.saved.set(`fixture:${draftKey("b.md")}`, { path: "b.md", text: "typed", base: "b" });
+  list().focus();
+  await key("ArrowDown");
+  await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>(".text-preview textarea")?.value).toBe("typed"));
+  expect(focused()).toBe(list());
+});
+
+it("lets Tab reach a Markdown page and its text, so the arrow keys can scroll them", async () => {
+  sdk.settings = { labsPreviews: true };
+  await mount({ "a.md": "# One\n\nWords" });
+  await opened("a.md");
+  await vi.waitFor(() => expect(root.querySelector<HTMLElement>(".pv-scroll")?.tabIndex).toBe(0));
+  expect(root.querySelector(".text-preview")?.hasAttribute("tabindex")).toBe(false);
+  expect(readFileSync("src/previews/previews.css", "utf8")).toMatch(/\.pv-scroll:focus-visible \{ outline: 2px solid var\(--focus-ring\); outline-offset: -2px; \}/);
 });
 
 it("starts an edit in the text and returns to Edit when it is cancelled or saved", async () => {

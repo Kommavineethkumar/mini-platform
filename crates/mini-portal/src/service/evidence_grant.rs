@@ -200,7 +200,7 @@ struct Parties {
 }
 
 impl Parties {
-    fn of(tx: &mut dyn Tx, user: &User, order: WorkOrderRow, lender_id: &str, borrower_id: &str) -> MiniResult<Self> {
+    fn of(tx: &mut Tx<'_>, user: &User, order: WorkOrderRow, lender_id: &str, borrower_id: &str) -> MiniResult<Self> {
         let lender = workspace(tx, lender_id)?;
         let borrower = workspace(tx, borrower_id)?;
         Ok(Self {
@@ -229,7 +229,7 @@ fn workable(status: WorkOrderStatus) -> bool {
 }
 
 /// The order, for someone who can see either of its teams. Anyone else is told it does not exist.
-fn order_for(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<WorkOrderRow> {
+fn order_for(tx: &mut Tx<'_>, user: &User, work_order_id: &str) -> MiniResult<WorkOrderRow> {
     let gone = || MiniError::not_found("Work order not found.");
     let order = tx.work_order_by_id(work_order_id)?.ok_or_else(gone)?;
     let sees = in_ws(tx, user, Perm::ViewWorkspace, &order.from_workspace_id)? || in_ws(tx, user, Perm::ViewWorkspace, &order.to_workspace_id)?;
@@ -244,7 +244,7 @@ fn decode(row: &EvidenceGrantRow) -> MiniResult<Grant> {
     serde_json::from_str(&row.body).map_err(|e| MiniError::internal(format!("evidence grant {} is unreadable: {e}", row.id)))
 }
 
-fn save(tx: &mut dyn Tx, org_id: &str, g: &Grant, now: i64) -> MiniResult<()> {
+fn save(tx: &mut Tx<'_>, org_id: &str, g: &Grant, now: i64) -> MiniResult<()> {
     let body = serde_json::to_string(g).map_err(|e| MiniError::internal(e.to_string()))?;
     tx.put_evidence_grant(&EvidenceGrantRow {
         org_id: org_id.into(),
@@ -257,7 +257,7 @@ fn save(tx: &mut dyn Tx, org_id: &str, g: &Grant, now: i64) -> MiniResult<()> {
     })
 }
 
-fn load(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(Grant, EvidenceGrantRow, Parties)> {
+fn load(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<(Grant, EvidenceGrantRow, Parties)> {
     let gone = || MiniError::not_found("Evidence grant not found.");
     let row = tx.evidence_grant(id)?.ok_or_else(gone)?;
     let g = decode(&row)?;
@@ -282,7 +282,7 @@ fn run_id(raw: &str) -> MiniResult<String> {
 
 /// Which of the order's teams lends and which borrows: `(lender, borrower)` workspace ids. The lender is a team
 /// the caller works in; the borrower is the other one.
-fn direction(tx: &mut dyn Tx, user: &User, order: &WorkOrderRow, to: Option<&str>) -> MiniResult<(String, String)> {
+fn direction(tx: &mut Tx<'_>, user: &User, order: &WorkOrderRow, to: Option<&str>) -> MiniResult<(String, String)> {
     let (a, b) = (&order.from_workspace_id, &order.to_workspace_id);
     let outsider = || MiniError::forbidden("Only someone working in one of the work order's two teams can lend evidence on it.");
     let (lender, borrower) = match to.map(str::trim).filter(|t| !t.is_empty()) {
@@ -303,7 +303,7 @@ fn direction(tx: &mut dyn Tx, user: &User, order: &WorkOrderRow, to: Option<&str
 }
 
 /// The snapshot to lend from: one the caller shared, still live, and not tied to some other workspace.
-fn source(tx: &mut dyn Tx, user: &User, order: &WorkOrderRow, lender_id: &str, snapshot_id: &str, now: i64) -> MiniResult<SnapshotRow> {
+fn source(tx: &mut Tx<'_>, user: &User, order: &WorkOrderRow, lender_id: &str, snapshot_id: &str, now: i64) -> MiniResult<SnapshotRow> {
     let snap = tx
         .snapshot_by_id(snapshot_id.trim())?
         .filter(|s| s.org_id == order.org_id && s.created_by == user.id)
@@ -360,7 +360,7 @@ fn excerpt(content: &str, from: Option<usize>, to: Option<usize>) -> MiniResult<
 
 /// When the grant stops. Never later than its snapshot does, than the org's snapshot retention allows for
 /// something shared now, or than 30 days.
-fn expiry(tx: &mut dyn Tx, snap: &SnapshotRow, raw: Option<i64>, now: i64) -> MiniResult<i64> {
+fn expiry(tx: &mut Tx<'_>, snap: &SnapshotRow, raw: Option<i64>, now: i64) -> MiniResult<i64> {
     let retention = snapshots::Retention::of(tx, &snap.org_id, now)?;
     let latest = [Some(snap.expires_at), retention.max_expiry, Some(now + MAX_WINDOW_MS)].into_iter().flatten().min().unwrap_or(now + MAX_WINDOW_MS);
     match raw {
@@ -376,7 +376,7 @@ fn expiry(tx: &mut dyn Tx, snap: &SnapshotRow, raw: Option<i64>, now: i64) -> Mi
 
 /// Everything a grant would be, checked, without storing it. A preview and a real grant are built by this one
 /// function, so the lender is shown exactly what would be lent.
-fn draft(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: GrantIn, now: i64) -> MiniResult<(Grant, Parties)> {
+fn draft(tx: &mut Tx<'_>, user: &User, work_order_id: &str, input: GrantIn, now: i64) -> MiniResult<(Grant, Parties)> {
     let order = order_for(tx, user, work_order_id)?;
     if !workable(order.status) {
         return Err(conflict(format!("This work order is {}; evidence can only be lent while its work is still open.", order.status.as_str())));
@@ -419,7 +419,7 @@ enum SourceState {
     Unavailable,
 }
 
-fn source_state(tx: &mut dyn Tx, g: &Grant, now: i64) -> MiniResult<SourceState> {
+fn source_state(tx: &mut Tx<'_>, g: &Grant, now: i64) -> MiniResult<SourceState> {
     Ok(match tx.snapshot_lifecycle_dates(&g.source.snapshot_id)? {
         Some((_, Some(_))) => SourceState::Revoked,
         Some((expires, None)) if expires <= now => SourceState::Expired,
@@ -428,7 +428,7 @@ fn source_state(tx: &mut dyn Tx, g: &Grant, now: i64) -> MiniResult<SourceState>
     })
 }
 
-fn status(tx: &mut dyn Tx, p: &Parties, g: &Grant, now: i64, source: SourceState) -> MiniResult<Status> {
+fn status(tx: &mut Tx<'_>, p: &Parties, g: &Grant, now: i64, source: SourceState) -> MiniResult<Status> {
     if g.state == State::Revoked {
         return Ok(Status::Revoked);
     }
@@ -481,7 +481,7 @@ fn retention_view(stored: bool, source: SourceState, status: Status) -> Value {
     })
 }
 
-fn view(tx: &mut dyn Tx, user: &User, p: &Parties, g: &Grant, updated_at: i64, now: i64) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, user: &User, p: &Parties, g: &Grant, updated_at: i64, now: i64) -> MiniResult<Value> {
     let stored = !g.id.is_empty();
     let source = source_state(tx, g, now)?;
     let status = status(tx, p, g, now, source)?;
@@ -535,7 +535,7 @@ fn view(tx: &mut dyn Tx, user: &User, p: &Parties, g: &Grant, updated_at: i64, n
 
 /// Add lifecycle metadata only. Reading the timeline does not read an excerpt or increase its use count.
 pub(super) fn append_timeline(
-    tx: &mut dyn Tx, user: &User, work_order_id: &str, events: &mut Vec<super::work_orders::timeline::Event>,
+    tx: &mut Tx<'_>, user: &User, work_order_id: &str, events: &mut Vec<super::work_orders::timeline::Event>,
 ) -> MiniResult<usize> {
     use super::work_orders::timeline::{Event, Source};
     let order = order_for(tx, user, work_order_id)?;
@@ -564,7 +564,7 @@ pub(super) fn append_timeline(
 }
 
 /// `GET /work-orders/{id}/evidence-grants` - every grant made on the order, newest first.
-pub fn list(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, work_order_id: &str) -> MiniResult<Value> {
     let order = order_for(tx, user, work_order_id)?;
     let now = now_ms();
     let mut out = Vec::new();
@@ -581,7 +581,7 @@ fn report_reference_terms(g: &Grant, order: &str, borrower: &str, run: &str) -> 
 }
 
 pub(super) fn report_reference_choices(
-    tx: &mut dyn Tx, user: &User, order: &WorkOrderRow, borrower: &str, run: &str, now: i64,
+    tx: &mut Tx<'_>, user: &User, order: &WorkOrderRow, borrower: &str, run: &str, now: i64,
 ) -> MiniResult<Vec<Value>> {
     let mut choices = Vec::new();
     for row in tx.evidence_grants_for_work_order(&order.id)? {
@@ -600,7 +600,7 @@ pub(super) fn report_reference_choices(
 /// Recording a reference cannot open the grant or extend its term. It is a declared report
 /// reference for a grant that actually has a prior checked read, not proof the model used it.
 pub(super) fn validate_report_reference(
-    tx: &mut dyn Tx, user: &User, order: &str, borrower: &str, id: &str, run: &str, now: i64,
+    tx: &mut Tx<'_>, user: &User, order: &str, borrower: &str, id: &str, run: &str, now: i64,
 ) -> MiniResult<()> {
     let unavailable = || conflict("A cited grant is no longer available for this report. Review the evidence references and submit again.");
     let (g, _, parties) = match load(tx, user, id) {
@@ -620,7 +620,7 @@ pub(super) fn validate_report_reference(
 
 /// Live access status for only the grant IDs already stored with a selected report.
 pub(super) fn report_reference_status(
-    tx: &mut dyn Tx, user: &User, order: &str, ids: &[String], now: i64,
+    tx: &mut Tx<'_>, user: &User, order: &str, ids: &[String], now: i64,
 ) -> MiniResult<Vec<Value>> {
     ids.iter().map(|id| {
         let absent = || json!({"id":id,"sourceState":"unavailable","excerptRead":"unavailable","recordedReads":null});
@@ -640,7 +640,7 @@ pub(super) fn report_reference_status(
 }
 
 /// Metadata-only view of a work order's evidence, including active grants without their excerpts.
-pub fn lifecycle(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Value> {
+pub fn lifecycle(tx: &mut Tx<'_>, user: &User, work_order_id: &str) -> MiniResult<Value> {
     let order = order_for(tx, user, work_order_id)?;
     let now = now_ms();
     let accepted = if order.status == WorkOrderStatus::Delivered {
@@ -668,31 +668,31 @@ pub fn lifecycle(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResul
 }
 
 /// `GET /evidence-grants/{id}`
-pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     get_at(tx, user, id, now_ms())
 }
 
-pub fn get_at(tx: &mut dyn Tx, user: &User, id: &str, now: i64) -> MiniResult<Value> {
+pub fn get_at(tx: &mut Tx<'_>, user: &User, id: &str, now: i64) -> MiniResult<Value> {
     let (g, row, p) = load(tx, user, id)?;
     Ok(json!({"grant": view(tx, user, &p, &g, row.updated_at, now)?}))
 }
 
 /// `POST /work-orders/{id}/evidence-grants/preview` - what a grant would hand over, without making one.
-pub fn preview(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: GrantIn) -> MiniResult<Value> {
+pub fn preview(tx: &mut Tx<'_>, user: &User, work_order_id: &str, input: GrantIn) -> MiniResult<Value> {
     preview_at(tx, user, work_order_id, input, now_ms())
 }
 
-pub fn preview_at(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: GrantIn, now: i64) -> MiniResult<Value> {
+pub fn preview_at(tx: &mut Tx<'_>, user: &User, work_order_id: &str, input: GrantIn, now: i64) -> MiniResult<Value> {
     let (g, p) = draft(tx, user, work_order_id, input, now)?;
     Ok(json!({"preview": view(tx, user, &p, &g, now, now)?}))
 }
 
 /// `POST /work-orders/{id}/evidence-grants` - lend the excerpt to the other team's named run.
-pub fn create(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: GrantIn) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, work_order_id: &str, input: GrantIn) -> MiniResult<Value> {
     create_at(tx, user, work_order_id, input, now_ms())
 }
 
-pub fn create_at(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: GrantIn, now: i64) -> MiniResult<Value> {
+pub fn create_at(tx: &mut Tx<'_>, user: &User, work_order_id: &str, input: GrantIn, now: i64) -> MiniResult<Value> {
     let (mut g, p) = draft(tx, user, work_order_id, input, now)?;
     if tx.evidence_grants_for_work_order(&g.work_order_id)?.len() >= MAX_GRANTS_PER_ORDER {
         return Err(conflict(format!("A work order can carry at most {MAX_GRANTS_PER_ORDER} evidence grants.")));
@@ -716,11 +716,11 @@ pub fn create_at(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: Grant
 }
 
 /// `POST /evidence-grants/{id}/read` - the excerpt, for the run it was lent to.
-pub fn read(tx: &mut dyn Tx, user: &User, id: &str, input: ReadIn) -> MiniResult<Value> {
+pub fn read(tx: &mut Tx<'_>, user: &User, id: &str, input: ReadIn) -> MiniResult<Value> {
     read_at(tx, user, id, input, now_ms())
 }
 
-pub fn read_at(tx: &mut dyn Tx, user: &User, id: &str, input: ReadIn, now: i64) -> MiniResult<Value> {
+pub fn read_at(tx: &mut Tx<'_>, user: &User, id: &str, input: ReadIn, now: i64) -> MiniResult<Value> {
     let (mut g, _, p) = load(tx, user, id)?;
     if !p.writes_borrower {
         return Err(MiniError::forbidden(format!("Only someone working in {} can read this evidence, for the run it was lent to.", p.borrower.name)));
@@ -762,11 +762,11 @@ pub fn read_at(tx: &mut dyn Tx, user: &User, id: &str, input: ReadIn, now: i64) 
 }
 
 /// `POST /evidence-grants/{id}/revoke` - stop every future read. Asking again changes nothing.
-pub fn revoke(tx: &mut dyn Tx, user: &User, id: &str, input: RevokeIn) -> MiniResult<Value> {
+pub fn revoke(tx: &mut Tx<'_>, user: &User, id: &str, input: RevokeIn) -> MiniResult<Value> {
     revoke_at(tx, user, id, input, now_ms())
 }
 
-pub fn revoke_at(tx: &mut dyn Tx, user: &User, id: &str, input: RevokeIn, now: i64) -> MiniResult<Value> {
+pub fn revoke_at(tx: &mut Tx<'_>, user: &User, id: &str, input: RevokeIn, now: i64) -> MiniResult<Value> {
     let (mut g, row, p) = load(tx, user, id)?;
     if g.granted_by != user.id && !p.leads_lender {
         return Err(MiniError::forbidden(format!("Only the person who lent this evidence or a lead of {} can revoke it.", p.lender.name)));

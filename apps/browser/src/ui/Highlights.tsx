@@ -5,7 +5,7 @@
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, IconButton, Segmented } from "@mini/kit";
+import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented } from "@mini/kit";
 import {
   HIGHLIGHT_COLORS, LIMITS, NOTES_TAG, ago, inReadingOrder, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
   type Echo, type HighlightColor, type HighlightPart, type PageSource,
@@ -189,7 +189,7 @@ const flashFor = 1400;
 export function jumpTo(root: HTMLElement | null, id: string): boolean {
   const marks = [...(root?.querySelectorAll<HTMLElement>(`mark[data-hl="${CSS.escape(id)}"]`) ?? [])];
   if (!marks.length) return false;
-  marks[0]?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  marks[0]?.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   for (const m of marks) m.classList.add("hl-flash");
   setTimeout(() => { for (const m of marks) m.classList.remove("hl-flash"); }, flashFor);
   return true;

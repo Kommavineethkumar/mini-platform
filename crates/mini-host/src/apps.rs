@@ -584,7 +584,7 @@ pub fn manifest_json(m: &mini_contract::Manifest, view: ManifestView) -> Value {
 /// The shell reads the rest lazily: `GET /apps/{id}` (settings, the full manifest) and `GET /actions` (input schemas).
 mod slim {
     use mini_contract::{
-        ActionDef, ActionPreview, CapabilityRequest, Consume, Entry, Handler, IntentDef, IntroBlock, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
+        ActionDef, ActionPreview, CapabilityRequest, Consume, Entry, Handler, IntentDef, IntroBlock, LauncherBlock, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
     };
     use serde::Serialize;
     use serde_json::{Map, Value};
@@ -625,7 +625,11 @@ mod slim {
         #[serde(skip_serializing_if = "Option::is_none")]
         topbar: Option<&'a TopbarBlock>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        launcher: Option<&'a LauncherBlock>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         intro: Option<&'a IntroBlock>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        extension_points: Option<&'a Value>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         needs_computer: bool,
         #[serde(skip_serializing_if = "<[_]>::is_empty")]
@@ -700,7 +704,9 @@ mod slim {
                 pack: m.pack.as_ref(),
                 surfaces: &m.surfaces,
                 topbar: m.topbar.as_ref(),
+                launcher: m.launcher.as_ref(),
                 intro: m.intro.as_ref(),
+                extension_points: m.extension_points.as_ref(),
                 needs_computer: m.needs_computer,
                 requires: &m.requires,
             }

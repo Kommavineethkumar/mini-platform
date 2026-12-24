@@ -122,6 +122,13 @@ export class SetupActions {
     }
   }
 
+  /** Move a setup to another model. The rest of it stays. */
+  async setModel(id: string, model: string): Promise<void> {
+    let found = false;
+    await this.write((list) => list.map((x) => { if (x.id !== id) return x; found = true; return { ...x, model }; }));
+    if (!found) throw new Error("That setup no longer exists.");
+  }
+
   /** Delete it from the list. A chat that uses it keeps its limits until another choice is made there. */
   async remove(id: string): Promise<void> {
     const setup = this.host.getState().setups.find((x) => x.id === id);

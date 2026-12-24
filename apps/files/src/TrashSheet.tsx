@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Dialog, Icon, Sheet } from "@mini/kit";
+import { Button, Dialog, Icon, Sheet, useListMotion } from "@mini/kit";
 import { api, explain } from "./api";
 import { formatBytes, type TrashItem } from "./core";
 import { focusFell } from "./focus";
@@ -72,16 +72,17 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
   const pressed = useRef(0);
   useLayoutEffect(() => {
     if (busy || items === undefined || !focusFell()) return;
-    const buttons = list.current?.querySelectorAll<HTMLElement>("button") ?? [];
+    const buttons = list.current?.querySelectorAll<HTMLElement>("[data-flip-key] button") ?? [];
     (buttons[Math.min(pressed.current, buttons.length - 1)] ?? list.current)?.focus({ preventScroll: true });
   }, [busy, count]);
+  useListMotion(list, (items ?? []).map((item) => item.id));
   return <>
     <Sheet title="Trash" sub={items === undefined ? undefined : count === 1 ? "1 item" : `${count} items`} onClose={onClose}
       footer={count > 0 ? <Button kind="danger" icon="trash" disabled={!!busy} onClick={() => setAsking(true)}>Empty Trash…</Button> : undefined}>
       {items === undefined && <p role="status">Reading Trash…</p>}
       {error && <p class="error-note" role="alert">{error}</p>}
       <section ref={list} tabIndex={-1} class="checkpoint-list" aria-label="Items in Trash">
-        {items?.map((item, index) => <article key={item.id} class="checkpoint-card trash-card">
+        {items?.map((item, index) => <article key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
           <span class="checkpoint-main trash-main"><Icon name={item.kind === "dir" ? "folder" : "file"} /><span>
             <strong>{item.name}</strong>
             <small>From {folderOf(item.from)}{item.kind === "dir" ? "" : ` · ${formatBytes(item.size)}`} · {new Date(item.trashedAt).toLocaleString()}</small>

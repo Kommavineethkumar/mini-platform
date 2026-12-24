@@ -10,6 +10,7 @@
 // plugin (state/addOnLoad.ts calls recordPluginCommands when it has read one). Nothing here goes to the network.
 import { signal } from "@preact/signals";
 import { satisfies } from "@mini/sdk/link";
+import { extensionPointsOf, menuItemsOf, type AddOnMenuItem } from "@mini/types/extensionPoints";
 import {
   COMMAND_DESCRIPTION_MAX, COMMAND_TITLE_MAX, PALETTE_COMMANDS_MAX, PALETTE_COMMANDS_POINT, PALETTE_COMMANDS_VERSION, SHELL_HOST_ID,
 } from "@mini/types/kinds";
@@ -95,4 +96,38 @@ export function keepPluginCommands(keep: ReadonlySet<string>): void {
 /** The contribution that names action `actionId` of plugin `appId`, if there is one. */
 export function commandFor(appId: string, actionId: string, from: ReadonlyMap<string, readonly PaletteCommand[]> = pluginCommands.value): PaletteCommand | undefined {
   return from.get(appId)?.find((c) => c.action === actionId);
+}
+
+// ---- rows in an app's own menu (sdk/types/extensionPoints.ts)
+
+/** Installed plugin id → its manifest, for the plugins that contribute to an app's menu. Filled by recordPluginMenus. */
+export const pluginMenus = signal<ReadonlyMap<string, unknown>>(new Map());
+
+/** Remember plugin `appId`'s manifest when it contributes anything besides palette commands; one that does not is not kept. */
+export function recordPluginMenus(appId: string, manifest: unknown): void {
+  const contributes = isRecord(manifest) && isRecord(manifest.contributes) ? Object.keys(manifest.contributes) : [];
+  const next = new Map(pluginMenus.peek());
+  if (contributes.some((k) => k !== PALETTE_COMMANDS_POINT)) next.set(appId, manifest); else next.delete(appId);
+  pluginMenus.value = next;
+}
+
+/** Forget every plugin not in `keep` (uninstalled). */
+export function keepPluginMenus(keep: ReadonlySet<string>): void {
+  const cur = pluginMenus.peek();
+  if ([...cur.keys()].every((id) => keep.has(id))) return;
+  pluginMenus.value = new Map([...cur].filter(([id]) => keep.has(id)));
+}
+
+/** One row for an app's menu, with the add-on and the action behind it. The app is sent `item` only. */
+export interface MenuRow { item: AddOnMenuItem; addOn: string; action: string }
+
+/**
+ * The rows add-ons add to `point` of the app whose manifest is `host`, by add-on name. `addOns` are the add-ons that are installed
+ * and on. Empty when the app does not declare the point. A row's id carries its add-on's, so two add-ons never share one.
+ */
+export function menuRowsFor(host: { id: string; extensionPoints?: unknown }, point: string, addOns: readonly { id: string; name: string }[], manifests: ReadonlyMap<string, unknown> = pluginMenus.value): MenuRow[] {
+  const at = extensionPointsOf(host).find((p) => p.id === point && p.ui.slot === "context-menu");
+  if (!at) return [];
+  return [...addOns].sort((a, b) => a.name.localeCompare(b.name)).flatMap((a) =>
+    menuItemsOf(manifests.get(a.id), host.id, at, satisfies).map(({ id, run, ...row }) => ({ item: { ...row, id: `${a.id}/${id}`, from: a.name }, addOn: a.id, action: run })));
 }

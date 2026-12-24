@@ -303,7 +303,7 @@ try {
     if (await panes() > 1) { await run("Restore default layout"); await sleep(500); }
     if (!await panes()) await openApp("Notes");
     await page.getByRole("button", { name: "2 panes", exact: true }).click(); await sleep(800);
-    await page.locator(".slot-empty .apps .btn", { hasText: "Agent" }).first().click(); await sleep(2500);
+    await page.locator(".slot-empty .home-app", { hasText: "Agent" }).first().click(); await sleep(2500);
     assert(await panes() === 2, `expected Notes beside Agent, found ${await panes()} pane(s)`);
     assert(await page.locator(".cable-port, .cable-svg").count() === 0, "ports or cables show with the lab off");
     const before = await kept();

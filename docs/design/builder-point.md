@@ -1,6 +1,7 @@
 # Point at your app (Builder, Labs)
 
-**Switch:** Builder setting `labsPointAt`, also in Settings › Labs as "Point at your app". Off by default.
+**Switch:** Builder setting `labsPointAt`, also in Settings › Labs as "Point at your app". Off by default. The no-code
+view (`labsNoCode`) brings it too, as **Select a part** in [Edit mode](builder-no-code.md#edit-mode).
 
 ## What it does
 
@@ -9,9 +10,11 @@ accent outline) and move over your app: each part you hover is outlined, with it
 habit"). Click a part to pin it. Hold Shift to pin up to three; a second click on a pinned part takes it off. Esc, or
 Point again, stops.
 
-Pinned parts sit above the chat box, numbered like the rings drawn on the app, each with an × to take it off. Under them
+Pinned parts sit in the chat box's own frame, above the words, numbered like the rings
+drawn on the app, each with an × to take it off. Under them
 are a few one-press changes that fit the kind of part (a button: Stand out more, Quieter, Clearer words, Remove; a list:
-Roomier, Add sorting, Add a search, Empty state; and so on). Or type what should change.
+Roomier, Add sorting, Add a search, Empty state; and so on). Or type what should change. While a
+change runs, a quick change waits in line when Line up changes is on.
 
 The ask goes to the model with a short note naming each pinned part, where it is (a CSS path) and its first markup, and
 "change only what I pointed at, unless the change needs more". The chat shows only your words, with "About the button

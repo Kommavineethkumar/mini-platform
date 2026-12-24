@@ -6,8 +6,8 @@
 //!
 //! * `startup` fires **once per launch** (and once when work first becomes runnable in this launch, for example after the person
 //!   turns it on);
-//! * `schedule` uses the grammar and the next-run arithmetic of `schedule.rs` (`parse_spec`, `next_after`); there is no catch-up
-//!   for runs missed while Mini was closed;
+//! * `schedule` uses the grammar and the next-run arithmetic of `schedule.rs` (`parse_spec`, `next_after`), in this computer's own
+//!   time unless the trigger names `tzOffsetMinutes`; there is no catch-up for runs missed while Mini was closed;
 //! * `interval` counts seconds from the moment the work became runnable;
 //! * `event:<type>` listens to the host event bus through the allowlist (`events_allowlist.rs`): only declared fields, only events
 //!   the package may see.
@@ -26,7 +26,8 @@
 //! **Global pause.** "Pause background work" (`background.rs`) makes every trigger skip its turn; nothing queues.
 //!
 //! HTTP (shell or CLI as the person): `GET /api/v1/running` (every service, background task and widget with state, last and next
-//! run, trigger, CPU, memory and time used), `POST /api/v1/running/{app}/enable | disable | pause | resume | run`. An app token:
+//! run, trigger, CPU, memory and time used), `POST /api/v1/running/{app}/enable | disable | pause | resume | run`, and
+//! `POST /api/v1/running/{app}/time {trigger, at}`, which the app may also call for its own work. An app token:
 //! `POST /api/v1/app-events {name, data?}` emits the allowlisted event `app.event` back to that app only.
 //! Events: `running.changed {appId}`.
 //!
@@ -90,6 +91,17 @@ pub struct Saved {
     pub consecutive_failures: u32,
     #[serde(default)]
     pub total_overruns: u32,
+    /// Daily times the person moved, by trigger id.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub times: HashMap<String, Moved>,
+}
+
+/// A daily trigger at another time than the manifest's. `was` is the manifest's time when it was moved: a new version that names
+/// another time wins.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Moved {
+    pub at: String,
+    pub was: String,
 }
 
 /// Why the work is paused. `by`: `person`, `budget` (used too much) or `failures`.
@@ -324,8 +336,8 @@ fn idle_reason(state: &HostState, w: &Work) -> Option<Idle> {
 }
 
 fn work_for(state: &HostState, app: &InstalledApp, current: &Context) -> Option<Work> {
-    let block = app.manifest.background.clone()?;
     let saved = load(state, &app.id);
+    let block = with_times(app.manifest.background.clone()?, &saved);
     let ctx = saved
         .context
         .clone()
@@ -364,8 +376,45 @@ fn find_work(state: &HostState, app_id: &str) -> MiniResult<Work> {
     work_for(state, first, &current).ok_or_else(none)
 }
 
+/// `HH:MM` when the trigger is a schedule at one time of day.
+fn daily_of(t: &BackgroundTrigger) -> Option<String> {
+    match schedule::parse_spec(t.schedule.as_ref()?).ok()? {
+        schedule::Spec::Daily { at, .. } if t.type_name() == "schedule" => Some(at),
+        _ => None,
+    }
+}
+
+/// The block with the times the person moved. Everything after this (the next run, what a row says) reads the moved time.
+fn with_times(mut block: BackgroundBlock, saved: &Saved) -> BackgroundBlock {
+    for t in &mut block.triggers {
+        let Some(m) = saved.times.get(&t.id).filter(|m| daily_of(t).as_ref() == Some(&m.was)) else { continue };
+        if let Some(s) = t.schedule.as_mut().and_then(Value::as_object_mut) {
+            s.insert("daily".into(), json!(m.at));
+        }
+    }
+    block
+}
+
 fn schedule_args(t: &BackgroundTrigger) -> Option<Value> {
     t.schedule.clone()
+}
+
+/// Minutes east of UTC on this computer at the instant `at_ms`.
+fn local_offset_minutes(at_ms: i64) -> i32 {
+    jiff::Timestamp::from_millisecond(at_ms).map(|t| jiff::tz::TimeZone::system().to_offset(t).seconds() / 60).unwrap_or(0)
+}
+
+/// The next run of a trigger that names no offset: `daily` and `cron` mean the time on this computer's clock. A manifest is the
+/// same file on every computer, so it cannot know the offset; and the offset is read for the run's own day, so 08:30 stays 08:30
+/// after a daylight-saving change.
+fn next_local(spec: &schedule::Spec, now: i64, offset_at: impl Fn(i64) -> i32) -> Option<i64> {
+    let off = offset_at(now);
+    let first = schedule::next_after(spec, off, now)?;
+    let there = offset_at(first);
+    if there == off {
+        return Some(first);
+    }
+    schedule::next_after(spec, there, now)
 }
 
 fn next_for(t: &BackgroundTrigger, now: i64) -> Option<i64> {
@@ -373,8 +422,10 @@ fn next_for(t: &BackgroundTrigger, now: i64) -> Option<i64> {
         "schedule" => {
             let args = schedule_args(t)?;
             let spec = schedule::parse_spec(&args).ok()?;
-            let tz = args.get("tzOffsetMinutes").and_then(Value::as_i64).unwrap_or(0) as i32;
-            schedule::next_after(&spec, tz, now)
+            match args.get("tzOffsetMinutes").and_then(Value::as_i64) {
+                Some(tz) => schedule::next_after(&spec, tz as i32, now),
+                None => next_local(&spec, now, local_offset_minutes),
+            }
         }
         "interval" => t.every_sec.map(|s| now + s as i64 * 1000),
         _ => None,
@@ -908,6 +959,36 @@ pub fn resume(state: &S, app_id: &str) -> MiniResult<Value> {
     row_of(state, app_id)
 }
 
+/// Move the time of a daily trigger (`at`: `HH:MM`), or put the manifest's own back (`None`). Its days stay. Nothing else about the
+/// work can be changed this way, and it runs no more often: once on each of its days.
+pub fn set_time(state: &S, app_id: &str, trigger: &str, at: Option<&str>) -> MiniResult<Value> {
+    let mut w = parts(state, app_id)?;
+    let own = w.app.manifest.background.as_ref().and_then(|b| b.trigger(trigger)).ok_or_else(|| MiniError::not_found(format!("{} has no trigger {trigger}.", w.app.manifest.name)))?;
+    let was = daily_of(own).ok_or_else(|| MiniError::invalid("Only work that runs at a time of day can be moved to another time.").with_detail(json!({ "reason": "not_daily" })))?;
+    let at = match at {
+        Some(at) => match schedule::parse_spec(&json!({ "daily": at }))? {
+            schedule::Spec::Daily { at, .. } => at,
+            _ => was.clone(),
+        },
+        None => was.clone(),
+    };
+    if at == was {
+        w.saved.times.remove(trigger);
+    } else {
+        w.saved.times.insert(trigger.to_string(), Moved { at: at.clone(), was: was.clone() });
+    }
+    save(state, app_id, &w.saved);
+    let next = w.app.manifest.background.clone().map(|b| with_times(b, &w.saved)).as_ref().and_then(|b| b.trigger(trigger)).and_then(|t| next_for(t, now_ms()));
+    if let Some(rt) = state.bgwork.lock().svcs.get_mut(app_id).filter(|rt| rt.active) {
+        if let Some(tr) = rt.trig.get_mut(trigger) {
+            tr.next_at = next;
+        }
+    }
+    state.bgwork.poke();
+    changed(state, app_id);
+    Ok(json!({ "trigger": trigger, "at": at, "was": was }))
+}
+
 /// Run a trigger now (`trigger` or, by default, the first one that is not an event). The work must be on; a pause by the budget or
 /// the person does not stop a manual run (it is how you try again), the global pause does. Returns the row and, with `wait`, the
 /// outcome once the run has finished.
@@ -1092,6 +1173,19 @@ async fn http_run(State(s): State<S>, c: Caller, Path(app): Path<String>, crate:
     Ok(Json(run_now(&s, &app, b.get("trigger").and_then(Value::as_str), wait).await?))
 }
 
+/// `POST /api/v1/running/{app}/time {trigger, at}`: the person, or the app itself for its own work (its page shows the times).
+async fn http_time(State(s): State<S>, c: Caller, Path(app): Path<String>, crate::api::JsonBody(b): crate::api::JsonBody<Value>) -> ApiResult<Json<Value>> {
+    if !matches!(&c.actor, Actor::App { app_id } if app_id == &app) {
+        c.need_sc()?;
+    }
+    let at = match b.get("at") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "at is a time like 08:30, or null for the app's own time"))?),
+    };
+    let trigger = b.get("trigger").and_then(Value::as_str).ok_or_else(|| err(ErrorCode::InvalidInput, "trigger is needed"))?;
+    Ok(Json(set_time(&s, &app, trigger, at)?))
+}
+
 /// `POST /api/v1/app-events {name, data?}` with an app token: emit the allowlisted event `app.event` to that app only.
 async fn http_app_event(State(s): State<S>, c: Caller, crate::api::JsonBody(b): crate::api::JsonBody<Value>) -> ApiResult<Json<Value>> {
     let app = match (&c.actor, &c.app_id) {
@@ -1122,6 +1216,7 @@ pub fn router(state: S) -> Router {
         .route("/api/v1/running/{app}/pause", post(http_pause))
         .route("/api/v1/running/{app}/resume", post(http_resume))
         .route("/api/v1/running/{app}/run", post(http_run))
+        .route("/api/v1/running/{app}/time", post(http_time))
         .route("/api/v1/app-events", post(http_app_event))
         .with_state(state)
 }
@@ -1169,6 +1264,22 @@ mod tests {
         assert_eq!(p.reason, "Paused: used too much");
         assert!(p.detail.unwrap().starts_with("The last run used 400 ms"));
         assert_eq!(p.by, "budget");
+    }
+
+    #[test]
+    fn a_time_with_no_offset_is_this_computers_time_and_keeps_it_over_a_clock_change() {
+        let daily = schedule::parse_spec(&json!({ "daily": "08:30" })).unwrap();
+        let t = |s: &str| s.parse::<jiff::Timestamp>().unwrap().as_millisecond();
+        // India, no clock changes: 08:30 there is 03:00 UTC.
+        assert_eq!(next_local(&daily, t("2026-12-24T01:00:00Z"), |_| 330), Some(t("2026-12-24T03:00:00Z")));
+        assert_eq!(next_local(&daily, t("2026-12-24T03:00:00Z"), |_| 330), Some(t("2026-12-25T03:00:00Z")));
+        // New York goes from UTC-5 to UTC-4 on 8 March 2026 at 07:00 UTC, and back on 1 November at 06:00 UTC.
+        let ny = |at: i64| if at >= t("2026-03-08T07:00:00Z") && at < t("2026-11-01T06:00:00Z") { -240 } else { -300 };
+        assert_eq!(next_local(&daily, t("2026-03-07T20:00:00Z"), ny), Some(t("2026-03-08T12:30:00Z")), "08:30 in summer time");
+        assert_eq!(next_local(&daily, t("2026-10-31T20:00:00Z"), ny), Some(t("2026-11-01T13:30:00Z")), "08:30 in winter time");
+        // An offset in the manifest is still taken as written.
+        let fixed = BackgroundTrigger { id: "a".into(), on: "schedule".into(), action: "a.b.v1".into(), schedule: Some(json!({ "daily": "08:30", "tzOffsetMinutes": 0 })), ..Default::default() };
+        assert_eq!(next_for(&fixed, t("2026-12-24T01:00:00Z")), Some(t("2026-12-24T08:30:00Z")));
     }
 
     #[test]
