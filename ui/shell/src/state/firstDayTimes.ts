@@ -19,7 +19,7 @@ export const hour12 = (): boolean => new Intl.DateTimeFormat(undefined, { hour: 
 const weekdays = (from: number, to: number): WorkHours => ({ days: [0, 1, 2, 3, 4, 5, 6].map((d) => (d % 6 ? { from: from * 60, to: to * 60 } : null)), lunch: null });
 
 /** The next times when neither is busy, in the usual hours of both where they wrote them, and otherwise in ordinary working hours. */
-export function helloTimes(o: { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; me: Meets; them: Meets; now: number; minutes?: number }): Times {
+export function helloTimes(o: { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; /** The busy times could not be read: it says so. */ missing?: boolean; me: Meets; them: Meets; now: number; minutes?: number }): Times {
   const stored: Stored[] = o.events.flatMap(({ id, value: v }) => (eventProblem(v) === null ? [{ id, value: v as ScheduleEvent, private: false, readOnly: true }] : []));
   const from = startOfDay(o.now), until = addDays(from, AHEAD_DAYS), me: Person = { id: o.me.id, name: o.me.name }, them: Person = { id: o.them.id, name: o.them.name }, people = [me, them];
   const shared = readBusy(o.busy.filter((b) => busyProblem(b.value) === null), { own: null, me, names: new Map(people.map((p) => [p.id, p.name])), now: o.now });
@@ -33,7 +33,7 @@ export function helloTimes(o: { events: readonly { id: string; value: unknown }[
   const clock = (s: Span) => { const there = theirs && offsetIn(theirs.zone, s.start); return theirs && there != null && there !== -new Date(s.start).getTimezoneOffset() ? clockOf(Math.floor(s.start / MINUTE) + there) : null; };
   return {
     slots: spans.map((s) => { const at = clock(s); return { ...s, label: slotLabel(s, o.now, hour12()), ...(at && { theirs: `${at} for ${them.name}` }) }; }),
-    goes: `${said && `${said} `}${goesBy({ onlyMe: false, offline: false, unknown: unknownHere(stored, people, me, shared), busy: { shared, people, me, now: o.now, until, missing: false } })} Your own Only me events are not counted${shared.some((b) => b.person.id === me.id) ? " beyond what you share" : ""}.`,
+    goes: `${said && `${said} `}${goesBy({ onlyMe: false, offline: false, unknown: unknownHere(stored, people, me, shared), busy: { shared, people, me, now: o.now, until, missing: !!o.missing } })} Your own Only me events are not counted${shared.some((b) => b.person.id === me.id) ? " beyond what you share" : ""}.`,
   };
 }
 

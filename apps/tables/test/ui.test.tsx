@@ -41,6 +41,29 @@ beforeEach(() => {
 // What waits to be written is written now, not into the next test.
 afterEach(async () => { unmount(); for (const p of everyPlace()) p.desk.flush(); root.remove(); document.getElementById("mini-overlay-root")?.replaceChildren(); await wait(1); });
 
+describe("a table made from files", () => {
+  it("opens the file a row was read from: a PDF at its page, any other in Files", async () => {
+    host.put("Bills to pay.csv", "\ufeffFrom,Amount,File\r\nPower,\"1,840\",\"Bills/march.pdf, page 2\"\r\nWater,620,Bills/water.txt\r\nBo,1200,\r\nPhone,499,Bills/gone.pdf\r\n");
+    host.put("Bills/march.pdf", "%PDF"); host.put("Bills/water.txt", "x");
+    await mount(); await open("Bills to pay.csv");
+    await press("Open march.pdf (row 1)"); await press("Open water.txt (row 2)");
+    expect(host.opened).toEqual([
+      { app: "dev.mini.reader", view: "main", slot: "pane", params: { path: "Bills/march.pdf", page: 2 } },
+      { app: "dev.mini.files", view: "main", slot: "pane", params: { path: "Bills/water.txt" } },
+    ]);
+    expect(button("Open (row 3)")).toBeUndefined();
+    await press("Open gone.pdf (row 4)");
+    expect(host.opened).toHaveLength(2);
+    expect(JSON.stringify(host.toasts) + line()).toContain("no longer there");
+  });
+
+  it("takes no word for a file in a table that has no File column", async () => {
+    host.put("t.csv", "Name,Site\r\nAnna,example.com\r\n");
+    await mount(); await open("t.csv");
+    expect(all("button").some((b) => /^Open example/.test(b.textContent ?? ""))).toBe(false);
+  });
+});
+
 describe("the start screen", () => {
   it("lists the table files of the workspace, newest first, and then the ones opened lately", async () => {
     await mount();

@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading. Its id is `dev.mini.reader`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Read PDFs in light, dark or sepia, or as plain text that fits a small screen. The agent can read, search and quote what you are reading. Its id is `dev.mini.reader`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
