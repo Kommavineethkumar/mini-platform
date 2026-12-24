@@ -56,7 +56,9 @@ it("asks while the starter apps are still going in: six goals in sight, the rest
   expect(document.activeElement).toBe(goalButton("week"));
   expect(root.querySelector("[data-onb-primary]")).toBe(goalButton("week"));
   await press(must(root.querySelector<HTMLButtonElement>("[data-goals-more]")));
+  // Without the small everyday apps in the catalogue: the four that are left, all from one group, so no heading.
   expect(root.querySelectorAll("[data-goal]")).toHaveLength(9);
+  expect(root.querySelector("h3")).toBeNull();
   expect(document.activeElement).toBe(goalButton("idea"));
 });
 
