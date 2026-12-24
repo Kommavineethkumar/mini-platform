@@ -108,6 +108,10 @@ pure, and `parseCiteDetails` is its boundary.
   person wrote stands for the whole until "Use what the PDF says".
 * **Kept** by workspace and path in the Reader's storage (`mini.reader.cite.v1:`): what was found, and the person's own beside it.
   A renamed PDF takes the person's own along, and its old path leads to the new one.
+* **The papers a PDF points to** (`apps/reader/src/refs/`): *More › References* lists the entries of the PDF's own reference
+  section. `parse.ts` reads the authors, title, year and ids of an entry only where its style marks them off; otherwise the entry is
+  shown, and saved, as printed. An entry is one of the person's PDFs by DOI or arXiv id, or else by its whole title, and the list
+  says which. *Save to Notes* writes the ticked ones in the same style as *Copy citation*, each with a to-do box.
 * **References** in Notes, the other side of "Sources in this note" (`apps/notes/src/sources/references.ts`), writes "References" at
   the end of the note: one line for each work, in order of author. It asks the Reader for the note's PDFs
   (`reader.cite.details.v1`) while it is open and makes do with the source line when there is no answer. An update writes only

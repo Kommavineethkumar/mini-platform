@@ -81,6 +81,8 @@ import { WebPdfCard } from "./home/WebPdfCard";
 import { usePastedAddress } from "./home/usePastedAddress";
 import { isFullPath } from "@mini/kit/src/workspacePath";
 import { useShare } from "./study/useShare";
+import { RefNext } from "./refs/RefNext";
+import { useRefs } from "./refs/useRefs";
 import { ExcerptChip, selectionEnd } from "./study/ExcerptChip";
 import { recallMarks, useRecall } from "./study/useRecall";
 import { RecallBar } from "./study/RecallBar";
@@ -110,6 +112,7 @@ const PrintDialog = lazyPanel(() => import("./view/PrintDialog").then((m) => m.P
 const Properties = lazyPanel(() => import("./Properties").then((m) => m.Properties));
 const Shortcuts = lazyPanel(() => import("./Shortcuts").then((m) => m.Shortcuts));
 const LabPanels = lazyPanel(() => import("./labs/LabPanels").then((m) => m.LabPanels));
+const RefsPanel = lazyPanel(() => import("./refs/RefsPanel").then((m) => m.RefsPanel));
 const PageTables = lazyPanel(() => import("./labs/PageTables").then((m) => m.PageTables));
 const TableDialog = lazyPanel(() => import("./labs/TableDialog").then((m) => m.TableDialog));
 const PageMarks = lazyPanel(() => import("./reviewMarks/PageMarks").then((m) => m.PageMarks));
@@ -899,12 +902,19 @@ export function App() {
   const visibleReviewTools = reviewTools && (reviewTools.Panel || currentReviewTools(reviewTools)) ? reviewTools : undefined;
   const ReviewPanel = visibleReviewTools?.Panel;
   const reviewToolbarContextVisit = commentsContextVisit.current;
+  // The PDF's own reference list (refs/): beside the page like the Labs tools, and never with one of them, Study or a review.
+  const refs = useRefs({
+    session, leave: (n) => jump.leave(n), light: (at) => labs.go(at), get: webPdf.get, style: () => cite.style, web: () => home.web?.url,
+    open: (path) => { setNotice(""); void session.openPath(path).catch((e) => setNotice(explain(e))); },
+    clear: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); },
+    tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice, focusPage: () => scroller.current?.focus({ preventScroll: true }),
+  }, s, study.open || !!visibleReviewTools);
   // The Reader's Labs tools (src/labs/): one panel beside the page at a time, never with Study or a review. Off, nothing runs.
   const labs = useReaderLabs({
     session, pages: pagesHandle, queue, block: blockTarget, view: () => ui.current.view(), observe: (n) => observePage(n),
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice, closeFind: () => { if (layers.current.findOpen) closeFind(); },
     focusPage: () => scroller.current?.focus({ preventScroll: true }), showPages: () => change({ view: "page" }),
-  }, s, { open: study.open || !!visibleReviewTools, close: () => { study.setOpen(false); if (visibleReviewTools) closeReviewTools(visibleReviewTools); } });
+  }, s, { open: study.open || !!visibleReviewTools || refs.open, close: () => { study.setOpen(false); if (refs.open) refs.close(); if (visibleReviewTools) closeReviewTools(visibleReviewTools); } });
   // Tasks made from duties are passon's, so its marks show with either switch.
   datesOn.current = labs.on.dates;
   passOn.current = passLab || labs.on.dates;
@@ -1953,6 +1963,7 @@ export function App() {
           {makeApp && notesHasSelection && <button type="button" role="menuitem" disabled={!model} onClick={makeAppFromThis}><Icon name="puzzle" size={14} />{MAKE_APP_LABEL}</button>}
           {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model && !s.textless} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {refs.list && <button type="button" role="menuitem" onClick={() => { setPopover(""); refs.show(); }}><Icon name="list" size={14} />References</button>}
           {projectPath && <button type="button" role="menuitem" onClick={askProject}><Icon name="folder" size={14} />{ADD_TO_PROJECT}</button>}
           {fill.row(() => setPopover(""))}
           {aloud.on && !recall.round && <AloudRow s={s} selection={notesHasSelection} onStart={() => { setPopover(""); aloud.start(notesHasSelection); }} onProblem={(t) => { setPopover(""); setNotice(t); }} />}
@@ -2067,10 +2078,13 @@ export function App() {
       )}
       {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760} dates={dates}
         onLoadFailed={() => { labs.close(); setNotice("Couldn’t open this panel. Your PDF is still open."); }} />}
+      {!presenting && refs.open && <RefsPanel api={refs} style={cite.style} onStyle={cite.setStyle} label={(n) => pageLabels?.[n - 1] || String(n)} narrow={width > 0 && width <= 760}
+        onLoadFailed={() => { refs.close(); setNotice("Couldn’t open the references. Your PDF is still open."); }} />}
       {!presenting && labs.tables.shown && <TableDialog api={labs} table={labs.tables.shown} name={s.name} label={pageLabels?.[labs.tables.shown.page - 1] || String(labs.tables.shown.page)} tell={(t) => mini.ui.toast(t)} onClose={labs.tables.close}
         onLoadFailed={() => { labs.tables.close(); setNotice("Couldn’t open this table. Your PDF is still open."); }} />}
       {ready && !presenting && fill.layer}
-      {ready && !presenting && termIndex && <TermLayer api={labs} index={termIndex} stage={scroller} root={rootRef} />}
+      {ready && !presenting && termIndex && <TermLayer api={labs} index={termIndex} stage={scroller} root={rootRef}
+        next={(t, close) => { const r = t.reference ? refs.numbered(t.term.replace(/^\[|\]$/g, ""), t.definitions[0]?.page ?? 0) : undefined; return r && <RefNext api={refs} r={r} onTaken={close} />; }} />}
       {ready && !presenting && recall.round && <RecallBar api={recall} />}
       {ready && !presenting && <FollowStrip follow={follow} />}
       {aloud.run && <ReadAloud key={aloud.run.key} api={aloud} run={aloud.run} session={session} s={s} stage={scroller} pages={pagesHandle} view={view} observe={observePage} tell={(t) => mini.ui.toast(t)}

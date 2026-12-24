@@ -1,0 +1,19 @@
+/* References (refs/): the rows of the list in the panel the Labs tools share, and what to do next with one. Tokens only. */
+.ref { display: flex; align-items: flex-start; gap: var(--sp-05); border-radius: var(--c-row-r, var(--r-md)); }
+.ref > :first-child { flex: none; margin-top: var(--sp-15); }
+.ref-body { flex: 1; min-width: 0; }
+.ref[data-current] { background: var(--c-row-sel-c, var(--sel)); }
+.ref[data-current] .labs-row[aria-current="true"] { background: transparent; }
+.ref-no { flex: none; min-width: 1.6em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ref-who { min-width: 0; font-weight: var(--fw-medium); }
+.ref-year { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ref .fact-tag { margin-inline-start: auto; white-space: nowrap; }
+.ref-text { color: var(--ink2); }
+.ref-text:not([data-whole]) { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ref-open { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-2); }
+.ref-open p, .ref-next p { margin: 0; }
+.ref-full { color: var(--muted); font-size: var(--fs-meta); line-height: 1.5; overflow-wrap: anywhere; }
+.ref-next { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.ref-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ref-foot { display: contents; }
+@media (forced-colors: active) { .ref[data-current] { outline: 1px solid Highlight; outline-offset: -1px; } }
