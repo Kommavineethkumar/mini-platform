@@ -195,7 +195,7 @@ Unread rows are in two groups. **Waiting on you** holds what is given to the rea
 
 A task in "Waiting on you" says its date first in its last line, and what is due today or late is at the top, the longest past first. The rest stays newest first.
 
-**What came of a hand-over** is worded as that, not as a mention: "Ben has", "Ben gave back" and "Ben finished", then the title, with what Ben wrote under it (`outcomeOf` in `state/inboxAnswerLogic.ts`, `outcomeNote` in `@mini/briefs/handover`). One that came back waits on the reader again. "Ben has" asks for nothing: it is in the list, and neither read out nor part of the catch-up (`quiet`).
+**What came of a hand-over** is worded as that, not as a mention: "Ben has", "Ben gave back" and "Ben finished", then the title, with what Ben wrote under it (`outcomeOf` in `state/inboxAnswerLogic.ts`, `outcomeNote` in `@mini/briefs/handover`). One that came back waits on the reader again. "Ben has" asks for nothing, so it arrives as read (`hush`): it is under Earlier and in "Waiting on others", and is not counted on the bell, read out or part of the catch-up.
 
 **What a teammate asks for on a task** is worded the same way and waits on the reader (`askedOf`, `requestNote`): "Ana wants you to look at", "Ana wants back" and "Ana sent back", then the title, with what Ana wrote under it. The first is read once the reader sends the work back or it is done; the other two once the task goes to somebody else or is done, and the second also once the reader says that they still have it.
 
