@@ -87,8 +87,8 @@ describe("CapabilityMap", () => {
     mount({ lines: LINES });
     const stops = [...root.querySelectorAll<HTMLElement>("[data-grid-focus]")].filter((e) => e.tabIndex === 0);
     expect(stops).toHaveLength(1);
-    stops[0]!.focus();
-    act(() => { stops[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    stops[0].focus();
+    act(() => { stops[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     expect(document.activeElement).toBe(tile("host.git"));
     expect(tile("host.git").tabIndex).toBe(0);
     expect(tile("host.fs").tabIndex).toBe(-1);

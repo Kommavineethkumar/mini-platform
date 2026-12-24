@@ -66,7 +66,9 @@ const orders = () => shop.asked.filter((a) => a.path === "/orders/4711" && a.ins
 try {
   for (const a of [BROWSER, CHROMIUM, "dev.mini.agent"]) await t.host.install(a);
   await call("PUT", "/api/v1/settings", { "browser.engine": CHROMIUM });
-  const { page, frame } = await t.open(BROWSER, { shell: "Browser", w: 1360, h: 860, settings: { updatesQuiet: false } });
+  // The script moves the clock ahead, so in the evening it would run into quiet hours, when no notice comes.
+  await call("PUT", `/api/v1/apps/${BROWSER}/settings`, { updatesQuiet: false });
+  const { page, frame } = await t.open(BROWSER, { shell: "Browser", w: 1360, h: 860 });
   await page.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
   const shot = async (name) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${name}.png` }); } };
   const go = async (path) => {

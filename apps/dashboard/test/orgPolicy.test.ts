@@ -33,7 +33,7 @@ describe("the team layout", () => {
     const t = parseTeamLayout(values)!;
     expect(t.mode).toBe("fixed");
     expect(t.items.map((i) => i.ref)).toEqual([{ t: "builtin", id: "needs-you" }, { t: "app", app: "dev.mini.notes", widget: "pinned" }, { t: "app", app: "gone.app", widget: "thing" }]);
-    expect(t.items[0]!.size).toBe("xl");
+    expect(t.items[0].size).toBe("xl");
     expect(parseTeamLayout({ layout: { items: [] } })).toBeNull();
     expect(parseTeamLayout({})).toBeNull();
     expect(parseTeamLayout(null)).toBeNull();
@@ -111,14 +111,14 @@ describe("Store with an organization", () => {
     expect(s.fixed.value).toBe(false);
     await s.flush();
     expect(kv.data.has(DOC_KEY), "an untouched team dashboard is not the member's own").toBe(false);
-    s.resize(s.doc.value!.items[0]!.id, "xl");
+    s.resize(s.doc.value!.items[0].id, "xl");
     await s.flush();
     expect((kv.data.get(DOC_KEY) as Doc).edited).toBe(true);
     s.dispose();
     // next time they see their own, even though the org still suggests the other
     const again = make(h, kv);
     await again.load();
-    expect(again.doc.value!.items[0]!.size).toBe("xl");
+    expect(again.doc.value!.items[0].size).toBe("xl");
     // "reset" goes back to the team's and forgets the saved one
     again.resetToDefault(); await again.flush();
     expect(ids(again)).toEqual(["needs-you", "pinned"]);
@@ -162,15 +162,15 @@ describe("Store with an organization", () => {
     expect(s.fixed.value).toBe(true);
     expect(s.editing.value).toBe(false);
     const before = JSON.stringify(s.doc.value);
-    s.remove(s.doc.value!.items[0]!.id);
-    s.resize(s.doc.value!.items[0]!.id, "xl");
+    s.remove(s.doc.value!.items[0].id);
+    s.resize(s.doc.value!.items[0].id, "xl");
     s.reorder(s.doc.value!.items.map((i) => i.id).reverse());
     s.replaceDoc({ ...s.doc.value!, items: [] });
     s.resetToDefault();
     expect(JSON.stringify(s.doc.value)).toBe(before);
     expect(s.toastText.value).toContain("organization");
     await s.flush();
-    expect((kv.data.get(DOC_KEY) as Doc).items[0]!.ref).toEqual({ t: "builtin", id: "links" });
+    expect((kv.data.get(DOC_KEY) as Doc).items[0].ref).toEqual({ t: "builtin", id: "links" });
     // a widget the Agent queued waits; it is not lost
     const q = queueSpec([], { title: "T", action: "x.y.v1", template: "metric" });
     kv.data.set(INBOX_KEY, q.inbox);

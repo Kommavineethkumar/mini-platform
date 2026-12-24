@@ -6,7 +6,7 @@ import { RULES_LEAVE, RULE_VIA, type Moment } from "@mini/types/teamRules";
 import { activeTeamScope } from "./itemDiscussions";
 import { PREVIEW } from "./packPreview";
 import { momentTaps, type DoneItem } from "./sharedItems";
-import { eventTaps, isRuntimeWindow } from "./store";
+import { contexts, eventTaps, isRuntimeWindow } from "./store";
 
 /** Whose rules the dialog shows, and whether it opens at what they did; null when it is closed. */
 export const rulesSheet = signal<{ scope: CollabScope; did?: boolean } | null>(null);
@@ -38,6 +38,11 @@ function onMoment(item: DoneItem, moment: Moment | null): void {
   if (item.scope.kind === "personal" || RULES_LEAVE.has(item.appId)) return;
   void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.happened(item, moment); }, () => undefined);
 }
+/** A task becomes late by itself, so the main window looks: soon after it opens, then each hour. */
+const LATE_FIRST_MS = 20_000, LATE_EVERY_MS = 3600_000;
+function lookForLate(): void {
+  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), store()]).then(([m, s]) => { loaded = s; return m.lookForLate(); }).catch(() => undefined);
+}
 let wired = false;
 /** Once in every window. */
 export function wireRules(): void {
@@ -45,4 +50,5 @@ export function wireRules(): void {
   wired = true;
   eventTaps.add(onEvent);
   momentTaps.add(onMoment);
+  if (!isRuntimeWindow) { setTimeout(lookForLate, LATE_FIRST_MS); setInterval(lookForLate, LATE_EVERY_MS); }
 }

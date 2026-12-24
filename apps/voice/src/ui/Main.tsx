@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { type Dispatch, type StateUpdater, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, BotAvatar, Button, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle, textPx } from "@mini/kit";
+import { Banner, BotAvatar, Button, Dialog, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle, textPx } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { DEFAULTS, LANGUAGES, RATES, readSettings } from "../core/settings";
 import { chooseEngine, chooseSpeaker, nameOf, type Speaker, type SpeechProvider } from "../core/providers";
@@ -649,6 +649,8 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   }, [installing]);
   // A model that arrived or went away changes what the two pickers below can offer.
   useEffect(() => { void loadSpeech(); }, [installedCount]);
+  /** The model that is about to be removed: the question comes first, since getting it back is a long download. */
+  const [removing, setRemoving] = useState<SpeechPack | null>(null);
   const packDo = (op: "install" | "cancel" | "remove", id: string) => {
     setPackErr(null);
     void host.pack(op, id).then(setPacks).catch((e: unknown) => setPackErr(said(e)));
@@ -758,12 +760,17 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
                 : <>
                   <p class="sub packs-sub">Download a model and your voice never leaves this computer. Nothing else to set up.</p>
                   {packErr && <Banner tone="warn" role="alert">{packErr}</Banner>}
-                  <ul class="packlist">{packs.items.map((p) => <PackRow key={p.id} p={p} act={packDo} />)}</ul>
+                  <ul class="packlist">{packs.items.map((p) => <PackRow key={p.id} p={p} act={(op, id) => { if (op === "remove") setRemoving(p); else packDo(op, id); }} />)}</ul>
                 </>}
             </section>
           )}
         </Disclosure>
       </div>
+      {removing && (
+        <Dialog alert width={400} title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}
+          sub={`It is deleted from this computer. ${removing.role === "transcribe" ? "To talk to Voice with it again" : "To hear this voice again"}, you would have to download it again.`}
+          footer={<><Button onClick={() => setRemoving(null)}>Cancel</Button><Button kind="danger" onClick={() => { packDo("remove", removing.id); setRemoving(null); }}>Remove</Button></>} />
+      )}
       {err && <div class="save-err"><Banner tone="warn" role="alert" title="That change was not saved">{err}</Banner></div>}
     </div>
   );

@@ -5,6 +5,9 @@
 .poll-q:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); border-radius: var(--r-sm); }
 .poll-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); font-variant-numeric: tabular-nums; }
 .poll-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-inline-start: calc(var(--sp-2) * -1); }
+/* A task made of what came out: a line of the card, not a card of its own. */
+.poll-made { margin-inline: calc(var(--sp-3) * -1); }
+.poll-made [data-done] .mini-lr { color: var(--muted); }
 .poll-list { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .poll-list > li { padding: var(--sp-3) var(--sp-35); border-radius: var(--r-md); background: var(--wash); }
 .poll-over { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-5) 0 0; }

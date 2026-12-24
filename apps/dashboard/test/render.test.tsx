@@ -51,7 +51,7 @@ describe("WidgetData renderers", () => {
 
   it("timeline: one row per entry, in order", () => {
     draw({ kind: "timeline", items: [{ title: "Created", time: 1 }, { title: "Reviewed", time: 2 }] });
-    expect(host.textContent!.indexOf("Created")).toBeLessThan(host.textContent!.indexOf("Reviewed"));
+    expect(host.textContent.indexOf("Created")).toBeLessThan(host.textContent.indexOf("Reviewed"));
   });
 
   it("chart: hand-drawn SVG for line, bar and area, with a text summary", () => {
@@ -88,7 +88,7 @@ describe("WidgetData renderers", () => {
     const d = normalizeWidgetData({ kind: "list", items: Array.from({ length: 5000 }, (_, i) => ({ title: "x".repeat(5000) + i })) });
     draw(d);
     expect(qa(".wv-li").length).toBeLessThanOrEqual(100);
-    expect(host.textContent!.length).toBeLessThan(60_000);
+    expect(host.textContent.length).toBeLessThan(60_000);
   });
 
   it("the footer opens its target", () => {

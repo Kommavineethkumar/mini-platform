@@ -98,6 +98,7 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, tit
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
 import { CATCH_UP, CATCH_UP_CHARS, carryChat } from "../core/team/carry";
+import type { Checks } from "../core/team/checks";
 import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
 import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
@@ -4067,13 +4068,13 @@ export class Controller {
       for (const list of this.failedFirst.values()) {
         const i = list.findIndex((r) => r.id === id);
         if (i < 0) continue;
-        if (changed) list[i] = { ...list[i]!, id: renew() };
+        if (changed) list[i] = { ...list[i], id: renew() };
         else list.splice(i, 1);
       }
       for (const list of this.pendingSends.values()) {
         const i = list.findIndex((p) => p.rec.id === id);
         if (i < 0) continue;
-        if (changed) list[i] = { ...list[i]!, rec: { ...list[i]!.rec, id: renew() } };
+        if (changed) list[i] = { ...list[i], rec: { ...list[i].rec, id: renew() } };
         else list.splice(i, 1);
       }
     }
@@ -8075,13 +8076,13 @@ export class Controller {
     const list = conv?.branches ?? [];
     if (!conv || list.length < 2) return false;
     const at = Math.max(0, list.findIndex((b) => b.id === (conv.activeBranchId ?? MAIN_BRANCH_ID)));
-    return this.switchChatBranch(list[(at + d + list.length) % list.length]!.id);
+    return this.switchChatBranch(list[(at + d + list.length) % list.length].id);
   }
 
   /** Act, then Plan, then Review, and round again. */
   cycleInteractionMode() {
     const at = INTERACTION_MODES.indexOf(this.state.interactionMode ?? "act");
-    this.setInteractionMode(INTERACTION_MODES[(at + 1) % INTERACTION_MODES.length]!);
+    this.setInteractionMode(INTERACTION_MODES[(at + 1) % INTERACTION_MODES.length]);
   }
 
   /** What the open thread can be compared with (Compare branches): other branches, its source chat, chats forked from it. */
@@ -8291,12 +8292,12 @@ export class Controller {
         p: this.byPress(), together, task: `together:${stepId}`,
         ctx: conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined,
         load: async (i) => {
-          const made = await keptChange(this.store.kv, together.changes[i]!, next.steps, files);
+          const made = await keptChange(this.store.kv, together.changes[i], next.steps, files);
           if (made) loaded.set(i, made);
           return made;
         },
         onBack: (i) => {
-          const change = together.changes[i]!;
+          const change = together.changes[i];
           back.push(change);
           const step = next.steps.find((x) => x.id === change.stepId);
           if (step) step.takenBack = true;
@@ -9494,25 +9495,25 @@ export class Controller {
    * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
    * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
    */
-  async continueShared(chat: SharedChat, copy: SharedCopy, /** One of this person's own chats to put it in, in place of a new one. */ into?: string): Promise<void> {
+  async continueShared(chat: SharedChat, copy: SharedCopy, /** One of this person's own chats to put it in, in place of a new one. */ into?: string, /** What teammates said about its answers. */ checks?: Checks): Promise<void> {
     if (this.disposed) return;
     if (into === undefined) { if (this.openId()) this.newChat(); }
     else {
       if (this.openId() !== into) await this.open(into);
       if (this.disposed || this.openId() !== into) return;
     }
-    const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
+    const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS, checks);
     if (cutFrom) this.cutAttachments.set(chip, cutFrom);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
   }
 
   /** Several shared chats in one new chat, with the question about them in its message box. Nothing is sent until the person sends it. */
-  catchUp(chats: readonly { chat: SharedChat; copy: SharedCopy }[]): void {
+  catchUp(chats: readonly { chat: SharedChat; copy: SharedCopy; checks?: Checks }[]): void {
     if (this.disposed || !chats.length) return;
     if (this.openId()) this.newChat();
     const max = Math.min(ATTACH_MAX_CHARS, Math.floor(CATCH_UP_CHARS / chats.length));
-    const chips = chats.map(({ chat, copy }) => {
-      const { chip, cutFrom } = carryChat(chat, copy, max);
+    const chips = chats.map(({ chat, copy, checks }) => {
+      const { chip, cutFrom } = carryChat(chat, copy, max, checks);
       if (cutFrom) this.cutAttachments.set(chip, cutFrom);
       return chip;
     }), refs = new Set(chips.map((c) => c.refId));
@@ -11574,7 +11575,7 @@ export class Controller {
         changed ||= moved;
         if (!moved && s.lastRunId && this.state.runs[s.lastRunId]) {
           // Only the live run's own record may have progressed; fetch just that 1 run instead of reloading the entire chat.
-          const runId = s.lastRunId, prev = this.state.runs[runId]!;
+          const runId = s.lastRunId, prev = this.state.runs[runId];
           const nav = this.navSeq, scope = this.graphContextKey();
           const freshRun = await this.store.getRun(runId).catch(() => undefined);
           if (freshRun?.id === runId && freshRun.conversationId === cur.id && !this.disposed &&

@@ -18,6 +18,7 @@ import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { readsEchoes } from "./about/echoes";
 import { linkedItems, mineId, mineKey, parseLinkedAsk, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { notePageLinks, teamCopyOf, teamNote } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
@@ -619,6 +620,9 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
   return found;
 }
 
+/** Said when a note is made while a team's place is open. */
+export const OWN_NOTE = "Saved to your own notes, on this device. Only you see it.";
+
 const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActions>({
   // region create
   async "notes.create.v1"(input, ctx) {
@@ -649,7 +653,8 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     await publishSidebar(ctx);
     // With a sum of its words: a line added since and taken out again leaves it the note that was made, and it can still go.
     const undo = undoCreate(note);
-    return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } } };
+    // In a team's place Notes shows the team's notes, and this one is not among them: whoever reads the answer is told where it went.
+    return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } }, ...(isTeamWorkspace(ctx.context) ? { message: OWN_NOTE } : {}) };
   },
   // endregion
 

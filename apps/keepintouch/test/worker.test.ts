@@ -165,6 +165,9 @@ describe("promises", () => {
     await undo(gone.undo);
     expect((await get(id)).promises.map((p) => p.text)).toEqual(["Send all the photos", "Lend the tent", "Fix the bike", "Go skiing"]);
     expect((await run("keepintouch.people.search.v1", { query: "tent" })).people).toMatchObject([{ name: "Ravi", found: "Lend the tent" }]);
+    await run("keepintouch.talked.v1", { id, date: "2026-11-02", note: "The allotment is his now" });
+    await run("keepintouch.talked.v1", { id, date: "2026-12-02", note: "Allotment has a shed" });
+    expect((await run("keepintouch.people.search.v1", { query: "allotment" })).people).toMatchObject([{ name: "Ravi", found: "Allotment has a shed" }]);
     await undo((await run("keepintouch.person.delete.v1", { id })).undo);
     expect(await owed()).toHaveLength(3);
   });

@@ -178,7 +178,7 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
   const said: string[] = [];
   let stopped: { at: number; why: string } | undefined;
   for (const [i, c] of changes.entries()) {
-    const shown = together.changes[i]!;
+    const shown = together.changes[i];
     const fail = (state: "failed" | "unknown", why: string) => { shown.state = state; shown.reason = why; stopped = { at: i, why }; };
     if (g.signal?.aborted) { fail("failed", "The run was stopped."); break; }
     const filled = g.dryRun ? { input: c.input } : withValues(c.input, answers);
@@ -224,10 +224,10 @@ export async function changeTogether(tu: ToolUse, g: GroupRun): Promise<Result> 
     await g.save();
     await takeBack(g, step, async (i) => made.get(i));
   }
-  const failed = changes[at]!;
-  const lead = g.signal?.aborted ? "The person stopped it." : `Change ${failed.asked} (${together.changes[at]!.title}) was not made: ${said[at] ?? why}`;
+  const failed = changes[at];
+  const lead = g.signal?.aborted ? "The person stopped it." : `Change ${failed.asked} (${together.changes[at].title}) was not made: ${said[at] ?? why}`;
   const content = `${notAllMade(together, lead)}${told ? " Something had already gone out of Mini, so the changes before it were left as they are." : ""}`;
-  await end(g.signal?.aborted ? "stopped" : "error", content, `${together.changes[at]!.title}: ${why}`);
+  await end(g.signal?.aborted ? "stopped" : "error", content, `${together.changes[at].title}: ${why}`);
   return res(content, true);
 }
 
@@ -246,7 +246,7 @@ async function answered(g: GroupRun, step: Step, request: string, expiresAt: num
   try {
     for (let round = 0; w.status === "pending" && round < MAX_WAIT_ROUNDS && !g.signal?.aborted; round++) w = await g.p.waitRequest(request, g.signal);
   } finally {
-    step.waits[0]!.to = g.now();
+    step.waits[0].to = g.now();
     step.status = "running";
     if (w.decidedBy && w.status !== "expired") step.resolvedBy = w.decidedBy;
     if (w.status === "pending") await g.p.cancelRequest?.(request).catch(() => undefined);
@@ -268,7 +268,7 @@ async function cutShort(g: GroupRun, step: Step): Promise<string> {
     } else if (c.state === "making") c.state = child ? "unknown" : "not-made";
     else if (c.state === "waiting") c.state = "not-made";
   }
-  if (together.changes.some((c) => c.state === "made" || c.state === "unknown")) await takeBack(g, step, (i) => keptChange(g.p.store, together.changes[i]!, g.run.steps, g.recorder.list));
+  if (together.changes.some((c) => c.state === "made" || c.state === "unknown")) await takeBack(g, step, (i) => keptChange(g.p.store, together.changes[i], g.run.steps, g.recorder.list));
   else together.status = "none";
   step.status = "stopped";
   step.error = "Mini was closed before all of it was made.";
