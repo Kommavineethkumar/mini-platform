@@ -346,7 +346,7 @@ const MEANT: Partial<Record<PaletteKind, number>> = { app: 4, setting: 3, view: 
 const vocabularies = new WeakMap<readonly PaletteItem[], Map<string, number>>();
 
 /** Every word the rows are called or known by. Built once for a list, and only when something typed finds nothing. */
-function vocabularyOf(items: readonly PaletteItem[]): Map<string, number> {
+export function knownWords(items: readonly PaletteItem[]): Map<string, number> {
   let known = vocabularies.get(items);
   if (known) return known;
   known = new Map<string, number>();
@@ -364,7 +364,7 @@ function vocabularyOf(items: readonly PaletteItem[]): Map<string, number> {
 
 /** `query` with each word that nothing here is called turned into the one it is a slip from, or null when none is. */
 function meantQuery(items: readonly PaletteItem[], tokens: readonly PreparedToken[]): string | null {
-  const known = vocabularyOf(items);
+  const known = knownWords(items);
   let changed = false;
   const words = tokens.map(({ text }) => {
     if (text.length < 4) return text;

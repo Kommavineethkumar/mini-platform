@@ -80,7 +80,7 @@ import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { calmRows, exactFirst, insteadWords } from "../state/calmRows";
-import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
+import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, hitTarget, matches, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
@@ -143,6 +143,8 @@ import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickInput, qui
 import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
 import { foundOf } from "./palette/openNow";
+import { foundWords, useLead } from "./palette/leadUse";
+import { searchFound } from "../state/foundSlips";
 import { GO_TO_WORDS } from "./openAppsCommands";
 import { placeSettings, settingOf } from "./palette/settingWords";
 import { SettingDetail } from "./palette/SettingDetail";
@@ -676,7 +678,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (!follow.current) follow.current = searchSelection.current ?? (Date.now() - typedAt.current > SETTLED_MS ? onReturn.current : null);
       setCross({ ...r, q: query, source, place: only?.word });
     };
-    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined).then(accept); }, 180);
+    const t = setTimeout(() => { void searchFound(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, foundWords(query, !!only || reelFocus || scopedOn, all, opened)).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q, scope, actions, locked, ws, source, stops, only]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
@@ -866,10 +868,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const here = useAnswerHere({ locked, offer: !calc && !pasted, standalone, agentId: agent?.id, q, selection: seedSel });
   // Pick up again: what was opened from here in this workspace. Nothing of it while Mini is locked.
   const opened = useMemo(() => (locked ? [] : openedIn(openedList.value, ws)), [locked, openedList.value, ws]);
+  // "open budget", "find budget note": what the sentence is about, looked for by its own words (palette/leadWords.ts).
+  const lead = useLead({ on: !locked && !scopedOn && !only && !reelFocus && !calc && !pasted && !quick.length && !glance.items.length, scope, q, all, usage, cross, ws, rows: crossItems });
   const ranked = useMemo(() => {
     const query = q.trim();
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
-      ? liftOpened(exactFirst(currentHits(cross, ws).filter((h) => ((APP_SEARCHED.has(h.kind) || h.close) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay))), query, opened)
+      ? liftOpened(exactFirst(currentHits(cross, ws).filter((h) => ((APP_SEARCHED.has(h.kind) || h.close) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay)), query), query, opened)
       : [];
     const again = !query && scope === "all"
       ? pickUpItems(only ? opened.filter((o) => only.kinds?.includes(o.kind)) : opened, (id) => { const a = appById.value.get(id); return a?.enabled === true ? a.manifest.name : null; }, crossItems)
@@ -1000,7 +1004,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // ranked, so a word like "related" stays inside the menu budget (roomsCommands.ts `kinOneRowsCapped`); as before with it off.
     const mine = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action" && i.kind !== "launch") : pool, q, scope, 6, usage);
     // Read together: a row by name anywhere silences mere mentions and guesses at a slip (state/calmRows.ts).
-    const { lists: [standardRows = [], rankedExtra = []], found: crossShown, instead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3)], query, shownCross, !!calc || !!linkHits.length || !!quick.length);
+    const { lists: [standardRows = [], rankedExtra = []], found: crossShown, instead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3)], query, shownCross, !!calc || !!linkHits.length || !!quick.length || lead.any);
     const standard = kinOneRowsCapped(standardRows);
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(crossShown)];
     if (scope === "all" && !locked) r.push(...verbItems(query, actions));
@@ -1018,7 +1022,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
     // Plain words for the pane's verbs (lab on, over a pane): "search ring" fills Search notes with "ring" (barWords.ts).
     const words = barApp && scope === "all" && !locked && query ? wordsItems(query, actions, barApp) : [];
-    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && !words.length && !quick.length && !glance.items.length && !byTime.items.length && !tools.found.rows.length && !offers.length && nothingMatches(r);
+    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && !skills.length && !words.length && !quick.length && !glance.items.length && !byTime.items.length && !tools.found.rows.length && !offers.length && !lead.any && nothingMatches(r);
     if (noMatch) r.push(webItem(query));
     // With nothing typed over an app's pane, what its actions answered lately from the bar (this session only).
     const now = Date.now();
@@ -1027,10 +1031,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, pinned, suggested, sel: query ? [] : withOffers(selRows, tools.offers), noMatch, answers, undo, skills, words, again, instead };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, byTime.items, here.items, tools.found, tools.offers]);
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, glance.items, byTime.items, here.items, tools.found, tools.offers, lead]);
 
   // What the rows were found by, when a slip was forgiven: the title rules below go by it too.
-  const instead = "instead" in ranked ? ranked.instead ?? null : null;
+  const instead = ("instead" in ranked ? ranked.instead ?? null : null) ?? lead.instead;
   // Its apps have answered for these words, and there was nothing: the one way on is to look everywhere.
   const placeMiss = !!only && q.trim().length >= CROSS_MIN_CHARS && cross.q === q.trim() && cross.place === only.word && !ranked.found;
   const listed = useMemo(() => {
@@ -1061,7 +1065,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     if ("skills" in ranked && ranked.skills?.length) gs = placeSkills(gs, { kind: "agent", key: SKILLS_GROUP_KEY, title: focusedAgent ? `Skills in ${paneApp || "Agent"}` : skillPane ? "Skills in Agent" : "Skills", items: ranked.skills }, q);
     // An open tab, file, note or chat named by what was typed is one of the first rows, not under every command that matches a little.
-    if (!reelFocus) gs = liftNamed(gs, q, named);
+    if (!reelFocus) gs = liftNamed(gs, instead ?? q, named);
     if ("again" in ranked && ranked.again?.length) gs = placePickUp(gs, ranked.again);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = offers.length ? [{ kind: "view", key: PLACES_GROUP_KEY, title: "Look in one place", items: offerRows(offers) }] : [];
@@ -1101,14 +1105,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const alias = useMemo(() => (scope === "all" && !locked && !scopedOn && !only ? aliasMatch(all, custom.aliases, q) : null), [all, custom, q, scope, locked, scopedOn, only]);
   const askedFor = standalone || locked || only ? null : paletteRow.value;
   // What is open already, by its name, and what "new" can make here (palette/nowNew.ts).
-  const nowNew = useNowNew({ on: (scope === "all" || scope === "views") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted, standalone, q, actions, all, usage, quick });
+  const nowNew = useNowNew({ on: (scope === "all" || scope === "views") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted, standalone, q: lead.go(listed), actions, all, usage, quick });
   const groups = useMemo((): PaletteGroup[] => nowNew(byTime.place(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
     if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, "Alias"), quick, q, 1), q, set), glance.glance, glance.items, 1);
     if (tools.found.rows.length) return placeTextTools(placeQuickAdd(listed, quick, q), tools.found, q);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
-    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(listed, quick, q), q, set), glance.glance, glance.items);
-  })(), alias ? 1 : 0)), [listed, alias, askedFor, every, q, quick, glance, byTime, nowNew, scope, tools.found]);
+    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(lead.place(listed), quick, q), q, set), glance.glance, glance.items);
+  })(), alias ? 1 : 0)), [listed, alias, askedFor, every, q, quick, glance, byTime, nowNew, scope, tools.found, lead]);
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a

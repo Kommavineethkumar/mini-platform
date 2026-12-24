@@ -11,7 +11,7 @@
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
-import { goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
+import { dueWords, goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
 import { titleMatch } from "./rank";
 import { findKindly, hasWords } from "./words";
 
@@ -140,7 +140,7 @@ export function hitsFromRecentFiles(out: unknown, q: string, appId: string, max 
 }
 
 /** `teamboard.tasks.list.v1` → `{ board: { columns: [{ id, name }], doneColumn?, readOnly? }, tasks: [{ id, title, column, columnId, assignee?, due? }] }`. */
-export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER_KIND): CrossHit[] {
+export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER_KIND, now = Date.now()): CrossHit[] {
   const board = (out as { board?: { columns?: unknown; doneColumn?: unknown; readOnly?: unknown } | null } | null)?.board;
   const columns = arr(board?.columns).filter((c) => str(c.id) && str(c.name)).map((c) => ({ id: str(c.id), name: str(c.name) }));
   const factsOf = (t: Record<string, unknown>): HitFacts => ({
@@ -149,7 +149,7 @@ export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER
   });
   return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id)).slice(0, max).map((t) => ({
     id: `task:${appId}:${str(t.id)}`, kind: "task" as const, title: str(t.title) || "Untitled task",
-    sub: [str(t.column), str(t.assignee), str(t.due) && `due ${str(t.due)}`].filter(Boolean).join(" · ") || "Board task", appId, ref: str(t.id), hay: clip(str(t.notes), 4000),
+    sub: [str(t.column), str(t.assignee), str(t.due) && dueWords(str(t.due), now)].filter(Boolean).join(" · ") || "Board task", appId, ref: str(t.id), hay: clip(str(t.notes), 4000),
     ...(columns.length && str(t.columnId) ? { facts: factsOf(t) } : {}),
   }));
 }
@@ -224,7 +224,7 @@ export function dedupe(hits: CrossHit[]): CrossHit[] {
 type Invoke = (r: InvokeRequest) => Promise<InvokeResponse>;
 
 /** What one search found, for which workspace, and which sources could not answer (by app name). */
-export interface CrossResult { workspace: string; hits: CrossHit[]; failed: string[] }
+export interface CrossResult { workspace: string; hits: CrossHit[]; failed: string[]; /** What was found for the words a sentence is about (foundSlips.ts): "budget" of "open budget". */ led?: CrossHit[] }
 
 /**
  * Search every installed source for `q` in `context`'s workspace (the host's active one when it is not given). Resolves
