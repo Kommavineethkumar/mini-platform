@@ -25,8 +25,9 @@ import { Together, type Way } from "./TogetherView";
 import { useWays } from "./useWays";
 import { AnswerCards, WantedLine } from "./WantedView";
 import { LeaveWay } from "./WaysView";
+import { SetPage } from "./PageView";
 
-type Open = { kind: "edit" | "move" | "way" | "ask" | "check"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" | "own" | "out" | "together" | "answer" } | null;
+type Open = { kind: "edit" | "move" | "way" | "ask" | "check" | "page"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" | "own" | "out" | "together" | "answer" } | null;
 /** From this many cards on, a deck has a search box. */
 const SEARCH_FROM = 8;
 
@@ -178,7 +179,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
                   onClick={() => setOpen({ kind: open && ways?.mayWrite ? "check" : "edit", card: c })}
                   actions={<span data-col="menu"><More label={`More for ${c.front}`} items={[
                     { label: "Edit card", icon: "edit", onSelect: () => setOpen({ kind: "edit", card: c }) },
-                    ...(ways?.mayWrite && c.shared ? [{ label: "A way to remember it", icon: "chat" as const, onSelect: () => setOpen({ kind: "way", card: c }) }, ...(open ? [] : [{ label: "Ask if it is still right", icon: "flag" as const, onSelect: () => setOpen({ kind: "ask", card: c }) }])] : []),
+                    ...(ways?.mayWrite && c.shared ? [{ label: "A way to remember it", icon: "chat" as const, onSelect: () => setOpen({ kind: "way", card: c }) }, ...(open ? [] : [{ label: "Ask if it is still right", icon: "flag" as const, onSelect: () => setOpen({ kind: "ask", card: c }) }]), { label: ways.pageOf(c.shared.id) ? "Change the web page" : "Add the web page it is from", icon: "globe" as const, onSelect: () => setOpen({ kind: "page", card: c }) }] : []),
                     { label: c.paused ? "Show again" : "Pause card", icon: c.paused ? "play" : "pause", onSelect: () => pause(c) },
                     ...(others.length && !deck.team ? [{ label: "Move to another deck", icon: "move" as const, onSelect: () => setOpen({ kind: "move", card: c }) }] : []),
                     { label: "Delete card", icon: "trash", danger: true, onSelect: () => remove(c) },
@@ -201,6 +202,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         setOpen(null);
         if (text !== before) tell(text ? `Saved. Others see it with the answer to ${open.card.front}.` : "Removed.", () => ways.leave(id, before));
       }} />}
+      {open?.kind === "page" && ways && open.card.shared && <SetPage card={open.card.shared.id} front={open.card.front} ways={ways} onClose={() => setOpen(null)} onSet={(now, undo) => { setOpen(null); tell(now ? `Saved. Others can open it from the answer to ${open.card.front}.` : "Removed.", undo); }} />}
       {open?.kind === "ask" && ways && open.card.shared && <AskCheck card={{ ...open.card, id: open.card.shared.id }} ways={ways} onClose={() => setOpen(null)} onAsked={(undo) => { setOpen(null); tell("Asked. Others see it with the answer.", undo); }} />}
       {open?.kind === "check" && ways && open.card.shared && <SeeCheck card={{ ...open.card, id: open.card.shared.id }} ways={ways} tell={tell} onClose={() => setOpen(null)} onEdit={() => setOpen({ kind: "edit", card: open.card })} />}
       {open?.kind === "move" && <MoveCard card={open.card} decks={others} onClose={() => setOpen(null)} onMove={async (to) => {
