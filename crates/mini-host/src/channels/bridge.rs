@@ -33,7 +33,7 @@ use super::{lock, rejected, Core, Inner, RunState, Slot, PENDING_TTL_MS};
 use crate::dispatch;
 use crate::state::S;
 use base64::Engine as _;
-use mini_contract::{now_ms, Actor, ApprovalRequest, CapCall, CapOutput, Capability as _, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, RequestStatus, Risk};
+use mini_contract::{now_ms, Actor, ApprovalRequest, CapCall, CapOutput, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, RequestStatus, Risk};
 use serde_json::{json, Value};
 use std::{collections::VecDeque, future::Future, io::Read as _, path::Path, pin::Pin, sync::Arc, time::Duration};
 use tokio::sync::{broadcast, mpsc, watch};
