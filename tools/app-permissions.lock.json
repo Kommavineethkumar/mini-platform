@@ -321,7 +321,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.32.0",
+    "version": "1.33.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -377,7 +377,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.13.0",
+    "version": "1.14.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -516,7 +516,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.3.0",
+    "version": "0.4.0",
     "permissions": {
       "host.fs": {
         "mode": "rw",
