@@ -66,7 +66,7 @@ function mockHost() {
 /** Welcome, Get started, the workspace name, then the team step: pick "Join my organisation" and Continue. */
 async function openJoin() {
   await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
-  await click(button(/^Get started/));
+  await click(button(/^Choose each step/));
   await click(button("Continue"));
   await settle();
   await click(root.querySelector('[data-mode="org"] button'));

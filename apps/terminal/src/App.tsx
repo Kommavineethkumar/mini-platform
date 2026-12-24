@@ -34,6 +34,8 @@ import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
+import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
+import { aroundSelection, outputRequest } from "./sendTo";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
@@ -898,6 +900,15 @@ export function App() {
     if (await copyToClipboard(text)) mini.ui.toast(`Copied ${n} ${n === 1 ? "line" : "lines"}`);
     else mini.ui.toastError("Could not copy");
     activeLive()?.focus();
+  };
+  /** "Send to…": the selection, else what the last finished command printed, to an app the person picks (sendTo.ts). */
+  const sendOutput = async () => {
+    const s = activeLive(), session = activeRef.current;
+    if (!s || !session) return;
+    const picked = s.term.getSelection(), view = sessionsRef.current.find((x) => x.id === session);
+    const req = outputRequest(picked.trim() ? { text: picked, around: aroundSelection(s.term), view, session } : { text: s.lastOutput() ?? "", view, session, exit: view?.lastExit });
+    if (!req) { mini.ui.toast("The last command printed nothing that is still on screen"); s.focus(); return; }
+    await sendTo(mini, req, () => activeLive()?.focus());
   };
   const copyFolder = async (id: string) => {
     if (await copyToClipboard(folderOf(id))) mini.ui.toast("Copied the folder's path");
@@ -1884,6 +1895,9 @@ export function App() {
   // One primary New session among the ended cards: the focused pane's if it ended, else the first ended pane.
   const leadEnded = tab ? (ended.has(tab.focus) ? tab.focus : panes(tab.layout).find((id) => ended.has(id))) : undefined;
 
+  // Send to… is there only while a menu is open over something to send.
+  const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
+  const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   return (
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
       <main class="main">
@@ -2053,6 +2067,7 @@ export function App() {
             {changes.row(() => setMoreMenu(null))}
             {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
+            {(hasSelection || hasLastOutput) && <MenuItem icon="send" onClick={() => { setMoreMenu(null); void sendOutput(); }} sub={hasSelection ? "Only the output you selected" : "What the last command printed"}>{SEND_TO}</MenuItem>}
             {noteLab.row(() => setMoreMenu(null))}
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
@@ -2111,6 +2126,7 @@ export function App() {
           splitRight={() => { setMenu(null); void newSession({ split: "row" }); }}
           splitDown={() => { setMenu(null); void newSession({ split: "col" }); }}
           exportOutput={() => { setMenu(null); void exportSession(); }}
+          send={hasSelection || hasLastOutput ? () => { setMenu(null); void sendOutput(); } : undefined}
           leave={() => { setMenu(null); requestAnimationFrame(() => focusTab(activeTabRef.current)); }}
           fill={tab && tab.layout.kind === "split" ? { on: isFilled(tab), toggle: () => { setMenu(null); fillPane(); } } : undefined}
           closePane={activeId ? () => { setMenu(null); void close(activeId); } : undefined} />
@@ -2194,6 +2210,8 @@ function TerminalMenu(p: {
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
   leave: () => void;
+  /** The selection, or the last command's output, to an app the person picks. */
+  send?: () => void;
   /** Offered where the tab is split: this pane alone, or every pane again. */
   fill?: { on: boolean; toggle: () => void };
   closePane?: () => void;
@@ -2201,6 +2219,7 @@ function TerminalMenu(p: {
   const [more, setMore] = useState(false);
   const mark = useLandAfterMore(more);
   const { sk } = p;
+  const send = p.send && <MenuItem icon="send" onClick={p.send}>{SEND_TO}</MenuItem>;
   return (
     <Popover x={p.x} y={p.y} width={menuWidth()} onClose={p.onClose} label="Terminal menu">
       {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : OS === "win" ? "Ctrl+C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
@@ -2211,6 +2230,7 @@ function TerminalMenu(p: {
         {p.repeat}
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>{p.tell?.words ?? "Ask the Agent about it"}</MenuItem>
         {p.tell && <MenuItem icon="chat" onClick={p.tell.askNew}>Ask in a new chat</MenuItem>}
+        {send}
       </>}
       {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
@@ -2218,8 +2238,10 @@ function TerminalMenu(p: {
       {p.selected && <>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
         {!p.places && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
+        {send}
         {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
       </>}
+      {!p.selected && !p.runAgain && send}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
         <span ref={mark} hidden />
