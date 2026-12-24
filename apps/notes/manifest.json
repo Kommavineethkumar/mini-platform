@@ -2196,6 +2196,13 @@
       "default": false
     },
     {
+      "key": "labsTeamToday",
+      "type": "boolean",
+      "title": "Labs: A team note for today",
+      "description": "Adds Today to the notes of a team or project: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type after, and arrows walk between the days. It also says how many to-dos the last daily note left open. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "sort",
       "type": "enum",
       "title": "Sort notes by",
