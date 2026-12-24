@@ -662,6 +662,8 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 /* The switch: a track and a thumb, every state a class rule whose colour eases. After the shared [role="switch"] transition above, so
    this one wins; the track moves nothing, the thumb moves by transform (reduced forms below). */
 .mini-switch { position: relative; box-sizing: content-box; flex: none; width: 30px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background-color: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 2px rgba(0,0,0,.1); outline-offset: 2px; transition: background-color var(--dur-base) var(--ease); }
+/* Off, the track is nearly the page's own grey (1.1:1), so its edge is the tick box's line (3:1). */
+.mini-switch:where(:not([aria-checked="true"])) { box-shadow: inset 0 0 0 1px var(--ctl-line), inset 0 1px 2px rgba(0,0,0,.1); }
 /* The on track is --ok-fill: --ok in light; in dark a deeper green, so the white thumb keeps 3:1 on it (#4ade80 gave 1.7:1). */
 .mini-switch[aria-checked="true"] { background-color: var(--ok-fill); }
 .mini-switch:not(:disabled):hover { background-color: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
