@@ -16,8 +16,9 @@ import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
-import { closedToday, isTabId, type ClosedTab } from "./closed";
+import { closedToday, isClosedId, isTabId, type ClosedTab } from "./closed";
 import { openedByLinkOf } from "./kinOpened";
+import { CHANGED, isUpdateId, updateTitle, updateWhat, type PageUpdate, type PlacedUpdates } from "./pageUpdates";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
 
@@ -67,7 +68,10 @@ export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarActi
 }
 export interface SidebarEntry {
   id: string;
-  kind: "tab";
+  /** `item`: a watched page that changed and has no open tab (`updateEntries`). */
+  kind: "tab" | "item";
+  /** The row holds words of a page: Mini hides them while it is locked or Presenting. */
+  private?: boolean;
   title: string;
   subtitle?: string;
   badge?: string;
@@ -88,7 +92,7 @@ export interface SidebarEntry {
   snoozeRepeat?: SnoozeRepeat;
   /** The page comes back when it changes; `latest`: at `snoozedUntil` at the latest, by the person's own choice. */
   snoozeChange?: { latest: boolean };
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; badge?: string };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; badge?: string };
   thumbnail?: string;
   /** The page's colour as #rrggbb, pinned web tabs only; the shell draws it on the selected pinned tile. */
   accent?: string;
@@ -151,6 +155,8 @@ export interface EntryEnv {
   closeGroups?: ReadonlySet<string>;
   /** The groups that have something to share with the team, each with what its row says. */
   shareGroups?: ReadonlyMap<string, string>;
+  /** Tabs whose page changed since the person last looked (core/pageUpdates.ts `placeUpdates`). */
+  changed?: Pick<ReadonlyMap<string, unknown>, "has">;
   /** The group whose tabs this view closed last (2 or more of them, see `closedGroups`): a normal tab's menu offers to reopen it. */
   reopenGroup?: ReopenGroupOffer | null;
 }
@@ -418,7 +424,20 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     e.subtitle = cut(e.subtitle ? `${asking} · ${e.subtitle}` : asking, 200);
   }
   if (Object.keys(state).length) e.state = state;
-  return e;
+  return withChanged(e, !!env.changed?.has(t.id) && !t.private && !t.agent && !t.snoozedUntil);
+}
+
+/**
+ * A tab's row with, or without, the mark that its page changed since the person looked. The row says only that: a tab's row is not a
+ * private one, so what changed, which is the page's own words, is not on it. A waiting question keeps its place as the first words.
+ */
+function withChanged(e: SidebarEntry, on: boolean): SidebarEntry {
+  if (!!e.state?.unread === on) return e;
+  const { unread: _u, ...state } = e.state ?? {};
+  const { subtitle, state: _s, ...rest } = e;
+  if (on) return { ...rest, state: { ...state, unread: true }, subtitle: state.badge === ASKING_BADGE || !subtitle ? subtitle ?? CHANGED : cut(`${CHANGED} · ${subtitle}`, 200) };
+  const said = subtitle === CHANGED ? "" : subtitle?.startsWith(`${CHANGED} · `) ? subtitle.slice(CHANGED.length + 3) : subtitle;
+  return { ...rest, ...(said ? { subtitle: said } : {}), ...(Object.keys(state).length ? { state } : {}) };
 }
 
 /** Cache built entries and serialized bodies per Tab object when all entry inputs are unchanged. */
@@ -457,6 +476,7 @@ interface CachedTabEntry {
   copyGroup: boolean;
   siteMute: boolean | undefined;
   media: "playing" | "paused" | undefined;
+  changed: boolean;
   entry: SidebarEntry;
   thumb: string | undefined;
   withThumb: SidebarEntry | undefined;
@@ -491,6 +511,7 @@ interface HoistedEnv {
   readonly reopenGroup: string;
   readonly copy: CopyLinkFlags;
   readonly siteMuted: EntryEnv["siteMuted"];
+  readonly changed: EntryEnv["changed"];
   readonly media: EntryEnv["media"];
 }
 
@@ -525,6 +546,7 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     copy: copyLinkFlags(s),
     siteMuted: env.siteMuted,
     media: env.media,
+    changed: env.changed,
   };
 }
 
@@ -559,6 +581,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const copyRows = copyRowsOf(t, h.copy);
   const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
   const media = h.media ? h.media[tid] : undefined;
+  const changed = h.changed ? h.changed.has(tid) : false;
 
   let icon: string | undefined;
   let sameIcon = false;
@@ -607,7 +630,8 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.copyAll === copyRows.all &&
     prev.copyGroup === copyRows.group &&
     prev.siteMute === siteMute &&
-    prev.media === media
+    prev.media === media &&
+    prev.changed === changed
   ) {
     prev.iconsRef = h.icons;
     return prev.entry;
@@ -619,7 +643,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, closeGroup, shareGroup, compare: h.compare, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, closeGroup, shareGroup, compare: h.compare, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, changed, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
@@ -1036,6 +1060,73 @@ export function closedEntries(list: readonly ClosedTab[], env: { now: number; ic
     if (grouped) e.group = { id: grouped.id, title: cut(grouped.name, 80), ...(color ? { color } : {}) };
     return e;
   });
+}
+
+/** The sidebar id of a watched page's row is `update:<watch id>`. */
+const UPDATE_PREFIX = "update:";
+/** The row that stands for the updates past the ones shown: it opens "Page updates", which lists them all. */
+export const MORE_UPDATES_ID = "updates:more";
+/** "Mark as seen" in the menu of a watched page's row. */
+export const UPDATE_SEEN_ACTION = "updateSeen";
+/** What Mini lists the rows under, in the layouts that have a heading for them. */
+const UPDATES_GROUP = { id: "updates", title: "Page updates" };
+/** At most this many rows. */
+export const UPDATE_ROWS_MAX = 3;
+
+/** The watch a sidebar id stands for: its id, `null` for the row of all of them, undefined for any other row. */
+export function updateOfRow(id: unknown): string | null | undefined {
+  if (id === MORE_UPDATES_ID) return null;
+  if (typeof id !== "string" || !id.startsWith(UPDATE_PREFIX)) return undefined;
+  const own = id.slice(UPDATE_PREFIX.length);
+  return isUpdateId(own) ? own : undefined;
+}
+
+/**
+ * The rows of watched pages that changed and that no open tab shows (`placeUpdates().others`, newest first): the page's name and what
+ * is new. At most `UPDATE_ROWS_MAX` rows; past that the last one counts the others. Nothing new, no row. Each is private, and says
+ * no address, so all that a locked or shared screen shows is that there is something.
+ */
+export function updateEntries(others: readonly PageUpdate[], env: { icons?: Readonly<Record<string, string>>; room?: number } = {}): SidebarEntry[] {
+  const max = Math.min(UPDATE_ROWS_MAX, Math.max(0, env.room ?? UPDATE_ROWS_MAX));
+  const rows = others.length > max ? others.slice(0, Math.max(0, max - 1)) : others;
+  const out = rows.map((u, order): SidebarEntry => {
+    const host = hostOf(u.url);
+    const real = host ? env.icons?.[host] : undefined;
+    return {
+      id: `${UPDATE_PREFIX}${u.id}`, kind: "item", private: true, title: updateTitle(u), subtitle: updateWhat(u),
+      icon: validIcon(real) ? real : fallbackIcon(u.url, { title: u.title }),
+      group: UPDATES_GROUP, openedAt: u.at, lastActiveAt: u.at, order, state: { unread: true },
+      actions: [{ id: UPDATE_SEEN_ACTION, label: "Mark as seen" }],
+    };
+  });
+  const left = others.length - rows.length;
+  if (left > 0 && max > 0) {
+    const at = others[rows.length]?.at;
+    out.push({
+      id: MORE_UPDATES_ID, kind: "item", private: true, title: `${left} more ${left === 1 ? "update" : "updates"}`, group: UPDATES_GROUP, order: rows.length,
+      ...(at === undefined ? {} : { openedAt: at, lastActiveAt: at }), state: { unread: true },
+      actions: [{ id: UPDATE_SEEN_ACTION, label: "Mark all as seen" }],
+    });
+  }
+  return out;
+}
+
+/**
+ * What to send so that the rows the host holds say what changed, for when no Browser view is open to publish them (the page watcher
+ * runs in the worker). Only the marks and the rows of watched pages are touched; everything else stays as the view last sent it.
+ */
+export function updatePublish(held: readonly SidebarEntry[], placed: PlacedUpdates, icons?: Readonly<Record<string, string>>): { upsert: SidebarEntry[]; remove: string[] } {
+  const tabs = held.filter((e) => e.kind === "tab" && !isClosedId(e.id));
+  const old = new Map(held.filter((e) => updateOfRow(e.id) !== undefined).map((e) => [e.id, e]));
+  const rows = updateEntries(placed.others, { icons, room: MAX_ENTRIES - (held.length - old.size) });
+  const now = new Set(rows.map((e) => e.id));
+  return {
+    upsert: [
+      ...tabs.flatMap((e) => { const next = withChanged(e, placed.tabs.has(e.id) && !e.state?.agent && !e.snoozedUntil); return next === e ? [] : [next]; }),
+      ...rows,
+    ],
+    remove: [...old.keys()].filter((id) => !now.has(id)),
+  };
 }
 
 /** Compare image strings separately so each refresh avoids copying them into every row's JSON. */
