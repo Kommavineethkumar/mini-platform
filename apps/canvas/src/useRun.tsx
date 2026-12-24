@@ -13,7 +13,7 @@ import type { AskShell } from "./askShell";
 import { chatOf, isChatBoard } from "./chatBoard";
 import { toBoard, type LiveFilm } from "./film";
 import type { Rect, ShapeId } from "./model";
-import { addNote, giveFile, giveLink, giveWords, heardNotes, isLive, moodOf, NOTE_STAYS_MS, noteFoot, validNow, GIVE_MAX, type Given, type Note, type RunNow } from "./run";
+import { addNote, askingOf, giveFile, giveLink, giveWords, heardNotes, isLive, moodOf, NOTE_STAYS_MS, noteFoot, requestOf, validNow, GIVE_MAX, type Given, type Note, type RunNow } from "./run";
 import type { Viewport } from "./tools";
 import { useTune, type TuneView } from "./useTune";
 import "./run.css";
@@ -79,6 +79,8 @@ export const commandIn = (typed: string): "pause" | "go" | "stop" | null => {
 };
 
 const NO_PICTURES = "I can't look at pictures with this model. Tell me what it shows.";
+/** The words on the clipboard are no more than the names of the files on it. */
+const namesOnly = (d: DataTransfer): boolean => { const names = [...d.files].map((f) => f.name); return d.getData("text/plain").split(/\r?\n/).every((l) => !l.trim() || names.includes(l.trim().split(/[\\/]/).pop() ?? "")); };
 const DROPS = ["Files", "text/uri-list", "text/plain"];
 const takes = (d: DataTransfer | null): boolean => !!d && DROPS.some((t) => [...d.types].includes(t));
 
@@ -94,8 +96,12 @@ export function useRun(host: RunHost): RunView {
   const [answering, setAnswering] = useState<{ request: string; key: string } | null>(null);
   const [answered, setAnswered] = useState<string | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
-  const [folded, setFolded] = useState<string | null>(null);
-  const [own, setOwn] = useState("");
+  /** The questions that were put off, by their requests. */
+  const [folded, setFolded] = useState<readonly string[]>([]);
+  /** What is typed for each question: another one that comes does not take it away. */
+  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
+  /** The question that is on the board. It stays there until it is settled or put off, whatever else is asked meanwhile. */
+  const [shownAs, setShownAs] = useState<string>();
   const [over, setOver] = useState<{ card: string | null } | null>(null);
   const n = useRef(0), picker = useRef<HTMLInputElement>(null);
   const tell = (text: string) => setLine({ key: `run:${++n.current}`, text });
@@ -119,7 +125,7 @@ export function useRun(host: RunHost): RunView {
     if (!state) return;
     const before = was.current, fresh = before.task !== task;
     was.current = { task, state };
-    if (fresh) { setWish(null); setNotes([]); setLine(null); setOwn(""); setTrouble(null); setAnswering(null); }
+    if (fresh) { setWish(null); setNotes([]); setLine(null); setTyped({}); setFolded([]); setTrouble(null); setAnswering(null); }
     else if (before.state === state) return;
     if (state === "paused") { setWish(null); tell(short.current ? "I've paused. I can wait a few minutes, and then I stop." : "I've paused. Nothing moves until you let me go on."); }
     else if (state === "stopped") { setWish(null); if (!fresh) tell("I've stopped. Tell me in the chat how to go on."); }
@@ -137,8 +143,8 @@ export function useRun(host: RunHost): RunView {
     return () => clearTimeout(t);
   }, [oldest]);
   const noted = (id: string, card: string, text: string, given?: { file: true } | { picture: string }) => { if (task) setNotes((was) => addNote(was, { id, task, card, text, at: clock(), ...given })); };
-  const blind = !!now?.noPictures, looking = shown.some((x) => x.picture && x.state === "taken");
-  useEffect(() => { if (blind && looking) tell(NO_PICTURES); }, [blind && looking]);
+  const blind = !!now?.noPictures, unseen = shown.filter((x) => x.picture && now?.unseen?.includes(x.id)).at(-1);
+  useEffect(() => { if (unseen) tell(blind ? NO_PICTURES : `I couldn't open ${unseen.text}. Try it as a JPEG or PNG.`); }, [unseen?.id]);
 
   // ---- pause, go on, stop
   const failed = () => tell("I couldn't reach the agent from here. Use the chat instead.");
@@ -157,17 +163,20 @@ export function useRun(host: RunHost): RunView {
   };
 
   // ---- the question
-  const ask = now?.state === "asking" && now.ask?.request !== answered ? now.ask : undefined;
-  const review = now?.state === "approval" ? now.review : undefined, by = ask || review ? now?.by : undefined;
+  const open = askingOf(now).filter((a) => requestOf(a) !== answered), put = (a: (typeof open)[number]) => folded.includes(requestOf(a) ?? "");
+  const shownNow = open.find((a) => requestOf(a) === shownAs && !put(a)) ?? open.find((a) => !put(a)) ?? open[0];
+  const { ask, review, by } = shownNow ?? {};
   const byCard = by?.card && film && Object.hasOwn(film.shapes, by.card) ? live.current.title(film.shapes[by.card]) : undefined;
   /** Who asks, when it is not the agent itself. */
   const who = !by ? "" : by.bot ? by.title : byCard ? `Helper on ${byCard}` : `Helper: ${by.title}`;
   /** Something to answer that the board cannot show: it is in the chat. */
   const chatOnly = now?.state === "waiting" || !!ask && (!!ask.elsewhere || (!ask.choices.length && !ask.words));
-  const request = ask?.request ?? review?.request ?? (now?.state === "waiting" ? `waiting:${task}` : undefined);
+  const request = requestOf(shownNow) ?? (now?.state === "waiting" ? `waiting:${task}` : undefined);
+  useEffect(() => { setShownAs(request); }, [request]);
+  const own = (request && typed[request]) || "", setOwn = (text: string) => { if (request) setTyped((t) => ({ ...t, [request]: text })); };
   const panel = useRef<HTMLElement>(null), kept = useRef(false);
   const openChat = () => { const id = chatOf(host.board); if (id) live.current.openChat(id); };
-  useEffect(() => { setOwn(""); setTrouble(null); setAnswering(null); }, [request]);
+  useEffect(() => { setTrouble(null); setAnswering(null); }, [request]);
   const answer = (key: string, reply: { choiceId?: string; text?: string }) => {
     if (!ask || answering) return;
     const { request: id } = ask;
@@ -234,17 +243,17 @@ export function useRun(host: RunHost): RunView {
   }, [going, host.stage.current]);
   /** The card that is picked, by its own id: what is chosen or pasted is about it. */
   const pickedCard = (): string | null => { const { film: f, picked } = live.current; return (f && picked && Object.keys(f.shapes).find((k) => f.shapes[k] === picked)) || null; };
-  // A screenshot is pasted. Words that were copied with a picture of them are pasted as words, as always.
+  // A screenshot is pasted, or a picture file, which may bring its own name as words. Words that were copied with a picture of them are pasted as words, as always.
   useEffect(() => {
     const view = host.stage.current?.ownerDocument.defaultView;
     if (!going || !view) return;
     const paste = (e: ClipboardEvent) => {
       const d = e.clipboardData, at = e.target;
-      if (e.defaultPrevented || !d || d.getData("text/plain").trim() || (forBox(e) && !(at instanceof Element && at.closest(".board-dock")))) return;
+      if (e.defaultPrevented || !d || !namesOnly(d) || (forBox(e) && !(at instanceof Element && at.closest(".board-dock")))) return;
       const pictures = [...d.files].filter(isPicture);
       if (!pictures.length) return;
       e.preventDefault();
-      giveAll.current(pickedCard(), pictures, pictures.length === 1 ? "Pasted picture" : undefined);
+      giveAll.current(pickedCard(), pictures, pictures.length === 1 && !d.getData("text/plain").trim() ? "Pasted picture" : undefined);
     };
     view.addEventListener("paste", paste);
     return () => view.removeEventListener("paste", paste);
@@ -252,12 +261,12 @@ export function useRun(host: RunHost): RunView {
 
   const tune = useTune({
     film: mine ? film : null, now, going, paused, vp: host.vp, picked: host.picked, bounds: host.bounds, title: host.title, path: host.path, stage: host.stage, cardAt, tell,
-    see: () => setFolded(null), refresh: () => setAgain((k) => k + 1),
+    see: (helper) => { const a = helper === undefined ? undefined : open.find((x) => x.by?.id === helper), r = requestOf(a); if (!r) setFolded([]); else { setFolded((f) => f.filter((x) => x !== r)); setShownAs(r); } }, refresh: () => setAgain((k) => k + 1),
     over: (card) => setOver(card ? { card } : null), leave: () => live.current.leave(), newId: () => live.current.newId(),
     ...(host.call ? { call: (action: string, input: unknown) => (live.current.call as NonNullable<RunHost["call"]>)(action, input) } : {}),
   });
 
-  const mood = moodOf(now), quiet = !request || folded === request;
+  const mood = moodOf(now), quiet = !request || folded.includes(request);
   // The panel takes the keyboard with it when it goes, so the board gets it back. Read before it goes, and handed over after.
   const holds = () => !!panel.current?.contains(panel.current.ownerDocument.activeElement);
   useEffect(() => { if (quiet && kept.current) { kept.current = false; live.current.leave(); } }, [quiet, request]);
@@ -267,7 +276,7 @@ export function useRun(host: RunHost): RunView {
   const paper = Math.max(0.85, host.vp.zoom);
   const drop = over?.card && film ? host.bounds(film.shapes[over.card]) : undefined;
   const inside = { onPointerDown: (e: Event) => e.stopPropagation(), onWheel: (e: Event) => e.stopPropagation() };
-  const fold = () => { kept.current = holds(); setFolded(request ?? null); };
+  const fold = () => { kept.current = holds(); if (request) setFolded((f) => [...f, request]); };
   const asks = ask ? ask.prompt : review ? `I need your OK: ${review.title}` : "I need something from you in the chat.", words = who ? `${who}: ${asks}` : asks;
   const layer = !mine ? null : <>
     {/* Always here and only its words change, so that a screen reader says a question that comes by itself. */}
@@ -282,7 +291,7 @@ export function useRun(host: RunHost): RunView {
         <div key={note.id} class="run-note" data-state={note.state} {...(note.picture ? { "data-picture": "" } : note.file ? { "data-file": "" } : {})}
           style={{ ...place({ ...b, x: b.x + b.w, y: b.y + b.h }), translate: `${(-126 + k * 10) * paper}px ${(-12 + k * 26) * paper}px`, scale: String(paper), rotate: k % 2 ? "1.5deg" : "-1.5deg" }}>
           {note.picture && <img src={note.picture} alt="" draggable={false} />}
-          <p>{note.text}</p><small><i aria-hidden="true" />{noteFoot(note, paused, blind)}</small>
+          <p>{note.text}</p><small><i aria-hidden="true" />{noteFoot(note, paused, now?.unseen?.includes(note.id) ? (blind ? "blind" : "bad") : undefined)}</small>
         </div>
       );
     })}
@@ -315,7 +324,7 @@ export function useRun(host: RunHost): RunView {
   </>;
   const lookBack = mine && host.lookBack && <IconButton icon="history" label="Look back" onClick={() => live.current.lookBack?.()} />;
   const tools = !going ? (tune.tools || lookBack ? <span class="dock-tools">{tune.tools}{lookBack}</span> : null) : <span class="dock-tools">
-    {request && quiet && <button type="button" class="dock-mode" onClick={() => setFolded(null)}><Icon name="chat" size={14} />{review ? "See what it needs" : "See its question"}</button>}
+    {request && quiet && <button type="button" class="dock-mode" onClick={() => setFolded([])}><Icon name="chat" size={14} />{review ? "See what it needs" : "See its question"}</button>}
     <input ref={picker} type="file" hidden multiple aria-hidden="true" tabIndex={-1} onChange={(e) => {
       const files = [...(e.currentTarget.files ?? [])];
       e.currentTarget.value = "";

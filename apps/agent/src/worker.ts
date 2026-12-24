@@ -48,7 +48,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
 import { nowOf, nowAfter } from "./core/liveboard/now";
-import { leavePicture, MAX_PICTURE_B64, parsePicture } from "./core/liveboard/pictures";
+import { dropPictures, leavePicture, MAX_PICTURE_B64, parsePicture } from "./core/liveboard/pictures";
 import { helperRun, leaveTune, parseTune, tuneChat } from "./core/liveboard/tune";
 import { forkAtMoment, listMoments, type MomentRow } from "./core/liveboard/moments";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
@@ -2860,10 +2860,13 @@ export default {
       return { steered: false, ...rest };
     }
     const run = found.run;
+    if (picture && (!readSettings(ctx.settings).labsLiveBoard || !run.liveBoard)) return { steered: false, runId: run.id, reason: "off" };
     if (picture && run.tune?.noPictures) return { steered: false, runId: run.id, reason: "no_pictures" };
     const id = input.id ?? newId("steer"), kv = createWorkerPlatform(ctx).store;
     if (picture) await leavePicture(kv, run.id, id, picture);
     await writeSteer(kv, run.id, { id, text, at: Date.now(), ...(file ? { file: { name: String(file.name).trim(), text: String(file.text) } } : {}), ...(picture ? { picture: picture.name } : {}) });
+    // It ended meanwhile: nothing looks at the picture, so nothing keeps it.
+    if (picture && "result" in await findRun(ctx, run.id)) { await dropPictures(kv, run.id); return { steered: false, runId: run.id, reason: "already_finished" }; }
     return {
       steered: true,
       runId: run.id,

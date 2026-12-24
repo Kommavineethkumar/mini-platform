@@ -5,6 +5,7 @@ import { dropPictures, leavePicture, MAX_PICTURE_B64, parsePicture, takePicture 
 import { APPLY_ACTION, type ApplyInput } from "../src/core/liveboard/types";
 import { HeadlessControl, type RemoteCommand } from "../src/core/control";
 import { runTurn } from "../src/core/loop";
+import { discardInterruptedRun } from "../src/core/resume";
 import { AgentStore, K } from "../src/core/store";
 import type { CompleteRequest, ModelChunk, Run, RunOptions, Step } from "../src/core/types";
 import worker from "../src/worker";
@@ -71,9 +72,40 @@ describe("agent.run.steer.v1 with a picture", () => {
     expect([...kv.keys()]).toEqual(["run:r1"]);
   });
   it("says so when this agent takes words only", async () => {
-    const kv = new Map<string, unknown>([["run:r1", { id: "r1", conversationId: "c1", status: "running", steps: [], segments: [], startedAt: Date.now(), tune: { heard: [], noPictures: true } }]]);
+    const kv = new Map<string, unknown>([["run:r1", { id: "r1", conversationId: "c1", status: "running", steps: [], segments: [], startedAt: Date.now(), liveBoard: { on: true }, tune: { heard: [], noPictures: true } }]]);
     expect(await steer(kv, { task: "r1", text: "x", picture: PNG })).toMatchObject({ steered: false, reason: "no_pictures" });
     expect([...kv.keys()]).toEqual(["run:r1"]);
+  });
+});
+
+describe("a picture that comes at a bad moment", () => {
+  const steer = (kv: Map<string, unknown>, settings: typeof ON) => worker["agent.run.steer.v1"]({ task: "r1", id: "p1", text: "x", picture: PNG } as never, fakeCtx(() => [], settings, kv).ctx as never) as Promise<Record<string, unknown>>;
+  const kept = (more = {}) => new Map<string, unknown>([["run:r1", { id: "r1", conversationId: "c1", status: "running", steps: [], segments: [], startedAt: Date.now(), ...more }]]);
+  it("is taken only for a run with a board, and only with the lab on", async () => {
+    for (const [kv, settings] of [[kept(), ON], [kept({ liveBoard: { on: true } }), { ...ON, labsLiveBoard: false }]] as const) {
+      expect(await steer(kv, settings as typeof ON)).toMatchObject({ steered: false, reason: "off" });
+      expect([...kv.keys()]).toEqual(["run:r1"]);
+    }
+  });
+  it("leaves nothing behind when the run ends while it is being kept", async () => {
+    const kv = new FakePlatform({ actions: [], script: [] }).store, set = kv.set.bind(kv);
+    let once = false;
+    kv.set = (async (k: string, v: unknown) => { if (k.startsWith("picture:") && !once) { once = true; await dropPictures(kv, "r1"); } return set(k, v); }) as typeof kv.set;
+    await leavePicture(kv, "r1", "p1", PNG);
+    expect(once).toBe(true);
+    expect(await kv.get(K.picture("r1", "p1"))).toBeUndefined();
+  });
+  it("goes when an interrupted run is given up", async () => {
+    const kv = new FakePlatform({ actions: [], script: [] }).store, store = new AgentStore(kv);
+    await store.saveConversation({ id: "c1", title: "Move", createdAt: 1, updatedAt: 1, history: [], items: [{ kind: "run", runId: "r1" }] } as never);
+    await store.saveRun({ id: "r1", conversationId: "c1", title: "Move", prompt: "x", status: "interrupted", steps: [], segments: [], startedAt: 1, resume: { generation: 1, heartbeatAt: 1 } } as never);
+    await leavePicture(kv, "r1", "p1", PNG);
+    await discardInterruptedRun(store, "r1");
+    expect(await kv.get(K.picture("r1", "p1"))).toBeUndefined();
+  });
+  it("is what its bytes say, whatever it is called", () => {
+    expect(parsePicture({ ...PNG, data: "/9j/4AAQ" })?.type).toBe("image/jpeg");
+    expect(parsePicture({ ...PNG, type: "image/jpeg", data: "iVBORw0KGgoA" })?.type).toBe("image/png");
   });
 });
 
@@ -98,37 +130,78 @@ class Host extends FakePlatform {
 const live = (o: Partial<RunOptions> = {}) => opts({ liveBoard: { mode: "always" }, ...o });
 const TODO = [tool("t0", "todo", { items: [{ text: "Read", status: "doing" }, { text: "Copy", status: "pending" }, { text: "Check", status: "pending" }] }), done("tool_use")];
 
-describe("a model that cannot look", () => {
-  const given = async (error: Error) => {
-    let id = "";
-    const h: Host = new Host(async (req, n) => {
-      if (n === 0) {
-        await leavePicture(h.store, id, "p1", PNG);
-        await h.store.set(K.ctl(id), { steers: [{ id: "p1", text: "Use the picture given on the board.", at: 1, picture: PNG.name }] } satisfies RemoteCommand);
-        return TODO;
-      }
-      return images(req.messages).length ? error : [text("Done."), done()];
-    });
-    const control = new HeadlessControl(async () => ({ ctl: await h.store.get<RemoteCommand>(K.ctl(id)) }), () => {});
-    return { h, ...(await runTurn(h, { text: "Move the orders", options: live({ control }), onRun: (r) => { id = r.id; } })) };
+describe("a call that is refused with a picture in it", () => {
+  const OTHER = { name: "b.png", type: "image/png", data: "aW1hZ2Uy" };
+  type Reply = (at: { n: number; pictures: number; req: CompleteRequest; give(id: string, p: typeof PNG): Promise<void>; control: HeadlessControl }) => Promise<ModelChunk[] | Error>;
+  const go = async (reply: Reply, more: Partial<RunOptions> = {}) => {
+    let id = "", control!: HeadlessControl;
+    const h: Host = new Host(async (req, n) => await reply({ n, req, control, pictures: images(req.messages).length, give: async (pid, p) => {
+      await leavePicture(h.store, id, pid, p);
+      const was = await h.store.get<RemoteCommand>(K.ctl(id));
+      await h.store.set(K.ctl(id), { ...was, steers: [...(was?.steers ?? []), { id: pid, text: "Look at the picture given on the board.", at: 1, picture: p.name }] } satisfies RemoteCommand);
+    } }));
+    control = new HeadlessControl(async () => ({ ctl: await h.store.get<RemoteCommand>(K.ctl(id)) }), () => {});
+    return { h, ...(await runTurn(h, { text: "Move the orders", options: live({ control, ...more }), onRun: (r) => { id = r.id; } })) };
   };
+  /** As the SDK gives a provider's refusal in a view: a 502, with the provider's own status inside. */
+  const refused = (status: number, message: string): Error => Object.assign(new Error(message), { status: 502, code: "upstream_error", detail: { status } });
+  const once = (error: Error): Reply => async ({ n, pictures, give }) => { if (n === 0) { await give("p1", PNG); return TODO; } return pictures ? error : [text("Done."), done()]; };
+  const said = (r: Run): string[] => r.segments.flatMap((s) => (s.type === "notice" ? [s.text] : []));
+
   it.each([
     ["in plain words", Object.assign(new Error("This model does not support image input"), { status: 400 })],
-    ["as a request it does not know", Object.assign(new Error("Failed to deserialize the JSON body: unknown variant `image_url`, expected `text`"), { status: 400 })],
-  ])("refuses it %s: the run goes on without it, tells the person, and says that no more can be given", async (_, error) => {
-    const { h, run, conversation } = await given(error);
+    ["in a view", refused(400, "messages.0.content: image input is not supported")],
+    ["as a request it does not know", refused(400, "Failed to deserialize the JSON body: unknown variant `image_url`, expected `text`")],
+    ["as a model nobody offers", refused(404, "No endpoints found that support image input")],
+  ])("a model that cannot look (%s): the run goes on without it, tells the person, and says that no more can be given", async (_, error) => {
+    const { h, run, conversation } = await go(once(error));
     expect(run.status).toBe("done");
     expect(h.seen).toHaveLength(3);
-    expect(images(h.seen[2].messages)).toEqual([]);
     expect(JSON.stringify(h.seen[2].messages)).toContain("You cannot look at pictures");
     expect(JSON.stringify(conversation.history)).not.toContain(DATA);
-    expect(run.segments.some((s) => s.type === "notice" && /couldn't look at the picture/.test(s.text))).toBe(true);
-    expect(h.nows().at(-1)).toMatchObject({ noPictures: true, taken: ["p1"] });
+    expect(said(run)).toEqual(["This model couldn't look at the picture from the board, so the agent went on without it."]);
+    expect(h.nows().at(-1)).toMatchObject({ noPictures: true, unseen: ["p1"], taken: ["p1"] });
   });
-  it("another failure is not blamed on the picture", async () => {
-    const { h, run } = await given(Object.assign(new Error("Invalid API key"), { status: 401 })).catch((e) => ({ h: undefined, run: { status: "error", error: String(e) } as Run }));
-    expect(run.status).toBe("error");
-    expect(h?.nows().at(-1)?.noPictures).toBeUndefined();
+  it("a picture it could not open is left out, and the next one is looked at", async () => {
+    const { h, run } = await go(async ({ n, req, give }) => {
+      if (n === 0) { await give("p1", PNG); return TODO; }
+      if (JSON.stringify(req.messages).includes(DATA)) return refused(400, "messages.2.content.1.image.source.base64.data: Could not process image");
+      if (n === 2) { await give("p2", OTHER); return [tool("t2", "notes__list__v1", {}), done("tool_use")]; }
+      return [text("Done."), done()];
+    });
+    expect(run.status).toBe("done");
+    expect(images(h.seen.at(-1)!.messages)).toEqual(["image/png aW1hZ2Uy"]);
+    expect(said(run)).toEqual(["The picture from the board couldn't be opened, so the agent went on without it."]);
+    expect(h.nows().at(-1)).toMatchObject({ unseen: ["p1"] });
+    expect(h.nows().at(-1)!.noPictures).toBeUndefined();
+  });
+  it("a refusal that has another cause is not blamed on the picture", async () => {
+    for (const [status, message] of [[400, "Your credit balance is too low to access the API."], [401, "Invalid key"]] as const) {
+      const { h, run, conversation } = await go(async ({ n, give }) => { if (n === 0) { await give("p1", PNG); return TODO; } return refused(status, message); });
+      expect(run.status).toBe("error");
+      expect(run.error).toContain(message);
+      expect(said(run).filter((t) => t.includes("picture"))).toEqual([]);
+      expect(JSON.stringify(conversation.history)).toContain(DATA);
+      expect(h.nows().at(-1)!.unseen).toBeUndefined();
+    }
+  });
+  it("two pictures, the second while the first is on its way: neither ends the run", async () => {
+    const { h, run } = await go(async ({ n, pictures, give, control }) => {
+      if (n === 0) { await give("p1", PNG); return TODO; }
+      if (n === 1) { await give("p2", OTHER); await control.poll(); await new Promise((r) => setTimeout(r, 20)); }
+      return pictures ? refused(400, "This model does not support image input") : [text("Done."), done()];
+    });
+    expect(run.status).toBe("done");
+    expect(h.nows().at(-1)).toMatchObject({ noPictures: true, unseen: ["p1", "p2"] });
+  });
+  it("another model takes over that cannot look at what the first one saw", async () => {
+    const { run } = await go(async ({ n, req, pictures, give }) => {
+      if (n === 0) { await give("p1", PNG); return TODO; }
+      if (n === 1) return [tool("t9", "notes__list__v1", {}), done("tool_use")];
+      if (!String(req.model).includes("blind")) return Object.assign(new Error("overloaded"), { status: 529 });
+      return pictures ? refused(400, "This model does not support image input") : [text("Done."), done()];
+    }, { fallbackModel: "x/blind" });
+    expect(run.status).toBe("done");
   });
 });
 
@@ -150,6 +223,12 @@ describe("what a helper asks", () => {
     const child = { id: "2", subRunId: "r3", task: "Count them", status: "running", startedAt: 1, held: Q };
     expect(nowOf(run({ steps: [step({ virtual: undefined, children: [child] } as never)] }))).toMatchObject({ by: { id: "s1:2", title: "Count them" }, helpers: [{ id: "s1:2", state: "asking" }] });
     expect(nowOf(run({ steps: [step({ virtual: "handoff", subBotTitle: "Shop bot", held: Q })] })).by).toEqual({ id: "s1", title: "Shop bot", bot: true });
+  });
+  it("several at once are all there, each with who asks, and a bot that was sent work is called by its name", () => {
+    const kid = (id: string, request: string) => ({ id, subRunId: `r${id}`, task: `Count ${id}`, status: "running", startedAt: 1, held: { ...Q, request } });
+    const now = nowOf(run({ status: "waiting", steps: [step({ virtual: undefined, children: [kid("a", "q1"), kid("b", "q2")] } as never), step({ id: "s2", subBotTitle: "Shop bot", input: { task: "Look" }, held: { request: "q3", title: "Send it" } }), step({ id: "s9", virtual: "ask", status: "waiting", request: "q0", ask: { prompt: "Mine?" } })] }));
+    expect(now).toMatchObject({ state: "asking", ask: { request: "q0" }, also: [{ ask: { request: "q1" }, by: { id: "s1:a" } }, { ask: { request: "q2" }, by: { id: "s1:b" } }, { review: { request: "q3", title: "Send it" }, by: { id: "s2", title: "Shop bot", bot: true } }] });
+    expect(now.by).toBeUndefined();
   });
   it("the run's own question comes first, and nothing is left of it once the helper, or the run, has ended", () => {
     const own = step({ id: "s9", virtual: "ask", status: "waiting", request: "req_1", ask: { prompt: "Mine?" } });

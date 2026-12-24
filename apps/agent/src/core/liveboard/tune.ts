@@ -72,6 +72,8 @@ export interface RunTune {
   spendNext?: number;
   /** This model cannot look at pictures. */
   noPictures?: true;
+  /** The messages whose picture the model did not get to see, newest last. */
+  unseen?: string[];
   spendSet?: number;
 }
 
@@ -184,20 +186,18 @@ function cardNamed(run: Run): (task: string) => { card?: string } {
 
 /** Who of this run's helpers asks the person something: the one at `NowHelper.id`, or a bot the work was handed to. */
 export interface AskedBy { id: string; title: string; card?: string; bot?: true }
-/** The first thing a helper of this run waits on the person for. A helper passes on what its own helpers ask. */
-export function askedBelow(run: Run): { held: HeldOnPerson; by: AskedBy } | undefined {
+/** What the helpers of this run wait on the person for, in the order of the run's steps. A helper passes on what its own helpers ask. */
+export function askedBelow(run: Run): { held: HeldOnPerson; by: AskedBy }[] {
   const ended = new Set((run.childJobs ?? []).flatMap((j) => (j.state !== "running" && j.runId ? [j.runId] : []))), about = cardNamed(run);
-  for (const s of run.steps) {
-    if (s.status !== "running" || (s.subRunId && ended.has(s.subRunId))) continue;
-    const child = s.children?.find((c) => c.status === "running" && c.held);
-    if (child?.held) return { held: child.held, by: { id: `${s.id}:${child.id}`, title: cut(child.task, 100), ...about(child.task) } };
-    if (!s.held) continue;
+  return run.steps.flatMap((s): { held: HeldOnPerson; by: AskedBy }[] => {
+    if (s.status !== "running" || (s.subRunId && ended.has(s.subRunId))) return [];
+    const children = (s.children ?? []).flatMap((c) => (c.status === "running" && c.held ? [{ held: c.held, by: { id: `${s.id}:${c.id}`, title: cut(c.task, 100), ...about(c.task) } }] : []));
+    if (children.length || !s.held) return children;
     const put = run.tune?.helpers?.find((h) => h.id === s.toolUseId);
-    if (put) return { held: s.held, by: { id: put.id, title: cut(put.title, 100), card: put.card } };
-    if (s.virtual === "handoff") return { held: s.held, by: { id: s.id, title: cut(s.subBotTitle || "Another bot", 100), bot: true } };
-    return { held: s.held, by: { id: s.id, title: cut(taskOf(s), 100), ...about(taskOf(s)) } };
-  }
-  return undefined;
+    if (put) return [{ held: s.held, by: { id: put.id, title: cut(put.title, 100), card: put.card } }];
+    if (s.subBotTitle || s.virtual === "handoff") return [{ held: s.held, by: { id: s.id, title: cut(s.subBotTitle || "Another bot", 100), bot: true } }];
+    return [{ held: s.held, by: { id: s.id, title: cut(taskOf(s), 100), ...about(taskOf(s)) } }];
+  });
 }
 
 /** Everyone who helps this run: the ones the person put on cards, and the agent's own. The newest few. */

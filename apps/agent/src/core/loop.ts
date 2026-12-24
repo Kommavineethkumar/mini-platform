@@ -28,7 +28,7 @@ import { onSide } from "./liveboard/view";
 import { begunIn, begunItems, followGates, gateNews, gateQuestion, HOLDS, holdQuestion, isPast, keptGates, MAX_GATES, passedBy, sameGate, saysGo, shutGates, gateId, type RunStopPoint, type StopPoint } from "./liveboard/gates";
 import { addMoment, doingWords, readMoments, type MomentBook } from "./liveboard/moments";
 import { heldOn } from "./liveboard/now";
-import { dropPictures, hidePictures, takePicture, UNSEEN_PICTURE } from "./liveboard/pictures";
+import { dropPictures, hidePictures, mayBePicture, saysBlind, takePicture, UNOPENED_PICTURE, UNSEEN_PICTURE } from "./liveboard/pictures";
 import { helperEnd, helperRun, helperTask, shownLines, takeTune, tuneChat, type PutHelper } from "./liveboard/tune";
 import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
 import { BOARD_DRAW_TOOL, BOARD_EXPLAIN_TOOL, BOARD_GATE_TOOL, BOARD_RESPOND_TOOL, toolNameWords } from "./virtual-names";
@@ -1937,9 +1937,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // What the person set at the very end is for the next task, and the board has told them so.
     if (opts.liveBoard && !isSub && !ephemeral) for (const a of await takeTune(p.store, run)) if (a.gate || a.spendAt !== undefined) conv!.tune = tuneChat(conv!.tune, a);
     // A picture that came too late goes with the run that will not look at it.
-    if (opts.liveBoard && !isSub) await dropPictures(p.store, runId).catch(() => undefined);
+    const dropLeft = async () => { if (opts.liveBoard && !isSub) await dropPictures(p.store, runId).catch(() => undefined); };
+    await dropLeft();
     await saveRun();
     await saveConv();
+    // One more, for a picture that came while the end was being written. After that no run is found to give one to.
+    await dropLeft();
     await editRunGoal((goal) => forgetGoalRun(goal, runId)).catch(() => undefined);
     // A finished task (one that used tools) is kept in memory for 30 days so the agent can recall it later. A dry run
     // or a sandbox changed nothing, so it leaves memory as it was too.
@@ -4098,19 +4101,31 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     await saveRun();
     island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
   };
-  /** Pictures from the board that no call to the model has gone through with yet. */
-  const newPictures = new Set<string>();
-  /** A model that cannot look at a picture refuses the whole call: words take the picture's place, and the run goes on without it. */
-  const givePictureUp = async (failure: unknown): Promise<boolean> => {
-    if (!newPictures.size || !(isAttachmentRejection(failure) || classifyError(failure) === "invalid") || !hidePictures(conv!.history, newPictures)) return false;
-    newPictures.clear();
-    if (tunes) tune().noPictures = true;
-    run.segments.push({ type: "notice", kind: "info", text: "This model couldn't look at the picture from the board, so the agent went on without it." });
+  /** The pictures from the board that stand in the history, by their data, with the message each came with. */
+  const boardPictures = new Map<string, string>();
+  /** The model that has answered with those pictures before it. */
+  let looked: string | undefined;
+  /** Pictures left out of the call under way, because the one before was refused. */
+  let without: { ids: string[]; blind: boolean; undo: (() => void)[] } | undefined;
+  /** A call with a picture was refused. It is tried again with words in the picture's place: only when that goes through was it the picture. */
+  const leavePicturesOut = (failure: unknown): boolean => {
+    if (!boardPictures.size || !mayBePicture(failure) || (looked === activeModel && !saysBlind(failure))) return false;
+    const blind = saysBlind(failure), undo = hidePictures(conv!.history, new Set(boardPictures.keys()), blind ? UNSEEN_PICTURE : UNOPENED_PICTURE);
+    if (!undo) return false;
+    without = { ids: [...(without?.ids ?? []), ...boardPictures.values()], blind: blind || !!without?.blind, undo: [undo, ...(without?.undo ?? [])] };
+    boardPictures.clear();
+    return true;
+  };
+  /** The model has answered: what it was given without the pictures stays that way, and the person is told. */
+  const answeredWithout = () => {
+    looked = activeModel;
+    if (!without) return;
+    const { ids, blind } = without;
+    without = undefined;
+    if (tunes) { const t = tune(); t.unseen = [...(t.unseen ?? []), ...ids].slice(-20); if (blind) t.noPictures = true; }
+    run.segments.push({ type: "notice", kind: "info", text: blind ? "This model couldn't look at the picture from the board, so the agent went on without it." : "The picture from the board couldn't be opened, so the agent went on without it." });
     textSeg = undefined;
     thinkSeg = undefined;
-    await saveRun();
-    await saveConv();
-    return true;
   };
   /** Messages the person sent to steer the run join the conversation now. A child with a borrowed control leaves its messages for the parent. */
   const applySteers = async (): Promise<boolean> => {
@@ -4120,10 +4135,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (st.picture && st.id) {
         const picture = await takePicture(p.store, runId, st.id), seen = picture && !run.tune?.noPictures;
         took.push(st.id);
-        if (seen) newPictures.add(picture.data);
+        if (seen) { boardPictures.set(picture.data, st.id); looked = undefined; } else if (tunes) tune().unseen = [...(tune().unseen ?? []), st.id].slice(-20);
         st.attachments = [...(st.attachments ?? []), seen
           ? { kind: "image", label: picture.name, text: "", mediaType: picture.type, data: picture.data, untrusted: true }
-          : { kind: "text", label: st.picture, text: picture ? UNSEEN_PICTURE : "[The person gave a picture here, and it could not be opened. Say so if it matters.]" }];
+          : { kind: "text", label: "Picture from the board", text: picture ? UNSEEN_PICTURE : UNOPENED_PICTURE }];
       }
       run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
@@ -4426,10 +4441,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           return await finish("error", "provider_outcome_unknown", PROVIDER_LOST);
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
-        if (failure === undefined) { newPictures.clear(); if (words) appendText(words.end()); break; }
-        if (!workStarted && !signal?.aborted && await givePictureUp(failure)) continue;
+        // A reply that a new message cut off says nothing about the pictures yet.
+        if (failure === undefined) { if (asm.done && !link.signal.aborted) answeredWithout(); if (words) appendText(words.end()); break; }
+        if (!workStarted && !signal?.aborted && leavePicturesOut(failure)) continue;
         const remedy = !workStarted && attempt < MAX_MODEL_ATTEMPTS && !signal?.aborted ? await recoverModelCall(failure, sameModel) : undefined;
         if (!remedy) {
+          // It was refused without the pictures too, so they were not why.
+          for (const undo of without?.undo ?? []) undo();
+          without = undefined;
           mStep.status = "error";
           mStep.endedAt = now();
           // The words already shown are part of the conversation, so the next turn sees what the person saw.
