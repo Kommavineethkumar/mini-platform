@@ -10,7 +10,7 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
@@ -2146,14 +2146,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
       if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    // A skill Mini ships is named in plain words ("Draft reply"); the person's own keep the `/name` they gave them.
-    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    // A skill Mini ships is named in plain words ("Draft reply") with no mark, like the starters; the person's own keep the
+    // `/name` they gave them, and the mark.
+    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, !isStarterSkill(sk), () => offer(`/${sk.name} `));
     const skills = usable(s.skills ?? []);
     // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
-    // They stay one "/" away, and fill any chip the starters leave free.
+    // They stay one "/" away, and fill any chip the starters leave free, when this Mini has the apps they read.
     for (const sk of skills) if (!isStarterSkill(sk)) addSkill(sk);
     for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
-    for (const sk of skills) if (isStarterSkill(sk)) addSkill(sk);
+    for (const sk of skills) if (isStarterSkill(sk) && starterSkillFits(sk, s.actions ?? [])) addSkill(sk);
   }
   return (
     <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
