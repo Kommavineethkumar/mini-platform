@@ -3,11 +3,12 @@
 // are on. The list and the switches live in state/labs.ts, the grouping and the matching in labsGroups.ts; this page shows them.
 import { Fragment } from "preact";
 import { signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, EmptyPanel, Field, Icon, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
 import { apps, boot, readSetting } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
@@ -40,8 +41,54 @@ const setGroupOpen = (place: string, open: boolean) => {
 /** The list never changes while Mini runs, so its groups are worked out once. */
 const { parts, apps: appGroups } = labGroups();
 
-/** Several switches turned by one press. */
-type Batch = { left: number; done: Lab[]; end: (done: Lab[]) => void };
+/** Several switches turned by one press; `end` hears which were saved and which were not. */
+type Batch = { left: number; done: Lab[]; failed: Lab[]; end: (done: readonly Lab[], failed: readonly Lab[]) => void };
+
+/** What a page hears about a switch it asked for. */
+type Asker = { said: (lab: Lab, why: string | undefined) => void; old: (lab: Lab, is: boolean) => void; saved: (lab: Lab, on: boolean) => void };
+
+/**
+ * The switches waiting to be saved, in order. One queue for as long as this window lives, not one per visit: core switches can
+ * share one nested settings object, so each save must see the one before it, also when a person leaves Labs, comes back and
+ * presses Undo. Pressing a switch again while it waits changes nothing.
+ */
+const waiting = new Map<Lab, { on: boolean; asker: Asker; batch?: Batch }>();
+let saving = false;
+/** The Labs pages on screen: each reads its switches again after a save, whichever visit asked for it. */
+const pages = new Set<() => Promise<void>>();
+const readAgain = () => Promise.all([...pages].map((read) => read()));
+
+/** Save what is waiting, one switch at a time. One pass runs at once; a press meanwhile joins it. */
+async function saveWaiting(): Promise<void> {
+  if (saving) return;
+  saving = true;
+  try {
+    for (const [lab, { on, asker, batch }] of waiting) {
+      asker.said(lab, undefined);
+      try {
+        // A different save may have held the queue while this app was removed or disabled.
+        if (lab.switch.kind === "app" && labNeeds(lab, availableApps())) continue;
+        await setLab(lab, on, saveSetting);
+        if (batch) batch.done.push(lab);
+        else { await readAgain(); asker.saved(lab, on); }
+        asker.old(lab, false);
+      } catch (e) {
+        batch?.failed.push(lab);
+        if (lab.switch.kind === "app" && appTooOld(e)) {
+          // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
+          asker.old(lab, true);
+          void refreshUpdates();
+        } else asker.said(lab, `${lab.name} is still ${on ? "off" : "on"}. ${humanError(e)}`);
+        if (!batch) await readAgain();
+      } finally {
+        waiting.delete(lab);
+        if (batch && --batch.left === 0) { await readAgain(); batch.end(batch.done, batch.failed); }
+      }
+    }
+  } finally { saving = false; }
+}
+
+const switches = (n: number) => (n === 1 ? "1 switch" : `${n} switches`);
 
 /** The app a lab shows in, when it is an app that can be opened here. */
 function opens(lab: Lab): { id: string; name: string } | undefined {
@@ -91,73 +138,71 @@ export function Labs(props: PageProps) {
   const installed = availableApps();
   const needsKey = LABS.map((l) => labNeeds(l, installed) ?? "").join(",");
   const load = useLoad(() => readSwitches(installed), [needsKey]);
-  // Keep focus on a pressed switch. Coalesce repeat presses while its value is pending, but keep other rows in order:
-  // core switches can share one nested settings object, so each read-modify-write must see the previous save.
-  const pending = useRef(new Map<Lab, { on: boolean; batch?: Batch }>());
-  const running = useRef(false);
+  const read = useRef(load.reload);
+  read.current = load.reload;
+  useEffect(() => {
+    const again = () => read.current();
+    pages.add(again);
+    return () => { pages.delete(again); };
+  }, []);
   const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
   // Labs whose app is installed at a version older than the lab: the switch is not one that copy knows, so it needs an update.
   const [stale, setStale] = useState<Partial<Record<LabId, true>>>({});
   // Labs to turn on once their app's update lands, by app id, with when it was asked (an older update does not count).
   const afterUpdate = useRef(new Map<string, { lab: Lab; at: number }>());
 
-  /** Save what is waiting, one switch at a time. One pass runs at once; a press meanwhile joins it. */
-  const run = async () => {
-    if (running.current) return;
-    running.current = true;
-    const queue = pending.current;
-    try {
-      for (const [item, { on: next, batch }] of queue) {
-        setFailed((prev) => ({ ...prev, [item.id]: undefined }));
-        try {
-          // A different save may have held the queue while this app was removed or disabled.
-          if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
-          await setLab(item, next, saveSetting);
-          if (batch) batch.done.push(item);
-          else {
-            await load.reload();
-            const app = opens(item);
-            const text = next ? `${item.name} is on. Look in ${labWords(item.where)}.` : `${item.name} is off.`;
-            if (next && app) props.toast(text, { label: `Open ${app.name}`, run: () => props.openApp(app.id) });
-            else props.toast(text);
-          }
-          setStale((prev) => ({ ...prev, [item.id]: undefined }));
-        } catch (e) {
-          if (item.switch.kind === "app" && appTooOld(e)) {
-            // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
-            setStale((prev) => ({ ...prev, [item.id]: true }));
-            void refreshUpdates();
-          } else {
-            setFailed((prev) => ({ ...prev, [item.id]: `${item.name} is still ${next ? "off" : "on"}. ${humanError(e)}` }));
-          }
-          if (!batch) await load.reload();
-        } finally {
-          queue.delete(item);
-          if (batch && --batch.left === 0) { await load.reload(); batch.end(batch.done); }
-        }
-      }
-    } finally { running.current = false; }
+  const asker: Asker = {
+    said: (lab, why) => setFailed((prev) => ({ ...prev, [lab.id]: why })),
+    old: (lab, is) => setStale((prev) => ({ ...prev, [lab.id]: is || undefined })),
+    saved: (lab, on) => {
+      const app = on ? opens(lab) : undefined;
+      const text = on ? `${lab.name} is on. Look in ${labWords(lab.where)}.` : `${lab.name} is off.`;
+      if (app) props.toast(text, { label: `Open ${app.name}`, run: () => props.openApp(app.id) });
+      else props.toast(text);
+    },
   };
 
   const flip = async (lab: Lab, on: boolean) => {
-    if (pending.current.has(lab)) return;
-    pending.current.set(lab, { on });
-    await run();
+    if (waiting.has(lab)) return;
+    waiting.set(lab, { on, asker });
+    await saveWaiting();
   };
 
   /** Turn several switches at once: read again and said once, at the end. */
-  const flipAll = (labs: readonly Lab[], to: (lab: Lab) => boolean, end: (done: Lab[]) => void) => {
-    const queue = pending.current;
-    const free = labs.filter((l) => !queue.has(l));
-    const batch: Batch = { left: free.length, done: [], end };
-    for (const l of free) queue.set(l, { on: to(l), batch });
-    void run();
+  const flipAll = (labs: readonly Lab[], to: (lab: Lab) => boolean, end: Batch["end"]) => {
+    const free = labs.filter((l) => !waiting.has(l));
+    const batch: Batch = { left: free.length, done: [], failed: [], end };
+    for (const l of free) waiting.set(l, { on: to(l), asker, batch });
+    void saveWaiting();
+    return free.length > 0;
   };
+  const [putting, setPutting] = useState(false);
   /** Every switch a person moved goes back to how Mini came, with one Undo for all of them. */
-  const putBack = (labs: readonly Lab[]) => flipAll(labs, (l) => l.defaultOn === true, (done) => {
-    if (!done.length) return;
-    props.toast(done.length === 1 ? `${done[0]?.name} is back to how it came.` : `${done.length} switches are back to how they came.`,
-      { label: "Undo", run: () => flipAll(done, (l) => l.defaultOn !== true, (undone) => { if (undone.length) props.toast("Your switches are as you had them."); }) });
+  const putBack = (labs: readonly Lab[]) => {
+    if (putting) return;
+    setPutting(flipAll(labs, (l) => l.defaultOn === true, (done, left) => {
+      setPutting(false);
+      // One that stayed as it was says why on its row, so its row has to be in sight.
+      if (left.length) setOnlyOn((prev) => prev && new Set([...prev, ...left.map((l) => l.id)]));
+      const not = left.length ? `${switches(left.length)} could not be put back.` : "";
+      if (!done.length) { if (not) props.toast(not); return; }
+      props.toast([done.length === 1 ? `${done[0]?.name} is back to how it came.` : `${done.length} switches are back to how they came.`, not].filter(Boolean).join(" "),
+        { label: "Undo", run: () => flipAll(done, (l) => l.defaultOn !== true, (undone, stuck) => {
+          if (stuck.length) props.toast(`${switches(stuck.length)} could not be changed back. Look in Settings › Labs.`);
+          else if (undone.length) props.toast("Your switches are as you had them.");
+        }) });
+    }));
+  };
+
+  // A button that goes away once it has done its work (Put them back, Turn on Tape too) hands the keyboard to what stands next to it.
+  const bar = useRef<HTMLDivElement>(null);
+  const leaving = useRef<{ from: Element; to: () => HTMLElement | null | undefined } | null>(null);
+  const handOn = (e: MouseEvent, to: () => HTMLElement | null | undefined) => { leaving.current = { from: e.currentTarget as Element, to }; };
+  useLayoutEffect(() => {
+    const l = leaving.current;
+    if (!l || l.from.isConnected) return;
+    leaving.current = null;
+    if (!document.activeElement || document.activeElement === document.body) l.to()?.focus({ preventScroll: true });
   });
 
   // An update that lands (straight away, or after its permission review) turns on the lab that asked for it.
@@ -206,7 +251,7 @@ export function Labs(props: PageProps) {
     const sub = (
       <>
         {state && `${state} `}Where: {labWords(lab.where)}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, ${baseNeeds ? `which is in ${baseNeeds}, and ${baseNeeds} is not available here` : "which is off"}, so it does nothing yet.`) : ""}
-        {base && on && !baseNeeds && <span class="lab-update"><Button size="sm" onClick={() => void flip(base, true)}>Turn on {base.name} too</Button></span>}
+        {base && on && !baseNeeds && <span class="lab-update"><Button size="sm" onClick={(e) => { const at = (e.currentTarget as Element).closest(".set-row"); handOn(e, () => at?.querySelector<HTMLElement>('[role="switch"]')); void flip(base, true); }}>Turn on {base.name} too</Button></span>}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
         {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
         {owner && (
@@ -268,7 +313,7 @@ export function Labs(props: PageProps) {
           if (was && !el.open) el.scrollIntoView?.({ block: "nearest" });
         }}>
         <summary>{lead(g)}<span class="lab-name">{g.name}</span><span class="lab-count num">{newHere ? `${newHere} new · ` : ""}{on ? `${on} of ${g.labs.length} on` : g.labs.length === 1 ? "1 switch" : `${g.labs.length} switches`}</span></summary>
-        <div class="lab-rows">{g.labs.map((l) => row(l))}</div>
+        <div class="lab-rows">{labShelves(g.place, g.labs).map((s) => <Fragment key={s.name ?? ""}>{s.name && <h4 class="lab-shelf">{s.name}</h4>}{s.labs.map((l) => row(l))}</Fragment>)}</div>
       </details>
     );
   };
@@ -280,7 +325,7 @@ export function Labs(props: PageProps) {
   return (
     <>
       <SectionHead title="Labs" sub="New ideas you can try, grouped by where you will see them. Turn any of them on or off at any time." />
-      <div class="lab-find" data-setting="labs">
+      <div class="lab-find" data-setting="labs" ref={bar}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape in the field inside clears it, as in Settings search; the box itself is not a control */}
         <div class="lab-find-f" onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
           <Field ariaLabel="Find a switch" placeholder="Find a switch" icon="search" type="search" value={q} onInput={setQ} />
@@ -290,12 +335,12 @@ export function Labs(props: PageProps) {
         <span class="sr-only" role="status" aria-live="polite">{finding ? `${n} ${n === 1 ? "switch" : "switches"} shown` : ""}</span>
       </div>
       {onlyOn && moved.length > 0 && (
-        <div class="lab-back"><span>{moved.length === 1 ? "1 switch is" : `${moved.length} switches are`} not how Mini came.</span><Button size="sm" onClick={() => putBack(moved)}>{moved.length === 1 ? "Put it back" : "Put them back"}</Button></div>
+        <div class="lab-back"><span>{moved.length === 1 ? "1 switch is" : `${moved.length} switches are`} not how Mini came.</span><Button size="sm" busy={putting} onClick={(e) => { handOn(e, () => bar.current?.querySelector<HTMLElement>("button[aria-pressed]")); putBack(moved); }}>{moved.length === 1 ? "Put it back" : "Put them back"}</Button></div>
       )}
       {finding ? (
         found.length ? found.map((g) => <SettingGroup key={g.place} id={labGroupId(g.place)} title={<span class="lab-found">{lead(g)}{g.name}</span>}>{g.labs.map((l) => row(l))}</SettingGroup>)
           : <EmptyPanel size="compact" icon={null} title={q.trim() ? <>No switches match "{q.trim()}".</> : "No switches to show."} body={q.trim() ? (onlyOn || onlyNew ? "Only some of the switches are being looked through." : "Try a shorter word, or the name of the app it is in.") : undefined}
-              action={{ label: "Show every group", onClick: () => { showAll(); } }} />
+              action={{ label: "Show every group", onClick: () => { showAll(); bar.current?.querySelector("input")?.focus(); } }} />
       ) : (
         <>
           {tryFirst.length > 0 && <SettingGroup title="Good ones to try first" sub="Easy to see at work, and easy to turn off again.">{tryFirst.map((l) => row(l, true))}</SettingGroup>}

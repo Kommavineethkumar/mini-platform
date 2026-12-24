@@ -11,6 +11,9 @@ const BULLET = /^\s*(?:[-*•+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?/;
 /** Words people write in a box to say it is empty. */
 const NOTHING = new Set(["none", "nothing", "no", "nil", "na", "n a", "no blockers", "none right now", "nothing right now", "none at the moment"]);
 
+/** Whether a line only says that there is nothing to list. */
+export const saysNothing = (line: string): boolean => NOTHING.has(sameWords(line));
+
 /** A line without its bullet, number or checkbox. */
 export const bareLine = (line: string): string => line.replace(BULLET, "").trim();
 
@@ -36,13 +39,19 @@ function entries(part: string[]): Entry[] {
   return out;
 }
 
-/** The three parts of a check-in, or null when the body is in another shape (or its headings are repeated, so the parts are not certain). */
-export function parseCheckin(body: string): CheckinParts | null {
+/** The lines under each heading, as they were written, or null when the body is in another shape (or its headings are repeated, so the parts are not certain). */
+export function writtenParts(body: string): Record<keyof CheckinParts, string[]> | null {
   const lines = body.replace(/\r\n?/g, "\n").trim().split("\n");
   const at = HEADS.map(h => lines.flatMap((l, i) => (l.trimEnd() === h ? [i] : [])));
   const [done, next, blockers] = at.map(found => (found.length === 1 ? found[0] : undefined));
   if (done !== 0 || next === undefined || blockers === undefined || next < done || blockers < next) return null;
-  return { done: entries(lines.slice(done + 1, next)), next: entries(lines.slice(next + 1, blockers)), blockers: entries(lines.slice(blockers + 1)) };
+  return { done: lines.slice(done + 1, next), next: lines.slice(next + 1, blockers), blockers: lines.slice(blockers + 1) };
+}
+
+/** The three parts of a check-in as the things listed in them, each once, or null when the body is in another shape. */
+export function parseCheckin(body: string): CheckinParts | null {
+  const parts = writtenParts(body);
+  return parts && { done: entries(parts.done), next: entries(parts.next), blockers: entries(parts.blockers) };
 }
 
 /** Who wrote an update, by the id the portal gives (null when it gives none, so a name is never taken for a person). */
@@ -57,6 +66,9 @@ export function signedBy(u: Update, author: string | undefined): Update {
   const signed = { name: u.author?.name ?? "", id: author };
   return u.author ? { ...u, author: signed } : u;
 }
+
+/** A post this app writes by itself (a weekly check, a release snapshot): nobody checked in, and nobody chose its health. */
+export const isAutomatic = (u: Update): boolean => /^Weekly check \d{4}-W\d{2}:/.test(u.title ?? "") || u.body.startsWith("Release snapshot captured.");
 
 /** Newest first, whatever order the list arrived in. */
 export const newestFirst = (feed: readonly Update[]): Update[] => [...feed].sort((a, b) => b.createdAt - a.createdAt);

@@ -55,8 +55,18 @@ describe("renderMarkdown", () => {
     expect(JSON.stringify(renderMarkdown("<b onclick=x>hi</b>\n\n[x](javascript:alert(1))"))).not.toContain("dangerouslySetInnerHTML");
   });
 
+  it("names a picture by its words, or by its file when it has none", () => {
+    expect(md("![](img/logo.png) ![Plan](https://e.com/p.png)")).toBe('<p><span>logo.png</span> <a href="https://e.com/p.png">Plan</a></p>');
+  });
+
+  it("keeps the side each table column is set to", () => {
+    const [table] = parseMarkdown("| a | b | c | d |\n|---|:-:|--:|:--|\n| 1 | 2 | 3 | 4 |");
+    expect(table).toMatchObject({ t: "table", align: [undefined, "center", "right", "left"] });
+    expect(parseMarkdown("| a |\n|---|\n| 1 |")[0]).not.toHaveProperty("align");
+  });
+
   it("links only http, https and mailto addresses", () => {
-    expect(md("[x](https://e.com/a_(b)) [y](javascript:alert(1)) [z](../rel.md) ![alt](data:image/png;base64,AAAA)")).toBe('<p><a href="https://e.com/a_(b)">x</a> y z alt</p>');
+    expect(md("[x](https://e.com/a_(b)) [y](javascript:alert(1)) [z](../rel.md) ![alt](data:image/png;base64,AAAA)")).toBe('<p><a href="https://e.com/a_(b)">x</a> y z <span>alt</span></p>');
     expect(md("see https://example.com/a. Or <http://b.test>")).toBe('<p>see <a href="https://example.com/a">https://example.com/a</a>. Or <a href="http://b.test">http://b.test</a></p>');
     expect(safeHref(" mailto:a@b.co ")).toBe("mailto:a@b.co");
     expect(safeHref("JavaScript:alert(1)")).toBeNull();

@@ -775,9 +775,9 @@ pub struct Native {
     menubar: Option<AuxWin>,
     /// The height last fitted to the popover's content, and where it hangs: the tray icon and the screen's work area.
     menubar_h: f64,
-    menubar_at: Option<((f64, f64, f64, f64), MonitorRect)>,
-    /// When it last closed because another window took the keyboard.
-    menubar_left: Option<Instant>,
+    menubar_state: auxiliary::Menubar,
+    /// A picture of the screen is being taken for the popover: one at a time, and its page (the words in the box) is kept meanwhile.
+    picturing: bool,
     /// The notch island window (`island`): exists only while the setting is on.
     island: Option<AuxWin>,
     /// `island.notch` as the host last reported it.
@@ -1083,8 +1083,8 @@ impl Native {
             palette: None,
             menubar: None,
             menubar_h: MENUBAR_H,
-            menubar_at: None,
-            menubar_left: None,
+            menubar_state: auxiliary::Menubar::default(),
+            picturing: false,
             island: None,
             island_on: false,
             island_expanded: false,
@@ -2157,10 +2157,7 @@ impl Native {
             return;
         }
         if win == MENUBAR_WINDOW {
-            if self.menubar.as_ref().is_some_and(|m| m.shown) {
-                self.menubar_left = Some(Instant::now());
-            }
-            self.hide_menubar();
+            self.menubar_blurred();
             return;
         }
         if self.is_inspector(win) || !self.windows.contains_key(win) {
@@ -2657,11 +2654,30 @@ mod tests {
     fn the_menu_bar_window_opens_closes_and_never_reopens_on_the_press_that_closed_it() {
         use super::auxiliary::{menubar_press as press, MenubarPress as P};
         let ms = |n| Some(std::time::Duration::from_millis(n));
-        assert_eq!(press(false, None), P::Open);
-        assert_eq!(press(true, None), P::Close, "the same press closes it");
+        assert_eq!(press(false, false, false, None), P::Open);
+        assert_eq!(press(true, false, true, None), P::Close, "the same press closes it");
         // The press on the icon (Windows), or the held key (X11), takes the keyboard: that closes the window before the press is reported.
-        assert_eq!(press(false, ms(120)), P::Nothing);
-        assert_eq!(press(false, ms(900)), P::Open, "a later press is a new one");
+        assert_eq!(press(false, false, false, ms(120)), P::Nothing);
+        assert_eq!(press(false, false, false, ms(900)), P::Open, "a later press is a new one");
+        // Kept open, it comes to the front first and closes only when it already had the keyboard.
+        assert_eq!(press(true, true, false, ms(9000)), P::Focus);
+        assert_eq!(press(true, true, true, None), P::Close);
+        assert_eq!(press(true, true, false, ms(120)), P::Close, "this press took the keyboard from it");
+        assert_eq!(press(false, true, false, ms(120)), P::Open);
+    }
+
+    #[test]
+    fn a_drag_tears_the_menu_bar_window_off_and_a_slipped_click_does_not() {
+        use super::auxiliary::{torn, Drag};
+        let now = std::time::Instant::now();
+        assert!(!Drag::No.moves(now), "Mini moving it is no drag");
+        assert!(Drag::Held.moves(now));
+        assert!(Drag::Let(now).moves(now + std::time::Duration::from_millis(100)), "X11 reports the move after the button is up");
+        assert!(!Drag::Let(now).moves(now + std::time::Duration::from_secs(2)));
+        assert!(!torn(None, (500.0, 300.0)), "it was never put anywhere");
+        assert!(!torn(Some((1072.0, 30.0)), (1074.0, 35.0)));
+        assert!(torn(Some((1072.0, 30.0)), (1072.0, 39.0)));
+        assert!(torn(Some((1072.0, 30.0)), (900.0, 30.0)));
     }
 
     #[test]

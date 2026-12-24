@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat.",
   "icon": "icon.svg",
@@ -43,6 +43,28 @@
       "description": "The shell sessions that are running now, as a widget.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "terminal.launcher.sessions.v1",
+      "title": "Switch sessions in the launcher",
+      "description": "The terminal sessions as a screen of Mini's launcher. To read them, use terminal.sessions.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -123,6 +145,41 @@
       "preview": { "kind": "text", "template": "Runs “{command}” in a terminal session and waits for it to finish" }
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "sessions",
+        "title": "Switch to a terminal session",
+        "subtitle": "Find a running shell and go to it",
+        "icon": "term",
+        "keywords": [
+          "shell",
+          "search sessions",
+          "console"
+        ],
+        "mode": "screen",
+        "action": "terminal.launcher.sessions.v1"
+      },
+      {
+        "id": "new",
+        "title": "Open a new terminal",
+        "icon": "plus",
+        "keywords": [
+          "shell",
+          "new session",
+          "console"
+        ],
+        "mode": "run",
+        "action": "terminal.start.v1",
+        "arguments": [
+          {
+            "name": "cwd",
+            "title": "Folder"
+          }
+        ]
+      }
+    ]
+  },
   "topbar": {
     "actions": [
       { "id": "clear", "title": "Clear", "icon": "x", "action": "terminal.clear.v1" }
@@ -206,6 +263,9 @@
     {"key": "commandMarks", "type": "boolean", "title": "Marks beside commands", "description": "Command marks: with shell integration on, mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.", "default": true},
     {"key": "labsCopilot", "type": "boolean", "title": "Labs: Co-pilot terminal", "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsTermDrop", "type": "boolean", "title": "Labs: Drop files to paste paths", "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsCommandList", "type": "boolean", "title": "Labs: Commands in this session", "description": "A list of the commands you ran in a terminal session, newest first, with how each one ended and how long it took. Press one to go to it in the output. You can copy it, copy what it printed, put it back at the prompt, or select several to save as a snippet or copy as steps. The list is kept in memory only, and lines that look like secrets are left out. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsStickyCommand", "type": "boolean", "title": "Labs: Keep the command in sight", "description": "When you scroll back through long output, one line at the top of the pane shows the command that printed it and how it ended. Press it to go to the start of that command. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
+    {"key": "labsOpenErrors", "type": "boolean", "title": "Labs: Errors you can open", "description": "When a command fails, Terminal reads what it printed for errors that name a file and a line, and lists them so you can open each one in place. It reads them on this computer and sends nothing anywhere. Works with common compilers, linters and test runners. Needs shell integration. Off by default; also in Settings › Labs.", "default": false},
     {"key": "shellIntegration", "type": "boolean", "title": "Shell integration", "description": "Lets Terminal see where each command starts and ends, so it can mark commands, jump between prompts and notice coding agents. It only adds hooks for zsh, bash and fish while the session runs, and edits none of your files. Sessions that are already open keep what they started with until you reopen them.", "default": true},
     {"key": "agentDetect", "type": "boolean", "title": "Recognise coding agents", "description": "Shows when a coding agent such as Claude Code, Codex or Gemini CLI is running in a session and what it is doing, on the tab and in the sidebar. Off: sessions look the way they always have, and nothing is notified.", "default": true},
     {"key": "agentNotifyWaiting", "type": "boolean", "title": "Notify when an agent needs me", "description": "Shows an alert when a coding agent is waiting for your permission or your answer and you are looking elsewhere.", "default": true},

@@ -28,6 +28,7 @@ import { RoomsSheetMount } from "./TabletRooms";
 import { PaneFanMount } from "./PhoneShell"; // The shell at phone widths: the commands fan (labs.phoneshell)
 import { PhoneHomeMount } from "./PhoneHome"; // The shell at phone widths: the home screen, the Rooms miniature (labs.phoneshell)
 import { CueSheetMount } from "./CueSheet";
+import { PaletteEarly } from "./palette/early";
 import { FrameOpensOverlay } from "./FrameOpensOverlay"; // ?perf=1: the last app opens as a table
 import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
@@ -49,7 +50,8 @@ const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").the
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
-const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette));
+// Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
+const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
 
 /** The two always-present live regions `announce()` writes to (state/announce.ts). */

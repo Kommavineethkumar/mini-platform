@@ -28,6 +28,9 @@ import { AddOnWarningNote } from "./AddOnLoad";
 import { AddOnDiagram, hostNamer } from "./AddOnParts";
 import { ThemePreview, entryPack } from "./ThemeShelf";
 
+/** Who a listing is offered to, in words (the catalogue sends the scope's kind). */
+const AVAILABLE_TO: Record<string, string> = { public: "Everyone", org: "Your organisation", workspace: "This workspace", project: "This project", user: "Only you" };
+
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 type VersionVisit = { key: string; context: string };
 type VersionRead = { visit: VersionVisit; rows: VersionRow[]; headVersion?: string; unavailable?: boolean };
@@ -183,8 +186,7 @@ export function AppDetail(props: {
         ["Publisher", e.publisher],
         ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
         ["From", sourceText(e.source)],
-        ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
-        ["App ID", <CopyId id={e.packageId} toast={props.toast} />],
+        ["Available to", e.availability === "required" ? "Required here" : AVAILABLE_TO[e.scopeKind] ?? e.scopeKind],
         ...(homepage ? [["Website", <a data-testid="listing-homepage" href={homepage} target="_blank" rel="noopener noreferrer">{new URL(homepage).host}</a>] satisfies [string, ComponentChildren]] : []),
       ]} />
       {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
@@ -261,6 +263,10 @@ export function AppDetail(props: {
               ))}
             </div>}
       </div>
+      {/* The exact ID is for a bug report or a developer: kept, one press away. */}
+      <details class="set-disc lib-tech"><summary>Technical details</summary>
+        <KV keyWidth={110} rows={[["App ID", <CopyId id={e.packageId} toast={props.toast} />]]} />
+      </details>
     </Sheet>
   );
 }

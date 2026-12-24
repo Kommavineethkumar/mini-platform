@@ -628,3 +628,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Status:** done on close6/print-and-pdf (2026-12-18), made by the Dia integrator for the owner's review; it reaches dia/integration when that branch merges.
 - **Why:** The Browser's print entry (More menu row and ⌘P, from main's CR IDE3) had no command-bar entry, so searching "print", "pdf" or "save page as pdf" showed only unrelated actions. The wave 2 package that had one (palette actions) was reverted in e517cb7ee because main shipped its own print, and the revert took the command-bar route with it. docs/dev/SIMPLE_FIRST.md asks that every feature stays reachable by search, route and shortcut.
 - **Needs:** Owner of `ui/shell/src/frame/commands.ts`: `COMMANDS["browser.savePdf"]` (sends the command to the Browser in front, like `browser.agentStorage`) and a `PALETTE_COMMANDS` row "Print page or save as PDF", listed only while the Browser is in front, with no key shown. Test: `ui/shell/src/frame/browserPrint.ui.test.ts`. The Browser side (`apps/browser/src/printPage.ts` `printFromCommand`, `ui/Main.tsx`) is the Browser's own and needed no request.
+
+## builder-worker-intl: Indian number grouping and the narrow currency symbol in the worker's `Intl`
+
+- **From:** Builder (scheduled jobs, 2026-12-24).
+- **Status:** open.
+- **Why:** The code of a job or a tool of an app made in Builder runs in the worker, and AI models write `new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", currencyDisplay: "narrowSymbol" })` for money. In the page that gives `₹1,23,456`. In the worker `narrowSymbol` throws, and `en-IN` resolves to `en-US`, so a widget or a report a closed app writes says `₹123,456` beside a page that says `₹1,23,456`. Builder now refuses `currencyDisplay` in a job before the app is kept; the grouping is a difference nothing reports.
+- **Needs:** Owner of `crates/mini-runtime/src/intl.js`: `en-IN` as a formatted locale (day/month order as `en-GB`, digits grouped 3 then 2), and `currencyDisplay: "narrowSymbol"`. CONTRACT "Worker globals" lists what is covered.

@@ -44,6 +44,7 @@ export function useMarkedEntry(on: boolean, ctx: Context, root: RefObject<HTMLEl
   }, [marked, id, root]);
   return {
     open: (entry: string) => setMarked({ ctx, id: entry }),
+    is: (entry: string) => entry === id,
     props: (entry: string) => entry !== id ? {} : {
       class: "entry entry-marked", tabIndex: -1,
       onFocusOut: (e: FocusEvent) => {

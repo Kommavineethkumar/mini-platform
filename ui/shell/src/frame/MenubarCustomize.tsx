@@ -4,16 +4,16 @@
 import { Button, Checkbox, Dialog, Icon } from "@mini/kit";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "../state/glanceModel";
 import {
-  addMenubarWidget, customizeRows, isMenubarDefault, menubarActionsFull, menubarPrefs, menubarWidgetsFull, pinMenubarAction,
+  addMenubarWidget, customizeRows, isMenubarDefault, menubarActionsFull, menubarPrefs, menubarChoices, menubarWidgetsFull, pinMenubarAction,
   removeMenubarWidget, resetMenubar, saveMenubar, setMenubarAppShown, unpinMenubarAction,
 } from "../state/menubarPrefs";
-import { apps } from "../state/store";
+import { appById, apps } from "../state/store";
 import "./topbarActions.css";
 import "./menubarCustomize.css";
 
 /** The three parts, shared by Settings › Menu bar and the dialog. Each part carries a `data-setting` id so search can land on it. */
 export function MenubarCustomizeBody() {
-  const p = menubarPrefs.value;
+  const p = menubarChoices.value;
   const rows = customizeRows(p, apps.value);
   const wFull = menubarWidgetsFull(p);
   const aFull = menubarActionsFull(p);
@@ -29,7 +29,7 @@ export function MenubarCustomizeBody() {
                 <span class="mbc-ico-gap" aria-hidden="true" />
                 <span class="tb-cust-t">
                   <Checkbox checked={w.on} disabled={!w.on && wFull} label={<>{w.title}<span class="mbc-from"> {w.appName}</span></>}
-                    onChange={(on) => void saveMenubar(on ? addMenubarWidget(menubarPrefs.peek(), w) : removeMenubarWidget(menubarPrefs.peek(), w))} />
+                    onChange={(on) => void saveMenubar(on ? addMenubarWidget(menubarPrefs.peek(), w) : removeMenubarWidget(menubarPrefs.peek(), w, appById.peek()))} />
                 </span>
               </li>
             ))}
@@ -72,7 +72,7 @@ export function MenubarCustomizeBody() {
   );
 }
 
-/** Reset to default: back to nothing placed and every app shown. Off while nothing differs from the default. */
+/** Reset to default: back to the default widgets, nothing else placed and every app shown. Off while nothing differs from the default. */
 export function MenubarReset() {
   return <Button kind="ghost" disabled={isMenubarDefault(menubarPrefs.value)} onClick={() => void resetMenubar()}>Reset to default</Button>;
 }

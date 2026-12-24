@@ -16,6 +16,7 @@ import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoor
 import "./settingsPages.css";
 import type { InvitePreview } from "../../state/door";
 import { labDoor } from "../../state/labSignals";
+import { TeamMark } from "../../frame/sidebar/TeamMark";
 import { inviteCard } from "../../state/orgJoin";
 
 export function Accounts(props: PageProps) {
@@ -84,7 +85,7 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
       {acct.orgs.map((o) => (
         <div class="acct-org">
           <div class="acct-org-head">
-            <Avatar name={o.name} size={22} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{roleWord(o.role)} · {plural(o.workspaces.length, "workspace")}</span>
+            {o.logoSvg || o.color ? <TeamMark org={o} size={22} /> : <Avatar name={o.name} size={22} />}<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{roleWord(o.role)} · {plural(o.workspaces.length, "workspace")}</span>
           </div>
           {o.workspaces.map((w) => (
             <div class="acct-ws">

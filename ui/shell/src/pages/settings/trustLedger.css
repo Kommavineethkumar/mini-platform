@@ -12,10 +12,10 @@
 .tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .tl-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .tl-row.locked { background: var(--fill); }
-.tl-row.expired { opacity: .6; }
 .tl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .tl-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .tl-row.revoked .tl-sentence { text-decoration: line-through; color: var(--muted); }
+.tl-row.expired .tl-sentence { color: var(--muted); }
 .tl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .tl-chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); box-shadow: inset 0 0 0 var(--bw) var(--hair); color: var(--muted); }
 .tl-chip.end.expiring, .tl-chip.end.never { background: var(--warn-wash); color: var(--warn-ink); box-shadow: none; }
@@ -67,9 +67,11 @@
 .tl-leash-ends { color: var(--muted); }
 .tl-because { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
 .tl-row.shortened .tl-sentence { color: var(--muted); }
-/* Rewinds as ticks (TRUST-HOST.md Part 6): a red tick can be pressed to forgive it; a forgiven one is a ring. */
-.tl-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
-.tl-tick { width: 12px; height: 12px; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--danger-ink); cursor: default; }
+/* Rewinds as ticks (TRUST-HOST.md Part 6): a red tick can be pressed to forgive it; a forgiven one is a ring. A tick is drawn 12px
+   and its press area reaches --hit-sm (24px, a finger's 40px); the gap keeps two press areas apart. */
+.tl-ticks { --tick: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--hit-sm) - var(--tick)); font-size: var(--fs-meta); }
+.tl-tick { position: relative; width: var(--tick); height: var(--tick); padding: 0; border: 0; border-radius: var(--r-pill); background: var(--danger-ink); cursor: default; }
+button.tl-tick::before { content: ""; position: absolute; inset: calc((var(--tick) - var(--hit-sm)) / 2); border-radius: inherit; }
 .tl-tick:disabled { cursor: default; }
 .tl-tick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tl-tick.forgiven { background: none; box-shadow: inset 0 0 0 var(--bw-md) var(--muted); cursor: default; }
@@ -81,3 +83,11 @@
 /* A row takes the focus from script only: a link opened it, or its pressed control went (Forget, Strike, Disconnect). */
 .tl-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tl-gone:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+/* Forced colours drop fills and shadows: the ticks would vanish (a red one and a forgiven one alike), and so would the ring on the
+   line a mark opened. */
+@media (forced-colors: active) {
+  .tl-tick { forced-color-adjust: none; background: CanvasText; }
+  .tl-tick.forgiven { background: none; box-shadow: none; border: 2px solid CanvasText; }
+  .tl-row { border: 1px solid CanvasText; }
+  .tl-row.lit { border: 2px solid Highlight; }
+}

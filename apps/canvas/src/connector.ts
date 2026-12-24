@@ -2,6 +2,7 @@
 // bounds are worked out from their boxes as drawn, in canvas coordinates. So a moved, resized or turned shape carries
 // its connectors with no write, and a connector whose shape is gone (deleted by a teammate, or not here yet) resolves
 // to nothing: it is not drawn and cannot be hit, and comes back when the shape does.
+import type { Label } from "@mini/boardkit";
 import {
   SIDES, attached, isBox, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
 } from "./model";
@@ -18,6 +19,10 @@ export interface ConnectorPath {
   mid: Pt;
   /** The box around the line, with room for arrowheads and the label. */
   bounds: Rect;
+  /** On a cable between two cards (cards.ts): the same line as an SVG path, with its round corners. */
+  d?: string;
+  /** The few words on such a cable, where they hide nothing. */
+  label?: Label;
 }
 /** A box shape as drawn: what an attached end needs to know about its shape. */
 export type BoxAt = (id: ShapeId) => { shape: BoxShape; m: Mat } | undefined;

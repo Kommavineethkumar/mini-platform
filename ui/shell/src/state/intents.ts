@@ -116,7 +116,8 @@ export function summarize(intent: string, data: Record<string, unknown>): string
       if (url.startsWith("file:")) return clip(decodeURIComponent(url.replace(/^file:\/\//, "")), 90);
       let host = url;
       try { host = new URL(url).host || url; } catch { /* keep */ }
-      return clip(title && title !== host ? `${title} · ${host}` : host || url, 90);
+      // A long title gives way before the site does: where the link goes is what the person checks.
+      return title && title !== host && host.length < 60 ? `${clip(title, 87 - host.length)} · ${host}` : clip(title && title !== host ? `${title} · ${host}` : host || url, 90);
     }
     case "share.file": return clip(str(data.name) || str(data.path), 90);
     case "create.task": return clip(title, 90);

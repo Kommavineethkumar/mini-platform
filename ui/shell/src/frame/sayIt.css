@@ -3,7 +3,7 @@
    drawn with a wavy underline, so they never depend on colour alone. The plan is a dashed panel while it forms and solid once final. */
 .si-head { gap: var(--sp-25); }
 .si-mic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-pill); color: var(--muted); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
-.si-mic[data-on] { color: var(--sys-accent); box-shadow: inset 0 0 0 2px var(--sys-accent); animation: si-breathe 1.6s var(--ease) infinite; } /* style-ok: the ring breathes at a speaking pace while Voice listens */
+.si-mic[data-on] { color: var(--accent-text); box-shadow: inset 0 0 0 2px var(--sys-accent); animation: si-breathe 1.6s var(--ease) infinite; } /* style-ok: the ring breathes at a speaking pace while Voice listens */
 @keyframes si-breathe { 50% { box-shadow: inset 0 0 0 1px var(--sys-accent); } }
 :root[data-motion="reduced"] .si-mic[data-on] { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .si-mic[data-on] { animation: none; } }
@@ -17,7 +17,7 @@
 .si-plan[data-final] { border-style: solid; border-color: var(--sys-accent); }
 .si-h { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .06em; }
 .si-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin: 0; color: var(--ink); font-size: var(--fs-lead); line-height: 1.5; }
-.si-slot { font: inherit; color: var(--sys-accent); background: var(--sel); border: 1px solid color-mix(in srgb, var(--sys-accent) 45%, transparent); border-radius: var(--r-md); padding: var(--sp-05) var(--sp-2); min-height: var(--hit-sm); max-width: 100%; }
+.si-slot { font: inherit; color: var(--accent-text); background: var(--sel); border: 1px solid color-mix(in srgb, var(--sys-accent) 45%, transparent); border-radius: var(--r-md); padding: var(--sp-05) var(--sp-2); min-height: var(--hit-sm); max-width: 100%; }
 .si-slot[data-guess] { text-decoration: underline wavy; text-decoration-color: var(--warn-ink); text-underline-offset: 4px; border-style: dashed; } /* style-ok: the wavy line sits clear of the descenders */
 .si-slot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .si-text { flex: 1 1 16em; min-width: 8em; }

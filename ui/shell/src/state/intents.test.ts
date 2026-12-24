@@ -43,6 +43,7 @@ describe("intent chooser logic", () => {
   it("summarizes what is sent", () => {
     expect(summarize("share.url", { url: "https://example.com/a", title: "A page" })).toBe("A page · example.com");
     expect(summarize("share.url", { url: "https://example.com/a", title: "example.com" })).toBe("example.com");
+    expect(summarize("share.url", { url: "https://example.com/a", title: "T".repeat(200) })).toMatch(/^T+… · example\.com$/); // the site stays
     expect(summarize("open.url", { url: "file:///tmp/my%20file.rs" })).toBe("/tmp/my file.rs");
     expect(summarize("ask.agent", { prompt: "Why\n does   it fail?" })).toBe("Why does it fail?");
     expect(summarize("create.note", { text: "x".repeat(200) }).length).toBe(90);

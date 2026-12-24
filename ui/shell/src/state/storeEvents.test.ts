@@ -306,6 +306,22 @@ describe("host events in the shell store", () => {
     expect(s.layout.value.items.map(i => i.viewId)).toEqual([viewId]);
   });
 
+  it("launcher.open shows the launcher at a row or with text, for this computer only, and forgets the row when it closes", async () => {
+    const s = await import("./store");
+    s.handleEvent(ev("launcher.open", { row: "own:plan", relaySession: "mrs_1" }));
+    expect(s.paletteOpen.value).toBe(false);
+    s.handleEvent(ev("launcher.open", { row: "own:plan", query: "plan" }));
+    expect([s.paletteOpen.value, s.paletteRow.value, s.paletteSeed.value]).toEqual([true, "own:plan", "plan"]);
+    s.handleEvent(ev("launcher.open", { query: "notes" }));
+    expect([s.paletteOpen.value, s.paletteRow.value, s.paletteSeed.value]).toEqual([true, null, "notes"]);
+    s.handleEvent(ev("launcher.open", { row: "app:dev.mini.notes" }));
+    s.paletteOpen.value = false;
+    expect(s.paletteRow.value).toBeNull();
+    s.paletteOpen.value = true;
+    expect(s.paletteRow.value).toBeNull();
+    s.paletteOpen.value = false; s.paletteSeed.value = "";
+  });
+
   it("decouples view.open and layout saves between Host and Mini Relay unless Follow App Opens is enabled", async () => {
     const s = await import("./store");
     const app = (id: string, name: string) => ({
