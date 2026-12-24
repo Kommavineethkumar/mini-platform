@@ -6,7 +6,7 @@
 // The app keeps first claim: the listener is on the window in the bubble phase, so the app's own element and document
 // listeners run first, and a key the app took (`defaultPrevented`) is left alone, as the native menu leaves it alone in
 // the macOS window. A forwarded key is `preventDefault`ed, which also keeps the native menu from running it a second time.
-import { ALT_TAP_MS, CHROME_TICK_MS, chromeActOfKey, hyperCodeOf, isGlideChord, isRecentAct, labKeyOf, runChordMatches, runKeyOf, shellKeyOf, type LabKey, type RunChord, type RunKey } from "@mini/types/shellKeys";
+import { ALT_TAP_MS, CHROME_TICK_MS, TOAST_EVENT, chromeActOfKey, hyperCodeOf, isGlideChord, isRecentAct, labKeyOf, runChordMatches, runKeyOf, shellKeyOf, type LabKey, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import type { ShellKeyPoint } from "@mini/types/pointParts";
 
 export interface ShellKeysTransport { post(type: string, payload: Record<string, unknown>): void }
@@ -89,10 +89,13 @@ export function installRunKeys(t: ShellKeysTransport, doc: Document, keys: reado
     // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt).
     if (e.getModifierState?.("AltGraph")) return;
     const named = runKeyOf(e, mac);
-    const key = named && kept.has(named) ? named : chords.find((c) => runChordMatches(e, c))?.key;
-    if (!key) return;
+    const chord = named && kept.has(named) ? undefined : chords.find((c) => runChordMatches(e, c));
+    const key = chord?.key ?? named;
+    if (!key || (!chord && !kept.has(key as RunKey))) return;
     e.preventDefault();
     if (e.repeat) return;
+    // An app that shows a notification of its own has the nearer one: the shell hears of the key only when there is none here.
+    if (chord?.toast && !win.dispatchEvent(new (win as Window & typeof globalThis).CustomEvent(TOAST_EVENT, { cancelable: true }))) return;
     t.post("shell.run", { key });
   };
   win.addEventListener("keydown", onKey);
