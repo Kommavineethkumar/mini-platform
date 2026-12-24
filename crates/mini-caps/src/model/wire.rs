@@ -1031,6 +1031,18 @@ pub fn anthropic_fallbacks(req: &Request, model: &str) -> Vec<Value> {
     }
 }
 
+/// The newest messages of a conversation, which an agent short of room leaves whole while it shortens the older ones
+/// (`KEEP_RECENT_MESSAGES` in apps/agent/src/core/compact.ts).
+const RECENT_MESSAGES: usize = 4;
+
+/// Marks the last block of `message` that can carry a mark: reasoning can't.
+fn mark_end(message: Option<&mut Value>) {
+    let content = message.and_then(|m| m["content"].as_array_mut());
+    if let Some(block) = content.and_then(|c| c.iter_mut().rev().find(|b| !matches!(b["type"].as_str(), Some("thinking" | "redacted_thinking")))) {
+        block["cache_control"] = ephemeral();
+    }
+}
+
 fn ephemeral() -> Value {
     json!({ "type": "ephemeral" })
 }
@@ -1132,8 +1144,10 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
             body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
         }
     }
-    // With the cache on, mark the end of the stable prefix three times (tools, system, conversation): the
-    // provider caches everything up to each mark and reads it back on the next request of the loop.
+    // With the cache on, mark the end of the stable prefix four times, which is all the provider takes (tools, system,
+    // what is settled of the conversation, all of it): it caches everything up to each mark and reads it back on the next
+    // request of the loop. A mark costs nothing by itself. The third is for a small memory: when old results are
+    // shortened again and again, what was shortened the time before is still read from the cache.
     let cache = !req.no_cache;
     if let Some(s) = req.system_text() {
         body["system"] = if cache { json!([{ "type": "text", "text": s, "cache_control": ephemeral() }]) } else { json!(s) };
@@ -1158,13 +1172,11 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
         body["tools"] = json!(tools);
     }
     if cache {
-        if let Some(block) = body["messages"]
-            .as_array_mut()
-            .and_then(|m| m.last_mut())
-            .and_then(|m| m["content"].as_array_mut())
-            .and_then(|c| c.iter_mut().rev().find(|b| !matches!(b["type"].as_str(), Some("thinking" | "redacted_thinking"))))
-        {
-            block["cache_control"] = ephemeral();
+        if let Some(messages) = body["messages"].as_array_mut() {
+            if let Some(settled) = messages.len().checked_sub(RECENT_MESSAGES + 1) {
+                mark_end(messages.get_mut(settled));
+            }
+            mark_end(messages.last_mut());
         }
     }
     // The tail goes after the breakpoint: into the last user message (after its tool results, which must come

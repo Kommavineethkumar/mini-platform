@@ -51,7 +51,7 @@ const names = async () => {
 const sent = async () => { await names(); await press(menuItem(LABEL)); return h.send.mock.calls.at(-1)?.[0]; };
 
 it("follows the recipe row, and is there only while the switch is on", async () => {
-  await mount("plan.md", "words", ".markdown");
+  await mount("plan.md", "words", ".pv-page");
   const on = await names();
   expect(on.indexOf(LABEL)).toBeGreaterThan(on.indexOf(RUN_ON_LABEL.file));
   await act(() => makeAppSwitch.set(false));
@@ -60,7 +60,7 @@ it("follows the recipe row, and is there only while the switch is on", async () 
 });
 
 it("hands over a list with what the person has typed but not saved", async () => {
-  await mount("todo.md", "- [ ] one\n- [ ] two", ".markdown");
+  await mount("todo.md", "- [ ] one\n- [ ] two", ".pv-page");
   await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Edit")?.click(); });
   await act(async () => { const box = root.querySelector("textarea"); if (box) { box.value = "- [x] one\n- [ ] two\n- [ ] three"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
   expect(await sent()).toMatchObject({ intent: "make.app", data: {
@@ -87,7 +87,7 @@ it("counts every row of a table Files has read to its end, also one too big for 
 });
 
 it("opens the file again from its way back", async () => {
-  await mount("plan.md", "words", ".markdown");
+  await mount("plan.md", "words", ".pv-page");
   const { params } = (await sent()).data.back;
   await act(() => render(null, root));
   h.apiRead.mockClear(); h.params = params;

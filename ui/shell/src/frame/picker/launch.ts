@@ -73,7 +73,7 @@ export function launcher(d: LaunchDeps) {
     };
     if (!c.arguments?.length) { if (c.mode === "run") runOrFill(a!, c.title, c.icon, c.input); else go({}); return; }
     const values: FormValues = Object.fromEntries(fields.map((f) => [f.key, c.input?.[f.key] === undefined ? "" : String(c.input[f.key])]));
-    const first = fields[0]!;
+    const first = fields[0];
     if (rest) values[first.key] = first.type === "enum" ? first.options?.find((o) => o.label.toLowerCase().startsWith(rest.toLowerCase()))?.value ?? "" : rest;
     // Typed after its alias, with nothing else needed: it runs at once.
     if (rest && !lacks(fields, values)) {

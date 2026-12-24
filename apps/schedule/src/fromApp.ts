@@ -4,11 +4,11 @@
 // It is answered to that app alone, as the host names it, and tells it nothing it could not know: the way back it gave itself, the
 // event's id and its times. No title, no notes, no people, and never an event that only this person sees. When a shape has time set
 // aside by one person alone is another question, with its own answer (about.ts), and so is what this device alone remembers of an event
-// others see (originEvents.ts): here the shared event itself says it, checked by `sharedOrigin`, so a teammate's device can tell too.
+// others see (originEvents.ts): here the shared event itself says it, checked by `originHere`, so a teammate's device can tell too.
 import type { Asker } from "./about";
 import { localStamp } from "./agentEvents";
 import { addDays, expandEvents, startOfDay, type Occurrence, type Stored } from "./model";
-import { sharedOrigin, type Back, type OriginPlace } from "./origin";
+import { originHere, type Back, type OriginPlace } from "./origin";
 
 /** How far ahead is looked, and how many days an event that is over is still told of. */
 export const FROM_AHEAD_DAYS = 366, FROM_PAST_DAYS = 7;
@@ -27,7 +27,7 @@ export const appAsking = (actor: Asker | undefined, task?: string): string | nul
 export function eventsFromApp(events: readonly Stored[], app: string, place: OriginPlace, now: number, incomplete = false): FromApp {
   const ways = new Map<string, Back>();
   for (const e of events) {
-    const from = e.private ? null : sharedOrigin(e.value.from, place);
+    const from = e.private ? null : originHere(e.value, place);
     if (from?.back && from.app === app) ways.set(e.id, from.back);
   }
   const one = new Map<string, Occurrence>();

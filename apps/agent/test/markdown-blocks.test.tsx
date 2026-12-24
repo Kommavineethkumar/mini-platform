@@ -112,7 +112,7 @@ describe("Markdown words", () => {
 
   it("leaves sums and escaped marks alone", () => {
     for (const [text, seen] of [["2 * 3 * 4", "2 * 3 * 4"], ["2*3*4", "2*3*4"], ["5 \\* 3 and a\\_b", "5 * 3 and a_b"], ["snake_case_name", "snake_case_name"]]) {
-      const p = show(text!);
+      const p = show(text);
       expect(p.querySelector("em")).toBeNull();
       expect(p.textContent).toBe(seen);
     }

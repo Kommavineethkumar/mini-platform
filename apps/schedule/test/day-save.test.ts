@@ -117,7 +117,7 @@ describe("saving a day plan", () => {
 
 describe("Start focus on the reminder", () => {
   afterEach(() => { vi.restoreAllMocks(); bindStarter(null); });
-  const occ = (v: ScheduleEvent, own = true) => expandEvents([{ id: "e-1", value: v, private: own, readOnly: false }], { start: at("00:00"), end: at("23:59") })[0]!;
+  const occ = (v: ScheduleEvent, own = true) => expandEvents([{ id: "e-1", value: v, private: own, readOnly: false }], { start: at("00:00"), end: at("23:59") })[0];
 
   it("is only for a block of a plan", () => {
     expect(focusActionId(occ(value("09:00", "10:00", { plan: at("09:00") })), true)).toBe("focus.me.e-1.2024-02-05");

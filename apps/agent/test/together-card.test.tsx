@@ -60,7 +60,7 @@ const show = async (r: Run) => {
   c.set({ runs: { r1: r }, conv });
   await draw();
 };
-const draw = () => act(() => render(<TogetherCard step={c.state.runs.r1!.steps[0]!} run={c.state.runs.r1!} c={c} />, root));
+const draw = () => act(() => render(<TogetherCard step={c.state.runs.r1.steps[0]} run={c.state.runs.r1} c={c} />, root));
 const button = () => root.querySelector("button");
 
 describe("the card", () => {
@@ -74,7 +74,7 @@ describe("the card", () => {
     await show(run([group([change(1, "Trips", "Add a trip"), change(2, "Bills", "Add a bill")]), made(1, "trips"), made(2, "bills")]));
     expect(button()?.getAttribute("aria-label")).toBe("Undo all of Plan Lisbon");
     await act(() => button()!.click());
-    await vi.waitFor(() => expect(c.state.runs.r1!.steps[0]!.together!.status).toBe("none"));
+    await vi.waitFor(() => expect(c.state.runs.r1.steps[0].together!.status).toBe("none"));
     expect(calls.map((x) => x.action)).toEqual(["bills.delete.v1", "trips.delete.v1"]);
     expect(JSON.stringify(calls)).not.toContain("together:");
     await vi.waitFor(() => expect(c.state.conv?.fileNotes?.[0]).toContain("The person undid these changes of yours: Add a bill (Bills); Add a trip (Trips)."));
@@ -94,7 +94,7 @@ describe("the card", () => {
     answer = (a) => (a === "trips.delete.v1" ? { status: "denied", invocation: "", error: { code: "conflict", message: "Lisbon was changed since" } } : { status: "ok", output: {} });
     await show(run([group([change(1, "Trips", "Add a trip"), change(2, "Bills", "Add a bill")]), made(1, "trips"), made(2, "bills")]));
     await act(() => button()!.click());
-    await vi.waitFor(() => expect(c.state.runs.r1!.steps[0]!.together!.status).toBe("partly"));
+    await vi.waitFor(() => expect(c.state.runs.r1.steps[0].together!.status).toBe("partly"));
     await draw();
     expect(root.querySelector('[role="status"]')?.textContent).toBe("1 of 2 is still in place");
     expect(root.textContent).toContain("Lisbon was changed since");

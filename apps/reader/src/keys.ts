@@ -77,7 +77,7 @@ interface Parsed { mod: boolean; shift: boolean; alt: boolean; key: string }
 function parse(spec: string): Parsed {
   const parts = spec.split("+");
   // A bare "+" key splits into two empty strings; it is the key itself.
-  const key = spec.endsWith("++") || spec === "+" ? "+" : parts[parts.length - 1]!;
+  const key = spec.endsWith("++") || spec === "+" ? "+" : parts[parts.length - 1];
   const flags = spec.endsWith("+") ? parts.slice(0, -2) : parts.slice(0, -1);
   return { mod: flags.includes("Mod"), shift: flags.includes("Shift"), alt: flags.includes("Alt"), key };
 }

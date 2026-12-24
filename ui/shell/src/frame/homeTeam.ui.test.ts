@@ -13,6 +13,8 @@ import { AWAY_MS } from "../state/homeTeam";
 import { resetHomeTeamForTests } from "../state/homeTeamStore";
 import { inboxItems } from "../state/inbox";
 import { toItems } from "../state/inboxLogic";
+import { overId, overValue } from "../state/handWork";
+import { lookHanded, resetHandForTests } from "../state/handWorkStore";
 import { activeTeamScope, discussionSheet, loadIndex, markRead, resetDiscussionsForTests } from "../state/itemDiscussions";
 import { emptyLayout } from "../state/layout";
 import { layoutMode } from "../state/layoutModeModel";
@@ -27,7 +29,7 @@ import { must } from "../testSupport";
 import { Panes } from "./Panes";
 
 const sb = vi.hoisted(() => ({ entries: null as unknown as { value: SbEntry[] } }));
-const room = vi.hoisted(() => ({ entries: [] as { id: string; value: unknown; seq: number; by: string; at: number }[], changed: [] as { id: string; value: unknown; seq: number; by: string; at: number }[] }));
+const room = vi.hoisted(() => ({ entries: [] as { id: string; value: unknown; seq: number; by: string; at: number }[], changed: [] as { id: string; value: unknown; seq: number; by: string; at: number }[], starters: [] as { id: string; value: unknown; seq: number; by: string; at: number }[] }));
 vi.mock("../state/sidebar", async (orig) => {
   const { signal } = await import("@preact/signals");
   sb.entries = signal<SbEntry[]>([]);
@@ -37,7 +39,7 @@ vi.mock("../state/peopleHere", async (orig) => {
   const { signal } = await import("@preact/signals");
   return { ...(await orig<Record<string, unknown>>()), peopleHere: signal<Person[]>([]), goToPerson: vi.fn(() => true) };
 });
-vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<Record<string, unknown>>()), readCoreRoom: vi.fn(async (_s: unknown, name: string) => { const entries = name === "activity" ? room.changed : room.entries; return { head: entries.length, entries, gone: [], whole: true }; }) }));
+vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<Record<string, unknown>>()), readCoreRoom: vi.fn(async (_s: unknown, name: string) => { const entries = name === "activity" ? room.changed : room.entries; return { head: entries.length, entries, gone: [], whole: true }; }), startersIn: vi.fn(async () => room.starters) }));
 vi.mock("../state/inbox", async (orig) => ({ ...(await orig<Record<string, unknown>>()), openInboxItem: vi.fn() }));
 vi.mock("./LayoutPicker", async (orig) => ({ ...(await orig<Record<string, unknown>>()), LayoutPicker: () => h("div", { id: "layouts" }) }));
 vi.mock("./layer/FrameLayer", () => ({ FrameSlot: () => null, FrameLayer: () => null }));
@@ -74,9 +76,9 @@ beforeEach(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
   winW.value = 1600; layoutMode.value = "shell"; layout.value = emptyLayout();
   apps.value = [{ id: NOTES, enabled: true, scope: { kind: "local" }, manifest: { id: NOTES, name: "Notes", category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Notes", slots: ["pane"] }] } }] as never;
-  sb.entries.value = []; pendingRequests.value = []; recents.value = []; people.value = []; inboxItems.value = []; room.entries = []; room.changed = [];
+  sb.entries.value = []; pendingRequests.value = []; recents.value = []; people.value = []; inboxItems.value = []; room.entries = []; room.changed = []; room.starters = [];
   contexts.value = TEAM as never;
-  localStorage.clear(); resetHomeTeamForTests(); resetDiscussionsForTests(); resetSharedLayoutsForTests(); resetActivityForTests();
+  localStorage.clear(); resetHomeTeamForTests(); resetDiscussionsForTests(); resetSharedLayoutsForTests(); resetActivityForTests(); resetHandForTests();
   vi.clearAllMocks();
   root = document.createElement("div"); document.body.appendChild(root);
 });
@@ -111,6 +113,29 @@ it("a morning after: who is at work, what was said, what was given, each opening
   expect(section()).toBeNull();
   act(() => { people.value = [priya("other", "Budget")]; });
   expect(titles()).toEqual(["Priya"]);
+});
+
+it("a task handed over is on its card alone, and is no news once the card is gone; a comment on it still is", async () => {
+  room.starters = [{ id: overId("me", "sara"), seq: 1, by: "sara", at: NOW - 10 * MIN, value: overValue({ words: "", tasks: [{ id: "t-1", title: "Task 1" }], talks: [], topics: [] }, "Sara", null) }];
+  notes(assigned("1"), assigned("2"));
+  show();
+  await act(async () => { await lookHanded(true); });
+  const card = () => [...root.querySelectorAll(".handed .home-row-title")].map((e) => e.textContent);
+  expect(card()).toEqual(["Task 1"]);
+  expect(titles()).toEqual(["Sara assigned you Task 2"]);
+  const about = talk("t-1", "Task 1"), board = "dev.mini.teamboard";
+  await index({ ...about, id: discussionEntryId(board, "t-1"), value: { ...about.value, app: board } });
+  expect(titles()).toEqual(["Task 1", "Sara assigned you Task 2"]);
+  room.starters = [];
+  await act(async () => { await lookHanded(true); });
+  expect(card()).toEqual([]);
+  expect(titles()).toEqual(["Task 1", "Sara assigned you Task 2"]);
+  leave(); show();
+  expect(titles()).toEqual(["Task 1", "Sara assigned you Task 2"]);
+  // Given again later, it is news again.
+  notes({ ...assigned("1"), id: "9", createdAt: NOW - MIN } as never, assigned("2"));
+  leave(); show();
+  expect(titles()).toEqual(["Task 1", "Sara assigned you Task 1", "Sara assigned you Task 2"]);
 });
 
 it("a mention in the discussion of a project's item shows on its workspace's Home, which has no other row for it", async () => {

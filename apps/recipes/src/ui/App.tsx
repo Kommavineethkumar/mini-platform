@@ -267,7 +267,7 @@ export function App() {
 
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => {
-      const next = e!.contentRect.width < 640;
+      const next = e.contentRect.width < 640;
       setCompact((prev) => (prev === next ? prev : next));
     });
     if (rootRef.current) ro.observe(rootRef.current);

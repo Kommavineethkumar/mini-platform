@@ -46,7 +46,7 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = [], readSc
   } as unknown as UiState;
   act(() => render(<WorkView c={c} s={s} />, root));
   const recover = (next: WorkTask, body?: string) => {
-    const row = s.work!.bots[0]!;
+    const row = s.work!.bots[0];
     const nextState = { ...s, work: { ...s.work!, bots: [{ ...row, tasks: [next], held: body === undefined ? {} : { [next.id]: body } }] } };
     act(() => render(<WorkView c={c} s={nextState} />, root));
   };
@@ -96,7 +96,7 @@ describe("Bot Studio work settings", () => {
     try {
       await act(() => {
         changeAudience("team");
-        root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]!.click();
+        root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1].click();
       });
       expect(setBotTakesWork).toHaveBeenCalledExactlyOnceWith("Scout", true, "team");
       expect(setBotMayAssign).not.toHaveBeenCalled();

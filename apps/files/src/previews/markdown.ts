@@ -1,4 +1,4 @@
-// Markdown to blocks, for the Page look (Labs: See files, not just names). Pure, and nothing here ever makes HTML: raw HTML
+// Markdown to blocks, for the Page look. Pure, and nothing here ever makes HTML: raw HTML
 // stays text, and an address only becomes a link when it is http, https, mailto, a heading on this page or a workspace file.
 // Every search is over a bounded window, so one very long line cannot hold the pane.
 

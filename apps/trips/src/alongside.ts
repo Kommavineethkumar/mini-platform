@@ -40,15 +40,16 @@ export function eventsFor({ from, to }: Pick<Trip, "from" | "to">, today: string
   for (let at = from; at <= to; at = addDays(at, EVENT_DAYS)) { const end = addDays(at, EVENT_DAYS - 1); if ((end < to ? end : to) >= today) out.push({ date: at, until: end < to ? end : to }); }
   return out;
 }
-const addInput = ({ id, name }: Dated, days: Days): Record<string, unknown> => ({ title: name, ...days, from: { app: ME, title: name, view: "main", params: { trip: id } } });
+const fromOf = ({ id, name }: Dated): Record<string, unknown> => ({ app: ME, title: name, view: "main", params: { trip: id } });
+const addInput = (trip: Dated, days: Days): Record<string, unknown> => ({ title: trip.name, ...days, from: fromOf(trip) });
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 /** Whole days, also where the clock went an hour forward or back in between. Told by how long it is and not by midnight: the person may be in another time zone by now. */
 const wholeDays = ({ start, end }: { start: number; end: number }): boolean => { const days = Math.round((end - start) / DAY); return days > 0 && Math.abs(end - start - days * DAY) <= HOUR; };
 /** The days of a trip that are on or still to come there. An hour that the person set aside for something of the trip leads back to it
  *  too (Schedule's "Time for your dates"). It is theirs, so only whole days count. Undefined when Schedule cannot say. */
-export async function onSchedule(invoke: Invoke | undefined, trip: string): Promise<OnSchedule[] | undefined> {
-  const r = await ask<{ events?: { id: string; start: number; end: number; title?: string; repeats?: boolean }[] }>(invoke, SCHEDULE, { app: ME, params: { trip } });
+export async function onSchedule(invoke: Invoke | undefined, trip: string, ms = LOOK_MS): Promise<OnSchedule[] | undefined> {
+  const r = await ask<{ events?: { id: string; start: number; end: number; title?: string; repeats?: boolean }[] }>(invoke, SCHEDULE, { app: ME, params: { trip } }, ms);
   if (!Array.isArray(r?.events)) return undefined;
   // Noon of the first and of the last day: the same day in most time zones that the person may be in by now.
   return r.events.filter((e) => !e.repeats && wholeDays(e)).map((e) => ({ id: e.id, date: localDay(e.start + DAY / 2), until: localDay(e.end - DAY / 2), ...(e.title ? { title: e.title } : {}) })).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -101,10 +102,14 @@ export async function putOn(invoke: Invoke | undefined, trip: Dated, today: stri
   const there = (await onSchedule(invoke, trip.id)) ?? [];
   return run(invoke, stepsTo(there, trip, there.some((e) => e.title !== trip.name), today));
 }
-/** The days that stand there for the trip `was` are for `trip` from now on, as they are: a shared trip ended, and what the person put in it is a trip of their own. */
-export async function handOn(invoke: Invoke | undefined, was: string, trip: Dated): Promise<void> {
-  // Taken off first: Schedule takes no second event with the same name and days.
-  for (const e of (await onSchedule(invoke, was)) ?? []) await run(invoke, [{ action: REMOVE, input: { id: e.id } }, { action: ADD, input: addInput(trip, { date: e.date, until: e.until }) }]);
+/** The days that stand there for the trip `was` are for `trip` from now on: a shared trip ended, and what the person put in it is a trip of their own.
+ *  Each event stays the one it is, with the days, the name and the notes that they gave it. False when one still leads to the trip that is gone. */
+export async function handOn(invoke: Invoke | undefined, was: string, trip: Dated): Promise<boolean> {
+  // Nobody waits for this, so Schedule has the time to open.
+  const there = (await onSchedule(invoke, was, WRITE_MS)) ?? [], left: string[] = [];
+  for (const { id } of there) if (!(await ask<{ changed?: boolean }>(invoke, CHANGE, { id, from: fromOf(trip) }, WRITE_MS))?.changed) left.push(id);
+  // "It is like that already", from a Schedule that knows of this. An older one says it too, and there it still leads to the trip that is gone.
+  return !left.length || (await onSchedule(invoke, was, WRITE_MS))?.length === 0;
 }
 /** How a trip stands on the person's Schedule: undefined when that cannot be said, or when it has no days ahead to put there. */
 export async function standing(invoke: Invoke | undefined, trip: Dated, today: string): Promise<"none" | "same" | "other" | undefined> {

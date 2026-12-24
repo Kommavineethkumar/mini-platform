@@ -86,6 +86,19 @@ describe("first run", () => {
 });
 
 describe("adding", () => {
+  it("takes a title from a link that holds it, asks for one from a link that does not, and names the maker in the list", async () => {
+    await seed("Heat film"); await mount(); await press("Add title");
+    await key(await type(BOX, "https://www.goodreads.com/book/show/50202953-piranesi"), "Enter");
+    expect(line("Piranesi")).toBe("Book");
+    await press("Add title");
+    const imdb = "https://www.imdb.com/title/tt1375666/", box = await type(BOX, imdb);
+    expect(top()?.textContent).toContain("This link does not say what it goes to."); expect(field("Title").value).toBe(""); expect(field("Notes").value).toBe(imdb);
+    await key(box, "Enter"); expect(top()?.textContent).toContain("Give the title");
+    await type("Title", "Inception"); await key(field("Title"), "Enter");
+    expect(top()).toBeNull(); expect(rows("To watch or read")).toEqual(["Inception", "Piranesi", "Heat"]);
+    await seed("Emma by Jane Austen"); await act(async () => { render(null, root); }); await mount();
+    expect(line("Emma")).toBe("Book · by Jane Austen");
+  });
   it("takes a pasted list at once: each kind can be changed, and what is here already stays out", async () => {
     await seed("Heat film"); await mount(); await press("Add title");
     const box = await type(BOX, "Heat\nTampopo, 1985\nStoner book from Ana\ntampopo");

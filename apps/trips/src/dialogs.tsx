@@ -5,6 +5,7 @@ import { plural, type TripRow } from "./core";
 import { addDays, addYears, dayTitle, daysBetween, isDay } from "./days";
 import { planText, type TripEvent } from "./plan";
 import { enterSaves, useSaving } from "./parts";
+import { daysText, readTripLine } from "./readTrip";
 import { addToSchedule } from "./schedule";
 import { copyText } from "./shared";
 import type { TripList, TripOut } from "./worker";
@@ -18,11 +19,15 @@ export function movesText(planned: number, due: number, by: number): string {
 export interface TripValues { /** What has a day and is not booked moves with the first day. */ movePlan?: boolean; name: string; from: string; to: string; when: string; places: string; note: string }
 
 /** `planned`: how many things on the plan or still to book have a day. `due`: how many things to do before it still have one. */
-export function TripForm({ trip, planned = 0, due = 0, name: start = "", sub, onSave, onClose }: { trip?: TripRow; planned?: number; due?: number; name?: string; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
+export function TripForm({ trip, today, planned = 0, due = 0, name: start = "", sub, onSave, onClose }: { trip?: TripRow; /** For a new trip: “Lisbon 3 to 7 May” as its name gives the days too, as on the empty page. */ today?: string; planned?: number; due?: number; name?: string; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(trip?.name ?? start);
   const [dated, setDated] = useState<"yes" | "no">(trip && !trip.from ? "no" : "yes");
-  const [from, setFrom] = useState(trip?.from ?? "");
-  const [to, setTo] = useState(trip?.to ?? "");
+  const [ownFrom, setFrom] = useState(trip?.from ?? "");
+  const [ownTo, setTo] = useState(trip?.to ?? "");
+  // Days chosen by hand stand, and what the name said of them has gone to their boxes by then.
+  const line = today && !trip && dated === "yes" && !ownFrom && !ownTo ? readTripLine(name, today) : null, read = line?.ok && line.from && line.to ? { ...line, from: line.from, to: line.to } : null;
+  const from = read?.from ?? ownFrom, to = read?.to ?? ownTo;
+  const take = () => { if (read) { setName(read.name); setFrom(read.from); setTo(read.to); } };
   const [when, setWhen] = useState(trip && !trip.from ? (trip.when === "Dates open" ? "" : trip.when) : "");
   const [places, setPlaces] = useState(trip?.places ?? "");
   const [note, setNote] = useState(trip?.note ?? "");
@@ -31,19 +36,19 @@ export function TripForm({ trip, planned = 0, due = 0, name: start = "", sub, on
   const by = (planned || due) && trip?.from && dated === "yes" && isDay(from) ? daysBetween(trip.from, from) : 0;
   const movePlan = by !== 0 && (along ?? (isDay(to) && daysBetween(from, to) + 1 === trip?.days));
   const { busy, error, errorId, wrong, save } = useSaving(async () => {
-    if (dated === "yes" && !from && name.trim()) throw new Error("Give the first day, or pick “Not sure yet”.");
-    await onSave({ ...(movePlan ? { movePlan } : {}), name, places, note, ...(dated === "yes" ? { from, to, when: "" } : { from: "", to: "", when }) });
+    if (dated === "yes" && !from && name.trim()) throw new Error(line && !line.ok ? line.help : "Give the first day, or pick “Not sure yet”.");
+    await onSave({ ...(movePlan ? { movePlan } : {}), name: read?.name ?? name, places, note, ...(dated === "yes" ? { from, to, when: "" } : { from: "", to: "", when }) });
   });
   return (
-    <Dialog title={trip ? "Edit trip" : "Add trip"} sub={sub} width={440} typed={[name, dated, from, to, when, places, note]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{trip ? "Save changes" : "Add trip"}</BusyButton></>}>
+    <Dialog title={trip ? "Edit trip" : "Add trip"} sub={sub} width={440} typed={[name, dated, ownFrom, ownTo, when, places, note]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{trip ? "Save changes" : "Add trip"}</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
-        <Field label="Name" {...wrong(name)} value={name} onInput={setName} onEnter={save} placeholder="Tuscany" autoFocus />
+        <Field label="Name" {...wrong(name)} value={name} onInput={setName} onEnter={save} placeholder={today && !trip ? "Tuscany, or Tuscany 3 to 7 May" : "Tuscany"} hint={read && today ? <><b>{read.name}</b>, {daysText(read, today)}</> : undefined} autoFocus />
         <div class="tr-field"><span class="lbl">Dates</span>
-          <Segmented kind="choice" label="Dates" value={dated} onChange={setDated} items={[{ value: "yes", label: "Dates are set" }, { value: "no", label: "Not sure yet" }]} />
+          <Segmented kind="choice" label="Dates" value={dated} onChange={(v) => { take(); setDated(v); }} items={[{ value: "yes", label: "Dates are set" }, { value: "no", label: "Not sure yet" }]} />
           {dated === "yes" ? <div class="tr-row">
-            <DateField label="First day" {...wrong(from)} invalid={wrong(from).invalid && !!name.trim()} value={from} onInput={(v) => { setFrom(v); if (!to || to < v) setTo(trip?.days && isDay(v) ? addDays(v, trip.days - 1) : v); }} />
-            <DateField label="Last day" value={to} min={from || undefined} onInput={setTo} />
+            <DateField label="First day" {...wrong(from)} invalid={wrong(from).invalid && !!name.trim()} value={from} onInput={(v) => { take(); setFrom(v); if (!to || to < v) setTo(trip?.days && isDay(v) ? addDays(v, trip.days - 1) : v); }} />
+            <DateField label="Last day" value={to} min={from || undefined} onInput={(v) => { take(); setTo(v); }} />
           </div> : <Field label="When, roughly" value={when} onInput={setWhen} onEnter={save} placeholder="Some time in May" />}
           {by !== 0 && <Checkbox checked={movePlan} onChange={setAlong} label="Move the plan along" sub={movesText(planned, due, by)} />}
           {trip?.from && !movePlan && <p class="hint">What is on the plan keeps its own dates. What no longer fits is shown under the plan, so nothing is lost.</p>}

@@ -37,7 +37,7 @@ function tokenize(src: string): Tok[] | null {
   const out: Tok[] = [];
   let i = 0;
   while (i < src.length) {
-    const c = src[i]!;
+    const c = src[i];
     if (/\s/.test(c)) { i++; continue; }
     // 0xff, 0b1010, 0o17
     const lit = /^0(?:x[0-9a-f]+|b[01]+|o[0-7]+)(?![\w.])/i.exec(src.slice(i))?.[0];
@@ -107,7 +107,7 @@ class Parser {
     if (t.t === "num") return { v: t.v, pct: false };
     if (t.t === "(") { const v = this.expr(); this.expect(")"); return { v: v.v, pct: false }; }
     if (t.t === "id") {
-      if (t.v in CONSTS) return { v: CONSTS[t.v]!, pct: false };
+      if (t.v in CONSTS) return { v: CONSTS[t.v], pct: false };
       const f = FUNCS[t.v];
       if (f) {
         if (this.peek()?.t === "(") { this.i++; const v = this.expr(); this.expect(")"); return { v: f(v.v), pct: false }; }
@@ -243,8 +243,8 @@ export function toRadix(n: number, radix: 2 | 8 | 10 | 16): string {
 function parseBase(s: string): CalcResult | null {
   const m = /^(.+?)\s+(?:to|in|as|into)\s+(hex|hexadecimal|bin|binary|oct|octal|dec|decimal)$/i.exec(s);
   if (m) {
-    const expr = m[1]!.trim();
-    const radix = RADIX[m[2]!.toLowerCase()]!;
+    const expr = m[1].trim();
+    const radix = RADIX[m[2].toLowerCase()];
     const n = evaluate(expr);
     if (n === null || !Number.isSafeInteger(n)) return null;
     // "12 in decimal" says nothing new; "0xff in decimal" does.
@@ -277,8 +277,8 @@ const TZ_RE = /^(now|noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(.*?)\s+(?
 function parseTz(s: string, now: Date, local: string): CalcResult | null {
   const m = TZ_RE.exec(s);
   if (!m) return null;
-  const when = m[1]!.toLowerCase().replace(/\s+/g, ""), fromRaw = m[2]!.trim();
-  const to = resolveZone(m[3]!);
+  const when = m[1].toLowerCase().replace(/\s+/g, ""), fromRaw = m[2].trim();
+  const to = resolveZone(m[3]);
   if (!to) return null;
   const from: Zone | null = fromRaw ? resolveZone(fromRaw) : { zone: local, label: "local" };
   if (!from) return null;
@@ -353,7 +353,7 @@ function weekday(t: string, today: Date, back: boolean): Date | null {
   const m = WEEKDAY_RE.exec(t);
   if (!m) return null;
   const last = m[1] === "last" || m[1] === "past", from = m[1] === "next" ? 1 : last ? -1 : 0;
-  const start = today.getUTCDay() + from, want = WEEKDAYS.findIndex((d) => d.startsWith(m[2]!.slice(0, 3)));
+  const start = today.getUTCDay() + from, want = WEEKDAYS.findIndex((d) => d.startsWith(m[2].slice(0, 3)));
   const ahead = (want - start + 7) % 7, by = last || (back && !from) ? (ahead ? ahead - 7 : 0) : ahead;
   return new Date(today.getTime() + (from + by) * DAY_MS);
 }
@@ -374,8 +374,8 @@ function parseDay(text: string, today: Date, back: boolean, locale?: string): Da
   const b = /^(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([a-z]+\.?)(?:,?\s+(\d{4}))?$/.exec(t);
   if (named) [mo, d] = named;
   else if (digits) ({ mo, d, y } = digits);
-  else if (a) { mo = monthIndex(a[1]!); d = Number(a[2]); y = a[3] ? Number(a[3]) : undefined; }
-  else if (b) { mo = monthIndex(b[2]!); d = Number(b[1]); y = b[3] ? Number(b[3]) : undefined; }
+  else if (a) { mo = monthIndex(a[1]); d = Number(a[2]); y = a[3] ? Number(a[3]) : undefined; }
+  else if (b) { mo = monthIndex(b[2]); d = Number(b[1]); y = b[3] ? Number(b[3]) : undefined; }
   if (mo < 0) return null;
   if (y !== undefined) return day(y, mo, d);
   // No year: step from this year until the day exists (29 February) and lies on the asked side of today.
@@ -407,8 +407,8 @@ function moved(d: Date, count: string, word: string, sign: 1 | -1): Date | null 
 function awayDay(s: string, today: Date, locale?: string): Date | null {
   const m = AWAY_RE.exec(s);
   if (!m) return null;
-  const before = m[3]!.toLowerCase() === "before", from = parseDay(m[4]!, today, false, locale);
-  return from && moved(from, m[1]!, m[2]!, before ? -1 : 1);
+  const before = m[3].toLowerCase() === "before", from = parseDay(m[4], today, false, locale);
+  return from && moved(from, m[1], m[2], before ? -1 : 1);
 }
 
 /** The two days of "between A and B". A year said for one of them places the other; with none, A is in this year and B comes after it. */
@@ -439,14 +439,14 @@ function parseDate(s: string, today: Date, locale?: string): CalcResult | null {
   const dayRow = (d: Date): CalcResult => ({ kind: "date", value: d.getTime(), display: formatDay(d, locale), copy: isoDay(d), detail: `${isoDay(d)} · ${relative(apart(d))}` });
   const math = /^(today|tomorrow|yesterday)\s*((?:[+\-−]\s*\d{1,6}\s*[a-z]+\s*)+)$/i.exec(s);
   if (math) {
-    let d: Date | null = parseDay(math[1]!, today, false);
-    for (const term of math[2]!.matchAll(/([+\-−])\s*(\d{1,6})\s*([a-z]+)/gi)) d = d && moved(d, term[2]!, term[3]!, term[1] === "+" ? 1 : -1);
+    let d: Date | null = parseDay(math[1], today, false);
+    for (const term of math[2].matchAll(/([+\-−])\s*(\d{1,6})\s*([a-z]+)/gi)) d = d && moved(d, term[2], term[3], term[1] === "+" ? 1 : -1);
     return d && dayRow(d);
   }
   const what = WHAT_DAY_RE.exec(s);
   if (what) {
-    const said = (what[2] ?? what[3]!).trim(), now = FROM_NOW_RE.exec(said);
-    const d = now ? moved(today, now[1] ?? now[3]!, now[2] ?? now[4]!, now[5]?.toLowerCase() === "ago" ? -1 : 1)
+    const said = (what[2] ?? what[3]).trim(), now = FROM_NOW_RE.exec(said);
+    const d = now ? moved(today, now[1] ?? now[3], now[2] ?? now[4], now[5]?.toLowerCase() === "ago" ? -1 : 1)
       : awayDay(said, today, locale) ?? parseDay(said, today, what[1]?.toLowerCase() === "was", locale);
     if (!d) return null;
     const long = formatDay(d, locale, true);
@@ -456,15 +456,15 @@ function parseDate(s: string, today: Date, locale?: string): CalcResult | null {
   if (away) return dayRow(away);
   const between = BETWEEN_RE.exec(s);
   if (between) {
-    const two = twoDays(between[2] ?? between[3]!, between[4]!, today, locale);
+    const two = twoDays(between[2] ?? between[3], between[4], today, locale);
     if (!two) return null;
     const n = Math.abs(Math.round((two[1].getTime() - two[0].getTime()) / DAY_MS)), display = daysSaid(n, between[1]);
     return { kind: "date", value: n, display, copy: display.includes("week") ? display : String(n), detail: `${formatDay(two[0], locale)} to ${formatDay(two[1], locale)}` };
   }
   const span = SPAN_RE.exec(s);
   if (span) {
-    const back = /^(since|after|from)$/i.test(span[2]!);
-    const target = parseDay(span[3]!, today, back, locale);
+    const back = /^(since|after|from)$/i.test(span[2]);
+    const target = parseDay(span[3], today, back, locale);
     if (!target) return null;
     const n = back ? -apart(target) : apart(target), said = daysSaid(n, span[1]);
     const display = n >= 0 ? said : back ? `${said} from now` : `${said} ago`;
@@ -518,22 +518,22 @@ function parseShare(s: string): CalcResult | null {
   };
   const tip = TIP_RE.exec(s) ?? TIP_ON_RE.exec(s), withTip = tip ? null : WITH_TIP_RE.exec(s);
   if (tip || withTip) {
-    const [p, coin, raw, ways] = tip ? [tip[1]!, tip[2]!, tip[3]!, tip[4]] : [withTip![3]!, withTip![1]!, withTip![2]!, withTip![4]];
+    const [p, coin, raw, ways] = tip ? [tip[1], tip[2], tip[3], tip[4]] : [withTip![3], withTip![1], withTip![2], withTip![4]];
     const bill = toNumber(raw), extra = cents(bill * Number(p) / 100), total = bill + extra;
     if (ways) return each(total, coin, ways, `${amount(total, coin)} with the tip,`);
     return tip ? row(extra, coin, `${p}% tip on ${amount(bill, coin)}, ${amount(total, coin)} in all`) : row(total, coin, `${amount(bill, coin)} and a tip of ${amount(extra, coin)}`);
   }
   const split = SPLIT_RE.exec(s) ?? SPLIT_FIRST_RE.exec(s);
-  if (split) return each(toNumber(split[2]!), split[1]!, split[3]!, amount(toNumber(split[2]!), split[1]!));
+  if (split) return each(toNumber(split[2]), split[1], split[3], amount(toNumber(split[2]), split[1]));
   const off = OFF_RE.exec(s), withOff = off ? null : WITH_OFF_RE.exec(s);
   if (off || withOff) {
-    const [p, coin, raw] = off ? [off[1]!, off[2]!, off[3]!] : [withOff![3]!, withOff![1]!, withOff![2]!];
+    const [p, coin, raw] = off ? [off[1], off[2], off[3]] : [withOff![3], withOff![1], withOff![2]];
     const full = toNumber(raw), saved = full * Number(p) / 100;
     return Number(p) > 100 ? null : row(full - saved, coin, `${p}% off ${amount(full, coin)} saves ${amount(saved, coin)}`);
   }
-  const ofWhole = PART_OF_RE.exec(s), part = ofWhole ? [ofWhole[0], ofWhole[3]!, ofWhole[4]!, ofWhole[1]!, ofWhole[2]!] : PART_RES.map((re) => re.exec(s)).find(Boolean);
+  const ofWhole = PART_OF_RE.exec(s), part = ofWhole ? [ofWhole[0], ofWhole[3], ofWhole[4], ofWhole[1], ofWhole[2]] : PART_RES.map((re) => re.exec(s)).find(Boolean);
   if (!part) return null;
-  const a = toNumber(part[2]!), b = toNumber(part[4]!), pct = cents((a / b) * 100);
+  const a = toNumber(part[2]), b = toNumber(part[4]), pct = cents((a / b) * 100);
   if (!Number.isFinite(pct)) return null;
   return { kind: "share", value: pct, display: `${formatNumber(pct)}%`, copy: `${formatNumber(pct, false)}%`, detail: `${part[1]}${formatNumber(a)} of ${part[3]}${formatNumber(b)}` };
 }
@@ -553,10 +553,10 @@ const DAY_S = 86_400;
 /** "2h 45m" in seconds. */
 function secondsIn(text: string): number {
   let out = 0;
-  for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*([hms])/gi)) out += Number(m[1]) * (m[2]!.toLowerCase() === "h" ? 3600 : m[2]!.toLowerCase() === "m" ? 60 : 1);
+  for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*([hms])/gi)) out += Number(m[1]) * (m[2].toLowerCase() === "h" ? 3600 : m[2].toLowerCase() === "m" ? 60 : 1);
   return Math.round(out * 1000) / 1000; // 1.1 hours is 3,960 seconds, without the float's noise
 }
-const sumOf = (terms: string): number => [...terms.matchAll(new RegExp(`(\\+|-|−|plus|minus)\\s*(${LONG})`, "gi"))].reduce((n, m) => n + (/^(?:\+|plus)$/i.test(m[1]!) ? 1 : -1) * secondsIn(m[2]!), 0);
+const sumOf = (terms: string): number => [...terms.matchAll(new RegExp(`(\\+|-|−|plus|minus)\\s*(${LONG})`, "gi"))].reduce((n, m) => n + (/^(?:\+|plus)$/i.test(m[1]) ? 1 : -1) * secondsIn(m[2]), 0);
 /** "4h 15m", "45m", "1h 0m 20s" without the empty parts. */
 function longSaid(seconds: number): string {
   const t = Math.abs(Math.round(seconds)), parts = [[Math.floor(t / 3600), "h"], [Math.floor(t / 60) % 60, "m"], [t % 60, "s"]].filter(([n]) => n).map(([n, u]) => `${n}${u}`);
@@ -583,10 +583,10 @@ function parseSpan(s: string): CalcResult | null {
   const row = (seconds: number, detail: string): CalcResult => ({ kind: "span", value: seconds, display: longSaid(seconds), copy: longSaid(seconds), detail });
   const sum = SUM_RE.exec(s);
   // "5 m + 3 m" may be metres: an hour, a second or a "min" has to say that it is time.
-  if (sum) { const t = secondsIn(sum[1]!) + sumOf(sum[2]!); return /\d\s*(?:h|s|min)/i.test(s) ? row(t, `${s} · ${hoursSaid(t)}`) : null; }
+  if (sum) { const t = secondsIn(sum[1]) + sumOf(sum[2]); return /\d\s*(?:h|s|min)/i.test(s) ? row(t, `${s} · ${hoursSaid(t)}`) : null; }
   const later = CLOCK_SUM_RE.exec(s);
   if (later) {
-    const from = clockOf(later[1]!), by = sumOf(later[2]!);
+    const from = clockOf(later[1]), by = sumOf(later[2]);
     if (!from || by % 60) return null;
     const t = from.at + by, days = Math.floor(t / DAY_S), at = t - days * DAY_S, h = Math.floor(at / 3600), mi = String(Math.floor(at / 60) % 60).padStart(2, "0");
     const display = from.half ? `${h % 12 || 12}:${mi} ${h < 12 ? "AM" : "PM"}` : `${h}:${mi}`;
@@ -595,7 +595,7 @@ function parseSpan(s: string): CalcResult | null {
   }
   const two = FROM_TO_RE.exec(s);
   if (!two) return null;
-  const [word, a, b] = [two[1], two[2]!, two[3]!];
+  const [word, a, b] = [two[1], two[2], two[3]];
   if (!word && !(a.includes(":") && b.includes(":"))) return null;
   const from = clockOf(a), to = clockOf(b);
   // "9:40 to 5:15" is a morning and an afternoon to some and a night to others, so it gets no answer.
@@ -622,7 +622,7 @@ const DATE_START = /^(?:today|tomorrow|yesterday|how many|how long|number of|day
 function plainAsk(s: string): string {
   const t = s.replace(/\s*[?=]+$/, "");
   const clock = /^(?:what(?:['’]?s|\s+is)\s+the\s+(?:current\s+)?time|what\s+time\s+is\s+it|(?:the\s+|current\s+)?time)(?:\s+(?:right\s+)?now)?\s+(?:in|at)\s+(.+)$/i.exec(t) ?? /^(.+?)\s+time(?:\s+(?:right\s+)?now)?$/i.exec(t);
-  if (clock && resolveZone(clock[1]!)) return `now in ${clock[1]}`;
+  if (clock && resolveZone(clock[1])) return `now in ${clock[1]}`;
   // "15 percent of 80" is "15% of 80".
   return t.replace(/(\d)\s*per\s?cent(?=\s+\S)/gi, "$1%").replace(/^(?:what(?:['’]?s|\s+is)|how\s+much\s+is|calculate|convert)\s+/i, "");
 }
