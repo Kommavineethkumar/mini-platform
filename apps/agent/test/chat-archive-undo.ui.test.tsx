@@ -51,7 +51,7 @@ it("goes away by itself, but not from under the keyboard, and when the chat come
   labelled("Undo archiving Invoices", list()).focus();
   await act(() => { vi.advanceTimersByTime(30_000); });
   expect(note()).toContain("Archived “Invoices”");
-  labelled("Search chats", list()).focus();
+  await act(async () => { labelled("Search chats", list()).focus(); });
   await act(() => { vi.advanceTimersByTime(10_000); });
   expect(note()).toBe("");
 
