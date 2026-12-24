@@ -19127,14 +19127,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "sha256": "c813b47f503d291e3c56b436cfffdca072057c6f6d8b16af00d35f5d9b68a69a",
     "size": 224276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20337,7 +20337,7 @@
         },
         {
           "id": "activity.read",
-          "reason": "Summarise yesterday's activity for the standup recipe."
+          "reason": "Summarise yesterday's activity for the standup recipe. If you turn on Ideas from what you repeat in Labs, also find actions you repeat in the last two weeks."
         },
         {
           "id": "notify",
@@ -20353,7 +20353,8 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "Show your running and recently run recipes in Mini's sidebar",
+          "create": "New recipe",
+          "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
           "privacy": "private"
         }
       ],
@@ -20403,6 +20404,13 @@
           "type": "boolean",
           "title": "Labs: When a step fails",
           "description": "Each step in a recipe's editor gets a choice for when it fails: stop, try again, or carry on without it. Only steps Mini has checked just read can be tried again, because repeating a change could do it twice. A run says what happened. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRecipeIdeas",
+          "type": "boolean",
+          "title": "Labs: Ideas from what you repeat",
+          "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
