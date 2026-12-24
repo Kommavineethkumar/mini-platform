@@ -41,7 +41,7 @@ const reload = async (updates: unknown[]) => { state.updates = updates; await se
 it("lists the open blockers above the check-ins: the words, whose, how long ago, and one thing to press", async () => {
   await mount(App);
   expect(card()?.querySelector("h2")?.textContent).toBe("What is in the way");
-  expect(rows().map(r => r.textContent)).toEqual(["BudgetYou · 2 days agoMark cleared", "Legal reviewYou · 2 days agoMark cleared", "API keysAsha · 3 hours agoI can help"]);
+  expect(rows().map(r => r.textContent)).toEqual(["BudgetYou · 2 days agoAsk a teammateMark cleared", "Legal reviewYou · 2 days agoAsk a teammateMark cleared", "API keysAsha · 3 hours agoI can help"]);
   expect(card()?.compareDocumentPosition(must(root.querySelector(".feed-head"), "feed"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(card()?.textContent).toContain("Everyone in Launch sees who is helping.");
   expect(button("Show all")).toBeUndefined();

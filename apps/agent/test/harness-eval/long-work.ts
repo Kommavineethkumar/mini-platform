@@ -236,12 +236,7 @@ export const scenarios: Scenario[] = [
 
 /** Jobs that still fail, each a fault of the loop: the job says what should happen. Taken off the list by the change that mends it. */
 export const open: ReadonlySet<string> = new Set([
-  "long work / one job fills the model's window",
-  "long work / a window nobody told Mini about",
-  "long work / 90 files written in one job",
-  "long work / 60 long pages read into a very large window",
   "long work / a long answer is cut at its length limit",
   "long work / the model stops with most of its checklist open",
   "long work / a command is still running when the model stops",
-  "long work / an old result is needed again after it was shortened",
 ]);

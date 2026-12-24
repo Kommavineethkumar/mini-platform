@@ -21,13 +21,17 @@ export function pickedIn(row: Element | null | undefined): Picked | undefined {
   return { text, range, at: { left: r?.left ?? 0, top: r?.top ?? 0, bottom: r?.bottom ?? 0, width: r?.width ?? 0 } };
 }
 
-/** The answer the selection is in, when it read something. Not the message box, a step's output or another page. */
-function answerSelected(doc: Document): HTMLElement | null {
+/** The row of the answer the selection is in: its own text, not the message box, a step's output or another page. */
+export function rowOfSelection(doc: Document): HTMLElement | null {
   const sel = doc.getSelection?.();
   if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-  const at = sel.getRangeAt(0).commonAncestorContainer;
-  const row = (at.nodeType === 1 ? (at as Element) : at.parentElement)?.closest<HTMLElement>("[data-item]") ?? null;
-  return row?.querySelector(`[${READABLE}]`) && (at.nodeType === 1 ? (at as Element) : at.parentElement)?.closest(".msg-agent") ? row : null;
+  const at = sel.getRangeAt(0).commonAncestorContainer, el = at.nodeType === 1 ? (at as Element) : at.parentElement;
+  return el?.closest(".msg-agent") ? el.closest<HTMLElement>("[data-item]") : null;
+}
+/** That row, when the answer read something. */
+function answerSelected(doc: Document): HTMLElement | null {
+  const row = rowOfSelection(doc);
+  return row?.querySelector(`[${READABLE}]`) ? row : null;
 }
 
 /** Say to the shell when selected words can be asked about, and answer its row. Returns the function that stops both. */
