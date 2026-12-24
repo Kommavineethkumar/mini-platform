@@ -98,6 +98,12 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: ["platform.text.shorten.v1"],
     build: '{"id":"condense","reason":"…"}; mini.condense.text({text,level:"short"|"line",kind}) in a view, or ctx.cap("condense","text",{text,level,kind}) in a worker, gives {text,words,sourceWords,unchanged}. mini.condense.translate({texts,to:"en"}) gives {texts}, null for a passage the model lost.',
   },
+  "web.pdf": {
+    id: "web.pdf", title: "PDFs from the web", does: "Saves one PDF, from a public web address or the Downloads folder, into the PDFs folder of the workspace. For a person's press; an agent is refused.",
+    when: "An app the person reads PDFs in. To read a page or a PDF yourself, fetch its address instead.",
+    tools: [],
+    build: '{"id":"web.pdf","reason":"…"}; in a view mini.capStream("web.pdf","get",{url},{signal}) gives {type:"progress",received,total?} then {type:"done",path,name,size,reused,url} or {type:"error",error}; mini.cap("web.pdf","keep",{path}) takes a PDF from Downloads. Needs host.fs to read it.',
+  },
   "actions.invoke": {
     id: "actions.invoke", title: "Other apps' actions", does: "Calls any app's actions through the dispatcher, with its rules and approvals.",
     when: "This is how every tool call you make runs. Prefer an app's own action (Notes, Files, Browser) over a raw platform tool when both fit.",
