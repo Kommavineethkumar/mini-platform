@@ -21,18 +21,19 @@ export function useMessages(): VoiceMessage[] {
   return list;
 }
 
-export function MessageList({ list, call, busy, saying = "" }: { list: readonly VoiceMessage[]; call: (name: VoiceCall, args?: unknown) => Promise<unknown>; /** A session is on, so nothing can be played over it. */ busy: boolean; /** The words being read aloud now, so the message they came from offers Stop. */ saying?: string }) {
+export function MessageList({ list: kept, call, busy, saying = "" }: { list: readonly VoiceMessage[]; call: (name: VoiceCall, args?: unknown) => Promise<unknown>; /** A session is on, so nothing can be played over it. */ busy: boolean; /** The words being read aloud now, so the message they came from offers Stop. */ saying?: string }) {
   const [msg, setMsg] = useState("");
   /** The message just deleted, for Undo. */
   const [gone, setGone] = useState<VoiceMessage | null>(null);
   const [all, setAll] = useState(false);
+  const list = gone ? kept.filter((m) => m.id !== gone.id) : kept;
   const undo = useRef<HTMLLIElement>(null);
   // Deleting takes the row's button away with the keyboard on it: Undo is what comes next.
-  useEffect(() => { if (gone && (!document.activeElement || document.activeElement === document.body)) undo.current?.querySelector("button")?.focus(); }, [gone, list]);
+  useEffect(() => { if (gone && (!document.activeElement || document.activeElement === document.body)) undo.current?.querySelector("button")?.focus(); }, [gone]);
   if (list.length === 0 && !gone) return null;
   const rows = all ? list : shownFirst(list);
   // The line with Undo stands where the message was, so it is next to the pointer.
-  const wasAt = gone && !list.some((m) => m.id === gone.id) ? rows.filter((m) => m.at >= gone.at).length : -1;
+  const wasAt = gone ? rows.filter((m) => m.at >= gone.at).length : -1;
   const deleted = gone && <li key="deleted" ref={undo} class="msg-gone"><span role="status">Message deleted.</span> <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></li>;
   const hidden = list.length - rows.length;
   const n = unheardCount(list);
