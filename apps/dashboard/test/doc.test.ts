@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addInstance, appKey, defaultAppPicks, defaultDoc, dropUnusedCustoms, exportDoc, newCustom, parseImport, reconcilePristine, removeInstance, sanitizeDoc, setOrder, setSize, upsertCustom } from "../src/core/doc";
-import { applyInbox, queueSpec } from "../src/core/inbox";
+import { applyInbox, queueSpec, queueTile, queueTileRemoval } from "../src/core/inbox";
 import { actionList, buildWidgetRequest } from "../src/core/prompt";
-import type { ActionDef, WidgetDecl } from "../src/core/types";
+import type { ActionDef, Doc, WidgetDecl } from "../src/core/types";
 
 const decl = (appId: string, id: string, title: string, over: Partial<WidgetDecl> = {}): WidgetDecl => ({ appId, appName: appId, id, title, action: `${appId}.${id}.v1`, sizes: ["s", "m", "l"], defaultSize: "m", refreshSec: 300, ...over });
 const installed = [decl("dev.mini.notes", "recent", "Recent"), decl("dev.mini.notes", "pinned", "Pinned notes"), decl("dev.mini.teamboard", "due-soon", "Due soon"), decl("dev.mini.agent", "runs", "Runs", { sizes: ["m", "l"], defaultSize: "l" })];
@@ -158,4 +158,22 @@ describe("asking the agent to build a widget", () => {
     expect(r.actionsText).toContain("notes.list.v1");
   });
   it("keys", () => { expect(appKey({ appId: "a", id: "b" })).toBe("app:a:b"); });
+});
+
+describe("a widget added, taken back and added once more", () => {
+  const add = () => queueTile([], { kind: "widget", app: "com.acme.follow", widget: "summary", size: "s" }).entry!;
+  const undo = (e: Record<string, unknown>) => queueTileRemoval({ ids: [e.id] }).entry!;
+  const shown = (doc: Doc) => doc.items.filter((i) => i.ref.t === "app" && i.ref.app === "com.acme.follow").map((i) => i.id);
+  it("is there once, whether the Dashboard was open in between or not", () => {
+    const one = add(), two = add();
+    const closed = applyInbox(defaultDoc([]), [one, undo(one), two]);
+    expect(shown(closed.doc)).toEqual([two.id]);
+    expect(closed.consumed).toEqual([0, 1, 2]);
+    const opened = applyInbox(defaultDoc([]), [one]);
+    expect(shown(applyInbox(opened.doc, [undo(one), two]).doc)).toEqual([two.id]);
+  });
+  it("never shows when it was taken back last", () => {
+    const one = add();
+    expect(applyInbox(defaultDoc([]), [one, undo(one)])).toMatchObject({ added: [], consumed: [0, 1] });
+  });
 });

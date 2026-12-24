@@ -9,12 +9,13 @@ import { launcherSettings } from "../../state/launcherSettings";
 import { launcher, launcherApps, pinnedNow } from "../../state/launcher";
 import { apps, contexts } from "../../state/store";
 import { DASHBOARD_APP, sidebarWidgets } from "../../state/widgets";
+import { ReadyDialog } from "./InstallFlow";
 import { SettleDialog, SettleIn } from "./SettleIn";
 import { addWords, settleRows, widgetOf, workWords, type SettleFacts } from "./settleInModel";
 
 const ID = "com.acme.follow-abc123";
 const manifest = {
-  id: ID, name: "Follow-ups", version: "1.0.1", capabilities: [], views: [{ id: "main", title: "Follow-ups", slots: ["pane"] }],
+  id: ID, name: "Follow-ups", version: "1.0.1", capabilities: [], entry: { ui: "ui/index.html" }, views: [{ id: "main", title: "Follow-ups", slots: ["pane"] }],
   actions: [
     { id: `${ID}.widget.v1`, title: "Follow-ups widget", sideEffect: "none", handler: "worker" },
     { id: `${ID}.reminders.v1`, title: "Send Follow-ups reminders", sideEffect: "local", handler: "worker" },
@@ -28,7 +29,7 @@ const manifest = {
   },
 };
 const app = (m: object = {}, o: object = {}) => ({ id: ID, version: "1.0.1", enabled: true, source: "file", firstParty: false, scope: { kind: "user" }, manifest: { ...manifest, ...m }, ...o }) as unknown as ShellApp;
-const board = { id: DASHBOARD_APP, enabled: true, firstParty: true, scope: { kind: "user" }, manifest: { name: "Dashboard", capabilities: [], actions: [], views: [{ id: "main", slots: ["pane"] }] } } as unknown as ShellApp;
+const board = { id: DASHBOARD_APP, enabled: true, firstParty: true, scope: { kind: "user" }, manifest: { name: "Dashboard", entry: { ui: "index.html" }, capabilities: [], actions: [], views: [{ id: "main", slots: ["pane"] }] } } as unknown as ShellApp;
 const trigger = (action: string, type: string, describe: string) => ({ action: `${ID}.${action}.v1`, type, describe });
 const running = (o: object = {}) => ({ appId: ID, name: "Follow-ups", state: "off", enabled: false, blocked: false, appOff: false, triggers: [trigger("reminders", "startup", "When Mini starts"), trigger("reminders", "interval", "Every 5 minutes")], ...o }) as never;
 
@@ -53,16 +54,16 @@ describe("what is offered", () => {
     expect(kinds({ had: { ...manifest, launcher: undefined } as never })).toEqual(["search"]);
   });
   it("says what runs and when", () => {
-    expect(workWords(manifest as never, running())).toEqual({ title: "Send me its reminders", sub: "Mini looks for due ones every 5 minutes, also while the app is closed." });
+    expect(workWords(manifest as never, running())).toEqual({ title: "Send me its reminders", sub: "Mini looks every 5 minutes, also while it is closed." });
     const actions = [{ id: `${ID}.job-digest.v1`, title: "Write the morning digest" }, { id: `${ID}.job-b.v1`, title: "Check prices" }, { id: `${ID}.job-c.v1`, title: "Tidy up" }] as never;
     const jobs = [trigger("job-digest", "startup", "When Mini starts"), trigger("job-digest", "schedule", "Daily at 08:30"), trigger("job-b", "schedule", "Cron 1 2 3 4 5"), trigger("job-c", "startup", "When Mini starts")] as never;
-    expect(workWords({ actions }, { triggers: jobs })).toEqual({ title: "Let it work by itself", sub: "Write the morning digest, daily at 08:30. Check prices, on its own schedule. And 1 more. Also while the app is closed." });
+    expect(workWords({ actions }, { triggers: jobs })).toEqual({ title: "Let it work by itself", sub: "Write the morning digest, daily at 08:30. Check prices, on its own schedule. And 1 more. Also while it is closed." });
     expect(workWords({ actions }, { triggers: [...(jobs as unknown[]), trigger("reminders", "interval", "Every 5 minutes")] as never }).title).toBe("Let it remind me and work by itself");
   });
   it("names the command that adds something, never a search or a hidden one", () => {
-    expect(addWords(manifest)).toBe("Add a task");
-    expect(addWords({ ...manifest, launcher: { commands: [manifest.launcher.commands[0]] } })).toBeUndefined();
-    expect(addWords({})).toBeUndefined();
+    expect(addWords(manifest)).toEqual(["Add a task"]);
+    expect(addWords({ ...manifest, launcher: { commands: [manifest.launcher.commands[0]] } })).toEqual([]);
+    expect(addWords({})).toEqual([]);
   });
   it("skips a widget that must be set up first", () => {
     expect(widgetOf(manifest as never)?.id).toBe("summary");
@@ -167,6 +168,13 @@ describe("the step", () => {
     expect(isOn(kind)).toBe(false);
     expect(row(kind)!.querySelector('[role="alert"], .mini-error, .err')?.textContent ?? row(kind)!.textContent).toMatch(/does not allow|Not allowed|could not/);
   });
+  it("stands in the window that ends adding an app from a teammate or a file, once, with one main button", async () => {
+    act(() => render(h(ReadyDialog, { app: app() as never, settle: true, reach: [], name: "Follow-ups", tree: undefined, onDone: () => {} }), root));
+    await flush();
+    expect(document.querySelectorAll('[data-testid="settle-in"]')).toHaveLength(1);
+    expect(document.querySelector('[data-testid="background-off"], [data-testid="install-added"]')).toBeNull();
+    expect([...document.querySelectorAll(".btn.primary")].map((b) => b.textContent)).toEqual(["Open Follow-ups"]);
+  });
   it("offers nothing for one of Mini's own apps, or for an update with nothing new", async () => {
     apps.value = [app({}, { firstParty: true }), board];
     await show();
@@ -180,7 +188,7 @@ describe("the step", () => {
     apps.value = [app({ widgets: [], launcher: undefined, views: [] }), board];
     vi.mocked(api.running).mockResolvedValue({ items: [] } as never);
     await show({ dialog: true });
-    expect(document.body.textContent).toContain("All it has is in use here.");
+    expect(document.body.textContent).toContain("Everything it offers is on already.");
     expect(document.body.textContent).toContain("Make Follow-ups part of your day");
   });
 });

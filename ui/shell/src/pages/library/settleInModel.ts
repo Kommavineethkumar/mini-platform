@@ -55,9 +55,8 @@ export function workWords(m: Pick<AppManifest, "actions">, row: Pick<RunningRow,
   const jobs = [...when].map(([action, at]) => `${cut(m.actions?.find((a) => a.id === action)?.title ?? "Its own work", 60)}, ${at}.`);
   const more = jobs.length - NAMED_JOBS;
   const does = [...jobs.slice(0, NAMED_JOBS), ...(more > 0 ? [`And ${more} more.`] : [])].join(" ");
-  if (reminders === undefined) return { title: "Let it work by itself", sub: `${does} Also while the app is closed.` };
-  const looks = `Mini looks for due ones ${reminders}, also while the app is closed.`;
-  return jobs.length ? { title: "Let it remind me and work by itself", sub: `Reminders: Mini looks for due ones ${reminders}. ${does} Also while the app is closed.` } : { title: "Send me its reminders", sub: looks };
+  if (reminders === undefined) return { title: "Let it work by itself", sub: `${does} Also while it is closed.` };
+    return jobs.length ? { title: "Let it remind me and work by itself", sub: `Reminders: Mini looks ${reminders}. ${does} Also while it is closed.` } : { title: "Send me its reminders", sub: `Mini looks ${reminders}, also while it is closed.` };
 }
 
 /** The rows to offer now. At most one of each kind, so never more than four. */
@@ -74,8 +73,7 @@ export function settleRows(f: SettleFacts): SettleRow[] {
   return SETTLE_ORDER.flatMap((kind) => { const r = rows[kind]; return r ? [{ kind, ...r }] : []; });
 }
 
-/** The words that add something to the app from anywhere ("Add a customer"), when it has such a command. */
-export function addWords(m: unknown): string | undefined {
-  const c = launcherCommandsOf(m).find((x) => x.mode !== "screen" && x.default !== false && /^add /i.test(x.title));
-  return c && cut(c.title, 60);
+/** The words that add something to the app from anywhere ("Add a customer"): one for each kind of thing it keeps, two at most. */
+export function addWords(m: unknown): string[] {
+  return launcherCommandsOf(m).filter((x) => x.mode !== "screen" && x.default !== false && /^add /i.test(x.title)).slice(0, 2).map((c) => cut(c.title, 60));
 }

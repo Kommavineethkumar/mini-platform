@@ -20,7 +20,7 @@ const ROW_ICON: Record<SettleKind, string> = { work: "bell", widget: "grid", sea
 /** Widgets sent to a Dashboard that has not been open since, by app: its own list does not have them yet. */
 const waiting = new Map<string, string>();
 
-interface Read { app: ShellApp; rows: SettleRow[]; widget?: SettleWidget; picture?: WgData; add?: string }
+interface Read { app: ShellApp; rows: SettleRow[]; widget?: SettleWidget; picture?: WgData; add: string[] }
 
 async function readApp(app: ShellApp, had: ShellApp["manifest"] | undefined): Promise<Read> {
   const widget = widgetOf(app.manifest);
@@ -38,8 +38,8 @@ async function readApp(app: ShellApp, had: ShellApp["manifest"] | undefined): Pr
   const rows = settleRows({ app, had, running, widgetTo: to, searched: shown.includes(row) || hidden.includes(row), inSidebar: sidebarAppSet.peek().shown.some((a) => a.id === app.id) });
   // What it shows now, or the sample it came with while it has nothing to show.
   const picture = live && live.kind !== "empty" ? (live as WgData) : widget?.preview ? sampleNow(widget.preview as WgData) : undefined;
-  const add = had ? undefined : addWords(app.manifest);
-  return { app, rows, ...(widget ? { widget } : {}), ...(picture ? { picture } : {}), ...(add ? { add } : {}) };
+  const add = had ? [] : addWords(app.manifest);
+  return { app, rows, ...(widget ? { widget } : {}), ...(picture ? { picture } : {}), add };
 }
 
 /** Does it, and answers how to take it back and, when there is more to say than usual, what to say. */
@@ -131,12 +131,12 @@ function useSettle(appId: string, had: ShellApp["manifest"] | undefined): Read |
 }
 
 function Offer({ r, head }: { r: Read; head: boolean }) {
-  if (!r.rows.length && !r.add) return null;
+  if (!r.rows.length && !r.add.length) return null;
   return (
     <section class="settle" data-testid="settle-in" aria-label="Make it part of your day">
       {head && r.rows.length > 0 && <h3 class="settle-h">Make it part of your day</h3>}
       {r.rows.length > 0 && <ul class="settle-rows">{r.rows.map((row) => <Row key={row.kind} r={r} row={row} />)}</ul>}
-      {r.add && <p class="settle-say">To add something from anywhere, press {formatShortcut("Mod+K")} and type <b>{r.add}</b>.</p>}
+      {r.add.length > 0 && <p class="settle-say">To add something from anywhere, press {formatShortcut("Mod+K")} and type {r.add.map((t, i) => <span key={t}>{i > 0 && " or "}<b>{t}</b></span>)}.</p>}
     </section>
   );
 }
@@ -159,7 +159,7 @@ export function SettleDialog({ appId, onClose }: { appId: string; onClose: () =>
       {open && app && <Button kind="primary" onClick={() => { openApp(app); onClose(); }}>Open {name}</Button>}
     </>}>
       {!r ? <Loading rows={2} /> : <>
-        {!r.rows.length && <p class="settle-none">All it has is in use here. You can change it on its page in the Library.</p>}
+        {!r.rows.length && <p class="settle-none">Everything it offers is on already. You can change it on its page in the Library.</p>}
         <Offer r={r} head={false} />
       </>}
     </Dialog>
