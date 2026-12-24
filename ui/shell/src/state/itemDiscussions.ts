@@ -11,9 +11,10 @@ import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/
 import { SHARED_PARAM, type SharedInfo } from "@mini/types/sharedItem";
 import { api } from "../api/client";
 import { scopeFor } from "./collabScope";
+import { resolveContext } from "./contextSwitch";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
 import {
-  afterRead, applyChange, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex,
+  DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
 import type { InboxItem, NoteWords } from "./inboxLogic";
@@ -157,6 +158,7 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
   let current: DiscussionEntry | null = untracked(() => entryOf(item)) ?? null;
   let ifSeq = current?.seq ?? 0;
   for (let i = 0; i < TRIES; i++) {
+    if (change.kind === "decide" && decisionsFull(current, change.decision.id)) throw new Error(`This item has ${DECISIONS_MAX} decisions already. Take one off first.`);
     const next = applyChange(current, base, change), value = entryValue(next);
     // Nobody's Mini reads an entry without a name, so writing one would hide the discussion.
     if (!next.title) throw new Error("Mini does not know this item's name yet. Open the item, then try again.");
@@ -220,6 +222,17 @@ export async function openDiscussed(title: string, where: Context): Promise<bool
   if (elsewhere || app?.enabled) openView({ appId: ref.appId, ...(view ? { viewId: view } : {}), params: { [SHARED_PARAM]: key }, context: where });
   openDiscussion({ appId: ref.appId, ...(view ? { viewId: view } : {}), key, title: entry?.title ?? "", scope });
   return true;
+}
+
+/** Who the item a mention in a discussion is about is with now: null when with nobody, undefined when that cannot be read here. */
+export async function withNow({ account, org, note }: InboxItem): Promise<DiscussionEntry["with"] | null | undefined> {
+  const tree = contexts.peek(), at = bareId(note.workspaceId ?? "");
+  const where = at ? resolveContext(tree, { account, org: bareId(org), workspace: `${account}/${at}`, ...(note.projectId ? { project: bareId(note.projectId) } : {}) }) : null;
+  const scope = tree && where && (!note.projectId || where.project) ? scopeFor({ ...tree, active: where }, "team") : null;
+  if (!scope || scope.kind === "personal") return undefined;
+  await loadIndex(scope);
+  const index = untracked(() => indexOf(scope)), entry = index?.status === "ready" ? entryFor(index.entries, note.title ?? "") : undefined;
+  return entry && (entry.with ?? null);
 }
 
 /** An entry by its channel's title: under its own id when the title has the key, else by looking. */

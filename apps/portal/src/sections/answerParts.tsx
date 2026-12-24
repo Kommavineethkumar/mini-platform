@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, Icon } from "@mini/kit";
 import { useArrive } from "../moves";
 import { keepPlace, type Kept, type Me } from "../answerHere";
-import { setAnswer, type Answer } from "../answerStore";
+import { setAnswer, type Answer } from "@mini/briefs/answer-store";
 import type { Session } from "../session";
 import { bare } from "../util";
 import "./answerHere.css";

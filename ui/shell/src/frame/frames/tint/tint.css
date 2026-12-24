@@ -186,7 +186,7 @@
 /* Unseen, a row's close button is still there (out of the row's flow, taking no press): display: none made it unfocusable
    until the row had focus, so Shift+Tab from the next row skipped it. */
 :root[data-frame="tint"] .tint-row .tint-x { margin-right: var(--sp-1); }
-:root[data-frame="tint"] .tint-row:not(:hover, :focus-within, :has([aria-current="true"])) .tint-x { position: absolute; opacity: 0; pointer-events: none; }
+:root[data-frame="tint"] .tint-row:not(:hover, :focus-within, :has(.tint-hit[aria-current="true"])) .tint-x { position: absolute; opacity: 0; pointer-events: none; }
 :root[data-frame="tint"] .tint-lb { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="tint"] .tint-lead .tint-lb { flex: none; max-width: 0; opacity: 0; overflow: hidden; transition: max-width .34s var(--tint-ease), opacity .22s, margin .34s var(--tint-ease); }
 :root[data-frame="tint"] .tint-hint { flex: none; max-width: 84px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: var(--tint-fs-meta); color: var(--faint); }

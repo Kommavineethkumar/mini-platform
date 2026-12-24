@@ -191,10 +191,42 @@ pub fn backup(mut p: lexopt::Parser) -> Result<()> {
     }
 }
 
-/// `mini restore FILE.minibackup [secret flags] [--profile DIR]`
+/// What `mini restore` was asked to do with the file.
+#[derive(Default)]
+struct RestoreFlags {
+    look: bool,
+    undo: bool,
+    newer: bool,
+    without_undo: bool,
+    apps: Vec<String>,
+}
+
+impl RestoreFlags {
+    /// The body of the restore call, beside the file and the secret. Only what was asked for is sent: the host's own
+    /// defaults (everything, and what is here stays) are the safe ones.
+    fn body(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut b = serde_json::Map::new();
+        if self.newer {
+            b.insert("whenDifferent".into(), json!("newer"));
+        }
+        if self.without_undo {
+            b.insert("withoutWayBack".into(), json!(true));
+        }
+        if !self.apps.is_empty() {
+            // Choosing apps means those apps and nothing else.
+            b.insert("apps".into(), json!(self.apps));
+            b.insert("sections".into(), json!(["kv"]));
+        }
+        b
+    }
+}
+
+/// `mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--without-undo] [secret flags] [--profile DIR]`, or
+/// `mini restore --undo [--profile DIR]`
 pub fn restore(mut p: lexopt::Parser) -> Result<()> {
     let (mut file, mut profile) = (None::<PathBuf>, None);
     let mut sf = SecretFlags::default();
+    let mut flags = RestoreFlags::default();
     while let Some(arg) = p.next()? {
         match arg {
             Long("profile") => profile = Some(p.value()?.into()),
@@ -202,37 +234,46 @@ pub fn restore(mut p: lexopt::Parser) -> Result<()> {
             Long("passphrase-stdin") => sf.pass_stdin = true,
             Long("recovery-key-file") => sf.key_file = Some(p.value()?.into()),
             Long("recovery-key-stdin") => sf.key_stdin = true,
+            Long("look") => flags.look = true,
+            Long("undo") => flags.undo = true,
+            Long("newer") => flags.newer = true,
+            Long("without-undo") => flags.without_undo = true,
+            Long("app") => flags.apps.push(p.value()?.string()?),
             Value(v) if file.is_none() => file = Some(v.into()),
             other => return Err(other.unexpected().into()),
         }
     }
+    if flags.undo {
+        if file.is_some() || flags.look || !flags.body().is_empty() {
+            bail!("--undo takes back the last restore, so it goes alone\n\n{USAGE}");
+        }
+        return undo_restore(&Client::from_profile(profile)?);
+    }
     let file = file.ok_or_else(|| anyhow!("missing the backup file\n\n{USAGE}"))?;
     let bytes = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
-    let body = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
     drop(bytes);
     let client = Client::from_profile(profile)?;
     // The header says whether a passphrase or the recovery key opens it; nothing is opened yet.
-    let (st, info) = client.send("POST", "/api/v1/data/backup/inspect", Some(&json!({ "file": body })))?;
+    let (st, info) = client.send("POST", "/api/v1/data/backup/inspect", Some(&json!({ "file": encoded })))?;
     if st != 200 {
         bail!("{}", error_text(&info));
     }
     let (field, secret) = sf.resolve(info["wrap"].as_str(), false)?;
+    let mut body = if flags.look { serde_json::Map::new() } else { flags.body() };
+    body.insert("file".into(), json!(encoded));
+    body.insert(field.into(), json!(secret));
+    body.insert("waitMs".into(), json!(WAIT_MS));
     eprintln!("Waiting for your approval in the Mini window...");
-    let (status, r) = client.send("POST", "/api/v1/data/restore", Some(&json!({ "file": body, field: secret, "waitMs": WAIT_MS })))?;
+    let path = if flags.look { "/api/v1/data/restore/preview" } else { "/api/v1/data/restore" };
+    let (status, r) = client.send("POST", path, Some(&serde_json::Value::Object(body)))?;
     match status {
+        200 if flags.look => {
+            print!("{}", look_text(&r));
+            Ok(())
+        }
         200 => {
-            let rep = &r["restored"];
-            let n = |k: &str| rep[k]["restored"].as_i64().unwrap_or(0);
-            let skipped = |k: &str| rep[k]["skipped"].as_i64().unwrap_or(0);
-            eprintln!(
-                "Restored {} items, {} activity entries, {} requests, {} history entries, {} vault items. Left as they were because they exist here already: {}.",
-                n("kv"),
-                n("activity"),
-                n("requests"),
-                n("history"),
-                n("vault"),
-                ["kv", "activity", "requests", "history", "vault"].iter().map(|k| skipped(k)).sum::<i64>()
-            );
+            eprint!("{}", restored_text(&r["restored"], flags.newer));
             Ok(())
         }
         202 => {
@@ -241,6 +282,93 @@ pub fn restore(mut p: lexopt::Parser) -> Result<()> {
         }
         _ => bail!("{}", error_text(&r)),
     }
+}
+
+fn undo_restore(client: &Client) -> Result<()> {
+    eprintln!("Waiting for your approval in the Mini window...");
+    let (status, r) = client.send("POST", "/api/v1/data/restore/undo", Some(&json!({ "waitMs": WAIT_MS })))?;
+    match status {
+        200 => {
+            let n = |k: &str| r["undone"][k].as_i64().unwrap_or(0);
+            eprintln!("Undone: {} added entries removed, {} earlier values back. Left as they are because they changed since the restore: {}.", n("removed"), n("putBack"), n("changed") + n("workspacesKept"));
+            Ok(())
+        }
+        202 => {
+            eprintln!("waiting for approval: request {}", r["request"].as_str().unwrap_or("?"));
+            std::process::exit(2);
+        }
+        _ => bail!("{}", error_text(&r)),
+    }
+}
+
+/// What a backup holds next to what is here, one line for each app.
+fn look_text(seen: &serde_json::Value) -> String {
+    use std::fmt::Write;
+    let n = |v: &serde_json::Value| v.as_i64().unwrap_or(0);
+    let mut out = String::new();
+    for a in seen["apps"].as_array().into_iter().flatten() {
+        let _ = writeln!(
+            out,
+            "{} ({}): {} to add, {} the same, {} different ({} newer in the backup)",
+            a["name"].as_str().unwrap_or("?"),
+            a["id"].as_str().unwrap_or("?"),
+            n(&a["add"]),
+            n(&a["same"]),
+            n(&a["differ"]),
+            n(&a["backupNewer"])
+        );
+    }
+    for (key, name) in [("workspaces", "Workspaces"), ("history", "Browsing history"), ("activity", "Activity"), ("requests", "Requests"), ("vault", "Vault")] {
+        let v = &seen[key];
+        if v["locked"] == true {
+            let _ = writeln!(out, "{name}: {} in the backup (the vault here is locked)", n(&v["count"]));
+        } else if v.is_object() {
+            let _ = writeln!(out, "{name}: {} to add, {} here already", n(&v["add"]), n(&v["here"]));
+        }
+    }
+    for l in seen["leftOut"].as_array().into_iter().flatten() {
+        let _ = writeln!(out, "Left out: {}", l["why"].as_str().unwrap_or("?"));
+    }
+    out
+}
+
+fn restored_text(rep: &serde_json::Value, newer: bool) -> String {
+    use std::fmt::Write;
+    let n = |k: &str| rep[k]["restored"].as_i64().unwrap_or(0);
+    let skipped = |k: &str| rep[k]["skipped"].as_i64().unwrap_or(0);
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Restored {} items, {} activity entries, {} requests, {} history entries, {} vault items. Left as they were because they exist here already: {}.",
+        n("kv"),
+        n("activity"),
+        n("requests"),
+        n("history"),
+        n("vault"),
+        ["kv", "activity", "requests", "history", "vault"].iter().map(|k| skipped(k)).sum::<i64>()
+    );
+    match rep["kv"]["replaced"].as_i64().unwrap_or(0) {
+        0 => {}
+        replaced => {
+            let _ = writeln!(out, "{replaced} of the items replaced an older one here.");
+        }
+    }
+    match rep["kv"]["kept"].as_i64().unwrap_or(0) {
+        0 => {}
+        kept if newer => {
+            let _ = writeln!(out, "{kept} items differ from the backup and stay, because they are not older here.");
+        }
+        kept => {
+            let _ = writeln!(out, "{kept} items differ from the backup and stay as they are here. To take the newer of the two, restore again with --newer.");
+        }
+    }
+    for l in rep["kv"]["appsLeftOut"].as_array().into_iter().flatten() {
+        let _ = writeln!(out, "Left out: {}", l["why"].as_str().unwrap_or("?"));
+    }
+    if rep["undo"].is_string() {
+        let _ = writeln!(out, "To take this back: mini restore --undo");
+    }
+    out
 }
 
 #[cfg(test)]
@@ -254,6 +382,27 @@ mod tests {
         assert_eq!(find_recovery_key(&sheet), key);
         assert_eq!(find_recovery_key(&format!("{key}\n")), key);
         assert_eq!(find_recovery_key("  not a key  "), "not a key");
+    }
+
+    #[test]
+    fn a_plain_restore_sends_no_choices_and_each_flag_sends_its_own() {
+        assert!(RestoreFlags::default().body().is_empty(), "the host's defaults are the safe ones");
+        let f = RestoreFlags { newer: true, without_undo: true, apps: vec!["dev.mini.notes".into()], ..Default::default() };
+        assert_eq!(serde_json::Value::Object(f.body()), json!({ "whenDifferent": "newer", "withoutWayBack": true, "apps": ["dev.mini.notes"], "sections": ["kv"] }));
+    }
+
+    #[test]
+    fn what_was_not_restored_is_said() {
+        let t = restored_text(&json!({ "kv": { "restored": 2, "skipped": 3, "replaced": 1, "kept": 2, "appsLeftOut": [{ "why": "Notes is updating." }] }, "undo": "1" }), false);
+        assert!(t.contains("Restored 2 items") && t.contains("already: 3."), "{t}");
+        assert!(t.contains("1 of the items replaced") && t.contains("--newer") && t.contains("Left out: Notes is updating.") && t.contains("--undo"), "{t}");
+        let t = restored_text(&json!({ "kv": { "restored": 0, "skipped": 1 }, "undo": null }), false);
+        assert_eq!(t.lines().count(), 1, "{t}");
+        let t = restored_text(&json!({ "kv": { "restored": 1, "skipped": 1, "replaced": 1, "kept": 1 }, "undo": null }), true);
+        assert!(t.contains("not older here") && !t.contains("--newer"), "{t}");
+        let t = look_text(&json!({ "apps": [{ "id": "dev.mini.notes", "name": "Notes", "add": 4, "same": 1, "differ": 2, "backupNewer": 1 }], "vault": { "count": 3, "locked": true }, "history": { "add": 5, "here": 6 } }));
+        assert!(t.contains("Notes (dev.mini.notes): 4 to add, 1 the same, 2 different (1 newer in the backup)"), "{t}");
+        assert!(t.contains("Vault: 3 in the backup") && t.contains("Browsing history: 5 to add, 6 here already"), "{t}");
     }
 
     #[test]

@@ -783,6 +783,8 @@ export interface RunAttempt {
   compacted?: boolean;
   /** This attempt used the fallback model. */
   fallback?: boolean;
+  /** How often this model call has waited for a model that cannot be reached or is busy, this time included. */
+  waits?: number;
 }
 
 export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";
@@ -1218,6 +1220,8 @@ export interface WaitResult {
 }
 
 export type AgentEvent =
+  /** Labs (Live board): the person asked for a drawing in words, so the run moved their chat to Canvas. The view's own copy of the side follows. */
+  | { type: "canvas"; conversationId: string }
   | { type: "run"; run: Run }
   | { type: "text"; runId: string; delta: string }
   | { type: "thinking"; runId: string; delta: string }

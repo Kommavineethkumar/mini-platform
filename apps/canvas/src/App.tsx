@@ -6,14 +6,16 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, parseIntentBack, serveWorkHere, sourceView, workCardsSource, workHereSource, type Kv, type MiniCollab, type MiniLink, type MiniMessages, type MiniSidebar, type UiHandlerCtx, type WorkCardsSource, type WorkOutlineUpdate, type WorkQuestion, type WorkUpdateCounts } from "@mini/sdk";
 import { doorwayLab, frameHidden, keepTrail, reducedMotion, Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, TrailArrive, armTrailSendOff, trailSendOff, useCollabRoom, useDoorway, useTrailHere, withTrail, withTrailFrom, type TrailStop } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
-import { wantsChat } from "./chat";
+import { mentionIn, wantsChat } from "./chat";
+import { useAsks } from "./useAsks";
+import { namesHere, useBoardSince } from "./useBoardSince";
 import type { WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { FEEDBACK_ROOM, tally, threads, type Note } from "./feedback";
 import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
-import { frameOf, layerName, pinTally, shapeName, } from "./review";
+import { frameOf, frameTitle, layerName, pinTally, shapeName, } from "./review";
 import { deletedWords, landedWords, movedWords, orderedOut, orderWords, tidiedWords, travelWords } from "./boardSay";
 import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
@@ -31,6 +33,7 @@ import {
 } from "./model";
 import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
 import { STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
+import { useStartWith } from "./startWith";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { fitViewport } from "./fit";
 import { setShapeUnder } from "./handleHover";
@@ -57,7 +60,7 @@ import { intoView, usePointerInput } from "./usePointerInput";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
 import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool, Viewport } from "./tools";
-import { alignOps, distributeOps, tidyTargets } from "./align";
+import { alignOps, distributeOps } from "./align";
 import { leaveCopyOps } from "./leaveCopy";
 import { createSnapper } from "./snap";
 import { panned, placedRect, resizeStepOps } from "./keyMoves";
@@ -70,6 +73,8 @@ import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
 import { talliesLab } from "./tallies";
 import { gapsLab } from "./gaps";
+import { flagOps, flagWords, isHidden, isLocked, selectable, type LayerFlag } from "./layerFlags";
+import { groupOps, type GroupStart } from "./groupResize";
 import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
 import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
@@ -159,7 +164,7 @@ import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
 import { treeToBoard } from "./graphBoard";
-import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
+import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, tidyScope, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
 import type { LineUpNoteProps } from "./LineUpNote";
 import { listNotesLab } from "./listNotes";
 import { useListNotes } from "./useListNotes";
@@ -292,7 +297,12 @@ export function App() {
   const setReviewOpen = (on: boolean) => (on ? only("review") : setReviewOpenState(false));
   const [composeRequest, setComposeRequest] = useState(0);
   // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
-  useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
+  const [arrival, setArrival] = useState(() => { try { const message = mentionIn(mini.view.params); return message ? { message, n: 1 } : null; } catch { return null; /* not hosted yet */ } });
+  useEffect(() => mini.on("command", (c) => {
+    const { args } = c as { args?: unknown }, message = mentionIn(args);
+    if (wantsChat(args)) setChatOpen(true);
+    if (message) setArrival((a) => ({ message, n: (a?.n ?? 0) + 1 }));
+  }), []);
   /** Living seams (labs): what "Go to where it came from" does here (set each render below, once the board helpers exist). */
   const seamActs = useRef<(params: unknown) => Promise<void>>(async () => {});
   /** Living seams (labs): a quote put on the board, and the seam's Undo of one (set each render below). */
@@ -318,6 +328,8 @@ export function App() {
   const surfaceShow = useRef<(params: unknown) => void>(() => {});
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
   const linkOpen = useRef<(params: unknown) => void>(() => {});
+  /** "Start a brainstorm" (startWith.ts): set below, once the board helpers exist. */
+  const startAsked = useRef<(params: unknown) => void>(() => {});
   /** Update from the session (sessionUpdate.ts): set below, once New cards from the session exists. */
   const inStepHint = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
@@ -331,6 +343,7 @@ export function App() {
     surfaceShow.current(args);
     void seamActs.current(args);
     linkOpen.current(args);
+    startAsked.current(args);
     inStepHint.current(args);
     if (!sentActs.current(args, false)) void arrivalActs.current(args);
   }), []);
@@ -614,10 +627,16 @@ export function App() {
   // Tag a bot on the board (Labs, off by default): with the switch off this is inert.
   const tagBotsSwitch = useTagBotsSwitch(mini);
   const frameNameRef = useRef<(id: ShapeId) => string>(() => "a frame");
+  const askNames = useRef<string[]>([]);
   const tagBots = useBoardBots({
     on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id),
-    board: (frame, pinned) => frameBoard(store.current, frame, pinned),
+    board: (frame, pinned) => frameBoard(store.current, frame, pinned), people: () => askNames.current,
   });
+  const asks = useAsks({
+    room: feedback.room, scope: copyBoard ? undefined : room?.scope, views, me, chat, request, bots: tagBots.bots, arrival,
+    frameName: (id) => frameTitle(store.current.doc.get(id), frameNameRef.current(id)), go: (frame) => { if (frame) showFrame(frame); else setSelection([]); setFeedbackOpen(true); },
+  });
+  askNames.current = Array.isArray(asks?.people) ? asks.people.map((x) => x.label) : [];
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
   const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
   // Review round's next version: the board's lineage of versions, and the one draft this device is waiting on or holding.
@@ -886,8 +905,8 @@ export function App() {
     const last = lastCopyOf(store.current, ids, made.ids);
     if (made.ops.length && fits(made.ops.length) && commit(made.ops, extend)) { lastCopy.current = last; setSelection(made.ids); }
   };
-  const resizeTo = (id: ShapeId, rect: Rect, final: boolean) => {
-    const wrote = commit([{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
+  const resizeTo = (id: ShapeId, rect: Rect, final: boolean, group?: GroupStart) => {
+    const wrote = commit(group ? groupOps(store.current, group, rect) : [{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
     gesture.current = !final && (gesture.current || wrote);
   };
   /** Turn (Labs): `rot` is the angle on the canvas; the shape keeps its own, under whatever frame holds it. */
@@ -1070,7 +1089,7 @@ export function App() {
     const like = (by: Alike, label: string, keywords: string[]) => commands.register({
       id: `select.${by}`, label, keywords: ["select similar", "same", "every", ...keywords],
       enabled: (ctx) => !ctx.presenting && ctx.selection.length > 0 && moreAlike(ctx.doc, [...ctx.doc.keys()], ctx.selection, by),
-      run: () => { const { doc, tree } = store.current; setSelection(alike(doc, drawnOrder(doc, tree), selRef.current, by)); },
+      run: () => { const { doc, tree } = store.current; setSelection(alike(doc, selectable({ doc, tree }), selRef.current, by)); },
     });
     const undo = [like("kind", "Select all of the same kind", ["type", "sticky notes"]), like("colour", "Select all in the same colour", ["color", "fill"])];
     return () => { for (const u of undo) u(); };
@@ -1106,6 +1125,29 @@ export function App() {
     else if (commit(ops)) sayEdit(orderWords(names, side));
   };
   /** Rows of Layers put somewhere else in the list (layerMove.ts): in front or behind, or into or out of a frame. */
+  /** The lock or the eye of a row in Layers (layerFlags.ts): one undo step. What is hidden is no longer selected, as there is nothing to see of it. */
+  const flagLayer = (ids: readonly ShapeId[], flag: LayerFlag, on: boolean) => {
+    if (readOnly || mode.current.kind !== "idle") return;
+    const ops = flagOps(store.current.doc, ids, flag, on), names = namesNow(ops.map((op) => op.id));
+    if (!ops.length || !commit(ops)) return;
+    if (flag === "hidden" && on) {
+      const left = selRef.current.filter((id) => !store.current.off.has(id));
+      if (left.length !== selRef.current.length) setSelection(left);
+    }
+    sayEdit(flagWords(names, flag, on));
+  };
+  const flagAct = useRef(flagLayer);
+  flagAct.current = flagLayer;
+  // The way back without looking for the row: offered only while something is locked or hidden.
+  useEffect(() => {
+    const having = (is: (s: Shape | undefined) => boolean) => (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx) && [...ctx.doc.values()].some(is);
+    const all = (flag: LayerFlag) => () => flagAct.current([...store.current.doc.keys()], flag, false);
+    const undo = [
+      commands.register({ id: "layers.unlockAll", label: "Unlock everything", keywords: ["lock", "locked", "layers"], enabled: having(isLocked), run: all("locked") }),
+      commands.register({ id: "layers.showAll", label: "Show everything hidden", keywords: ["hide", "hidden", "visible", "layers"], enabled: having(isHidden), run: all("hidden") }),
+    ];
+    return () => { for (const u of undo) u(); };
+  }, []);
   const moveLayers = (ids: readonly ShapeId[], at: Landing) => {
     if (readOnly || mode.current.kind !== "idle") return;
     const { doc, tree } = store.current, ops = landingOps(store.current, ids, at), going = ops.map((op) => op.id).filter((id) => ids.includes(id));
@@ -1122,7 +1164,9 @@ export function App() {
   useEffect(() => () => clearTimeout(nudgeRest.current), []);
   const nudge = (dx: number, dy: number) => {
     if (!selRef.current.length) return;
-    if (commit(moveOps(store.current, selRef.current, dx, dy, false))) {
+    const free = selRef.current.filter((id) => !isLocked(store.current.doc.get(id)));
+    if (!free.length) { setToast("This is locked. Unlock it in Layers to move it."); return; }
+    if (commit(moveOps(store.current, free, dx, dy, false))) {
       clearTimeout(nudgeRest.current);
       nudgeRest.current = setTimeout(() => {
         const { doc, tree } = store.current, ids = topLevel(tree, selRef.current), [first] = ids, one = ids.length === 1 && first ? doc.get(first) : undefined;
@@ -1453,7 +1497,7 @@ export function App() {
   const voteCounts = running?.shown && marks ? new Map(marks.map((m) => [m.id, m.count])) : null;
   const samePlan = (plan: LineUpPlan, ids: readonly ShapeId[]) => {
     const want = new Set(plan.order);
-    const got = tidyTargets(store.current, ids);
+    const got = tidyScope(store.current, ids).ids;
     return got.length === want.size && got.every((id) => want.has(id));
   };
   const planNow = (): LineUpPlan | null => {
@@ -1462,7 +1506,7 @@ export function App() {
   };
   const lineUp = (way: LineUpWay | "back") => {
     if (readOnly || mode.current.kind !== "idle") return;
-    if (tidyTargets(store.current, selRef.current).length > LINE_UP_MAX) { setToast(`Tidy up moves ${LINE_UP_MAX} shapes at most. Select fewer and try again.`); return; }
+    if (tidyScope(store.current, selRef.current).ids.length > LINE_UP_MAX) { setToast(`Tidy up moves ${LINE_UP_MAX} shapes at most. Select fewer and try again.`); return; }
     const plan = planNow();
     if (!plan) return;
     const layout = store.current;
@@ -1803,6 +1847,7 @@ export function App() {
   });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
   useBoardViews({ room, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", vpRef, setViewport, fit });
+  startAsked.current = useStartWith({ ready: !!room && roomBoard === copyBoard && rs.status === "live" && !past.open, count, readOnly, start: startLayout });
   const nav = useNavigation({
     boardOffline: rs.status === "offline",
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
@@ -2385,6 +2430,15 @@ export function App() {
     },
     watch: [vp, store.current.doc],
   });
+  // Since you last looked (useBoardSince.tsx): what teammates did on the team's own board while the person was away.
+  const boardSince = useBoardSince({
+    board: team && copyBoard === null ? newsBoard : null, me, kv, stand: { shapes: rs.entries, notes: fs.entries, timeline: past.timeline },
+    whole: (fs.status === "live" || fs.status === "offline" || !!feedback.error) && !past.reading, blocked: past.open || nav.presenting,
+    ...namesHere({ names: chat.names, peers: rs.peers, notes: fs.entries, scope: room?.scope, request }),
+    layout: () => ({ doc: store.current.doc, tree: store.current.tree, bounds: (id) => store.current.bounds(id), frameName: (id) => frameTitle(store.current.doc.get(id), frameName(id)) }),
+    show: (b) => { const s = stageRef.current, width = s?.clientWidth ?? 0, height = s?.clientHeight ?? 0; if (width && height) easeTo(fitViewport(b, { width, height, pad: 96, zoomMin: ZOOM_MIN, zoomMax: 1 })); },
+    halo: (ids) => halo(ids, true), say, read: (thread) => asks?.open(thread), back: () => canvasRef.current?.focus({ preventScroll: true }),
+  });
   const haloStop = useRef<() => void>(() => {});
   const showSince = () => {
     const shown = sketchSince.current();
@@ -2794,7 +2848,7 @@ export function App() {
     layer: taskPinsRef, stage: stageRef, vp, bounds: (id) => (store.current.hidden.has(id) ? undefined : store.current.bounds(id)), place: () => placePins(moved()), say: sayDone,
   });
   return (<>
-    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -2872,6 +2926,7 @@ export function App() {
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
+      asks={asks} boardSince={boardSince}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
       sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void sendWords("agent")} saveToNotes={(scope) => void sendWords("notes", scope)}
       pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape }}

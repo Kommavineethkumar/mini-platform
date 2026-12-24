@@ -67,7 +67,7 @@ export function runningWords(choice: FollowUpChoice): { placeholder: string; tit
     };
   }
   return {
-    placeholder: "Message while it works: you choose to steer now or queue it (Alt+Enter steers)",
+    placeholder: "Message while it works",
     title: "When you send, choose Steer now or Queue for next. Alt+Enter steers without asking.",
     sendLabel: "Send: choose steer or queue",
     sendTitle: "Send: choose Steer now or Queue for next (Alt+Enter steers)",

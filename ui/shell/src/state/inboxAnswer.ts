@@ -9,9 +9,9 @@ import { parseConversation, parseMessage, type Message, type OrgNotification } f
 import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, answerBody, arrived, commentTarget, givenTarget, haveBody, messageTarget, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, answerBody, arrived, commentTarget, givenTarget, handedOver, haveBody, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { bare, type InboxItem } from "./inboxLogic";
-import { noteSaid } from "./itemDiscussions";
+import { noteSaid, withNow } from "./itemDiscussions";
 import { contexts } from "./store";
 
 export interface Answer {
@@ -22,6 +22,8 @@ export interface Answer {
   /** Why it did not go, or why it cannot be answered here. */
   notice: string;
   target?: Target | undefined;
+  /** What was said around it, read with who can read the answer. */
+  lines?: readonly Line[] | undefined;
   /** Said in the row once it is done. */
   done?: "Replied" | "You have this" | undefined;
   /** The last try, whose end may not be known. */
@@ -50,11 +52,14 @@ function commentOf(v: unknown): HandoverComment | null {
 }
 const commentsIn = (r: unknown): HandoverComment[] => (isObj(r) && Array.isArray(r.comments) ? r.comments.map(commentOf).filter((c) => c !== null) : []);
 
+/** Who a hand-over is with, for `movedOn`. */
+const personWith = (w: Awaited<ReturnType<typeof withNow>>): { id: string; name: string } | null | undefined => (w ? w.to : w);
+
 const taskPath = (n: Note): string => `tasks/${enc(bare("taskId" in n ? n.taskId : ""))}`;
 const talkPath = (it: InboxItem, id: string): string => `orgs/${enc(it.org)}/conversations/${enc(id)}`;
 
 /** Read what an answer needs: who wrote it, who can read the answer, whether it can still be answered. */
-async function look(it: InboxItem & { note: Note }, me: string): Promise<{ target: Target; known: string[] }> {
+async function look(it: InboxItem & { note: Note }, me: string): Promise<{ target: Target; known: string[]; lines: Line[] }> {
   const n = it.note;
   if (n.kind === "message") {
     const [c, page] = await Promise.all([
@@ -64,15 +69,21 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
     const conv = parseConversation(c?.conversation);
     if (!conv) throw new Error("The Portal did not answer properly.");
     const said = (Array.isArray(page?.messages) ? page.messages : []).map(parseMessage).filter((m): m is Message => m !== null);
-    return { target: messageTarget(n, conv, said, me), known: [] };
+    const moved = handedOver(n, me) ? movedOn(personWith(await withNow(it)), me) : undefined;
+    return { target: { ...messageTarget(n, conv, said, me), moved }, known: [], lines: linesOfTalk(n, conv, said, me) };
   }
   if (n.kind === "task") {
-    const comments = commentsIn(await api.portal(it.account, "GET", `${taskPath(n)}/comments`, undefined, { cache: "no-store" }));
-    return { target: commentTarget(n, comments, me), known: comments.map((c) => c.id) };
+    const given = handedOver(n, me) !== null;
+    const [r, now] = await Promise.all([
+      api.portal(it.account, "GET", `${taskPath(n)}/comments`, undefined, { cache: "no-store" }),
+      given ? api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" }) : undefined,
+    ]);
+    const comments = commentsIn(r), moved = given ? movedOn(holderOf((isObj(now?.task) ? now.task : now ?? {}) as TaskNow), me) : undefined;
+    return { target: { ...commentTarget(n, comments, me), moved }, known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
   }
   const r = await api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" });
   const comments = commentsIn(r);
-  return { target: givenTarget(n, (isObj(r?.task) ? r.task : r) as TaskNow, comments, me), known: comments.map((c) => c.id) };
+  return { target: givenTarget(n, (isObj(r?.task) ? r.task : r) as TaskNow, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me) };
 }
 
 /** Open the box under a row; one at a time. Who reads the answer is looked up while the person types. */
@@ -85,7 +96,7 @@ export function openAnswer(key: string): void {
 export async function readTarget(key: string): Promise<void> {
   const it = itemAt(key), me = it && readerOf(it.account);
   if (!it || !me) return;
-  try { set(key, { target: (await look(it, me)).target, notice: "" }); } catch (e) { set(key, { notice: explain(e) }); }
+  try { const { target, lines } = await look(it, me); set(key, { target, lines, notice: "" }); } catch (e) { set(key, { notice: explain(e) }); }
 }
 /** The words stay for the next time it is opened. */
 export const closeAnswer = (key: string): void => set(key, { open: false, notice: "" });
@@ -111,6 +122,7 @@ async function send(key: string, phase: "sending" | "taking", done: "Replied" | 
     const { target, known } = await look(it, me);
     if (target.closed) return stop(target.closed, { target });
     if (phase === "taking" && target.taken) return finish();
+    if (phase === "taking" && target.moved) return stop(target.moved, { target });
     const body = bodyOf(it.note, target), again = before.sent?.body === body ? before.sent : undefined;
     if (it.note.kind === "message") {
       const clientId = again?.clientId ?? newClientId();

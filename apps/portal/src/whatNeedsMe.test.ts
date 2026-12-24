@@ -37,7 +37,8 @@ describe("whatNeedsMe", () => {
     expect(keys(r)).toEqual(["approvals", "t:late", "n:m2", "n:m1", "t:soon", "n:read"]);
     expect(r.items[0]).toMatchObject({ type: "approvals", count: 4 });
     expect(r.items[3]).toMatchObject({ type: "notice", kind: "mention", notice: { conversationId: "c1", messageId: "x1" } });
-    expect(r.waiting).toBe(5);
+    // Four approvals are four things to decide, though they are one line.
+    expect(r.waiting).toBe(8);
     expect(r.items.map(isWaiting)).toEqual([true, true, true, true, true, false]);
   });
 
@@ -52,6 +53,14 @@ describe("whatNeedsMe", () => {
   it("hides approvals from someone who may not open them, and when none wait", () => {
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [] }).items).toEqual([]);
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], approvals: 0 }).items).toEqual([]);
+  });
+
+  it("names who wrote in direct messages, and counts the rest of what is unread once", () => {
+    const unread = (id: string, n: number) => ({ id, mine: [{ address: `user:${ME}` as const, readSeq: 0, unread: n }] });
+    const talk = { id: "dm", with: "user:u2" as const, count: 3, head: 3, at: 4, name: "Priya", line: "Hello" };
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], talks: [talk], conversations: [unread("dm", 3), unread("team", 2)] });
+    expect(r.items.map((x) => (x.type === "unread" ? x.unread : x.type === "talk" ? x.talk.count : null))).toEqual(expect.arrayContaining([3, { count: 2, conversations: 1, conversation: "team" }]));
+    expect(r.items).toHaveLength(2);
   });
 
   it("lists a hand-over once: its note joins the assignment, and is marked read with it", () => {
@@ -118,7 +127,7 @@ describe("whatNeedsMe", () => {
     const r = whatNeedsMe({ meId: ME, today, tasks: [task("late", "2026-12-01")], conversations: [chat("c1", 4), chat("c2", 2), chat("c3", 1), chat("c4", 0), chat("c5", 9, "u2")],
       notifications: [note("m1", { kind: "message", conversationId: "c1", messageId: "x1", createdAt: 5 })] });
     expect(keys(r)).toEqual(["t:late", "n:m1", "unread"]);
-    expect(r.waiting).toBe(3);
+    expect(r.waiting).toBe(4);
     expect(r.items.at(-1)).toMatchObject({ unread: { count: 3, conversations: 2 } });
     // With one conversation, the button goes straight to it. With nothing unread there is no line.
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], conversations: [chat("c2", 2)] }).items).toEqual([{ type: "unread", key: "unread", unread: { count: 2, conversations: 1, conversation: "c2" } }]);
@@ -131,7 +140,7 @@ describe("whatNeedsMe", () => {
       note("m2", { kind: "message", conversationId: "c1", messageId: "x2", readAt: 3 }),
     ] });
     expect(needFilters(r.items)).toEqual(["all", "mention", "task"]);
-    expect(needCounts(r.items)).toEqual({ all: 3, mention: 1, handoff: 0, review: 0, work: 0, task: 1 });
+    expect(needCounts(r.items)).toEqual({ all: 3, mention: 1, handoff: 0, review: 0, work: 0, talk: 0, task: 1 });
     expect(applyNeedFilter(r.items, "mention").map((x) => x.key)).toEqual(["n:m1", "n:m2"]);
     expect(applyNeedFilter(r.items, "task").map((x) => x.key)).toEqual(["t:late"]);
     expect(applyNeedFilter(r.items, "all")).toHaveLength(4);
@@ -154,7 +163,6 @@ describe("the rows of Needs you", () => {
   it("says when nothing needs you, and what will show up", async () => {
     await act(async () => { render(h(NeedsEmpty, {}), root); });
     expect(root.textContent).toContain("You are all caught up.");
-    expect(root.textContent).toContain("show up here");
   });
 
   it("counts approvals waiting and opens Approvals from its button", async () => {

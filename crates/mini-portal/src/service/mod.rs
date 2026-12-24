@@ -20,6 +20,7 @@ pub mod handoffs;
 pub mod agent_progress;
 pub mod gateway_log;
 pub mod joint_run;
+pub mod message_search;
 pub mod messages;
 pub mod network;
 pub mod idp;
