@@ -160,8 +160,10 @@ export function App() {
     leave: async (h) => {
       const link = together?.of.get(h.id)?.link;
       if (!together || !link) return;
+      const { behind, mayKeep, place } = together;
       await together.leave(link);
-      toast(`${h.name} is only yours again.`, () => together.relink(link));
+      // What others have of it goes with a write, which waits for the workspace, and for someone who may only look never comes.
+      toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, () => together.relink(link));
     },
   };
   /** After the dialog said what others will see. A shared habit is added first, unless the person has one of that name. */
