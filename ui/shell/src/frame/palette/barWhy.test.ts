@@ -46,10 +46,11 @@ describe("queryReasons", () => {
 });
 
 describe("leadsByName follows the palette's own title rule", () => {
-  it("is true for a command or page the query spells, false for an action", () => {
+  it("is true for a command or page the query spells, and for an action only by its whole title", () => {
     expect(leadsByName({ id: "page:settings", kind: "view", title: "Settings" }, "settings")).toBe(true);
     expect(leadsByName({ id: "command:theme", kind: "system", title: "Toggle theme" }, "togg")).toBe(true);
-    expect(leadsByName(action("Settings"), "settings")).toBe(false);
+    expect(leadsByName(action("Open Trash"), "open trash")).toBe(true);
+    expect(leadsByName(action("Open Trash"), "open tra")).toBe(false);
     expect(leadsByName({ id: "page:settings", kind: "view", title: "Settings" }, "")).toBe(false);
   });
 });
