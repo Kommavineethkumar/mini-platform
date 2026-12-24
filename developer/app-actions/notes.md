@@ -20,7 +20,7 @@ Markdown notes for each workspace, with checklists, #tags and [[links]]. Search,
 | [List a note's earlier versions](#list-a-notes-earlier-versions) | Lists the earlier versions Notes kept of a note (up to 10, newest first). | Reads |
 | [Search notes](#search-notes-1) | Puts the cursor in the Notes search box. | Reads |
 | [Find what is kept about something](#find-what-is-kept-about-something) | Finds what Notes already keeps about a web page, an Agent chat or a document. | Reads |
-| [Pages your notes link to](#pages-your-notes-link-to) | For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. | Reads |
+| [List the pages your notes link to](#list-the-pages-your-notes-link-to) | For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. | Reads |
 | [Export a note as a file](#export-a-note-as-a-file) | Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. | Reads |
 | [Check notes before importing](#check-notes-before-importing) | Says which of the given texts are already notes here, by a short mark of each text that Notes' import window works out, and what the last import was. | Reads |
 | [Export all notes](#export-all-notes) | Gives every note as a Markdown file that Notes can import again exactly as it is, with its dates, pin and kind, up to 200 notes or about 1 MB in one answer. | Reads |
@@ -477,7 +477,7 @@ const out = await ctx.invoke("notes.about.v1", {});
 | `subject` | object or null | What the lookup was understood to be about, or null when nothing usable was named. |
 | `sections` | list of objects | Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them. |
 
-## Pages your notes link to
+## List the pages your notes link to
 
 `notes.page.links.v1`
 

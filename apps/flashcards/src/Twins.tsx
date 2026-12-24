@@ -28,12 +28,12 @@ export function Twins({ cards, who, onOpen }: { cards: readonly CardRow[]; who: 
   if (!cards.length) return null;
   return (
     <section class="twins" aria-label="Already in the deck">
-      <p>{cards.length === 1 ? "The deck has a card for this already" : `The deck has ${counted(cards.length, "card")} for this already`}</p>
+      <p class="twins-title">{cards.length === 1 ? "The deck has a card for this already" : `The deck has ${counted(cards.length, "card")} for this already`}</p>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul role="list">
         {cards.slice(0, SHOWN).map((c) => { const by = who(c); return (
-          <li key={c.id}>
-            <div><Words lines>{c.back}</Words>{by && <span class="muted">by <bdi>{by}</bdi></span>}</div>
+          <li key={c.id} class="twin">
+            <div><Words lines>{c.back}</Words>{by && <span class="twin-by">by <bdi>{by}</bdi></span>}</div>
             <Button size="sm" label={`Open the card: ${c.back}`} onClick={() => onOpen(c)}>Open it</Button>
           </li>
         ); })}

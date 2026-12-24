@@ -9,6 +9,7 @@ import { placeOf } from "../state/peopleHereLogic";
 import { paletteOpen, toast } from "../state/store";
 import { alone } from "../state/teamSize";
 import { canSay, clearStatus, myStatus, statusForm, statusHint } from "../state/teamStatus";
+import { oddHourHint } from "../state/teamZone";
 
 export const PEOPLE_PREFIX = "people.";
 const GO = "people.go:", FOLLOW = "people.follow:", STOP = "people.stopFollowing", ASK = "people.ask:", ASK_ALL = "people.askEveryone";
@@ -41,7 +42,7 @@ function askRows(): Row[] {
   const keys = ["ask", "join", "invite", "look", "together", "bring"];
   return [
     ...(canAskAll.value ? [{ name: ASK_ALL, title: "Ask everyone here to join you", sub: `In ${item.title}. ${sub}`, keywords: [...keys, "everyone", "all", "team", "people"], icon: "users", available: () => canAskAll.value }] : []),
-    ...canAsk.value.slice(0, MAX).map((p) => ({ name: `${ASK}${p.id}`, title: `Ask ${p.name} to join you in ${item.title}`, sub: statusHint(undefined, p) || sub, keywords: [...keys, ...words(p.name)], icon: "user", available: () => canAsk.value.some((x) => x.id === p.id) })),
+    ...canAsk.value.slice(0, MAX).map((p) => ({ name: `${ASK}${p.id}`, title: `Ask ${p.name} to join you in ${item.title}`, sub: statusHint(undefined, p) || [oddHourHint(undefined, [p]), sub].filter(Boolean).join(" "), keywords: [...keys, ...words(p.name)], icon: "user", available: () => canAsk.value.some((x) => x.id === p.id) })),
   ];
 }
 

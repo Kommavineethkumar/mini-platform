@@ -470,6 +470,28 @@ export class Desk {
     Object.assign(v, { asked, only, chosen: null, byModel: how.byModel, talk: { words: how.words ?? "", note: how.note, sent: how.sent } });
     this.counted(f, v);
   }
+  /**
+   * Opens a file at an answer the Agent gave from it (agentAnswers.ts), with the rows behind it gathered. The question is counted
+   * again over the table as it is now, so what stands here is always true of it; one that no longer fits is said, not bent.
+   */
+  async openAt(input: unknown, sheet: unknown, kept: unknown): Promise<OpenFile> {
+    const f = await this.open(input);
+    if (f.status !== "ready" || this.front !== f) return f;
+    if (typeof sheet === "string" && sheet) {
+      const i = f.table?.sheets.findIndex((s) => s.name === sheet) ?? -1;
+      if (i < 0) { this.d.toastError(`${f.name} has no sheet called “${sheet.slice(0, 60)}” any more.`); return f; }
+      if (i !== f.sheet) await this.setSheet(i, f);
+    }
+    const v = this.view(f);
+    if (!v || !kept) return f;
+    const { asked, only } = unpackAsk(v.shown, kept);
+    if (!asked) { this.d.toastError("This table changed since that answer, so its question no longer fits. Ask it again here."); return f; }
+    // The answer was over all of the rows, not over the ones the table was narrowed to by hand.
+    Object.assign(v, { hand: [], words: "" });
+    this.ask({ ...asked, only }, {}, f, v);
+    this.choose("all");
+    return f;
+  }
   /** One of the questions to start with, or one from a heading's menu. */
   start(q: Question): void { const v = this.view(), now = v && fits(v.shown, q); if (now) this.ask(now); }
   /** The sentence was changed by pressing its words: it says what is meant now, and the words typed before do not. */

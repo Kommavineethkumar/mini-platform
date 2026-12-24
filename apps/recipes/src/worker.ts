@@ -2262,7 +2262,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     await hostSet(ctx, next).catch((e) => { if (errCode(e) !== "not_found") throw e; });
     // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.
     const undo = undoPause(next, r.enabled);
-    return { routine: next, ...(undo ? { undo } : {}) };
+    return { routine: next, undo: undo ?? null };
   },
 
   /**
@@ -2285,7 +2285,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     await saveRoutine(ctx, next);
     await hostSet(ctx, next);
     const undo = undoResume(next, !r.enabled);
-    return { routine: next, ...(undo ? { undo } : {}) };
+    return { routine: next, undo: undo ?? null };
   },
 
   /**
@@ -2422,9 +2422,10 @@ export default withWholeText(defineWorker<RecipesActions>({
 
   /** What "Choose what it shows…" offers for that widget. */
   async "recipes.widget.recipes.v1"(input, ctx) {
-    const [recipes, recent] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent)]);
-    const choices = recipeChoices(recipes, recent ?? [], typeof input?.recipe === "string" ? input.recipe : undefined).slice(0, 100);
-    return { choices, ...(choices.length ? {} : { none: "Make a recipe in Recipes, or take a ready-made one, and you can run it from here." }) };
+    const [recipes, recent] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent)]), find = typeof input?.find === "string" ? input.find : "";
+    const choices = recipeChoices(recipes, recent ?? [], typeof input?.recipe === "string" ? input.recipe : undefined, find);
+    if (find) return { choices: choices.slice(0, 100) };
+    return { choices: choices.slice(0, 100), ...(choices.length > 100 ? { more: true } : {}), ...(choices.length ? {} : { none: "Make a recipe in Recipes, or take a ready-made one, and you can run it from here." }) };
   },
 
   async "recipes.launcher.recipes.v1"(input, ctx) {
