@@ -13,9 +13,10 @@ import { focusHeldRequests, unionHeld } from "./focusDimSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
-import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
+import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
+import { renewFrameTokens } from "./frameTokens";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
 import { noteAppIcons } from "./iconFresh";
@@ -2529,21 +2530,31 @@ export async function init() {
     return;
   }
 
-  createEventClient({
+  /** The host came back as a new process: the open apps need new tokens before they hear they are connected again. */
+  let newSession = false;
+  const events = createEventClient({
     url: () => eventsUrl(hostUrl(), shellToken()),
     onEvent: handleEvent,
     onBinary: forwardHostBinary,
     topics: shellTopics,
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
-      broadcastEventsStatus(online);
+      if (!online) void renewSession().then((renewed) => { if (renewed) { newSession = true; events.retryNow(); } });
+      if (online && newSession) {
+        newSession = false;
+        void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
+      } else broadcastEventsStatus(online);
       // Reconcile the workspace too: a switch may have happened while this client was offline.
       if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
     },
   });
 
+  // Someone is here, or the network is back: ask at once rather than when the wait between two tries is over (up to 15 seconds).
+  const retryNow = () => events.retryNow();
+  window.addEventListener("online", retryNow);
+  window.addEventListener("focus", retryNow);
   window.addEventListener("pagehide", flushSave);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); else retryNow(); });
   // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these
   // islands from this window, so a finished one must still go on time.
   setInterval(() => sweepIslands(), 4000);

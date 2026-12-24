@@ -1,5 +1,6 @@
 // Headless actions, so the Agent (or the CLI) can use the Dashboard with its view closed.
 //  - dashboard.widget.add.v1: queue a widget spec; the Dashboard turns the queue into widgets when it is open.
+//  - dashboard.tile.add.v1, dashboard.tile.remove.v1: put an app's widget or a pinned action there, and take back what that added.
 //  - dashboard.widgets.list.v1: what is on the Dashboard now, and the same as a shareable layout part (`layout`).
 //  - dashboard.widgets.read.v1: the first widgets the Dashboard last drew, as drawable data, for another app's start page. Read-only.
 //    Not resolved here: a worker cannot read an app's widget (the host's widget runtime is HTTP only), so the open Dashboard keeps
@@ -11,7 +12,7 @@
 import { defineWorker } from "@mini/sdk/worker";
 import { DOC_KEY, sanitizeDoc } from "./core/doc";
 import { activityWidget } from "./core/activityWidget";
-import { INBOX_PREFIX, queueLayout, queueSpec, queueTile, type TileSpec, type WidgetSpec } from "./core/inbox";
+import { INBOX_PREFIX, queueLayout, queueSpec, queueTile, queueTileRemoval, type TileSpec, type WidgetSpec } from "./core/inbox";
 import { dashboardPartOf } from "./core/layoutPart";
 import { START_KEY, activityCard, answerStart, startLimit, type StartAnswer, type StartLayout } from "./core/startWidgets";
 import type { DashboardPart } from "@mini/types/layoutBundle";
@@ -20,6 +21,7 @@ import type { WidgetData } from "./core/types";
 export type Actions = {
   "dashboard.widget.add.v1": { input: WidgetSpec; output: { queued: boolean; id?: string; note?: string } };
   "dashboard.tile.add.v1": { input: TileSpec; output: { queued: boolean; id?: string; note?: string } };
+  "dashboard.tile.remove.v1": { input: { ids: string[] }; output: { queued: boolean; note?: string } };
   "dashboard.widget.activity.v1": { input: { limit?: number } | undefined; output: WidgetData };
   "dashboard.widgets.list.v1": { input: Record<string, never>; output: { widgets: { id: string; title: string; size: string; source: string }[]; layout?: DashboardPart; customsLeftOut?: number } };
   "dashboard.widgets.read.v1": { input: { limit?: number } | undefined; output: StartAnswer };
@@ -41,6 +43,14 @@ export default defineWorker<Actions>({
     if (r.error || !r.entry) throw new Error(r.error ?? "That tile is not valid.");
     await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
     return { queued: true, id: (r.entry as { id?: string }).id, note: "It appears on the Dashboard the next time it is open." };
+  },
+
+  // The way back from the add above. Queued like it, because the open Dashboard is the only writer of its own layout.
+  async "dashboard.tile.remove.v1"(input, ctx) {
+    const r = queueTileRemoval(input);
+    if (r.error || !r.entry) throw new Error(r.error ?? "Those tiles are not valid.");
+    await ctx.cap("storage.kv", "set", { key: INBOX_PREFIX + r.entry.id, value: r.entry });
+    return { queued: true, note: "They leave the Dashboard the next time it is open." };
   },
 
   async "dashboard.widget.activity.v1"(input, ctx) {
