@@ -3,6 +3,7 @@ import { ago, Avatar, Button, Icon, TextArea } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { answerLines, olderAnswers } from "../core/teamAnswers";
 import { pickLines, type TeamPick } from "../core/teamPicks";
+import type { Spot } from "../core/teamSpots";
 import { MAX_COMMENT, type TeamAnswer, type TeamComment } from "../core/teamApps";
 import { useEnterSend } from "./useEnterSend";
 
@@ -12,6 +13,9 @@ export interface TeamCommentsProps {
   number: number;
   /** Show the part of the app that a comment is about. */
   onPart?: (c: TeamComment) => void;
+  /** The marks on the app, whose numbers stand beside the comments, and the comments of the one that was pressed last. */
+  spots?: readonly Spot[];
+  lit?: { ids: readonly string[]; key: number };
   /** The maker's: put a comment in the box as a change to ask for, and tick it off. */
   onChange?: (c: TeamComment) => void;
   onDone?: (c: TeamComment, done: boolean) => void;
@@ -30,20 +34,23 @@ export function threads(comments: readonly TeamComment[]): Thread[] {
   return [...top.filter((t) => !t.c.done), ...top.filter((t) => t.c.done)];
 }
 
-export function TeamComments({ comments, number, onPart, onChange, onDone, onUnsay, onReply }: TeamCommentsProps) {
+export function TeamComments({ comments, number, onPart, spots = [], lit, onChange, onDone, onUnsay, onReply }: TeamCommentsProps) {
   const [replying, setReplying] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  useEffect(() => { if (lit) list.current?.querySelector("[data-lit]")?.scrollIntoView?.({ block: "nearest" }); }, [lit?.key]);
   // Closed by its own button or by sending: the keyboard goes back to the button that opened it.
   const close = (id: string) => { setReplying(null); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(id)}"] button`)?.focus()); };
   return (
     <ul class="bd-says" aria-label="Comments" ref={list}>
-      {threads(comments).map(({ c, replies }) => (
-        <li key={c.id} class="bd-say" {...(c.done ? { "data-done": "" } : {})}>
+      {threads(comments).map(({ c, replies }) => {
+        const spot = spots.find((s) => s.ids.includes(c.id)), mark = spot && <b class="num">{spot.n}</b>;
+        return (
+        <li key={c.id} class="bd-say" {...(c.done ? { "data-done": "" } : {})} {...(lit?.ids.includes(c.id) ? { "data-lit": "" } : {})}>
           <Avatar name={c.by} size={24} />
           <div class="bd-say-body">
             <SayHead c={c} number={number} />
             {c.part && (onPart
-              ? <button type="button" class="bd-say-part" title="Show this part in the app" onClick={() => onPart(c)}>{c.part.label}</button>
+              ? <button type="button" class="bd-say-part" title="Show this part in the app" onClick={() => onPart(c)}>{mark}{c.part.label}</button>
               : <span class="bd-say-part">{c.part.label}</span>)}
             <p class="bd-say-text">{c.text}</p>
             {((onChange && !c.done) || onDone || onReply || (onUnsay && c.mine)) && (
@@ -68,7 +75,8 @@ export function TeamComments({ comments, number, onPart, onChange, onDone, onUns
             {onReply && replying === c.id && <ReplyBox to={c.mine ? "your comment" : c.by} onSend={(text) => onReply(c, text)} onClose={() => close(c.id)} />}
           </div>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }
