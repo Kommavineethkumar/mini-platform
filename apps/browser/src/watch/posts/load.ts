@@ -28,14 +28,18 @@ const kept = (headers: Record<string, string>): Pick<PostsFrom, "etag" | "modifi
 };
 const since = (was: PostsFrom | undefined): Record<string, string> => ({ ...(was?.etag ? { "if-none-match": was.etag } : {}), ...(was?.modified ? { "if-modified-since": was.modified } : {}) });
 
+/** The page is one post itself: its date of publication stands in its head. What it lists are others "to read next", not the site's list. */
+const ONE_POST = /<meta[^>]+["']article:published_time["']/i;
+
 type Feed = { feed: ParsedFeed; url: string; headers: Record<string, string>; bytes: number };
 const mayAsk = (url: string, rules: Rules): boolean => !!watchUrl(url) && !carriesSignIn(url) && !rules.blocked(url) && !rules.never(url);
 
 /** The feed of a page that names one: the one that holds what the page lists, and without such a list the one that stands nearest to it. */
-async function feedOf(ctx: LoadCtx, html: string, at: string, listed: readonly ParsedPost[] | undefined, rules: Rules): Promise<{ feed?: Feed; bytes: number }> {
+async function feedOf(ctx: LoadCtx, html: string, at: string, listed: readonly ParsedPost[] | undefined, rules: Rules): Promise<{ feed?: Feed; /** The page is a post of that feed. */ post?: true; bytes: number }> {
   const path = (url: string) => { try { return new URL(url).pathname.split("/").filter(Boolean); } catch { return []; } };
   const here = path(at), near = (url: string) => { const p = path(url); let n = 0; while (n < here.length && p[n] === here[n]) n++; return n; };
   const links = feedLinks(html, at).filter((l) => !l.comments && mayAsk(l.url, rules)).sort((a, b) => near(b.url) - near(a.url)).slice(0, FEEDS_ASKED);
+  const onePost = ONE_POST.test(html.slice(0, 200_000));
   let bytes = 0, best: { feed: Feed; share: number } | undefined;
   for (const { url } of links) {
     const a = await askedFor(ctx, url, rules, { accept: ACCEPT_FEED });
@@ -43,6 +47,7 @@ async function feedOf(ctx: LoadCtx, html: string, at: string, listed: readonly P
     const feed = a.ok ? parseFeed(a.text.slice(0, FEED_MAX), a.at) : null;
     if (!a.ok || !feed?.posts.length) continue;
     const found: Feed = { feed, url: a.at.startsWith("https:") ? a.at : url, headers: a.headers, bytes: a.bytes };
+    if (onePost || feed.posts.some((p) => addressKey(p.url) === addressKey(at))) return { feed: found, post: true, bytes };
     if (!listed?.length) return { feed: found, bytes };
     const in_ = new Set(feed.posts.flatMap((p) => [addressKey(p.url), p.title])), share = listed.filter((p) => in_.has(addressKey(p.url)) || in_.has(p.title)).length / listed.length;
     if (share >= SAME_LIST && share > (best?.share ?? 0)) best = { feed: found, share };
@@ -106,8 +111,9 @@ async function inPage(ctx: LoadCtx, html: string, at: string, rules: Rules, was:
   const here = postsHere(html, at, was?.place);
   if (here?.feed) return { listed: { ok: true, posts: here.posts, title: here.title, url: at, from: { from: "feed", feed: at, ...(here.home && watchUrl(here.home) ? { home: here.home } : {}), ...tags }, via: "fetch", bytes: 0 }, bytes: 0 };
   // A list that was read before goes on being read: no feed is asked for beside it at every look.
-  const { feed, bytes } = here && was?.from === "page" ? { feed: undefined, bytes: 0 } : await feedOf(ctx, html, at, here?.posts, rules);
-  if (feed) return { listed: { ok: true, posts: feed.feed.posts, title: readTitle(html) || feed.feed.title, url: at, from: { from: "feed", feed: feed.url, ...kept(feed.headers) }, via: "fetch", bytes: 0 }, bytes };
+  const { feed, post, bytes } = here && was?.from === "page" ? { feed: undefined, post: undefined, bytes: 0 } : await feedOf(ctx, html, at, here?.posts, rules);
+  const home = post && feed?.feed.home && watchUrl(feed.feed.home) ? feed.feed.home : undefined;
+  if (feed) return { listed: { ok: true, posts: feed.feed.posts, title: (post ? feed.feed.title || readTitle(html) : readTitle(html) || feed.feed.title), url: at, from: { from: "feed", feed: feed.url, ...(home ? { home } : {}), ...kept(feed.headers) }, via: "fetch", bytes: 0 }, bytes };
   return here ? { listed: { ok: true, posts: here.posts, title: readTitle(html) || here.title, url: at, from: { from: "page", ...(here.place !== undefined ? { place: here.place } : {}), ...tags }, via: "fetch", bytes: 0 }, bytes } : { bytes };
 }
 const readTitle = (html: string): string => readHtml(html.slice(0, 100_000), "https://title.invalid/").title;

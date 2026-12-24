@@ -127,6 +127,13 @@ describe("a site with a feed", () => {
 });
 
 describe("which feed", () => {
+  it("is taken from one of its posts too, whatever that names to read next, and goes by the site's name", async () => {
+    const post = `${HOME}/letter-2`, old = `${HOME}/letter-0`, next = (head: string) => listOf([31, 32, 33, 34, 35], { head: LINK + head, h1: "Letter 2" });
+    const s = site({ [post]: next(""), [FEED]: feedOf(down(8, 1)) });
+    expect(await s.follow({ url: post })).toMatchObject({ watch: { title: "Harbour Notes", posts: { from: "feed", feed: FEED, home: HOME } } });
+    const t = site({ [old]: next(`<meta property="article:published_time" content="2020-01-01">`), [FEED]: feedOf(down(8, 1)) });
+    expect(await t.follow({ url: old })).toMatchObject({ watch: { title: "Harbour Notes", posts: { from: "feed", feed: FEED, home: HOME } } });
+  });
   it("is not the blog's for a page of jobs", async () => {
     const jobs = listOf(down(9, 4), { head: LINK, base: "/jobs" }).replace(/Letter (\d+) from the harbour/g, "Deck officer for route $1, full time");
     const s = site({ "https://notes.example/jobs": jobs, [FEED]: feedOf(down(8, 1)) });

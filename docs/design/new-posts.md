@@ -32,7 +32,8 @@ Articles is for reading the posts. This is for knowing that there are some, with
 1. The address is a feed: that feed. "Open" goes to the site's page the feed names.
 2. The page names feeds in its head: the one that holds what the page lists. A careers page often names only the feed of the company's blog,
    and a section the feed of the whole site, so a feed counts only when at least three in ten of the page's own posts are in it. Up to three
-   are looked into, the nearest address first, never one of comments. A page without a list takes the first that works.
+   are looked into, the nearest address first, never one of comments. A page without a list takes the first that works. On a page
+   that is itself a post, the list is of others "to read next": there the feed counts as it is, and the watch goes by the site's name and page.
 3. The list of headlines on the page.
 4. The same after the page was opened out of sight, for a list that a script draws.
 
