@@ -157,7 +157,7 @@ describe("an agent from outside Mini", () => {
 
   it("does not draw while the lab is off, and says where to turn it on", async () => {
     mocks.settings = {};
-    try { expect(await draw({ title: "x", picture: PICTURE })).toEqual({ applied: false, note: expect.stringContaining("Settings › Labs") }); } finally { mocks.settings = { labsOutsideBoards: true }; }
+    try { expect(await draw({ title: "x", picture: PICTURE })).toEqual({ applied: false, note: expect.stringContaining("Settings › Advanced › Labs") }); } finally { mocks.settings = { labsOutsideBoards: true }; }
   });
 });
 

@@ -56,7 +56,7 @@ describe("Turn on developer mode?", () => {
     await expect(p).resolves.toEqual({ enabled: false, reason: "declined" });
     expect(save).not.toHaveBeenCalled();
   });
-  it("does not ask when it is already on, and cannot ask when the organization locks it", async () => {
+  it("does not ask when it is already on, and cannot ask when the organisation locks it", async () => {
     const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue(undefined as never);
     vi.spyOn(api, "enginesRaw").mockResolvedValueOnce(body({ developerMode: true }));
     await expect(askToTurnOn()).resolves.toEqual({ enabled: true });
@@ -69,7 +69,7 @@ describe("Turn on developer mode?", () => {
   });
   it("reports a refusal from the host", async () => {
     vi.spyOn(api, "enginesRaw").mockResolvedValue(body());
-    vi.spyOn(api, "saveCoreSettings").mockRejectedValue(new Error("Your organization has turned developer mode off."));
+    vi.spyOn(api, "saveCoreSettings").mockRejectedValue(new Error("Your organisation has turned developer mode off."));
     const p = askToTurnOn();
     await vi.waitFor(() => expect(confirmDlg.value).not.toBeNull());
     await confirmDlg.value!.run();

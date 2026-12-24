@@ -73,7 +73,7 @@ fn must_decision(tx: &mut Tx<'_>, id: &str) -> MiniResult<(EscDecision, EscWorkO
 fn ws_in_org(tx: &mut Tx<'_>, org_id: &str, id: &str) -> MiniResult<crate::model::Workspace> {
     match tx.workspace_by_id(id)? {
         Some(w) if w.org_id == org_id => Ok(w),
-        _ => Err(MiniError::invalid("Workspace does not belong to this organization.")),
+        _ => Err(MiniError::invalid("Workspace does not belong to this organisation.")),
     }
 }
 

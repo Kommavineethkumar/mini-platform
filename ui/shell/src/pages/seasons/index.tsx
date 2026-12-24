@@ -26,7 +26,7 @@ export function SeasonsPage(props: PageProps) {
     return (
       <Page><Body max={760}>
         <PageHead icon="cal" title="Seasons" />
-        <Empty level={2} icon="cal" title="Seasons is a lab" sub="Turn it on in Settings, Labs, to name a few seasons of your week and let Mini change between them."
+        <Empty level={2} icon="cal" title="Seasons is a lab" sub="Turn it on in Settings › Advanced › Labs, to name a few seasons of your week and let Mini change between them."
           action={<Button onClick={() => props.navigate("settings", { section: "labs" })}>Open Labs</Button>} />
       </Body></Page>
     );
@@ -113,7 +113,7 @@ function SeasonEditor({ s, index, count, on }: { s: Season; index: number; count
         )}
         <Select label="Start page" value={s.start && starts.some((o) => o.value === s.start) ? s.start : ""} width="100%"
           options={[{ value: "", label: "Leave it as it is" }, ...starts]} onChange={(v) => updateSeason(s.id, { start: v || null })}
-          hint="What Mini opens when it starts, while this season is on. Not changed where your organization sets it." />
+          hint="What Mini opens when it starts, while this season is on. Not changed where your organisation sets it." />
       </div>
       <fieldset class="ss-sched">
         <legend>Schedule: {scheduleText(s, WORDS.clock)}</legend>
