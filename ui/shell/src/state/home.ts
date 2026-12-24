@@ -27,6 +27,8 @@ export function greetingLine(t: number, name?: string | null): string {
 
 /** `stopped`: a run that ended before it was done, which its app keeps to be resumed or dropped. */
 export type EntryRowKind = "needs" | "stopped" | "done" | "working";
+/** What such a row is doing, in words. */
+export const STATE_WORDS: Record<EntryRowKind, string> = { needs: "Waiting on you", stopped: "Stopped early", done: "Finished", working: "Working" };
 /** `live`: its time is now. `soon`: it is about to start (`SOON_MS`). */
 export type TimedRowKind = "live" | "soon";
 /** `at`: when it ends if it is on, when it starts if it is not. `words`: "12 min left", "In 5 min". */

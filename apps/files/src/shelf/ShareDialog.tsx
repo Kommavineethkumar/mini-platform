@@ -7,8 +7,11 @@ import { useFocusBack } from "../focus";
 import { ShelfProblem } from "./copy";
 import { type Facts, lookAt, readOwn } from "./disk";
 import { type Bytes, shelfWords } from "./jobs";
+import { GroupPick, NO_GROUP, placeOf, unnamed } from "./GroupPick";
+import { type Placing, placingOf } from "./placing";
 import { bytesOf, fileOf, lookAtWords, nameFor, type SentWords } from "./sent";
-import { cleanWhy, plural, shareProblem, WHY_MAX } from "./shelf";
+import { cleanWhy, plural, shareProblem, type SharedFile, WHY_MAX } from "./shelf";
+import { useGroups } from "./useGroups";
 
 /** Words in place of a file. */
 export interface ShareWords {
@@ -25,6 +28,9 @@ export interface ShareDialogProps {
   workspace: string | undefined;
   /** The workspace's or project's name. */
   team: string;
+  /** The team, for its groups. Left out where nothing can be shared. */
+  scopeKey?: string;
+  files?: SharedFile[];
   /** Why the button waits, in words: opening, offline. */
   wait?: string;
   /** The file is open here with edits that are not saved. */
@@ -33,7 +39,7 @@ export interface ShareDialogProps {
   onShelf?: () => void;
   /** The request this file is picked for. `gone`: it was closed while the dialog was open. */
   request?: { name: string; what: string; why: string; gone: boolean };
-  share: (file: Bytes, why: string, onPart: (done: number, of: number) => void, signal: AbortSignal) => Promise<unknown>;
+  share: (file: Bytes, why: string, onPart: (done: number, of: number) => void, signal: AbortSignal, placing?: Placing) => Promise<unknown>;
   onClose: () => void;
 }
 
@@ -48,7 +54,8 @@ function FirstLook({ text }: { text: string }) {
       : look.cut && <p class="shelf-quiet">Too long to show here in full. The whole text goes into the file.</p>}</div>;
 }
 
-export function ShareDialog({ path, words, workspace, team, wait, draft, onShelf, request, share, onClose }: ShareDialogProps) {
+const NO_FILES: SharedFile[] = [];
+export function ShareDialog({ path, words, workspace, team, scopeKey, files = NO_FILES, wait, draft, onShelf, request, share, onClose }: ShareDialogProps) {
   const [typed, setTyped] = useState(words?.sent.name ?? "");
   const name = words ? nameFor(typed) : path.slice(path.lastIndexOf("/") + 1);
   const text = words?.sent.text, bytes = useMemo(() => text === undefined ? undefined : bytesOf(text), [text]);
@@ -57,6 +64,7 @@ export function ShareDialog({ path, words, workspace, team, wait, draft, onShelf
   /** What is wrong with the name the person typed. */
   const misnamed = words && (name ? shareProblem(name) : "Give the file a name.");
   const [why, setWhy] = useState(request?.why ?? "");
+  const groups = useGroups(scopeKey, files), [group, setGroup] = useState(NO_GROUP);
   const [error, setError] = useState("");
   const [part, setPart] = useState<number>();
   const job = useRef<AbortController>();
@@ -71,7 +79,7 @@ export function ShareDialog({ path, words, workspace, team, wait, draft, onShelf
   const [saving, setSaving] = useState(false);
   useFocusBack(sending || saving);
   const go = async () => {
-    if (!ready || sending || wait || misnamed) return;
+    if (!ready || sending || wait || misnamed || unnamed(group)) return;
     const mine = new AbortController();
     job.current = mine;
     setError("");
@@ -84,7 +92,7 @@ export function ShareDialog({ path, words, workspace, team, wait, draft, onShelf
         setFacts({ size: file.bytes.length, mtime: file.mtime });
         throw new ShelfProblem("This file changed while the dialog was open. Its size is up to date now. Press Share file again if that is right.");
       }
-      await share(file, cleanWhy(why), (done, of) => { if (!mine.signal.aborted) setPart(done / of); }, mine.signal);
+      await share(file, cleanWhy(why), (done, of) => { if (!mine.signal.aborted) setPart(done / of); }, mine.signal, placingOf(groups, placeOf(group, groups.groups)));
     } catch (e) {
       if (!mine.signal.aborted) setError(shelfWords(e));
     } finally { if (!mine.signal.aborted) setPart(undefined); }
@@ -104,7 +112,7 @@ export function ShareDialog({ path, words, workspace, team, wait, draft, onShelf
   return <Dialog title={`Share with ${team}`} width={460} onClose={onClose}
     footer={<><Button onClick={onClose}>{typeof facts === "string" ? "Close" : "Cancel"}</Button>
       {keep && <Button disabled={saving || !name} onClick={() => void save()}>{saving ? "Saving…" : "Save as a file"}</Button>}
-      {typeof facts !== "string" && <Button kind="primary" disabled={!ready || sending || !!wait || !!misnamed} onClick={() => void go()}>{sending ? "Sharing…" : "Share file"}</Button>}</>}>
+      {typeof facts !== "string" && <Button kind="primary" disabled={!ready || sending || !!wait || !!misnamed || unnamed(group)} onClick={() => void go()}>{sending ? "Sharing…" : "Share file"}</Button>}</>}>
     <div class="shelf-share">
       {words && bytes ? <>
         {typeof facts === "string" && <Banner tone="warn" role="alert" action={words.closed?.open && <Button size="sm" onClick={words.closed.open}>{words.closed.label}</Button>}>{facts}</Banner>}
@@ -115,6 +123,7 @@ export function ShareDialog({ path, words, workspace, team, wait, draft, onShelf
         <p><strong>{name}</strong><span class="shelf-size">{ready ? formatBytes(facts.size) : facts === undefined ? "Looking at the file…" : "Not shared"}</span></p></div>}
       {typeof facts === "string" ? <>{!words && <Banner tone="warn" role="alert">{facts}</Banner>}{words && error && <Banner tone="danger" role="alert">{error}</Banner>}</> : <>
         <Field label="Why (optional)" value={why} onInput={(text) => setWhy(text.slice(0, WHY_MAX))} placeholder="Please check the numbers on page 2" disabled={sending} onEnter={() => void go()} />
+        {groups.state === "ready" && <GroupPick label="Group (optional)" groups={groups.groups} value={group} disabled={sending} onChange={setGroup} onEnter={() => void go()} />}
         <p class="shelf-says">Everyone who can open {team} will see {words ? "these words" : "this copy"}, the file's name, your name and what you write here. They can comment on it and save it. {words ? `Nothing is shared before you press Share file${words.sent.app ? `, and what you have in ${words.sent.app} stays as it is` : ""}.` : "Your own file stays where it is, and its folder isn't shown."}</p>
         {request && <p class="shelf-note" role={request.gone ? "status" : undefined}><Icon name="info" size={13} /><span>{request.gone ? "This request is closed. You can still share the file." : `This answers ${request.name}'s request: “${request.what}”`}</span></p>}
         {draft && <p class="shelf-note"><Icon name="info" size={13} />Your unsaved edits are not in this copy. Save the file first to include them.</p>}

@@ -131,6 +131,22 @@ describe("what was decided", () => {
     expect(ids(applyChange(five, base, { kind: "decide", decision: d(6) }))).toEqual(ids(five));
   });
 
+  it("takes the place of another, also in a full list, keeps what that one was, and gives the place back", () => {
+    const two = all(d(1), d(2, { was: { ...d(9) } })), put = applyChange(two, base, { kind: "decide", decision: d(3), instead: "msg_2" });
+    // Only the one before is kept, not the one before that.
+    expect(put.decided).toEqual([d(3, { was: d(2) }), d(1)]);
+    expect(parseEntry({ id: put.id, seq: 1, value: JSON.parse(JSON.stringify(entryValue(put))) })?.decided).toEqual(put.decided);
+    expect(applyChange(put, base, { kind: "undecide", id: "msg_3", back: d(2, { was: d(9) }) }).decided).toEqual(two.decided);
+    // Somebody took the new one off in the meantime: nothing comes back by itself. The one before is gone: it is not named any more.
+    expect(applyChange(all(d(1)), base, { kind: "undecide", id: "msg_3", back: d(2) }).decided).toEqual([d(1)]);
+    expect(applyChange(put, base, { kind: "undecide", id: "msg_2" }).decided).toEqual([d(3), d(1)]);
+    // Taken off by somebody else first: it is a decision like any other.
+    expect(applyChange(all(d(1)), base, { kind: "decide", decision: d(3), instead: "msg_2" }).decided).toEqual([d(3), d(1)]);
+    const full = all(...Array.from({ length: DECISIONS_MAX }, (_, n) => d(n + 1)));
+    expect(ids(applyChange(full, base, { kind: "decide", decision: d(7), instead: "msg_2" }))).toEqual(expect.arrayContaining(["msg_7", "msg_1"]));
+    expect(ids(applyChange(full, base, { kind: "decide", decision: d(7), instead: "msg_8" }))).toEqual(ids(full));
+  });
+
   it("checks each one a teammate wrote, and keeps the rest of the entry", () => {
     const raw = { id: "msg_1", seq: 2, text: "Yes", by: "usr_p", byName: "Priya", at: 5 };
     const bad = [{ id: "a/../b" }, { id: 3 }, { seq: 0 }, { seq: 1.5 }, { seq: "2" }, { text: "" }, { text: "\u200b" }, { text: 3 }, { by: "" }, { at: -1 }, { at: "now" }];
