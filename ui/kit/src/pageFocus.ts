@@ -46,9 +46,11 @@ export function keepPageFocus(doc: Document = document): () => void {
 
   const forget = () => { place = null; since = 0; clearTimeout(timer); timer = undefined; };
   const there = (p: FocusPlace) => p.el.isConnected && canFocus(p.el);
+  /** Focus is on nothing, or still on the control that is off: an engine takes it from there only when it next draws. */
+  const free = () => focusFree() || (!!place && doc.activeElement === place.el && !there(place));
   /** The place to go back to: what opened the layer, once that has closed. */
   const wanted = (): FocusPlace | null => (!layer || (layer.isConnected && !layer.closest("[inert],[hidden]")) ? place : opener ?? place);
-  const lost = (): FocusPlace | null => (byKey && place && !there(place) && focusFree() && doc.hasFocus() ? wanted() : null);
+  const lost = (): FocusPlace | null => (byKey && place && !there(place) && free() && doc.hasFocus() ? wanted() : null);
 
   const goTo = (p: FocusPlace): "same" | "near" | false => {
     const again = drawnAgain(p.el);
@@ -60,7 +62,7 @@ export function keepPageFocus(doc: Document = document): () => void {
     clearTimeout(timer);
     timer = undefined;
     if (!place) return;
-    if (!focusFree()) { since = 0; return; }
+    if (!free()) { since = 0; return; }
     if (there(place)) {
       // Back on after a pause: the keyboard was on it the whole time, as far as anybody could tell.
       if (since && byKey && !held && doc.hasFocus()) focusNear(place);
@@ -81,7 +83,7 @@ export function keepPageFocus(doc: Document = document): () => void {
   const watch = new MutationObserver((records) => {
     const mover = place?.el ?? left;
     if (mover && movedBack(mover, records)) since = 0;
-    else if (place && (timer ? there(place) : focusFree())) look();
+    else if (place && (timer ? there(place) : free())) look();
   });
   // Only while keys are in use and there is a place to keep: a page that is drawn all the time costs nothing otherwise.
   let watching = false;

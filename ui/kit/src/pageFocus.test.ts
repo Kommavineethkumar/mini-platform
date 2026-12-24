@@ -104,6 +104,13 @@ describe("the control turns itself off", () => {
     await pass(1);
     expect(at()).toBe("undo");
   });
+  it("hands on when it stays off and the engine has not taken the keyboard from it yet", async () => {
+    $("redo").disabled = true;
+    $("undo").focus(); key("Enter");
+    $("undo").disabled = true; $("redo").disabled = false;
+    await pass(BUSY_WAIT_MS + 60);
+    expect(at()).toBe("redo");
+  });
   it("hands on when it stays off", async () => {
     $("undo").focus(); key("Enter");
     turnOff("undo");
