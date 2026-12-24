@@ -1,7 +1,7 @@
 // What the morning reminder says of tonight: what the person planned for themselves, the shared dinner they cook, what they said
 // they bring to one, and one that nobody cooks yet. Someone else's cooking is no reason for a notice, nor is a dinner this person said they are not in for. Pure.
 import { dayInWords } from "./days";
-import { cooksText, type Dinner, type DinnersValue, isEatingOut, mine, readDinners } from "./dinners";
+import { cooksText, type Dinner, type DinnersValue, isEatingOut, mine, readDinners, readyText } from "./dinners";
 import { listed } from "./sentences";
 import type { Copy } from "./teamCopy";
 
@@ -23,6 +23,8 @@ export function tonightText(own: readonly { name: string }[], teams: readonly Co
   const said = [
     first && `${cook.length === 1 ? cooksText(first.cooks, first.me) : "You cook"} tonight: ${names(cook)}`,
     brings.length && `You bring ${names(brings)}${first ? "" : " tonight"}`,
+    // Only of one dinner: with several it would not be clear which.
+    !first && brings.length === 1 && brings[0]?.d.ready && `It is ${readyText(brings[0].d.ready)}`,
     own.length && `${cook.length || brings.length ? "In your own week" : "Tonight"}: ${names(own)}`,
     free.length && `Nobody cooks tonight yet${read === today ? "" : `, as of ${dayInWords(read, today)}`}: ${names(free)}`,
   ].filter((s) => typeof s === "string");
