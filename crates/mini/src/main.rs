@@ -42,6 +42,7 @@ mod appdev_watch;
 mod apppublish;
 mod appsign;
 mod apptest;
+mod apptry;
 mod completions;
 mod datacmd;
 mod doctor;
@@ -932,7 +933,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
 fn app(mut p: lexopt::Parser) -> Result<()> {
     let sub = match p.next()? {
         Some(Value(v)) => v.string()?,
-        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | test [<folder>] | schema | pack <folder> | sign <file.minipkg> --key FILE | publish <file.minipkg> --scope SCOPE | dev [<folder>]"),
+        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | test [<folder>] | try [<folder>] | call [<folder>] <action> | schema | pack <folder> | sign <file.minipkg> --key FILE | publish <file.minipkg> --scope SCOPE | dev [<folder>]"),
     };
     match sub.as_str() {
         "install" => app_install(p),
@@ -942,6 +943,8 @@ fn app(mut p: lexopt::Parser) -> Result<()> {
         "pack" => app_pack(p),
         "dev" => app_dev(p),
         "test" => apptest::run(p),
+        "try" => apptry::run_try(p),
+        "call" => apptry::run_call(p),
         "sign" => appsign::run(p),
         "publish" => apppublish::run(p),
         other => bail!("unknown app command `{other}`\n\n{USAGE}"),
@@ -1081,6 +1084,7 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
             Long("surfaces") => spec.surfaces.extend(p.value()?.string()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
             Long("pack-type") => spec.pack_type = Some(p.value()?.string()?),
             Long("script") => spec.script = true,
+            Long("stack") => spec.stack = Some(p.value()?.string()?),
             Long("start") => spec.start = Some(p.value()?.string()?),
             Long("sdk") => spec.sdk = Some(p.value()?.into()),
             Value(v) if !named => {

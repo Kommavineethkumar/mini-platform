@@ -939,7 +939,8 @@ impl Manifest {
             return Err(MiniError::invalid("version must be semver"));
         }
         self.host_range()?;
-        if self.data_version > 0 && self.entry.worker.is_none() {
+        // An app with its own server moves its own data when that server starts (mini-host service_data.rs).
+        if self.data_version > 0 && self.entry.worker.is_none() && !self.capabilities.iter().any(|c| c.id == "host.service" && c.constraints.get("confined") == Some(&Value::Bool(true))) {
             return Err(MiniError::invalid("dataVersion needs entry.worker: the data migration (`migrateData`) runs in the worker"));
         }
         if self.audience.as_deref().is_some_and(|a| !matches!(a, "any" | "person")) {
