@@ -98,7 +98,7 @@ function isSep(ch: string): boolean {
 }
 
 /** 32-bit bitmask of ASCII letters (a-z -> bits 0-25) and digits (0-9 -> bits 26-31 mod 6) for O(1) rejection. */
-function asciiMask(s: string): number {
+export function asciiMask(s: string): number {
   let mask = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -470,7 +470,8 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
  * for: its section moves first and it leads it, so Enter opens it rather than a fuzzy action match ("Settings" must open
  * Settings, not an agent action that mentions settings; "Revert layout to original", which the layout editor tells people to
  * type, must never run an agent action). An exact title wins at any length; a beginning needs 4+ characters. Exact beats a
- * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance").
+ * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance"); two
+ * apps keep the order they were ranked in, which is where what a person uses often counts.
  * The beginning of an app's name leads from its second letter ("te" opens Terminal): people start an app this way many times a day.
  * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox"), and
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
@@ -530,7 +531,10 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     for (let j = 0; j < g.items.length; j++) {
       const i = g.items[j];
       const r = rank(i);
-      if (r && (!best || r > best.r || (r === best.r && r === 1 && i.title.length < best.hit.title.length))) best = { gi, hit: i, r };
+      // Between two apps the one ranked first stays first (what is used often rises), not the one with the shorter name.
+      const beats = (b: { hit: PaletteItem; r: number }) => r > b.r
+        || (r === b.r && r === 1 && i.title.length < b.hit.title.length && !(i.kind === "app" && b.hit.kind === "app"));
+      if (r && (!best || beats(best))) best = { gi, hit: i, r };
     }
   }
   if (!best) return groups;

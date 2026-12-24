@@ -270,6 +270,44 @@ describe("the plan", () => {
   });
 });
 
+describe("what is still to book", () => {
+  it("is added with one line, booked from there with one undo, and says so on the trip", async () => {
+    const id = await tuscany();
+    await mount({ trip: id, tab: "bookings" });
+    expect(part("Still to book")).toContain("so nothing is forgotten");
+    await press("Add something to book");
+    const line = await type("Add something to book", "Hotel in Pisa"); await key(line, "Enter");
+    await type("Add something to book", "Train to Rome"); await key(line, "Enter");
+    expect(document.activeElement).toBe(line);
+    expect(part("Still to book")).toContain("Train to Rome");
+    // On a trip of one's own there is nobody else to do it.
+    expect(text()).not.toMatch(/Nobody|will book it/);
+    await press("I booked it: Hotel in Pisa");
+    expect([field("Title").value, field("Kind").value]).toEqual(["Hotel in Pisa", "stay"]);
+    await type("Booking code", "PISA9");
+    await save();
+    expect(part("Still to book")).not.toContain("Hotel in Pisa");
+    expect(focused()).toContain("Hotel in Pisa");
+    expect(text()).toContain("PISA9");
+    await press("Undo");
+    expect(part("Still to book")).toContain("Hotel in Pisa");
+    expect(text()).not.toContain("PISA9");
+    await press("More for Hotel in Pisa");
+    expect(has("I’ll book it")).toBe(false);
+    await press("Edit…");
+    expect(dialog()?.textContent).toContain("Edit what to book");
+    expect(dialog()?.textContent).not.toContain("Booking code");
+    await type("Title", "Hotel in Lucca"); await save();
+    expect(part("Still to book")).toContain("Hotel in Lucca");
+    await press("More for Train to Rome"); await press("Delete");
+    expect(part("Still to book")).not.toContain("Train to Rome");
+    // The list of trips says how much is left, and leads there.
+    await act(async () => { render(null, root); }); await mount();
+    await press("Still to book");
+    expect(part("Still to book")).toContain("Hotel in Lucca");
+  });
+});
+
 describe("bookings", () => {
   it("adds one, guesses its kind from the title, copies its code and shows it on the plan", async () => {
     await mount({ trip: await tuscany(), tab: "bookings" });
@@ -391,6 +429,54 @@ describe("packing", () => {
     expect(dialog()?.textContent).toContain("Beach week2 things");
     await press("Add the list");
     expect(text()).toContain("0 of 2 packed");
+  });
+});
+
+describe("calendar files", () => {
+  const FILE = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a@x\r\nDTSTART:20270515T093000\r\nSUMMARY:Flight TP 12 Lisbon to Pisa\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b@x\r\nDTSTART;VALUE=DATE:20270516\r\nSUMMARY:Market\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+  const choose = async (content: string, name = "trip.ics") => {
+    const input = document.querySelector<HTMLInputElement>("input[type=file]");
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([content], name)] });
+    await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle(20);
+  };
+  it("makes a trip from a file on the empty screen, opens it, and goes back to the list with Undo", async () => {
+    await mount();
+    await press("Import it");
+    await choose(FILE);
+    expect(dialog()?.textContent).toContain("1 booking and 1 thing on the plan to add.");
+    await press("Add 2 things");
+    expect(dialog()).toBeNull();
+    expect(text()).toContain("Trip in May 2027");
+    expect(text()).toContain("Flight TP 12 Lisbon to Pisa");
+    await press("Undo");
+    expect(text()).toContain("Where to next?");
+    expect(document.body.textContent).toContain("Took back the trip “Trip in May 2027”.");
+    await settle(120);
+    expect(document.body.textContent).not.toContain("not there any more");
+  });
+  it("adds to the open trip, and takes it back later from the window", async () => {
+    await mount({ trip: await tuscany() });
+    await press("More"); await press("Import a calendar file");
+    await choose("hello", "a.txt");
+    expect(dialog()?.textContent).toContain("This is not a calendar file.");
+    await choose(FILE);
+    await press("Add 2 things");
+    expect(text()).toContain("Market");
+    await press("More"); await press("Import a calendar file"); await press("Take them back");
+    expect(text()).not.toContain("Market");
+  });
+  it("exports with the codes left out until they are asked for", async () => {
+    const trip = await tuscany();
+    await run("trips.booking.add.v1", { trip, type: "stay", title: "Hotel", from: "2027-05-14", code: "HX7K2P" });
+    await mount({ trip });
+    await press("More"); await press("Export trip");
+    expect(dialog()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).toBe(false);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    await save();
+    expect(click).toHaveBeenCalledOnce();
+    click.mockRestore();
+    expect(document.body.textContent).toContain("Exported Tuscany.ics");
   });
 });
 
