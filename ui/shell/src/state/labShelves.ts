@@ -20,9 +20,9 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Versions and keeping track", ["versions", "another", "otherways", "carryapp", "apppics", "appnotes", "trailbuilder"]],
   ],
   [CANVAS_APP]: [
-    ["Drawing and arranging", ["sprout", "ports", "gaps", "measure", "turn", "borrow", "tidyup", "review", "lantern", "droplet", "pour", "listnotes", "boardthings"]],
+    ["Drawing and arranging", ["sprout", "ports", "measure", "turn", "borrow", "tidyup", "review", "lantern", "droplet", "pour", "listnotes", "boardthings"]],
     ["Diagrams", ["diagram", "flow", "loops"]],
-    ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "boardfind", "speakernotes", "outandback", "boardtime", "trailcanvas"]],
+    ["Frames and finding your way", ["tallies", "framehop", "focusframe", "peek", "speakernotes", "outandback", "boardtime", "trailcanvas"]],
     ["People on a board", ["rollcall", "edgemarks", "follow", "spotlight", "mapfaces", "cursorchat", "laser", "cheer", "dotvote", "boardtimer", "doorway"]],
     ["The Agent and bots", ["annotate", "tagbots", "outsideboards", "boardtalk"]],
   ],
@@ -44,6 +44,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Keeping order", ["pickseveral", "filenames", "clearcopies", "foldercheckpoint", "fileflags", "foldersetup", "copyacross"]],
     ["Pictures", ["editpicture", "picturesready", "cleanpapers", "lookphotos"]],
     ["PDFs", ["pdfpages", "smallpdf"]],
+    ["With other apps", ["filedrag", "filemake"]],
     ["With other people", ["foldernote", "sharedfiles"]],
   ],
   [NOTES_APP]: [
@@ -63,9 +64,9 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Making events", ["typeevent", "endearly", "repeatweek"]],
   ],
   [BROWSER_APP]: [
-    ["Reading", ["readerzoom", "typeset", "rewrite", "translate", "gathered", "lookagain", "comparepages", "pagelinks"]],
-    ["Quieter pages", ["cookienotices", "darkpages", "askwhere", "framerefused"]],
-    ["Doing things on a page", ["filldetails", "pagemarkup", "pageguide", "collectpage", "downloads"]],
+    ["Reading", ["readerzoom", "typeset", "rewrite", "translate", "lookagain", "comparepages", "pagelinks", "pagewords", "videonotes"]],
+    ["Quieter pages", ["cookienotices", "darkpages", "hideparts", "askwhere", "framerefused"]],
+    ["Doing things on a page", ["filldetails", "typedkept", "pageguide"]],
     ["Tabs and sound", ["sametab", "player", "enginesites"]],
     ["With the Agent", ["hands", "designpick", "practice"]],
     ["For people who make websites", ["pagechecks", "pagecalls", "xray", "exthole"]],

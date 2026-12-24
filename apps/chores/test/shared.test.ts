@@ -283,6 +283,20 @@ describe("the list", () => {
     expect(goneOps(room("2026-12-20"), TODAY)).toEqual([]);
     expect(goneOps(room("2026-11-20"), TODAY).map((o) => o.id)).toEqual([factsId(C), doneId(C, "2026-11-01", "Ben")]);
   });
+  it("lets go of old thanks, also of someone who only ever says thanks", () => {
+    const thanked = (who: string, day: string) => entry(thanksId(C, day, who), { name: who }, who);
+    const room = [entry(factsId(C), facts(), "Asha"), did("Ben", "2026-10-01"), thanked("Asha", "2026-10-01"), did("Ben", "2026-12-20"), thanked("Asha", "2026-12-20")];
+    expect(goneOps(room, TODAY).map((o) => o.id)).toEqual([thanksId(C, "2026-10-01", "Asha")]);
+  });
+  it("keeps the last days of each chore when there is no room left, whoever did it", () => {
+    const day = (n: number): string => new Date(Date.UTC(2026, 11, 24 - n)).toISOString().slice(0, 10), people = Array.from({ length: 10 }, (_, i) => `P${i}`);
+    const room = (days: number) => [entry(factsId(C), facts(), "Asha"), ...people.flatMap((p) => Array.from({ length: days }, (_, n) => did(p, day(n))))];
+    expect(goneOps(room(100), TODAY)).toEqual([]);
+    const full = room(160), go = new Set(goneOps(full, TODAY).map((o) => o.id)), left = full.filter((e) => !go.has(e.id));
+    // Two days, whole: the sixteen newest entries are of these.
+    expect(left.map((e) => keyOf(e.id)?.day).filter(Boolean).sort()).toEqual([...people.map(() => day(1)), ...people.map(() => day(0))]);
+    expect(one(left).round).toBe(TODAY);
+  });
   it("says when it is full", () => {
     expect(() => checkRoom(SHARED_MAX - 1)).not.toThrow();
     expect(() => checkRoom(SHARED_MAX)).toThrow("At most 60 chores can be shared in one place. Take one off the shared list first.");

@@ -156,6 +156,42 @@ describe("the card", () => {
     await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Asked Ben to look at Launch plan." }, heard: "Ben is coming." }));
     expect([root.querySelector("textarea"), said()]).toEqual([null, "Asked Ben to look at Launch plan. Ben is coming."]);
   });
+  it("opens on the computer what a teammate has open, and says it once", async () => {
+    const d = digest({ read: "all", people: [{ ...ben, at: { id: "i-7", title: "Launch plan" } }, priya] });
+    expect([parseMatesDigest(d), parseMatesDigest({ ...d, people: [{ ...ben, at: { id: "i 7", title: "x" } }] })?.people]).toEqual([d, [ben]]);
+    await show(d);
+    await press("Write to someone");
+    await show({ ...d, last: { cmd: "c1", ok: true, say: "" } });
+    await press("Ben");
+    expect(root.textContent?.match(/Launch plan/g)).toHaveLength(1);
+    await press("Open it on your computer");
+    expect(sent[1]).toEqual({ mates: 1, place: "p-1", cmd: "c2", press: "go", to: "m-1", item: "i-7" });
+    expect(parseMatesWire(sent[1])).toEqual(sent[1]);
+    await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Launch plan is open on your computer." } }));
+    expect([root.querySelector("textarea"), said()]).toEqual([null, "Launch plan is open on your computer."]);
+  });
+  it("has the computer follow one who is here, says so on the card, and stops", async () => {
+    const all = digest({ read: "all" });
+    await show(all);
+    await press("Write to someone");
+    await show({ ...all, last: { cmd: "c1", ok: true, say: "" } });
+    await press("Priya");
+    expect(button("Follow Priya on your computer")).toBeUndefined();
+    await press("Back");
+    await press("Ben");
+    await press("Follow Ben on your computer");
+    expect(sent[1]).toEqual({ mates: 1, place: "p-1", cmd: "c2", press: "follow", to: "m-1" });
+    expect([parseMatesWire(sent[1]), parseMatesWire({ ...sent[1], to: "a b" })]).toEqual([sent[1], null]);
+    const led = digest({ read: "all", follows: "m-1", last: { cmd: "c2", ok: true, say: "Ben is in Launch plan in Canvas." } });
+    expect([parseMatesDigest(led), parseMatesDigest({ ...led, follows: "m-9" })?.follows]).toEqual([led, undefined]);
+    await show(led);
+    expect(root.querySelector("#mt-led")?.textContent).toBe("Your computer follows Ben.");
+    await press("Stop following");
+    expect(sent[2]).toEqual({ mates: 1, place: "p-1", cmd: "c3", press: "stop" });
+    expect(parseMatesWire(sent[2])).toEqual(sent[2]);
+    await show({ ...led, follows: undefined, last: { cmd: "c3", ok: true, say: "Your computer no longer follows Ben." } });
+    expect([root.querySelector("#mt-led"), said()]).toEqual([null, "Your computer no longer follows Ben."]);
+  });
   it("cannot be opened while the computer is away", async () => {
     await show(digest(), false);
     expect([button("Write to someone").disabled, said()]).toEqual([true, "Waiting for your computer."]);

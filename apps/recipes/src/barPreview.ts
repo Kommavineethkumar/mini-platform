@@ -8,16 +8,17 @@
 // ask first, an app that is not installed).
 //
 // Since one undo came to Recipes (undo.ts), the strip also says whether Undo in the bar can take a pause or a resume back,
-// and that a run can't be.
+// and that of a run only the steps that can be undone come back.
 //
 // Pure: worked out only from what the view already holds (the recipes, routines and installed actions as last listed).
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
+import { notHere } from "./whyFailed";
 import {
   type Mode, type Recipe, type Routine, type SideEffect,
   BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, stepAllowed, describeSchedule, describeWhen, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
 import { isQuestion } from "./question";
-import { nextRunOf } from "./skip";
+import { ended, nextRunOf } from "./skip";
 import { EACH_ASKS, eachAsks, eachLong, whenWords } from "./stepEach";
 import { fillFor, needsEvent } from "./events";
 import { eventOf } from "./when";
@@ -27,7 +28,7 @@ export interface DryAsk { action: string; input: Readonly<Record<string, string 
 
 /** A routine as the view lists it: the stored routine, with the host's next run when known. */
 export type DryRoutine = Pick<Routine, "id" | "label" | "recipeId" | "enabled" | "schedule" | "tzOffsetMinutes" | "inputs" | "allow">
-  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil" | "when" | "triggerOnEvent" | "eventInputs">>
+  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil" | "endsAt" | "when" | "triggerOnEvent" | "eventInputs">>
   & { host?: { nextAt?: number | null; pausedReason?: string | null } };
 
 /** What the view holds when the shell asks. */
@@ -132,8 +133,8 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
     const side = OWN_SIDE[step.action] ?? sides.get(step.action);
     if (!side) {
       if (!inventoryKnown) { out.push({ name, fate: "unknown", why: "Recipes hasn't listed the installed apps yet, so it can't tell" }); continue; }
-      if (step.onFail === "carry") { out.push({ name, fate: "without", why: "left out: its app is not installed" }); continue; }
-      out.push({ name, fate: "missing", why: "no installed app provides it, so the run would stop here" });
+      if (step.onFail === "carry") { out.push({ name, fate: "without", why: `left out: ${notHere(step.action)}` }); continue; }
+      out.push({ name, fate: "missing", why: `${notHere(step.action)}, so the run would stop here` });
       stopped = true;
       continue;
     }
@@ -234,7 +235,7 @@ function routineRun(ask: DryAsk, ctx: RecipesDryContext) {
 }
 
 function nextOf(r: DryRoutine, ctx: RecipesDryContext): number | null {
-  return nextRuns(r.schedule, r.tzOffsetMinutes, ctx.now, 1)[0] ?? null;
+  return nextRuns(r.schedule, r.tzOffsetMinutes, ctx.now, 1).find((t) => ended(r, ctx.now) || t < (r.endsAt ?? Infinity)) ?? null;
 }
 
 function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryContext) {
@@ -308,7 +309,7 @@ export function dryUndo(run: RecipesDryRun): string | null {
       : run.reason ? "For 10 minutes, Undo in the bar can pause it again, if it has not changed since, but the note on why it was paused would not come back."
         : "For 10 minutes, Undo in the bar can pause it again, if it has not changed since.";
     case "run":
-    case "routineRun": return "Undo in the bar can't take a run back: its steps may already have reached other apps.";
+    case "routineRun": return "For 10 minutes, Undo in the bar takes back the steps that can be undone. The others stay as they are.";
     case "heartbeat": return "Undo in the bar can't take this back: the message would already be in the chat.";
     case "refused": return null;
   }

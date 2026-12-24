@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.15.1",
+  "version": "0.17.0",
   "publisher": {"id": "mini", "name": "Mini"},
   "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on, say in a line how it went or find a time to do it together.",
   "audience": "person",
@@ -15,7 +15,7 @@
     {"id": "storage.kv", "reason": "Keep your habits and what you ticked on this device"},
     {"id": "schedule", "reason": "Tell you in the evening when a habit is still left"},
     {"id": "notify", "reason": "Show the evening reminder"},
-    {"id": "actions.invoke", "reason": "See how much you reviewed in Flashcards and which blocks you finished in Focus, for a habit you let tick itself", "actions": ["flashcards.answered.v1", "focus.digest.list.v1"]}
+    {"id": "actions.invoke", "reason": "See how much you reviewed in Flashcards and which blocks you finished in Focus, for a habit you let tick itself. Add a time to do a habit together to your Schedule when you ask for it", "actions": ["flashcards.answered.v1", "focus.digest.list.v1", "schedule.event.create.v1"]}
   ],
   "actions": [
     {
@@ -489,6 +489,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": { "type": "object", "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.", "properties": { "action": { "type": "string" }, "input": { "type": "object", "properties": { "id": { "type": "string" }, "date": { "type": "string" }, "skip": { "type": "boolean" } } }, "title": { "type": "string" } }, "required": ["action", "input", "title"] },
           "habit": {
             "type": "object",
             "properties": {
@@ -891,7 +892,7 @@
           "name": {"type": "string", "description": "The habit's name, or a part of it that fits only one.", "maxLength": 200}
         }
       },
-      "output": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]},
+      "output": {"type": "object", "properties": {"undo": { "type": "object", "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.", "properties": { "action": { "type": "string" }, "input": { "type": "object", "properties": { "id": { "type": "string" }, "date": { "type": "string" }, "skip": { "type": "boolean" } } }, "title": { "type": "string" } }, "required": ["action", "input", "title"] },"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]},
       "sideEffect": "destructive",
       "handler": "worker"
     },
@@ -1001,9 +1002,81 @@
       "handler": "worker"
     },
     {
+      "id": "habits.reminder.set.v1",
+      "title": "Turn the evening reminder for habits on or off",
+      "description": "Turns Habits' own evening reminder on or off, and sets its time. It says how many habits are left today. Use this when the person asks to be told about their habits each evening. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "description": "When it comes, on a 24-hour clock, like 20:00. Leave it out to keep the time as it is."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time it is set to, like 20:00, also while it is off."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Habits' own actions and its input, with what it does. Null when it was so already."
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns your evening reminder for habits on or off"
+      }
+    },
+    {
       "id": "habits.remind.v1",
-      "title": "Send the evening reminder",
-      "description": "Scheduled once a day while the person has the evening reminder on: tells them how many habits are left today, at most once a day. Only Habits itself can run it.",
+      "title": "For Mini's own timer: send the evening reminder",
+      "description": "For Mini's own timer: once a day while the evening reminder is on, tells the person how many habits are left today. Only Habits itself can run it. To remind the person, use habits.reminder.set.v1.",
       "input": {"type": "object", "properties": {}},
       "output": {"type": "object", "properties": {"sent": {"type": "boolean"}}, "required": ["sent"]},
       "sideEffect": "local",

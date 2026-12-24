@@ -20,7 +20,7 @@ import { instanceKey } from "../state/widgetsModel";
 import { must } from "../testSupport";
 import { runChordsFor } from "./runKeys";
 import { cardStep, WidgetGlance } from "./WidgetGlance";
-import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGETS_ALL, WIDGETS_LOOK, WIDGETS_ONE } from "./widgetGlanceCommands";
+import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGETS_ALL, WIDGETS_LOOK, WIDGETS_ONE, widgetOfCommand } from "./widgetGlanceCommands";
 
 const app = (id: string, name: string, title: string): InstalledApp => ({
   id, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, source: "test", sha256: "", installedAt: 0, dir: "",
@@ -133,6 +133,10 @@ describe("the sheet", () => {
 });
 
 describe("its command and key", () => {
+  it("a row whose command is an app's own, not a name, is no widget and does not break the panel beside the list", () => {
+    expect(widgetOfCommand({ id: "new" })).toBeUndefined();
+    expect(widgetOfCommand(undefined)).toBeUndefined();
+  });
   const chord = canonical(platformKeys(shortcutOs)[WIDGET_GLANCE] ?? "", shortcutOs);
   const listed = (name: string) => WIDGET_GLANCE_PALETTE_COMMANDS.find((c) => c.name === name)?.available();
 

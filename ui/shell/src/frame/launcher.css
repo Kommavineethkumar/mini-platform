@@ -125,3 +125,4 @@
 @media (max-width: 720px) {
   .lc-panel { --lc-top: max(calc(var(--safe-top) + 8px), var(--traffic-clear)); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100 * var(--dvh) - var(--lc-top) - 8px - var(--bottom-inset)); }
 }
+@media (forced-colors: active) { .lc-panel { border: 1px solid CanvasText; } }

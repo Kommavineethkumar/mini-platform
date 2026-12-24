@@ -47,6 +47,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .old .mini-disc-head { color: var(--muted); }
 .old .mini-disc-body { padding-inline: 0; }
 .days { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+/* What a search comes to belongs to the box above it. */
+.found { margin-top: calc(var(--sp-2) * -1); font-size: var(--fs-sm); text-wrap: pretty; }
 .day { padding: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 /* A long note does not push the other costs away. */
 .days .mini-lr-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
@@ -150,6 +152,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .explain tfoot :is(td, th) { border-top-color: var(--hair3); font-weight: var(--fw-semibold); }
 
 @media (forced-colors: active) {
+  .card-list, .who { border: 1px solid CanvasText; }
   .scale, .budget { border: 1px solid CanvasText; }
   .scale > span, .budget > span { background: CanvasText; forced-color-adjust: none; }
 }

@@ -1,9 +1,10 @@
 // Several people's Minis over one team: what sharing a trip does to each one's storage, and what happens when two of them change
 // something at once, lose the connection, or lose the trip.
-import { handOver, takeBack } from "../src/leaving";
+import { giveUpSeats, handOver, takeBack, takeSeats } from "../src/leaving";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
+import { type Invoke, putOn } from "../src/alongside";
 import { addBring, giveBring, tickBring, updateBring } from "../src/bring";
 import type { TripRow } from "../src/core";
 import { goneWords } from "../src/DeletedThings";
@@ -13,6 +14,7 @@ import { shownOf } from "../src/team";
 import { type Made, TeamTrips } from "../src/teamRooms";
 import worker, { type Actions, type TripOut, type Undo } from "../src/worker";
 import { fakeSchedule } from "./schedule";
+import { schedule } from "./neighbourApps";
 import { misfit, type Schema } from "./schema";
 import { later, type Person, Team } from "./teamHarness";
 
@@ -25,10 +27,13 @@ class Mini {
   /** What the team was told that this person did. */
   readonly did: string[] = [];
   readonly trips: TeamTrips;
+  /** Their own Schedule. */
+  readonly calendar = schedule();
+  readonly invoke: Invoke = (action, input) => (this.calendar.actions[action as keyof Mini["calendar"]["actions"]] as (i: unknown) => Promise<never>)(input);
   private active: (on: boolean) => void = () => {};
   constructor(readonly person: Person) {
     this.host = createTestHost({ manifest, ...(team.kind === "project" ? { context: { workspace: "local:ws_1", project: "p1" } } : {}) });
-    this.trips = new TeamTrips({ cap: this.host.ctx.cap, collab: person.collab, changed: () => {}, tell: (t) => this.told.push(t), did: (id, words) => this.did.push(`${id} ${words}`), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
+    this.trips = new TeamTrips({ cap: this.host.ctx.cap, collab: person.collab, invoke: this.invoke, changed: () => {}, tell: (t) => this.told.push(t), did: (id, words) => this.did.push(`${id} ${words}`), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
     going.push(this.trips.start());
   }
   look(on: boolean): void { this.active(on); }
@@ -760,6 +765,14 @@ describe("a change", () => {
     await seen(asha);
     expect((await asha.full(lisbon)).bookings[0]).toMatchObject({ code: "HX7K2P", note: "Late arrival", onlyYou: true });
     expect((await ben.full(lisbon)).bookings[0]).toMatchObject({ codeWith: "Asha", hasCode: false });
+    // Another computer of hers does not have the code. A change there does not say that nobody has it.
+    const desktop = mini("u1", "Asha");
+    await until(async () => (await desktop.rows()).some((t) => t.id === lisbon && !t.shared?.unread));
+    await desktop.here("trips.booking.update.v1", { trip: lisbon, item, note: "Late arrival, after 11" });
+    await seen(ben);
+    expect((await ben.full(lisbon)).bookings[0]).toMatchObject({ note: "Late arrival, after 11", codeWith: "Asha", hasCode: false });
+    await seen(asha);
+    expect((await asha.full(lisbon)).bookings[0]).toMatchObject({ note: "Late arrival, after 11", code: "HX7K2P", onlyYou: true });
     // Asha changes the code, still for herself; then gives it to everyone.
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, code: "NEW22" });
     expect(JSON.stringify([...team.room(`trip.${lisbon}`).values()])).not.toContain("NEW22");
@@ -1011,7 +1024,20 @@ describe("whom a booking is for", () => {
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, freeSeats: 1 });
     expect(await there(other, "Van")).toMatchObject({ freeSeats: 1 });
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, freeSeats: 0 });
-    expect(await there(other, "Van")).not.toHaveProperty("freeSeats");
+    // Whoever has a seat still comes with it.
+    expect(await there(other, "Van")).toMatchObject({ freeSeats: 0 });
+    // Who stays at home leaves it, and takes it again only while it is free. Whose car it is stays in it, whoever booked it.
+    const seats = await other.trips.run((ctx) => giveUpSeats(ctx, lisbon));
+    expect(seats).toEqual([{ id: item, title: "Van" }]);
+    expect(await asha.trips.run((ctx) => giveUpSeats(ctx, lisbon))).toEqual([]);
+    await there(has, "Van");
+    await take(has);
+    await there(other, "Van");
+    expect(await other.trips.run((ctx) => takeSeats(ctx, lisbon, seats))).toBe("No seat is free any more in “Van”.");
+    await has.here("trips.booking.update.v1", { trip: lisbon, item, forMe: false });
+    await there(other, "Van");
+    expect(await other.trips.run((ctx) => takeSeats(ctx, lisbon, seats))).toBeUndefined();
+    expect((await there(other, "Van"))?.for).toHaveLength(2);
     // It is only about a car that is for some of them.
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, freeSeats: 2 });
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, for: [] });
@@ -1126,6 +1152,9 @@ describe("the end of it", () => {
     expect(ben.trips.canStop(lisbon)).toBe(false);
     expect(await said(ben.trips.stop(lisbon))).toContain("Only whoever shared this trip");
     expect(await said(asha.run("trips.delete.v1", { trip: lisbon }))).toBe("“Lisbon” is shared with Mini HQ. Stop sharing it first.");
+    // Schedule takes days within the next year only.
+    const today = localDay(Date.now()), from = addDays(today, 30), to = addDays(today, 33);
+    expect(await putOn(ben.invoke, { id: lisbon, name: "Lisbon", from, to }, today)).toBe(true);
     await asha.trips.stop(lisbon);
     const mine = await asha.full(lisbon);
     expect(mine.trip.shared).toBeUndefined();
@@ -1137,6 +1166,9 @@ describe("the end of it", () => {
     expect(more).toEqual([]);
     expect(left).toMatchObject({ name: "Lisbon" });
     expect(left?.shared).toBeUndefined();
+    // The days he put on his Schedule are for the trip he has now.
+    await until(() => [...ben.calendar.held.values()].some((e) => e.value.from?.back?.params?.trip === left?.id));
+    expect(ben.calendar.days).toEqual([`Lisbon ${from}..${to}`]);
     const own = await ben.full(left?.id ?? "");
     expect(own.ideas.map((e) => e.text)).toEqual(["Fado"]);
     expect(own.bookings.map((b) => [b.title, b.code])).toEqual([["Dinner", "BEN1"]]);
@@ -1327,7 +1359,7 @@ it("keeps nothing of a code that somebody has for themselves, and gives it back 
   await until(() => team.openFor("Ben").includes(`trip.${lisbon}`));
   await ben.here("trips.remove.v1", { trip: lisbon, items: [idOf(await ben.full(lisbon), "Hotel Alma")] });
   expect(team.room(`trip.${lisbon}-past`).size).toBe(1);
-  expect(JSON.stringify([...team.room(`trip.${lisbon}-past`).values()])).not.toMatch(/HX7K2P|351/);
+  expect(JSON.stringify([...team.room(`trip.${lisbon}-past`).values()])).not.toMatch(/HX7K2P|\+351/);
   await asha.trips.writer().fresh(lisbon);
   const past = ben.trips.past(lisbon);
   await past?.open();

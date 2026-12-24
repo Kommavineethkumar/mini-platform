@@ -291,6 +291,14 @@ describe("connector operations", () => {
     expect(reattachOps(loose, id("a:3"), "to", { shape: id("a:2") })).toEqual([{ op: "update", id: "a:3", patch: { to: { shape: "a:2", side: "auto" } } }]);
   });
 
+  it("quick-adds a shape that can be moved from one that is locked", () => {
+    const doc = docOf([["a:1", box({ locked: true, textSize: "large", text: "Start" })]]);
+    const next = transact(doc, need(quickAddOps(world(doc), id("a:1"), "right", { shape: id("n:1"), line: id("n:2") }))).doc;
+    expect("locked" in need(next.get(id("n:1")))).toBe(false);
+    expect(next.get(id("n:1"))).toMatchObject({ textSize: "large" });
+    expect(next.get(id("a:1"))).toEqual(doc.get(id("a:1")));
+  });
+
   it("quick-adds a connected copy beside a shape, and a second one beside the first rather than on top of it", () => {
     const doc = docOf([["a:1", box({ kind: "diamond", w: 120, h: 80, fill: "ok", text: "Start" })]]);
     const ops = need(quickAddOps(world(doc), id("a:1"), "right", { shape: id("n:1"), line: id("n:2") }));

@@ -24,7 +24,7 @@ export function changedFiles(run: Pick<Run, "steps" | "files" | "dryRun">): stri
   for (const step of run.steps) {
     const path = step.diff?.path;
     if (!path) continue;
-    if (step.status === "ok" && !step.simulated && !step.blocked && !step.unsettled) out.add(path);
+    if (step.status === "ok" && !step.simulated && !step.blocked && !step.unsettled && step.check?.state !== "nothing") out.add(path);
     else unconfirmed.add(path);
   }
   for (const file of run.files ?? []) {
@@ -96,11 +96,11 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
     // biome-ignore lint/a11y/useSemanticElements: a named set of presses in the transcript, not a form's fieldset
     <div class="pn-results" role="group" aria-label="What this run left">
       {files.length > 0 && (
-        <Card kind="files" lead={<Icon name="file" size={14} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="files" lead={<Icon name="file" size={14} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="See the steps" onOpen={inspect} />
       )}
       {/* An answer about sources a person gathered names each of them under it, as something to open (PutBack.tsx). */}
       {hosts.length > 0 && !run.askedIn && (
-        <Card kind="sources" lead={<Icon name="book" size={14} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="sources" lead={<Icon name="book" size={14} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="See the steps" onOpen={inspect} />
       )}
     </div>
   );

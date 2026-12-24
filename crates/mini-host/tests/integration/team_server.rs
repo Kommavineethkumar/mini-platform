@@ -40,6 +40,7 @@ async fn send(method: &str, url: String, token: &str, kind: &str, body: Vec<u8>)
         let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into();
         let mut r = match method.as_str() {
             "GET" => a.get(&url).header("Authorization", &auth).call(),
+            "DELETE" => a.delete(&url).header("Authorization", &auth).call(),
             "PUT" => a.put(&url).header("Authorization", &auth).header("Content-Type", &kind).send(&body[..]),
             _ => a.post(&url).header("Authorization", &auth).header("Content-Type", &kind).send(&body[..]),
         }
@@ -180,6 +181,18 @@ async fn two_members_share_one_app_server_on_their_portal() {
     let (ben_token, r) = ben.open().await;
     let v = call("GET", ben.url(&format!("{}/names", proxy(&r))), &ben_token, Value::Null).await;
     assert_eq!(v["names"], json!(["Tea", "Rice"]));
+
+    // Ben leaves the workspace: Mini says so, and never opens an empty copy that his team would not see.
+    let members = call("GET", format!("{api}/workspaces/{ws}/members"), &op, Value::Null).await;
+    let id = members["members"].as_array().unwrap().iter().find(|m| m["email"] == "ben@acme.test").unwrap()["userId"].as_str().unwrap().to_string();
+    call("DELETE", format!("{api}/workspaces/{ws}/members/{id}"), &op, Value::Null).await;
+    for _ in 0..2 {
+        let (_, r) = ben.open().await;
+        // Before Mini has heard of it from the Portal the app's server says why; once it has, the workspace itself is gone.
+        let e = &r.1["error"];
+        let said = e["detail"]["reason"] == "team_left" || e["message"] == "This view's workspace or project is no longer available.";
+        assert!(r.0 == 403 && said, "{}", r.1);
+    }
     portal.shutdown().await;
 }
 

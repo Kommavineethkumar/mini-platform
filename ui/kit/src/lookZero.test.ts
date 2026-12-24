@@ -18,6 +18,15 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A page's picture that turns from before to now, in the Editor and the Agent (pageShot.css).
+  ".mini-pageshot{position: relative;display: block;width: 100%;max-height: 300px;padding: 0;border: 0;border-radius: var(--r-md);overflow: hidden;background: var(--fill);cursor: pointer;}",
+  '.mini-pageshot::after{content: "";position: absolute;inset: 0;border-radius: inherit;box-shadow: inset 0 0 0 var(--bw) var(--hair);}',
+  ".mini-pageshot img{position: absolute;inset: 0;width: 100%;height: 100%;object-fit: cover;object-position: top;}",
+  ".mini-pageshot-was{opacity: 0;}",
+  '.mini-pageshot[data-side="was"] .mini-pageshot-was{opacity: 1;}',
+  ".mini-pageshot-spot{position: absolute;box-sizing: content-box;margin: calc(-1 * var(--sp-15));padding: var(--sp-1);border: 2px solid var(--accent);border-radius: var(--r-sm);}",
+  ".mini-pageshot:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: 1px;}",
+  '@media (prefers-reduced-motion: no-preference){:root:not([data-motion="reduced"]) .mini-pageshot-was{transition: opacity var(--dur-slow) var(--ease);}}',
   // A list with a box to type in, for a widget with many choices (choicePick.css).
   ".mini-find-in{flex: none;display: flex;align-items: center;gap: var(--sp-2);min-height: var(--hit-lg);margin-bottom: var(--sp-1);padding: 0 var(--sp-2);border-bottom: var(--bw) solid var(--hair2);color: var(--muted);}",
   ".mini-find-in input{flex: 1;min-width: 0;border: 0;outline: none;background: none;color: var(--ink);font: inherit;}",
@@ -495,6 +504,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta{order: 0;width: auto;margin-inline-start: auto;}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
+  // A short second text of a menu row goes to its next line whole under a finger (tokens.css).
+  ':root[data-pointer="coarse"] .mi:not(.mi-stack) .mi-sub{display: inline-block;max-width: 100%;}',
   // The "+3" after the faces has no ring under a finger (tokens.css).
   ':root[data-pointer="coarse"] .presence-more{margin-left: 0;}',
   ':root[data-pointer="coarse"] .presence-more:not(:hover, :active){border-color: transparent;background: transparent;}',

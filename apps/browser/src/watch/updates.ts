@@ -3,10 +3,12 @@
 // look. It runs after every check and at the time it asked for, whichever comes first.
 //
 // "Looked at" is one time per watch, kept here for all of Mini: a change seen on any screen is seen on every one.
-import { noticeText as summaryText, plan, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
-import type { Watch, WatchEvent } from "./core/types";
+import { DND_AGAIN_MS, noticeText as summaryText, plan, quietUntil, readPrefs, readTold, type Dnd, type PageChange } from "../core/updateSummary";
+import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
+import { tellsPerson, type Watch, type WatchEvent } from "./core/types";
 import { get, readEvents, readWatches } from "./store";
 import { noticeText, type TellCtx } from "./tell";
+import { priceWords } from "./core/shop";
 
 export interface UpdatesCtx extends TellCtx { settings?: Record<string, unknown> }
 
@@ -22,6 +24,8 @@ export interface PageUpdate {
   title: string;
   ask: string;
   quote?: string;
+  /** Of a price or stock, what it is now in Mini's words: a page's line of prices has the crossed-out one too. */
+  now?: string;
   added?: string[];
   gone?: string[];
   at: number;
@@ -45,7 +49,7 @@ const seenOf = (raw: unknown): Seen => {
 interface News { watch: Watch; first: WatchEvent; last: WatchEvent; times: number; seenAt: number }
 /** The matches of each watch since the person looked. Those of a watch that is gone, or that another feature tells of, are left out. */
 function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: Seen): News[] {
-  const byId = new Map(watches.filter((w) => w.tell !== "quiet").map((w) => [w.id, w])), out = new Map<string, News>();
+  const byId = new Map(watches.filter(tellsPerson).map((w) => [w.id, w])), out = new Map<string, News>();
   for (const e of events) {
     const watch = byId.get(e.watch.id), seenAt = seen[e.watch.id] ?? watch?.createdAt ?? 0;
     if (e.kind !== "match" || !watch || e.at <= seenAt) continue;
@@ -58,47 +62,66 @@ function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: 
 const says = (n: News): string => n.last.added?.join("\n") || n.last.quote || `-${n.last.gone?.join("\n") ?? ""}`;
 const was = (n: News): string => n.first.gone?.join("\n") || "";
 
+/** The part's name first, where only a part of the page is watched. */
+const nameOf = (w: Watch, e: WatchEvent): string => { const page = w.title || e.watch.title; return w.part ? `${w.part.name}, ${page}` : page; };
 const updateOf = ({ watch: w, last: e, times, seenAt }: News): PageUpdate => ({
-  id: w.id, url: w.url, title: w.title || e.watch.title, ask: w.ask, at: e.at, seenAt, times, rightAway: w.tell === "notice", goesOn: w.status === "on" || w.status === "paused",
-  ...(e.quote ? { quote: e.quote } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
+  id: w.id, url: w.url, title: nameOf(w, e), ask: w.ask, at: e.at, seenAt, times, rightAway: w.tell === "notice", goesOn: w.status === "on" || w.status === "paused",
+  ...(e.quote ? { quote: e.quote } : {}), ...(w.rule.kind === "stock" ? { now: "It can be bought now" } : w.rule.kind === "price" && e.price ? { now: `It costs ${priceWords(e.price)} now` } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
 });
 const changeOf = (n: News): PageChange => ({
-  watch: n.watch.id, title: n.watch.title || n.last.watch.title, url: n.watch.url, now: says(n), was: was(n), at: n.last.at, seenAt: n.seenAt,
+  watch: n.watch.id, title: nameOf(n.watch, n.last), url: n.watch.url, now: says(n), was: was(n), at: n.last.at, seenAt: n.seenAt,
   rightAway: n.watch.tell === "notice", says: noticeText(n.last, n.watch),
 });
 
 async function readNews(ctx: UpdatesCtx): Promise<{ watches: Watch[]; news: News[] }> {
-  const [watches, events, seen] = await Promise.all([readWatches(ctx), readEvents(ctx), get<unknown>(ctx, UPDATES_KV.seen)]);
+  const [all, events, seen, never] = await Promise.all([readWatches(ctx), readEvents(ctx), get<unknown>(ctx, UPDATES_KV.seen), get<unknown>(ctx, NEVER_KV_KEY)]);
+  // A site the person has since put on the list Mini never keeps pages of is not spoken of either.
+  const hosts = readNeverList(never), watches = all.filter((w) => !onNeverList(w.url, hosts));
   return { watches, news: newsOf(watches, events, seenOf(seen)) };
 }
 export const readUpdates = async (ctx: UpdatesCtx): Promise<PageUpdate[]> => (await readNews(ctx)).news.map(updateOf);
+/** The same, and how many pages are being watched: what a place says when nothing is new. */
+export async function readUpdatesAndWatching(ctx: UpdatesCtx): Promise<{ updates: PageUpdate[]; watching: number }> {
+  const { watches, news } = await readNews(ctx);
+  return { updates: news.map(updateOf), watching: watches.filter((w) => w.status === "on" && tellsPerson(w)).length };
+}
 
 const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
 async function swap(ctx: UpdatesCtx, key: string, seen: unknown, value: unknown): Promise<boolean> {
   return !!(await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(seen) }, entries: { [key]: value } }))?.swapped;
 }
 
-/** Marks watches as looked at now, or puts them back as they were before any look since their last news. Answers how many. */
-export async function setSeen(ctx: UpdatesCtx, ids: readonly string[], seen: boolean): Promise<number> {
+/**
+ * Marks watches as looked at, or puts them back as they were before any look since their last news. Answers how many. `upTo` is the time
+ * of the newest news the person had in front of them: what was found after it stays new.
+ */
+export async function setSeen(ctx: UpdatesCtx, ids: readonly string[], seen: boolean, upTo = Date.now()): Promise<number> {
   for (let i = 0; i < TRIES; i++) {
     const [raw, watches, events] = await Promise.all([get<unknown>(ctx, UPDATES_KV.seen), readWatches(ctx), readEvents(ctx)]);
     const here = new Set(watches.map((w) => w.id)), pages = Object.fromEntries(Object.entries(seenOf(raw)).filter(([id]) => here.has(id)));
     for (const id of ids) {
       const last = events.filter((e) => e.kind === "match" && e.watch.id === id).at(-1);
-      pages[id] = seen ? Date.now() : last ? last.at - 1 : pages[id] ?? 0;
+      pages[id] = seen ? Math.max(pages[id] ?? 0, Math.min(upTo, Date.now())) : last ? last.at - 1 : pages[id] ?? 0;
     }
     if (await swap(ctx, UPDATES_KV.seen, raw, { v: 1, pages })) return ids.length;
   }
   throw Object.assign(new Error("What you looked at kept changing. Try again."), { code: "conflict" });
 }
 
+/** Mini's own Do Not Disturb. A host without `notify/dnd` still holds native notices back itself. */
+const dndNow = (ctx: UpdatesCtx): Promise<Dnd> => ctx.cap("notify", "dnd", {}).then((d) => ({ on: d?.on === true, until: typeof d?.until === "number" ? d.until : null }), () => ({ on: false, until: null }));
+/** When quiet hours and Do Not Disturb are both over, or when to ask again where the latter has no end. Null: a notice may go out now. */
+export async function silentUntil(ctx: UpdatesCtx): Promise<number | null> {
+  const now = Date.now(), quiet = quietUntil(now, readPrefs(ctx.settings).quiet), dnd = await dndNow(ctx);
+  return dnd.on ? Math.max(quiet ?? 0, dnd.until !== null && dnd.until > now ? dnd.until : now + DND_AGAIN_MS) : quiet;
+}
+
 /** Tells the person what is due and asks to be woken for the next. What was told is kept before it is sent: twice is worse than a notice lost to a crash. `also`: another time to be woken at. */
 export async function tellPerson(ctx: UpdatesCtx, also: number | null = null): Promise<{ sent: number; wakeAt: number | null }> {
-  // A host without `notify/dnd` still holds native notices back itself.
-  const dnd: Dnd = await ctx.cap("notify", "dnd", {}).then((d) => ({ on: d?.on === true, until: typeof d?.until === "number" ? d.until : null }), () => ({ on: false, until: null }));
+  const dnd = await dndNow(ctx);
   for (let i = 0; i < TRIES; i++) {
     const { watches, news } = await readNews(ctx), raw = await get<unknown>(ctx, UPDATES_KV.told), now = Date.now();
-    const watching = news.length > 0 || watches.some((w) => w.status === "on" && w.tell !== "quiet");
+    const watching = news.length > 0 || watches.some((w) => w.status === "on" && tellsPerson(w));
     const p = plan(news.map(changeOf), readTold(raw, now), readPrefs(ctx.settings), now, dnd, watching);
     if (JSON.stringify(p.told) !== JSON.stringify(raw) && !(await swap(ctx, UPDATES_KV.told, raw, p.told))) continue;
     if (p.send) {

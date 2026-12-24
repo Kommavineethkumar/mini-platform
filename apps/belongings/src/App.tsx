@@ -1,11 +1,12 @@
 import { type BroughtFile, useBrought } from "@mini/bring";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { belongings, explain } from "./api";
+import { belongings, copyText, explain } from "./api";
 import { currencyOf } from "./currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog } from "./dialogs";
 import { ExportDialog } from "./ExportDialog";
@@ -15,11 +16,12 @@ import { dateText, localDay } from "./days";
 import { type Picture, readPictures } from "./image";
 import { type AskRow, booked, type Booking, itemKey, needsMe, type Row as SharedRow, spanText, stateText } from "./equipment";
 import { coming, search, type Filter, type ThingRow } from "./rows";
-import { AskDialog, BookDialog, BrokenDialog, CareDialog, CheckDialog, DayDialog, GoesDialog, RecallDialog, StepBackDialog, TellDialog } from "./SharedDialogs";
+import { AskDialog, BookDialog, BrokenDialog, CareDialog, CheckDialog, DayDialog, GoesDialog, RecallDialog, StepBackDialog, TellDialog, WantDialog } from "./SharedDialogs";
 import { sameHolder } from "./recall";
 import { someText } from "./together";
 import { SharedList } from "./SharedList";
 import { SharedPage } from "./SharedPage";
+import { teamListText } from "./teamList";
 import { fold, PHOTOS_MAX, type ThingFields } from "./thing";
 import { keepers } from "./keeper";
 import { type Start, ThingForm } from "./ThingForm";
@@ -29,6 +31,7 @@ import type { Morning } from "./reminder";
 import { clockText, useMorning } from "./useMorning";
 import { type Back, type Equipment, useEquipment } from "./useEquipment";
 import { useCover, useThings, useWide } from "./useThings";
+import { answeredFor, isWantKey, type WantRow } from "./wanted";
 import type { Undo } from "./worker";
 
 const TITLE = "Belongings";
@@ -43,7 +46,7 @@ const FILTER_WORDS: readonly [Exclude<Filter, "gone">, string][] = [["warranty",
 const NONE: readonly string[] = [];
 
 type Open = { kind: "add"; start?: Start } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" | "export" } | { kind: "import"; brought?: BroughtFile[] }
-  | { kind: "tell"; thing?: ThingRow } | { kind: "check" | "stepBack" } | { kind: "retell" | "day" | "ask" | "book" | "broken" | "care" | "goes"; shared: SharedRow } | { kind: "recall"; rows: SharedRow[] };
+  | { kind: "tell"; thing?: ThingRow } | { kind: "check" | "stepBack" } | { kind: "want"; what: string } | { kind: "haveOne"; want: WantRow } | { kind: "retell" | "day" | "ask" | "book" | "broken" | "care" | "goes"; shared: SharedRow } | { kind: "recall"; rows: SharedRow[] };
 
 /** A thing of the team's, from the launcher or the widget. */
 const sharedOf = (params: unknown): string | null => { const key = (params as { shared?: unknown } | null | undefined)?.shared; return typeof key === "string" && key ? key : null; };
@@ -83,6 +86,8 @@ export function App() {
   const [onTeam, setOnTeam] = useState(false), [sharedKey, setSharedKey] = useState<string | null>(null);
   /** A teammate's link, or a thing chosen in the launcher, that waits for the list. */
   const [sent, setSent] = useState<string | null>(() => sharedOf(mini.view?.params));
+  /** One of the person's own things, from what it is linked to in another app: it waits for the list too. */
+  const [wanted, setWanted] = useState<string | null>(null);
   const toastId = useRef(0);
   const beside = useRef<HTMLElement>(null), goAlong = useRef(false);
   const close = () => setDialog(null);
@@ -101,7 +106,7 @@ export function App() {
   const shared = useEquipment(workspace, today || localDay(Date.now()), () => failed(new Error("A change you made as the connection dropped could not be saved. The list shows what the team has.")));
   const { team, me } = shared, teamTab = !!team && onTeam;
   const open = teamTab ? undefined : rows.find((r) => r.id === openId), openShared = teamTab && sharedKey ? shared.rowOf(sharedKey) : undefined;
-  const forMe = shared.rows.filter((r) => needsMe(r, me, today)).length;
+  const forMe = shared.rows.filter((r) => needsMe(r, me, today)).length + answeredFor(shared.wants, me).length;
   // The list moves aside for the thing opened beside it, and back; the first thing takes the place of the empty page.
   const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
   useKeepFocus(all);
@@ -118,7 +123,15 @@ export function App() {
   useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setOnTeam(false); setSharedKey(null); }), []);
   // The thing on show is one the whole team can open, so Mini gives it a discussion and "Hand to a teammate". A person's own never is.
   useEffect(() => { mini.shared?.show(openShared ? { key: openShared.key, title: openShared.item.name } : null); }, [openShared?.key, openShared?.item.name]);
-  useEffect(() => mini.shared?.onOpen(setSent), []);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id !== null) setWanted(id); else setSent(key); }), []);
+  useEffect(() => {
+    if (!wanted || !list) return;
+    setWanted(null);
+    if (!list.things.some((t) => t.id === wanted)) { failed(new Error("That thing is not there any more.")); return; }
+    setOnTeam(false);
+    setOpenId(wanted);
+  }, [wanted, list]);
   useEffect(() => {
     if (!sent || !list) return;
     if (team && shared.state === "opening") return;
@@ -126,6 +139,7 @@ export function App() {
     if (!team) { failed(new Error("That thing is shared in a team's workspace. Switch to that workspace, then open it again.")); return; }
     setOnTeam(true);
     if (shared.state !== "ready") return; // the tab says why
+    if (isWantKey(sent)) return; // it is on the list, for as long as somebody looks for it
     if (shared.rowOf(sent)) setSharedKey(sent); else failed(new Error("That thing is no longer shared."));
   }, [sent, list, team, shared.state]);
 
@@ -248,6 +262,10 @@ export function App() {
   const onShared = {
     onOpen: (r: SharedRow, keyboard: boolean) => openTeams(r.key, keyboard),
     onAdd: () => setDialog({ kind: "tell" }), onRemind: () => setDialog({ kind: "morning" }),
+    onCopy: () => void attempt(async () => {
+      if (!(await copyText(teamListText(team ?? "the team", shared.rows, today)))) throw new Error("The list could not be copied from this window.");
+      say("Copied as text");
+    }),
     onTake: (r: SharedRow) => quick(() => shared.take(r), `You have it: ${named(r)}${then(r)}`),
     onUnbook: (r: SharedRow, b: Booking) => quick(() => shared.unbook(r, b), `No longer booked ${spanText(b, today)}: ${named(r)}`),
     onBack: (r: SharedRow) => quick(() => shared.returned(r), `Back: ${named(r)}`),
@@ -259,6 +277,7 @@ export function App() {
     onLooked: (r: SharedRow, there: boolean) => quick(() => shared.looked(r, there), there ? `Seen today: ${named(r)}` : `The team sees that you did not find it: ${named(r)}`),
     onOffer: (r: SharedRow) => quick(() => shared.offer([r]), `The team sees that it needs someone: ${named(r)}`), onEndOffer: (r: SharedRow) => quick(() => shared.endOffer(r), `No longer asked: ${named(r)}`),
     onLookAfter: (r: SharedRow) => quick(() => shared.lookAfter(r), `You look after it now: ${named(r)}`), onStepBack: () => setDialog({ kind: "stepBack" }),
+    onWant: (what: string) => setDialog({ kind: "want", what }), onHaveOne: (want: WantRow) => setDialog({ kind: "haveOne", want }), onEndWant: (w: WantRow) => quick(() => shared.endWant(w), `No longer asked: ${w.want.what}`),
     onCheck: () => setDialog({ kind: "check" }), onEndCheck: () => quick(() => shared.endCheck(), "The check is over. What was not found still says so."),
     onCare: (r: SharedRow) => setDialog({ kind: "care", shared: r }), onCareEnd: (r: SharedRow) => quick(() => shared.setCare(r, null), `No more regular care: ${named(r)}`), onCared: (r: SharedRow) => quick(() => shared.caredFor(r), `Done today: ${named(r)}`),
     // With what else the same person has: somebody who leaves is asked once for all of it.
@@ -286,6 +305,11 @@ export function App() {
     : dialog.kind === "tell" ? <TellDialog team={team ?? ""} own={!!dialog.thing} cover={cover} {...(dialog.thing ? { start: dialog.thing } : {})} onClose={close} onSave={async (told) => {
       const { key, back } = await shared.share(told, dialog.thing?.id);
       close(); tell(`${dialog.thing ? "Shared" : "Added"}: ${told.name.trim()}`, back, () => openTeams(key, true));
+    }} />
+    : dialog.kind === "want" ? <WantDialog team={team ?? ""} what={dialog.what} today={today} onSave={(what, by) => kept(shared.want(what, by), `${team ?? "The team"} sees that you look for it: ${what.trim()}`)} onClose={close} />
+    : dialog.kind === "haveOne" ? <TellDialog team={team ?? ""} start={{ name: dialog.want.want.what }} wanted={dialog.want.want.name} onClose={close} onSave={async (told) => {
+      const { key, back } = await shared.answer(dialog.want, told);
+      close(); tell(`Added for ${dialog.want.want.name}: ${told.name.trim()}`, back, () => openTeams(key, true));
     }} />
     : dialog.kind === "retell" ? <TellDialog team={team ?? ""} item={dialog.shared.item} {...(dialog.shared.picture ? { picture: dialog.shared.picture } : {})} onSave={(told) => kept(shared.change(dialog.shared, told), `Saved: ${told.name.trim()}`)} onClose={close} />
     : dialog.kind === "day" ? <DayDialog item={dialog.shared.item} today={today} onSave={(day) => kept(shared.dueBack(dialog.shared, day), `${day ? "The team sees when it is back" : "The day is taken away"}: ${named(dialog.shared)}`)} onClose={close} />

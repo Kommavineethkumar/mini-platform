@@ -15,10 +15,12 @@ import { EntryDialog } from "./EntryDialog";
 import { HandDialog } from "./HandDialog";
 import type { Idea } from "./ideas";
 import { IdeasDialog } from "./IdeasDialog";
+import { LatelyDialog } from "./LatelyDialog";
 import { NoteDialog } from "./NoteDialog";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
-import { clock, RemindDialog, type useReminder } from "./RemindDialog";
+import { clock } from "./remind";
+import { RemindDialog, type useReminder } from "./RemindDialog";
 import { type Away, doneWhen, handFor, helping, lastText, noteText, onItFor, partsText, thanksForMe, turnText, waitsFor, type SharedChore, type SharedDone } from "./shared";
 import { SharedPage } from "./SharedPage";
 import { ShareSomeDialog } from "./ShareSomeDialog";
@@ -26,7 +28,7 @@ import { LIST, show } from "./told";
 import { useWide } from "./useChores";
 import type { Back, Shared } from "./useShared";
 
-type Open = { kind: "add" } | { kind: "ideas" } | { kind: "some" } | { kind: "edit"; id: string; was: SharedChore } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "remind" };
+type Open = { kind: "add" } | { kind: "ideas" } | { kind: "some" } | { kind: "edit"; id: string; was: SharedChore } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "lately" } | { kind: "remind" };
 
 /** What the row says of a shared chore: who did it last, whose turn it is, and what the others said. */
 export function listed(c: SharedChore, me: string, today: string): ListedChore {
@@ -131,6 +133,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} sharedIn={shared.place} onAdd={addIdeas} onClose={shut} />
     : dialog.kind === "some" ? <ShareSomeDialog own={mayGo} have={rows.map((r) => r.name)} shared={shared} onShare={shareSome} onClose={shut} />
     : dialog.kind === "ahead" ? <AheadDialog shared={shared} today={today} onOpen={(id) => { shut(); setOpenId(id); }} onClose={shut} />
+    : dialog.kind === "lately" ? <LatelyDialog shared={shared} today={today} onOpen={(id) => { shut(); setOpenId(id); }} onThank={({ chore, done: h }) => tell(`You thanked ${h.by?.name}`, () => shared.thank(chore, h.day))} onClose={shut} />
     : dialog.kind === "away" ? <AwayDialog away={away} place={shared.place} today={today} onSave={goAway} onClear={() => iAmBack(shared.setAway(null))} onClose={shut} />
     : dialog.kind === "remind" ? <RemindDialog was={reminder} team onClose={shut} onSave={async (next) => { await setReminder(next); shut(); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
     : dialog.kind === "gone" ? <DeletedDialog title="Taken off the shared list" load={async () => shared.gone.map((g) => ({ id: g.id, name: g.name, when: `taken off ${doneWhen(g.on, today)}` }))} onRestore={shared.bringBack} onClose={shut} />
@@ -157,6 +160,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
       {menu && <ChoreMenu at={menu} today={today} doneToday={!!find(menu.row.id)?.history.some((h) => h.mine && h.day === today)} shared hand={handFor(find(menu.row.id), me.id)} onIt={onItFor(find(menu.row.id), me.id)} onAsk={ask} onClose={() => setMenu(null)} />}
       {more && <Popover x={more.x} y={more.y} width={230} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="users" onClick={() => { setMore(null); setDialog({ kind: "ahead" }); }}>Who does what</MenuItem>
+        <MenuItem icon="check" onClick={() => { setMore(null); setDialog({ kind: "lately" }); }}>What got done</MenuItem>
         {mayWrite && <MenuItem icon="list" onClick={() => { setMore(null); setDialog({ kind: "ideas" }); }}>Ideas</MenuItem>}
         {mayWrite && mayGo.length > 0 && <MenuItem icon="share" onClick={() => { setMore(null); setDialog({ kind: "some" }); }}>Share some of yours</MenuItem>}
         {mayWrite && shared.takesTurns && <MenuItem icon="cal" onClick={() => { setMore(null); setDialog({ kind: "away" }); }}>{away ? "Change when you are away" : "Say when you are away"}</MenuItem>}

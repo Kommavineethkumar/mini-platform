@@ -366,14 +366,20 @@ export class Store {
       const doc = seen.size !== (this.doc.value.inboxSeen?.length ?? 0) ? { ...result.doc, inboxSeen: [...seen], edited: true } : result.doc;
       const changed = doc !== this.doc.value;
       let replaced = false;
-      if (changed) { replaced = this.arrived(this.doc.value, doc); this.doc.value = doc; this.sync(); this.saveSoon(); }
+      // What was taken off, put back or changed is one step for Undo, which leaves what arrived with it.
+      if (changed) {
+        replaced = this.arrived(this.doc.value, result.before ?? doc);
+        if (result.before) this.keep(result.before, { said: "Your Dashboard is as it was before." });
+        this.doc.value = doc; this.sync(); this.saveSoon();
+      }
       if (changed || consumedKeys.length) {
         await this.flush();
         if (epoch !== this.epoch || this.workspace() !== workspace || this.pending.has(workspace)) return doc;
         if (this.kv.delete) for (const key of consumedKeys) await this.kv.delete(key, workspace);
       }
       // ponytail: legacy arrays stay intact because old writers lack compare-and-swap.
-      if (added.length) this.say(added.length === 1 ? `Added ${added[0] ? `“${added[0]}”` : "a tile"} to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
+      if (result.said) this.say(`${result.said}.`, "check", "undo");
+      else if (added.length) this.say(added.length === 1 ? `Added ${added[0] ? `“${added[0]}”` : "a tile"} to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
       return added.length ? doc : null;
     } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`, "warn"); return null; }
     finally { this.pulling.delete(epoch); }
@@ -619,7 +625,7 @@ export class Store {
     this.replaceDoc(doc);
     this.did(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
   }
-  /** Add the Today briefing and the Bot fleet to this dashboard, keeping everything already on it. */
+  /** Add the Today briefing and Bots to this dashboard, keeping everything already on it. */
   addCommandCenter(): void {
     const d = this.doc.value; if (!d) return;
     if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
@@ -628,7 +634,7 @@ export class Store {
     if (r.doc !== d) this.edit(() => r.doc, { said: `${r.added.join(" and ")} taken off again.` });
     const absent = r.missing.length ? ` ${r.missing.join(", ")} was left out: Agent is not installed.` : "";
     if (r.added.length) this.did(`Added ${r.added.join(" and ")}.${absent}`);
-    else this.say(`Today${r.missing.length ? "" : " and Bot fleet"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`, "info");
+    else this.say(`Today${r.missing.length ? "" : " and Bots"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`, "info");
   }
   resetToDefault(): void {
     if (this.fixed.value) return;

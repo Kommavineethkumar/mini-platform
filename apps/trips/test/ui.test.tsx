@@ -9,6 +9,7 @@ import worker, { type TripOut } from "../src/worker";
 import costsManifest from "../../sharedcosts/manifest.json";
 import { tripAsked } from "../../sharedcosts/src/trip";
 import costsWorker from "../../sharedcosts/src/worker";
+import { schedule } from "./neighbourApps";
 import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
@@ -23,7 +24,7 @@ vi.mock("@mini/sdk", () => {
   const on = (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
     handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, ui: { setTitle: shell.setTitle, openView: shell.openView }, typed: () => ({ call }), call, on,
-    onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
+    activities: { onOpen: () => () => {} }, onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
@@ -546,7 +547,7 @@ describe("the morning reminder", () => {
 
 describe("Schedule", () => {
   const asked: unknown[] = [];
-  const answer = (output: unknown) => { const own = shell.call; asked.length = 0; shell.apps = [{ id: "dev.mini.schedule" }]; shell.call = async (action, input) => { if (!action.startsWith("schedule.")) return own(action, input); asked.push(input); return output; }; };
+  const answer = (output: unknown) => { const own = shell.call; asked.length = 0; shell.apps = [{ id: "dev.mini.schedule" }]; shell.call = async (action, input) => { if (!action.startsWith("schedule.")) return own(action, input); if (action === "schedule.event.create.v1") asked.push(input); return output; }; };
   let id = "";
   beforeEach(async () => { id = await tuscany(); await run("trips.plan.add.v1", { trip: id, text: "09:30 Uffizi", day: "2027-05-15" }); await run("trips.plan.add.v1", { trip: id, text: "Dinner", day: "2027-05-15" }); });
   it("is not spoken of when it is not here", async () => {
@@ -572,6 +573,20 @@ describe("Schedule", () => {
     await press("More for Train to Florence"); await press("Add to Schedule"); await save();
     expect(asked).toEqual([{ title: "Train to Florence", date: "2027-05-14", time: "10:15", minutes: 145 }]);
     expect(dialog()?.textContent).toContain("That is already on your schedule.");
+  });
+  it("puts the whole trip there from the menu, says when its days are other ones, and takes it off", async () => {
+    const calendar = schedule(), own = shell.call;
+    shell.apps = [{ id: "dev.mini.schedule" }];
+    shell.call = async (action, input) => (Object.hasOwn(calendar.actions, action) ? calendar.actions[action as keyof typeof calendar.actions](input) : own(action, input));
+    await mount({ trip: id }); await press("More"); await press("Add to Schedule");
+    expect([calendar.days, text()]).toEqual([["Tuscany 2027-05-14..2027-05-21"], expect.stringContaining("On your Schedule")]);
+    // The dates change somewhere that does not reach Schedule, as a teammate's change would.
+    await run("trips.update.v1", { trip: id, to: "2027-05-23" }); await act(async () => send("visibility", true)); await settle(80);
+    await press("More"); await press("Update on Schedule");
+    expect(calendar.days).toEqual(["Tuscany 2027-05-14..2027-05-23"]);
+    await press("More"); await press("Take off Schedule");
+    expect(calendar.days).toEqual([]);
+    await press("More"); expect(has("Add to Schedule")).toBe(true);
   });
 });
 

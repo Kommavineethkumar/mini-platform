@@ -104,6 +104,8 @@ pub enum NativeNote {
     PopHandoffUnconfirmed { opener: String, win: String, nonce: String },
     /// A background scan of the installed applications finished ([`Native::refresh_system_apps`]).
     SystemAppsScanned(Vec<crate::sysapps::SystemApp>),
+    /// Some of the pictures that window `win` asked for ([`Native::send_system_app_icons`]).
+    SystemAppIcons { win: String, icons: Vec<(String, crate::sysapp_icons::Icon)> },
     /// An agent call found no agent in the document: run it again with the bundle ([`AgentCall::run`]).
     AgentNeedsBundle(AgentCall),
 }
@@ -2255,11 +2257,27 @@ impl Native {
         }
     }
 
+    /// Window `win` came to the front: its shell hears it, also when the keyboard is inside an app. Only a script; it never
+    /// moves focus. Not limited like `window_blurred`: the last of a burst is the one that counts.
+    pub fn window_fronted(&mut self, win: &str) {
+        if win == PALETTE_WINDOW || win == MENUBAR_WINDOW || self.is_inspector(win) || !self.windows.contains_key(win) {
+            return;
+        }
+        self.run_in_shell_of(win, &scripts::window_focus_script());
+    }
+
     /// Run a script in one window's shell.
     pub fn run_in_shell_of(&self, win: &str, script: &str) {
         if let Some(w) = self.win(win) {
             let _ = w.main.evaluate_script(script);
         }
+    }
+
+    /// The system's folder dialog over window `win`. False when Mini shows no such window; `done` is then not called.
+    pub fn pick_folder(&self, win: &str, done: crate::picker::Done) -> bool {
+        let Some(w) = self.windows.get(win) else { return false };
+        crate::picker::pick_folder(&w.window, done);
+        true
     }
 
     pub fn tile_active_window(&mut self, op: crate::window_state::TileOp, target: &EventLoopWindowTarget<UserEvent>) -> Option<String> {

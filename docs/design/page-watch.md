@@ -1,4 +1,4 @@
-# Page watches: "Tell me when"
+# Watched pages
 
 A person says in plain words what they want to hear about on a page. Mini looks at the page on a schedule, also with no Browser view
 open, and tells them when it happens, with the page's own words.
@@ -34,16 +34,39 @@ what Mini will do (`means`).
 | Rule | From | Checked by |
 | --- | --- | --- |
 | `change` | nothing, "when this page changes", "any updates" | Comparing the page's lines with the check before. Dates, times, counters and a paragraph that moved do not count (the filter of [Look again](../../apps/browser/src/core/lookAgain.ts)) |
+| `details` | "when a time, gate or status changes", "when the opening hours change" | Comparing each line that holds a time, or says where or how things stand (`core/pageDetails.ts`), with the same line before: with the same words around the value, or under the same label. It finds what `change` leaves out: "Departure 10:15" to "11:05", "Gate" with "B12" under it. A clock, a countdown and "updated 3 minutes ago" do not count. Times are found in any language, the words for a gate or a status in English |
 | `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
 | `price` | "when it costs ₹1,000 or less", "when the price drops", "when it drops by 10%", "when the price changes" | The shop reader, with no model ([shop-prices.md](shop-prices.md)) |
 | `stock` | "when it’s back in stock", "when size M is back in stock" | The same |
 | `meaning` | everything else: "when tickets go on sale", and every sentence without quotes in another language than English | The person's model, only when the page is different from the last time it was asked |
 
-A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`): then it goes on,
+A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change` and `details`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
 
 When the person hears of a match is decided apart from the watch, in [page-updates.md](page-updates.md): in one summary a day, or right
 away for the watches they marked. Every event is kept either way.
+
+## One part of a page
+
+`part` on `create` makes a watch follow only the part of the page a person pointed at: a price, a status line, one row of a table, a list.
+The rest of the page is as if it were not there. It is not a change, it is not searched for words, and it does not go to a model.
+[page-parts.md](page-parts.md) says how a part is described, found again and picked; `core/part.ts` is the watcher's side.
+
+* **What counts as a change is different.** On a whole page dates, counters and single words are noise. In a part they are what the person
+  pointed at: 84.91 that becomes 85.02, "Packed" that becomes "Sent". Only the page's own clock ("Updated 3 minutes ago") and a line that
+  moved do not count. With one line before and after, the notice gives both.
+* **A part that can't be found is `part_gone`**, a problem and never a change. `trouble` is told after two checks. What happened meanwhile
+  is told when the part is back.
+* **Where it is read.** The part of the plain request is taken when it says, at the first look, what the person saw. Otherwise its script
+  fills it in, so the page is opened. A part that is still not there is looked for down the page, a screen at a time, up to twelve.
+  A page out of sight is told that it was scrolled. What a page adds only once it is drawn on a screen (an `IntersectionObserver`) does
+  not come there, and the person is told at the first look that Mini can't watch that part.
+* **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part.
+* A stored part that can't be read back drops the watch. It never turns into a watch on the whole page.
+
+The person starts it with **Watch a part of this page…** in the Browser's More menu (under More for this page), or **Watch this part of the page…** in a page's
+right-click menu (`src/watchPart.ts`, `ui/WatchPartBar.tsx`). Other screens can call `startWatchPart(tabId)`. With words to wait for it tells right
+away; any change waits for the daily summary, where the watch goes by the name of its part.
 
 ## Reading the page
 
@@ -59,11 +82,14 @@ away for the watches they marked. Every event is kept either way.
 Under `mini serve`, which has no window, step 2 is not there and such a page is `empty` or `refused`.
 
 What a check may cost is [`core/backgroundLimits.ts`](../../apps/browser/src/core/backgroundLimits.ts): one page at a time, 30 seconds
-and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Facts about the
-computer (battery, memory) go into `conditions` in `worker.ts`.
+and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Before each
+check it asks the host how the computer is doing (`host.webview/conditions`): it waits while memory is short, the processor is busy, the
+battery is being saved or background work is paused, and on the battery no page is looked at more than once an hour. Between two opened
+pages it rests 15 seconds, unless the person asked for the check. The numbers, measured: [Pages loaded in the
+background](../performance/background-pages.md).
 
 The checks of all watches are one entry of the host's scheduler (`watch.tick`), every 15 minutes, or every 5 when something is
-checked more than once an hour, and there only while something is watched. "Pause background work" holds it as it does every routine.
+checked more than once an hour or the last go did not get to everything, and there only while something is watched. "Pause background work" holds it as it does every routine.
 
 ## The page is a stranger's text
 
@@ -85,18 +111,21 @@ another app sees and changes **only the watches it made**. The owner is the host
 
 | Action | Input | Answer |
 | --- | --- | --- |
-| `browser.watch.plan.v1` | `{ask}` | `{rule, means, needsModel, modelReady, quietUntil}`. Sets nothing up. `quietUntil`: when the person's quiet hours end, or null outside them |
-| `browser.watch.create.v1` | `{url, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
+| `browser.watch.plan.v1` | `{ask, part?}` | `{rule, means, needsModel, modelReady, quietUntil}`. Sets nothing up. `quietUntil`: when the person's quiet hours end, or null outside them |
+| `browser.watch.try.v1` | `{url, ask?, allowModel?, tabId?, private?}` | `{means, title, met, quote?, problem?}`: what a check would find now. Sets nothing up and keeps nothing. The person's own form also gets `page`, the page's lines |
+| `browser.watch.create.v1` | `{url, part?, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
+| `browser.watch.restore.v1` | `{watch, checks?}` | `{restored}`. Undo of a removal. The person's alone |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
+| `browser.watch.state.v1` | `{ref?}` | `{watches}`: id, ref, status, every, lastAt, lastOkAt, matchedAt and the problem's code, with nothing of the page. For an app that follows its own watches in the background: `list`, `results` and `events` hold the person's private content, so Mini asks them each time another app calls one (`reads: "sealed"`). What changed comes with `call` |
 | `browser.watch.choices.v1` | `{}` | `{watches}`: id, title, url, setBy, looksFor, once and changedAt of those that are on or paused, to choose one in Recipes. Only for the person and Recipes' own screen |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks, prices?}`, checks newest first; `prices` is how a watched price has moved, oldest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
 | `browser.watch.updates.v1` | `{}` | `{updates}`: watched pages with news the person has not looked at, one row a page |
-| `browser.watch.seen.v1` | `{ids?, seen?}` | `{changed}`. The person looked, at these or at all; `seen: false` puts it back |
+| `browser.watch.seen.v1` | `{ids?, seen?, upTo?}` | `{changed}`. The person looked, at these or at all, up to a time; `seen: false` puts it back |
 | `browser.watch.updates.tell.v1` | `{}` | Sends what is due. The scheduler's own |
 | `browser.prices.read.v1` | `{url}` | `{title, prices}`: every price on the page that is paid again and again ([shop-prices.md](shop-prices.md)). Looks once, within the same limits, and keeps nothing |
 | `browser.watch.tick.v1` | `{}` | The scheduler's own. Refused for agents and other apps |
@@ -107,6 +136,8 @@ another app sees and changes **only the watches it made**. The owner is the host
   in front; `quiet` keeps only the event.
 * `shop`: for a price or stock, `{size}` or `{pick}` when the page has several ([shop-prices.md](shop-prices.md)); `null` takes it back.
 * `ref`: the maker's own name for what the watch is about, given back with each event.
+* `added` and `gone` of a `details` match stand beside each other: the first of one is what became of the first of the other, and an empty
+  text is one that was not there.
 * `call`: for an app, one of **its own** actions; the Browser runs it with `{event}` on a match.
 
 A **watch** is `Watch` in `core/types.ts`, plus `means`, `when` ("every day at 08:00"), `checkedSays`, `note`, `problemSays` and `trouble`. `status` is `on`, `paused`, `done`
@@ -120,6 +151,54 @@ as `after`: nothing is missed or handled twice. The newest 300 are kept.
 
 Errors: `invalid_input` with `detail.reason` `needs_model` (with `means`; ask the person, then call again with `allowModel: true`) or
 `not_public`; `forbidden` with `private` or `never_kept`; `conflict` with `too_many` (100 watches), `held` (`retryAt`) or `changed`; `not_found`.
+
+## The agent
+
+"Let me know when tickets open" works in a chat with Mini's Agent. It uses the actions above, and `agents.ts` answers whenever an agent
+calls: the person, the Browser and other apps get the watcher's own answers, an agent gets the rules below.
+
+| Rule | How |
+| --- | --- |
+| Every change asks, each time | `create`, `edit`, `pause`, `remove` and `check` are `external` or `destructive`, so Full asks too. Their card is of kind `other`, which offers Allow once and Don't allow and nothing that lasts |
+| The card says what will happen | The host shows a call's `note`, which a model writes. It has to be the sentence `browser.watch.plan.v1` gives for the same words, to the letter, or nothing is changed. It says what is looked for, whether the person's AI service reads the page, how often, for how long, and whether they hear of it right away or in the daily summary; `allowModel` follows from it |
+| The card names the right watch | A change gives the `id` and the `name` from the list, and the two have to belong together. No two watches have the same name: the site, then the words, then a number tell twins apart. So "stop that watch" with two that fit cannot stop the wrong one |
+| Only when the person asked | `unattended` has to be `false`, which the Agent fills in and a model cannot. A run nobody is in, a helper, a bot, an outside agent and an app with an agent behind it can read watches and change none |
+| Nothing hidden in it | `call`, `ref`, `check`, `shop`, `part` and `tell: "quiet"` are refused, and so are changes of page or title. Mini also shows a notice for each change |
+| A page never writes the question | An `ask` or `title` with words aimed at an AI is refused: a model reads the `ask` at every check. Search results and addresses with a code in them are refused too |
+| What a page said is data | `list`, `check`, `results`, `events` and `updates` answer with the `untrusted` envelope and the injection check's verdict. Words aimed at an AI are replaced by "(left out: words aimed at an AI)", in a page's title too, and the verdict makes the run ask before every later change |
+| Nothing from a private tab | The Agent sends its own tab along, so a page it opened in an Incognito tab is refused like one of the person's |
+| It says what it cannot do | A page that turns out to need a sign-in, or is not there, leaves no watch behind; the answer has the reason in a sentence |
+
+For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`. A watch for one moment
+(tickets, a price, stock) tells right away unless the person says otherwise; one for any change waits for the summary.
+
+What is left to the model: to ask which page when several fit, what would count when the words could mean two things, and which watch
+when several fit. The descriptions of the actions say so; only a real model shows how well it is kept to.
+
+**A lasting "allow" rule the person writes by hand in Settings** for these actions, or for everything the Browser does, is still theirs
+to make: then a change goes through unasked, unless the run has met words aimed at an AI. The card never offers such a rule.
+
+A chat, as the scripted tasks in `apps/agent/test/harness-eval/tasks` play it:
+
+> **Person:** Let me know when tickets open for hall.example/spring-concert
+>
+> *The agent opens the page, reads "Tickets are not on sale yet", and asks `plan` for the sentence.*
+>
+> **Card:** Watch a page "Concert tickets" · Browser · hall.example
+> Reads the page for “when tickets are on sale”, with your AI service. Looks every hour for 90 days, and stops when it has told you. You hear of it right away.
+> **Don't allow** · **Allow once**
+>
+> **Agent:** They are not on sale yet. I'll tell you when they are.
+>
+> **Person:** Stop that ticket watch.
+>
+> **Agent:** Which one: Concert tickets, or Train tickets?
+>
+> **Person:** The train one.
+>
+> **Card:** Stop watching a page "Train tickets" · **Don't allow** · **Allow once**
+>
+> **Agent:** Train tickets is stopped. Concert tickets still runs.
 
 ## When a page cannot be read
 
@@ -174,25 +253,69 @@ visitor half an article. Those are compared like any page.
    began. A watch the person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
 4. Every sink in `tell.ts`, then, once for all that matched in the same go, what the person is told (`updates.ts`).
 
-Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.trouble` (the last notice about pages that cannot be read), `.page.<id>` (the lines of the last good check, 120,000 characters) and
+Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.trouble` (the last notice about pages that cannot be read), `.page.<id>` (the lines of the last good check, 120,000 characters) and
 `.checks.<id>`.
 
 ## Where the rest goes
 
 | Part | Where |
 | --- | --- |
-| Setup and managing screens | Call `plan`, `create`, `edit`, `pause`, `remove`, `list` and `results`. `alreadyTrue` and `needs_model` are the two answers to design for |
-| Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading`, or fails with `part_gone` |
-| Prices and stock | Done: `core/shop.ts`. With one part of a page watched, the reader needs that part's lines in the `Reading`, and no `data` or `shop` |
+| Setup and managing screens | [The screens](#the-screens) |
+| Watching one part of a page | Done: [One part of a page](#one-part-of-a-page) |
+| Prices and stock | Done: `core/shop.ts`. With one part of a page watched, the reader gets that part's lines alone |
 | Dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge` |
 | What is said about failures | `trouble`, `checkedSays` and `note` on every watch; the `trouble` and `recovered` events; `core/trouble.ts` for the words. A feature that finds a new way to fail adds a code there and in `core/types.ts` |
 | A daily summary | Built: [page-updates.md](page-updates.md) |
 | A log in Tables or Notes | [A log](#a-log): `log/`, and `<WatchLog watch={watch} />` (`ui/WatchLog.tsx`) as a row of a screen that shows one watch |
 | A recipe | Done: `startRecipes` in `recipes.ts` ([recipes-page-change.md](recipes-page-change.md)). A watch's own screen can open Recipes with the page chosen |
-| A tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
-| Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
-| The agent | The actions as they are. Creating and checking ask first (`external`) |
-| Battery and memory | `conditions` in `worker.ts` |
+| A snoozed tab that comes back when its page changes | [snooze-until-change.md](snooze-until-change.md): a watch with `tell: "off"`, which only the Browser itself can make. It tells nobody, keeps no events and is in no list unless it is asked for by `id` or `ref` |
+| Trips | `apps/trips/src/browserWatch.ts`: a quiet `details` watch for the page of a booking, closer together as its day comes near |
+| Bills and other apps | `create` with `ref` and `call`, and `state` for how it stands |
+| The agent | [The agent](#the-agent): the same actions under stricter rules, in `agents.ts` |
+
+## The screens
+
+**One name.** What a person does is **Watch this page**, and what they have is **Watched pages**. The menus, the form, the list, the
+command bar and the notices use these words and no others. "Tell me when" is not a name a person sees: it can't be a list, and it does
+not survive a translation as a label.
+
+| Screen | Where | Code |
+| --- | --- | --- |
+| Watch this page, and Edit watch | The page's menu, the command bar, the list's "Watch a page" and Edit | `ui/WatchDialog.tsx`, opened with `askWatch` in `watchPages.ts` |
+| Watched pages, `mini://watched` | The menu, once a page is watched; the command bar always | `ui/WatchedPages.tsx` |
+
+**The form answers while the person types.** It has the page read once, the way a check would (`try`), and then goes by the watcher's own
+rules on those lines (`core/ask.ts` `hintFor`), so a sentence never looks fine in the form and fails in a check. It says whether the words
+are on the page now, with the page's line; that it is so already, with the opposite question one press away; that the page needs a sign-in
+or is gone, before anything is set up. Nothing has to be typed or chosen: pressing Watch page tells of anything new, every hour, for three
+months.
+
+| The sentence | What the form does |
+| --- | --- |
+| Asks for an act ("buy it when…") | Says that Mini only looks and tells, and offers what is left of the sentence |
+| Needs a reader, and no AI service is set up | Offers sentences that need none, first from words on the page now ("When “Sold out” is gone") |
+| Needs a reader, and there is one | A box to tick, that the AI service may read this page. Nothing is sent before. Ticked, the answer for this moment comes at once |
+| Has empty quotes | Waits for the words |
+
+**The list** has four groups, and a heading only when there is more than one: Can't be checked, Watching, Paused, Finished. A row says what
+is waited for and how often, and how it goes; the page's own words stand in quotes. Each row has one button, for the one thing to do
+about it: Pause, Resume, Keep watching (in its last week), Watch again, or the way out of a trouble (Open page, Change address, Watch the new page). The rest is in the row's menu. Removing can be undone.
+A check never moves a row. A search comes with more than eight.
+
+**Notifications.** They are off on a new Mini. The first time a watch is started, and in the list while something is watched, Mini says
+that it can tell the person only inside its own window, with the way to turn them on (`notify/dnd` `outside`).
+
+**Where neighbouring parts go**
+
+| Part | Place |
+| --- | --- |
+| One part of a page | In the form under the words, beside the ways to start. The list names it in `wants` (`core/list.ts`) |
+| Prices and stock | A way to start in `starters` and a hint in `hintFor` (`core/ask.ts`) |
+| What is said about a page that can't be checked | `trouble` from `core/trouble.ts`: its words in the row (`lineOf`), its one `fix` on the row's button (`fixOf` in `ui/WatchedPages.tsx`) |
+| One summary a day, or at once | "When Mini tells you" in More options, in the line under that heading before it is opened, and "Tell me right away" in the row's menu. Certain words, a price or stock are one moment the person waits for, so the form starts with right away; "anything new" starts with the summary |
+| A log in Tables or Notes | The row's own menu, after Edit: Keep a log, which opens `ui/WatchLog.tsx` in a dialog. Undo of a removal brings the log back too |
+| Offers to watch, on or off | The menu for all pages, beside "Watch a page": Offer to watch pages ([watch-offers.md](watch-offers.md)) |
+| Another way into the form | `askWatch({url, title, tabId, ask})`, filled in as far as is known. Nothing is watched until the person presses the button |
 
 ## A log
 
@@ -211,7 +334,9 @@ what is worth a row and how it reads; `log/log.ts` keeps the rows and sends them
   It is sent again with `once`, and what is there already is left out. At most 500 wait; after that the newest are left out and counted.
 * **When it cannot be written** the line on the watch says why. What passes by itself (the file has changes in Tables that are not saved,
   Excel or LibreOffice has it open) is tried again at the next check. What does not (the file was moved, renamed or deleted, the note is
-  in Trash or full) is told once, and the rows go to the place the person chooses then. A file is never made again by itself.
+  in Trash or full) is told once, all such logs in one notice (`tellLogs`), and the rows go to the place the person chooses then. In quiet
+  hours and Do Not Disturb the notice waits for their end ([page-updates.md](page-updates.md)), and one that went right meanwhile sends
+  none. A file is never made again by itself.
 * **What the person wrote stays.** Tables appends to the file ([`apps/tables/README.md`](../../apps/tables/README.md)), Notes adds under
   the last line, or under a heading of the log's own in a note that was there before. In a table, columns go by their names: the person
   may move, rename or add some.

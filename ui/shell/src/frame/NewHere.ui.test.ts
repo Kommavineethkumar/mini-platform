@@ -13,6 +13,7 @@ import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { bundledApps, resetBundledAppsForTest } from "../state/bundledApps";
 import { firstPos, shelfValue } from "../state/teamShelfLogic";
 import { storySheet } from "../state/starters";
+import { canDoSheet, closeCanDo } from "../state/canDoStore";
 import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { NewHereCard } from "./NewHereCard";
 
@@ -73,10 +74,10 @@ describe("who sees it", () => {
     joined(1);
     portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", due: "2027-01-04", assignee: "user:u_me" }, { id: "t2", title: "Spare", column: "todo", assignee: null }]);
     portal.shelf = kept;
-    portal.started = { value: { set: "launch", name: "A launch", byName: "Asha", at: Date.now() - DAY }, seq: 1, by: "u_asha", at: 1 };
+    portal.started = { value: { set: "launch", name: "A launch", byName: "Asha", at: Date.now() }, seq: 1, by: "u_asha", at: 1 };
     await show();
     expect(must(card()).querySelector("h2")?.textContent).toBe("Welcome to Design");
-    expect(texts(".new-here-sub")[0]).toMatch(/^A workspace at Acme.*Asha started it with “A launch”/);
+    expect(texts(".new-here-sub")[0]).toMatch(/^A workspace at Acme.*Asha started it with “A launch” just now\.$/);
     expect(texts(".new-here-who")).toEqual(["AshaLeads it", "BenLooks after it"]);
     expect(texts(".home-row-title")).toEqual(["Write the plan", "Atlas brief"]);
     expect(texts(".new-here-first")).toEqual(["Start here"]);
@@ -195,6 +196,15 @@ describe("how it goes", () => {
     portal.answers["workspaces/ws/board"] = board([{ id: "t1", title: "Write the plan", column: "todo", assignee: "user:u_me" }]);
     apps.value = [];
     await show();
-    expect(texts(".new-here-acts button")).toEqual(["Introduce yourself", "Got it"]);
+    expect(texts(".new-here-acts button")).toEqual(["See what your team can do", "Introduce yourself", "Got it"]);
+  });
+  it("a place with nothing in it yet points to what a team can do, and that is all it adds", async () => {
+    joined(1);
+    await show();
+    expect(texts(".home-row-title")).toEqual([]);
+    expect(texts(".new-here-acts button")).toEqual(["See what your team can do", "Introduce yourself", "Got it"]);
+    await press("See what your team can do");
+    expect(canDoSheet.value?.label.workspace).toBe("Design");
+    closeCanDo();
   });
 });

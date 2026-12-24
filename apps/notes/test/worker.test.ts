@@ -19,7 +19,7 @@ describe("manifest and worker agree", () => {
       "recipes.note.schedule.v1", "teamboard.tasks.list.v1", "teamboard.project.people.v1", "teamboard.fields.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1", "portal.page.publish.v1", "portal.page.takeDown.v1", "files.picture.keep.v1", "files.picture.read.v1", "teamboard.work.tasks.v1", "canvas.copies.where.v1", "terminal.steps.ready.v1"] });
     expect((manifest as { consumes?: unknown }).consumes).toEqual([{ id: "kept.items", range: "^1.0.0", optional: true }, { id: "work.glance.creative", range: "^1.0.0", optional: true }]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
-    expect(se).toEqual({ "notes.page.links.v1": "none", "notes.create.v1": "local", "notes.list.v1": "none", "notes.search.v1": "none", "notes.get.v1": "none", "notes.todos.dated.v1": "none", "notes.todos.ticked.v1": "none", "notes.todo.set.v1": "local", "notes.todo.add.v1": "local", "notes.todo.reword.v1": "local", "notes.todo.remove.v1": "local", "notes.widget.todos.v1": "none", "notes.widget.todoNotes.v1": "none", "notes.widget.one.v1": "none", "notes.widget.notes.v1": "none", "notes.line.add.v1": "local", "notes.meeting.find.v1": "none", "notes.meeting.start.v1": "local", "notes.todos.open.v1": "none", "notes.todos.about.v1": "none", "notes.append.v1": "local", "notes.append.undo.v1": "local", "notes.copy.v1": "local", "notes.unchanged.v1": "none", "notes.beside.find.v1": "none", "notes.beside.add.v1": "local", "notes.beside.undo.v1": "local", "notes.backup.v1": "none", "notes.update.v1": "local", "notes.delete.v1": "destructive", "notes.restore.v1": "local", "notes.trash.list.v1": "none", "notes.widget.pinned.v1": "none", "notes.widget.recent.v1": "none", "notes.revisions.list.v1": "none", "notes.revisions.restore.v1": "local", "notes.new.v1": "local", "notes.search.open.v1": "none", "notes.launcher.search.v1": "none", "notes.about.v1": "none", "notes.export.v1": "none", "notes.import.v1": "local", "notes.import.check.v1": "none", "notes.import.add.v1": "local", "notes.import.undo.v1": "destructive", "notes.export.all.v1": "none", "notes.meeting.add.v1": "local", "notes.meeting.undo.v1": "local", "notes.board.source.v1": "none" });
+    expect(se).toEqual({ "notes.page.links.v1": "none", "notes.create.v1": "local", "notes.list.v1": "none", "notes.search.v1": "none", "notes.get.v1": "none", "notes.todos.dated.v1": "none", "notes.todos.ticked.v1": "none", "notes.todo.set.v1": "local", "notes.todo.add.v1": "local", "notes.todo.reword.v1": "local", "notes.todo.remove.v1": "local", "notes.widget.todos.v1": "none", "notes.widget.todoNotes.v1": "none", "notes.widget.one.v1": "none", "notes.widget.notes.v1": "none", "notes.line.add.v1": "local", "notes.meeting.team.v1": "none", "notes.meeting.find.v1": "none", "notes.meeting.start.v1": "local", "notes.todos.open.v1": "none", "notes.todos.about.v1": "none", "notes.append.v1": "local", "notes.append.undo.v1": "local", "notes.copy.v1": "local", "notes.unchanged.v1": "none", "notes.beside.find.v1": "none", "notes.beside.add.v1": "local", "notes.beside.undo.v1": "local", "notes.backup.v1": "none", "notes.update.v1": "local", "notes.delete.v1": "destructive", "notes.restore.v1": "local", "notes.trash.list.v1": "none", "notes.widget.pinned.v1": "none", "notes.widget.recent.v1": "none", "notes.revisions.list.v1": "none", "notes.revisions.restore.v1": "local", "notes.new.v1": "local", "notes.search.open.v1": "none", "notes.launcher.search.v1": "none", "notes.about.v1": "none", "notes.export.v1": "none", "notes.import.v1": "local", "notes.import.check.v1": "none", "notes.import.add.v1": "local", "notes.import.undo.v1": "destructive", "notes.export.all.v1": "none", "notes.meeting.add.v1": "local", "notes.meeting.undo.v1": "local", "notes.board.source.v1": "none", "notes.linked.items.v1": "none" });
   });
 });
 
@@ -30,7 +30,7 @@ describe("notes worker actions", () => {
     const b = await worker["notes.create.v1"]({ text: "Trip plan\nflights", pinned: true }, ctx);
     expect(a.id).toMatch(/^n_/);
     // A note made by another app's send can be opened from the notice (manifest `intents[].result`, CONTRACT § 3.8): the id is where it says.
-    expect(manifest.intents.find((i) => i.intent === "create.note")).toMatchObject({ result: { view: "main", params: { noteId: "$.id" } } });
+    expect(manifest.intents.find((i) => i.intent === "create.note")).toMatchObject({ result: { view: "main", params: { noteId: "$.id", made: "app" } } });
     expect(a.note).toMatchObject({ title: "Groceries", pinned: false });
     expect([...store.keys()].sort()).toEqual([`note:${a.id}`, `note:${b.id}`].sort());
 
@@ -54,12 +54,20 @@ describe("notes worker actions", () => {
     expect((await worker["notes.list.v1"](undefined, ctx)).notes.map((n) => n.id)).toEqual([b.id]);
   });
 
+  it("a note in Trash is told from one that is gone by a code", async () => {
+    const { ctx } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "Packing" }, ctx);
+    await worker["notes.delete.v1"]({ id }, ctx);
+    for (const act of ["notes.copy.v1", "notes.get.v1", "notes.export.v1", "notes.append.v1"] as const) await expect(worker[act]({ id, text: "x" } as never, ctx)).rejects.toMatchObject({ code: "conflict", detail: { reason: "in_trash" } });
+  });
+
   it("rejects bad input with readable errors and never touches storage", async () => {
     const { ctx, calls } = fakeCtx();
     await expect(worker["notes.create.v1"]({ text: 5 as any }, ctx)).rejects.toThrow('"text" must be a string');
     await expect(worker["notes.create.v1"]({ text: "x".repeat(200_001) }, ctx)).rejects.toThrow(/too long/);
     await expect(worker["notes.update.v1"]({ id: "bad id" }, ctx)).rejects.toThrow(/"id"/);
     await expect(worker["notes.update.v1"]({ id: "n_missing" }, ctx)).rejects.toThrow(/No note with id n_missing/);
+    await expect(worker["notes.copy.v1"]({ id: "n_missing" }, ctx)).rejects.toMatchObject({ code: "not_found" });
     await expect(worker["notes.search.v1"]({ query: 1 as any }, ctx)).rejects.toThrow(/"query"/);
     expect(calls.filter((c) => c.op === "set")).toHaveLength(0);
   });

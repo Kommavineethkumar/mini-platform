@@ -6,13 +6,14 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, UPDATE_SEEN_ACTION, updateEntries, updateOfRow, REOPEN_ACTION, SNOOZE_UNDO, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
 import { shareableTabs } from "./core/tabLinks";
 import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
-import { snoozeLabel } from "./core/snooze";
+import { spotNow } from "./snoozeSpot";
+import { answerSnoozeToast, saySnoozed, sayPutAway, sayStoppedRepeat, snoozeAsked, undoSnooze, withSnoozeUndo } from "./snoozeRuns";
 import { pageTitle } from "./core/url";
 import { sendToBoard, tabGroupBoard } from "./boardSend";
 import { markdownLink } from "./core/tabsMarkdown";
@@ -26,9 +27,9 @@ import { shortName, siteOf } from "./engines/model";
 import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
-import { activeTab, dispatch, mutateBookmarks, noteSnoozed, refreshTabs, settings, tabs, uid } from "./state";
+import { activeTab, dispatch, mutateBookmarks, refreshTabs, settings, tabs, uid } from "./state";
 import { askTeamGroup, shareGroupRows } from "./teamGroups";
-import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { closableGroups, closedList, closeGroupTabs, closeTab, closeTabOutcome, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { compareOn, openCompare } from "./compareOpen";
@@ -50,10 +51,11 @@ import { startAutoTidy } from "./autoTidy";
 import { startBlankClear } from "./blankClear";
 import { isPlayerAction, playerAnswer, watchPlayerLab } from "./playerGate";
 import { offerTabsNote, tabsNoteOffer } from "./tabsNoteOffer";
+import { loadUpdates, markUpdatesSeen, placedUpdates, startUpdates, wayToChange } from "./updatesView";
 import { setSiteMute, siteMutedFor, siteMutes, startSiteMute, tabTakesSiteMute } from "./siteMute";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
-export const WAKE_SCHEDULE = "snooze.wake";
+export { WAKE_SCHEDULE } from "./snoozeRuns";
 
 // ---------------------------------------------------------------- publishing
 
@@ -180,7 +182,9 @@ const tidyCandidates = (now = Date.now()) =>
   settings.value.tidyAfterDays < 1 ? { ids: [] as string[], left: 0 } : tidyList(tabs.value, settings.value, now, tidyKeep(now));
 
 export const currentEntries = (now = Date.now()): SidebarEntry[] => {
-  const live = liveEntries(now);
+  const open = liveEntries(now);
+  const news = updateEntries(placedUpdates.value.others, { icons: siteIcons.value, room: MAX_ENTRIES - open.length });
+  const live = news.length ? [...open, ...news] : open;
   if (!closedTabsOn.value) return live;
   return [...live, ...closedEntries(closedList.value, { now, icons: siteIcons.value, room: MAX_ENTRIES - live.length })];
 };
@@ -215,6 +219,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     shareGroups: shareGroupRows.value,
     compare: compareOn.value,
     reopenGroup: reopenGroupOffer(now),
+    changed: placedUpdates.value.tabs,
     siteMuted: (t) => (tabTakesSiteMute(t) ? siteMutedFor(siteMutes.value, t.url) : undefined),
   });
 };
@@ -230,6 +235,8 @@ export async function publishNow(): Promise<void> {
       again = false;
       await freshOwners(Date.now(), sent === null);
       if (generation !== started) return;
+      // The first list this view sends replaces the host's, with the rows of changed pages the worker put there.
+      if (sent === null) await loadUpdates();
       await freshClosed(sent === null);
       if (generation !== started) return;
       const next = currentEntries();
@@ -272,7 +279,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value, placedUpdates.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -285,7 +292,9 @@ export function startSidebarPublisher(): () => void {
   const stopPlayer = watchPlayerLab();
   // So does clearing the blank New Tab page you just left.
   const stopBlankClear = startBlankClear();
-  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopPlayer(); stopBlankClear(); if (timer) { clearTimeout(timer); timer = null; } };
+  // Marks and rows for watched pages that changed, and noticing when the person looks at one.
+  const stopUpdates = startUpdates();
+  return () => { stop(); offCtx(); stopSiteMute(); stopAutoTidy(); stopPlayer(); stopBlankClear(); stopUpdates(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
 /** Standalone previews with a dev host (`?host=&token=`) can publish; a bare localStorage preview cannot. */
@@ -296,13 +305,7 @@ export const resetPublished = () => { generation++; sent = null; backoffUntil = 
 
 // ---------------------------------------------------------------- snooze wake-up (headless worker + this view)
 
-export async function ensureWakeSchedule(): Promise<void> {
-  try { await mini.cap("schedule", "set", { id: WAKE_SCHEDULE, action: "browser.snooze.wake.v1", every: "1m", label: "Bring snoozed tabs back" }); } catch { /* this view's own timer still brings them back */ }
-}
-export async function dropWakeScheduleIfIdle(): Promise<void> {
-  if (tabs.value.tabs.some((t) => t.snoozedUntil)) return;
-  try { await mini.cap("schedule", "remove", { id: WAKE_SCHEDULE }); } catch { /* none */ }
-}
+export { dropWakeScheduleIfIdle, ensureWakeSchedule } from "./snoozeRuns";
 
 // ---------------------------------------------------------------- commands
 
@@ -415,7 +418,12 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
   const tab = tabs.value.tabs.find((t) => t.id === e.id);
   switch (e.kind) {
     case "activate": mini.ui.focus(); break;
-    case "close": if (await closeTab(e.id)) return { undo: UNDO_CLOSE_ACTION }; break;
+    case "close": {
+      const outcome = await closeTabOutcome(e.id);
+      if (outcome === "remembered") return { undo: UNDO_CLOSE_ACTION };
+      if (outcome === "put-away") sayPutAway(e.id);
+      break;
+    }
     case "mute": await setTabMuted(e.id, e.muted); break;
     case "retryMute": await retryTabMute(e.id); break;
     case "media":
@@ -547,10 +555,10 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       break;
     }
     case "snoozed":
-      noteSnoozed();
-      void ensureWakeSchedule();
-      if (!e.quiet) mini.ui.toast(`${tab ? pageTitle(tab).slice(0, 40) : "Tab"} snoozed until ${snoozeLabel(e.until)}`);
+      saySnoozed(e.id, e.until, e.quiet);
       break;
+    case "askSnooze": snoozeAsked.value = { tabId: e.id }; break;
+    case "stoppedRepeat": sayStoppedRepeat(e.id); break;
   }
 }
 
@@ -610,6 +618,15 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     return { ok: true, ids: [back] };
   }
   if (isClosedId(a.id)) return closedCommand(name, a);
+  const update = updateOfRow(a.id);
+  if (update !== undefined) return updateCommand(name, a, update);
+  const toChange = name === "sidebar.activate" && typeof a.id === "string" ? wayToChange(a.id) : undefined;
+  // Undo of a snooze of several tabs, which the shell speaks for; a snooze of one has its own notice (snoozeRuns.ts).
+  if (name === "sidebar.action" && a.action === SNOOZE_UNDO) {
+    if (typeof a.id !== "string" || !(await undoSnooze(a.id))) throw new MiniApiError("conflict", "That tab changed since, so its snooze stays as it is.");
+    schedulePublish(0);
+    return { ok: true };
+  }
   // Live cards (Labs): "Live card…" in the tab's menu. The shell brings the tab forward first, and the dialog opens over it.
   if (name === "sidebar.action" && a.action === EDIT_CARD_ACTION) {
     const tab = tabs.value.tabs.find((t) => t.id === a.id);
@@ -639,7 +656,10 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
     throw e;
   }
   if (plan.actions.length) {
-    const saved = await dispatch(...plan.actions);
+    const snoozing = plan.effects.find((e) => e.kind === "snoozed");
+    const spot = snoozing && pages.peek()[snoozing.id]?.wvId ? await spotNow((s) => evalIn(snoozing.id, s)) : null;
+    const run = () => dispatch(...plan.actions.map((x) => (x.type === "snooze" && spot ? { ...x, spot } : x)));
+    const saved = await (snoozing ? withSnoozeUndo(snoozing.id, run) : run());
     // The batched write can replay on a newer group than the query we just planned against.
     if (name === "sidebar.action" && a.action === "pin" && a.requireUngrouped === true) {
       const target = saved.tabs.find(tab => tab.id === a.id);
@@ -651,7 +671,23 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
   for (const e of plan.effects) extra = { ...extra, ...(await perform(e)) };
   // The tab list changed on disk: publish without waiting for the effect's debounce so the sidebar answers at once.
   schedulePublish(0);
+  void toChange?.();
   return { ok: true, ...plan.result, ...(name === "sidebar.close" ? extra : {}) };
+}
+
+/**
+ * A command on the row of a watched page that changed, or with null on the one that stands for the rest of them: a press opens the page
+ * at the change (the rest: Page updates, which lists them all), and its menu marks it as seen. There is no tab to close or move.
+ */
+async function updateCommand(name: string, a: Record<string, unknown>, update: string | null): Promise<{ ok: true }> {
+  if (name === "sidebar.activate") {
+    const { handleViewParams } = await import("./viewHandoff");
+    await handleViewParams(update === null ? { updates: true } : { update }, { say: (text) => mini.ui.toast(text) });
+    mini.ui.focus();
+  } else if (name === "sidebar.action" && a.action === UPDATE_SEEN_ACTION) await markUpdatesSeen(update);
+  else throw new MiniApiError("conflict", "This page is not open in a tab.");
+  schedulePublish(0);
+  return { ok: true };
 }
 
 /**
@@ -691,11 +727,12 @@ function stopSidebarCommands() {
 export function registerSidebarCommands() {
   for (const name of SIDEBAR_COMMANDS) mini.handle(name, (args: unknown) => handleSidebarCommand(name, args));
   stopSidebarCommands();
-  // One listener for both toast buttons ("Bring back" after a tidy or a close, "Remove folder" after a bookmark press).
+  // One listener for both toast buttons ("Bring back" after a tidy or a close, "Remove folder" after a bookmark press) and for the two of a snooze.
   stopTidyUndo = mini.on("command", (cmd: { name: string; args?: unknown }) => {
     if (cmd?.name !== "toast.action") return;
     const action = (cmd.args as { action?: unknown } | undefined)?.action;
     if (action === BOOKMARK_UNDO) { void removeSavedFolder(); return; }
+    answerSnoozeToast(action, closeTab);
     if (action !== TIDY_UNDO) return;
     // Taken before any await: a second press finds nothing to bring back.
     const ids = lastTidy;

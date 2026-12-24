@@ -54,6 +54,7 @@ describe("the marks on the page", () => {
   it("go with their last open comment, and the others keep their numbers", () => {
     expect(withResolved(index, new Set(), false)).toBe(index);
     expect(withResolved(index, new Set(["a"]), false).page(1)).toHaveLength(1); // one of two on that mark
+    for (const all of [false, true]) expect(withResolved(index, new Set(["a"]), all).page(1)[0]).toMatchObject({ n: 1, notes: [{ id: "b" }] }); // and it counts the open one
     const quiet = withResolved(index, new Set(["a", "b"]), false), shown = withResolved(index, new Set(["a", "b"]), true);
     expect(quiet.page(1)).toEqual([]);
     expect(quiet.page(2)[0]).toMatchObject({ n: 2 });
@@ -91,6 +92,12 @@ describe("resolving", () => {
     expect(w.kept.get("x")?.value).toMatchObject({ replies: 3 });
     expect(await w.go(false, 3)).toEqual({ is: "done" });
     expect(w.kept.size).toBe(0);
+  });
+  it("leaves a teammate's as it is when this one could not be sent, and takes it back only on top of what it was put on", async () => {
+    const w = world(), taken: unknown[] = [];
+    const lost: DoneRoom = { ...w.room, status: "live", update: async (id, value) => ({ id, value, by: "asha", at: 1, seq: 0.5, pending: true }), remove: async (_, o) => { taken.push(o); } };
+    expect(await settle({ room: lost, id: "x", note: said(0), name: "Asha", resolve: true })).toMatchObject({ is: "refused" });
+    expect(taken).toEqual([{ ifSeq: 0 }]);
   });
   it("lets the first of two win, and says whose it was", async () => {
     const w = world();

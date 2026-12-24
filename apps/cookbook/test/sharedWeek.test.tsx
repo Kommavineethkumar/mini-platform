@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { eaterKey } from "../src/notEaten";
-import { bringKey, cookKey, dinnerKey, dishKey, eatKey, haveKey, leftKey, shoppedKey } from "../src/dinners";
+import { bringKey, cookKey, dinnerKey, dishKey, eatKey, haveKey, leftKey, shoppedKey, thanksKey } from "../src/dinners";
 import { teamDishKey, wishKey } from "../src/teamDishes";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
@@ -14,7 +14,7 @@ import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), did: vi.fn(), refuse: null as string | null, settings: {} as Record<string, unknown>,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), refuse: null as string | null, settings: {} as Record<string, unknown>,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", () => {
   return { mini: {
     call, typed: () => ({ call }), on, cap: (c: string, op: string, args: unknown) => h.host.ctx.cap(c, op, args), get settings() { return h.settings; }, updateSettings: async (patch: object) => { h.settings = { ...h.settings, ...patch }; }, context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
-    shared: { show: h.show, did: h.did, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
+    shared: { show: h.show, did: h.did, linkable: h.linkable, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -264,6 +264,8 @@ describe("guests at a shared dinner", () => {
   it("let anyone else make it enough from the menu, and say what went wrong", async () => {
     await dinner("a1", "Dal", { serves: 1 }, dal); await put(cookKey("a1", "asha"), { name: "Asha" }); await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true }, "kim"); await open();
     expect(has("Make Dal for 2")).toBe(false); await press("More for Dal");
+    // The menu stays short enough to read.
+    expect(has("Say thanks")).toBe(false); expect(document.querySelectorAll("[role=menuitem]").length).toBeLessThanOrEqual(10);
     team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Make it for 2"); expect(row()).toContain("2 people are in, and it is for 1");
     team.state.refuse = undefined; await press("More for Dal"); await press("Make it for 2"); expect(row()).not.toContain("and it is for");
     await press("More for Dal"); expect(text()).toContain("Change servings"); expect(has("Make it for 2")).toBe(false);
@@ -303,6 +305,11 @@ describe("what is left over", () => {
     const button = find("I’ll have some Dal"); await act(async () => { team.put("dinners", "asha", haveKey("a1", "asha"), { name: "Asha", said: "x" }); button.click(); }); await settle();
     expect(text()).toContain("Someone else has the last of it."); expect(ids()).not.toContain(haveKey("a1", "me1")); expect(lines()).toEqual([]);
   });
+  it("stays with whoever took it since, when leaving it to others is taken back", async () => {
+    await dinner("a1", "Dal", { date: "2026-12-23" }); await put(leftKey("a1"), { portions: 1, date: "2026-12-23", said: "x" }); await put(haveKey("a1", "me1"), { name: "Ben", said: "x" }, "me1"); await open();
+    await press("Leave Dal for someone else"); await put(haveKey("a1", "kim"), { name: "Kim", said: "x" }, "kim"); await press("Undo");
+    expect(text()).toContain("Someone else has the last of it."); expect(ids()).not.toContain(haveKey("a1", "me1"));
+  });
   it("says who was first when two take the last of it, or say what is left, in the same moment", async () => {
     await dinner("a1", "Dal"); await put(leftKey("a1"), { portions: 1, date: TODAY, said: "x" }); await open(); const left = () => team.all("dinners").find((e) => e.id === leftKey("a1"))?.value.portions;
     team.state.first = () => team.put("dinners", "kim", haveKey("a1", "kim"), { name: "Kim", said: "x" }); await press("I’ll have some Dal");
@@ -324,6 +331,33 @@ describe("what is left over", () => {
   it("is only read by a viewer", async () => {
     await dinner("a1", "Dal"); await put(leftKey("a1"), { portions: 1, date: TODAY, said: "x" }); team.say(team.scope({ role: "viewer" })); await open();
     expect(lines()).toEqual(["Dal from today: 1 portion left over"]); expect(has("I’ll have some Dal") || has("Change what is left of Dal")).toBe(false);
+  });
+});
+
+describe("thanks to whoever cooked", () => {
+  const lines = (): string[] => [...document.querySelectorAll('[aria-label="Thanks"] .line-text')].map((e) => e.textContent ?? "");
+  const cooked = async (date: string, by: "asha" | "me1", eats = "me1"): Promise<void> => { await dinner("a1", "Dal", { date }); await put(cookKey("a1", by), { name: by === "asha" ? "Asha" : "Ben" }, by); await put(eatKey("a1", eats), { name: eats === "me1" ? "Ben" : "Kim", date, in: true }, eats); };
+  it("is asked the day after of whoever was in, said once, and taken back with Undo", async () => {
+    await cooked("2026-12-23", "asha"); await open(); expect(lines()).toEqual(["Asha cooked Dal yesterday"]); h.did.mockClear();
+    team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Say thanks for Dal"); expect(lines()).toEqual(["Asha cooked Dal yesterday"]); expect(h.did).not.toHaveBeenCalled(); team.state.refuse = undefined;
+    await press("Say thanks for Dal"); expect(lines()).toEqual([]); expect(text()).toContain("You thanked Asha for Dal.");
+    expect(team.all("dinners").find((e) => e.id === thanksKey("a1", "me1"))?.value).toEqual({ name: "Ben", date: "2026-12-23" }); expect(h.did.mock.calls).toEqual([["said thanks for a dinner"]]);
+    expect(document.activeElement?.tagName).toBe("BUTTON"); await press("Undo"); expect(lines()).toEqual(["Asha cooked Dal yesterday"]);
+  });
+  it("is not asked of someone who was not in, and never says that nobody thanked", async () => {
+    await cooked("2026-12-23", "asha", "kim"); await dinner("a2", "Pie", { date: "2026-12-23" }); await put(cookKey("a2", "me1"), { name: "Ben" }, "me1"); await open();
+    expect(lines()).toEqual([]); await put(thanksKey("a2", "kim"), { name: "Kim", date: "2026-12-23" }, "kim"); expect(lines()).toEqual(["Kim thanks you for Pie from yesterday"]); expect(has("Say thanks for Pie")).toBe(false);
+    await press("Seven days later"); expect(lines()).toEqual([]); await press("Today");
+  });
+  it("is also said and taken back from today's dinner, not from one to come or one's own", async () => {
+    await cooked(TODAY, "asha"); await dinner("a2", "Pie", { date: "2026-12-25" }); await put(cookKey("a2", "asha"), { name: "Asha" }); await dinner("a3", "Soup"); await put(cookKey("a3", "me1"), { name: "Ben" }, "me1"); await open();
+    for (const name of ["Pie", "Soup"]) { await press(`More for ${name}`); expect(has("Say thanks")).toBe(false); await key("Escape"); }
+    await press("More for Dal"); await press("Say thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in, You say thanks");
+    await press("More for Dal"); await press("Take back your thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in"); expect(ids()).not.toContain(thanksKey("a1", "me1"));
+  });
+  it("is read by a viewer and not said", async () => {
+    await cooked(TODAY, "asha"); await put(thanksKey("a1", "kim"), { name: "Kim", date: TODAY }, "kim"); await dinner("a2", "Pie", { date: "2026-12-23" }); await put(cookKey("a2", "asha"), { name: "Asha" }); await put(eatKey("a2", "me1"), { name: "Ben", date: "2026-12-23", in: true }, "me1"); team.say(team.scope({ role: "viewer" })); await open();
+    expect(meals()[0]).toContain("Kim says thanks"); expect(lines()).toEqual([]);
   });
 });
 
@@ -690,6 +724,13 @@ describe("the morning reminder", () => {
     await press("Remind me in the morning"); await toggle(); await press("Save");
     expect(mini.entries.size).toBe(0); expect(text()).toContain("Reminder off.");
   });
+  it("knows who may only look, so that it does not ask them to cook", async () => {
+    const kept = (): unknown => h.host.kv.get(`me:${team.scope().key}`);
+    await open(); expect(kept()).not.toHaveProperty("looks");
+    await act(async () => { render(null, root); }); team.say(team.scope({ role: "viewer" })); await open();
+    expect(kept()).toMatchObject({ looks: true });
+    await ask(); expect(dialog()?.textContent).not.toContain("nobody cooks it yet");
+  });
   it("stays off, and says why, when Mini does not allow it", async () => {
     h.host.revoke("schedule");
     await open(); await ask(); await toggle(); await press("Save");
@@ -762,4 +803,19 @@ describe("what people do not eat", () => {
     await open(); await press("More"); await press("What people do not eat"); await write("You do not eat", "nuts"); await press("Save");
     expect(h.did).not.toHaveBeenCalled();
   });
+});
+
+it("copies the shared week with everyone by name, for a viewer too", async () => {
+  const written: string[] = [], before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
+  try {
+    const role = team.scope({ role: "viewer" }), me = role.self?.id ?? "";
+    team.say(role);
+    await dinner("a1", "Dal", { serves: 4 }, dal);
+    await put(cookKey("a1", "asha"), { name: "Asha", ready: "19:30" });
+    await put(bringKey("a1", me), { name: "Ben", date: TODAY, what: "salad" }, me);
+    await open(); await press("More"); await press("Copy this week as text");
+    expect(written).toHaveLength(1);
+    expect(written[0]?.replace(/\s(?=PM)/, " ")).toBe("Dinners in Flat 4, 24 to 30 December\n\nThursday 24 December: Dal (for 4; Asha cooks, ready about 7:30 PM; Ben brings salad)");
+  } finally { if (before) Object.defineProperty(navigator, "clipboard", before); else Reflect.deleteProperty(navigator, "clipboard"); }
 });

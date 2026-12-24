@@ -4,12 +4,13 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import notes from "../../../../notes/src/worker";
 import tables from "../../../../tables/src/worker";
 import { TICK_ACTION, watchActions } from "../worker";
+import { UPDATES_ACTION, UPDATES_ID } from "../updates";
 import type { Check, Watch } from "../core/types";
 import { cellsOf, emptyState, held, heldWords, lineOf, logName, logWords, noteStart, plainWords, stamp, rowValue, withCheck, WAITING_MAX, wrote, type LogState, type PageLog } from "./core";
 import { keepLog, LOG_KV, logOf, type LogCtx, setWhen, stopLog, tablesToChoose, notesToChoose } from "./log";
 
 const START = Date.UTC(2026, 11, 24, 11, 28), ZONE = "Asia/Kolkata", PAGE = "https://fx.example/usd-inr";
-const rule = (kind: "change" | "meaning") => ({ rule: { kind } }) as Pick<Watch, "rule">;
+const rule = (kind: "change" | "details" | "meaning") => ({ rule: { kind } }) as Pick<Watch, "rule">;
 const check = (o: Partial<Check> = {}): Check => ({ at: START, result: "no", ms: 1, ...o });
 
 describe("what a check comes to", () => {
@@ -21,6 +22,8 @@ describe("what a check comes to", () => {
   it("takes from a long page what is new on it, or gone", () => {
     expect(rowValue(rule("change"), check({ result: "match", added: ["Rank 4", "Rank 5"], gone: ["x"] }), long, "changes")).toBe("Rank 4 · Rank 5");
     expect(rowValue(rule("change"), check({ result: "match", gone: ["An extra show"] }), long, "changes")).toBe("Gone: An extra show");
+    // Details stand beside each other, with an empty text for one that was not there.
+    expect(rowValue(rule("details"), check({ result: "match", added: ["Gate C2", ""], gone: ["Gate B12", "Delayed"] }), long, "changes")).toBe("Gate C2");
     expect([rowValue(rule("change"), check(), long, "changes"), rowValue(rule("change"), check(), long, "every"), rowValue(rule("change"), check({ result: "first" }), long, "every")]).toEqual([null, "No change", null]);
   });
   it("says at every check whether what was asked for holds, and in a log of changes only when it happens", () => {
@@ -78,7 +81,9 @@ const say = (n: string) => `One dollar is ${n}`;
 /** The host's storage, one for each app, a folder, and a site. Apps call each other through it, as in Mini. */
 function world(body = say("84.91")) {
   const stores = new Map<string, Map<string, unknown>>(), files = new Map<string, { bytes: Uint8Array; mtime: number }>(), schedules = new Map<string, any>(), toasts: any[] = [];
-  const state = { body, down: undefined as undefined | ((action: string) => void), lost: undefined as undefined | ((action: string) => void) };
+  // Off unless a test is about them: whether it is night now depends on where the tests run.
+  const settings: Record<string, unknown> = { updatesQuiet: false }, dnd = { on: false, until: null as number | null };
+  const state = { body, down: undefined as undefined | ((action: string) => void), lost: undefined as undefined | ((action: string) => void), noToast: false };
   const kvOf = (app: string) => { let m = stores.get(app); if (!m) { m = new Map(); stores.set(app, m); } return m; };
   const rel = (p = "") => p.replace(/^\$\{workspace\}\/?/, ""), bytesOf = (a: any) => Uint8Array.from(atob(a.content), (c) => c.charCodeAt(0));
   const fail = (code: string, message = code) => Object.assign(new Error(message), { code });
@@ -88,7 +93,7 @@ function world(body = say("84.91")) {
     const at = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
     const swap = (a: any) => { if (!Object.entries(a.checks).every(([k, c]) => at(k, c))) return { swapped: false }; for (const [k, v] of Object.entries(a.entries ?? {})) kv.set(k, structuredClone(v)); for (const k of a.deleteKeys ?? []) kv.delete(k); return { swapped: true }; };
     return {
-      actor, context: { workspace: "w" }, settings: {}, log: () => {},
+      actor, context: { workspace: "w" }, settings, log: () => {},
       async invoke(action: string, input: unknown) {
         const [to, list] = Object.entries(apps).find(([, l]) => l[action]) ?? [];
         state.down?.(action);
@@ -112,9 +117,10 @@ function world(body = say("84.91")) {
           case "host.webview/create": return { id: "wv_1" };
           case "host.webview/eval": return { result: { ready: "complete", bytes: 10, url: PAGE, title: "Dollar to rupee", text: state.body.replace(/<[^>]*>/g, "\n").replace(/&quot;/g, '"'), extra: [], data: [], password: false } };
           case "schedule/list": return { schedules: [...schedules.values()] };
-          case "schedule/set": schedules.set(a.id, { ...a, spec: { kind: "every", minutes: Number.parseInt(a.every, 10) } }); return {};
+          case "schedule/set": schedules.set(a.id, { ...a, spec: a.cron ? { kind: "cron", expr: a.cron } : { kind: "every", minutes: Number.parseInt(a.every, 10) } }); return {};
           case "schedule/remove": schedules.delete(a.id); return {};
-          case "notify/toast": toasts.push(a); return {};
+          case "notify/dnd": return dnd;
+          case "notify/toast": if (state.noToast) throw fail("unavailable"); toasts.push(a); return {};
           case "host.fs/stat": return file ? { exists: true, kind: "file", size: file.bytes.length, mtime: file.mtime } : { exists: false };
           case "host.fs/read": if (!file) throw fail("not_found"); return { size: file.bytes.length, data: btoa(String.fromCharCode(...file.bytes.subarray(a.offset, a.offset + a.length))) };
           case "host.fs/create": if (file) throw fail("conflict"); files.set(path, { bytes: bytesOf(a), mtime: clock }); return {};
@@ -129,12 +135,20 @@ function world(body = say("84.91")) {
   };
   const person = ctxOf("dev.mini.browser", { kind: "user" }) as LogCtx, timer = ctxOf("dev.mini.browser", { kind: "app", appId: "dev.mini.browser" });
   return {
-    state, files, toasts, person, kvOf, ctxOf,
+    state, files, toasts, settings, dnd, schedules, person, kvOf, ctxOf,
     text: (path: string) => { const f = files.get(path); return f && new TextDecoder().decode(f.bytes); },
     note: () => [...kvOf("dev.mini.notes")].flatMap(([k, v]) => (/^note:/.test(k) ? [(v as { text: string }).text] : [])),
     async watch(input: Record<string, unknown> = {}): Promise<Watch> { return (await watchActions["browser.watch.create.v1"]({ url: PAGE, ...input }, person as never)).watch; },
     async later(next?: string, minutes = 70) { clock += minutes * 60_000; if (next !== undefined) state.body = next; return watchActions[TICK_ACTION]({}, timer); },
     log: (id: string) => logOf(person, id),
+    said: () => toasts.map((t) => t.text as string).filter((t) => /^The log of|logs of pages/.test(t)),
+    /** The host's schedule comes to the minute the Browser asked for. */
+    async wake(at: number) {
+      const d = new Date(Math.ceil(at / 60_000) * 60_000);
+      expect(schedules.get(UPDATES_ID)?.cron).toBe(`${d.getUTCMinutes()} ${d.getUTCHours()} * * *`);
+      clock = d.getTime();
+      return watchActions[UPDATES_ACTION]({}, timer);
+    },
   };
 }
 const wait = globalThis.setTimeout;
@@ -159,7 +173,7 @@ describe("a log in Tables", () => {
     expect(rows(text)).toEqual(["84.91", "84.87", "85.02"]);
     const times = (text ?? "").split("\r\n").slice(1, -1).map((l) => l.slice(0, 16));
     expect([...times].sort()).toEqual(times);
-    expect(logWords(log, (await w.log(watch.id))?.state as LogState)).toMatch(/^Dollar to rupee\.csv, 3 rows, the last on 2026-12-24 \d\d:\d\d$/);
+    expect(logWords(log, (await w.log(watch.id))?.state as LogState)).toMatch(/^Dollar to rupee\.csv, 3 rows, the last on 2026-12-2[45] \d\d:\d\d$/);
   });
 
   it("writes a row at every check when the person wants that", async () => {
@@ -176,7 +190,7 @@ describe("a log in Tables", () => {
     expect(await tablesToChoose(w.person)).toEqual([{ path: "Trip.csv", name: "Trip.csv", folder: "" }]);
     await keepLog(w.person, watch, { kind: "table", path: "Trip.csv" });
     await w.later(say("84.87"));
-    expect(w.text("Trip.csv")).toMatch(/^Day,Spent,Time,Value,Page\n2026-12-01,120,,,\n2026-12-02,80,,,\n,,2026-12-24 [\d:]+,One dollar is 84\.91,\S+\n,,2026-12-24 [\d:]+,One dollar is 84\.87,\S+\n$/);
+    expect(w.text("Trip.csv")).toMatch(/^Day,Spent,Time,Value,Page\n2026-12-01,120,,,\n2026-12-02,80,,,\n,,2026-12-2[45] [\d:]+,One dollar is 84\.91,\S+\n,,2026-12-2[45] [\d:]+,One dollar is 84\.87,\S+\n$/);
   });
 
   it("keeps the rows while the file is gone, tells once, and writes them all where the person says", async () => {
@@ -192,6 +206,86 @@ describe("a log in Tables", () => {
     expect([...w.files.keys()]).toEqual(["Rates.csv"]);
     const { state } = await keepLog(w.person, watch, { kind: "table", path: "Rates.csv" });
     expect([state.problem, state.waiting, rows(w.text("Rates.csv"))]).toEqual([undefined, [], ["84.91", "84.87", "85.02"]]);
+  });
+
+  describe("a log that cannot go on without the person", () => {
+    const hhmm = (at: number) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    const HOUR = 60 * 60_000, END = START + 8 * HOUR;
+    /** Quiet hours from now on, a log, and its table gone. */
+    async function night(quiet = true) {
+      const w = world();
+      Object.assign(w.settings, { updatesQuiet: quiet, updatesQuietFrom: hhmm(START - HOUR), updatesQuietTo: hhmm(END), updatesSummary: false });
+      const watch = await w.watch();
+      await keepLog(w.person, watch, { kind: "table", new: true });
+      const file = w.files.get("Dollar to rupee.csv");
+      w.files.delete("Dollar to rupee.csv");
+      return { w, watch, back: () => { if (file) w.files.set("Dollar to rupee.csv", file); } };
+    }
+
+    it("says nothing in quiet hours, and says it once when they end", async () => {
+      const { w, watch } = await night();
+      await w.later(say("84.87")); await w.later(say("85.02"));
+      expect(w.said()).toEqual([]);
+      expect((await w.log(watch.id))?.state).toMatchObject({ waiting: [{}, {}], problem: { wait: false } });
+      await w.wake(END);
+      expect(w.said()).toEqual(["The log of Dollar to rupee waits. Dollar to rupee.csv is not where it was. It may have been moved, renamed or deleted. 2 rows wait, and nothing is lost."]);
+      expect(w.toasts.at(-1)).toMatchObject({ view: { params: { url: PAGE } }, deliver: true });
+      await w.later(say("85.10"));
+      expect(w.said()).toHaveLength(1);
+    });
+    it("says nothing at all when it went right before the quiet ended", async () => {
+      const { w, watch, back } = await night();
+      await w.later(say("84.87"));
+      back();
+      await w.later(say("85.02"));
+      expect((await w.log(watch.id))?.state).toMatchObject({ waiting: [], written: 3 });
+      clock = END;
+      await w.later();
+      expect(w.said()).toEqual([]);
+    });
+    it("waits for the end of Do Not Disturb, and looks again where it has none", async () => {
+      const { w } = await night(false);
+      w.dnd.on = true;
+      await w.later(say("84.87"));
+      expect(w.said()).toEqual([]);
+      w.dnd.until = clock + 40 * 60_000;
+      await w.wake(clock + 15 * 60_000);
+      expect(w.said()).toEqual([]);
+      const until = w.dnd.until;
+      Object.assign(w.dnd, { on: false, until: null });
+      await w.wake(until);
+      expect(w.said()).toHaveLength(1);
+    });
+    it("is told by a check the person asks for in the day, and again later if the notice could not be shown", async () => {
+      const { w, watch } = await night(false);
+      w.state.body = say("84.87"); w.state.noToast = true;
+      clock += HOUR;
+      await watchActions["browser.watch.check.v1"]({ id: watch.id }, w.person as never);
+      expect(w.said()).toEqual([]);
+      w.state.noToast = false;
+      await w.later();
+      expect(w.said()).toHaveLength(1);
+    });
+    it("shares one notice with the others", async () => {
+      const { w } = await night();
+      const two = await w.watch({ url: "https://fx.example/other", title: "Euro to rupee" });
+      await keepLog(w.person, two, { kind: "table", new: true });
+      w.files.delete("Euro to rupee.csv");
+      await w.later(say("84.87"));
+      await w.wake(END);
+      expect(w.said()).toEqual(["2 logs of pages you watch cannot go on: Dollar to rupee, Euro to rupee. Open one to see why."]);
+    });
+    it("is not told again to a person who just read it on the screen", async () => {
+      const { w, watch } = await night(false);
+      const { state } = await keepLog(w.person, watch, { kind: "table", path: "Gone.csv" });
+      expect(state.waiting).toHaveLength(0);
+      await w.later(say("84.87"));
+      expect(w.said()).toHaveLength(1);
+      const again = await keepLog(w.person, watch, { kind: "table", path: "Also gone.csv" });
+      expect(again.state.problem).toMatchObject({ wait: false, told: true });
+      await w.later();
+      expect(w.said()).toHaveLength(1);
+    });
   });
 
   it("waits quietly while another program has the file open, and goes on by itself", async () => {
@@ -231,7 +325,7 @@ describe("a log in Notes", () => {
     await w.later(say("84.87"));
     expect(log.to).toMatchObject({ kind: "note", title: "Dollar to rupee" });
     expect(w.note()).toHaveLength(1);
-    expect(w.note()[0]).toMatch(new RegExp(`^# Dollar to rupee\\n\\nFrom <${PAGE}>\\n\\n- 2026-12-24 [\\d:]+: One dollar is 84\\.91\\n- 2026-12-24 [\\d:]+: One dollar is 84\\.87$`));
+    expect(w.note()[0]).toMatch(new RegExp(`^# Dollar to rupee\\n\\nFrom <${PAGE}>\\n\\n- 2026-12-2[45] [\\d:]+: One dollar is 84\\.91\\n- 2026-12-2[45] [\\d:]+: One dollar is 84\\.87$`));
   });
 
   it("has a part of its own in a note the person has, and keeps every word of theirs", async () => {
@@ -246,7 +340,7 @@ describe("a log in Notes", () => {
     w.state.lost = undefined;
     await w.later(say("85.02"));
     const text = w.note()[0] ?? "";
-    expect(text.startsWith(`${mine}\n\n## Dollar to rupee\n\n- 2026-12-24`)).toBe(true);
+    expect(text.startsWith(`${mine}\n\n## Dollar to rupee\n\n- 2026-12-2`)).toBe(true);
     expect([...text.matchAll(/^- [\d-]+ [\d:]+: One dollar is (.*)$/gm)].map((m) => m[1])).toEqual(["84.91", "84.87", "85.02"]);
     expect(text).toContain("\n\nWritten by me.\n");
   });

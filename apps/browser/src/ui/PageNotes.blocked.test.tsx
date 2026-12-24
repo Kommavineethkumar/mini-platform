@@ -1,5 +1,5 @@
 // Pre-mended in the Browser, STA-08 (settings.html#premended): with the shell's word that the lab is on, a tab the
-// organisation's policy stopped is the three-part card. Its only button is the one it always had (Open the https address),
+// organization's policy stopped is the three-part card. Its only button is the one it always had (Open the https address),
 // run only on a press; a blocked site gets no button. Off, today's card.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type ComponentChild, h, render } from "preact";
@@ -18,7 +18,7 @@ const btn = (label: string) => [...document.body.querySelectorAll("button")].fin
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a block"); return v; };
 const P: BrowserPolicy = { ...NO_POLICY, org: "org_acme", blockedDomains: ["social.example"], httpsOnly: true };
 
-describe("a tab the organisation's policy stopped, with Pre-mended on", () => {
+describe("a tab the organization's policy stopped, with Pre-mended on", () => {
   it("a blocked site: what happened, what is safe and the one thing to do, with no button but Details", async () => {
     premendedOn.value = true;
     const open = vi.fn();

@@ -85,6 +85,7 @@
 .cp-row { flex: none; display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, 7px); cursor: pointer; }
 .cp-row:hover { background: var(--hover); }
 .cp-row[aria-selected="true"] { background: var(--sel); }
+@media (forced-colors: active) { .cp-row[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .cp-pic { flex: none; width: 40px; height: 30px; box-shadow: 0 0 0 1px var(--hair); border-radius: var(--r-sm); object-fit: cover; object-position: top center; background: var(--fill); color: var(--muted); display: flex; align-items: center; justify-content: center; }
 .cp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-sub { flex: none; color: var(--muted); font-size: var(--fs-sm); }

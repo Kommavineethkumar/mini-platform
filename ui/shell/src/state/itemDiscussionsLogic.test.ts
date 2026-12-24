@@ -140,6 +140,9 @@ describe("what was decided", () => {
     // Somebody took the new one off in the meantime: nothing comes back by itself. The one before is gone: it is not named any more.
     expect(applyChange(all(d(1)), base, { kind: "undecide", id: "msg_3", back: d(2) }).decided).toEqual([d(1)]);
     expect(applyChange(put, base, { kind: "undecide", id: "msg_2" }).decided).toEqual([d(3), d(1)]);
+    // Two people replaced the same one. Undo of the second does not bring back what the first replaced.
+    const twice = applyChange(put, base, { kind: "decide", decision: d(4), instead: "msg_2" });
+    expect(applyChange(twice, base, { kind: "undecide", id: "msg_4", back: d(2) }).decided).toEqual(put.decided);
     // Taken off by somebody else first: it is a decision like any other.
     expect(applyChange(all(d(1)), base, { kind: "decide", decision: d(3), instead: "msg_2" }).decided).toEqual([d(3), d(1)]);
     const full = all(...Array.from({ length: DECISIONS_MAX }, (_, n) => d(n + 1)));

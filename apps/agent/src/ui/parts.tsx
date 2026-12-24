@@ -14,6 +14,7 @@ import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { ReceiptCard } from "./ReceiptCard";
 import { reviewOf } from "../core/receipt";
 import { SurfaceCard } from "./SurfaceCard";
+import { TogetherCard } from "./TogetherCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
 import { withoutBlock } from "../core/compare";
@@ -32,6 +33,7 @@ import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentReject
 import { Sources } from "./AnswerSources";
 import { PutBack } from "./PutBack";
 import { ComingUpCard } from "./ComingUpCard";
+import { MeetingOffers } from "./MeetingOffer";
 import { RecipeOffers } from "./RecipeOffer";
 import { TestRuns } from "./TestRuns";
 import { CrewCard, leadRunOf } from "./CrewCard";
@@ -56,9 +58,10 @@ import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { AgentSaid, Noticed } from "./Noticed";
+import { AppsUsed, useAppsUsed } from "./AppsUsed";
 import { PlanCard, type PlanActions } from "./PlanCard";
 import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
-import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
+import { exploreCounts, familySummary, groupSegments, groupSteps, isScript, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
 import { retryWords, runSummaryLine, stepCount } from "./run/summary";
@@ -736,7 +739,7 @@ export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "v
   return at > 0 ? title.slice(at) : title;
 }
 
-const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "helper", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
+const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "helper", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface", together: "together" };
 
 /**
  * One step, the same wherever it is shown (the thread, the run view, a sub-agent's card): edits with their diff,
@@ -891,11 +894,64 @@ export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: 
   );
 }
 
+/** The rows of a script's list on show before "Show all". */
+const LIST_ROWS = 8;
+
+/**
+ * What one script did (`run_script`): one line that counts as it goes, and under it the whole list of changes, named before any was
+ * made. A change that was made is its own step, with what it wrote and its way back; one still to come is its line alone.
+ */
+export function ScriptSteps({ step, steps, c, compact, marks }: { step: Step; steps: Step[]; c?: Controller; compact?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
+  const [chosen, setChosen] = useState<boolean | undefined>(undefined);
+  const [all, setAll] = useState(false);
+  const bodyId = useId();
+  const masked = useContext(NumbersMasked);
+  const quiet = useContext(QuietLiveSteps);
+  const live = step.status === "running";
+  const reads = steps.filter((s) => s.risk === "read"), made = steps.filter((s) => s.risk !== "read");
+  const listed = step.listed ?? [];
+  // Open by itself where one change on it waits for the person. The question about the list as a whole has its first lines itself.
+  const open = chosen ?? (live && steps.some((s) => s.status === "waiting"));
+  const shown = (t: string) => (masked ? shownMasked(t) : t);
+  const failed = steps.filter((s) => s.status === "error" || s.status === "denied").length;
+  // The first rows, or while it works the ones around the change it is at.
+  const from = all || made.length < LIST_ROWS ? 0 : Math.min(Math.max(0, made.length - LIST_ROWS + 1), Math.max(0, listed.length - LIST_ROWS));
+  const start = live ? from : 0;
+  const rows = all ? listed : listed.slice(start, start + LIST_ROWS);
+  const error = step.status === "error" ? rec(step.output).error : undefined;
+  return (
+    <div class={`explore script${live ? " live" : ""}`} role="group" aria-label={shown(step.title)} data-step-id={step.id}>
+      <button type="button" class="explore-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => setChosen(!open)}>
+        <StepLead glyph={stepGlyph(step)} status={step.status} quiet={quiet} small={compact} />
+        <span class="t">{shown(step.title)}{step.summary && <span class="muted num"> · {step.summary}</span>}{failed > 0 && <span class="steps-failed"> · {failed} not done</span>}</span>
+        <Icon name={open ? "down" : "right"} size={12} />
+      </button>
+      {open && (
+        <div class="explore-body" id={bodyId}>
+          <QuietLiveSteps.Provider value={live}>
+            {typeof error === "string" && !listed.length && <div class="step-err">{shown(error)}</div>}
+            {reads.length > 1 ? <ExploreBatch steps={reads} c={c} compact={compact} marks={marks} /> : reads.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}
+            {rows.map((line, i) => {
+              const at = all ? i : start + i, s = made[at];
+              return s
+                ? <StepRow key={s.id} step={{ ...s, title: line }} compact={compact} c={c} mark={marks?.get(s.id)} />
+                : <div key={at} class="script-next" title={shown(line)}>{shown(line)}</div>;
+            })}
+            {!all && listed.length > LIST_ROWS && <button type="button" class="script-all" onClick={() => setAll(true)}>Show all {listed.length}</button>}
+          </QuietLiveSteps.Provider>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Steps in order, reads batched; everything else is a row of its own. `marks` are the steps that ran under a Trust line. */
 export function StepList({ steps, groups, c, compact, trace, marks }: { steps: Step[]; groups?: StepGroup[]; c?: Controller; compact?: boolean; trace?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
   return (
     <>
-      {(groups ?? groupSteps(steps)).map((g) => g.kind === "explore"
+      {(groups ?? groupSteps(steps)).map((g) => g.kind === "script"
+        ? <ScriptSteps key={g.step.id} step={g.step} steps={g.steps} c={c} compact={compact} marks={marks} />
+        : g.kind === "explore"
         ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
         : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
     </>
@@ -995,7 +1051,9 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
   const failed = fan ? 0 : steps.filter((s) => s.status === "error").length;
   // Folded while the run works, the head is the live line: the step at work, with the one spinner in the chevron's place.
   // Not in a run that stopped part-way: a step it left at work spun on under "Interrupted".
-  const running = live && !open && !ended ? [...steps].reverse().find((s) => s.status === "running") : undefined;
+  const at = live && !open && !ended ? [...steps].reverse().find((s) => s.status === "running") : undefined;
+  // A script's line stands for the change it is at.
+  const running = at?.batch ? steps.find((s) => s.id === at.batch) ?? at : at;
   // Round two hundred and thirty-six: the thread's steps show a card or routing number masked, as the Inspector and the run
   // inspector do (`NumbersMasked`): the head's live line, every row's title, line and error, its input, output and diff,
   // and the full output viewer it opens. The steps, what they send and what is stored are unchanged.
@@ -1015,7 +1073,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
               <span class="steps-label">{families || `${steps.length} step${steps.length === 1 ? "" : "s"}`}</span>
               {failed > 0 && <>{" "}<span class="steps-failed">· {failed} failed</span></>}
               {tally && <>{" "}<span class="steps-tally">· {tally}</span></>}
-              {running && <>{" "}<span class="steps-now">· {running === fan ? fanRowTitle(namedMasked(running).title) : subTaskTitle(namedMasked(running))}</span></>}
+              {running && <>{" "}<span class="steps-now">· {running === fan ? fanRowTitle(namedMasked(running).title) : subTaskTitle(namedMasked(running))}{isScript(running) && running.summary ? ` · ${running.summary}` : ""}</span></>}
             </span>
           </button>
           {live && <LinkButton tone="muted" class="steps-trace" label="See steps of this run" onClick={() => openRun(c, run.id)}>See steps</LinkButton>}
@@ -1109,7 +1167,7 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const price = costNote(run.cost, run.costBudgetUsd);
-  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur), price].filter(Boolean).join(" · ");
+  const summary = [runSummaryLine(run, (c.state as Controller["state"] | undefined)?.runs, dur, useAppsUsed(c, run).apps.some((u) => u.changed.size > 0)), price].filter(Boolean).join(" · ");
   const steps = stepCount(run);
   const meta = [
     steps ? `${steps} step${steps === 1 ? "" : "s"}` : "",
@@ -1126,6 +1184,7 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}>Escalated</span>}
       {tries > 1 && <span class="run-tries">{tries} attempts</span>}
+      <AppsUsed c={c} run={run} />
       <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>See steps</LinkButton>
       {menu}
     </div>
@@ -1296,6 +1355,7 @@ function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: 
     ? groups.flatMap((g): StepGroup[] => {
       if (g.kind === "step") return kept.has(g.step.id) ? [g] : [];
       const rest = g.steps.filter((x) => kept.has(x.id));
+      if (g.kind === "script") return [{ ...g, steps: rest }];
       return rest.length > 1 ? [{ kind: "explore", steps: rest }] : rest.map((x) => ({ kind: "step", step: x }));
     })
     : groups;
@@ -1384,7 +1444,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
         ) : (
           <>
             <HeldStepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} asking={!!waiting && g.steps.includes(waiting)} below={heldIn(g.steps)} now={now} />
-            {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
+            {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : st.together ? <TogetherCard key={st.id} step={st} run={run} c={c} /> : null))}
             {g.steps.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
@@ -1394,6 +1454,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       )}
       <ComingUpCard run={run} c={c} />
       <RecipeOffers run={run} c={c} />
+      <MeetingOffers run={run} c={c} />
       <TestRuns run={run} c={c} />
       {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}

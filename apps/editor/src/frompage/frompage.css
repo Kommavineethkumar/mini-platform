@@ -1,0 +1,33 @@
+/* From the page to its code (FromPageCard.tsx): one quiet card over the text's corner. */
+.ed .frompage { position: absolute; z-index: 16; /* style-ok: over the selection bar, 15, and under the panels, 38 */ right: var(--sp-4); bottom: var(--sp-4); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); width: min(340px, calc(100% - 2 * var(--sp-3))); max-height: calc(100% - 2 * var(--sp-4)); overflow: auto; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-align: left; }
+.ed .frompage-head { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.ed .frompage-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding-top: var(--sp-05); }
+.ed .frompage h3 { display: flex; align-items: baseline; gap: var(--sp-15); margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); min-width: 0; }
+.ed .frompage-kind { flex: none; }
+.ed .frompage-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-regular); color: var(--ink2); }
+.ed .frompage-page { display: inline-flex; align-items: center; gap: var(--sp-1); align-self: flex-start; max-width: 100%; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; border-radius: var(--r-sm); }
+.ed .frompage-page > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .frompage-page:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.ed .frompage-map { flex: none; display: block; }
+.ed .frompage-sheet { fill: var(--fill); stroke: var(--hair); }
+.ed .frompage-spot { fill: var(--accent); }
+.ed .frompage-rows { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--sp-15)); }
+.ed .frompage-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-2); padding: var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ed .frompage-row:hover { background: var(--hover); }
+.ed .frompage-row[aria-current] { background: var(--sel); }
+@media (forced-colors: active) { .ed .frompage-row[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; } }
+.ed .frompage-what, .ed .frompage-line { color: var(--muted); white-space: nowrap; }
+.ed .frompage-file { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.ed .frompage-file b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: var(--fw-medium); }
+.ed .frompage-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ed .frompage-more { align-self: flex-start; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.ed .frompage-more:hover { color: var(--ink); }
+.ed :is(.frompage-row, .frompage-more, .frompage-page):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.ed .frompage-note { display: flex; align-items: center; gap: var(--sp-15); margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ed .frompage { animation: frompage-in var(--dur-slow) var(--ease); }
+  :root:not([data-motion="reduced"]) .ed .frompage-spot { animation: frompage-spot calc(3 * var(--dur-slow)) var(--ease) backwards; transform-box: fill-box; transform-origin: center; }
+}
+@keyframes frompage-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes frompage-spot { 0% { opacity: 0; transform: scale(2.4); } 60% { opacity: 1; } }
+.ed.compact .frompage { left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); width: auto; max-height: 60%; }

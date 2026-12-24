@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
 import { calculate } from "../../state/calc";
 import { readGlance } from "../../state/dayGlance";
+import { readByTeam } from "../../state/byTeam";
+import { readingAt } from "../../state/byTime";
 import { asksSheet, exampleOf, EXAMPLES, examplesNow, fittingExample, placeSheet, SHEET_COMMAND, type SheetContext } from "./typeSheet";
 import { findTools } from "./textToolRows";
 import { placesNow, readPlace } from "./typedPlace";
@@ -28,7 +30,7 @@ describe("the examples", () => {
   });
   it("are about a dozen, each with one short plain line, and stand together by group", () => {
     expect(EXAMPLES.length).toBeGreaterThanOrEqual(9);
-    expect(EXAMPLES.length).toBeLessThanOrEqual(12);
+    expect(EXAMPLES.length).toBeLessThanOrEqual(13);
     expect(new Set(EXAMPLES.map((e) => e.id)).size).toBe(EXAMPLES.length);
     for (const e of EXAMPLES) { expect(e.says.length).toBeLessThanOrEqual(95); expect(e.says).toMatch(/^[A-Z].*\.$/); expect(e.says).not.toMatch(/[!–—]/); }
   });
@@ -36,6 +38,8 @@ describe("the examples", () => {
     const says = EXAMPLES.map((e) => e.says).join(" "), now = MORNING;
     for (const t of ["tomorrow", "free tomorrow"]) { expect(says).toContain(t); expect(readGlance(t, { now, order: "dmy" })).not.toBeNull(); }
     for (const t of ["in files", "in tabs", "in chats"]) { expect(says).toContain(t); expect(readPlace(`${t} x`, placesNow(ACTIONS))).not.toBeNull(); }
+    const team = { people: new Map([["u_ana", "Ana"]]), apps: [], me: undefined };
+    for (const t of ["from Ana", "team decisions", "who do I ask about pricing"]) { expect(says).toContain(t); expect(readByTeam(t, readingAt(now), team)).not.toBeNull(); }
     expect(says).toContain("5 km in miles"); expect(calculate("5 km in miles")).not.toBeNull();
     expect(says).toContain("text tools"); expect(findTools("text tools").length).toBeGreaterThan(5);
   });

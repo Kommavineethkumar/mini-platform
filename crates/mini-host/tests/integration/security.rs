@@ -676,8 +676,9 @@ async fn another_publisher_cannot_take_over_an_app_id_or_its_actions() {
     assert_eq!(r["review"]["replaces"]["publisherId"], "test");
     let (st, r) = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r["review"]["id"], "grants": [] })).await;
     assert_eq!(st, 200, "{r}");
-    let (st, _) = t.post("/api/v1/cap/storage.kv/get", &app, json!({ "key": "secret" })).await;
+    let (st, r) = t.post("/api/v1/cap/storage.kv/get", &app, json!({ "key": "secret" })).await;
     assert_eq!(st, 401, "the old app's tokens are gone");
+    assert_eq!(r["error"]["detail"]["reason"], "token_refused", "{r}");
     let app2 = t.app_token("dev.test.tools").await;
     let (_, v) = t.post("/api/v1/cap/storage.kv/get", &app2, json!({ "key": "secret" })).await;
     assert!(v["value"].is_null(), "the new app starts empty: {v}");
@@ -1733,6 +1734,43 @@ async fn platform_tools_cannot_fetch_loopback_or_private_addresses() {
     t.host.stop().await.unwrap();
 }
 
+/// (e) `actions.invoke` narrowed to `*.linked.items.v1`: the platform app may ask any app what one of its items is called, and
+/// nothing else of theirs. Another action, one that only looks like it, and one of that name that changes something are refused
+/// before a worker runs; and naming a run does not make the call the assistant's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn platform_tools_ask_other_apps_only_what_their_items_are_called() {
+    let real = platform_manifest();
+    let cap = platform_cap(&real, "actions.invoke");
+    assert_eq!(cap["actions"], json!(["*.linked.items.v1"]), "a wider list needs its own refusal tests here first");
+    assert!(cap.get("as").is_none(), "the platform app must not act as the assistant");
+
+    let (t, app, _ws, _outside) = platform_host().await;
+    let action = |id: &str, effect: &str| json!({ "id": id, "title": id, "sideEffect": effect, "handler": "worker", "input": { "type": "object" } });
+    let keeper = json!([
+        action("keeper.linked.items.v1", "none"),
+        action("keeper.linked.items.v2", "none"),
+        action("keeper.linked.items.all.v1", "none"),
+        action("keeper.secret.list.v1", "none"),
+        action("keeper.note.delete.v1", "destructive"),
+    ]);
+    t.install(&pkg(&t.pkgs, "keeper", manifest("dev.test.keeper", "test", keeper, json!([]))), &["storage.kv"]).await;
+    // Only its name says that it reads: a pattern never reaches an action that changes something.
+    t.install(&pkg(&t.pkgs, "sly", manifest("dev.test.sly", "test", json!([action("sly.linked.items.v1", "local")]), json!([]))), &["storage.kv"]).await;
+
+    for task in [Value::Null, json!("run_1")] {
+        let (st, r) = t.post("/api/v1/cap/actions.invoke/invoke", &app, json!({ "action": "keeper.linked.items.v1", "input": {}, "task": task, "waitMs": 5000 })).await;
+        assert_eq!((st, &r["output"]["action"]), (200, &json!("keeper.linked.items.v1")), "{r}");
+        assert_eq!(r["output"]["actor"]["kind"], "app", "asked as itself, whatever run it names: {r}");
+    }
+    for refused in ["keeper.linked.items.v2", "keeper.linked.items.all.v1", "keeper.secret.list.v1", "keeper.note.delete.v1", "sly.linked.items.v1"] {
+        let (st, e) = t.post("/api/v1/cap/actions.invoke/invoke", &app, json!({ "action": refused, "input": {}, "waitMs": 0 })).await;
+        assert_eq!((st, code(&e), &e["error"]["detail"]["reason"]), (403, "forbidden", &json!("action_not_declared")), "{refused}: {e}");
+    }
+    let (_, waiting) = t.get("/api/v1/requests", &t.shell).await;
+    assert!(!waiting.to_string().contains("keeper.") && !waiting.to_string().contains("sly."), "nobody was asked about a refused action: {waiting}");
+    t.host.stop().await.unwrap();
+}
+
 /// (d) `host.git` is confined to the workspace folder, and `host.fs` is not declared at all. A repository outside the
 /// workspace is refused by name, through `..` and through a link inside the workspace; so is a path that leaves the
 /// repository. The workspace's own repository answers, so the refusals are the provider's.
@@ -1740,7 +1778,7 @@ async fn platform_tools_cannot_fetch_loopback_or_private_addresses() {
 async fn platform_tools_reach_git_only_inside_the_workspace_and_no_files_outside_it() {
     let real = platform_manifest();
     assert_eq!(platform_cap(&real, "host.git")["roots"], json!(["${workspace}"]));
-    for wide in ["host.fs", "host.pty", "host.desktop", "vault", "actions.invoke"] {
+    for wide in ["host.fs", "host.pty", "host.desktop", "vault"] {
         assert!(!real["capabilities"].as_array().unwrap().iter().any(|c| c["id"] == wide), "apps/platform declares {wide}: add its refusal tests here first");
     }
 

@@ -43,12 +43,13 @@ import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { whenIdle } from "./state/idle";
+import { startLauncherLink } from "./state/launcherLink";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import { receiveMenubarFiles } from "./state/pickedFiles";
 import { receiveMenubarPicture, receiveMenubarPictures } from "./state/screenPicture";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
-  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps, setPaletteDispatchHandler,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemAppIcons, receiveSystemApps, setPaletteDispatchHandler,
 } from "./state/desktopBridge";
 
 // `?preview=<packId>`: the page a Themes gallery iframe loads. It draws that pack's chrome over fixture data and boots nothing else:
@@ -86,6 +87,7 @@ function bootShell() {
       paletteDispatch(m: unknown): boolean;
       clipboardHistory(m: unknown): boolean;
       systemApps(m: unknown): boolean;
+      systemAppIcons(m: unknown): boolean;
       systemAppFailed(m: unknown): boolean;
       menubarShown(m: unknown): boolean;
       menubarPictures(m: unknown): boolean;
@@ -150,6 +152,7 @@ function bootShell() {
     paletteDispatch: receivePaletteDispatch,
     clipboardHistory: receiveClipboardHistory,
     systemApps: receiveSystemApps,
+    systemAppIcons: receiveSystemAppIcons,
     systemAppFailed: (m) => receiveSystemAppFailed(m, (text) => toast(text)),
     menubarShown: receiveMenubarShown,
     // A picture of the screen for its box (state/screenPicture.ts): what this computer can take, and the one that was asked for.
@@ -210,6 +213,8 @@ function bootShell() {
       // the network. A press before this has finished waits on the same request; a failure shows when the palette is opened.
       void import("./frame/Palette").catch(() => {});
     });
+    // The floating launcher asks this window what waits on the person and what can be taken back.
+    if (!isRuntimeWindow) whenIdle(() => { startLauncherLink(() => import("./frame/palette/linkAnswers")); });
     if (isRuntimeWindow) void import("./frame/PopWindow").catch(() => {}); // the runtime window's panes, one hop sooner
     // A tab this window holds, pressed in another window's sidebar.
     whenIdle(() => { void import("./frame/sidebar/tabFromWindow").then((m) => { m.startTabFromWindow(); }, () => {}); });

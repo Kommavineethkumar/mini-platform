@@ -45,7 +45,7 @@ import { startPageLinks } from "./pageLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
-import { piecesLabOn, watchPieces } from "./pieces/piecesLab";
+import { watchPieces } from "./pieces/piecesLab";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { watchProjectTabs } from "./projectTabs";
@@ -56,6 +56,8 @@ import { watchSitesWait } from "./sitesWait";
 import { createLinkNotice } from "./linkNotice";
 import { watchKinPage } from "./kinPage";
 import { registerPageChecks } from "./pagecheck/actions";
+import { startSites } from "./sites/link";
+import { startLooks } from "./sites/looksLink";
 import { watchNotices } from "./noticesLab";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
@@ -102,7 +104,7 @@ async function start() {
     if (params && typeof params === "object" && "revisePacket" in params) {
       const revision = packetRevisionLink(params.revisePacket);
       if (!revision || revision.account !== mini.context?.account) {
-        const error = new Error("Open the packet from Portal in its original account.");
+        const error = new Error("Open the pack from Portal in its original account.");
         quietToast(error.message);
         throw error;
       }
@@ -154,6 +156,8 @@ async function start() {
     ]);
     registerAgentActions();
     registerPageChecks();
+    startSites();
+    startLooks();
     render(<Main say={linkNotice.say} />, root);
     watchSeams();
     placeSeams();

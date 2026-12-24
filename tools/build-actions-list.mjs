@@ -20,9 +20,10 @@ const SURFACE_ID = /\.(?:launcher|widgets?|kept|dates|live)\.|^platform\.(?:guid
 export const NOT_FOR_APPS = [
   /\bLabs\b|^diagnostics?\b/i,
   /\bMini's own (?:window|screens|card)\b|\bin the top bar\b/i,
-  /^For an app that\b|^\w+ only:|\b[Aa]nswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
+  /^For Mini itself\b|^For an app that\b|^\w+ only:|\b[Aa]nswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
   /\bonly for the (?:person|app that)\b|\bfor [\w ]+ itself and the person\b|\bfor the person and \w+ itself\b|\bfor the person only\b/i,
   /\b(?:other|another) apps? (?:and|or) (?:an )?agents?\b[^.]*\b(?:refused|empty)\b|\bagents? (?:and|or) (?:other|another) apps? (?:is|are) refused\b|\bnever (?:for |from )?an agent\b[^.]*\banother app\b/i,
+  /\ban agent\b[^.]*\band other apps are refused\b/i,
   /\bOnly (?:a|the) person (?:can (?:run|do|leave|say|answer)|and [A-Z]\w+ may)\b|\boutside assistants are refused\b/,
   /\bany other caller is refused\b|\bNobody else can call\b|\bOnly the \w+ may call\b/i,
   /^Scheduled\b|\bRuns by itself\b|\bitself can run it\b|\bdoes this by itself\b|\bWhat the app's own screen shows\b/,

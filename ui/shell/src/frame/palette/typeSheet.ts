@@ -17,6 +17,7 @@ import { quickAddItems, quickOf } from "./quickAdd";
 import { sendSource } from "./sendContent";
 import { SEND_TO_KEY } from "./sendTo";
 import { SETTINGS } from "./settingRows";
+import { sortOffer } from "./sortRead";
 import { typedSetting } from "./settingWords";
 import { findTools } from "./textToolRows";
 import { placesNow, readPlace } from "./typedPlace";
@@ -58,9 +59,10 @@ const tool = (id: string) => (text: string): boolean => findTools(text).some((f)
 export const EXAMPLES: readonly Example[] = [
   { id: "notes", group: "Find", icon: "search", text: "in notes budget", says: "Looks for “budget” in your notes only. You can also start with in files, in tabs or in chats.", works: (t, c) => !!readPlace(t, placesNow(c.actions))?.place.kinds },
   { id: "open", group: "Find", icon: "layers", text: "go to", says: "Lists everything you have open, the last one you used first.", works: (t, c) => c.open && !c.standalone && !!readGo(t)?.list },
-  { id: "team", group: "Find", icon: "users", text: "what the team shared this week", says: "Finds what teammates did. Try a name, an app or decisions, like from Ana or team decisions.", works: (t, c) => c.team && !!readByTeam(t, readingAt(c.now), NOBODY) },
+  { id: "team", group: "Find", icon: "users", text: "what the team shared this week", says: "Finds what teammates did. Try from Ana, team decisions or who do I ask about pricing.", works: (t, c) => c.team && !!readByTeam(t, readingAt(c.now), NOBODY) },
   { id: "event", group: "Make", icon: "cal", text: "lunch with Sam tomorrow 1pm", says: "Puts it in your calendar. You see the day and time before you add it.", works: makes("event") },
   { id: "reminder", group: "Make", icon: "bell", text: "remind me to call Ana at 5pm", says: "Sets a reminder for the time you say.", works: makes("reminder") },
+  { id: "sort", group: "Make", icon: "layers", text: "buy milk, call Ana tomorrow 3pm", says: "Puts each part in the app it belongs in. A pasted message works too, and you can undo any.", works: (t, c) => !!sortOffer(t, { now: c.now, order: "dmy" }, (id) => c.actions.find((a) => a.id === id))?.lead },
   { id: "today", group: "Today", icon: "clock", text: "today", says: "Shows your day: events, tasks and reminders. Try tomorrow or free tomorrow too.", works: (t, c) => { const g = readGlance(t, { now: c.now, order: "dmy" }); return !!g && glanceSources(g, c.actions).size > 0; } },
   { id: "setting", group: "Change a setting", icon: "gear", text: "text size large", says: "Changes the setting right here, and shows what it was before.", works: (t, c) => { const s = typedSetting(t, SETTINGS, c.now); return !!s?.option && s.entry.here?.() !== false && !s.entry.locked?.(); } },
   { id: "sum", group: "Work with numbers and text", icon: "plus", text: "18% of 240", says: "Works out the answer. Units work too, like 5 km in miles.", works: (t) => calculate(t) !== null },

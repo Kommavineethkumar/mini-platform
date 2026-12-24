@@ -4,6 +4,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
@@ -12,10 +13,10 @@ import { isAhead, plural, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import type { FirstTripValues } from "./FirstTrip";
 import { ImportTrip } from "./ImportTrip";
-import { giveUpSeats } from "./leaving";
 import { useScreenSettles } from "./motion";
+import { tripOfCard } from "./pages";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
-import { attempt, explain, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
+import { attempt, explain, goes, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
 import { useTeam } from "./useTeam";
@@ -63,7 +64,7 @@ export function App() {
   useEffect(() => team?.show(named?.id ?? null));
   const sharing: Sharing | null = team && !team.personal ? {
     place: team.place, canWrite: team.canWrite, offline: team.offline, canStop: team.canStop(id),
-    share: (codes) => team.share(id, codes), stop: () => team.stop(id), going: async (yes) => { if (!yes) await team.run((ctx) => giveUpSeats(ctx, id)); await team.going(id, yes); },
+    share: (codes) => team.share(id, codes), stop: () => team.stop(id), going: (yes) => goes(id, yes),
     // An Undo that is still on screen has nothing left to undo then.
     gone: { past: named && team.past(id), there: (of) => team.inRoom(id, of), back: async (item) => { await team.bringBack(id, item); setToasts([]); await reload(); } },
   } : null;
@@ -104,14 +105,26 @@ export function App() {
     if (asksFirstStep(p)) setFirst((n) => n + 1);
     if (typeof p.trip === "string") setPlace({ trip: p.trip, tab: TABS.includes(p.tab) ? (p.tab as Tab) : "plan" });
   }), []);
+  /** One of the person's own trips, from what it is linked to in another app: it waits for the list. */
+  const [wanted, setWanted] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wanted || !list) return;
+    setWanted(null);
+    if (list.trips.some((t) => t.id === wanted && !t.shared)) setPlace({ trip: wanted, tab: "plan" });
+    else fail("That trip is not there any more.");
+  }, [wanted, list]);
+  const own = trip && !trip.trip.shared ? trip.trip : null;
+  useEffect(() => { mini.shared?.linkable?.(own ? { key: mineKey(own.id), title: own.name } : null); }, [own?.id, own?.name]);
+  // A press on the island's entry about a booking's page.
+  useEffect(() => mini.activities.onOpen(({ id }) => { const trip = tripOfCard(id); if (trip) setPlace({ trip, tab: "bookings" }); return { ok: true }; }), []);
   // A teammate's link to a trip, and which one is on screen for Mini to offer to others. A trip that is not shared is never named.
   const linked = useRef<(id: string) => void>(() => {});
   linked.current = (to) => void (async () => {
-    const there = list?.trips.some((t) => t.id === to) || (team ? await team.has(to) : false);
+    const there = list?.trips.some((t) => t.id === to && t.shared) || (team ? await team.has(to) : false);
     if (there) { await reload(); setPlace({ trip: to, tab: "plan" }); }
     else fail(there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
   })();
-  useEffect(() => mini.shared?.onOpen((to) => linked.current(to)), []);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setWanted(id); else linked.current(key); }), []);
   useEffect(() => showing(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
   // "Add to a trip", from text in another app. It is read here only once the person presses, and saved only by them.
   useEffect(() => mini.on("intent", ({ intent, data }) => {

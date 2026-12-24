@@ -17,6 +17,8 @@ export function TeamWordsDialog() {
 
 /** What the dialog shows: the list, one word being written (`of`: which one, or what to start a new one with), or a list being pasted. */
 type Mode = { at: "list" } | { at: "write"; of: TeamWord | null; word: string } | { at: "paste" };
+/** The time in the middle of a line: "You, just now". */
+const when = (at: number): string => ago(at).replace(/^Just now$/, "just now");
 const cut = (v: string, max: number): string => [...v].slice(0, max).join("");
 const undo = (scope: CollabScope, made: readonly Changed[]) => ({ action: "Undo", undo: true, onAction: () => { void undoWords(scope, made); } });
 
@@ -33,11 +35,13 @@ function Words({ scope, find, explain }: { scope: CollabScope; find: string; exp
   const back = (word?: string) => { if (word !== undefined) setQ(word); setMode({ at: "list" }); };
   if (mode.at === "write") return <Write key={mode.of?.id ?? "new"} scope={scope} of={mode.of} word={mode.word} onBack={back} />;
   if (mode.at === "paste") return <Paste scope={scope} all={all ?? []} onBack={back} />;
+  // With no words yet the two are in the middle of the dialog, not here as well.
+  const adds = may && all && (all.length > 0 || q.trim() !== "");
   return (
     <Dialog class="team-words" title={`Words we use in ${place}`} sub="Short names, abbreviations and what else a new person here could not know. Everyone finds them by typing the word in the command bar." width={620} onClose={closeWords} footer={<>
-      {may && all && <Button onClick={() => setMode({ at: "paste" })}>Add a list…</Button>}
-      {may && all && <Button onClick={() => setMode({ at: "write", of: null, word: "" })}>Add a word</Button>}
       <Button onClick={closeWords}>Close</Button>
+      {adds && <Button onClick={() => setMode({ at: "paste" })}>Add a list…</Button>}
+      {adds && <Button onClick={() => setMode({ at: "write", of: null, word: "" })}>Add a word</Button>}
     </>}>
       {all ? <List scope={scope} all={all} q={q} onQ={setQ} onWrite={(of, word) => setMode({ at: "write", of, word })} onPaste={() => setMode({ at: "paste" })} />
         : wordsFailed.value || connection.value !== "online" ? <Empty icon="warn" title="Mini could not read this list" sub="Check your connection, then try again." action={<Button onClick={() => { wordsFailed.value = false; void lookWords(true); }}>Try again</Button>} />
@@ -68,7 +72,7 @@ function List({ scope, all, q, onQ, onWrite, onPaste }: { scope: CollabScope; al
         <h3 id="team-words-wait">Waiting for somebody to explain</h3>
         <ul>{shown.wait.map((w) => (
           <li key={w.id}>
-            <Entry w={w}><small>{w.asked?.id === me ? "You" : w.asked?.name} asked {ago(w.at)}</small></Entry>
+            <Entry w={w}><small>{w.asked?.id === me ? "You" : w.asked?.name} asked {when(w.at)}</small></Entry>
             {w.asked?.id === me && may && <Button size="sm" kind="ghost" disabled={busy} label={`Take back your question about ${w.word}`} onClick={() => void act(() => takeOut(scope, w), `“${w.word}” is not asked any more`)}>Take it back</Button>}
             {may && <Button size="sm" disabled={busy} label={`Explain ${w.word}`} onClick={() => onWrite(w, w.word)}>Explain it</Button>}
           </li>
@@ -79,7 +83,7 @@ function List({ scope, all, q, onQ, onWrite, onPaste }: { scope: CollabScope; al
       <section class="team-words-part" aria-label="Words and what they mean">
         <ul>{shown.known.map((w) => (
           <li key={w.id}>
-            <Entry w={w}><p>{w.means}</p><small>{w.by.id === me ? "You" : w.by.name}{w.via ? ` via ${w.via}` : ""}, {ago(w.at)}</small></Entry>
+            <Entry w={w}><p>{w.means}</p><small>{w.by.id === me ? "You" : w.by.name}{w.via ? ` via ${w.via}` : ""}, {when(w.at)}</small></Entry>
             {may && <IconButton icon="edit" label={`Change what ${w.word} means`} onClick={() => onWrite(w, w.word)} />}
           </li>
         ))}</ul>

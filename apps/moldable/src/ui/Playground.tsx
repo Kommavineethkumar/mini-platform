@@ -1,8 +1,8 @@
 // Play: a script, its result and the variables it left behind. Always mounted (the App only hides it), so the text, the result
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
-import { DATA_ACCEPT, DATA_MAX_BYTES, readData } from "../core/dataFile";
+import { Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
+import { DATA_ACCEPT, DATA_MAX_BYTES, pastedTable, readData } from "../core/dataFile";
 import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
 import { EXAMPLE_VIEW, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
@@ -91,16 +91,30 @@ export function Playground({ services, inspect, active = true, incoming, announc
   // A data file, chosen or dropped: it opens in the inspector and is a variable for the scripts from then on.
   const picker = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const [data, setData] = useState<{ said?: string; error?: string }>({});
+  const [data, setData] = useState<{ said?: string; name?: string; error?: string; asText?: () => void }>({});
+  const pasted = useRef(0);
   const openData = async (file: File | null | undefined) => {
     if (!file) return;
     if (file.size > DATA_MAX_BYTES) return setData({ error: `${file.name} is too big. Play opens files up to ${DATA_MAX_BYTES / 1024 / 1024} MB.` });
     try {
       const value = readData(file.name, await file.text());
       const name = session.addData(file.name, value);
-      setData({ said: `${file.name} is open. Scripts can use it as ${name}.` });
+      setData({ said: `${file.name} is open. Scripts can use it as`, name });
       inspect(value, name);
     } catch (e) { setData({ error: `Couldn't open ${file.name}. ${e instanceof Error ? e.message : ""}`.trim() }); }
+  };
+  /** Cells from a spreadsheet are data, not a script: they open like a file, and one press puts them in the script after all. */
+  const pasteTable = (cells: string, from: number, to: number): boolean => {
+    const rows = pastedTable(cells);
+    if (!rows) return false;
+    pasted.current += 1;
+    const name = session.addData(pasted.current > 1 ? `pasted${pasted.current}` : "pasted", rows), was = text.current ?? "";
+    setData({
+      said: `Your pasted table is open, ${rows.length} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as`, name,
+      asText: () => { edit(was.slice(0, from) + cells + was.slice(to)); setData({}); },
+    });
+    inspect(rows, name);
+    return true;
   };
   const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
 
@@ -146,7 +160,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
         <MenuButton iconOnly icon="more" label="More" width={280}>
           {(close) => (
             <>
-              <MenuItem shortcut={formatShortcut("Mod+P")} disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
+              <MenuItem icon="play" shortcut={formatShortcut("Mod+P")} disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
               {result.state !== "idle" && !running && <MenuItem icon="x" onClick={() => { close(); setResult({ state: "idle" }); }}>Clear result</MenuItem>}
               <MenuItem icon="upload" onClick={() => { close(); picker.current?.click(); }}>Open a data file…</MenuItem>
               <MenuItem icon="book" disabled={!source?.trim()} onClick={() => { close(); void saveAsPage(); }}>Save as a notebook page</MenuItem>
@@ -160,10 +174,10 @@ export function Playground({ services, inspect, active = true, incoming, announc
         </MenuButton>
       </Toolbar>
       {data.error && <ErrorNote error={data.error} />}
-      {data.said && <p role="status" class="mo-note">{data.said}</p>}
+      {data.said && <p role="status" class="mo-note">{data.said} <code>{data.name}</code>.{data.asText && <> <Button size="sm" kind="ghost" onClick={data.asText}>Paste as text instead</Button></>}</p>}
       <Coach services={services} running={running} onLead={setExampleLeads} onExample={openExample}
         onLoadSample={async () => { await services.loadSample(); onOpenSurface("notebook"); }} />
-      {source === null ? <Skeleton height={200} /> : <Editor value={source} onChange={edit} onRun={run}
+      {source === null ? <Skeleton height={200} /> : <Editor value={source} onChange={edit} onRun={run} onPaste={pasteTable}
         errorLine={failed && result.state === "done" && result.source === source ? failed.line : undefined} />}
       <Room shows={room.shows}>
       {result.state === "running" && <p role="status" class="mo-note"><Spinner /> Running…</p>}

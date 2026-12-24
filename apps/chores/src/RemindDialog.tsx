@@ -3,10 +3,8 @@ import { mini } from "@mini/sdk";
 import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle } from "@mini/kit";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { isClock, keepReminder, readReminder, type Reminder } from "./remind";
+import { saveReminder } from "./reminderAction";
 import { explain } from "./useChores";
-
-/** A time as the person's own clock writes it: "9:00 AM" or "09:00". */
-export const clock = (at: string): string => new Date(2000, 0, 1, Number(at.slice(0, 2)), Number(at.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** The reminder as it is set, here or in Settings, with its place in Mini's schedule kept right while this view is open. */
 export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
@@ -20,10 +18,7 @@ export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
     return () => { for (const off of offs) off(); };
   }, []);
   const change = useCallback(async (next: Reminder) => {
-    // On only once Mini has taken it; off whatever Mini says, since the setting alone keeps it silent.
-    if (next.on) await keepReminder(mini.cap, next);
-    await mini.updateSettings({ remind: next.on, remindAt: next.at });
-    if (!next.on) await keepReminder(mini.cap, next).catch(() => {});
+    await saveReminder(next);
     setReminder(next);
   }, []);
   return [reminder, change];

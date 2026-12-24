@@ -60,6 +60,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-state:not([data-first]) { margin-top: calc(-1 * var(--sp-3)); color: var(--ink2); font-size: var(--fs-body); }
 .bl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .bl-acts > [aria-haspopup="menu"] { margin-inline-start: auto; }
+.bl-want { display: flex; align-items: center; gap: var(--sp-1); }
 .bl-facts { display: grid; gap: var(--sp-2); margin: 0; }
 .bl-facts > div { display: grid; align-items: baseline; grid-template-columns: 8.5em minmax(0, 1fr); gap: var(--sp-2); }
 .bl-facts dt { color: var(--muted); }
@@ -132,3 +133,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-look { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); overflow-wrap: anywhere; }
 /* Which things need somebody else to look after them: a long list scrolls in the form. */
 .bl-picks { display: grid; gap: var(--sp-1); }
+
+/* Forced colours drop shadows and fills: the cards keep an edge. */
+@media (forced-colors: active) {
+  .bl-card, .bl-beside-card { border: 1px solid CanvasText; }
+}

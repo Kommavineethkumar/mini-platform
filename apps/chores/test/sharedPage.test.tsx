@@ -14,14 +14,14 @@ type Listener = (v: unknown) => void;
 const team = createTeam();
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown,
-  listeners: new Map<string, Set<Listener>>(), open: undefined as ((key: string) => void) | undefined, show: vi.fn(), did: vi.fn(), setTitle: vi.fn(),
+  listeners: new Map<string, Set<Listener>>(), open: undefined as ((key: string) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), setTitle: vi.fn(),
   settings: {} as Record<string, unknown>, view: { params: {} as Record<string, unknown> }, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.chores" }, context: { workspace: "acc/ws" }, view: shell.view, get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args), ui: { setTitle: shell.setTitle }, get collab() { return shell.collab; },
-    shared: { show: shell.show, did: shell.did, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { show: shell.show, linkable: shell.linkable, did: shell.did, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
     typed: () => ({ call }), call, activeInterval: () => () => {},
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
   } };
@@ -67,7 +67,7 @@ beforeEach(() => {
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   team.reset(); team.say(team.scope()); shell.collab = team.collab;
-  shell.listeners.clear(); shell.show.mockClear(); shell.did.mockClear();
+  shell.listeners.clear(); shell.show.mockClear(); shell.linkable.mockClear(); shell.did.mockClear();
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   root = document.createElement("div"); document.body.append(root);
 });
@@ -241,6 +241,40 @@ describe("while the shared list is in front", () => {
   });
 });
 
+describe("linked to something in another app", () => {
+  const openKey = async (key: string) => { await act(async () => { shell.open?.(key); }); await settle(); };
+  const sheet = () => document.querySelector('[role="dialog"]')?.getAttribute("aria-label");
+  it("opens my own chore from its link, and tells Mini that it can be linked, never a shared one", async () => {
+    const { chore } = await host.run<{ chore: { id: string } }>(worker, "chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" });
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await press("Take out the bins");
+    expect(sheet()).toBe("Take out the bins");
+    expect(shell.linkable.mock.calls.every(([item]) => item === null)).toBe(true);
+    await openKey(`mine:${chore.id}`);
+    expect(sheet()).toBe("Descale the kettle");
+    expect(shell.linkable).toHaveBeenLastCalledWith({ key: `mine:${chore.id}`, title: "Descale the kettle" });
+    expect(shell.show).toHaveBeenLastCalledWith(null);
+    await press("Close");
+    expect(shell.linkable).toHaveBeenLastCalledWith(null);
+    await openKey(`mine:${chore.id}`);
+    await openKey("bins1");
+    expect(sheet()).toBe("Take out the bins");
+    expect(shell.linkable).toHaveBeenLastCalledWith(null);
+  });
+  it("says so when it is gone, and never looks for one kind of key among the other", async () => {
+    const { chore } = await host.run<{ chore: { id: string } }>(worker, "chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" });
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await openKey("mine:bins1");
+    expect(sheet()).toBeUndefined();
+    expect(document.body.textContent).toContain("That chore is not there any more.");
+    await openKey(chore.id);
+    expect(sheet()).toBeUndefined();
+    expect(document.body.textContent).toContain("That chore is not on the shared list any more.");
+  });
+});
+
 describe("changed by two at once", () => {
   it("puts both changes together, says so when both changed the same, and keeps what a newer version wrote", async () => {
     await put("asha", factsId("bins1"), bins({ color: "red" })); await mount();
@@ -287,6 +321,10 @@ describe("a chore with parts", () => {
   const flip = async (label: string) => { await act(async () => { box(label).click(); }); await settle(); };
   const asha = (...parts: string[]) => put("asha", partsId("bins1", "asha"), { name: "Asha", round: "2026-12-10", parts });
   const open = async (more = {}) => { await put("asha", factsId("bins1"), kitchen(more)); await mount(); await press("Clean the kitchen"); };
+  it("asks before typed parts are lost", async () => {
+    await mount(); await press("Add shared chore"); await press("More details"); await type("Parts, one on each line", "Counters");
+    await press("Close"); expect(document.body.textContent).toContain("Leave without saving?");
+  });
   it("gets them when it is added, one on each line, and changes them later without losing what else it is", async () => {
     await mount();
     await press("Add shared chore"); await type("What needs doing", "Clean the kitchen"); await press("More details");
@@ -659,6 +697,24 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("Thanks from you");
     expect(has("Say thanks to Asha")).toBe(false);
     expect(ids()).toContain(thanksId("bins1", "2026-12-23", "me1"));
+  });
+  it("tells what got done lately, without sums, and lets a person say thanks there", async () => {
+    await put("asha", factsId("bins1"), bins()); await put("asha", doneId("bins1", "2026-12-23", "asha"), { name: "Asha", note: "New bags" });
+    await put("asha", factsId("sink1"), { ...bins(), name: "Clear the sink" }); await put("me1", doneId("sink1", TODAY, "me1"), { name: "Ben" }); await put("cara", thanksId("sink1", TODAY, "cara"), { name: "Cara" });
+    await mount();
+    await press("More"); await press("What got done");
+    expect(dialog()).toContain("The last two weeks in Flat 4."); expect(dialog()).toContain("TodayClear the sinkYou · Thanks from Cara"); expect(dialog()).toContain("YesterdayTake out the binsAsha · New bags");
+    team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Say thanks to Asha for Take out the bins");
+    expect(dialog()).not.toContain("Thanks from you"); expect(has("Say thanks to Asha for Take out the bins")).toBe(true);
+    team.state.refuse = undefined; await press("Say thanks to Asha for Take out the bins");
+    expect(dialog()).toContain("Asha · New bags · Thanks from you"); expect(has("Say thanks to Asha for Take out the bins")).toBe(false); expect(ids()).toContain(thanksId("bins1", "2026-12-23", "me1"));
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+    await press("Take out the bins: Asha, New bags, Thanks from you"); expect(dialog()).toContain("Taking turns"); expect(dialog()).not.toContain("The last two weeks");
+  });
+  it("says so when nothing got done yet, and lets a viewer only read it", async () => {
+    await put("asha", factsId("bins1"), bins()); team.say(team.scope({ role: "viewer" })); await mount();
+    await press("More"); await press("What got done"); expect(dialog()).toContain("Nothing yet. What anyone marks done shows here.");
+    await put("asha", doneId("bins1", TODAY, "asha"), { name: "Asha" }); expect(dialog()).toContain("TodayTake out the binsAsha"); expect(has("Say thanks to Asha for Take out the bins")).toBe(false);
   });
   it("lets a person change only the days they did it themselves", async () => {
     await put("asha", factsId("bins1"), bins());
