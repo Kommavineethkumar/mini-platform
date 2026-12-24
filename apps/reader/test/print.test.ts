@@ -4,7 +4,7 @@ import type { Rotation } from "../src/core";
 import type { PdfDocument } from "../src/pdf";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { clearPrint, pagesFor, parsePages, parseRange, PRINT_CHECK_MS, PRINT_DPI, PRINT_WARN_PAGES, printPages } from "../src/view/print";
+import { CANCELLED_MS, clearPrint, pagesFor, parsePages, parseRange, PRINT_CHECK_MS, PRINT_DPI, PRINT_WARN_PAGES, printPages } from "../src/view/print";
 
 describe("parseRange", () => {
   const r = (t: string, pages = 10) => parseRange(t, pages);
@@ -347,6 +347,47 @@ describe("printPages: asking the browser", () => {
     fire("afterprint");
     expect(hasTrace()).toBe(false);
     expect(allIn()).toEqual(calm);
+  });
+  describe("on Linux, where the page hears of a print only once Print is pressed", () => {
+    const on = (computer: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(computer);
+    const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15";
+    it("takes the page losing the focus for the print window, and keeps the pages until the print ends", async () => {
+      on(LINUX);
+      onPrint = () => fire("blur");
+      expect(await run(fakeDoc([LETTER]), [1])).toBe("printed");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(root()).not.toBeNull();
+      fire("focus"); fire("beforeprint");
+      await vi.advanceTimersByTimeAsync(CANCELLED_MS * 2);
+      expect(root()).not.toBeNull();
+      fire("afterprint");
+      expect(hasTrace()).toBe(false);
+      expect(allIn()).toEqual(calm);
+    });
+    it("clears the pages a while after a cancel, which nothing tells of", async () => {
+      on(LINUX);
+      onPrint = () => { setTimeout(() => fire("blur"), 200); };
+      const state = asked(run(fakeDoc([LETTER]), [1]));
+      await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS);
+      expect(state()).toBe("printed");
+      fire("focus");
+      await vi.advanceTimersByTimeAsync(CANCELLED_MS);
+      expect(hasTrace()).toBe(false);
+      expect(allIn()).toEqual(calm);
+    });
+    it("still says so when no print window opens, and leaves other computers as they were", async () => {
+      on(LINUX);
+      onPrint = () => {};
+      const none = asked(run(fakeDoc([LETTER]), [1]));
+      await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS);
+      expect(none()).toBe("unavailable");
+      on("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15");
+      onPrint = () => fire("blur");
+      const mac = asked(run(fakeDoc([LETTER]), [1]));
+      await vi.advanceTimersByTimeAsync(PRINT_CHECK_MS);
+      expect(mac()).toBe("unavailable");
+      expect(allIn()).toEqual(calm);
+    });
   });
   it("is unavailable when print throws", async () => {
     onPrint = () => { throw new Error("blocked"); };
