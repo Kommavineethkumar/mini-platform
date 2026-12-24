@@ -300,18 +300,21 @@
         "id": "agent-waiting", "kind": "generic", "title": "{agent} needs you", "subtitle": "{session}", "priority": "high", "tint": "warn", "icon": "zap",
         "privacy": "private", "expiresSec": 900, "compact": { "icon": "zap", "text": "{agent} needs you", "tint": "warn" },
         "expanded": { "body": "{what}", "rows": [{ "label": "Session", "value": "{session}" }] },
+        "actions": [{ "id": "show", "label": "Show", "action": "terminal.show.v1", "input": { "sessionId": "{sessionId}" } }],
         "triggers": [{ "id": "waiting", "on": "app:agent.waiting", "minIntervalSec": 30 }]
       },
       {
         "id": "agent-failed", "kind": "generic", "title": "{agent} failed", "subtitle": "{session}", "priority": "high", "tint": "danger", "icon": "zap",
         "privacy": "private", "expiresSec": 900, "compact": { "icon": "zap", "text": "{agent} failed", "tint": "danger" },
         "expanded": { "body": "{what}", "rows": [{ "label": "Session", "value": "{session}" }] },
+        "actions": [{ "id": "show", "label": "Show", "action": "terminal.show.v1", "input": { "sessionId": "{sessionId}" } }],
         "triggers": [{ "id": "failed", "on": "app:agent.failed", "minIntervalSec": 30 }]
       },
       {
         "id": "agent-done", "kind": "generic", "title": "{agent} finished", "subtitle": "{session}", "priority": "normal", "tint": "ok", "icon": "zap",
         "privacy": "private", "expiresSec": 300, "compact": { "icon": "check", "text": "{agent} finished", "tint": "ok" },
         "expanded": { "body": "{what}", "rows": [{ "label": "Session", "value": "{session}" }] },
+        "actions": [{ "id": "show", "label": "Show", "action": "terminal.show.v1", "input": { "sessionId": "{sessionId}" } }],
         "triggers": [{ "id": "done", "on": "app:agent.done", "minIntervalSec": 30 }]
       },
       {
