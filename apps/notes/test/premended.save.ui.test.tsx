@@ -275,7 +275,9 @@ describe("a failed save in Notes with Pre-mended", () => {
       // "Copy as Markdown" is a row of the toolbar's More menu (portalled: looked up in `document`).
       const copy = async () => {
         await act(() => { must(host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]')).click(); });
-        return must([...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.querySelector(".t")?.firstChild?.textContent === "Copy as Markdown"));
+        const row = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.querySelector(".t")?.firstChild?.textContent === name);
+        await act(() => { row("More…")?.click(); });
+        return must(row("Copy as Markdown"));
       };
       await act(() => {
         field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
