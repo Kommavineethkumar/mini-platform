@@ -87,8 +87,12 @@ it("counts a person once and never shows you to yourself, whichever window you u
   await act(async () => card("t1")?.click()); await settle();
   await mine.see({ selection: ["t1"], editing: "t1:Write a comment" });
   expect(line()?.textContent).toBe("");
-  expect([...document.querySelectorAll(".sheet-body .presence-stack li")]).toHaveLength(1);
+  // In the sheet's head, one face a person, and nothing is put in over the fields.
+  expect(document.querySelector(".sheet-sub .t-with")?.getAttribute("aria-label")).toBe("Asha has this open");
+  expect(document.querySelectorAll(".sheet-sub .t-with .t-face")).toHaveLength(1);
+  expect(document.querySelector(".sheet-body .t-with, .sheet-body .presence-stack")).toBeNull();
   await one.see({ selection: [] }); await two.see({ selection: [] });
+  expect(document.querySelector(".t-with")).toBeNull();
   expect([faces("t1"), line()]).toEqual([null, null]);
 });
 
