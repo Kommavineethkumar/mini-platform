@@ -151,6 +151,11 @@ it("opens the question from a routine's message, and its row says it waits", asy
   const dialog = document.querySelector('[role="dialog"]');
   expect(dialog?.textContent).toContain("Weekly filing");
   expect((document.activeElement as HTMLInputElement).type).toBe("radio");
+  // A second press on "Answer" behind the open question gives the keys back to it.
+  const again = button("Answer the question of Weekly filing") as HTMLButtonElement;
+  again.focus();
+  await act(() => again.click());
+  expect((document.activeElement as HTMLInputElement).type).toBe("radio");
   await key("Enter");
   expect(answer.mock.calls[0]?.[1]).toEqual({ choice: 0 });
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("3/3 steps done");

@@ -48,6 +48,7 @@ function SoFar({ run, from }: { run: RunRecord; from?: number }) {
   );
 }
 
+const FIRST = "[data-first] :is(input, textarea, button), input[data-first]";
 export function RunQuestion({ run, caption, onRun, onTyped }: {
   run: RunRecord;
   /** Which run it is, when it was not started just now. */ caption?: ComponentChildren;
@@ -68,7 +69,7 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
   const id = useId();
   useEffect(() => () => { live.current = false; }, []);
   // The question is what the person waits for, or came for: it is in sight, and its first answer takes the keys.
-  const first = () => box.current?.querySelector<HTMLElement>("[data-first] :is(input, textarea, button), input[data-first]");
+  const first = () => box.current?.querySelector<HTMLElement>(FIRST);
   useLayoutEffect(() => {
     const el = first();
     el?.focus({ preventScroll: true });
@@ -199,6 +200,9 @@ export function AnswerSheet({ at, title, actions, onClose, onChanged, onHeld }: 
     api.keptRun(at).then((r) => { if (live) setRun(r); }, () => { if (live) setRun(null); });
     return () => { live = false; };
   }, [at.runId, at.routineId]);
+  // Asked for once more while it is open (a second press on "Answer"): the keys go back to the question.
+  const asked = useRef(at);
+  useLayoutEffect(() => { if (asked.current !== at) { asked.current = at; body.current?.querySelector<HTMLElement>(FIRST)?.focus({ preventScroll: true }); } }, [at]);
   const waits = stillWaits(run, Date.now());
   const done = run !== undefined && !waits;
   useLayoutEffect(() => { if (done && focusFell()) body.current?.focus(); }, [done]);
