@@ -34,6 +34,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- the trips */
 .tr-main { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .tr-main > button { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; border-radius: var(--c-card-r, var(--r-xl)); transition: background-color var(--dur-fast) var(--ease); }
+/* Only the card's own corners are round: where a part meets the next one, its wash and its line go straight across. */
+.tr-main > button:not(:first-child) { border-top-left-radius: 0; border-top-right-radius: 0; }
+.tr-main > button:not(:last-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .tr-main > button:hover { background: var(--hover); }
 .tr-main > button:active { background: var(--press); }
 .tr-main > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

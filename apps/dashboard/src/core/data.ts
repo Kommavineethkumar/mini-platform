@@ -123,8 +123,10 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
       const items = rowsOf(raw.items);
       if (!items.length) {
         const e = isObj(raw.empty) ? raw.empty : {};
-        const out: WidgetData = { kind: "empty", empty: { text: str(e.text, 200) ?? "Nothing here yet." } };
+        const icon = str(e.icon, 40);
+        const out: WidgetData = { kind: "empty", empty: { text: str(e.text, 200) ?? "Nothing here yet.", ...(icon ? { icon } : {}) } };
         const a = action(e.action); if (a) out.empty!.action = a;
+        if (d.glance) out.glance = d.glance;
         if (d.title) out.title = d.title;
         if (d.footer) out.footer = d.footer;
         if (d.actions) out.actions = d.actions;
@@ -179,6 +181,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
       const e = isObj(raw.empty) ? raw.empty : {};
       d.empty = { text: str(e.text, 300) ?? "Nothing here yet." };
       const a = action(e.action); if (a) d.empty.action = a;
+      const icon = str(e.icon, 40); if (icon) d.empty.icon = icon;
       break;
     }
   }

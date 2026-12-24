@@ -34,7 +34,7 @@ const drawnAs = ({ quad, turn, look }: Setup): string => JSON.stringify([quad, t
 export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
   start: Start;
   /** Write the PDF beside the photos. Answers where it is, or throws why not in words. */
-  save: (folder: string, name: string, pdf: Uint8Array) => Promise<string>;
+  save: (folder: string, name: string, pdf: Uint8Array, photos: readonly string[]) => Promise<string>;
   onClose: () => void; onUndo: () => void; onOpen: (path: string) => void;
 }) {
   const [pack, setPack] = useState<Pack>(() => ({ pages: start.pages.map(asPage), out: start.out.map(asPage) }));
@@ -138,7 +138,7 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
         pages.push({ jpeg: one.jpeg, ...pageFor(one.w, one.h, paper) });
       }
       if (!go()) throw new Stopped();
-      const file = fileNameOf(name), pdf = writePdf(pages, file.replace(/\.pdf$/i, "")), path = await save(start.folder, file, pdf);
+      const file = fileNameOf(name), pdf = writePdf(pages, file.replace(/\.pdf$/i, "")), path = await save(start.folder, file, pdf, ready.map((page) => page.path));
       if (live.current) setMade({ path, pages: pages.length, bytes: pdf.length, from });
     } catch (e) {
       if (!live.current) return;

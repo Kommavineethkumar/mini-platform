@@ -100,7 +100,7 @@ describe("runs", () => {
   });
   it("can pause up to a day, and starts by itself on it, or before when asked", () => {
     const off = pausedUntil(habit(), "2027-01-04", TODAY), m = marks(...range("2026-12-15", "2026-12-23"));
-    expect(habitView(off, m, TODAY)).toMatchObject({ status: "paused", pausedUntil: "2027-01-04", note: "Paused until Monday 4 January 2027", run: { count: 9 } });
+    expect(habitView(off, m, TODAY)).toMatchObject({ status: "paused", pausedUntil: "2027-01-04", note: "Paused until Monday 4 January", run: { count: 9 } });
     expect(habitView(off, m, D("2027-01-04"))).toMatchObject({ status: "active", run: { count: 9 }, today: { due: true } }); expect(habitView(off, m, D("2027-01-04"))).not.toHaveProperty("pausedUntil");
     expect(pausedUntil(off, "2026-12-27", D("2026-12-26")).pauses).toEqual([{ from: TODAY, to: D("2026-12-27") }]);
     expect(paused(off, false, D("2026-12-26")).pauses).toEqual([{ from: TODAY, to: D("2026-12-26") }]); expect(paused(off, false, TODAY).pauses).toEqual([]);
@@ -197,7 +197,7 @@ describe("in words", () => {
     expect(note(habit({ days: ["fri"] }))).toBe("Next tomorrow");
     expect(note(habit({ days: ["thu", "wed"] }), "2026-12-24")).toBe("Wed and Thu");
     expect(note(habit({ days: ["mon"] }))).toBe("Next on Monday");
-    expect(note(habit({ from: "2027-01-01" }))).toBe("Starts on Friday 1 January 2027");
+    expect(note(habit({ from: "2027-01-01" }))).toBe("Starts on Friday 1 January");
     expect(note(paused(habit(), true, TODAY))).toBe("Paused today");
   });
   it("calls a free day of a times-a-week habit not done, never not due", () => {

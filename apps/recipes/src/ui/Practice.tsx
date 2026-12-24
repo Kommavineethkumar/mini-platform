@@ -147,7 +147,7 @@ const PLAIN: ReadonlySet<PracticeFate> = new Set(["held", "reading", "todo"]);
 const isEmpty = (v: unknown) => typeof v !== "object" || v === null || Object.keys(v).length === 0;
 
 /** What a step would write, as it would read. */
-function Would({ input, names }: { input: unknown; names?: Readonly<Record<string, string>> }) {
+export function Would({ input, names }: { input: unknown; names?: Readonly<Record<string, string>> }) {
   const w = wouldWrite(input, names);
   return <>
     {!isEmpty(w.facts) && <ReadableValue value={w.facts} options={{ exact: true }} />}
@@ -155,14 +155,13 @@ function Would({ input, names }: { input: unknown; names?: Readonly<Record<strin
   </>;
 }
 
-/** What a step found, as it reads; the whole answer is with its details. */
-export function Found({ output, asked, bare }: { output: unknown; asked?: unknown; /** Under a heading that says so already. */ bare?: boolean }) {
+/** What a step found, as it reads; the whole answer is with its details. `plain`: what is around it says how many already. */
+export function Found({ output, asked, plain }: { output: unknown; asked?: unknown; plain?: boolean }) {
   const f = whatFound(output, asked);
-  const cap = bare ? null : <div class="pr-cap">What it found</div>;
-  if (f.list) return f.list.length ? <><div class="pr-cap">Found {f.list.length.toLocaleString("en-US")}</div><ReadableValue value={f.list} /></> : <span class="rc-sub">Found nothing.</span>;
-  if (f.text === undefined && isEmpty(f.facts)) return <>{cap}<ReadableValue value={output} /></>;
+  if (f.list) return f.list.length ? <>{!plain && <div class="pr-cap">Found {f.list.length.toLocaleString("en-US")}</div>}<ReadableValue value={f.list} /></> : <span class="rc-sub">Found nothing.</span>;
+  if (f.text === undefined && isEmpty(f.facts)) return <>{!plain && <div class="pr-cap">What it found</div>}<ReadableValue value={output} /></>;
   return <>
-    {cap}
+    {!plain && <div class="pr-cap">What it found</div>}
     {!isEmpty(f.facts) && <ReadableValue value={f.facts} />}
     {f.text !== undefined && <div class="pv-paper"><ReadableValue value={f.text} /></div>}
   </>;

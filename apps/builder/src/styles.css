@@ -450,6 +450,8 @@ p.bd-changes-say { margin: 0 0 var(--sp-2); }
 ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); list-style: disc; }
 .bd-stage[data-pointing] .bd-stage-view, .bd-stage[data-editing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
 .bd-point-hint { flex: none; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+/* Your own data in the preview (Labs): one line under the app, with its one button. */
+.bd-real { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 @media (hover: none) { .bd-hint-keys { display: none; } }
 /* Edit (docs/design/builder-no-code.md): the ways to change the app by hand, beside the Try it and Edit switch. */
 .bd-stage-tools { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -540,7 +542,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bp-list { display: grid; gap: var(--sp-05); }
 .bp { display: flex; align-items: center; gap: var(--sp-25); text-align: left; padding: var(--pad-in); border: 0; border-radius: var(--c-row-r, var(--r-in)); background: transparent; color: var(--ink); width: 100%; min-height: 36px; transition: background-color var(--dur-fast) var(--ease); }
 .bp:hover { background: var(--c-row-hov-c, var(--hover)); }
-.bp[aria-checked="true"] { background: var(--c-row-sel-c, var(--sel)); box-shadow: inset 0 0 0 1px var(--hair2); }
+.bp[aria-checked="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .bp-tile { width: 28px; height: 28px; flex: none; border-radius: var(--c-tile-r, var(--r-tile)); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); margin-left: var(--sp-05); }
 .bp-text { display: grid; min-width: 0; line-height: var(--lh-tight); }
 .bp-text b { font-weight: var(--fw-semibold); }
@@ -901,7 +903,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
   --bd-touch-lit-line: color-mix(in srgb, var(--accent) 65%, transparent);
   --bd-touch-amber-line: color-mix(in srgb, var(--warn-ink) 65%, transparent);
   display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-25);
-  border-radius: var(--r-in); background: var(--wash); border: 1px solid var(--hair);
+  border-radius: var(--r-in); background: var(--wash);
   container: bd-touch / inline-size;
 }
 .bd-touch .cap-t { padding: 0; flex: 1; }
@@ -928,7 +930,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .bd-touch-tile[data-missing] { color: var(--ink2); outline: 1px dashed var(--danger-ink); outline-offset: -1px; }
 .bd-touch-tag { flex: none; padding: 0 var(--sp-1); border-radius: var(--c-chip-r, var(--r-sm)); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--muted); }
 .bd-touch-tag[data-k="missing"] { background: var(--danger-wash); color: var(--danger-ink); box-shadow: none; }
-.bd-touch-says { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
+.bd-touch-says { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill); }
 .bd-touch-says-h { font-weight: var(--fw-semibold); font-size: var(--fs-sm); margin-bottom: var(--sp-1); }
 .bd-touch-says ul { list-style: none; margin: 0; padding: 0; }
 .bd-touch-says ul li { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-1) 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }

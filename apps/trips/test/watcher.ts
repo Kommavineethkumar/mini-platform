@@ -22,7 +22,7 @@ export function fakeWatcher() {
       set: async (w, now) => { if (fake.refuses) throw fake.refuses; sets++; if (now) fake.first.push(w.key); watches.set(w.key, w); if (!looks.has(w.key)) looks.set(w.key, { state: "waiting", changes: [] }); },
       drop: async (key) => { dropped.push(key); fake.end(key); },
       read: async (since) => new Map([...looks].flatMap(([k, l]) => { const after = since.get(k); return after === undefined ? [] : [[k, { ...l, changes: l.changes.filter((c) => c.at > after) }] as const]; })),
-      quietUntil: async () => fake.quiet,
+      quietUntil: async (): Promise<number | null> => fake.quiet,
     } satisfies Watcher as Watcher,
   };
   return fake;

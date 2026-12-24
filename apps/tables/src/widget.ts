@@ -11,7 +11,7 @@ const line = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim().slice
 
 export function recentTables(recent: readonly Recent[], now: number): WidgetData {
   const base = { title: "Recent tables", updatedAt: now, private: true, actions: [{ id: "tables.choose.v1", label: "Open a table", icon: "folder" }] } satisfies Partial<WidgetData>;
-  if (!recent.length) return { ...base, kind: "empty", empty: { text: "No tables opened yet. Open a CSV or Excel file, and it waits here." } };
+  if (!recent.length) return { ...base, kind: "empty", empty: { text: "No tables opened yet. Open a CSV or Excel file, and it waits here.", icon: "columns" } };
   // Newest first, as they come; the ones with something to save before the others.
   const files = [...recent.filter((r) => r.unsaved), ...recent.filter((r) => !r.unsaved)], waiting = recent.filter((r) => r.unsaved).length;
   const items = files.slice(0, WIDGET_ROWS).map((r, i) => ({

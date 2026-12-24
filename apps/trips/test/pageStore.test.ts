@@ -178,7 +178,7 @@ describe("when Mini tells of a change", () => {
     expect(told()).toEqual([]);
   });
   it("waits for the end of Do Not Disturb too", async () => {
-    await link(); plan.dnd.on = true; await found("Gate B12", "Gate C2");
+    await link(); host.clock.advance(HOUR); plan.dnd.on = true; await found("Gate B12", "Gate C2");
     expect(told()).toEqual([]);
     plan.dnd.on = false; await keep();
     expect(told()).toHaveLength(1);

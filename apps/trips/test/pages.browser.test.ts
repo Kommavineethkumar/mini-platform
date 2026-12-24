@@ -31,7 +31,7 @@ const T = { kind: "app" as const, appId: "dev.mini.trips" }, B = { kind: "app" a
 
 beforeEach(async () => {
   web = { body: flight({}) }; fetched = 0; told = []; ours = schedule(); theirs = schedule();
-  const now = new Date(2027, 4, 5, 10), notify = (_op: string, a: { text: string }) => { told.push(a); return { ok: true }; };
+  const now = new Date(2027, 4, 5, 10), notify = (op: string, a: { text: string }) => { if (op === "dnd") return { on: false, until: null }; told.push(a); return { ok: true }; };
   browser = createTestHost({ manifest: browserManifest, now, capabilities: undefined, grants: ["net.fetch", "schedule", "actions.invoke", "notify", "storage.kv"], caps: {
     notify, schedule: theirs.cap as never, "net.fetch": (_op, a) => { fetched++; return { status: web.status ?? 200, url: a.url, headers: { "content-type": "text/html; charset=utf-8" }, body: web.body, size: web.body.length }; },
     "actions.invoke": () => ({ actions: manifest.actions.map((a) => ({ id: a.id, appId: T.appId })) }),

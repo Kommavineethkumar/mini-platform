@@ -13,6 +13,7 @@ import { useRowStops } from "./rowStops";
 import { useSchedule } from "./schedule";
 import { attempt, moveRows, sitOut, trips, under, type Desk } from "./shared";
 import { useSteady, useWants, Wants } from "./Wants";
+import { TodoPart } from "./TodoPart";
 import type { TripOut } from "./worker";
 
 const MENU = 230;
@@ -40,7 +41,7 @@ function EntryRow({ entry, timed, date, news, wanted, onOpen, onMenu, onShift, o
   );
 }
 
-export function PlanTab({ data, desk, pages, onBooking, onDates }: { data: TripOut; desk: Desk; pages: Pages; onBooking: (id: string) => void; onDates: () => void }) {
+export function PlanTab({ data, desk, pages, toDo, onToDo, onBooking, onDates }: { data: TripOut; desk: Desk; pages: Pages; /** The trip's menu asks for the list of what to do before it. */ toDo: boolean; /** It is there now. */ onToDo: () => void; onBooking: (id: string) => void; onDates: () => void }) {
   const { trip, days, outside, today } = data, { fixed } = desk, ideas = useSteady(data.ideas), wants = useWants(data, desk);
   const sits = useTicks(data, desk, (e: Entry) => !!e.iSitOut, async (e, on) => {
     await sitOut(trip.id, e.id, on);
@@ -52,7 +53,10 @@ export function PlanTab({ data, desk, pages, onBooking, onDates }: { data: TripO
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
   useRowStops(box);
-  useListMotion(box, all.map(flipOf));
+  useListMotion(box, [...(data.todo ?? []).map((t) => t.id), ...all.map(flipOf)]);
+  // Once it is there it stays while this is on screen, so that nothing goes away with the last thing on it.
+  const listed = useRef(false);
+  if (toDo || data.todo) listed.current = true;
   /** Something moved to another day takes the keyboard with it. */
   const moved = useRef<string | null>(null);
   useEffect(() => {
@@ -104,6 +108,7 @@ export function PlanTab({ data, desk, pages, onBooking, onDates }: { data: TripO
   return (
     <div ref={box} class="tr-parts">
       {trip.note && <p class="tr-note">{trip.note}</p>}
+      {listed.current && <TodoPart data={data} desk={desk} asked={toDo} onAsked={onToDo} />}
       {trip.shared && !trip.from && <DatesPart data={data} desk={desk} onDates={onDates} />}
       {!trip.shared && !days.length && !fixed && <p class="tr-tip">Add the dates to plan day by day. <Button size="sm" haspopup="dialog" onClick={onDates}>Set the dates</Button></p>}
       {!fixed && days.length > 0 && !ideas.length && !outside.length && days.every((d) => !d.entries.length) && <p class="tr-tip">Press Add beside a day and type what you do, with its time if it has one.</p>}

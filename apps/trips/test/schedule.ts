@@ -2,9 +2,10 @@
 export interface FakeEntry { id: string; action: string; enabled: boolean; tzOffsetMinutes: number; spec: { kind: "daily"; at: string }; label?: string }
 export function fakeSchedule() {
   const entries = new Map<string, FakeEntry>(), told: { text: string; action?: string; view?: unknown; deliver?: boolean }[] = [];
+  const dnd = { on: false };
   let sets = 0;
   return {
-    entries, told, get sets() { return sets; },
+    entries, told, /** Do Not Disturb. */ dnd, get sets() { return sets; },
     caps: {
       schedule: (op: string, a: { id: string; action: string; daily: string; tzOffsetMinutes: number; label?: string }) => {
         if (op === "list") return { schedules: [...entries.values()] };
@@ -13,7 +14,7 @@ export function fakeSchedule() {
         entries.set(a.id, { id: a.id, action: a.action, enabled: true, tzOffsetMinutes: a.tzOffsetMinutes, spec: { kind: "daily", at: a.daily }, label: a.label });
         return { schedule: entries.get(a.id) };
       },
-      notify: (_op: string, a: { text: string }) => { told.push(a); return { ok: true }; },
+      notify: (op: string, a: { text: string }) => { if (op === "dnd") return { on: dnd.on, until: null }; told.push(a); return { ok: true }; },
     },
   };
 }
