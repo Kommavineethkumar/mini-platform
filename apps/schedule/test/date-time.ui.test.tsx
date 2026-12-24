@@ -83,6 +83,47 @@ it("opens the app from the menu, and the form for another time", async () => {
   expect(lab.shared.update).not.toHaveBeenCalled();
 });
 
+it("lists the person's events on a trip's days in its menu, and one opens there", async () => {
+  dates = [{ ...TRIP, until: "2024-02-09" }];
+  lab.shared.rows = [row("a", { title: "Workshop", start: on(5, 8), end: on(5, 12), attendees: [asha] }), row("b", { title: "Design review", start: on(8, 10), end: on(8, 11) })];
+  await start();
+  await click(chip(), "the trip");
+  expect(menu()?.textContent).toContain("Your events on these days");
+  expect(rows().filter((r) => r.textContent?.includes("Workshop"))).toHaveLength(0);
+  await click(rowOf("Design review"), "the review");
+  await settle();
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Design review");
+  // And the event says what it falls on, only for this person: nothing is written.
+  expect(document.querySelector(".also-then")?.textContent).toBe("This is during Tuscany in Trips, until Fri, Feb 9.");
+  expect(lab.shared.update).not.toHaveBeenCalled();
+});
+
+it("fills in an Away event for the others here, which nobody sees until it is created", async () => {
+  dates = [{ ...TRIP, until: "2024-02-09" }];
+  await start();
+  await click(chip(), "the trip");
+  await click(rowOf("Say you’re away…"), "Say you’re away");
+  await settle();
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Away");
+  expect(lab.shared.update).not.toHaveBeenCalled();
+  await press("Create event");
+  await settle();
+  const sent = lab.shared.update.mock.calls[0]?.[1];
+  expect(sent).toMatchObject({ title: "Away", start: on(7, 0), end: on(10, 0) });
+  expect(JSON.stringify(sent)).not.toMatch(/Tuscany|Florence|trips/i);
+  // Said once: it is not offered again.
+  await click(chip(), "the trip");
+  expect(rowOf("Say you’re away…")).toBeUndefined();
+});
+
+it("says nothing of a trip on an event the person is not on", async () => {
+  dates = [{ ...TRIP, until: "2024-02-09" }];
+  lab.shared.rows = [row("b", { title: "Their review", start: on(8, 10), end: on(8, 11), host: asha, attendees: [asha] })];
+  await start();
+  await click(chip(), "the trip");
+  expect(menu()?.textContent).not.toContain("Your events on these days");
+});
+
 it("offers to move the time when the date moved, and moves nothing by itself", async () => {
   lab.toast = vi.fn();
   lab.mine.rows = [row("m", { title: "Pack", start: on(6, 9), end: on(6, 10), about: ABOUT })];

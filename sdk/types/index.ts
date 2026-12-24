@@ -71,6 +71,7 @@ import type { PickItem } from "./projectPick";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
+import type { KnownWord } from "./wordMarks";
 import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
 import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
@@ -1115,6 +1116,11 @@ export type BridgeMessage =
   // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
   | { mini: 1; type: "phone.show"; pad: PhonePad | null }
   | { mini: 1; type: "phone.press"; press: string }
+  // The team's own words (CONTRACT § 5, "The team's words"): app → shell, this view marks them, and one was pressed; shell → app, the
+  // explained words of the workspace the view works in (none: an empty list). `mini.words`. An older shell ignores the first two.
+  | { mini: 1; type: "words.want" }
+  | { mini: 1; type: "words.open"; word: string }
+  | { mini: 1; type: "words"; words: KnownWord[] }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.

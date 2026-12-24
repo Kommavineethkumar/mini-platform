@@ -35,6 +35,8 @@ const ADDED_RULES: readonly string[] = [
   ".inp:has(+ span [data-pick-contact]){padding-right: calc(var(--icon-hit) + var(--sp-2));}",
   // A dialog opened from inside a sheet that scrolls is not cut off by the sheet's faded edges (tokens.css).
   ".mini-sheet .db:is([data-more-top], [data-more-bottom]):has(.mini-dialog, .mini-sheet){-webkit-mask-image: none;mask-image: none;}",
+  // The second city of a small world clock.
+  ".wv-small .wv-first > .wv-badge{flex: none;margin-inline-start: auto;padding: 0;background: none;box-shadow: none;overflow: visible;}",
   // "Show 3 more" under a widget's list (widgets.tsx, WgUnfold).
   ".wv-more-b{border: 0;background: none;font-family: inherit;text-align: start;border-radius: var(--r-sm);padding: var(--sp-1) 0;}",
   ".wv-more-b:hover{color: var(--wv-ink);}",

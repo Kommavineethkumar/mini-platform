@@ -3,6 +3,7 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
 import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
@@ -19,6 +20,7 @@ import type { ListedToday } from "./todayPicks";
 import { dueSoonWidget, labelChoices, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { Chosen, TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
+import { boardPageLinks } from "./pageLinks";
 import { boardReport, type BoardReport } from "./report";
 import { keepWork, madeAsked, privateLinks, roomEntries, sharedLinks, tasksOfWork, workAsked, workGiven, type LinkStore, type WorkTasks } from "./workTasks";
 import { changePrivate, privateKey, readPrivate } from "./privateWork";
@@ -43,6 +45,7 @@ export type Actions = {
   "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
+  "teamboard.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -488,6 +491,12 @@ export default defineWorker<Actions>({
     // On a personal board also the tasks made of it through "Send to…", which this device remembers beside them (origins.ts).
     const sent = isPersonal(ctx) ? sentBy(await workerStore(ctx).get(ORIGINS).catch(() => null), work) : [];
     return tasksOfWork(work, links, async () => (await (await readOnly(ctx, undefined))?.board()) ?? null, [...sent, ...madeAsked(input)]);
+  },
+
+  /** `page.links` v1 (pageLinks.ts): the tasks that name a web page, for the Browser acting for the person and nobody else. One read of the board, and it never makes the first personal one. */
+  async "teamboard.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    return boardPageLinks((await (await readOnly(ctx, undefined))?.board()) ?? null);
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {

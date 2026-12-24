@@ -557,7 +557,9 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
       const items = d.items ?? [];
       if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />; break; }
       const hot = d.kind === "timeline" ? Math.max(0, nowIndex(items, now)) : 0;
-      const it = items[hot];
+      // A figure that is the first row's own (a world clock) is said once: the line under it is the next row, with what it says.
+      const next = d.kind === "list" && d.unit !== undefined && d.unit === items[0]?.title && d.value === items[0].badge ? items[1] : undefined;
+      const it = next ?? items[hot];
       const n = listFigure(d);
       if (noFigure(d)) {
         // No count to say: the first row's words are the headline.
@@ -571,7 +573,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
           {d.kind === "timeline" && typeof it.time === "number" && <span class="wv-when num wv-accent"><Icon name="clock" size={11} />{wgWhen(it.time, now)}</span>}
           {act?.open && it.open
             ? <button type="button" class="wv-row wv-first" onClick={() => act.open!(it.open!)}><Bullet it={it} /><span class="wv-title">{it.title}</span></button>
-            : <div class="wv-row wv-first"><Bullet it={it} /><span class="wv-title">{it.title}</span></div>}
+            : <div class="wv-row wv-first"><Bullet it={it} /><span class="wv-title">{it.title}</span>{next?.badge && <span class="wv-badge num">{next.badge}</span>}</div>}
         </div>
       );
       break;

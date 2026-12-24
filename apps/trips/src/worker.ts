@@ -129,7 +129,7 @@ function outOf({ by, keeper, mine, who, taker, for: its, ...b }: Booking, day: s
     ...(self && !b.open && (who ?? by) ? { who: (who ?? by)?.id } : {}), ...(self && taker ? { taker: taker.id } : {}), ...(self && its ? { for: its.map((p) => p.id) } : {}),
   };
 }
-const itemOut = ({ by: _by, wants: _wants, ...p }: PlanItem): PlanItem => p;
+const itemOut = ({ by: _by, wants: _wants, out: _out, ...p }: PlanItem): PlanItem => p;
 /** On a shared trip a code or phone number stays with the person who types it, until they say otherwise. */
 function held(b: Booking, { team }: Trip, onlyMe: boolean | undefined, was?: Booking): Booking {
   if (!team) return b;
@@ -185,7 +185,7 @@ function bare(e: Entry): Entry {
   const { code: _code, place: _place, ...rest } = e;
   return rest;
 }
-/** `self`: who the person is on a shared trip. What they bring for everyone is theirs to pack too, and a booking for others alone is not theirs. */
+/** `self`: who the person is on a shared trip. What they bring for everyone is theirs to pack too, and a booking for others alone, or a thing they sit out, is not theirs. */
 function glimpse(row: TripRow, all: Contents, day: string, self?: string): Glimpse {
   const c = forSelf(all, self);
   const forAll = bringsOf(c.bring, self).map((p) => ({ ...p, forAll: true as const })), packs = [...c.packing, ...forAll];

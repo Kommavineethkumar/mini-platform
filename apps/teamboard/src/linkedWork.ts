@@ -3,7 +3,7 @@
 // only this person can open is privateWork.ts. Notes, Canvas and Creative open Board with small view params under one key,
 // `addWork`; every other app sends an intent (taskLinks.ts). Pure: what is read, how it is kept, and the words. AddWork.tsx asks,
 // WorkLinks.tsx draws, useBoardWork.ts keeps.
-import { COLLAB_LIMITS } from "@mini/types";
+import { COLLAB_LIMITS, type Context } from "@mini/types";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { SOURCE_LIMITS, sourceKey, sourceUrl } from "@mini/sdk/source";
 
@@ -167,7 +167,7 @@ export const siteOf = (url: string): string => { try { return new URL(url).host.
 export const forTeam = (w: Work): Work => ("url" in w.back ? { ...w, back: { url: w.back.url } } : w);
 
 export const APPS_PATH = "/api/v1/apps?context=current";
-export interface OpenHost { request: (method: string, path: string) => Promise<unknown>; openView: (o: { app: string; view: string; params: Record<string, unknown> }) => void }
+export interface OpenHost { request: (method: string, path: string) => Promise<unknown>; openView: (o: { app: string; view: string; params: Record<string, unknown>; /** A place of the person's own, shown beside this one. */ context?: Context; beside?: boolean }) => void }
 /** A view of an app to open. `name` is what the app is called when Mini's own list does not say. */
 export interface OpenAt { app: string; name: string; view: string; params: Record<string, unknown> }
 /** Opens a view in its app. Null when it went; else why it did not, in words. A list that cannot be read stops nothing. */

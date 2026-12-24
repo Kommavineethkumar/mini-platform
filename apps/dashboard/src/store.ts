@@ -1015,6 +1015,11 @@ export class Store {
     return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
   }
 
+  /** The hours the person works on some days, or null: Schedule is not here or cannot say, or other apps' actions were taken back. */
+  readHours(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readHours ? Promise.resolve(null) : this.host.readHours(input).catch(() => null);
+  }
+
   /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */
   changeOther(action: string, input: unknown, o?: PressOptions): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);

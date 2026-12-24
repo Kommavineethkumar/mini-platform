@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_APP, BROWSER_APP, LABS } from "../../state/labs";
 import { isAppLabKey, isFoldedKey, libraryFormDefs } from "./labKeys";
+import { RUN_COST_KEYS } from "../settings/runCostsModel";
 import { TAB_KEYS } from "../settings/tabsModel";
 
 describe("the Browser's own page", () => {
@@ -61,7 +62,7 @@ describe("lab switches in an app's Library settings form", () => {
       const labKeys = LABS.flatMap((l) => (l.switch.kind === "app" && l.switch.app === m.id ? [l.switch.key] : []));
       const listed = libraryFormDefs(m.id, m.settings).map((d) => d.key);
       for (const k of labKeys) { expect(listed, `${m.id}: ${k}`).not.toContain(k); seen++; }
-      const owned: readonly string[] = m.id === BROWSER_APP ? TAB_KEYS : [];
+      const owned: readonly string[] = m.id === BROWSER_APP ? TAB_KEYS : m.id === AGENT_APP ? RUN_COST_KEYS : [];
       expect(listed.length, m.id).toBe(m.settings.length - m.settings.filter((d) => labKeys.includes(d.key) || owned.includes(d.key)).length);
     }
     expect(seen).toBeGreaterThan(0);

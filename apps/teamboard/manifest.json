@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.28.0",
+  "version": "1.33.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -264,6 +264,26 @@
           "done": {"type": "number", "description": "How many of all of them are finished"}
         },
         "required": ["tasks", "total", "done"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "teamboard.page.links.v1",
+      "title": "Pages your tasks link to",
+      "description": "For the Browser's count of what links to the page in front: the tasks on the current board that name a web page, and which pages. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": { "type": "array", "items": { "type": "object" } },
+          "more": { "type": "boolean" }
+        },
+        "required": ["items"]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -1621,7 +1641,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy and the hours you work to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
     },
     {
       "id": "portal.api",
@@ -1639,7 +1659,7 @@
     },
     {
       "id": "storage.person",
-      "reason": "With its Labs switch on, list your workspaces and keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
+      "reason": "List your workspaces, so you can copy a task from your personal board to a team's. With its Labs switch on, also keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
     },
     {
       "id": "shell.views",
@@ -1654,5 +1674,6 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.0",
+  "provides": [{ "id": "page.links", "version": "1.0.0", "features": [] }]
 }

@@ -2,13 +2,16 @@
 // the Board ("Priya · In progress", then "Done" with a tick) and opens it there, `Make a task` or `Open its task` in the card's menu
 // (T on the card), and the small dialog that makes one. The session hands all of it down in one context, as it does the answers, so a
 // card takes one line to show its task and news from the Board redraws only the chips. Without the Board app nothing shows.
+//
+// A card made from a Board task has that task (cardTasks.ts `tasksOf`). This chip then stands in for the one that says where the card came
+// from (SourceChip.tsx), once the Board has said where the task stands; until then, and when it never does, that one stays.
 import { createContext } from "preact";
 import { useContext, useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Button, Dialog, ErrorNote, Field, frameHidden, Icon, LinkButton, motionLevel, Select, TextArea } from "@mini/kit";
 import { cardWork, TASK_ICON } from "./addToTask";
-import { TASK_TITLE_MAX, type CardTask } from "./cardTaskItems";
+import { TASK_TITLE_MAX, type CardTaskHere } from "./cardTaskItems";
 import {
   boardNow, cardTaskWords, CREATE_MS, CREATE_TASK, inPlace, LIST_PEOPLE, makeCardTask, nextFree, NOTES_MAX, openTask, standing, standingSentence, standingWords, taskPlace, tasksOf, useBoardReads,
   type Outcome, type Standing, type TaskEntry, type TaskPlace, type TaskRoom,
@@ -24,7 +27,7 @@ export const OPEN_ITS_TASK = "Open its task";
 export const TASK_MADE = "Task added to the Board.";
 export const TASK_FOUND = "That task was already on the Board. The card shows it now.";
 
-interface Shown { task: string; title: string; standing: Standing }
+interface Shown { task: string; title: string; standing: Standing; /** The card was made from this task. */ from?: true }
 export interface CardTaskStep { label: string; run: () => void }
 export interface CardTasks {
   /** The tasks to show, by card; empty until the Board has been looked at once. */
@@ -40,6 +43,9 @@ export const CardTasksProvider = Tasks.Provider;
 
 // ------------------------------------------------------------------ on a card
 
+/** Whether a card's task chip also says where the card came from, so it needs no second one for the same task. */
+export const useSaysSource = (id: string): boolean => useContext(Tasks)?.shown.get(id)?.from === true;
+
 /** A card's task, as one quiet line. Nothing on a card without one. */
 export function CardTaskChip({ id }: { id: string }) {
   const b = useContext(Tasks), t = b?.shown.get(id);
@@ -52,7 +58,7 @@ export function CardTaskChip({ id }: { id: string }) {
   if (!b || !t) return null;
   const done = t.standing.is === "known" && t.standing.state.done;
   return (
-    <button type="button" class="card-task" data-done={done ? "" : undefined} data-arriving={arriving.current ? "" : undefined}
+    <button type="button" class="card-task" data-done={done ? "" : undefined} data-from={t.from ? "" : undefined} aria-keyshortcuts={t.from ? "O" : undefined} data-arriving={arriving.current ? "" : undefined}
       title={`${t.title}. Open it on the Board`} aria-label={["Task:", `${t.title}.`, standingSentence(t.standing), "Open it on the Board"].filter(Boolean).join(" ")}
       onAnimationEnd={(e) => { if (e.target === e.currentTarget) { arriving.current = false; e.currentTarget.removeAttribute("data-arriving"); } }}
       onClick={() => b.open(t.task)}>
@@ -80,7 +86,7 @@ export function whoOptions(people: readonly TaskPerson[], me: string): { value: 
 }
 
 /** Why a card cannot become a task now: somebody's task, or one on its way. */
-export const takenWords = (t: CardTask, me: string): string => (t.by.id === me ? (t.state === "made" ? "You already made a task from this card." : "You are making a task from this card right now.")
+export const takenWords = (t: CardTaskHere, me: string): string => (t.from ? "This card is already on the Board." : t.by.id === me ? (t.state === "made" ? "You already made a task from this card." : "You are making a task from this card right now.")
   : t.state === "made" ? `${t.by.name} already made a task from this card.` : `${t.by.name} is making a task from this card right now.`);
 
 interface DialogProps {
@@ -92,7 +98,7 @@ interface DialogProps {
   me: string;
   people(): Promise<TaskPerson[]>;
   /** What became of the card while this was open: a task of somebody else's, nothing left to make one from, or no right to. */
-  taken: CardTask | undefined; gone: boolean; readonly: boolean;
+  taken: CardTaskHere | undefined; gone: boolean; readonly: boolean;
   create(fields: TaskFields): Promise<Outcome>;
   open(task: string): void;
   onClose(): void;
@@ -171,7 +177,7 @@ export interface BoardMaking {
   /** As the dialog has it: null on this device's own Board. */
   where: string | null; me: string;
   people(): Promise<TaskPerson[]>;
-  taskOf(card: string): CardTask | undefined;
+  taskOf(card: string): CardTaskHere | undefined;
   /** Where a card's task stands, in the chip's words. */
   standsAt(card: string): string;
   /** One task with the words the dialog would start with. */
@@ -187,7 +193,7 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
   const [tick, redraw] = useReducer((n: number) => n + 1, 0);
   const entries = o.ready ? o.entries : NO_ENTRIES;
   // Only the tasks of cards that are still here, and the same map as before while none of them changed: a vote redraws no chip.
-  const last = useRef<{ key: string; links: Map<string, CardTask> }>({ key: "[]", links: new Map() });
+  const last = useRef<{ key: string; links: Map<string, CardTaskHere> }>({ key: "[]", links: new Map() });
   const links = useMemo(() => {
     const now = tasksOf(entries, Date.now()), key = JSON.stringify([...now]);
     if (key !== last.current.key) last.current = { key, links: now };
@@ -217,7 +223,7 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
   shownAsk.current = asking;
   const close = () => { const card = asking?.card; setAsking(null); if (card) setTimeout(() => now.current.focus(card), 0); };
   /** The task a card has now: none when the Board says for certain that it was deleted. */
-  const taskOf = (card: string): CardTask | undefined => {
+  const taskOf = (card: string): CardTaskHere | undefined => {
     const l = now.current.links.get(card);
     return l?.state === "made" && standing(now.current.reads.read, l.task).is === "gone" ? undefined : l;
   };
@@ -227,7 +233,9 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
     if (isLooked && reads.installed) for (const [card, l] of links) {
       if (l.state !== "made" || !reads.tried.has(l.task)) continue;
       const s = standing(reads.read, l.task);
-      if (s.is !== "gone") shown.set(card, { task: l.task, title: (s.is === "known" && s.state.title) || l.title, standing: s });
+      // Not known: where the card came from says more than "Task" does, and is on the card already.
+      if (s.is === "gone" || (l.from && s.is !== "known")) continue;
+      shown.set(card, { task: l.task, title: (s.is === "known" && s.state.title) || l.title, standing: s, ...(l.from ? { from: true } : {}) });
     }
     const open = (task: string) => { const { place: at, failed } = now.current, why = at && openTask(at, task); if (why) failed(why); };
     return {

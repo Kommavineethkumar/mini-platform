@@ -408,6 +408,18 @@ describe("looking for what everyone has", () => {
     await press("Take it");
     expect(rows("For you")).toEqual([]);
     expect(team.values()).not.toHaveProperty("s:2");
+    // Taken by mistake: what Cleo said is said again.
+    await press("Undo");
+    expect(team.values()["i:2"]).not.toHaveProperty("holder"); expect(team.values()["s:2"]).toEqual({ kind: "seen", ...cleo, on: "2026-12-23", not: true });
+  });
+  it("counts the answer of someone where it is still the day before", async () => {
+    team.put("me", "i:2", tent);
+    team.put("u1", "c:now", { ...check, on: "2026-12-25" });
+    await mount();
+    await press("Studio");
+    expect(text()).toContain("since today");
+    await press("Tent is there");
+    expect(text()).toContain("It was found.");
   });
 });
 
@@ -519,6 +531,28 @@ it("opens the thing a teammate sent, or says that it is gone", async () => {
   expect(text()).toContain("Everyone in Studio sees this page.");
   await does(() => shell.open?.("i:9"));
   expect(text()).toContain("That thing is no longer shared.");
+});
+
+describe("the shared things with the keyboard alone", () => {
+  it("are one stop for Tab, with the arrows, Home and End between them, and the keyboard stays when a thing goes", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    for (const [i, name] of ["Camera", "Drill", "Ladder", "Projector"].entries()) team.put("u1", `i:${i}`, { ...drill, name });
+    await mount();
+    await press("Studio");
+    const rows = () => [...root.querySelectorAll<HTMLElement>(".bl-card button")], stops = () => rows().filter((b) => b.tabIndex === 0);
+    const key = (k: string) => does(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    expect(rows()).toHaveLength(4);
+    expect(stops()).toHaveLength(1);
+    rows()[0]?.focus();
+    await key("End");
+    expect(stops()).toEqual([rows()[3]]);
+    expect(document.activeElement).toBe(rows()[3]);
+    await key("Home"); await key("ArrowDown");
+    expect(document.activeElement).toBe(rows()[1]);
+    await does(() => { team.drop("i:1"); });
+    expect(document.activeElement?.textContent).toContain("Ladder");
+    vi.restoreAllMocks();
+  });
 });
 
 describe("told at once", () => {
