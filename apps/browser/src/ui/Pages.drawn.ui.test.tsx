@@ -1,4 +1,4 @@
-// A long History draws the rows in sight. Counted in rows, on a page 800px tall.
+// A long History or Bookmarks draws the rows in sight. Counted in rows, on a page 800px tall.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -57,4 +57,29 @@ it("draws History as far as it is looked at, and starts over for each letter of 
   button("Show older pages").focus();
   await act(() => { button("Show older pages").click(); });
   expect(document.activeElement).toBe(root.querySelectorAll(".hist-row .lnk")[400]);
+}, 20_000);
+
+it("draws Bookmarks as far as they are looked at, and starts over for each letter of a search", async () => {
+  const saved = { folders: [{ id: "f", name: "Reading" }], items: Array.from({ length: 900 }, (_, i) => ({ id: `b${i}`, url: `https://site${i}.fixture.invalid/`, title: `Page ${i}`, folder: null, addedAt: i })) };
+  store.set("browser.bookmarks", saved);
+  S.bookmarks.value = saved;
+  await act(() => { render(<P.BookmarksPage onOpen={() => {}} />, root); });
+  expect(count()).toBe(FIRST_ROWS);
+  await toEnd();
+  expect(count()).toBe(200);
+  for (const text of ["p", "pa", "pag"]) {
+    page().scrollTop = 0;
+    await search("Search bookmarks", text);
+    expect(count()).toBe(FIRST_ROWS);
+  }
+  // A name being written stays where it is, however far down, when another search draws the list again.
+  await toEnd();
+  const far = root.querySelectorAll<HTMLButtonElement>(".hist-row .row-acts button")[150 * 3];
+  const id = far?.closest<HTMLElement>(".hist-row")?.dataset.flipKey;
+  if (!far || !id) throw new Error("no far row");
+  await act(() => { far.click(); });
+  page().scrollTop = 0;
+  await search("Search bookmarks", "page");
+  expect(root.querySelector<HTMLElement>(".hist-row.renaming")?.dataset.flipKey).toBe(id);
+  expect(root.querySelector(".hist-row.renaming")?.textContent).not.toContain("outside these results");
 }, 20_000);

@@ -1597,7 +1597,14 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     ? b.items.find((item) => item.id === renaming.id)
     : undefined;
   const retainedDraft = editingBookmark && !shownItems.some((item) => item.id === editingBookmark.id) ? editingBookmark : undefined;
-  const visibleRows = retainedDraft ? [...shownItems, retainedDraft] : shownItems;
+  const revealFocus = useRef<{ trigger: HTMLButtonElement; id: string }>();
+  const broughtBack = useRef<string>();
+  // Drawn wherever they are in the list: the name being written, and the row that takes the keyboard after this draw.
+  const needed = [editingBookmark?.id, revealFocus.current?.id, broughtBack.current].filter((id) => id !== undefined);
+  const { drawn, rest } = useDrawnRows(shownItems.length, [folder, search, order, project.on].join("\u0001"),
+    needed.length ? shownItems.reduce((last, item, i) => (needed.includes(item.id) ? i + 1 : last), 0) : 0);
+  const drawnItems = drawn < shownItems.length ? shownItems.slice(0, drawn) : shownItems;
+  const visibleRows = retainedDraft ? [...drawnItems, retainedDraft] : drawnItems;
   const bookmarkList = useRef<HTMLDivElement>(null);
   // The rows, with the line above them that says what was just done (its Undo). All matches are named, not only those drawn so
   // far: "Show more" adds rows under the last one and moves nothing.
@@ -1606,7 +1613,6 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     { ready: readStatus !== "loading", view: [folder, search, order, project.on].join("\u0001"), layout: [openProblem, groupOpened, renaming?.id ?? ""].join("\u0001") });
   const foldersBox = useRef<HTMLElement>(null);
   useListMotion(foldersBox, [...b.folders.map((f) => f.id), "new"], { ready: readStatus !== "loading", layout: `${creating}${deletingFolder}` });
-  const revealFocus = useRef<{ trigger: HTMLButtonElement; id: string }>();
   useLayoutEffect(() => {
     const reveal = revealFocus.current;
     revealFocus.current = undefined;
@@ -1659,7 +1665,6 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     (left[Math.min(at, left.length - 1)] ?? bookmarksHeading.current)?.focus({ preventScroll: true });
   }, [moved]);
   // Undo goes away once it has worked: focus goes to the bookmark it brought back.
-  const broughtBack = useRef<string>();
   useLayoutEffect(() => {
     const id = broughtBack.current;
     if (removed || moved || several || renamed || id === undefined) return;
@@ -2068,6 +2073,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               </span>}
             </li>
           ))}</ul>}
+          {rest}
           <Told words={groupOpened ? [...told, groupOpened] : told} />
           </div>
           {items.length > shownItems.length && (
