@@ -5,11 +5,13 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Icon } from "@mini/kit";
+import { MAKE_APP_LABEL, type AppSeedInput } from "@mini/sdk";
 import { foldsInOrder, rowOf, type ActId, type FoldId, type Room } from "./dialogLayout";
 import { bringSaid, comesAlong, lastSaid } from "./meetingNotes";
 import { OpenWith, type OpenWithProps } from "./OpenWithLine";
 import { useItsBoard } from "./useItsBoard";
 import { useMeetingNotes, type MeetingNotesUse } from "./useMeetingNotes";
+import { WHY_NOT_BUILDER, useMakeAppThis } from "./useMakeAppThis";
 import { WHY_NOT, useRecipeThis } from "./useRecipeThis";
 
 /** How long the row waits for the apps that may have a button in it. What answers later finds a place after the others. */
@@ -37,6 +39,8 @@ export interface EventMeeting {
   /** The points under What to talk about, for a board of its own; null for an event that must not go on one. */
   topics: (() => string[]) | null;
   recipe: { title: string; onlyMe: boolean };
+  /** The event for Builder (makeAppFrom.ts), or null when it can't be read here any more. */
+  seed: () => AppSeedInput | null;
   openWith: OpenWithProps | null;
 }
 
@@ -46,6 +50,7 @@ export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, e
   const id = useId(), notes = useMeetingNotes(meeting?.use ?? null);
   const board = useItsBoard(meeting && !meeting.own && meeting.topics ? meeting.use : null, meeting?.topics ?? (() => []));
   const recipe = useRecipeThis(meeting && { id: meeting.use.meeting.key, ...meeting.recipe });
+  const makeApp = useMakeAppThis(meeting && { onlyMe: meeting.recipe.onlyMe, seed: meeting.seed });
   const asked = !expects || (notes.asked && board.asked);
   const [waited, setWaited] = useState(asked);
   useEffect(() => {
@@ -65,12 +70,13 @@ export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, e
     ...(board.ready ? { board: { icon: "lay1", label: "Open its board", run: board.press,
       title: `Open the frame of this event${day} on the board in Canvas${changed ? ". Uses the event as it was last saved" : ""}` } } : {}),
     ...(recipe.here ? { recipe: { icon: "wand", label: "Run a recipe on this…", run: recipe.press } } : {}),
+    ...(makeApp.here ? { makeApp: { icon: "puzzle", label: MAKE_APP_LABEL, run: makeApp.press } } : {}),
   };
   return {
     acts, settled: asked || waited,
     /** Under the row: what is to be brought up, and who sees the notes. */
     line: bring || about ? <>{bring && <span class="mn-bring" id={`${id}-bring`}>{bring}</span>}{about && <span class="mn-said" id={`${id}-about`}>{about}</span>}</> : null,
-    failure: notes.failure ?? board.failure, said: recipe.refused ? WHY_NOT : null,
+    failure: notes.failure ?? board.failure, said: makeApp.refused ? WHY_NOT_BUILDER : recipe.refused ? WHY_NOT : null,
     last: found && last ? { id: `${id}-last`, said: lastSaid(found), open: () => notes.open(last.noteId) } : null,
   };
 }

@@ -35,7 +35,8 @@ export function cleanQuote(raw: string): { quote: string; cut: boolean } {
 }
 export const cleanSay = (s: string): string => plainLine(s).slice(0, SAY_MAX).trim();
 
-const isPassage = (v: unknown): v is TeamPassage => isObj(v) && v.v === 1 && isText(v.quote, QUOTE_MAX) && v.quote !== "" && plainLine(v.quote) === v.quote
+export const isQuote = (v: unknown): v is string => isText(v, QUOTE_MAX) && v !== "" && plainLine(v) === v;
+const isPassage = (v: unknown): v is TeamPassage => isObj(v) && v.v === 1 && isQuote(v.quote)
   && (v.say === undefined || (isText(v.say, SAY_MAX) && v.say !== "" && cleanSay(v.say) === v.say)) && isTime(v.at) && isPerson(v.by);
 
 /** What is wrong with a passage, null when nothing is, or undefined when the id is not one of theirs. */

@@ -211,11 +211,12 @@ export function compareRows(a: ChoreRow, b: ChoreRow): number {
   return an < bn ? -1 : an > bn ? 1 : a.id < b.id ? -1 : 1;
 }
 
-/** The whole list in one line: "2 due, 1 soon", or what comes next when nothing is. */
-export function summaryText(rows: readonly ChoreRow[], today: string): string {
+/** The whole list in one line: "2 due, 1 soon", or what comes next when nothing is. `turns`: how many of the due ones wait for this
+ *  person. With a single one due, its row says so. */
+export function summaryText(rows: readonly ChoreRow[], today: string, turns = 0): string {
   const n = (s: Status) => rows.filter((r) => r.status === s).length;
   const due = n("due"), soon = n("soon");
-  if (due) return `${due} due${soon ? `, ${soon} soon` : ""}`;
+  if (due) return `${due} due${due < 2 || !turns ? "" : turns === due ? ", all your turn" : turns === 1 ? ", 1 is your turn" : `, ${turns} are your turn`}${soon ? `, ${soon} soon` : ""}`;
   const next = nextRow(rows);
   return next?.due ? `Nothing due. Next: ${next.name}, ${onOr(aheadText(next.due, today))}` : "Nothing due.";
 }

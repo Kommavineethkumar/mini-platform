@@ -9,6 +9,7 @@ import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
 import { findScreen } from "./findall/launcherFind";
 import type { LauncherAnswer } from "@mini/types";
+import { dateItems, datesKey, DONE_ACTION, isDateId, keepsDates, patched, readDates, todayDay, writeDates } from "./dates/model";
 import { detailsAt } from "./cite/kept";
 import { EMPTY_LIST, keptAbout, keptItem, keptList, listsLibrary, readsLibrary } from "./kept";
 import { EXCERPT_SOURCE, excerptsOn } from "./keptExcerpts";
@@ -16,6 +17,10 @@ import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/lib
 import { studyKey } from "./study/model";
 import { parseKeptItemInput, parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptDetail, type KeptItemInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 import type { CiteDetails } from "@mini/sdk/cite";
+import { homeKey } from "./home/home";
+import { pdfPageLinks } from "./pageLinks";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
+import { datesInRange, datesRefused, mayReadDates, parseDatesInput, type DatesInput, type DatesList } from "@mini/sdk/dates";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
@@ -30,6 +35,9 @@ export type ReaderActions = {
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
   "reader.kept.item.v1": { input: KeptItemInput | undefined; output: KeptDetail };
   "reader.cite.details.v1": { input: { paths: string[] }; output: { documents: { path: string; details: CiteDetails }[] } };
+  "reader.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
+  "reader.dates.list.v1": { input: DatesInput; output: DatesList };
+  "reader.dates.done.v1": { input: { id: string; done?: boolean }; output: { done: boolean; undo: { action: string; input: { id: string; done: boolean } } } };
 };
 
 const kv = {
@@ -82,7 +90,7 @@ const lacksOp = (e: unknown, op: string): boolean => {
  * permission error, and an answer that does not say whether it swapped, are thrown, because the change may have landed and writing
  * it again piecemeal could undo someone else's.
  */
-async function change<R>(ctx: WorkerCtx, keys: string[], plan: (values: unknown[]) => Change<R>, subject: "library" | "preferences" = "library"): Promise<R> {
+async function change<R>(ctx: WorkerCtx, keys: string[], plan: (values: unknown[]) => Change<R>, subject: "library" | "preferences" | "dates" = "library"): Promise<R> {
   const separately = async (): Promise<R> => {
     const { entries, deleteKeys, result } = plan(await Promise.all(keys.map((k) => kv.get<unknown>(ctx, k))));
     await Promise.all([...Object.entries(entries).map(([k, v]) => kv.set(ctx, k, v)), ...deleteKeys.map((k) => kv.remove(ctx, k))]);
@@ -250,6 +258,35 @@ export default defineWorker<ReaderActions>({
       if (details) documents.push({ path, details });
     }
     return { documents };
+  },
+
+  /** `page.links` v1 (pageLinks.ts): the PDFs that came from a web page, for the Browser acting for the person and nobody else. */
+  async "reader.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    const home = await kv.get<unknown>(ctx, homeKey(ctx.context.workspace));
+    return home ? pdfPageLinks(home, await library(ctx, MAX_RECENT), docKey) : { items: [] };
+  },
+
+  /** `dates.items` v1: the dates kept from PDFs (Labs, dates/), for Schedule and the person, and nobody else. Off, nothing is read. */
+  async "reader.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input);
+    if (!keepsDates(ctx.settings)) return { icon: "reader", dates: [] };
+    return { icon: "reader", dates: datesInRange(dateItems(readDates(await kv.get<unknown>(ctx, datesKey(ctx.context.workspace))), todayDay(new Date())), range) };
+  },
+
+  /** One of them ticked off in Schedule, or back again. It stays circled in its PDF. For the same callers. */
+  async "reader.dates.done.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const id = input?.id, done = input?.done !== false;
+    const gone = () => Object.assign(new Error("Reader does not keep that date any more."), { code: "not_found" });
+    if (!keepsDates(ctx.settings) || !isDateId(id)) throw gone();
+    const key = datesKey(ctx.context.workspace);
+    return change(ctx, [key], ([raw]) => {
+      const was = readDates(raw), next = patched(was, id, { done });
+      if (!was.items.some((d) => d.id === id)) throw gone();
+      return { entries: next === was ? {} : { [key]: writeDates(next) }, deleteKeys: [], result: { done, undo: { action: DONE_ACTION, input: { id, done: !done } } } };
+    }, "dates");
   },
 
   async "reader.widget.continue.v1"(input, ctx) {

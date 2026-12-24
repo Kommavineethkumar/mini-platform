@@ -218,7 +218,7 @@ describe("the page a download came from", () => {
   // given the page it started from. Without it no row ever has a pageUrl and Try again never shows.
   it("is given by the download event in pages.ts, from the tab's address", () => {
     const source = readFileSync(resolve(__dirname, "../pages.ts"), "utf8");
-    const at = source.indexOf('case "download":');
+    const at = source.indexOf("function onDownload(");
     expect(at).toBeGreaterThan(-1);
     const call = /noteDownload\(e, \{[^}]*\}\)/.exec(source.slice(at, at + 1500))?.[0] ?? "";
     expect(call).toMatch(/\bpageUrl: tab\.url\b/);

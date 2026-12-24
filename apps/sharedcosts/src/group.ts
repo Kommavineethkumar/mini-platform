@@ -71,6 +71,8 @@ export interface Group {
   spend?: string;
   /** The trip in Trips whose costs these are, by its id alone: what it is called stays there. */
   trip?: string;
+  /** The day they agreed to settle up by. It is over once everyone was even (`Sums.met`). */
+  settleBy?: string;
   /** Kept with every change, so a list of groups is read without their costs. */
   sums: Sums;
   /** Shared with a team. The team's rooms have the group, and what is kept here is this person's copy of it (team.ts). */
@@ -90,6 +92,8 @@ export interface Sums {
   unsure: number;
   /** Costs of mine that a teammate asks to check. */
   asked: number;
+  /** Everyone was even at the end of the day to settle up by, or since: what is owed now came later. */
+  met?: true;
 }
 export const NO_SUMS: Sums = { entries: 0, costs: 0, total: 0, mine: 0, payments: 0, unsure: 0, asked: 0 };
 
@@ -131,8 +135,8 @@ export function readGroup(v: unknown): Group | null {
   const sums = isObj(v.sums) ? v.sums : {};
   return {
     id: text(v.id), name: text(v.name), currency: v.currency, people, months: [...new Set(list(v.months).filter(isMonth))].sort(),
-    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}),
-    sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments), unsure: count(sums.unsure), asked: count(sums.asked) },
+    ...(v.archived === true ? { archived: true as const } : {}), ...(count(v.deleted) > 0 ? { deleted: count(v.deleted) } : {}), changed: count(v.changed), ...(text(v.last) ? { last: text(v.last) } : {}), ...(isDay(v.spend) ? { spend: v.spend } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}), ...(isDay(v.settleBy) ? { settleBy: v.settleBy } : {}),
+    sums: { entries: count(sums.entries), costs: count(sums.costs), total: count(sums.total), mine: count(sums.mine), payments: count(sums.payments), unsure: count(sums.unsure), asked: count(sums.asked), ...(sums.met === true ? { met: true as const } : {}) },
     ...(team ? { team } : {}),
   };
 }
@@ -236,15 +240,33 @@ export function tally(group: Pick<Group, "people" | "currency">, entries: readon
       out.named[i] = (out.named[i] ?? 0) + 1;
       if (!isPayment(e)) out.total += x.part;
     }
-    if (!isPayment(e)) out.costs++;
+    if (!isPayment(e)) {
+      out.costs++;
+      // Someone who had a thing so cheap that no cent of it is theirs is still named on the bill.
+      const counted = new Set([...e.paid, ...e.of].map(([p]) => p));
+      for (const p of new Set(e.items?.flatMap((x) => x.for))) { const i = at.get(p); if (i !== undefined && !counted.has(p)) out.named[i] = (out.named[i] ?? 0) + 1; }
+    }
   }
   return out;
 }
 export const balancesOf = (group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): number[] => tally(group, entries).balances;
 
-export function sumsOf(group: Pick<Group, "people" | "currency">, entries: readonly Entry[]): Sums {
+/** Whether everyone was even at the end of `day` or at any moment after it. A payment that evened things out on the day itself counts too, whatever was added later that day. */
+function evenSince(group: Pick<Group, "people" | "currency">, entries: readonly Entry[], day: string): boolean {
+  const left = new Map<string, number>(), sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at));
+  for (const [i, e] of sorted.entries()) {
+    const last = sorted[i - 1];
+    if (!left.size && (e.date > day || (last?.date === day && isPayment(last)))) return true;
+    for (const x of effectsOf(e, group.currency)) { const n = (left.get(x.person) ?? 0) + x.paid - x.part; if (n) left.set(x.person, n); else left.delete(x.person); }
+  }
+  return !left.size;
+}
+/** The day a group is to be settled by, while that is still open. */
+export const settleDay = (g: Pick<Group, "settleBy" | "sums">): string | undefined => (g.settleBy && g.sums.payments && !g.sums.met ? g.settleBy : undefined);
+
+export function sumsOf(group: Pick<Group, "people" | "currency" | "settleBy">, entries: readonly Entry[]): Sums {
   const { balances, total, costs } = tally(group, entries);
-  return { entries: entries.length, costs, total, mine: balances[group.people.findIndex((p) => p.me)] ?? 0, payments: settle(balances).length, unsure: toConfirm(group.people, entries), asked: toCheck(group.people, entries) };
+  return { entries: entries.length, costs, total, mine: balances[group.people.findIndex((p) => p.me)] ?? 0, payments: settle(balances).length, unsure: toConfirm(group.people, entries), asked: toCheck(group.people, entries), ...(group.settleBy && evenSince(group, entries, group.settleBy) ? { met: true as const } : {}) };
 }
 
 /** Whether whoever got a payment has said so. Null where nobody can: they are not a teammate anyone knows of. */

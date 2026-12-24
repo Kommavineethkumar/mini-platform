@@ -1,0 +1,20 @@
+/* Where a frame stands (FrameState.tsx): the quiet pill of the "Made in Builder" mark (madeMark.css) on the line of the frame's name,
+   which the board draws at one size whatever the zoom. It is no taller than that line, so a meeting's time above it stays clear. */
+.canvas-app .state-mark { box-sizing: border-box; height: calc(var(--sp-4) + var(--sp-05)); max-width: 14rem; margin-top: 0; margin-bottom: var(--sp-05); padding: 0 var(--sp-15); line-height: 1; }
+/* Ready to look at asks for someone; Agreed is settled. Their words and icons say it too, and one that changed since is quiet again. */
+.canvas-app .state-mark[data-state="ready"]:not([data-changed]) { color: var(--ink); }
+.canvas-app .state-mark[data-state="agreed"]:not([data-changed]), .canvas-app button.state-mark[data-state="agreed"]:not([data-changed]):is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--ok-ink); }
+/* No room for the words beside the name: the icon stays, and the button's name says the rest. */
+.canvas-app .state-mark[data-small] { width: calc(var(--sp-4) + var(--sp-05)); padding: 0; justify-content: center; }
+.canvas-app .state-mark[data-small] > span { display: none; }
+/* A turned frame's name is not on the corner this stands on, and may run just under it. */
+.canvas-app .state-mark[data-turned] { margin-bottom: var(--sp-5); }
+/* A finger gets more than the pill to press, and the pill keeps its place between the name and what is above. */
+@media (pointer: coarse) { .canvas-app .state-mark::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-15)); } }
+
+.canvas-app .state-list > .state-group { align-self: stretch; }
+.canvas-app .state-list h3 { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.canvas-app .state-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+.canvas-app .state-list li > button { min-width: 0; }
+.canvas-app .state-list .state-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .state-list .state-by { flex: none; font-size: var(--fs-meta); }

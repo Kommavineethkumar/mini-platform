@@ -30,6 +30,10 @@
     "actions": {
       "items": {
         "properties": {
+          "asks": {
+            "const": "every-time",
+            "description": "Mini's Agent asks the person before every run, and nobody else but the person may run it. Needs handler worker and a describeCall handler in the worker."
+          },
           "description": {
             "type": "string"
           },
@@ -226,7 +230,7 @@
               "pattern": "^(\\*\\.[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.v[0-9]+|[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+\\.v[0-9]+)$",
               "type": "string"
             },
-            "maxItems": 24,
+            "maxItems": 32,
             "minItems": 1,
             "type": "array",
             "uniqueItems": true

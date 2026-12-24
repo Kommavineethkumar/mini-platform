@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.17.0",
+  "version": "0.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -255,6 +255,10 @@
                 "turn": {
                   "type": "string",
                   "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
+                },
+                "onItNow": {
+                  "type": "string",
+                  "description": "Who has begun with it today, “You” for the person, so nobody else needs to"
                 },
                 "asksForHand": {
                   "type": "object",
