@@ -18,8 +18,8 @@ export const WIDE = { w: 960, h: 540 } as const;
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Pt { x: number; y: number }
 
-export interface TextRun { text: string; bold?: boolean; italic?: boolean; color?: string; size?: number; mono?: boolean }
-export interface Paragraph { runs: TextRun[]; /** A dot, or the number this item has in its list. */ bullet?: boolean | number; /** How deep in its list, from 0. */ level?: number; align?: "left" | "center" | "right"; /** Room above, in points. */ before?: number }
+export interface TextRun { text: string; bold?: boolean; italic?: boolean; color?: string; size?: number; mono?: boolean; /** Where a link in the words goes (markdown.ts, for a page to read). A slide shows the words. */ href?: string }
+export interface Paragraph { runs: TextRun[]; /** Words quoted from someone (markdown.ts, for a page to read). */ quote?: boolean; /** A dot, or the number this item has in its list. */ bullet?: boolean | number; /** How deep in its list, from 0. */ level?: number; align?: "left" | "center" | "right"; /** Room above, in points. */ before?: number }
 export interface TextBody {
   /** Plain text is one paragraph a line. */
   paragraphs: string | Paragraph[];
