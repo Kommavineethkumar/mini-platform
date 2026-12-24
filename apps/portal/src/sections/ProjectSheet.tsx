@@ -2,7 +2,7 @@
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago, useTeamWords } from "@mini/kit";
 import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
 import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
@@ -29,11 +29,11 @@ import { ProjectSearch } from "./ProjectSearch";
 import { useLinkOnce } from "./linkOnce";
 import { Progress, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
-import { StartLike } from "./StartLike";
+import { StartProject } from "./StartLike";
 import { NotSaid, TellLine, notSaid, saidWords, telling, useTellChannels, whyNot, type Unsaid } from "./TellChannel";
 import { WorkspaceHome } from "./WorkspaceHome";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
-import { Panel, Rows } from "../moves";
+import { Panel, Rows, List } from "../moves";
 import { SEEN_AT_ONCE, SeenByLine } from "./SeenByLine";
 import { SinceLooked, milestoneByMe } from "./SinceLooked";
 
@@ -115,7 +115,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
       </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
-      {starting && row.projectId && <StartLike row={row} projectId={row.projectId} places={places} onClose={() => setStarting(false)} onChanged={onChanged} />}
+      {starting && <StartProject like={row} places={places} onClose={() => setStarting(false)} onChanged={onChanged} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
   );
@@ -150,14 +150,14 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
       ]} />
       {row.latestUpdate && (
         <Section title="Latest check-in" sub={ago(row.latestUpdate.createdAt)}>
-          <UpdateBody u={row.latestUpdate} />
+          <UpdateBody u={row.latestUpdate} at={row.workspaceId} />
         </Section>
       )}
 
       <Section title="Open tasks" sub={open.length ? `${open.length}` : undefined}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div>
           : open.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing open here.</div> : (
-          <ul class="portal-list" aria-label={`Open tasks in ${row.name}`}>
+          <List class="portal-list" aria-label={`Open tasks in ${row.name}`}>
             {open.slice(0, 10).map((t) => (
               <li key={t.id} class="portal-row">
                 <button type="button" class="portal-rowbtn" onClick={() => openBoard(s, { ...row, task: t.id })} aria-label={`${t.title}. ${assigneeName(t)}${t.due ? `. ${dueText(t.due, today)}` : ""}. Open on the board`}>
@@ -172,7 +172,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
                 </button>
               </li>
             ))}
-          </ul>
+          </List>
         )}
         {open.length > 10 && <div class="hint">{open.length - 10} more on the board.</div>}
       </Section>
@@ -275,7 +275,10 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
 
 // ---------------------------------------------------------------- check-ins
 
-function UpdateBody({ u }: { u: ProjectUpdate }) {
+const inFront = (workspace: string): boolean => { try { return bare(mini.context?.workspace) === bare(workspace); } catch { return false; /* not hosted yet */ } };
+
+function UpdateBody({ u, at }: { u: ProjectUpdate; /** The project's workspace: the words marked are those of the one in front, and another may mean something else by them. */ at: string }) {
+  const mark = useTeamWords(mini.words);
   const h = isHealth(u.health) ? u.health : "on_track";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
@@ -283,7 +286,7 @@ function UpdateBody({ u }: { u: ProjectUpdate }) {
         <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
         {u.title && <b style={{ fontWeight: "var(--fw-semibold)" }} class="ell">{u.title}</b>}
       </div>
-      <p class="portal-prose">{u.body}</p>
+      <p class="portal-prose">{inFront(at) ? mark(u.body) : u.body}</p>
     </div>
   );
 }
@@ -348,7 +351,7 @@ function CheckIns({ row, tasks, today, start, ready, onStarted, onChanged }: Che
             {list.map((u) => (
               <li key={u.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-                  <UpdateBody u={u} />
+                  <UpdateBody u={u} at={row.workspaceId} />
                   <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{u.author?.name ?? s.nameOf(u.authorId)} · <time dateTime={new Date(u.createdAt).toISOString()}>{fmtTime(u.createdAt)}</time></span>
                   {own.includes(u.id) && <SeenByLine update={u.id} atOnce={own.indexOf(u.id) < SEEN_AT_ONCE} />}
                 </div>
@@ -530,7 +533,7 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
         {confirmation.recent && (confirmation.recent.length ? <>
           <p>These are recent posts, not a receipt. Posting again could create a duplicate.</p>
           <ul aria-label="Recent check-ins">{confirmation.recent.map((update) =>
-            <li key={update.id}><UpdateBody u={update} /><small>{fmtTime(update.createdAt)}</small></li>)}</ul>
+            <li key={update.id}><UpdateBody u={update} at={row.workspaceId} /><small>{fmtTime(update.createdAt)}</small></li>)}</ul>
         </> : <p>No recent check-ins were returned. That doesn't prove this post wasn't recorded.</p>)}
       </div>}
       <fieldset class="portal-fieldset" disabled={busy}>
@@ -554,10 +557,10 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
           {(offer || canUndo) && <Button size="sm" disabled={busy || unfinished} describedBy={foundId} onClick={(e) => { if (e.detail < 2) (canUndo ? takeBack : start)(); }}>{canUndo ? "Undo" : "Start from what happened"}</Button>}
         </div>
         <div id={foundId} class="hint" role="status" style={{ margin: "var(--sp-1) 0 var(--sp-15)" }}>{line}</div>
-        <TextArea ariaLabel="Update" disabled={busy} rows={Math.min(14, Math.max(7, body.split("\n").length + 1))} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); typedBody(v); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
+        <TextArea ariaLabel="Update" required invalid={secret || (show && !!errors.body)} describedBy="checkin-body-e" disabled={busy} rows={Math.min(14, Math.max(7, body.split("\n").length + 1))} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); typedBody(v); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
-          {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
-            : show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
+          {secret ? <span id="checkin-body-e" role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
+            : show && errors.body ? <span id="checkin-body-e" role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
             : <span>Never put passwords, tokens or keys in a check-in.</span>}
           <span class="num" style={{ marginLeft: "auto", color: body.length > UPDATE_MAX_BODY ? "var(--danger-ink)" : undefined }}>{body.length} of {UPDATE_MAX_BODY}</span>
         </div>
@@ -730,7 +733,7 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={dismiss}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished || (!!m && !Object.keys(changedFields(draft)).length)} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
       <div role="status">{dismissBlocked && `Unsaved milestone changes. Choose ${m ? "Save milestone" : "Add milestone"} or Cancel.`}</div>
-      <Field label="Name" value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
+      <Field label="Name" required value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={title => { edit({ title }); composingName.current = false; }}
         onEnter={save} placeholder="Beta" error={show ? errors.title : undefined} />

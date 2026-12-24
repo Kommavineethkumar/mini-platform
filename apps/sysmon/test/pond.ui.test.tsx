@@ -121,7 +121,7 @@ describe("System Monitor as a pond (Labs)", () => {
     expect(button("Clear cache…")).toBeNull();
     // More on the pond holds Refresh only: nothing that stops or clears, and no cache folder.
     await more();
-    expect(menuRows()).toEqual(["Refresh"]);
+    expect(menuRows()).toEqual(["Refresh", "Copy diagnostics"]);
     for (const w of menuRows()) expect(w).not.toMatch(/quit|kill|end task|suspend|stop|throttle|clear/i);
     expect(menuRows().some((w) => w.includes("Open cache folder"))).toBe(false);
     await more();

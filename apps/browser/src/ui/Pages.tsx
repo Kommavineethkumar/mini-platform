@@ -4,7 +4,7 @@ import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, inProjectLabel, textPx, isApplePlatform, keyClick, useDelayed, useListMotion, useProjectHere, useSettle } from "@mini/kit";
+import { ACTED_MS, Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Pill, RollingTally, SETTLE_SM, Segmented, Select, inShell, inProjectLabel, isApplePlatform, keyClick, useDelayed, useListMotion, useProjectHere, useSettle } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type BookmarkImport, type ImportBatch } from "../core/bookmarkImport";
 import { bookmarksFile, bookmarksFileName } from "../core/bookmarkExport";
@@ -37,6 +37,7 @@ import { usePageSearchKeys } from "./pageSearch";
 import { StartWidgets } from "./StartWidgets";
 import { setLaterReading } from "../readLater";
 import { StartSlash } from "./StartSlash";
+import { StartWalks } from "./StartTeam";
 import { StartLate, StartUpdates, useStartNews } from "./StartUpdates";
 import { StartLater, StartLaterAll, laterRows } from "./StartLater";
 import { StartClosed, StartClosedAll, closedRows } from "./StartClosed";
@@ -882,6 +883,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBesi
           <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} onOpenBackground={onOpenBackground} menu={menu} />)}</div>
         </section>
       )}
+      {own && <StartWalks />}
       {fresh && (
         <div class="start-import" data-flip-key="import">
           <ImportBookmarksButton kind="ghost" />
@@ -1670,7 +1672,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
   const nothingSaved = !readStatus && b.items.length === 0 && !search;
   const nav = (id: string | "all" | "none", label: string, count: number) => (
     <button type="button" class="row bm-nav" title={label} aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)}>
-      <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span>{showCounts && <RollingTally class="muted num bm-count" style={{ fontSize: textPx(11.5) }} value={count} />}
+      <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span>{showCounts && <RollingTally class="muted num bm-count" style={{ fontSize: "var(--fs-meta)" }} value={count} />}
     </button>
   );
   const addFolder = async () => {

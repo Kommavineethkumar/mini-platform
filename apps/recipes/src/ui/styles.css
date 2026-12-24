@@ -3,6 +3,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 
 .rc { height: 100%; display: flex; flex-direction: column; min-width: 0; position: relative; background-color: var(--ground); background-image: none; }
+:where(.rc, .mini-dialog, .mini-sheet) :where(b, strong) { font-weight: var(--fw-semibold); }
 .rc-scroll { flex: 1; min-height: 0; overflow: auto; }
 .rc-page { max-width: 1040px; margin: 0 auto; padding: var(--sp-5) var(--sp-6) 36px; display: flex; flex-direction: column; gap: var(--sp-35); }
 .rc.compact .rc-page { padding: var(--sp-35) var(--sp-35) 28px; }
@@ -24,7 +25,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-sec:not([data-one]) { grid-column: 1 / -1; }
 .rc-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .rc-sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-05); }
-.rc-sec-h h2 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); color: var(--ink2); }
+.rc-sec-h h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh); color: var(--ink); }
 /* ui/Gallery.tsx counts the columns by the same two measures (CARD_MIN, CARD_GAP). */
 .rc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-2); }
 .rc.compact .rc-grid { grid-template-columns: minmax(0, 1fr); }
@@ -63,7 +64,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .rc-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-card .top { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
-.rc-card .title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: -.01em; color: var(--ink); overflow-wrap: anywhere; }
+.rc-card .title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: var(--track-title); color: var(--ink); overflow-wrap: anywhere; }
 .rc-card .desc { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc:not(.compact) .rc-card .desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
 .rc .rc-sec.start .desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; }
@@ -107,7 +108,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-list > .card, .rc-list > * { border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); border: 0; background: var(--c-card-c, var(--raised)); }
 .rc-row { display: flex; align-items: center; gap: var(--sp-3); padding: 11px var(--sp-35); }
 .rc-row .main { flex: 1; min-width: 0; }
-.rc-row .t { display: block; font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-row .t { display: block; font-weight: var(--fw-medium); font-size: var(--fs-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The row's words are one button that opens its history; the chevron keeps the width of the icon button it replaced. */
 .rc-row-open { order: -2; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; border-radius: var(--r-sm); }
 .rc-row-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -126,7 +127,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-hist { margin: 0 var(--sp-35) var(--sp-3) 50px; display: flex; flex-direction: column; gap: var(--sp-05); }
 .rc-hist .h { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-sm); padding: var(--sp-1) 0; border-top: 1px solid var(--hair); }
 .rc-hist .h:first-child { border-top: 0; }
-.rc-hist .when { color: var(--muted); width: 92px; flex: none; font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: calc(11.5px * var(--text-scale)); }
+.rc-hist .when { color: var(--muted); width: 92px; flex: none; font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
 .rc-hist .sum { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 /* Step blocks joined by a crisp 1px connector line */
@@ -140,7 +141,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--wash);
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
 }
 .rc-steps li:not(:last-child)::after { content: ""; position: absolute; left: 18.5px; top: 100%; width: 1px; height: 8px; background: var(--hair2); }
 .rc-steps .n {
@@ -159,7 +160,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   color: var(--muted);
 }
 .rc-steps .n.agent { background: var(--agent-wash); color: var(--agent-ink); box-shadow: none; }
-.rc-steps code, .rc-mono { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+.rc-steps code, .rc-mono { font-family: var(--mono); font-size: var(--fs-meta); color: var(--muted); }
 .rc-prompt {
   background: var(--field);
   border: 1px solid var(--hair);
@@ -167,7 +168,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   padding: var(--sp-25) var(--sp-3);
   font-family: var(--mono);
   font-size: var(--fs-sm);
-  line-height: 1.5;
+  line-height: var(--lh);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 180px;
@@ -199,7 +200,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   flex-direction: column;
   gap: var(--sp-2);
 }
-.rc-group .cap { font-size: var(--fs-sm); letter-spacing: 0; text-transform: none; color: var(--muted); font-weight: var(--fw-medium); }
+.rc-group .cap { font-size: var(--fs-meta); letter-spacing: .01em; text-transform: none; color: var(--muted); font-weight: var(--fw-semibold); }
 
 .rc-days { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .rc-day {
@@ -209,7 +210,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   border: 0;
   background: var(--fill2);
   box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--ink);
   cursor: pointer;
@@ -226,7 +227,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   display: flex;
   flex-direction: column;
   gap: var(--sp-15);
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
 }
 .rc-result.bad { background: var(--danger-wash); color: var(--danger-ink); box-shadow: none; }
 .rc-result.good { background: var(--ok-wash); color: var(--ok-ink); box-shadow: none; }
@@ -269,7 +270,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 /* The run mode under a recipe's steps: clear of the last step, its shield set off from the words. */
 .rc-mode { margin-top: var(--sp-2); }
 .rc-mode svg { vertical-align: -1px; margin-right: var(--sp-1); }
-.rc-err { color: var(--danger-ink); font-size: calc(12.5px * var(--text-scale)); }
+.rc-err { color: var(--danger-ink); font-size: var(--fs-sm); }
 .rc-ask { margin: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); box-shadow: var(--c-group-sh, inset 0 0 0 var(--bw) var(--hair)); }
 .rc-ask legend { padding: 0; }
 .rc-ask ul { margin: 0; padding-left: var(--sp-4); }
@@ -287,12 +288,12 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--raised);
   box-shadow: var(--c-card-sh, var(--card-shadow));
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-body);
   transition: background var(--t-swap, 0ms);
 }
 .rc-side .item:hover { background: var(--hover); }
 .rc-side .item .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 0; background: transparent; text-align: left; padding: 0; color: var(--ink); font: inherit; }
-.rc-side .item .w { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); flex: none; font-variant-numeric: tabular-nums; }
+.rc-side .item .w { color: var(--muted); font-size: var(--fs-meta); flex: none; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 640px) {
   /* More stays at the end of the name's line. The state and the two buttons share the line under it, always in sight, as on touch. */
@@ -360,7 +361,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-evt-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rc-evt-pick { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); }
 .rc-evt-app { display: flex; flex-direction: column; gap: var(--sp-05); }
-.rc-evt-cap { font-size: var(--fs-sm); color: var(--muted); font-weight: var(--fw-medium); }
+.rc-evt-cap { font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
 .rc-evt-opt { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; text-align: left; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .rc-evt-opt:hover { background: var(--hover); }
 .rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw-md) var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
@@ -392,7 +393,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .bar-dry-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-meta); }
 .bar-dry-steps li { display: flex; gap: var(--sp-15); min-width: 0; }
 .bar-dry-fate { flex: none; min-width: 72px; /* style-ok: one column for the fate words */ font-weight: var(--fw-semibold); color: var(--ink2); }
-.bar-dry-steps li[data-fate="missing"] .bar-dry-fate, .bar-dry-steps li[data-fate="after"] .bar-dry-fate { color: var(--danger); }
+.bar-dry-steps li[data-fate="missing"] .bar-dry-fate, .bar-dry-steps li[data-fate="after"] .bar-dry-fate { color: var(--danger-ink); }
 .bar-dry-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .bar-dry-more { color: var(--muted); }
 .bar-dry-sub { font-size: var(--fs-meta); color: var(--muted); }
@@ -719,7 +720,28 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rt-say { flex: 1; min-width: min(100%, 180px); /* style-ok: the button drops below before the words get narrower */ overflow-wrap: anywhere; }
 .rf-note.ok { color: var(--ok-ink); }
 .rt-goes { padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
-.rt-goes-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.rt-goes-t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+/* A run's question to the person (RunQuestion.tsx) */
+.rq { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; outline: none; font-size: var(--fs-sm); }
+.rq .pr-step:first-child { border-top: 0; }
+.rq-ask { padding: var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 var(--bw) var(--hair)); scroll-margin-block: var(--sp-4); }
+.rq-set { margin: 0; padding: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
+.rq-q { padding: 0; margin: 0 0 var(--sp-25); font-size: var(--fs-lead); font-weight: var(--fw-semibold); color: var(--ink); overflow-wrap: anywhere; line-height: 1.35; }
+.rq-list { display: flex; flex-direction: column; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 var(--bw) var(--hair); padding: var(--sp-1); min-width: 0; }
+.rq-many { max-height: 260px; overflow: auto; }
+.rq-opt { display: flex; flex-direction: column; min-width: 0; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); overflow-wrap: anywhere; }
+.rq-opt > .mini-radio { flex: 1; min-width: 0; }
+.rq-opt:hover { background: var(--hover); }
+.rq-opt[data-on] { background: var(--sel); }
+.rq-t { font-size: var(--fs-body); color: var(--ink); }
+.rq-none { padding: var(--sp-2); }
+.rq-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.rq-busy { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.rc-fail.waits { background: var(--warn-wash); }
+.rc-fail.waits { color: var(--ink); }
+.rc-fail.waits .rc-fail-t { color: var(--warn-ink); }
+.rc-step-t { align-self: end; padding-bottom: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+@media (forced-colors: active) { .rq-opt[data-on] { outline: 1px solid Highlight; outline-offset: -1px; } .rq-ask { border: 1px solid CanvasText; } }
 
 /* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
 .rc-before .grow > .rc-sub { display: block; }
@@ -728,6 +750,10 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .rs-text { font-size: var(--fs-body); line-height: var(--lh-loose); color: var(--ink); }
 .rs-start { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What the team is asked before a run, and its answers (ui/Asks.tsx). */
+.ta-in { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.ta-answer { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.ta-who { color: var(--ink2); font-weight: var(--fw-medium); }
 /* No recipe holds every word: what comes close, then the ways on. */
 .rc-none { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .rc-none-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
@@ -744,7 +770,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .wk-switch + .rc-away { margin-bottom: var(--sp-3); }
 .rc-away > .btn { align-self: flex-start; }
 .aw-head { display: flex; align-items: center; gap: var(--sp-2); }
-.aw-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.aw-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .aw-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .aw-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-15) var(--sp-2) 0; font-size: var(--fs-sm); }
 .aw-row + .aw-row { border-top: 1px solid var(--hair); }

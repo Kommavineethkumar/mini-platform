@@ -1,8 +1,14 @@
-// What is new from the team, for the new tab page (ui/StartUpdates.tsx): one line while there is something, null when everything was
-// read or seen, or outside a team.
+// What the team has for the new tab page: a line for each walkthrough that can be joined now (StartWalks), and in one line what is new
+// (`teamNewsLine`, drawn by ui/StartUpdates.tsx). Nothing when everything was read or seen, or outside a team; ui/Pages.tsx leaves both
+// out of a private or an agent's tab.
+import { useEffect } from "preact/hooks";
+import { Button, Icon } from "@mini/kit";
 import { teamPageName } from "../core/teamPages";
 import { newTeamGroups } from "../teamGroups";
+import { teamWalks } from "../teamPages";
 import { teamNews } from "../teamPassages";
+import { walksNow, watchCalls } from "../walkthroughCall";
+import { joinWalkthrough, walkthroughOn } from "./walkthroughState";
 
 const cut = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
 const many = (n: number, what: string) => `${n} new ${what}${n === 1 ? "" : "s"}`;
@@ -14,6 +20,23 @@ function words({ pages, passages }: typeof teamNews.value, groups: readonly { na
   if (!g) return `${list} on the team reading list`;
   const shared = groups.length === 1 ? `${g.by.name || "A teammate"} shared the tab group “${cut(g.name)}”` : `${groups.length} new tab groups from the team`;
   return list ? `${shared}, and ${list} to read` : shared;
+}
+
+/** The live walkthroughs teammates have open to everybody, one line each while they last. */
+export function StartWalks() {
+  const some = teamWalks.value.length > 0, walks = walksNow.value, busy = walkthroughOn();
+  useEffect(() => (some ? watchCalls() : undefined), [some]);
+  if (!walks.length || busy) return null;
+  return (
+    <ul class="start-picks start-walks" aria-label="Live walkthroughs" data-flip-key="team-walks">
+      {walks.map((c) => (
+        <li key={c.id}>
+          <Icon name="present" size={14} /><span class="t" dir="auto">{c.by.name || "A teammate"} is showing pages live: “{cut(c.title)}”</span>
+          <Button size="sm" label={`Join ${c.by.name || "a teammate"}`} onClick={() => void joinWalkthrough({ room: c.room, presenter: c.by.id })}>Join</Button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function teamNewsLine(): string | null {

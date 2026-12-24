@@ -50,6 +50,7 @@ vi.mock("./tellRecipes", () => ({ startTellingRecipes: vi.fn() }));
 vi.mock("./loginOffer", () => ({ startLoginOffer: vi.fn() }));
 vi.mock("./loginSave", () => ({ startLoginSave: vi.fn() }));
 vi.mock("./articles", () => ({ startArticles: vi.fn() }));
+vi.mock("./pageLinks", () => ({ startPageLinks: vi.fn() }));
 vi.mock("./premended", () => ({ watchPremended: vi.fn() }));
 vi.mock("./closedTabsLab", () => ({ watchClosedTabs: vi.fn() }));
 vi.mock("./siteCards", () => ({ watchSiteCards: vi.fn() }));
