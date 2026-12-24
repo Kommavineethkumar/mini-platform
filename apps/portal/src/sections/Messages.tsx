@@ -546,7 +546,8 @@ export function Messages() {
       <div class="msg-list-head">
         <h1 class={brief ? "msg-h1 msg-h1-brief" : "msg-h1"}>Messages</h1>
         {brief && convs.length > 0 && <TriageSum t={triage} />}
-        <Button size="sm" kind="primary" icon="plus" onClick={() => setCreating("dm")}>New</Button>
+        {/* With nothing here yet, "Start a conversation" below is the one to press. */}
+        <Button size="sm" kind={state === "ready" && !error && !convs.length ? undefined : "primary"} icon="plus" onClick={() => setCreating("dm")}>New</Button>
       </div>
       <div class="msg-list-tools" role="search">
         <div class="msg-search-row">

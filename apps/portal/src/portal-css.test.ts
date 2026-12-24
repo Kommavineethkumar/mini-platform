@@ -108,3 +108,10 @@ it("shows the words under a progress bar, and draws no field inside a field", ()
   const inner = css.match(/\.portal-shell :is\(\.msg-chips, \.net-search\) input, \.portal-shell #invite-emails\s*\{([^}]*)\}/)?.[1] ?? "";
   expect(inner).toContain("box-shadow: none");
 });
+
+it("lines up what sits side by side on Home and Overview", () => {
+  expect(css).toMatch(/\.portal-home-columns > section > :first-child \{ min-height: var\(--hit-sm\)/);
+  // Four counts in a narrow pane are two and two, not three and one.
+  const admin = readFileSync(new URL("./sections/admin.css", import.meta.url), "utf8");
+  expect(admin).toMatch(/@container \(max-width: 560px\) \{ \.adm-stats \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+});
