@@ -118,7 +118,7 @@ describe("while the shared list is in front", () => {
     await send("params", { chore: chore.id });
     expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Descale the kettle");
     await press("Close");
-    await press("Shared"); await press("Yours");
+    await press("Flat 4"); await press("Yours");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
   it("says that the reminder counts one's own chores", async () => {
