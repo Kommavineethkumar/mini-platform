@@ -89,7 +89,7 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
   const add = () => { setError(""); setDraft({ name: "", text: "" }); };
   const some = desk.prompts.length > 0;
   return <Dialog key="list" title="Team prompts" sub={some ? "Type / in an empty message box to find these." : undefined} class="tc-dialog" width={560} onClose={onClose}
-    footer={<><Button onClick={onClose}>Close</Button>{may && some && <Button kind="primary" icon="plus" disabled={!live} onClick={add}>Share a prompt</Button>}</>}>
+    footer={<><Button onClick={onClose}>Close</Button>{may && some && <Button kind="primary" icon="share" disabled={!live} onClick={add}>Share a prompt</Button>}</>}>
     {desk.state === "loading" ? <EmptyPanel size="compact" kind="loading" title="Opening team prompts" />
       : desk.state === "failed" ? <EmptyPanel size="compact" kind="error" title="Team prompts can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: desk.retry }} />
         : desk.state === "removed" ? <EmptyPanel size="compact" icon="lock" title="You no longer have access" body={`Ask someone in ${team} if you need these prompts.`} />

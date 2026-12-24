@@ -93,10 +93,10 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
             </div>
             <ul class="tc-choices">{turns.map((t) => <Message key={t.id} turn={t} on={ticked.has(t.id)} fresh={!!known && !known.has(t.id)} disabled={sending} onTick={tick} />)}</ul>
           </section>
-          {ready?.choices.writing && <p class="tc-note"><Icon name="info" size={13} /><span>The answer being written now isn't included. Update the shared chat when it is done.</span></p>}
-          {hidden > 0 && <p class="tc-note"><Icon name="shield" size={13} /><span>{hidden === 1 ? "Something that looks like a password or key is" : `${hidden} things that look like passwords or keys are`} replaced with [redacted]. Read the messages for anything else that is private.</span></p>}
+          {ready?.choices.writing && <p class="tc-note"><Icon name="info" size={14} /><span>The answer being written now isn't included. Update the shared chat when it is done.</span></p>}
+          {hidden > 0 && <p class="tc-note"><Icon name="shield" size={14} /><span>{hidden === 1 ? "Something that looks like a password or key is" : `${hidden} things that look like passwords or keys are`} replaced with [redacted]. Read the messages for anything else that is private.</span></p>}
           {tooLong && <Banner tone="warn">{TOO_LONG}</Banner>}
-          {wait && !sending && <p class="tc-note" role="status"><Icon name="cloudoff" size={13} /><span>{wait}</span></p>}
+          {wait && !sending && <p class="tc-note" role="status"><Icon name="cloudoff" size={14} /><span>{wait}</span></p>}
           {error && <Banner tone="danger" role="alert">{error}</Banner>}
         </div>}
   </Dialog>;

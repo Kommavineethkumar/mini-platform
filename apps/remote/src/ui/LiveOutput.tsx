@@ -95,7 +95,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   };
   return (
     <section class="deck-sec" aria-labelledby="send-h">
-      <header class="sec-head"><Icon name="upload" size={14} /><h2 id="send-h">{here ? "Send a prompt or command" : "Send to your desktop"}</h2></header>
+      <header class="sec-head"><Icon name="send" size={14} /><h2 id="send-h">{here ? "Send a prompt or command" : "Send to your desktop"}</h2></header>
       {hasChoice && (
         <label class="field">
           Send to
