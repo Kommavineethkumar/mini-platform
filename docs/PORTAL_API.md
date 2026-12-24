@@ -88,7 +88,9 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` · `PATCH /tasks/{id}` · `POST /tasks/{id}/move` | `{task}` |
 | `POST /tasks/{id}/dependencies` · `DELETE /tasks/{id}/dependencies/{depId}` · `POST /tasks/{id}/request-approval` · `POST /tasks/{id}/approve` · `POST /tasks/{id}/reject` | `{task}` |
 | `GET /tasks/{id}` | `{task, standing: {scope, columnName, done}, comments, reviewedRevision}`; `standing` holds what `GET /orgs/{o}/tasks` adds to a task |
-| `DELETE /tasks/{id}` | `{ok: true}` |
+| `DELETE /tasks/{id}` | `{ok: true, keptUntil}` (§ Deleted tasks) |
+| `GET /workspaces/{ws}/board/deleted` · `GET /projects/{p}/board/deleted` | `{tasks, days}` |
+| `POST /tasks/{id}/restore` · `DELETE /tasks/{id}/deleted` | `{task}` · `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
 | `POST /tasks/{id}/comments/read` | `{ok}` |
 | `GET /tasks/{id}/decision` · `POST /tasks/{id}/decision/versions` · `POST /tasks/{id}/decision/versions/{n}/approve\|decline` · `POST /tasks/{id}/decision/reviews` · `GET /tasks/{id}/decisions` · `GET /orgs/{o}/snapshots/{id}/decisions` | `{decision, current, versions, reviewedWork, canSuggest}` · `{version}` · `{version}` · `{review}` · `{decisions}` · `{decisions}` |
@@ -384,6 +386,16 @@ Values are stored per app and level in `app_config`, one row per org, workspace 
 * Audit `appconfig.update` (target kind `app`): `detail {app, level, scopeId, keys, cleared, workspaceId, projectId}`.
 * Deleting a workspace or project deletes its configuration rows.
 * The Team board refuses a `columns` change that would leave tasks in a column the board no longer has (`409`, `detail.reason: "columns_in_use"`); every board that would inherit the value is checked.
+
+### Deleted tasks
+
+A deleted task is kept for 30 days with everything the board's people wrote on it, so that a teammate can bring it back. A board keeps its newest 200; past that the oldest goes. A board whose `can.restore` is `true` has this, and the caller may use it. An older Portal sends no `can.restore`, and there a deletion is final.
+
+* `GET …/board/deleted` answers `{tasks: [{id, title, comments, deletedAt, deletedBy, column, canForget}], days}`, newest first. It takes the right to edit the board: a guest or viewer gets `403`, and somebody who cannot see the board `404`.
+* `POST /tasks/{id}/restore` puts the task back under its old id and in its old place, with its fields, comments, replies, reactions, steps, and links to other tasks. Anyone who can edit the board may do it. What is gone since is left out rather than guessed: a link to a task that no longer exists or that would now close a circle, a parent, a milestone. A task whose column was removed goes to the first column. A bot's unfinished work comes back as stopped, so nothing starts again by itself. A full board answers `409`, and a task that somebody else brought back first `404`.
+* `DELETE /tasks/{id}/deleted` ends it for good, for the task's creator or a workspace admin, who are also the people that may delete a task.
+
+A restore is the audit action `task.restore` and reaches the live feed and webhooks as `task.created`; deleting for good is `task.forget`, in the audit log only. Notifications, reports held for an approval, and an agent's run and review records are not kept. Deleting a workspace or project deletes what was kept for its board too.
 
 ## Board templates
 

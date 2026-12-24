@@ -6,7 +6,7 @@ import { BOARD_APP, projectIn, thingsOf, todoKey, todoWords, type Ref, type Thin
 import { NOTES_APP } from "./meetingNotes";
 import { FIT_DAYS, deadlineOf } from "./fitTasks";
 import { MINUTE, addDays, dayFromKey, daysBetween, eventProblem, expandEvents, isAbout, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
-import { boardRows, notesOverlays, type BoardRow } from "./overlays";
+import { boardRows, notesOverlays, type BoardRow, type OverlayItem } from "./overlays";
 import { endWith, quickTitle } from "./quickThings";
 import { listWords } from "./river";
 import { holdLabel } from "./holdFocus";
@@ -47,10 +47,14 @@ export const TODO_DAYS = 14;
 
 /** The dated to-dos in what `notes.todos.dated.v1` answers, soonest first. Two with the same words in one note are one: nothing tells them apart. Null when it is not an answer. */
 export function noteTasks(answer: unknown): PlanTask[] | null {
-  const items = notesOverlays(answer), seen = new Set<string>();
-  if (!items) return null;
-  return items.flatMap((i): PlanTask[] => {
-    const { noteId, todo } = i.open.params ?? {}, title = todoWords(i.title);
+  const items = notesOverlays(answer);
+  return items && itemTasks(items);
+}
+/** The same from the to-dos the calendar shows on their days ("To-dos from your notes", Labs). */
+export function itemTasks(items: readonly OverlayItem[]): PlanTask[] {
+  const seen = new Set<string>();
+  return items.filter((i) => i.source === "notes").flatMap((i): PlanTask[] => {
+    const { noteId, todo } = (i.open.params ?? {}) as Record<string, string | undefined>, title = todoWords(i.title);
     const id = noteId ? todoKey(noteId, title) : "";
     if (!noteId || seen.has(id) || !isAbout({ app: NOTES_APP, task: noteId, title })) return [];
     seen.add(id);
@@ -147,13 +151,16 @@ export function sortTasks(tasks: PlanTask[], week: Span, now: number): { first: 
   return { first: soon.flatMap(({ t }) => (t.note && (day(t) ?? 0) < back ? [] : [t])), others: open.filter((x) => !x.t.note && !soon.includes(x)).map((x) => x.t) };
 }
 
-/** The person's open tasks due in the week shown that have no time ahead of them. */
+/**
+ * The person's tasks that the panel would tick for the week shown: due in it or earlier, with no time ahead of them. None when
+ * nothing is due in that week itself: what is only late is no news about it.
+ */
 export function withoutTime(tasks: PlanTask[], blocks: TaskBlock[], week: Span, now: number): PlanTask[] {
-  return tasks.filter((t) => {
-    const day = t.due ? dayFromKey(t.due) : null;
-    return t.mine && !t.done && day !== null && day >= week.start && day < week.end && setAside(blocks, t.id, now).length === 0;
-  });
+  const none = sortTasks(tasks, week, now).first.filter((t) => setAside(blocks, t.id, now).length === 0);
+  return none.some((t) => !isEarlier(t, week)) ? none : [];
 }
+/** Due before the week shown. */
+export const isEarlier = (t: Pick<PlanTask, "due">, week: Span): boolean => ((t.due && dayFromKey(t.due)) || week.start) < week.start;
 
 // ------------------------------------------------------------------ words
 
@@ -178,9 +185,10 @@ export const whenSaid = (s: Span, now: number, hour12: boolean): string => (Math
 /** The times of one task: "Tue 10 – 11 AM and Wed 2 – 3 PM". */
 export const timesSaid = (spans: Span[], now: number, hour12: boolean): string => listWords(spans.map((s) => whenSaid(s, now, hour12)));
 
-/** "4 tasks due this week have no time set aside." */
-export function noTimeSaid(count: number, thisWeek: boolean): string {
-  return `${count} ${count === 1 ? "task" : "tasks"} due ${thisWeek ? "this week" : "in the week shown"} ${count === 1 ? "has" : "have"} no time set aside.`;
+/** "4 tasks due this week have no time set aside.", in the panel's own words for the week. `earlier`: some were due before it. `board`: only the Board was asked. */
+export function noTimeSaid(count: number, thisWeek: boolean, { earlier = false, board = false } = {}): string {
+  const when = thisWeek ? `this week${earlier ? " or earlier" : ""}` : earlier ? "by the end of the week shown" : "in the week shown";
+  return `${count} ${board ? "Board " : ""}${count === 1 ? "task" : "tasks"} due ${when} ${count === 1 ? "has" : "have"} no time set aside.`;
 }
 /** "2 blocks passed while their tasks are still open." */
 export const slippedSaid = (count: number): string =>
