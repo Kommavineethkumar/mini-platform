@@ -183,7 +183,7 @@ export function AppDetails({ name, face, version, description, app, pictures, on
               </dl>
             )
             : <p class="muted">As the app grows, give a part of it a screen of its own.</p>}
-          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={13} />Add a screen</Button>
+          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={14} />Add a screen</Button>
           </>}
         </Section>
         {kept.length > 0 && (
@@ -199,7 +199,7 @@ export function AppDetails({ name, face, version, description, app, pictures, on
             : <p class="muted">It opens like any other app. It can do more:</p>}
           {offers.length > 0 && (
             <div class="bd-about-offers">
-              {offers.map((o) => <Button key={o.key} size="sm" title="Writes this in the chat. You send it." onClick={() => ask(o.ask)}><Icon name="plus" size={13} />{o.label}</Button>)}
+              {offers.map((o) => <Button key={o.key} size="sm" title="Writes this in the chat. You send it." onClick={() => ask(o.ask)}><Icon name="plus" size={14} />{o.label}</Button>)}
             </div>
           )}
         </Section>

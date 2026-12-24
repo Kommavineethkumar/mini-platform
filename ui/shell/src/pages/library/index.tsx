@@ -633,7 +633,7 @@ export function LibraryPage(props: PageProps) {
             <ul class="lib-recent-row">
               {recentEntries.map((e) => (
                 <li key={catalogKey(e)}><button type="button" class="lib-recent-chip" title={`Open details for ${e.name}`} aria-haspopup="dialog" onClick={() => setSelected(catalogKey(e))}>
-                  <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={18} /><span>{e.name}</span>
+                  <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={18} /><span>{e.name}</span>
                 </button></li>
               ))}
             </ul>
@@ -744,7 +744,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
     <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} style={{ "--h": appHue(e.packageId) }}>
       <span class="lib-aw" aria-hidden="true" />
       <div class="lib-top">
-        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={list ? 28 : 40} />
+        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={list ? 28 : 40} />
         <div class="lib-name">
           <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t"><Hit text={engine?.label ?? e.name} query={query} /></span></button>
           <div id={`${id}-by`} class="lib-by muted">{fresh && <><span class="lib-new">New</span> · </>}{entryByline(e, tree)}</div>

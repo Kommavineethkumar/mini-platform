@@ -61,7 +61,7 @@ export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSe
         </>
       ) : null}
       {count ? <button type="button" class="find-all" title="Select every match (Alt+Enter)" onClick={onSelectAll}>{many ? `Select all ${count}` : "Select"}</button> : null}
-      <button type="button" class="ib find-close" aria-label="Close find" title="Close (Escape)" onClick={() => onClose("keep")}><Icon name="x" size={13} /></button>
+      <button type="button" class="ib find-close" aria-label="Close find" title="Close (Escape)" onClick={() => onClose("keep")}><Icon name="x" size={14} /></button>
     </search>
   );
 }

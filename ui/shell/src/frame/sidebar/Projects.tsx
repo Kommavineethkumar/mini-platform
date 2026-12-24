@@ -210,7 +210,7 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
       <section class="pj-shelf" aria-label="Projects">
         <div class="sb-item pj-first" {...drop}>
           <button type="button" class="sb-r" onClick={make} title="Group pages, notes and chats that belong together">
-            <span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} stroke={1.8} /></span>
+            <span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} /></span>
             <span class="t">{dragging ? "Drop here to start a project" : "New project"}</span>
           </button>
         </div>
@@ -223,12 +223,12 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
       onDragOver={() => { if (!isOpen && !spring.current && dragging) spring.current = setTimeout(() => { spring.current = undefined; setSprung(true); }, SPRING_MS); }}
       onDragLeave={(ev) => { if (!(ev.relatedTarget instanceof Node && ev.currentTarget.contains(ev.relatedTarget))) { clearTimeout(spring.current); spring.current = undefined; } }}>
       <SectionHead id={id} title="Projects" count={isOpen ? undefined : list.length} defaultOpen={!compact}>
-        <button type="button" class="sb-x pj-new" aria-label="New project" title="New project" onClick={make} {...drop}><Icon name="plus" size={12} stroke={1.7} /></button>
+        <button type="button" class="sb-x pj-new" aria-label="New project" title="New project" onClick={make} {...drop}><Icon name="plus" size={12} /></button>
       </SectionHead>
       {isOpen && shown.map((p) => <ShelfRow key={p.id} p={p} onMenu={setMenu} />)}
       {isOpen && dragging && (
         <div class="sb-item pj-first" {...drop}>
-          <span class="sb-r"><span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} stroke={1.8} /></span><span class="t">New project with this</span></span>
+          <span class="sb-r"><span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} /></span><span class="t">New project with this</span></span>
         </div>
       )}
       {isOpen && list.length > SHOWN && (
@@ -330,13 +330,13 @@ export function ProjectHead({ p }: { p: Project }) {
   const pages = { open: openRows.length, closed: closedPages.length, putAway: () => { void closeRows(openRows); }, bringBack: () => { void openPages(closedPages); } };
   return (
     <div ref={box} class="pj-head" style={{ "--pj": projectColor(p) }} data-mini-region="shell.sidebar.project" data-mini-region-label="Project">
-      <button type="button" class="pj-back" onClick={back}><Icon name="left" size={11} stroke={1.8} /><span class="t">Everything</span></button>
+      <button type="button" class="pj-back" onClick={back}><Icon name="left" size={12} /><span class="t">Everything</span></button>
       <div class="pj-title">
         <ProjectTile p={p} size={28} />
         {renamingProject.value === p.id
           ? <NameField key={p.id} p={p} onDone={() => requestAnimationFrame(() => { if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(".pj-name")?.focus({ preventScroll: true }); })} />
           : <button type="button" class="pj-name" title={p.team ? `${p.name}\nA project of your team` : "Rename"} disabled={!!p.team} onClick={() => { renamingProject.value = p.id; }} onContextMenu={(ev) => { ev.preventDefault(); setMenu({ id: p.id, x: ev.clientX, y: ev.clientY }); }}>{p.name}</button>}
-        <button type="button" class="sb-x" aria-label={`Add to ${p.name}`} title="Add…" aria-haspopup="dialog" aria-expanded={!!adding} onClick={(ev) => setAdding(under(ev.currentTarget, -230))}><Icon name="plus" size={14} stroke={1.7} /></button>
+        <button type="button" class="sb-x" aria-label={`Add to ${p.name}`} title="Add…" aria-haspopup="dialog" aria-expanded={!!adding} onClick={(ev) => setAdding(under(ev.currentTarget, -230))}><Icon name="plus" size={14} /></button>
         <button type="button" class="sb-x" aria-label={`More for ${p.name}`} title="More" aria-haspopup="menu" aria-expanded={!!menu} onClick={(ev) => setMenu(under(ev.currentTarget, -200))}><Icon name="more" size={14} /></button>
       </div>
       <About p={p} editing={about} onDone={() => setAbout(false)} />
@@ -364,7 +364,7 @@ function KeptRow({ p, h }: { p: Project; h: Held }) {
         <span class="t">{title}</span>
         {site && <span class="sb-sub">{site}</span>}
       </button>
-      <span class="sb-hov">{share && <button type="button" class="sb-x" data-rest="hover" aria-label={`${share.words} ${title}`} title={share.words} onClick={share.run}><Icon name="users" size={12} /></button>}<button type="button" class="sb-x" data-rest="hover" aria-label={`Take ${title} out of ${p.name}`} title={`Take out of ${p.name}`} onClick={() => removeFromProject(p.id, new Set([itemKey(i)]))}><Icon name="x" size={11} stroke={1.7} /></button></span>
+      <span class="sb-hov">{share && <button type="button" class="sb-x" data-rest="hover" aria-label={`${share.words} ${title}`} title={share.words} onClick={share.run}><Icon name="share" size={12} /></button>}<button type="button" class="sb-x" data-rest="hover" aria-label={`Take ${title} out of ${p.name}`} title={`Take out of ${p.name}`} onClick={() => removeFromProject(p.id, new Set([itemKey(i)]))}><Icon name="x" size={12} /></button></span>
     </div>
   );
 }
@@ -393,7 +393,7 @@ function AppShelf({ p, appId, held, onMenu }: { p: Project; appId: string; held:
   return (
     <>
       <SectionHead id={id} title={appName(appId)} count={isOpen ? undefined : held.length}>
-        {create && <button type="button" class="sb-x pj-new" aria-label={`${create} in ${p.name}`} title={create} onClick={() => makeHere(p, appId)}><Icon name="plus" size={12} stroke={1.7} /></button>}
+        {create && <button type="button" class="sb-x pj-new" aria-label={`${create} in ${p.name}`} title={create} onClick={() => makeHere(p, appId)}><Icon name="plus" size={12} /></button>}
       </SectionHead>
       {isOpen && appId === BROWSER_APP && <PickUp p={p} />}
       {isOpen && live.map((h) => <Shared key={h.key} on={sharedKeys.value.has(h.key)}><EntryRow node={{ entry: h.entry, children: [] }} onMenu={onMenu} sibs={`project:${p.id}:${appId}`} /></Shared>)}
@@ -416,7 +416,7 @@ function Offered({ p, rows, onMenu }: { p: Project; rows: readonly SbEntry[]; on
         <div key={keyOf(e)} class={`sb-item${e.selected ? " sel" : ""}`} data-entry={keyOf(e)} data-rest-scope="">
           <button type="button" class="sb-r" onContextMenu={(ev) => { ev.preventDefault(); onMenu({ e, x: ev.clientX, y: ev.clientY }); }} aria-current={e.selected ? "true" : undefined} title={e.title} onClick={() => void sidebarCommand(e, "activate")}><EntryIcon e={e} /><span class="t">{e.title}</span></button>
           <span class="pj-acts">
-            <button type="button" class="sb-x" aria-label={`Not now: ${e.title}`} title="Not now" data-rest="hover" onClick={() => passOver(e)}><Icon name="x" size={11} stroke={1.7} /></button>
+            <button type="button" class="sb-x" aria-label={`Not now: ${e.title}`} title="Not now" data-rest="hover" onClick={() => passOver(e)}><Icon name="x" size={12} /></button>
             <button type="button" class="pj-put" aria-label={`Add ${e.title} to ${p.name}`} onClick={() => addToProject(p.id, [e])}>Add</button>
           </span>
         </div>
@@ -437,7 +437,7 @@ export function ProjectList({ p, onMenu }: { p: Project; onMenu: (m: MenuAt) => 
       {!shelves.length && (
         <div class="pj-empty">
           <p class="lead">Nothing in {p.name} yet.</p>
-          {front.length > 0 && <button type="button" class="pj-go" onClick={() => addToProject(p.id, front)}><Icon name="plus" size={12} stroke={1.8} />Add what's in front</button>}
+          {front.length > 0 && <button type="button" class="pj-go" onClick={() => addToProject(p.id, front)}><Icon name="plus" size={12} />Add what's in front</button>}
           <p>Go back to {activeLabel.value.workspace} and drop anything from the list on this project, or press P on it.</p>
         </div>
       )}

@@ -90,6 +90,11 @@ it("lists twenty at most and says how many there are", async () => {
   p.rooms.set(ROOM, rows(...p.tasks.map((t, i): [string, Work, number] => [t.id, NOTE, i])));
   const r = await ask(about(NOTE), p.ctxFor());
   expect([r.total, r.tasks.length, r.tasks[0]?.title]).toEqual([all, WORK_TASKS_MAX, "Task 1"]);
+  // An app that names the ones it made is told of each, and when each is due.
+  const p2 = fakePortal();
+  for (let i = 1; i <= all; i++) await create({ title: `Task ${i}`, due: "2027-01-05" }, p2.ctxFor());
+  const named = await ask({ ...about(NOTE), tasks: p2.tasks.map((t) => t.id) }, p2.ctxFor());
+  expect([named.total, named.tasks.length, named.tasks[0]?.due]).toEqual([all, all, "2027-01-05"]);
 });
 
 it("refuses a question it cannot read, before anything is read", async () => {

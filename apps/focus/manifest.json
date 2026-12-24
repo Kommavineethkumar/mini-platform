@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -330,7 +330,7 @@
     {
       "id": "focus.session.alarm.v1",
       "title": "Session Alarm",
-      "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",
+      "description": "Scheduled wake-up that completes a focus block whose time has run out, or says that a break is over. Safe to run more than once.",
       "input": {
         "type": "object",
         "properties": {
@@ -339,6 +339,9 @@
           },
           "endsAt": {
             "type": "string"
+          },
+          "breakUntil": {
+            "type": "number"
           }
         }
       },
@@ -729,6 +732,68 @@
             "type": "boolean"
           }
         }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.break.start.v1",
+      "title": "Take a break",
+      "description": "Starts a break of 1 to 60 minutes (5 when no number is given). Mini shows the time left and says when it is over. Refused while a focus block is on.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "until": {
+            "type": "number",
+            "description": "When it is over, in milliseconds"
+          },
+          "minutes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "until",
+          "minutes"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.break.end.v1",
+      "title": "End the break",
+      "description": "Ends the break that is on. Does nothing when there is none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ended": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ended"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
