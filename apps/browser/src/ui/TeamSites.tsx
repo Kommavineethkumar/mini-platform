@@ -40,7 +40,7 @@ export function TeamSites({ heading, onOpen }: { heading: RefObject<HTMLSpanElem
         {rows.map((x) => {
           const name = siteName(x.site);
           return (
-            <li key={x.id} data-flip-key={x.id} class="hist-row rl-row tp-row read">
+            <li key={x.id} data-flip-key={x.id} class="hist-row rl-row tp-row">
               <SiteTile url={x.site} title={name} />
               <button type="button" class="lnk" title={`Open ${name}`} onClick={() => onOpen(`${x.site}/`)}>
                 <span class="ti">{name}</span>
