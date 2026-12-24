@@ -7,7 +7,7 @@ import { EditorView } from "@codemirror/view";
 import type { LastRun } from "@mini/sdk/last-run";
 import { App } from "../src/App";
 import { WORKSPACE } from "../src/paths";
-import { PASSED_MS } from "../src/runerrors/LastRunStatus";
+import { PASSED_MS } from "../src/runerrors/useRunErrors";
 
 const m = vi.hoisted(() => ({
   stat: vi.fn(), read: vi.fn(), list: vi.fn(), write: vi.fn(), settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(),
@@ -177,20 +177,33 @@ it("a run in another folder says nothing here, and a watch mode offers no second
   expect(document.querySelector(".mini-menu")?.textContent).toContain("It checks again by itself when a file is saved.");
 }, 20_000);
 
-it("beside Run and fix: what that started is marked once, by it; a command run in Terminal is still marked here", async () => {
+it("beside Run and fix: one set of errors, the ones of the run that finished last, and one place for it in the status bar", async () => {
   m.settings = { labsRunErrors: true, labsRun: true }; m.asks.length = 0;
   await mount(); await open("cart.ts"); await tell(run("mine", { command: "npx eslint ." }));
   expect(marks()).toEqual(["n", "totl"]);
-  await key("F9", { shiftKey: true });
+  const bar = () => [...root.querySelectorAll(".ed-lastrun, .status .ed-run")].map((e) => e.textContent), theirs = () => root.querySelectorAll(".cm-lineNumbers .cm-run-line").length;
+  expect(bar()).toEqual(["Last run: 3 errors"]);
+  await press(root.querySelector(".ed-lastrun-more"));
+  await press(row("Run something else…"));
   await vi.waitFor(() => expect(root.querySelector(".run-res")).not.toBeNull(), slow);
   await press([...root.querySelectorAll(".run-res")].find((r) => r.querySelector(".n")?.textContent === "typecheck"));
   const answer = async (what: string, v: unknown) => { await vi.waitFor(() => expect(m.asks.some((a) => a.action === what)).toBe(true), slow); await act(async () => { m.asks.filter((a) => a.action === what).at(-1)?.answer(v); }); await settle(); };
   await answer("terminal.task.run.v1", { started: true, sessionId: "p", mark: "0:1", cwd: HOME, shellIntegration: true, reused: false });
-  expect(item()).not.toBeNull(); // another command: both stand
+  expect(item()).toBeNull(); // the bar follows the one that runs, and what is known to be wrong stays marked meanwhile
+  expect(marks()).toEqual(["n", "totl"]);
   await answer("terminal.task.follow.v1", { state: "finished", exitCode: 2, output: "cart.ts(11,9): error TS1: no", truncated: false });
   await tell(run("same", { files: [at("cart.ts", 11, 9, "no (TS1)")] })); // Terminal tells of that very run too
   expect(item()).toBeNull(); expect(marks()).toEqual([]);
-  expect(root.querySelectorAll(".cm-lineNumbers .cm-run-line")).toHaveLength(1);
-  await tell(run("other", { command: "npm test" }));
-  expect(item()?.textContent).toBe("Last run: 3 errors"); expect(marks()).toEqual(["n", "totl"]);
+  expect(theirs()).toBe(1); expect(bar()).toEqual(["Failed: 1 error"]);
+  // The same command by hand in Terminal: newer, so its errors take the place of the older ones, and F8 walks those.
+  await tell(run("again", { took: 1, endedAt: Date.now() + 5 }));
+  expect(bar()).toEqual(["Last run: 3 errors"]); expect(marks()).toEqual(["n", "totl"]); expect(theirs()).toBe(0);
+  expect(root.querySelector(".run-panel")).toBeNull();
+  await act(async () => { editor().dispatch({ selection: { anchor: 0 } }); });
+  await key("F8"); expect(said()).toBe("Type 'string' is not a number");
+  // F9 still runs the last command picked here.
+  const before = m.asks.length;
+  await key("F9");
+  expect(m.asks.slice(before).map((a) => a.action)).toEqual(["terminal.task.run.v1"]);
+  expect(bar()[0]).toContain("typecheck");
 }, 20_000);

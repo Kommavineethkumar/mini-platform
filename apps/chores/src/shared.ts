@@ -169,6 +169,10 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
   }).sort((a, b) => compareRows(a.row, b.row));
 }
 
+/** How many are due and wait for this person, for the morning reminder. */
+export const waitingFor = (entries: readonly SharedEntry[], me: string, today: string): number =>
+  readShared(entries, me, today).filter((c) => c.row.status === "due" && c.turn?.id === me).length;
+
 // ---------------------------------------------------------------- words
 
 const youOr = (p: Person, me: string | undefined, you = "you") => (p.id === me ? you : p.name);

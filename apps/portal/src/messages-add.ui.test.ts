@@ -55,14 +55,14 @@ afterEach(() => { act(() => render(null, root)); root.remove(); document.body.in
 
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 async function mount() {
-  const { SessionProvider } = await import("./session");
+  const { SessionProvider } = await import("./session"), { ToastHost } = await import("./kitx");
   const { Messages } = await import("./sections/Messages");
   const s = {
     account: "acct", role: "member", isAdmin: false, seesAdmin: false, isOperator: false,
     org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [{ id: "acct/ws1", name: "Studio", role: "member", projects: [{ id: "acct/p1", name: "Launch", role: "member" }] }] },
     me: { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: [] }, people: [], nav: { section: "messages", params: { conversation: "c1" } }, go: vi.fn(),
   } as unknown as Session;
-  await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {})), root); });
+  await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {}), h(ToastHost, {})), root); });
   await settle();
 }
 const adds = () => [...root.querySelectorAll<HTMLButtonElement>("[data-add]")];
