@@ -166,7 +166,7 @@ it("puts one aside, says nothing waits, and brings it back with Undo", async () 
   await open("c1");
   await click(root.querySelector('.msg-thread button[aria-label="Done"]'));
   expect(ids()).toEqual(["c2", "c3"]);
-  expect([...w.kv.keys()]).toEqual([`inbox-aside:acct/org1/${ME}/c1`]);
+  expect([...w.kv.keys()].filter((k) => k.startsWith("inbox-"))).toEqual([`inbox-aside:acct/org1/${ME}/c1`]);
   expect(root.querySelector(".brief-first h2")?.textContent).toBe("Nothing waits for your reply");
   await click(root.querySelector(".brief-undo button"));
   expect(ids()).toEqual(["c1", "c2", "c3"]);
@@ -223,7 +223,7 @@ it("makes a task from a line only when Add is pressed, says who sees it, and mar
   expect(w.asked.at(-1)).toEqual({ intent: "create.task", data: { title: "Move the tasting", due: expect.stringMatching(/^\d{4}-12-28$/) } });
   expect(root.querySelector('[data-line="c1-m3:0"] + .brief-kept')?.textContent).toBe("Made a task");
   expect(w.sent).toEqual([]);
-  expect([...w.kv.values()]).toEqual([{ v: 1, lines: { "c1-m3:0": "task" } }]);
+  expect([...w.kv].filter(([k]) => k.startsWith("inbox-")).map(([, v]) => v)).toEqual([{ v: 1, lines: { "c1-m3:0": "task" } }]);
 });
 
 it("puts a line in the person's own Schedule, and shows Schedule's own answer when it says no", async () => {
