@@ -21,7 +21,7 @@
 .write-up-preview ul { margin: 0 0 var(--sp-2); padding-inline-start: var(--sp-5); }
 .write-up-preview li { white-space: pre-line; padding-block: 1px; }
 .write-up-preview li[data-tick] { list-style: none; }
-.write-up-tick { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-inline: calc(-1 * var(--sp-4)) var(--sp-1); vertical-align: middle; border: 1px solid var(--muted); border-radius: 3px; }
+.write-up-tick { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-inline: calc(-1 * var(--sp-4)) var(--sp-1); vertical-align: middle; border: 1px solid var(--muted); border-radius: var(--r-xs); }
 .write-up-link { color: var(--accent-text); }
 .write-up-from { color: var(--muted); font-size: var(--fs-sm); }
 .write-up-left { margin: 0; font-size: var(--fs-sm); }
