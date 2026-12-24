@@ -29,7 +29,7 @@ const BLOCK = new RegExp(`(<script\\b[^>]*\\s${TABLES_ATTR}(?=[\\s=>])[^>]*>)([\
 /** What a composed page has in its script when it still draws its fields from the declaration (core/ready/app.txt). */
 const DRAWS = [
   "const keeps = (table) => tableFields(table, {", "...keeps(v.table).added(r)", "keeps(table).lines(r, about.facts)", "keeps(table).lines(r, about.texts, true)",
-  'fields($("editor-fields"), table,', "// ---- What this app keeps", "\n// ---- Records ", "\n// ---- Examples ", "\n// ---- Views ",
+  'fields($("editor-fields"), table,', "// ---- What this app keeps", "\n// ---- Records ", "\n// ---- Views ",
 ];
 /** Words the shared part of the script uses for something else: a choice's word is changed there only beside its field. */
 export const SHARED_WORDS: ReadonlySet<string> = new Set(["Back", "Choose a name", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Nothing here", "Nothing yet", "Today", "Tomorrow", "Yes", "Yesterday"]);
@@ -147,8 +147,10 @@ export function followWord(html: string, tables: readonly TableSpec[], field: Ta
   const own = (part: string) => { const next = part.replace(anywhere, () => said); return key ? next.replace(key, (_m, a: string) => a + said) : next; };
   const near = (part: string) => part.replace(beside, (_m, a: string) => a + said);
   const start = html.indexOf("// ---- What this app keeps"), records = html.indexOf("\n// ---- Records ", start);
-  const shown = html.indexOf("\n// ---- Examples ", records), views = html.indexOf("\n// ---- Views ", shown);
-  if (start < 0 || records < 0 || shown < 0 || views < 0) return null;
+  const views = html.indexOf("\n// ---- Views ", records), sample = html.indexOf("\n// ---- Examples ", records);
+  if (start < 0 || records < 0 || views < 0) return null;
+  // An app made from a list of one's own has no examples.
+  const shown = sample < 0 ? views : sample;
   const rest = (part: string) => (SHARED_WORDS.has(from) ? near(part) : own(near(part)));
   const parts = [html.slice(0, start), html.slice(start, records), html.slice(records, shown), html.slice(shown, views), html.slice(views)] as const;
   if (others.length) {

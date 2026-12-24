@@ -1,6 +1,6 @@
 /* Start from a spreadsheet: the way in, the drop target over all of Start, and the card where it is confirmed (SheetStep.tsx, on .bd-ready). */
 .bd-sheet-in { display: flex; justify-content: center; margin-top: calc(-1 * var(--sp-2)); }
-.bd-start-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-2); }
+.bd-start-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-3) var(--sp-2); }
 .bd-start-ways:empty { display: none; }
 .bd-start-ways > [data-prominent] { flex: 1 1 100%; }
 .bd-sheet-in .btn.ghost:not(:hover) { color: var(--muted); }

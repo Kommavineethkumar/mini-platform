@@ -30,10 +30,11 @@ the person's own. It is changed afterwards like any other: by hand in Edit, or b
 | `work.ts`, `home.ts` | The twelve specs. |
 
 - **The page is an ordinary made app.** Its words and choices are constants at the top (`TABLES`, `SHOW`, `VIEWS`, `PAGES`), then its
-  examples, then the functions that draw them, with a comment on each. A model asked for a change edits those constants first; the
+  examples, then the functions that draw them, with a comment on each. The fields are read from the declaration as the app runs, so they
+  can be changed by hand (`builder-fields.md`). A model asked for a change edits those constants first; the
   plan kept on the first turn (`planOf`) says so, and says what the app is for.
 - **Forms, boards, calendars, charts and Undo are the kit's blocks** (`app/blocks.ts`), so a ready-made app gets better with them.
-- **30 to 35 KB each,** inside the usual size, so an edit fits every model that Builder supports.
+- **33 to 38 KB each,** inside the usual size, so an edit fits every model that Builder supports.
 - The three files that hold the apps are about 32 KB gzipped, and load only when one is used.
 
 ## What every one does

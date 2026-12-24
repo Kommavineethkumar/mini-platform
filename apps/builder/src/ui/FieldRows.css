@@ -11,7 +11,7 @@
 .bd-row-words:hover { background: var(--hover); color: var(--ink); }
 .bd-row-words:focus-visible { outline: 2px solid var(--focus-ring); }
 .bd-row-words > svg { flex: none; }
-.bd-row-note, .bd-row-wrong { margin: var(--sp-05) 0 0; padding: 0 var(--sp-25); font-size: var(--fs-sm); line-height: var(--lh); }
+.bd-row-note, .bd-row-wrong { margin: var(--sp-1) 0 var(--sp-05); padding: 0 var(--sp-25); font-size: var(--fs-sm); line-height: var(--lh); }
 .bd-row-note { color: var(--muted); }
 .bd-row-wrong { color: var(--danger-ink); }
 .bd-words { margin: var(--sp-15) 0 var(--sp-1) var(--sp-25); padding-left: var(--sp-25); border-left: 2px solid var(--hair); }

@@ -98,7 +98,7 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
     <aside ref={root} class="bd-fields" aria-labelledby="bd-fields-h" tabIndex={-1}
       onKeyDown={(e) => { if (e.key === "Escape" && !changed && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <div class="bd-fields-head">
-        <h2 id="bd-fields-h">What it keeps</h2>
+        <h2 id="bd-fields-h">Fields</h2>
         {!changed && <IconButton icon="x" size={14} label="Close" onClick={onClose} />}
       </div>
       <div class="bd-fields-body">
@@ -121,7 +121,7 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
         <p class="muted" role="status">
           {fields.busy ? "Keep waits until the change that is running is done."
             : nudge > 0 && changed ? "Keep your changes, or cancel them, first."
-              : byHand ? "Your app shows each change straight away." : "Builder writes this in the chat. You read it and send it."}
+              : byHand ? "" : "Builder writes this in the chat. You read it and send it."}
         </p>
         <Button size="sm" onClick={cancel}>Cancel</Button>
         <Button size="sm" kind="primary" disabled={!changed || fields.busy} onClick={keep}>{byHand ? "Keep" : "Write it"}</Button>

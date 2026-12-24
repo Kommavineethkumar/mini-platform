@@ -64,8 +64,8 @@ export function markedOut(d: Draft, version: string, to: SentTo): Draft {
 const pageOf = (app: AppDraft, entry: SentVersion): string | undefined =>
   app.snapshots[entry.sha ?? app.turns.find((t) => t.id === entry.turn)?.sha ?? ""];
 
-/** The page of the version people have, while it is kept. */
-export const livePage = (d: Draft): string | undefined => { const live = liveVersion(d); return d.app && live ? pageOf(d.app, live) : undefined; };
+/** The page of the version people have, or may have: one was made to give out, and Mini has not said yet where it went. */
+export const livePage = (d: Draft): string | undefined => { const live = liveVersion(d) ?? d.sent?.[0]; return d.app && live ? pageOf(d.app, live) : undefined; };
 
 /** The version people have: the newest that went out, or the one Mini says it has (`inMini`) when that is newer or nothing is known. */
 export function liveVersion(d: Pick<Draft, "sent">, inMini?: string): SentVersion | undefined {

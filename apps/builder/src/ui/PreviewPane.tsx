@@ -611,7 +611,7 @@ function EditHint({ way, picked, waiting }: { way: "point" | "words" | "style" |
   const [now, keys] = held && way !== "point" ? ["", ""]
     : way === "point" ? (picked ? ["Now pick a quick change by the chat box, or type what should change.", ""] : ["Press a part of your app to change it.", held ? "" : "Shift adds another. Esc goes back to Try it."])
     : way === "words" ? ["Press any words in your app and type over them.", "Enter keeps them. Esc goes back to Try it."]
-    : way === "fields" ? ["Try your app while you change what it keeps.", ""]
+    : way === "fields" ? ["Your app changes as you go. Keep saves all of it.", ""]
     : ["Your app shows each choice straight away. Keep saves it.", ""];
   return <p class="bd-point-hint" role="status">{now}{keys && <span class="bd-hint-keys"> {keys}</span>}{now && held ? " " : ""}{held}</p>;
 }
