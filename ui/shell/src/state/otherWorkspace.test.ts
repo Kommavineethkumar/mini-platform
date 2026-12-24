@@ -126,11 +126,23 @@ describe("an app asks for a view beside (openView with `beside`)", () => {
     expect(shown().map((i) => i.appId)).toEqual(["browser"]);
   });
 
-  it("with no room says so, and goes there only on the person's press", async () => {
+  it("goes there at once in a window that only ever has one pane", async () => {
     winW.value = 500;
+    const go = vi.spyOn(api, "setActive").mockRejectedValue(new Error("offline"));
+    ask();
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith(expect.objectContaining({ workspace: "acc/design" })));
+    expect(toasts.value.some((t) => t.action === "Go there instead")).toBe(false);
+  });
+
+  it("with no room says so, and goes there only on the person's press", async () => {
+    ask({ params: { task: "b" } });
+    ask({ params: { task: "c" } });
+    await settle();
+    const full = shown().map((i) => i.id);
+    expect(full).toHaveLength(3);
     ask();
     await settle();
-    expect(shown().map((i) => i.id)).toEqual(["n"]);
+    expect(shown().map((i) => i.id)).toEqual(full);
     expect(said()).toMatchObject({ text: "There is no room to show that beside this.", action: "Go there instead" });
     expect(activeContext.value).toEqual({ workspace: "local:me" });
     const go = vi.spyOn(api, "setActive").mockRejectedValue(new Error("offline"));

@@ -134,7 +134,7 @@ export function sayNoRoomBeside(go: () => void): void {
 /**
  * An app asked for a view in another of the person's places, beside what is open (`openView` with `beside`, CONTRACT § 5). It opens as
  * a sidebar answer does (`openBesideIn`): in a pane of its own, never in the place of an open one. A place that is not the person's
- * opens nothing; with no room Mini says so and offers what an open without `beside` does.
+ * opens nothing; with no room Mini says so and offers what an open without `beside` does, which is what a one-pane window does at once.
  */
 export async function openAppBeside(req: OpenRequest & { context: Context }): Promise<string | null> {
   const place = () => { const c = resolveContext(contexts.peek(), req.context); return c && (!req.context.project || c.project) ? c : null; };
@@ -144,6 +144,8 @@ export async function openAppBeside(req: OpenRequest & { context: Context }): Pr
   const { beside: _beside, ...plain } = req;
   // The window went there meanwhile: an ordinary open.
   if (sameContext(context, activeContext.peek()) || !req.viewId) return openView(plain);
+  // A window that only ever has one pane has no beside: it goes there, as an open without `beside` does.
+  if (maxPanes.peek() <= 1) return openView(plain);
   const id = openBesideIn(context, { app: req.appId, view: req.viewId, params: req.params });
   if (!id) sayNoRoomBeside(() => { openView(plain); });
   return id;
