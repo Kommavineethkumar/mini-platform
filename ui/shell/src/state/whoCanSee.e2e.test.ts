@@ -75,5 +75,23 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("says of an admin, a member, a viewer an
     toasts.value.at(-1)?.onAction?.();
     await vi.waitFor(async () => expect((await offers(vic)).map((d) => d.kind)).toContain("let"));
     expect((await be("Vic"))?.capabilities.canWrite).toBe(false);
+    // Gia sees the project through its workspace, so taking them out of it is offered only once they are in the project alone. Then it is
+    // what it says, and they are back as they were when it is undone.
+    const asked = await be("Asha"), gia = t.of("Gia").id, kindsOf = async (id: string) => (await offers(id)).map((d) => `${d.kind} ${d.at}`);
+    expect(await kindsOf(gia)).toEqual([]);
+    await t.admin("DELETE", `/workspaces/${asked?.workspaceId.split("/").pop()}/members/${gia}`);
+    expect(await kindsOf(gia)).toEqual(["out project"]);
+    await doDeed(asha, (await offers(gia))[0]);
+    expect((await readLists(asha)).project?.map((m) => m.userId)).not.toContain(gia);
+    toasts.value.at(-1)?.onAction?.();
+    await vi.waitFor(async () => expect(await kindsOf(gia)).toEqual(["out project"]));
+    // Ben manages nothing, so he is offered nothing, and the Portal would refuse him.
+    const b = await be("Ben");
+    if (!b?.self) throw new Error("Ben has no team");
+    expect(deedsFor(await readLists(b), namesOf(b), b.self.id, vic)).toEqual([]);
+    await doDeed(b, lets);
+    expect(toasts.value.at(-1)?.message).not.toMatch(/can change things/);
+    expect(toasts.value.at(-1)?.onAction).toBeUndefined();
+    expect((await be("Vic"))?.capabilities.canWrite).toBe(false);
   } finally { await t.end(); }
 }, 240_000);
