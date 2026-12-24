@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.49.0",
+  "version": "1.51.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2558,7 +2558,7 @@
     {
       "id": "browser.team.pages.v1",
       "title": "See the team's pages",
-      "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+      "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3319,7 +3319,8 @@
           },
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
@@ -3417,7 +3418,8 @@
           },
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
@@ -3490,7 +3492,8 @@
           },
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
@@ -3544,7 +3547,8 @@
           },
           "tabId": {
             "type": "string",
-            "description": "An agent tab id from browser.tabs.list.v1. Defaults to the agent's latest tab. A tab of the person's own needs their approval, asked once per task."
+            "title": "Which tab",
+            "description": "An agent tab id from browser.tabs.list.v1. Left out, the agent’s latest tab. A tab of the person’s own needs their approval, asked once for each task."
           },
           "runId": {
             "type": "string",
@@ -4407,7 +4411,7 @@
       "key": "labsPageLinks",
       "type": "boolean",
       "title": "Labs: What links to this page",
-      "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
+      "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Words from their titles also find the page in the address field, History and Bookmarks. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4429,6 +4433,13 @@
       "type": "boolean",
       "title": "Labs: Fill in your details",
       "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSameTab",
+      "type": "boolean",
+      "title": "Labs: A link goes to the page you already have open",
+      "description": "When you press a web link in another Mini app and that page is already open, the Browser shows that tab instead of opening one more. If the link points to another part of the page, or you want a second copy, one press opens it. What you typed on the page stays. Private tabs, the Agent's tabs and tabs in another profile are never used. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
