@@ -1,5 +1,5 @@
 // The reading list a team shares, under Saved; the dialog that puts an article on it; and what the article itself says about it.
-import { Button, Dialog, ErrorNote, MenuItem, MenuSep, TextArea } from "@mini/kit";
+import { Badge, Button, Dialog, ErrorNote, MenuItem, MenuSep, TextArea } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { explain, openAddress } from "../api";
 import { readersText, sharedAddress, type TeamArticle, waiting, WHY_MAX } from "../core/teamReading";
@@ -8,7 +8,7 @@ import { MoreMenu } from "./Menu";
 import { Heading, Row } from "./Row";
 import { Rows } from "./Rows";
 import type { Store } from "./store";
-import type { TeamReading } from "./useTeamReading";
+import { type TeamReading, useTalk } from "./useTeamReading";
 import { fullDate, iso, plural, shortAge } from "./words";
 
 const from = (a: TeamArticle): string => (a.mine ? "from you" : `from ${a.who.name}`);
@@ -112,13 +112,14 @@ export function ShareDialog({ store, team, article, onClose, onList }: { store: 
 export const TeamLine = ({ team, a }: { team: TeamReading; a: TeamArticle }) => (
   <div class="team-line"><p>{a.mine ? `You shared this with ${team.place}` : `${a.who.name} shared this with ${team.place}`}</p>{a.why && quote(a.why)}</div>
 );
-/** After its last line: one press says to the team that the person read it. Nothing says so by itself. */
+/** After its last line: one press says to the team that the person read it, and another opens its discussion. Nothing says so by itself. */
 export function TeamRead({ store, team, a }: { store: Store; team: TeamReading; a: TeamArticle }) {
-  const read = readersText(a);
-  if (!team.mayWrite && !read) return null;
+  const read = readersText(a), talk = useTalk();
+  if (!team.mayWrite && !read && !talk) return null;
   return (
     <div class="team-read">
       {team.mayWrite && <Button icon="check" pressed={a.read} onClick={() => void sayRead(store, team, a, !a.read)}>I've read this</Button>}
+      {talk && <Button kind="ghost" icon="chat" label={talk.count ? `Discuss, ${plural(talk.count, "message")}` : undefined} onClick={talk.open}>Discuss{talk.count > 0 && <Badge>{talk.count}</Badge>}</Button>}
       <p>{read || `${team.place} sees your name when you press this.`}</p>
     </div>
   );

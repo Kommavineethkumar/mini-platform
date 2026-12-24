@@ -47,6 +47,7 @@ Lets your agents use what Mini itself can do: read a web address, run a program,
 | [Ask the team about](#ask-the-team-about) | Asks a question with two to five answers in one item's discussion as the person, with your name beside theirs. | Sends |
 | [Answer a question on](#answer-a-question-on) | Picks an answer to a teammate's question for the person, or changes the one they gave: everyone in the workspace or project sees it as theirs, with your name beside it. | Sends |
 | [Close the question on](#close-the-question-on) | Closes a question the person asked, so that nobody can answer it any more, and tells the result. | Sends |
+| [Give more time to the question on](#give-more-time-to-the-question-on) | Sets when a question the person asked closes by itself, or opens one that is closed again until then. | Sends |
 | [Send a message](#send-a-message) | Sends a direct message to a teammate for the person, or writes in a conversation they are in when conversation is given. | Sends |
 | [Correct a message](#correct-a-message) | Gives a message, or a comment beside an item, that an agent wrote for the person other words, for a mistake in it. | Sends |
 | [Take a message back](#take-a-message-back) | Takes back a message the person sent, or a comment of theirs beside an item, or one an agent wrote for them, when they ask for that. | Sends |
@@ -1866,6 +1867,45 @@ const out = await ctx.invoke("platform.team.question.close.v1", { app: "…", ke
 | `title` (needed) | string | The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team. At most 200 characters. |
 | `seq` (needed) | integer | The question's number, as platform.team.questions.v1 or platform.team.discussion.read.v1 gives it. At least 1. |
 | `text` (needed) | string | The question, exactly as its text gives it. The person sees it when they are asked. At most 400 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `changed` | boolean | false when nothing changed: note says why. |
+| `question` | object | How the question stands now. |
+| `question.text` | string |  |
+| `question.answers` | list of objects |  |
+| `question.answers[].text` | string |  |
+| `question.answers[].by` | list of strings | Who picked it, "You" for the person. Left out when that is not known. |
+| `question.several` | boolean | More than one answer may be picked. |
+| `question.open` | boolean | It can still be answered. |
+| `question.closes` | string | When it closes by itself, or did, where whoever asked said so. |
+| `question.people` | integer | How many people picked something. |
+| `note` | string |  |
+
+## Give more time to the question on
+
+`platform.team.question.reopen.v1`
+
+Sets when a question the person asked closes by itself, or opens one that is closed again until then. The answers people gave are kept. Only for a question they asked themselves, within 30 days of asking, and not once its outcome is marked as decided. The person is asked first.
+
+**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.**
+
+```js
+const out = await ctx.invoke("platform.team.question.reopen.v1", { app: "…", key: "…", title: "Call the plumber", seq: 1, text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `app` (needed) | string | The id of the app the item is in, as platform.team.items.v1 gives it. At most 128 characters. |
+| `key` (needed) | string | The item's key, as platform.team.items.v1 gives it. At most 120 characters. |
+| `title` (needed) | string | The item's title, exactly as platform.team.items.v1 gives it. The person sees it when they are asked, and so does the team. At most 200 characters. |
+| `seq` (needed) | integer | The question's number, as platform.team.questions.v1 or platform.team.discussion.read.v1 gives it. At least 1. |
+| `text` (needed) | string | The question, exactly as its text gives it. The person sees it when they are asked. At most 400 characters. |
+| `closes` | string | When it closes by itself, at most 30 days after it was asked, with the person's time zone. Left out, it stays open until they close it. At most 40 characters. |
 
 **What comes back**
 

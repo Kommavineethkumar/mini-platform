@@ -5,7 +5,8 @@ import { App } from "./App";
 import { watchGravity } from "./gravitySoon";
 import { watchOthers } from "./useOtherPlaces";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
-import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
+import { CHANGE_ACTION, REMOVE_ACTION, runChange, runRemove } from "./askedChange";
+import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, fromRefused, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
 import { DAY_SAVE_ACTION, runSave } from "./daySave";
 import { FREE_ACTION, RESTORE_ACTION, runFree, runRestore } from "./freeForApp";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
@@ -38,7 +39,7 @@ mini.handle(JOIN_ACTION, (input: unknown) => joinAndSay(input, (text) => mini.ui
 // "Add an event" from Chat (askedEvent.ts): registered here for the same reason. It answers in words Chat can say, so nothing more is shown.
 // Who asks is what the host says, never what the input says: an app may say which of its own tasks an event is for, and take that event back.
 mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
-  const message = aboutRefused(input, ctx.actor);
+  const message = aboutRefused(input, ctx.actor) ?? fromRefused(input, ctx.actor);
   if (message) return { created: false, message };
   return runCreate(input).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : made));
 });
@@ -46,6 +47,9 @@ mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
 mini.handle(POINT_ADD, (input: unknown, ctx) => runAddPoint(input, ctx.actor, ctx.task));
 mini.handle(POINT_UNDO, (input: unknown, ctx) => runTakePoint(input, ctx.actor, ctx.task));
 mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor, undefined, undefined, ctx.task));
+// Moving one of the person's own events, or taking it off (askedChange.ts).
+mini.handle(CHANGE_ACTION, (input: unknown, ctx) => runChange(input, ctx.actor, ctx.task));
+mini.handle(REMOVE_ACTION, (input: unknown, ctx) => runRemove(input, ctx.actor, ctx.task));
 // A day plan the Agent worked out (dayPlan.ts), once the person agreed to it.
 mini.handle(DAY_SAVE_ACTION, (input: unknown) => runSave(input));
 // Board frees the time of a task that is done, and puts it back (freeForApp.ts).

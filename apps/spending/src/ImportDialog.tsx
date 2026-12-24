@@ -9,6 +9,7 @@ import type { FileChoices } from "./csv";
 import { dayInWords, dayOf } from "./days";
 import { entriesWord, knownWords } from "./importPlan";
 import { type Desk, messageOf, signedOf, spending } from "./shared";
+import { columnDecimals } from "./viewMoney";
 import type { PreviewOut } from "./worker";
 
 /** Bank files are often in the old Windows encoding: when the text is not good UTF-8, it is read as that. */
@@ -67,7 +68,7 @@ export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** A fil
     try { desk.tell((await spending.call("spending.import.undo.v1", { id })).message); await desk.refresh(); } catch (e) { desk.fail(e); }
   }
 
-  const adds = preview?.adds ?? 0;
+  const adds = preview?.adds ?? 0, decimals = columnDecimals(preview?.sample.map((e) => signedOf(e, money)) ?? [], money.cash);
   return (
     <Dialog title="Import a file" width={480} typed={adds ? [file?.name, choices] : []} onClose={onClose} sub="A CSV file from your bank, or one that Spending exported. You see what it would add before anything changes." footer={
       <>
@@ -98,7 +99,7 @@ export function ImportDialog({ desk, brought, onClose }: { desk: Desk; /** A fil
             {preview.sample.length > 0 && (
               <table class="sample">
                 <caption class="sr-only">The first entries</caption>
-                <tbody>{preview.sample.map((e, i) => <tr key={i}><td class="num">{dayInWords(e.date, today)}</td><td class="ell">{nameOf(e)}</td><td class="muted">{e.category}</td><td class="num">{money.say(signedOf(e, money))}</td></tr>)}</tbody>
+                <tbody>{preview.sample.map((e, i) => <tr key={i}><td class="num">{dayInWords(e.date, today)}</td><td class="ell">{nameOf(e)}</td><td class="muted">{e.category}</td><td class="num">{money.column(signedOf(e, money), decimals)}</td></tr>)}</tbody>
               </table>
             )}
             {preview.newCategories.length > 0 && <p>{`${preview.newCategories.length === 1 ? "New category" : "New categories"}: ${preview.newCategories.join(", ")}.`}</p>}
