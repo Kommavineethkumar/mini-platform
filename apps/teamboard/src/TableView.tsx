@@ -90,7 +90,8 @@ export function TableView(p: {
                 if ((e.target as Element).closest("button, select, a") || window.getSelection()?.toString()) return;
                 if (!p.several?.took(t, e)) p.onOpen(t);
               }}>
-                <td class="tv-c-title">
+                {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole lint/a11y/useFocusableInteractive lint/a11y/useSemanticElements: the task names its row; a th would take the column heads' look, and a row header takes no focus. */}
+                <td class="tv-c-title" role="rowheader">
                   {p.several && <PickBox several={p.several} task={t} />}
                   <button type="button" class="tv-open" data-task={t.id} aria-pressed={p.several?.picking ? p.several.has(t.id) : undefined} onClick={(e) => { if (!p.several?.took(t, e)) p.onOpen(t); }}>{t.title}</button>
                   <span class="tv-tags">

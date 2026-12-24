@@ -36,9 +36,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-cols > .col:nth-child(5n+5) .col-dot { --hue: var(--warn); }
 /* Finished work is green wherever its column sits, and no other column is. */
 .tb-cols > .col.completed .col-dot { --hue: var(--ok); }
-.col-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); }
+.col-head .name { margin: 0; font-family: inherit; letter-spacing: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); }
 .col-count { font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1; font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .col-body { min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-2) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-15); }
+.col-cards { flex: none; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
 /* A full column scrolls: the edge that hides more cards fades, so no card is cut through its words. */
 .col-body[data-more-up] { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5)); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5)); }
 .col-body[data-more-down] { -webkit-mask-image: linear-gradient(to top, transparent, var(--ink) var(--sp-5)); mask-image: linear-gradient(to top, transparent, var(--ink) var(--sp-5)); }
@@ -125,7 +126,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: 1.45; font-size: var(--fs-body); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
-.comments .cap { padding-top: var(--sp-3); }
+.cm-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
+.comments .cap { margin: 0; font-family: inherit; padding-top: var(--sp-3); }
 .cm { display: flex; gap: 9px; }
 .cm-main { min-width: 0; flex: 1; }
 .cm-head { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); flex-wrap: wrap; }
@@ -203,6 +205,7 @@ select.inp.sm { padding-right: var(--sp-6); background-position: calc(100% - 12.
 .tb-ctl { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .grp-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-15) var(--sp-05) 0; flex: none; }
 .grp-h:first-child { padding-top: 0; }
+.grp-h h3 { margin: 0; min-width: 0; font: inherit; letter-spacing: inherit; }
 .grp-h .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .quick-f { display: flex; flex-direction: column; gap: var(--sp-1); }
 .quick-f .lbl { margin: 0; font-size: calc(11.5px * var(--text-scale)); }
@@ -233,7 +236,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* ---------------------------------------------------------------- board settings */
 .bs { display: flex; flex-direction: column; gap: var(--sp-5); }
 .bs-sec { display: flex; flex-direction: column; gap: var(--sp-2); }
-.bs-h { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.bs-h { margin: 0; font-family: inherit; letter-spacing: normal; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .bs-title { display: flex; align-items: center; gap: var(--sp-2); }
 .bs-row { display: flex; align-items: center; gap: var(--sp-3); }
 .bs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
