@@ -59,14 +59,15 @@ describe("what each app answered, read", () => {
     expect(p?.text).not.toContain("bot:");
   });
 
-  it("offers each event once, at its next time, those of today that are over last, and never one only the person can see", () => {
+  it("offers each event once, at its next time, those of today that are over last, and one only the person can see only with its words, marked", () => {
     const stored = [
       event("e1", "Breakfast", at(24, 8), at(24, 9)), event("e2", "Stand-up", at(23, 9), at(23, 9, 15), { repeat: "daily" }),
       event("e3", "Design review", at(26, 10), at(26, 11), { notes: "Bring the file", link: "https://meet.example/x" }), { ...event("e4", "Dentist", at(24, 12), at(24, 13)), private: true },
     ];
+    const dentist = ["Dentist", "Event · today 12:00 · Private", true];
     for (const asked of [false, true]) {
-      const picks = must(eventsFrom(schedule(stored, asked), NOW));
-      expect(picks.map((p) => [p.title, p.sub])).toEqual([["Stand-up", "Event · tomorrow 09:00"], ["Design review", "Event · Sat 26 Dec 10:00"], ["Breakfast", "Event · today 08:00"]]);
+      const all = must(eventsFrom(schedule(stored, asked), NOW)), picks = all.filter((p) => !p.private);
+      expect(all.map((p) => [p.title, p.sub, p.private])).toEqual([...(asked ? [dentist] : []), ["Stand-up", "Event · tomorrow 09:00", undefined], ["Design review", "Event · Sat 26 Dec 10:00", undefined], ["Breakfast", "Event · today 08:00", undefined]]);
       expect(JSON.stringify(picks)).not.toMatch(/Dentist|private event/i);
       expect(picks[1]?.from).toEqual({ kind: "event", id: "e3", day: "2026-12-26", title: "Design review" });
       expect(picks[1]?.text).toBe("Event on the Schedule: Design review\nDay: 2026-12-26\nTime: 10:00 to 11:00\nLink: https://meet.example/x\nHost: Ana\nPeople: Ben\n\nNotes:\nBring the file");
@@ -191,7 +192,7 @@ describe("the message box", () => {
     await type("@app:");
     expect(offers().map(([t]) => t)).toEqual(["@Plant diary", "@Tips"]);
     await type("@task:zz"); expect(note()).toBe("No tasks match “zz”.");
-    await type("@event:zz"); expect(note()).toBe("No events in the next 30 days match “zz”. Events only you can see are not listed.");
+    await type("@event:zz"); expect(note()).toBe("No events in the next 30 days match “zz”. Private ones are listed when “Let Chat read my Only me events” is on in Schedule’s settings.");
     await type("@app:zz"); expect(note()).toBe("No apps in Builder match “zz”.");
   });
 
@@ -215,14 +216,22 @@ describe("the message box", () => {
     expect(offers()).toEqual([]);
   });
 
-  it("does not ask Schedule in a personal workspace, where every event is only the person's, and says so when asked", async () => {
-    const { c, asked } = start({}, ACTIONS, "");
-    await draw(c);
-    await type("@plan");
-    expect(offers().map(([t]) => t)).toEqual(["@Plan the kitchen", "@Plant diary"]);
-    await type("@event:");
-    expect(note()).toBe("Events in a personal workspace are private, so they are not listed here.");
-    expect(asked(EVENTS.id)).toEqual([]);
+  it("lists the events of a personal workspace only when Schedule gives their words, and marks the chip of one", async () => {
+    for (const [on, rows] of [[false, []], [true, [["@Plan the wedding", "Event · Sat 26 Dec 10:00 · Private"]]]] as const) {
+      const own = [{ ...event("e9", "Plan the wedding", at(26, 10), at(26, 11), { notes: "Ask Ana" }), private: true }];
+      const { c } = start({ [EVENTS.id]: () => ok(schedule(own, on)) }, ACTIONS, "");
+      render(null, root); await draw(c);
+      await type("@event:");
+      expect(offers()).toEqual(rows);
+      if (!on) { expect(note()).toBe("No events to list in the next 30 days. Private ones are listed when “Let Chat read my Only me events” is on in Schedule’s settings."); continue; }
+      await key("Enter");
+      expect(c.state.attachments).toEqual([expect.objectContaining({ label: "Plan the wedding", private: true, untrusted: true, text: expect.stringContaining("Ask Ana") })]);
+      await draw(c);
+      const chip = must(root.querySelector<HTMLElement>(".chips .chip"));
+      expect(chip.querySelector('[role="img"][aria-label="Private"]')).not.toBeNull();
+      expect(chip.title).toContain("Private: a chat that carries this can't be shared with a team");
+      expect(chip.querySelector("button")?.getAttribute("aria-label")).toBe("Remove Plan the wedding");
+    }
   });
 
   it("keeps the row the person moved to when rows of a slower app come in above it", async () => {

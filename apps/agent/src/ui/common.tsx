@@ -237,6 +237,10 @@ export function kTokens(n: number): string {
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : kind === "image" ? "eye" : "file");
 /** The same for a chip: a picked task, event or app shows as its own app does. */
 export const chipIcon = (a: Pick<ContextAttachment, "from"> & { kind: string }): string => (a.from?.kind === "task" || a.from?.kind === "event" || a.from?.kind === "app" ? REF_ICON[a.from.kind] : attIcon(a.kind));
+/** The small lock at the end of a chip whose words only the person can see, as props for its `Chip`. */
+export const chipLock = (a: Pick<ContextAttachment, "private">) => (a.private ? { count: <span class="ag-chip-lock" role="img" aria-label="Private"><Icon name="lock" size={11} /></span> } : {});
+/** Its line in the tooltip. A chat is shared with a team only when every run in it may share (`shareRefusal`), and one given this may not. */
+export const PRIVATE_CHIP = "Private: a chat that carries this can't be shared with a team";
 
 // ---------------------------------------------------------------- the checklist
 

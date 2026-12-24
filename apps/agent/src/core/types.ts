@@ -356,6 +356,8 @@ export interface Run {
   error?: string;
   /** Who started it: "ui" or "worker" (CLI / external agents through agent.ask.v1). */
   origin: "ui" | "worker";
+  /** A message it was given carried something private (`ContextAttachment.private`): it counts as a run that read it (`runWasPrivate`). */
+  private?: true;
   /** Someone else's work whose results the bot's rules hold for the owner (`HandoffTrust`): only the owner reads its answer and files. */
   resultsHeld?: true;
   context?: unknown;
@@ -454,6 +456,8 @@ export interface ContextAttachment {
    * sees it under the same notice as a web page (`userContent`), an image included.
    */
   untrusted?: true;
+  /** It holds what only the person can see, and says so itself (a private event from Schedule): a run that is given it counts as private (`runWasPrivate`). */
+  private?: true;
   /** Of a `terminal` attachment: the command that failed, to offer it again (ui/afterChanges.tsx). Not part of the prompt. */
   ran?: RanCommand;
   /** When the note a `doc` chip from the split holds last changed (`notes.get.v1`'s `updatedAt`), so a write to it can be guarded. */
@@ -464,7 +468,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; private?: true; ran?: RanCommand }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };

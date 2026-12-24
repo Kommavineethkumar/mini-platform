@@ -29,7 +29,7 @@ import { modelKey } from "../platform/common";
 import { type AppPick, attachPick, canPick, isAppMention, MAX_SHARED, sharePicks, suggestPicks, useAppMentions } from "./appMentions";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
 import { HeldMessage, connectModel, useHeldMessage } from "./NoModel";
-import { TodoList, checklistOverBox, chipIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
+import { TodoList, checklistOverBox, PRIVATE_CHIP, chipIcon, chipLock, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import { MemoryPop } from "./ChatMemory";
@@ -1050,7 +1050,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         return src ? (
           <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
-          <Chip key={keyOf(a)} icon={chipIcon(a)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
+          <Chip key={keyOf(a)} icon={chipIcon(a)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message${a.private ? `\n${PRIVATE_CHIP}` : ""}`} {...chipLock(a)} onRemove={() => c.detach(i)}>{name}</Chip>
         );
       })}
     </>

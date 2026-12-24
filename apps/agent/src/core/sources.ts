@@ -282,7 +282,7 @@ export function sourcesMarkdown(sources: readonly Source[], room = Number.POSITI
   return "";
 }
 
-/** The sources that may leave the Agent with an answer: the ones that were read, and none from a run that used a private tab. */
-export function keptSources(run: Pick<Run, "sources" | "steps" | "context">, wasPrivate: (run: Pick<Run, "context" | "steps">) => boolean): Source[] {
+/** The sources that may leave the Agent with an answer: the ones that were read, and none from a run that was private. */
+export function keptSources(run: Pick<Run, "sources" | "steps" | "context" | "private">, wasPrivate: (run: Pick<Run, "context" | "steps" | "private">) => boolean): Source[] {
   return wasPrivate(run) ? [] : shownSources(run).read;
 }

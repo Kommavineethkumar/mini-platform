@@ -85,7 +85,7 @@ export const MAX_FOUND = 3;
 const MAX_FOUND_ALL = 40;
 const MAX_FOUND_TITLE = 120;
 /** The part of a run the found rows read. */
-export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId" | "parentRunId" | "rootConversationId"> & Pick<Partial<Run>, "skillsContext">;
+export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId" | "parentRunId" | "rootConversationId" | "private"> & Pick<Partial<Run>, "skillsContext">;
 
 const clipTitle = (t: string) => { const s = t.replace(/\s+/g, " ").trim(); return s.length > MAX_FOUND_TITLE ? `${s.slice(0, MAX_FOUND_TITLE - 1)}…` : s; };
 /** A web address as a found row keeps it: http(s) only, origin and path (no query or fragment, which can hold tokens). */

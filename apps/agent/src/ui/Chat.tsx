@@ -61,7 +61,7 @@ import { Rewind } from "./RunReceipt";
 import { AgentsStrip } from "./agents/AgentsStrip";
 import { AgentViewContext } from "./agents/view";
 import { shownRunStatus } from "./childRequests";
-import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, chipIcon, openRun, useCtl } from "./parts";
+import { Composer, LiveRunBody, NoModels, PRIVATE_CHIP, StatusPill, attIcon, chipIcon, chipLock, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
 import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
@@ -122,8 +122,8 @@ const unsentEdits = keptWords<string>();
 function SentChip({ c, a }: { c: Controller; a: NonNullable<Extract<ConvItem, { kind: "user" }>["attachments"]>[number] }) {
   const from = a.from;
   return from
-    ? <Chip size="sm" icon={chipIcon(a)} title={`${sourceLabel(from)}\n${sourceOpenLabel(from)}`} onClick={() => openView(c, sourceView(from, c.mini.context))}>{a.label}</Chip>
-    : <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>;
+    ? <Chip size="sm" icon={chipIcon(a)} title={`${sourceLabel(from)}\n${sourceOpenLabel(from)}${a.private ? `\n${PRIVATE_CHIP}` : ""}`} onClick={() => openView(c, sourceView(from, c.mini.context))} {...chipLock(a)}>{a.label}</Chip>
+    : <Chip size="sm" icon={attIcon(a.kind)} {...(a.private ? { title: PRIVATE_CHIP } : {})} {...chipLock(a)}>{a.label}</Chip>;
 }
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
@@ -185,7 +185,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     return (
       <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {images.length > 0 && <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} />)}</div>}
-        {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={chipIcon(a)}>{a.label}</Chip>)}</div>}
+        {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={chipIcon(a)} {...chipLock(a)}>{a.label}</Chip>)}</div>}
         <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" aria-describedby={noteId} rows={3} value={text} disabled={busy}
           onInput={(e) => write(e.currentTarget.value)}
           onKeyDown={(e) => {
