@@ -21,7 +21,7 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - Once shared records are open, the line also says who else has the app open ("Asha has it open too."), and, when teammates
   changed something since the person was last here, **3 new changes**. That opens a list, newest first, eight at a time with **Show 12 more**
   under them: "Asha added Acme", "Asha added Beta, Ben changed it", "Ben and Lee changed Print the flyers", with the time, and under a change what is different now ("Status: Done, Due date: 4 Jan
-  2027", two fields at most). A press on one opens that record in the app. **Got it** clears the list.
+  2027", two fields at most) or, for a new one, what it belongs to ("Request: Door lock sticks" under a note). A press on one opens that record in the app. **Got it** clears the list.
 - A change that put the person's own name in a field ("Owner: you") stands first, and the line says so before it is opened: **3 new
   changes, 1 with your name**. The name is the one `mini.people()` gives the app, compared as it is written. The field that names
   the record does not count, so a contact called Kim is not work for Kim.
@@ -81,7 +81,9 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 - An app open twice on one computer follows one choice: joining or leaving in one counts for both.
 - Two people changing different fields of one record both keep their change. When both change the same field, the first one
   stands, and the second person is told. An edit form that saves every field says what the record was when
-  it opened, `update(id, values, opened)`, so a field the person left alone does not go over a teammate's change. An app that
+  it opened, `update(id, values, opened)`, so a field the person left alone does not go over a teammate's change. A field that both
+  changed is not replaced in silence either: the first Save says what is there now ("Changed since you opened this: details (now “Blue
+  lanyard”). Save again to use yours instead."), and the second one saves. An app that
   leaves `opened` out can still put an older value back; the model is told to give it.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
 - A change the Portal did not keep (it was restored from a backup, or an admin deleted the records meanwhile) stays on the

@@ -15,7 +15,7 @@ every app that has tables: **Records**.
 ## On the screen
 
 A quiet button at the top right, in the room above the title: "Bring in from a spreadsheet" while the app is empty, "Records" after
-that. In a team it stands in the line that says who sees the records. It is in the flow of the page, so it never lies over a control
+that. In a team it stands in the line that says who sees the records, and is away while the person has something open in that line. It is in the flow of the page, so it never lies over a control
 of the app, and it comes back when the app draws its page again. A preview, the smoke run and screen pictures do not have it.
 
 1. **Choose a file, drop it or paste.** The sheet, the table and the row with the names are found; each can be changed.

@@ -1,5 +1,5 @@
 {
   "tasks": {
-    "a look back over seven apps in a small memory": { "passed": true, "modelCalls": 17, "toolCalls": 16, "usd": 0.1453 }
+    "a look back over seven apps in a small memory": { "passed": true, "modelCalls": 17, "toolCalls": 16, "usd": 0.1385 }
   }
 }

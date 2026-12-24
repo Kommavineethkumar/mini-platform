@@ -2,14 +2,14 @@
 import { mini, type MiniCollab } from "@mini/sdk";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { did, through } from "./shared";
-import { TeamTrips } from "./teamRooms";
+import { type TeamDeps, TeamTrips } from "./teamRooms";
 
-export function useTeam(changed: () => void, tell: (text: string) => void): TeamTrips | null {
+export function useTeam(changed: () => void, tell: TeamDeps["tell"]): TeamTrips | null {
   const [, draw] = useReducer((n: number) => n + 1, 0), now = useRef({ changed, tell });
   now.current = { changed, tell };
   const [team] = useState(() => {
     const collab = (mini as { collab?: MiniCollab }).collab;
-    return collab ? new TeamTrips({ cap: mini.cap, collab, invoke: (action, input) => mini.call(action, input), onActive: (cb) => mini.onActive(cb), changed: () => { draw(0); now.current.changed(); }, tell: (text) => now.current.tell(text), did }) : null;
+    return collab ? new TeamTrips({ cap: mini.cap, collab, invoke: (action, input) => mini.call(action, input), onActive: (cb) => mini.onActive(cb), changed: () => { draw(0); now.current.changed(); }, tell: (text, offer) => now.current.tell(text, offer), did }) : null;
   });
   useEffect(() => {
     if (!team) return;

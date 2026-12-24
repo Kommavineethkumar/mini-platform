@@ -10,12 +10,13 @@ import { askedRoom, loadAsked, needNames, peopleKnown } from "../state/askedRoom
 import { reachedHere } from "../state/goalsStore";
 import type { Actor } from "../state/itemDiscussionsLogic";
 import { closeChoices, closesWords } from "../state/itemQuestionLogic";
-import { TASK_TITLE_MAX, canMakeTask, openTask, taskPeople } from "../state/itemTask";
-import { changeNote, closeLook, closeLooks, draftLines, draftOf, dropLook, dropNote, hasDraft, keepDraft, looksHere, looksSheet, makeNext, mayWrite, nextMoved, pressToo, readNext, reopenLook, sawLooks, shareNotes, sinceLast, standsOf, startLook, waitsForWords, type LookAt, type Looks } from "../state/lookBackStore";
+import { canMakeTask, openTask } from "../state/itemTask";
+import { changeNote, closeLook, closeLooks, draftLines, draftOf, dropLook, dropNote, hasDraft, keepDraft, looksHere, looksSheet, makeNext, mayWrite, nextMoved, STANDS, pressToo, readNext, reopenLook, sawLooks, shareNotes, sinceLast, standsOf, startLook, waitsForWords, type LookAt, type Looks } from "../state/lookBackStore";
 import { placeName, placeWord } from "../state/starters";
 import { eventTaps, toast } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
+import { PlaceTask } from "./PlaceTask";
 import { cameWords, some, starterWords, wroteWords } from "./lookBackWords";
 import "./teamSheet.css";
 import "./lookBack.css";
@@ -188,29 +189,15 @@ function Words({ scope, busy, act, show, error, box, shut, l, note }: Parts & { 
 // ------------------------------------------------------------------ a next step, on the board
 
 function NextForm({ scope, busy, act, show, error, box, shut, l, note, place }: Parts & { l: Looked; note: Note | null; place: string }) {
-  const [title, setTitle] = useState(() => cut(note?.text ?? "", TASK_TITLE_MAX)), [to, setTo] = useState(""), [people, setPeople] = useState<Actor[] | "busy" | "failed">("busy");
-  const load = () => { setPeople("busy"); taskPeople(scope).then(setPeople, () => setPeople("failed")); };
-  useEffect(load, []);
-  const list = Array.isArray(people) ? people : [], id = l.look.id;
-  const make = () => act(async () => {
-    const who = list.find((p) => p.id === to) ?? null, why = await makeNext(scope, l, note, title.trim(), who);
+  const id = l.look.id;
+  const make = (title: string, who: Actor | null) => act(async () => {
+    const why = await makeNext(scope, l, note, title, who);
     if (why) throw new Error(`Not made. ${why}`);
     announce(who ? `Task made for ${who.name}.` : "Task made.");
     show({ at: "one", id }, "#look-next");
   });
-  return (
-    <Dialog title="Make a task" sub={`It goes on the board of ${place}.`} width={520} typed={[title, to]} onClose={shut} footer={<>
-      <Button disabled={busy} onClick={() => show({ at: "one", id }, note ? `[data-note="${note.key}"]` : "#look-next")}>Back</Button>
-      <Button kind="primary" busy={busy} disabled={busy || !title.trim()} onClick={() => void make()}>Make task</Button>
-    </>}>
-      <div ref={box} class="look-form">
-        <Field label="What is to be done?" value={title} disabled={busy} placeholder="Agree on who reviews before we start" onInput={(v) => setTitle(cut(v, TASK_TITLE_MAX))} onEnter={() => { if (title.trim()) void make(); }} />
-        <Select label="Who does it?" value={to} disabled={busy || people === "busy"} onChange={setTo} options={[{ value: "", label: people === "busy" ? "Looking for people" : "No one yet" }, ...list.map((p) => ({ value: p.id, label: p.id === scope.self?.id ? `${p.name} (you)` : p.name }))]} />
-        {people === "failed" && <div class="sheet-old" role="status"><span>Mini cannot say who could do it. You can make the task without a person.</span><Button size="sm" onClick={load}>Try again</Button></div>}
-        <ErrorNote error={error} />
-      </div>
-    </Dialog>
-  );
+  return <PlaceTask scope={scope} place={place} words={note?.text ?? ""} hint="Agree on who reviews before we start" busy={busy} error={error} box={box} shut={shut}
+    onBack={() => show({ at: "one", id }, note ? `[data-note="${note.key}"]` : "#look-next")} onMake={(title, who) => void make(title, who)} />;
 }
 
 // ------------------------------------------------------------------ what everybody wrote
@@ -261,7 +248,7 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
           <section class="look-sec" aria-labelledby="look-next">
             <h3 id="look-next" tabIndex={-1}>Next steps</h3>
             {l.next.length > 0 ? <ul class="team-list look-rows">{l.next.map((n) => { const s = standsOf(n, scope), can = s.is !== "gone"; return (
-              <li key={n.key} data-done={s.is === "done" ? "" : undefined}><ListRow size="lg" wrap icon={s.is === "done" ? "check" : "kanban"} title={s.title} sub={{ done: "Done", open: "Still open", gone: "Not on the board any more", unknown: "On the board" }[s.is]} {...(can && board ? { onClick: () => open(n.task, s.title) } : {})} /></li>
+              <li key={n.key} data-done={s.is === "done" ? "" : undefined}><ListRow size="lg" wrap icon={s.is === "done" ? "check" : "kanban"} title={s.title} sub={STANDS[s.is]} {...(can && board ? { onClick: () => open(n.task, s.title) } : {})} /></li>
             ); })}</ul> : <p class="look-line">{may && board ? "Pick what to change first, and make it a task that somebody does." : "None yet."}</p>}
             {may && board && <Button size="sm" kind="ghost" icon="plus" disabled={busy} onClick={() => show({ at: "task", id, note: null })}>Add a next step</Button>}
           </section>
@@ -288,7 +275,7 @@ function NoteRow({ n, l, scope, busy, may, task, nameOf, onTask, onChange, onOut
     <li class="look-note" data-note={n.key} tabIndex={-1}>
       <p>{markWords(n.text, wordsIn(scope), openWord)}</p>
       <div class="look-by">
-        <Avatar size={18} name={n.byName} /><span class="look-who">{own ? "You" : n.byName}{task && <span class="look-made" title={task}><Icon name="kanban" size={14} /><span class="sr-only">. {task}</span></span>}</span>
+        <Avatar size={18} name={n.byName} /><span class="look-who">{own ? "You" : n.byName}{n.via && ` via ${n.via}`}{task && <span class="look-made" title={task}><Icon name="kanban" size={14} /><span class="sr-only">. {task}</span></span>}</span>
         {can ? <Button size="sm" kind="ghost" class="look-too" pressed={said} label={`Me too${k ? `, ${k} so far` : ""}: ${n.text}`} title={k ? who : undefined} onClick={() => void press()}>Me too{k > 0 && <span>{k}</span>}</Button>
           : k > 0 && <span class="look-too" title={who}>Me too <span>{k}</span></span>}
         {(onTask || change) && <Button size="sm" kind="ghost" icon="more" label={`Options for: ${n.text}`} haspopup="menu" expanded={!!menu} disabled={busy}
