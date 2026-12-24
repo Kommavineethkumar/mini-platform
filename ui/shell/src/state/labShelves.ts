@@ -8,7 +8,7 @@ type Shelf = readonly [name: string, labs: readonly LabId[]];
 export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [AGENT_APP]: [
     ["Safety and memory", ["stain", "customs", "leash", "agentids", "notebook", "replay"]],
-    ["Chatting", ["shades", "zoom", "genui", "stream"]],
+    ["Chatting", ["shades", "zoom", "genui", "comparesources", "stream"]],
     ["Watching it work", ["porthole", "crew", "helperstory", "liveboard", "planactual", "awayrecap"]],
     ["Time and cost", ["timesplit", "costsplit", "spendpace"]],
     ["Working by itself", ["wakelater", "nightcrew", "worktreeseed"]],

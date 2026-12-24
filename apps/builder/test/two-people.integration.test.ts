@@ -58,6 +58,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await ben.takeBack(idea.key);
     await until("Ben's version to be gone", () => asha.suggested(second.key).length === 0);
 
+    // Ben asks for an app, Asha makes it, and it leads to what she shows. Vic reads it and can't add to it.
+    await ben.ask("Who has which key");
+    const wish = await until("Ben's ask at Asha's", () => asha.asks()[0]);
+    await asha.want(wish.id, true);
+    await asha.making(wish.id, "a-1");
+    expect(await until("Asha's word at Vic's", () => vic.asks().find((a) => a.wants.length && a.makers.length))).toMatchObject({ text: "Who has which key", by: "Ben", wants: ["Asha"], makers: [{ by: "Asha" }] });
+    await expect(vic.want(wish.id, true)).rejects.toThrow();
+    await ben.unask(wish.id);
+    await until("the ask to be gone at Asha's", () => asha.asks().length === 0);
+
     await asha.takeBack(first.key);
     await until("it to be gone at Ben's", () => ben.list().length === 0);
     await expect(ben.page(second)).rejects.toThrow();
