@@ -97,6 +97,16 @@ it("marks the lines, and a press or F8 goes from one to the next, on into the ne
   await key("F8", { shiftKey: true }); await front("price.ts");
 }, 20_000);
 
+it("F8 works with no file open and outside the text, once per press", async () => {
+  await mount(); await vi.waitFor(() => expect(root.querySelector(".trow")).not.toBeNull(), slow);
+  await tell(run("a"));
+  const f8 = async (on: Element) => { await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", bubbles: true, cancelable: true })); }); await settle(); };
+  await f8(document.body); await front("cart.ts"); await settle();
+  expect(caret()).toBe(11); expect(marks()).toHaveLength(2);
+  await key("F8");
+  expect(caret()).toBe(17); // not two further
+}, 20_000);
+
 it("a mark moves with its line, goes when the line itself is edited, and the list says so", async () => {
   await mount(); await open("cart.ts"); await tell(run("a"));
   const v = editor();

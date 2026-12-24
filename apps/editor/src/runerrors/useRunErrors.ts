@@ -158,6 +158,18 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
     return i !== null;
   };
 
+  // F8 outside the text too (the file list, an empty Editor). In the text the editor hears it first, and so do a file's own problems.
+  const any = !!known?.errors.length;
+  useEffect(() => {
+    if (!any) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "F8" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (step.current(e.shiftKey ? -1 : 1)) e.preventDefault();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [any]);
+
   // ---- the two buttons of the list
   const again = useCallback(async () => {
     const run = now.current.known?.run, c = link.current;

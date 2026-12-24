@@ -2586,7 +2586,6 @@ export function App() {
             onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.toggleTabOut(v); } }}>Tab leaves code</MenuItem>}
           {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           {showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}
-          {runErrors.errors.length > 0 && <MenuItem icon="danger" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); runErrors.step(1); }}>Next error of your last run</MenuItem>}
           {lines.on && showEditor && isText && <MenuItem onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}
           {showEditor && changes.on && changes.count.now() > 0 && <>
             <MenuItem shortcut={formatShortcut("Alt+F5")} onClick={() => { setMoreMenu(null); changes.step(1); }}>Next change</MenuItem>

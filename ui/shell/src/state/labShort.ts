@@ -280,6 +280,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   bothviews: "Write Markdown on the left and see the finished page on the right.",
   filechanges: "Marks beside the lines you changed, with what they said before.",
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
+  runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
   wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
