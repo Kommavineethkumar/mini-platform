@@ -24,6 +24,8 @@ export interface LiveReview {
   written(): void;
   /** The Portal no longer lets this person read the comments. */
   denied: boolean;
+  /** The panel was told so itself, by a refresh the person asked for. */
+  deny(): void;
   /** Set by the panel: true while it is in the middle of something that a fresh review must not disturb. */
   busy: { current: (() => boolean) | undefined };
 }
@@ -198,6 +200,8 @@ export function useLiveReview(p: { refresh: Refresh | undefined; active: ActiveR
 
   const written = useCallback(() => { wrote.current.count++; publish(); }, [publish]);
 
+  const deny = useCallback(() => setDeniedView(latest.current.active?.view), []);
+
   // ---- what is new ---------------------------------------------------------------------------------------------------
   const [news, setNews] = useState<News | null>(null);
   const newsNow = useRef<News | null>(null);
@@ -217,5 +221,5 @@ export function useLiveReview(p: { refresh: Refresh | undefined; active: ActiveR
 
   const people = useMemo(() => readersOf(peers, me, moved.current), [peers, me]);
   const fresh = news && news.review === reviewId && news.fresh.size ? news.fresh : NONE;
-  return useMemo(() => ({ connection, people, fresh, seen, written, denied, busy }), [connection, people, fresh, seen, written, denied]);
+  return useMemo(() => ({ connection, people, fresh, seen, written, denied, deny, busy }), [connection, people, fresh, seen, written, denied, deny]);
 }

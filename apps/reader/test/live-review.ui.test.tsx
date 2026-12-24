@@ -205,6 +205,14 @@ describe("a teammate's comment", () => {
     await vi.waitFor(() => expect(text()).toContain("First thoughts"));
   });
 
+  it("leaves the room too when it was the person's own refresh that was refused", async () => {
+    await openReview();
+    fx.freshRequest.mockRejectedValue(Object.assign(new Error("gone"), { status: 404 }));
+    await click("Refresh comments");
+    await vi.waitFor(() => expect(text()).toContain("Shared comments are hidden."));
+    await vi.waitFor(() => expect(mine.open()).toHaveLength(0));
+  });
+
   it("never takes an answer for another review, however it was asked for", async () => {
     await openReview();
     const real = portal;

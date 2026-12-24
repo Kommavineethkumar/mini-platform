@@ -365,6 +365,7 @@ function ReviewPane(p: ReviewPanelProps) {
         const status = (error as { status?: number })?.status;
         if (status === 401 || status === 403 || status === 404) {
           deniedComments.current = openReviewKey;
+          live?.deny();
           setRefreshNote({ key: scope.key, message: "Review comments are no longer available. Your PDF is still open." });
         } else {
           setRefreshNote({ key: scope.key, message: "Couldn’t refresh review comments. Try again." });
