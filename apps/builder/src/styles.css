@@ -529,7 +529,6 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 /* ---- fields and notes */
 .panel .stack > div > .lbl, .panel .stack .lbl, .panel .lbl { padding: 0 var(--sp-05); }
 .note { margin-top: var(--sp-15); }
-select.inp { padding-right: var(--sp-2); }
 
 /* ---- surfaces and permissions */
 .rows { display: grid; gap: 0; }
