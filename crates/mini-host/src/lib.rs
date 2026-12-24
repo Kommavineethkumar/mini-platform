@@ -28,7 +28,7 @@ pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --li
 pub use bundled::{register_bundled_assets, BundledAssets, ShellFileRef};
 pub mod auth;
 pub mod background;
-pub mod biometric; // Touch ID as an extra confirmation (macOS); the desktop installs the gate
+pub mod biometric; // Touch ID or the system's password prompt as an extra confirmation; the desktop installs the gate
 pub mod bgwork; // AK11: services and background tasks
 pub mod botwork; // bot work: claim a bot's queued tasks and run them headless in the Agent
 pub mod backends;

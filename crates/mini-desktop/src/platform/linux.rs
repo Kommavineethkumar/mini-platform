@@ -12,6 +12,9 @@ impl Backend for Linux {
     fn window_up(self, profile: &Path) {
         crate::linux_display::window_up(profile, &self.0);
     }
+    fn install_services() {
+        mini_host::biometric::install(std::sync::Arc::new(crate::polkit::PolkitGate::default()));
+    }
     fn display() -> Display {
         gtk::gdk::Display::default().map_or(Display::Unknown, |d| gdk_display(d.type_().name()))
     }

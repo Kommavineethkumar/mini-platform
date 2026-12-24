@@ -389,7 +389,7 @@ export interface DataProtectionStatus {
   /** Lock when idle / asleep (DP9). `idleMinutes` 0 is off; `custom` is false while the defaults apply. */
   autoLock?: AutoLock;
   /** Touch ID as an extra confirmation (macOS): this Mac can ask, the setting is on, and it can open a Mini locked on purpose. */
-  touchId?: { available: boolean; enabled: boolean; canUnlock: boolean };
+  touchId?: { /** What the computer calls the check, inside a sentence: "Touch ID", "your computer password". Older hosts leave it out. */ name?: string; available: boolean; enabled: boolean; canUnlock: boolean };
   migration: { needed: boolean; unsealed: number; running: boolean; state?: { mode: string; done: boolean; fraction: number; sealed: number; total: number } | null };
 }
 export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boolean }

@@ -1,7 +1,7 @@
-//! Touch ID (and the account password it falls back to) as an extra confirmation on this computer.
+//! The system's own check that it is you (Touch ID on a Mac, the account password on Linux) as an extra confirmation.
 //!
-//! The desktop installs a [`Gate`] at start (macOS: LocalAuthentication, `deviceOwnerAuthentication`); `mini serve`
-//! and other platforms install none, and every function here then behaves as if the setting were off, so the existing
+//! The desktop installs a [`Gate`] at start (macOS: LocalAuthentication, `deviceOwnerAuthentication`; Linux: polkit);
+//! `mini serve` and other platforms install none, and every function here then behaves as if the setting were off, so the existing
 //! flow is never replaced by something that cannot run. The decision stays in the host, not in the shell: a page cannot
 //! skip the prompt by calling the route without it.
 //!
@@ -20,6 +20,16 @@ use std::sync::{Arc, OnceLock};
 
 /// The core setting that turns the extra confirmation on (boolean, default off).
 pub const SETTING: &str = "privacy.touchId";
+
+/// What this system's check is called inside a sentence. The setting, the routes and the `touch_id_*` reasons keep one name on
+/// every system; only what the person reads follows it.
+pub const NAME: &str = if cfg!(target_os = "linux") { "your computer password" } else { "Touch ID" };
+
+/// [`NAME`] at the start of a sentence.
+pub fn name_first() -> String {
+    let mut c = NAME.chars();
+    c.next().map(|first| first.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -57,12 +67,12 @@ pub fn enabled(store: &mini_store::Store) -> bool {
     store.setting_get(SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
-/// The `touchId` member of the data-protection status: `available` (this computer can ask), `enabled` (the setting) and
+/// The `touchId` member of the data-protection status: `name` ([`NAME`]), `available` (this computer can ask), `enabled` (the setting) and
 /// `canUnlock` (locked on purpose with the key in the OS keychain, so Touch ID can stand in for the passphrase).
 pub fn status_json(store: &mini_store::Store, locked_with_os_slot: bool) -> serde_json::Value {
     let available = installed().is_some_and(|g| g.available());
     let on = enabled(store);
-    json!({ "available": available, "enabled": on, "canUnlock": on && available && locked_with_os_slot })
+    json!({ "name": NAME, "available": available, "enabled": on, "canUnlock": on && available && locked_with_os_slot })
 }
 
 /// The prompt, as the rules say it must go. `Ok(())` means "go on with the existing flow": either the person proved who they
@@ -71,8 +81,8 @@ pub fn confirm_with(gate: Option<&dyn Gate>, on: bool, reason: &str) -> MiniResu
     let Some(gate) = gate.filter(|_| on) else { return Ok(()) };
     match gate.authenticate(reason) {
         Outcome::Approved | Outcome::Unavailable => Ok(()),
-        Outcome::Cancelled => Err(MiniError::new(ErrorCode::RequestDenied, "Touch ID was cancelled.").with_detail(json!({ "reason": "touch_id_cancelled" }))),
-        Outcome::Failed(why) => Err(MiniError::new(ErrorCode::RequestDenied, format!("Touch ID did not confirm it was you ({why}). Try again.")).with_detail(json!({ "reason": "touch_id_failed" }))),
+        Outcome::Cancelled => Err(MiniError::new(ErrorCode::RequestDenied, format!("{} was cancelled.", name_first())).with_detail(json!({ "reason": "touch_id_cancelled" }))),
+        Outcome::Failed(why) => Err(MiniError::new(ErrorCode::RequestDenied, format!("{} did not confirm it was you ({why}). Try again.", name_first())).with_detail(json!({ "reason": "touch_id_failed" }))),
     }
 }
 
@@ -85,13 +95,13 @@ pub fn confirm(store: &mini_store::Store, reason: &str) -> MiniResult<()> {
 /// Unlock by Touch ID: strictly the person proving it. Unlike [`confirm_with`], "not possible" is an error here, because the
 /// caller has no other proof to fall back on inside this one request (the Locked screen still offers the passphrase).
 pub fn require_with(gate: Option<&dyn Gate>, on: bool, reason: &str) -> MiniResult<()> {
-    let unavailable = || MiniError::new(ErrorCode::Conflict, "Touch ID is not available. Use your passphrase or recovery key.").with_detail(json!({ "reason": "touch_id_unavailable" }));
+    let unavailable = || MiniError::new(ErrorCode::Conflict, format!("Mini can't ask for {NAME} here. Use your passphrase or recovery key.")).with_detail(json!({ "reason": "touch_id_unavailable" }));
     let gate = gate.filter(|_| on).ok_or_else(unavailable)?;
     match gate.authenticate(reason) {
         Outcome::Approved => Ok(()),
         Outcome::Unavailable => Err(unavailable()),
-        Outcome::Cancelled => Err(MiniError::new(ErrorCode::RequestDenied, "Touch ID was cancelled.").with_detail(json!({ "reason": "touch_id_cancelled" }))),
-        Outcome::Failed(why) => Err(MiniError::new(ErrorCode::RequestDenied, format!("Touch ID did not confirm it was you ({why}). Try again, or use your passphrase.")).with_detail(json!({ "reason": "touch_id_failed" }))),
+        Outcome::Cancelled => Err(MiniError::new(ErrorCode::RequestDenied, format!("{} was cancelled.", name_first())).with_detail(json!({ "reason": "touch_id_cancelled" }))),
+        Outcome::Failed(why) => Err(MiniError::new(ErrorCode::RequestDenied, format!("{} did not confirm it was you ({why}). Try again, or use your passphrase.", name_first())).with_detail(json!({ "reason": "touch_id_failed" }))),
     }
 }
 
