@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
