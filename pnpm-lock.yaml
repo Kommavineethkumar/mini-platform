@@ -1430,9 +1430,6 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
-      '@preact/preset-vite':
-        specifier: 2.10.6
-        version: 2.10.6(@babel/core@7.29.13)(preact@10.29.8)(rollup@4.68.0)(vite@7.3.7(@types/node@26.6.6))
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6

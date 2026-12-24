@@ -13,6 +13,12 @@ describe("Recent files", () => {
     expect([w.value, w.subtitle, w.glance.text]).toEqual([2, "files", "2 recent files"]);
     expect([folderShown("x.png"), folderShown("src/core/x.ts")]).toEqual(["", "src/core"]);
     expect(checkWidgetData(recentFilesWidget([]))).toBeNull();
+    // One file deep down must not take the whole widget away: Mini refuses a row with a longer id or second line.
+    const deep = `${"a folder with a very long name indeed ".repeat(8).trim()}/${"b".repeat(250)}/plan.md`;
+    for (const list of [recentFilesWidget([{ path: deep, size: 1, mtime: 1 }]), folderFilesWidget("a", [{ path: deep, size: 1, mtime: 1 }])]) {
+      expect(checkWidgetData(list)).toBeNull();
+      expect(list.items?.[0]?.open.params).toEqual({ path: deep });
+    }
   });
 });
 

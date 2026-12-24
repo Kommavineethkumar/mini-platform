@@ -21,6 +21,7 @@ export type TerminalActions = {
   "terminal.session.open.v1": { input: { sessionId: string }; output: { shown: boolean } };
   "terminal.widget.sessions.v1": { input: Record<string, never>; output: ReturnType<typeof sessionsWidget> };
   "terminal.launcher.sessions.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
+  "terminal.steps.ready.v1": { input: Record<string, never>; output: { on: boolean } };
 };
 
 /** Where a command was started; or, asked to run only in its own session, that it was not: that one is busy or closed. */
@@ -71,6 +72,13 @@ export default defineWorker<TerminalActions>({
   async "terminal.launcher.sessions.v1"(_input, ctx) {
     const r = await ctx.cap<PtySession[] | { sessions?: PtySession[] } | null>("host.pty", "list", {});
     return sessionsScreen(Array.isArray(r) ? r : r?.sessions ?? [], { agents: detects(ctx) });
+  },
+
+  /** Labs, Work through a note's commands: Notes offers a note's commands to Terminal only while this is on. */
+  async "terminal.steps.ready.v1"(_input, ctx) {
+    const a = ctx.actor as { kind?: unknown } | null | undefined;
+    if (a?.kind !== "app" && a?.kind !== "user") throw new Error("This is for the Notes app");
+    return { on: ctx.settings?.labsNoteSteps === true };
   },
 
   async "terminal.input.v1"(input, ctx) {

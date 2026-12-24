@@ -386,6 +386,7 @@ function App() {
         <Cell id="kit-collab--pill-edit" half><CollabStatusPill scope={scope("workspace", "developer", true)} peers={PEERS.slice(0, 3)} status="live" /></Cell>
         <Cell id="kit-collab--pill-readonly" half><CollabStatusPill scope={scope("project", "viewer", false)} peers={PEERS.slice(0, 2)} status="live" askWhom="Ada" onFork={noop} /></Cell>
         <Cell id="kit-collab--pill-personal" half><CollabStatusPill scope={scope("personal", "owner", true)} compact /></Cell>
+        <Cell id="kit-collab--pill-waiting" half><CollabStatusPill scope={scope("workspace", "member", true)} status="offline" waiting={3} /></Cell>
         <Cell id="kit-collab--pill-offline" half><CollabStatusPill scope={scope("workspace", "member", true)} status="offline" personalCopy onPersonalCopy={noop} /></Cell>
         <Cell id="kit-collab--selection" half col><PeerSelection peer={PEERS[0]!} editing block><div style={{ padding: 8 }}>Edited block</div></PeerSelection><PeerSelection peer={PEERS[1]!}><span>Selected text</span></PeerSelection></Cell>
         <Cell id="kit-collab--cursor" half><div style={{ position: "relative", height: 60, width: 220 }}><PeerCursor peer={PEERS[1]!} x={40} y={14} /></div></Cell>

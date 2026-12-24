@@ -2,11 +2,11 @@
 // widget. A placed widget changes at once, with Undo; one more of the same widget is placed by the button, once it differs.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Listbox, NumberField, SettingRow, Toggle } from "@mini/kit";
+import { Button, ChoicePick, Dialog, ErrorNote, NumberField, SettingRow, Toggle } from "@mini/kit";
 import { widgetOptionDefault, widgetOptionValue, withWidgetOption, type WidgetOption } from "@mini/types";
 import { explain } from "../api/client";
 import { appById, failToast, toast } from "../state/store";
-import { askChoices, canChoose, choiceAsk, choose, optionsOf, placedAt, SAME_THERE, type ChoiceAsk, type Choices } from "../state/widgetOptions";
+import { anotherTitle, askChoices, canChoose, choiceAsk, choose, optionsOf, placedAt, SAME_THERE, type ChoiceAsk, type Choices } from "../state/widgetOptions";
 import { addAnotherToSidebar, openWidgetTarget, sidebarWidgets } from "../state/widgets";
 import { instanceKey } from "../state/widgetsModel";
 
@@ -74,8 +74,8 @@ function Rows({ app, options, input, onChange }: { app: string; options: readonl
     const list = [...fixed, ...(got[o.id]?.list ?? []).filter((c) => !fixed.some((f) => f.value === c.value))];
     const there = list.some((c) => c.value === v);
     if (list.length < 2 && v === widgetOptionDefault(o) && !error) return [];
-    return [{ o, error, control: <Listbox ariaLabel={o.label} width={FIELD_WIDTH} value={String(v)} placeholder={there ? undefined : "Not here now"} onChange={(x) => onChange(o, x)}
-      options={list.map((c) => ({ value: c.value, label: c.label, sub: c.hint }))} /> }];
+    return [{ o, error, control: <ChoicePick label={o.label} width={FIELD_WIDTH} value={String(v)} placeholder={there ? undefined : "Not here now"} onChange={(x) => onChange(o, x)}
+      choices={list} find={got[o.id]?.more ? (typed) => askChoices(app, o, input, typed).then((c) => c.list) : undefined} /> }];
   });
   if (!rows.length) return <NothingToChoose app={app} none={options.flatMap((o) => got[o.id]?.none ?? [])} />;
   return <>{rows.map(({ o, control, error }, i) => <div key={o.id} data-widget-option={o.id}><SettingRow first={i === 0} title={o.label} sub={error ? `Could not read the list: ${error}` : undefined} control={control} /></div>)}</>;
@@ -114,7 +114,7 @@ function AnotherChoices({ ask }: { ask: Extract<ChoiceAsk, { kind: "another" }> 
     toast(`${title} added to the sidebar`);
   };
   return (
-    <Dialog title={`Add another ${title}`} sub="Choose what this one shows." width={460} onClose={close}
+    <Dialog title={anotherTitle(ask, title)} sub="Choose what this one shows." width={460} onClose={close}
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={same} onClick={add}>Add to sidebar</Button></>}>
       <Rows app={ask.app} options={options} input={input} onChange={(o, v) => setInput(withWidgetOption(options, input, o.id, v))} />
       <p class="muted" role="status" style={{ margin: "var(--sp-2) 0 0", fontSize: "var(--fs-sm)" }}>{same ? SAME_THERE : ""}</p>

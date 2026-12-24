@@ -15,7 +15,6 @@
     "@mini/types": "workspace:*"
   },
   "devDependencies": {
-    "@preact/preset-vite": "2.10.6",
     "typescript": "5.9.3",
     "vite": "7.3.7",
     "vitest": "3.2.7"

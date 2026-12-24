@@ -27,6 +27,8 @@ import { type PaymentChange, PaymentDialog } from "./PaymentDialog";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { StepBackDialog } from "./StepBackDialog";
 import { TeamDialog } from "./TeamDialog";
+import { sayPrice, sayYear } from "./Price";
+import { teamText } from "./teamFile";
 import { TeamHead, TeamList } from "./TeamList";
 import { TeamPage } from "./TeamPage";
 import { isLong, needsMe, type Row, subKey, type Told } from "./teamSubs";
@@ -111,7 +113,7 @@ export function App() {
     setToasts((all) => all.filter((x) => x.id !== id));
   }
   /** Says what was done, with a way back. A bill has one such message: only its last change can be undone. */
-  function say(text: string, about: { sub?: string; undo?: Undo; of?: string; holds?: boolean; also?: { label: string; run: () => Promise<void> } } = {}) {
+  function say(text: string, about: { sub?: string; undo?: Undo | null; of?: string; holds?: boolean; also?: { label: string; run: () => Promise<void> } } = {}) {
     const { sub, undo, of, holds, also } = about, id = ++toastId.current;
     const back = undo && (async () => {
       let said: string | undefined, left: string | undefined;
@@ -145,7 +147,7 @@ export function App() {
 
   const next = (b: BillOut) => (b.group === "over" ? undefined : nextText(b));
   /** Says that a payment is marked, and offers to write it into Spending while that is there. Undo takes both back. */
-  function sayPaid(b: BillOut, r: { bill: BillOut; dates: string[]; undo: Undo; spending?: string }, holds?: boolean) {
+  function sayPaid(b: BillOut, r: { bill: BillOut; dates: string[]; undo: Undo | null; spending?: string }, holds?: boolean) {
     const text = `Marked as paid: ${b.name}`, about = { undo: r.undo, of: b.id, holds };
     const add = async () => {
       try { await bills.call("bills.spending.set.v1", { id: b.id, dates: r.dates }); say(text, { ...about, sub: "It is in Spending now." }); await reload(); } catch (e) { failed(e); }
@@ -213,6 +215,10 @@ export function App() {
     say("Copied as text");
   });
 
+  const copyTeam = () => attempt(async () => {
+    if (!(await copyText(teamText(team ?? "the team", subs.rows, today, sayPrice, sayYear)))) throw new Error("The list could not be copied from this window.");
+    say("Copied as text");
+  });
   const exportAs = (format: "csv" | "ics") => attempt(async () => {
     const f = await bills.call("bills.export.v1", { format });
     if (format === "ics" && !f.count) throw new Error("No bill has a payment to come, so there is nothing for a calendar.");
@@ -308,6 +314,7 @@ export function App() {
   const all = list?.bills ?? [], open = onTeam ? undefined : all.find((b) => b.id === openId), running = all.some((b) => b.group !== "over");
   const close = () => { const id = onTeam ? openSubKey : openId; if (onTeam) setSubOpen(null); else setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
+  const openMore = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); };
   const add = () => setDialog({ kind: "add" });
   const main = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), beside = useRef<HTMLDivElement>(null);
   // The page opens after the whole list, so a bill opened with the keyboard takes it along; Escape brings it back.
@@ -334,7 +341,7 @@ export function App() {
         : <div ref={main} class="bi-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
           {/* The tabs stay where they were pressed: on top while there are no bills of one's own, below the sum when there are. */}
-          {onTeam ? <>{all.length === 0 && tabs}<TeamHead subs={subs} onAdd={onSub.onAdd} onRemind={() => setDialog({ kind: "remind" })} />{all.length > 0 && tabs}<div ref={panel}><TeamList subs={subs} today={today} openKey={wide ? openSubKey : null} {...onSub} /></div></> : all.length === 0 ? <>{tabs}
+          {onTeam ? <>{all.length === 0 && tabs}<TeamHead subs={subs} onAdd={onSub.onAdd} onMore={openMore} />{all.length > 0 && tabs}<div ref={panel}><TeamList subs={subs} today={today} openKey={wide ? openSubKey : null} {...onSub} /></div></> : all.length === 0 ? <>{tabs}
             <EmptyPanel fill level={2} icon="cal" title="See your bills before they are due" body="Type a bill the way you would say it. You see what is next and what it all costs in a year. Bills never pays anything itself.">
               <div class="bi-first">
                 <BillLine today={list.today} asked={first} onAdd={addLine} />
@@ -349,7 +356,7 @@ export function App() {
                 {running && <p class="muted"><Figures text={averageText(list, inWords)} /></p>}
               </div>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => add()}>Add bill</Button>
-              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
+              <IconButton icon="more" label="More" haspopup="menu" onClick={openMore} />
             </header>
             {lined && <BillLine today={list.today} asked={0} onAdd={addLine} onClose={() => setLined(false)} />}
             {tabs}
@@ -375,7 +382,11 @@ export function App() {
         {menu.bill.group !== "over" && <><MenuItem icon="x" onClick={pick(() => cancel(menu.bill.id))}>I cancelled it</MenuItem><MenuSep /></>}
         <MenuItem icon="trash" danger onClick={pick(() => remove(menu.bill))}>Delete</MenuItem>
       </Popover>}
-      {more && list && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
+      {more && onTeam && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
+        {subs.rows.some((r) => r.where !== "over") && <MenuItem icon="copy" onClick={pick(copyTeam)}>Copy as text</MenuItem>}
+        <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
+      </Popover>}
+      {more && list && !onTeam && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
         {running && <MenuItem icon="copy" onClick={pick(copy)}>Copy as text</MenuItem>}
         <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
         <MenuItem icon="globe" sub={list.currency.code} onClick={pick(() => setDialog({ kind: "currency" }))}>Currency</MenuItem>
