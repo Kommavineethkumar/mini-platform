@@ -13,7 +13,7 @@ import { keptList } from "./kept";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
 import type { Item } from "./session";
 import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
-import { bringTogether, freeName, link, looked, newsOf, type Outgoing, touched } from "./team";
+import { bringTogether, freeName, isDay, link, looked, newsOf, type Outgoing, touched } from "./team";
 
 const APP = "dev.mini.flashcards";
 const ADD_MAX = 200;
@@ -48,6 +48,7 @@ export type Actions = {
   "flashcards.team.unlink.v1": { input: { deck: string }; output: { deck: DeckName } };
   "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string; mine?: boolean } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
   "flashcards.team.looked.v1": { input: { deck: string; cards: string[] }; output: { deck: DeckName } };
+  "flashcards.team.pace.v1": { input: { deck: string; by?: number }; output: { deck: DeckName } };
   "flashcards.widget.due.v1": { input: Record<string, never>; output: WidgetData };
   "flashcards.launcher.decks.v1": { input: { query?: string; id?: string }; output: LauncherAnswer };
 };
@@ -342,6 +343,18 @@ export default defineWorker<Actions>({
     return editBooks(ctx, [{ id: text(input.deck), chunks: () => [] }], (books) => {
       const { deck } = oneBook(books);
       if (deck.team) looked(deck.team, seen);
+      return { deck: named(deck) };
+    });
+  },
+
+  async "flashcards.team.pace.v1"(input, ctx) {
+    onlyThePerson(ctx);
+    const { by } = input;
+    if (by !== undefined && !isDay(by)) throw new Refusal("Choose a day.");
+    return editBooks(ctx, [{ id: text(input.deck), chunks: () => [] }], (books) => {
+      const { deck } = oneBook(books);
+      if (!deck.team) throw new Refusal("This deck is not shared any more.", "conflict");
+      if (by === undefined) delete deck.team.by; else deck.team.by = by;
       return { deck: named(deck) };
     });
   },
