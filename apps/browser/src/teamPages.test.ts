@@ -11,6 +11,7 @@ const posted: Record<string, unknown>[] = [];
 vi.mock("./shell", async (orig) => ({ ...(await orig<typeof import("./shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 vi.mock("./mini", async (orig) => ({ ...(await orig<typeof import("./mini")>()), standalone: false }));
 
+import "./ui/TeamPageDialog";
 import { Main } from "./ui/Main";
 import { ready as init, mini } from "./mini";
 import { activeTab, boot, dispatch, tabs } from "./state";
