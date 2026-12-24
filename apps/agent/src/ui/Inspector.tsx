@@ -2,6 +2,7 @@
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
+import { runModeWords } from "../core/chat-mode";
 import { runTrace } from "./trace-export";
 import { downloadText } from "./export";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
@@ -36,7 +37,6 @@ import { NumbersMasked, shownMasked } from "./numbersShown";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
-const IMODE = { act: "Act", plan: "Plan", review: "Review" } as const;
 
 const empty = (text: string) => <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
 const head = (text: string) => <div class="cap">{text}</div>;
@@ -64,7 +64,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
   // The footer's own end for a run that is over, so the two never tell different times.
   const ended = run.status === "running" || run.status === "waiting" ? undefined : runEnd(run);
   const rows: [string, string][] = [
-    ["Mode", `${IMODE[run.interactionMode ?? "act"]} · ${run.mode}`],
+    ["Mode", runModeWords(run)],
     ["Model", run.model ?? "—"],
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],

@@ -1,4 +1,5 @@
 import { costLabel } from "../core/pricing";
+import { runModeWords } from "../core/chat-mode";
 // A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
@@ -627,7 +628,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
-                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
+                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {runModeWords(run)}{run.model ? ` · ${run.model}` : ""} · <span style={{ whiteSpace: "nowrap" }}>started {fmtTime(run.startedAt)}</span>
             </div>
           </div>
           {live && (run.takenOver
