@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The Library's catalogue grid with no mouse (NU7): Tab reaches it once, the arrows move through the cards in two
-// dimensions as they are laid out, Enter or Space opens a card's details, and a card's own Get or Update button is the next
+// dimensions as they are laid out, Enter or Space opens a card's details, and a card's own Install or Update button is the next
 // Tab stop of that card only.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,15 +78,15 @@ describe("the Library's catalogue grid", () => {
     expect(card("Term").querySelector(".lib-top .btn")).toBeNull();
     expect(pills("Notes")).toEqual(["Blocked"]);
     expect(card("Notes").querySelector('[aria-label="Update Notes"]')).not.toBeNull();
-    // not installed here: nothing of yours is blocked, so the card offers Get as usual
+    // not installed here: nothing of yours is blocked, so the card offers Install as usual
     expect(pills("Reader")).toEqual([]);
-    expect(card("Reader").querySelector('[aria-label="Get Reader"]')).not.toBeNull();
+    expect(card("Reader").querySelector('[aria-label="Install Reader"]')).not.toBeNull();
     expect(root.textContent).not.toMatch(/blocked by/i);
   });
 
-  it("takes one Tab stop: the first card and its own Get button", () => {
+  it("takes one Tab stop: the first card and its own Install button", () => {
     mount();
-    expect(tabStops()).toEqual(["Agent", "Get Agent"]);
+    expect(tabStops()).toEqual(["Agent", "Install Agent"]);
   });
 
   it("moves in two dimensions with the arrows, Home and End, and the Tab stop follows", () => {
@@ -106,7 +106,7 @@ describe("the Library's catalogue grid", () => {
     expect(focused()).toBe("Agent");
     key("End", { metaKey: true });
     expect(focused()).toBe("Grid");
-    expect(tabStops()).toEqual(["Grid", "Get Grid"]);
+    expect(tabStops()).toEqual(["Grid", "Install Grid"]);
   });
 
   it("opens the focused card with its own button, which Enter and Space press", () => {
@@ -117,13 +117,13 @@ describe("the Library's catalogue grid", () => {
     expect(calls).toEqual(["open Calendar"]);
   });
 
-  it("gets an app without opening its card, and arrows on from the Get button", () => {
+  it("gets an app without opening its card, and arrows on from the Install button", () => {
     mount();
-    const get = must(root.querySelector<HTMLButtonElement>('[aria-label="Get Docs"]'));
+    const get = must(root.querySelector<HTMLButtonElement>('[aria-label="Install Docs"]'));
     act(() => get.click());
     expect(calls).toEqual(["get Docs"]);
     act(() => get.focus());
-    expect(tabStops()).toEqual(["Docs", "Get Docs"]);
+    expect(tabStops()).toEqual(["Docs", "Install Docs"]);
     key("ArrowRight");
     expect(focused()).toBe("Editor");
   });
@@ -139,7 +139,7 @@ describe("the Library's catalogue grid", () => {
     mount();
     act(() => open("Files").focus());
     mount(ENTRIES.slice(0, 2));
-    expect(tabStops()).toEqual(["Browser"]); // Browser is installed: it shows its status, not a Get button
+    expect(tabStops()).toEqual(["Browser"]); // Browser is installed: it shows its status, not an Install button
   });
 });
 

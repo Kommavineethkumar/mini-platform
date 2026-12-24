@@ -165,7 +165,7 @@ describe("Wash by drop on the request card (Labs: Stain)", () => {
     expect(chips()).toEqual([]);
     expect(targets()).toEqual([]);
     expect(c.state.runs.r1?.steps.at(-1)?.stain).toEqual(stained().stain);
-    expect(buttons().some((b) => b.textContent?.trim() === "Review")).toBe(true);
+    expect(buttons().some((b) => b.textContent?.trim() === "Review to allow or deny")).toBe(true);
     expect(buttons().some((b) => /^Allow/.test(b.textContent ?? ""))).toBe(false);
   });
 
