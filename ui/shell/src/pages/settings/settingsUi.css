@@ -197,6 +197,7 @@
 :root[data-pointer="coarse"] .set-search-k { display: none; }
 /* Settings opened lately, under the empty field: over the section list, so nothing under the pointer moves. */
 .set-recent { position: absolute; z-index: 5; /* style-ok: over the section list below it, under menus and dialogs */ top: calc(100% - var(--sp-1)); left: var(--sp-2); right: var(--sp-2); padding: var(--sp-15); border-radius: var(--r-lg); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.set-layout > nav .set-recent { left: var(--sp-35); right: var(--sp-35); } /* as wide as the field above it */
 .set-recent-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .set-recent-l { display: flex; flex-direction: column; gap: 1px; }
 @media (forced-colors: active) { .set-recent { border: 1px solid CanvasText; } }
