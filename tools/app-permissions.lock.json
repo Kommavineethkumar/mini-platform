@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.23.0",
+    "version": "0.24.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -80,7 +80,8 @@
           "browser.watch.create.v1",
           "browser.watch.edit.v1",
           "browser.watch.remove.v1",
-          "browser.prices.read.v1"
+          "browser.prices.read.v1",
+          "recipes.trigger.event.v1"
         ]
       },
       "notify": {},
@@ -537,7 +538,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.27.0",
+    "version": "1.28.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
