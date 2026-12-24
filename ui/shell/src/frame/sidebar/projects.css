@@ -72,7 +72,9 @@
 .pj-ask p { margin: 0 0 var(--sp-15); color: var(--sb-label); }
 .pj-ask-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .pj-env-form { display: flex; flex-direction: column; gap: var(--sp-35); }
-.pj-env-more { align-self: flex-start; color: var(--accent); }
+/* In a dialog, outside the sidebar, so its hover is the page's and not --sb-*. */
+.pj-env-more { align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-1)); color: var(--accent-text); }
+.pj-env-more:hover { background: var(--hover); color: var(--accent-text); }
 
 /* ---- its things */
 .pj-list { animation: pj-in var(--dur-med, 220ms) var(--ease); }
@@ -98,7 +100,7 @@
 .pj-go:hover { filter: brightness(1.07); }
 
 /* ---- pop-ups */
-.pj-mi { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.pj-mi { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; } /* the name in it is a .t, cut by the menu row's own rule */
 .pj-cant { margin: 0; padding: var(--sp-1) var(--sp-25) var(--sp-2); color: var(--ink2); font-size: var(--fs-meta); }
 .pj-colors { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-05); margin: 0; padding: var(--sp-1) var(--sp-2); border: 0; }
 .pj-colors button { display: grid; place-items: center; min-height: var(--hit, 28px); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; }

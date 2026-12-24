@@ -67,7 +67,7 @@ function ProjectPick({ rows, x, y }: { rows: readonly SbEntry[]; x: number; y: n
       {!can.length && <p class="pj-cant">{rows.some((e) => e.kind === "tab") ? "Private and empty tabs are left out." : "It is hidden, or it is part of a chat."}</p>}
       {can.length > 0 && (more ? list : list.slice(0, PICK_SHOWN)).map((p) => {
         const inside = can.every((e) => holds(p, e));
-        return <MenuItem key={p.id} check={inside} onClick={() => { close(); if (inside) for (const e of can) removeRow(p.id, e); else addToProject(p.id, can); }}><span class="pj-mi"><ProjectTile p={p} size={14} />{p.name}</span></MenuItem>;
+        return <MenuItem key={p.id} check={inside} onClick={() => { close(); if (inside) for (const e of can) removeRow(p.id, e); else addToProject(p.id, can); }}><span class="pj-mi"><ProjectTile p={p} size={14} /><span class="t">{p.name}</span></span></MenuItem>;
       })}
       {can.length > 0 && !more && list.length > PICK_SHOWN && <MenuItem icon="more" onClick={showMore}>{MORE_LABEL}</MenuItem>}
       {can.length > 0 && list.length > 0 && <MenuSep />}
