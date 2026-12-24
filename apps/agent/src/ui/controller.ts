@@ -176,6 +176,7 @@ import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
+import { teamChatsFor } from "./team/look";
 import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
@@ -424,6 +425,8 @@ export class Controller {
   private sessionWaiters: (() => void)[] = [];
   /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
   private navSeq = 0;
+  /** The chat the page brings on screen itself, not the person: the last one, at the start or in another workspace (no id: none yet). */
+  broughtBack?: { id?: string };
   private skillListSeq = 0;
   /** Bumped when the skill offer's card appears, moves on or goes away: a draft that finishes after that does not show. */
   private skillOfferSeq = 0;
@@ -642,6 +645,7 @@ export class Controller {
       chatOnScreen: (run) => (this.isViewVisible() && this.state.conv?.id === run.conversationId ? this.state.conv.title : undefined) });
     platform.stainWashes = (runId) => this.stainRecord(runId);
     platform.projectNames = { offered: projectNamesOn, look: askProjectNames, pair: (o, signal) => askPair(o, signal) };
+    platform.teamChats = teamChatsFor(mini, init.app.id);
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
@@ -1258,7 +1262,10 @@ export class Controller {
     ]);
     let id = opts.conversationId;
     if (!id && opts.openLast && convs && !this.disposed && nav === this.navSeq) id = await this.restoredConv(convs);
-    if (id && !this.disposed && nav === this.navSeq) await this.open(id);
+    if (id && !this.disposed && nav === this.navSeq) {
+      if (!opts.conversationId) this.broughtBack = { id };
+      await this.open(id);
+    }
     this.startLiveSync();
     await bgBoot;
   }
@@ -1297,6 +1304,7 @@ export class Controller {
     this.chatCache.clear();
     this.seenInSession.clear();
     this.enterNewChat(false);
+    this.broughtBack = {};
     const reading = { phase: "checking" } as const;
     this.set({ conv: undefined, runs: {}, convs: [], error: undefined, chatListRead: reading,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
@@ -1308,7 +1316,9 @@ export class Controller {
     const current = () => !this.disposed && this.selWorkspace === next && nav === this.navSeq;
     if (!convs || !current()) return;
     const id = await this.restoredConv(convs);
-    if (id && current()) await this.open(id, () => !this.disposed && this.selWorkspace === next);
+    if (!id || !current()) return;
+    this.broughtBack = { id };
+    await this.open(id, () => !this.disposed && this.selWorkspace === next);
   }
 
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
