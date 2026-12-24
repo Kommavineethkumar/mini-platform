@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -199,6 +199,28 @@
         "kind": "text",
         "template": "Saves reading preferences for every PDF; a Reader already open keeps its look until it opens again"
       },
+      "handler": "worker"
+    },
+    {
+      "id": "reader.launcher.continue.v1",
+      "title": "Continue reading in the launcher",
+      "description": "The recent PDFs as a screen of Mini's launcher, for the person only.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
@@ -466,6 +488,24 @@
       "handler": "ui"
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "continue",
+        "title": "Continue reading a PDF",
+        "subtitle": "Your recent PDFs, at the page where you stopped",
+        "icon": "reader",
+        "keywords": [
+          "recent pdf",
+          "open pdf",
+          "book",
+          "paper"
+        ],
+        "mode": "screen",
+        "action": "reader.launcher.continue.v1"
+      }
+    ]
+  },
   "widgets": [
     {
       "id": "continue",
@@ -573,6 +613,27 @@
       "type": "boolean",
       "title": "Labs: Study review",
       "description": "Review the excerpts you kept with Study on spaced days, on their own page: the passage is covered where you read it, your own words on it are the cue, and you say how well you recalled it, which sets when it comes back. Margin dots show which passages are held, fading or due. Needs Study. Kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCompare",
+      "type": "boolean",
+      "title": "Labs: What changed between two PDFs",
+      "description": "Compare the PDF you have open with another version of it and read what changed as a list: words added, removed and edited, with their pages. Press one to go to it. Line breaks, page numbers and other layout differences are not counted. The other file is read on this device and closed again. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsKeyFacts",
+      "type": "boolean",
+      "title": "Labs: Dates, amounts and duties",
+      "description": "List the dates and deadlines, amounts of money and percentages, duties and contact details in a PDF, each with its sentence and page. Press one to go to it, copy a list as a table, or save it to Notes. Found on this device by rules, without an assistant. Duties are found in English only. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTerms",
+      "type": "boolean",
+      "title": "Labs: Terms explained",
+      "description": "Rest on a term a PDF defines, or a short form such as SLA, to see the PDF's own words for it, with its page and a way there and back. The reading view marks the first use on each page, and More › Terms in this PDF lists them all. Found on this device; nothing is explained that the PDF does not define itself. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

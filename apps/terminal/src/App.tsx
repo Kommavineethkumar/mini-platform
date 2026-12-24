@@ -22,6 +22,7 @@ import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, sn
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
+import { useCommandLabs, type CommandLabs } from "./commandLabs";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
@@ -391,6 +392,7 @@ export function App() {
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
     onActivity: () => activityRefresh(),
+    onLogChange: () => commandLabs.current?.changed(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
     onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },
@@ -416,6 +418,11 @@ export function App() {
       reportPaste(text, token);
     },
   }), []);
+
+  /** Labs: Commands in this session, Keep the command in sight, Errors you can open (commandLabs.tsx). */
+  const commandLabs = useRef<CommandLabs | null>(null);
+  /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
+  const snipForm = useRef(0);
 
   // ---- Living seams (labs; seams.ts, CONTRACT § 5). A paste from another pane is kept here with a token the shell gets in its
   // place; only the person's press of Undo or Take the change in the seam's ledger sends `seam.undo` or `seam.update`, which
@@ -933,6 +940,7 @@ export function App() {
       case "broadcast": toggleBroadcast(); break;
       case "export": void exportSession(); break;
       case "snippets": openSnippets(); break;
+      case "commands": commandLabs.current?.toggleCommands(); break;
       default:
         if (sc.startsWith("tab")) { const k = tabsRef.current[Number(sc.slice(3)) - 1]; if (k) setTabs(tabsRef.current, k.key); }
         break;
@@ -1187,6 +1195,7 @@ export function App() {
       const prev = settingsRef.current;
       settingsRef.current = next;
       live.current.forEach((s) => { s.apply(next); });
+      commandLabs.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
@@ -1297,7 +1306,7 @@ export function App() {
     });
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      const sc = shortcutFor(e, OS, false);
+      const sc = shortcutFor(e, OS, false, settingsRef.current.labsCommandList);
       if (sc && sc !== "copy" && sc !== "paste") { e.preventDefault(); shortcut(sc); }
     };
     window.addEventListener("keydown", key);
@@ -1434,6 +1443,11 @@ export function App() {
   const noStart = busy || !!takenBanner;
   const run = activeId ? cmdRuns[activeId] : undefined;
   const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
+  const lists = useCommandLabs({
+    activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink,
+    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
+  });
+  commandLabs.current = lists;
   const actions = (
     <>
       {pill && (
@@ -1442,6 +1456,7 @@ export function App() {
           <Pill kind={pill.kind} dot={pill.kind === "progress"}>{pill.text}</Pill>
         </button>
       )}
+      {lists.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {/* Terminal or Chat: offered once a coding agent runs in this pane, and kept while Chat is showing. */}
@@ -1568,7 +1583,7 @@ export function App() {
             ))}
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory} />}
-            {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
+            {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
             {dryRun && <BarDryRunView run={dryRun} gap={GAP} />}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
@@ -1605,7 +1620,9 @@ export function App() {
         </div>
       </div>
 
-      {!compact && (
+      {lists.panel}
+      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
+      {!compact && !lists.open && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}</div>
           <div class="list" data-mini-region="sessions/list" data-mini-region-label="Session list">
@@ -1672,6 +1689,7 @@ export function App() {
             <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+            {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
           </>}

@@ -366,6 +366,10 @@ describe("the menu bar popover", () => {
     expect(named("Copy the answer")).toBeNull();
     await press("Try again");
     expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "Hi" });
+    // The picture that went with it is not kept here: the words alone would ask something else.
+    await open({ at: Date.now(), turns: [{ id: "q", who: "you", text: "What is this?", files: [{ name: "Copied picture", kind: "image" }] }, { id: "a", who: "mini", text: "No model is set up", state: "error" }] });
+    expect(root.querySelector(".mb-you-files")?.textContent).toBe("Copied picture");
+    expect(button("Try again")).toBeUndefined();
     if (own) Object.defineProperty(navigator, "clipboard", own); else Reflect.deleteProperty(navigator, "clipboard");
   });
 
@@ -487,6 +491,24 @@ describe("the menu bar popover", () => {
     expect(asks()).toEqual([{ kind: "ask", to: "agent", text: "And tomorrow?" }]);
     await act(async () => { answer({ ok: true }); await Promise.resolve(); });
     expect(box().value).toBe("");
+  });
+
+  it("sends held words into the run at once when asked, and keeps them held when it is too late", async () => {
+    await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ ...ASK, chat: turns(true) }); });
+    await show(model({ ...ASK, chat: turns(true) }));
+    await type("Shorter, please");
+    await act(() => { box().focus(); });
+    await key("Enter");
+    const now = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Send now")!;
+    await tap(now());
+    expect(send).toHaveBeenLastCalledWith({ kind: "steer", text: "Shorter, please" });
+    await act(async () => { answer({ ok: false, message: "Mini is just finishing. This goes next." }); await Promise.resolve(); });
+    expect(text()).toContain("This goes next");
+    expect(text()).toContain("Sends when Mini is done");
+    await tap(now());
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    expect(box().value).toBe("");
+    expect(text()).not.toContain("Sends when Mini is done");
   });
 
   it("says a run once in the conversation; the head adds only other work", async () => {

@@ -146,7 +146,7 @@ describe("toolbarItems", () => {
     expect([it["menu:newTab"]?.default, it.closeTab?.default, it.reader?.default]).toEqual(["menu", "menu", "menu"]);
     expect(byId({ ...base, reader: "ready" }).reader?.default).toBe("band");
     for (const kind of ["personal", "project", "private", "agent"]) {
-      expect(byId({ ...base, identity: { kind, label: kind, detail: kind } }).identity?.default).toBe(kind === "personal" ? "menu" : "band");
+      expect(byId({ ...base, identity: { kind, label: kind, detail: kind } }).identity?.default).toBe(kind === "personal" || kind === "private" ? "menu" : "band"); // private is already named in the address field
     }
     expect(it["menu:newTab"]?.shortcut).toBe("Mod+T");
     expect(it.closeTab?.shortcut).toBe("Mod+W");
@@ -211,6 +211,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, print: "Print…", web: false })).not.toContain("menu:print");
     expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
     expect(ids({ ...base, web: false })).not.toContain("zoom");
+    for (const id of ["menu:copyLink", "menu:openSystem"]) expect(ids({ ...base, web: false })).not.toContain(id);
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
   });
   it("carries Kept About This Page beside the page's actions, as the Browser's own menu does, on a web page only", () => {

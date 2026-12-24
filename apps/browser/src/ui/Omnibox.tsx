@@ -428,12 +428,12 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
         }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
             <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onAuxClick={(e) => openBehind(e, r)} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
-              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
+              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
           ); })}
-          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>{isApplePlatform() ? "↵" : <Kbd>Enter</Kbd>} switch tab</span></div> : (() => {
+          {searchingTabs ? <div class="sug-foot"><span><Kbd>↑</Kbd><Kbd>↓</Kbd> select</span><span><Kbd>{formatShortcut("Enter")}</Kbd> switch tab</span></div> : (() => {
             // Two hints at rest; the full list (Tab completes, Alt+Enter opens beside) lives in the footer's title and still works.
             const word = enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value));
             const enter = formatShortcut("Enter");

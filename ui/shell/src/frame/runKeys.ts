@@ -15,10 +15,11 @@ import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullS
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { LAST_APP, NEXT_APP, PREV_APP, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
-import { paletteOpen, windowAttended } from "../state/store";
+import { postDesktop } from "../state/occlusion";
+import { paletteOpen, windowAttended, windowMode } from "../state/store";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
 import { runCommandSoon } from "./commandsLoader";
 
@@ -59,12 +60,12 @@ export const runKeysOn = computed<RunKey[]>(() => {
 });
 
 /**
- * Moving between the open apps: to an app frame they always travel as a chord, on their default key too. An app built with an
+ * Moving between the open apps and into the sidebar: to an app frame they always travel as a chord, on their default key too. An app built with an
  * older SDK knows no name for them, and a chord needs none.
  */
-const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP];
+const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO];
 
-/** The commands a run key may run: the jumps to workspace 1..9, Make a stack and the open apps (F11 is not a binding). */
+/** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps and the sidebar (F11 is not a binding). */
 const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
 
 /**
@@ -88,11 +89,12 @@ export const runChordsOn = computed<RunChord[]>(() => {
 
 /**
  * Chords an app keeps for itself even when the person moved a run command onto one: the Terminal hands every Ctrl and Alt key to
- * the program it runs, Capital switches section with Alt+1..9 (apps/capital/src/shortcuts.ts). Ctrl+` is the exception: to a
- * terminal it is only another way to type Ctrl+Space, and a Terminal you could not leave by key would be a dead end.
+ * the program it runs, Capital switches section with Alt+1..9 (apps/capital/src/shortcuts.ts). Ctrl+` and Ctrl+Shift+` are the exception: to
+ * a terminal the first is only another way to type Ctrl+Space and the second is nothing, and a Terminal you could not leave by key would
+ * be a dead end.
  */
 export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
-  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.shift && !c.meta),
+  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta),
   "dev.mini.capital": (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
 };
 
@@ -142,6 +144,17 @@ export function runRunKey(key: string): boolean {
   if (!cmd) return false;
   runCommandSoon(cmd);
   tapKeyRun(cmd);
+  return true;
+}
+
+/**
+ * A run key pressed in a native web page, by the name the page gave it. Going to another app or workspace hides the page, and on Linux
+ * the hidden page kept the keyboard: the next press went nowhere. So this window's shell takes it.
+ */
+export function runPageRunKey(key: string): boolean {
+  const cmd = commandOfName(key);
+  if (!runRunKey(key)) return false;
+  if (windowMode.kind === "main" && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: "main" });
   return true;
 }
 

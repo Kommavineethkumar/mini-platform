@@ -26,6 +26,9 @@ const PLATFORM: ActionInfo[] = [
   platform("platform.reminder.set.v1", "local"),
   platform("platform.reminder.list.v1"),
   platform("platform.reminder.remove.v1", "local"),
+  platform("platform.launcher.get.v1"),
+  platform("platform.launcher.update.v1", "local"),
+  platform("platform.launcher.open.v1"),
 ];
 const APPS: ActionInfo[] = [action("notes.search.v1"), action("notes.create.v1", "local"), action("browser.navigate.v1", "external"), action("files.read.v1")];
 
@@ -66,6 +69,15 @@ describe("platform capabilities in the system prompt", () => {
     expect(text).toContain("platform__store__get__v1");
     for (const gone of ["platform__git__commit__v1", "platform__store__set__v1", "platform__store__delete__v1", "platform__web__fetch__v1", "platform__command__run__v1", "platform__notify__v1", "platform__reminder__set__v1"]) expect(text).not.toContain(gone);
     expect(systemPrompt(opts({ mode: "read" }), [...APPS, ...PLATFORM], 0)).not.toContain("platform__git__commit__v1");
+  });
+
+  it("teaches the launcher when it may change it, and that a new command asks first", () => {
+    const text = platformCapabilitiesBlock(PLATFORM, "ask").join("\n");
+    expect(text).toMatch(/^- Launcher: .*add a command.* Tools: platform__launcher__get__v1, platform__launcher__update__v1, platform__launcher__open__v1\.$/m);
+    expect(text).toMatch(/^- The launcher is the box Mod\+K opens\..*\{input\}.*asks them the first time.*runs nothing\.$/m);
+    const reads = platformCapabilitiesBlock(PLATFORM, "read").join("\n");
+    expect(reads).toContain("platform__launcher__open__v1");
+    expect(reads).not.toContain("platform__launcher__update__v1");
   });
 
   it("leaves the guide rule out when the guide tool is not offered", () => {

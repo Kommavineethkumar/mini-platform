@@ -92,14 +92,14 @@ export function ExtensionsPage() {
         {rows.map((r) => (
           <li key={r.label} class={`xh-alt${r.none ? " none" : ""}`} data-testid="extensions-row">
             <b class="xh-alt-t">{r.label}</b>
-            <span class="xh-alt-s">An extension of this kind {r.does}.</span>
+            <span class="xh-alt-s">{r.does[0]?.toUpperCase()}{r.does.slice(1)}.</span>
             {r.offers.length > 0
-              ? <div class="xh-row">{r.offers.map((o) => <Chip key={o.name} size="sm">{o.name} · {VIA[o.via]}</Chip>)}</div>
+              ? <div class="xh-row"><span class="xh-alt-s">In Mini:</span>{r.offers.map((o) => <Chip key={o.name} size="sm">{o.name} · {VIA[o.via]}</Chip>)}</div>
               : <span class="xh-alt-s xh-off">{r.none}</span>}
           </li>
         ))}
       </ul>}
-      <p class="xh-p xh-foot">Running extensions as guests, with what each may touch and an end date on every grant, is designed but not built.</p>
+      <p class="xh-p xh-foot">Running extensions inside Mini, with clear limits on what each one can reach, is planned but not ready yet.</p>
     </div></div>
   );
 }

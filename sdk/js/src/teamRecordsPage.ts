@@ -73,6 +73,8 @@ export interface PageStore {
   put(table: string, record: PageRecord): void;
   drop(table: string, id: string): void;
   flush(): Promise<void>;
+  /** One change to a shared record, for a caller that waits to hear whether it held: the app's own actions. Null removes. */
+  changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
 
@@ -80,13 +82,21 @@ const isRow = (r: unknown): r is PageRecord => isRecord(r) && typeof r.id === "s
 /** The id names the row and the time belongs to the change, so neither is part of what two people edit. */
 const valueOf = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordValue => value;
 
+/** Who added a record goes with it from the moment others can see it. An app that has a field of that name keeps its own. */
+const signed = (value: RecordValue, me: { id: string; name: string }): RecordValue => ("addedBy" in value ? value : { ...value, addedBy: me.name, addedById: me.id });
+/** What only this page works out, taken off again before a record is kept. */
+const plainOf = (record: PageRecord): RecordValue => {
+  const { mine, ...value } = valueOf(record);
+  return mine === undefined || typeof value.addedById !== "string" ? valueOf(record) : value;
+};
+
 /** The app's own store as the private side of the shared one. */
-function privateSide(own: PageStore, table: string): RecordStore {
+function privateSide(own: PageStore, table: string, me: () => { id: string; name: string }): RecordStore {
   let saving: Promise<void> | null = null;
   // Many records at once are saved together, and each call settles when they are stored.
   const saved = () => (saving ??= Promise.resolve().then(() => { saving = null; return own.flush(); }));
   return {
-    async load() { return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: valueOf(r), at: r.updatedAt })); },
+    async load() { return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueOf(r), me()), at: r.updatedAt })); },
     async set(id, value) { own.put(table, { createdAt: Date.now(), ...value, id, updatedAt: Date.now() }); await saved(); },
     async remove(id) { own.drop(table, id); await saved(); },
     // A change to the private records reaches the page from the app's own store, with the record it was (`watch` below).
@@ -109,11 +119,11 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       if (!shared()) return own.load(t);
       const rows = await team.store(t).load();
       given.set(t, new Map(rows.map((r) => [r.id, r.value])));
-      return rows.map((r) => ({ ...r.value, id: r.id, updatedAt: r.at ?? 0 }));
+      return rows.map((r) => ({ ...r.value, ...(typeof r.value.addedById === "string" ? { mine: r.value.addedById === team.me().id } : {}), id: r.id, updatedAt: r.at ?? 0 }));
     },
     put(t, record) {
       if (!shared()) { own.put(t, record); return; }
-      const value = valueOf(record), base = seen(t).get(record.id);
+      const base = seen(t).get(record.id), value = base ? plainOf(record) : signed(plainOf(record), team.me());
       seen(t).set(record.id, value);
       team.store(t).set(record.id, value, base).catch(undo);
     },
@@ -123,6 +133,16 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       team.store(t).remove(id).catch(undo);
     },
     flush: () => own.flush(),
+    async changeShared(t, id, record) {
+      // A page opened just for this has to know first whether sharing is still on and what this person may do.
+      await team.checked;
+      if (!shared()) throw new Error("These records are not shared.");
+      if (team.state().offline) throw new Error("The workspace cannot be reached right now, so nothing was changed. Try again later.");
+      if (!record) { await team.store(t).remove(id); seen(t).delete(id); return; }
+      const base = seen(t).get(id), value = base ? plainOf(record) : signed(plainOf(record), team.me());
+      await team.store(t).set(id, value, base);
+      seen(t).set(id, value);
+    },
     watch(fn) {
       tell = fn;
       own.watch((t, id, record) => { if (!shared()) fn(t, id, record); });
@@ -140,7 +160,9 @@ const OPEN_WAIT_MS = 2500;
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; doc?: Document }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>();
-  const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t); mine.set(t, s); return s; } });
+  let who = () => ({ id: "", name: "" });
+  const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
+  who = team.me;
   const store = pageStore(o.store, team, o.tables);
   mountTeamBar(team, o.doc ?? document);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);

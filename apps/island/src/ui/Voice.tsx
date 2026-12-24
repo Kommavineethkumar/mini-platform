@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { IslandModeEvent } from "@mini/sdk";
+import { reducedMotion } from "@mini/kit";
 import { isDown, isUp, shortcutLabel, detectPlatform } from "@mini/sdk/shortcut";
 import { closingSeconds, type VoiceCall, type VoiceFace } from "@mini/sdk/voice-session";
 import { isEndKey, isMuteKey, keyLabels } from "../core/keys";
@@ -51,6 +52,9 @@ function useClosingIn(closesAt: number | null): number | null {
   return closingSeconds(closesAt, now);
 }
 
+/** The person's text size (`--text-scale`): bigger words are wider, so fewer of them fit the bar. */
+const textScale = () => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale")) || 1;
+
 const orbLabel = (f: VoiceFace) => f === "listening" ? "Send what I said" : f === "thinking" ? "Working" : f === "muted" ? "Muted" : f === "starting" ? "Starting" : "Start listening";
 
 export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
@@ -60,25 +64,31 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const night = useRef<HTMLCanvasElement>(null);
   const aurora = useRef<HTMLCanvasElement>(null);
   const wave = useRef<HTMLCanvasElement>(null);
+  const status = useRef<HTMLSpanElement>(null);
+  const caption = useRef<HTMLSpanElement>(null);
   const orbBox = useRef<HTMLButtonElement>(null);
   const barUi = useRef<HTMLDivElement>(null);
   const stageUi = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
 
   useEffect(() => {
-    const els = { root: root.current!, night: night.current!, aurora: aurora.current!, wave: wave.current!, orbBox: orbBox.current!, barUi: barUi.current!, stageUi: stageUi.current! };
+    const els = { root: root.current!, night: night.current!, aurora: aurora.current!, wave: wave.current!, words: caption.current!, orbBox: orbBox.current!, barUi: barUi.current!, stageUi: stageUi.current! };
     const sc = new Scene(els);
     scene.current = sc;
     sc.inputs = () => feed.inputs();
     sc.setDark(document.documentElement.classList.contains("dark"));
     const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    sc.setStill(!!mq?.matches);
-    const onMq = () => sc.setStill(!!mq?.matches);
+    // Mini's own Reduce motion setting reaches this frame as html[data-motion], and may change while the orb is up.
+    const onMq = () => sc.setStill(reducedMotion());
+    onMq();
     mq?.addEventListener?.("change", onMq);
+    const motion = new MutationObserver(onMq);
+    motion.observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
 
     const follow = (e: IslandModeEvent) => {
       sc.setSafeLeft(e.safeLeft);
       els.root.style.setProperty("--safe-r", `${e.safeRight ?? 0}px`);
+      sc.setChip(e.chip.right + e.chip.width);
       els.root.style.setProperty("--chip-r", `${e.chip.right + e.chip.width}px`);
       if (e.phase === "start") {
         if (e.mode === "stage") sc.startFold(0, e.durationMs, e.reduceMotion);
@@ -92,6 +102,9 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
     const offFeed = feed.subscribe(() => { tick(); sc.wake(); });
     const ro = new ResizeObserver(() => sc.resize());
     ro.observe(els.root);
+    const captionSize = new ResizeObserver(() => sc.layWave());
+    captionSize.observe(status.current!);
+    captionSize.observe(els.words);
     const offTheme = mini.on("theme", (t: string) => sc.setDark(t === "dark"));
     const offVis = mini.on("visibility", (v: boolean) => sc.setVisible(!!v));
     const onDoc = () => sc.wake();
@@ -119,8 +132,9 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
     window.addEventListener("blur", blur);
     sc.wake();
     return () => {
-      offEv(); offMode(); offFeed(); ro.disconnect(); offTheme(); offVis();
+      offEv(); offMode(); offFeed(); ro.disconnect(); captionSize.disconnect(); offTheme(); offVis();
       mq?.removeEventListener?.("change", onMq);
+      motion.disconnect();
       document.removeEventListener("visibilitychange", onDoc);
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
@@ -137,7 +151,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const stage = modes.state.target === "stage";
   const label = shortcutLabel(s.shortcut.accelerator || "Mod+Shift+Space", detectPlatform());
   const words = s.text.split(/\s+/).filter(Boolean);
-  const barMax = Math.max(14, Math.floor((window.innerWidth - 296 - 12 - 76) / 7.6));
+  const barMax = Math.max(14, Math.floor((window.innerWidth - 296 - 12 - 76) / (7.6 * textScale())));
   const start = tailStart(words, barMax);
   const act = s.action;
   const runAction = () => (act?.id === "settings" ? openSettings() : call("retry"));
@@ -165,8 +179,8 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
 
       <div ref={barUi} class="vi-bar">
         <div class="vi-cap">
-          <span class="vi-status">{statusText}</span>
-          <span class="vi-text"><Words words={words.slice(start)} from={start} /></span>
+          <span ref={status} class="vi-status">{statusText}</span>
+          <span ref={caption} class="vi-text"><Words words={words.slice(start)} from={start} /></span>
         </div>
         <div class="vi-bar-btns">
           {slotButton("vi-btn")}

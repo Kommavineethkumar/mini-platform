@@ -229,7 +229,7 @@ export const DEFAULT_KEYS: Readonly<Record<string, string>> = {
 export const MENUBAR_COMMAND = "openMenubar";
 /**
  * Keys that differ by platform, and run through the shared dispatch (a "run", not a hand-written handler): "Make a stack", "Back
- * to the last app", the menu bar window and the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have
+ * to the last app", "Go to the sidebar", the menu bar window and the jump to workspace N. Ctrl+N is the Mac's (Cmd+N is "new"); Windows and Linux have
  * no free Ctrl+digit, so Alt+N.
  */
 export const WORKSPACE_JUMPS = 9;
@@ -238,6 +238,8 @@ export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
 export const LAST_APP = "openapps.last";
 export const NEXT_APP = "openapps.next";
 export const PREV_APP = "openapps.prev";
+/** Into the sidebar with the keyboard, and back out (frame/sidebarKey.ts). */
+export const SIDEBAR_GO = "sidebar.go";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
   const mac = os === "mac";
   return {
@@ -245,6 +247,7 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     // Control on every platform: ⌘` is the Mac's own, for its windows.
     [LAST_APP]: "Ctrl+`",
     [MENUBAR_COMMAND]: mac ? "Ctrl+Mod+M" : "Mod+Alt+J",
+    [SIDEBAR_GO]: "Ctrl+Shift+`",
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
 }
@@ -500,6 +503,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "openSettings", title: "Open Settings", sub: "Every setting, with search", keywords: ["settings", "preferences"] },
   { name: "openShortcuts", title: "Keyboard shortcuts", sub: "The sheet of keys", keywords: ["keys", "shortcuts", "help"] },
   { name: "toggleSidebar", title: "Show or hide the sidebar", keywords: ["sidebar", "hide", "show"] },
+  { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list"] },
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
   { name: LAST_APP, title: "Back to the last app", sub: "The app you were in before this one", keywords: ["switch app", "open apps", "last app", "previous", "recent"] },
   { name: NEXT_APP, title: "Next open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
@@ -524,7 +528,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
 const GROUP_ORDER = ["The bar and Mini", "Panes", "Layout", "Workspaces", "Windows", "Voice and Lasso", "More"];
 export function groupOf(name: string): string {
   if (/^(pane\.|closeView$|detachPane$|openAsApp$|reloadView$)/.test(name)) return "Panes";
-  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
+  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|sidebar\.go$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and Lasso";
@@ -535,7 +539,7 @@ export function groupOf(name: string): string {
 function targetOf(name: string): MapTarget {
   const pane = /^pane\.focus\.(\d+)$/.exec(name);
   if (pane) return { kind: "pane", index: Number(pane[1]) };
-  if (/^(toggleSidebar$|focusMode$|peekSidebar$|rooms\.|openapps\.|workspace)/.test(name)) return { kind: "sidebar" };
+  if (/^(toggleSidebar$|sidebar\.go$|focusMode$|peekSidebar$|rooms\.|openapps\.|workspace)/.test(name)) return { kind: "sidebar" };
   if (/^(togglePalette$|openPalette$|voice$|quickStyle\.|openInbox$|toggleAgent$|openShortcuts$|openSettings$)/.test(name)) return { kind: "band" };
   return { kind: "window" };
 }

@@ -4,7 +4,7 @@ import type { OsKind } from "./settings";
 export type Shortcut =
   | "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history"
   | "newTab" | "splitRight" | "splitDown" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
-  | "prevPrompt" | "nextPrompt" | "chatView" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown"
+  | "prevPrompt" | "nextPrompt" | "commands" | "chatView" | "broadcast" | "export" | "snippets" | "focusLeft" | "focusRight" | "focusUp" | "focusDown"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -17,7 +17,7 @@ export function shortcutLabel(sc: Shortcut, os: OsKind): string {
     nextPane: ["⌘]", "Ctrl+Shift+]"], prevPane: ["⌘[", "Ctrl+Shift+["], nextTab: ["⌘⇧]", "Ctrl+PgDn"], prevTab: ["⌘⇧[", "Ctrl+PgUp"],
     prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
     snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
-    askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"],
+    commands: ["⌘⇧O", "Ctrl+Shift+O"], askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"],
   };
   const v = L[sc];
   return v ? v[m ? 0 : 1] : "";
@@ -35,8 +35,9 @@ export const pasteChord = (e: KeyLike, os: OsKind): boolean =>
  * belongs to the shell (Ctrl+F forward-char, Ctrl+K kill-line, Ctrl+C interrupt).
  * `hasSelection` makes Copy a shortcut only when there is something to copy; without it Ctrl+Shift+C does nothing special.
  * On Windows plain Ctrl+C also copies while text is selected, as Windows Terminal does; with nothing selected it still stops the program.
+ * `commandList` (Labs, Commands in this session) adds its shortcut; without it that chord means nothing here.
  */
-export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean): Shortcut | null {
+export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, commandList = false): Shortcut | null {
   if (e.type && e.type !== "keydown") return null;
   const k = e.key.toLowerCase();
   // Command history is Ctrl+Alt+R on every OS: plain Ctrl+R must stay the shell's own reverse search, and ⌘R reloads the view.
@@ -53,6 +54,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean): Shor
   if (!mod) return null;
   // On macOS Shift is a separate modifier; on the others Shift is already part of the chord.
   const shift = os === "mac" ? e.shiftKey : false;
+  if (commandList && k === "o" && e.shiftKey) return "commands";
   if (os === "mac" && shift) {
     if (k === "a") return "askAgent";
     if (k === "g") return "findPrev";

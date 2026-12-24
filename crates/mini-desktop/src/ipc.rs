@@ -19,8 +19,13 @@ pub const MAX_TRANSFER_VIEWS: usize = 4;
 /// `runtime.send`, `glass` and `glance` alone may be larger than [`MAX_BODY`]: they carry up to [`MAX_TRANSFER_VIEWS`] transfers,
 /// [`crate::glass::MAX_PANELS`] panels, or a glance model with the conversation held in the menu bar.
 const MAX_RUNTIME_BODY: usize = MAX_TRANSFER_VIEWS * MAX_TRANSFER_JSON + 1024;
-/// The envelope holds the message as a JSON string, so every quote in it is escaped.
-const MAX_ENVELOPE: usize = 2 * MAX_RUNTIME_BODY + 256;
+/// A `glance.act` that asks Mini's agent something may carry what the person copied (`act.files`, base64; the shell keeps them
+/// under `GLANCE_FILES_B64` in ui/shell/src/state/glanceFiles.ts). Nothing else may be this long.
+const MAX_ASK_BODY: usize = 2 * 1024 * 1024;
+/// How such a message starts, as the shell writes it: a longer message that starts any other way is refused unread.
+const ASK_START: &str = r#"{"type":"glance.act","#;
+/// The envelope holds the message as a JSON string, so every quote in it is escaped; base64 has none.
+const MAX_ENVELOPE: usize = MAX_ASK_BODY + 2 * MAX_RUNTIME_BODY + 256;
 const MAX_REASON: usize = 200;
 /// How wide a `stage` strip or a `grow` step may be asked for (the window code clamps further).
 const MAX_STEP: f64 = 16_000.0;
@@ -975,6 +980,14 @@ fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
     Ok(ShellIpc::OverlayRects { seq, region: Region { boxes, modal, keyboard } })
 }
 
+/// Whether a `glance.act` is a message to Mini's agent that carries files; its other parts still have to be small.
+fn ask_with_files(v: &Value) -> bool {
+    let Some(act) = v.get("act") else { return false };
+    let Some(files) = act.get("files").and_then(Value::as_array) else { return false };
+    let text = act.get("text").and_then(Value::as_str).map_or(0, str::len);
+    act.get("kind").and_then(Value::as_str) == Some("ask") && act.get("to").and_then(Value::as_str) == Some("agent") && !files.is_empty() && text <= MAX_BODY
+}
+
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
 /// `{"type":"window","op":"title","value":"…"}`, `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}`,
 /// `{"type":"window","op":"appearance","value":"system|light|dark"}`, `{"type":"openExternal","url":"https://…"}`,
@@ -984,12 +997,17 @@ fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
 /// `runtime.absorbed`, `runtime.focus` and `runtime.pull`; and `glass` (see [`ShellIpc`]).
 /// Anything else is an error (and is ignored).
 pub fn parse(body: &str) -> MiniResult<ShellIpc> {
-    if body.len() > MAX_RUNTIME_BODY {
+    if body.len() > MAX_ASK_BODY || (body.len() > MAX_RUNTIME_BODY && !body.starts_with(ASK_START)) {
         return Err(MiniError::invalid("That message is too large."));
     }
     let v: Value = serde_json::from_str(body).map_err(|_| MiniError::invalid("That message is not JSON."))?;
     let kind = v.get("type").and_then(|t| t.as_str());
-    if body.len() > MAX_BODY && !matches!(kind, Some("runtime.send" | "glass" | "glance")) {
+    let long = match kind {
+        Some("runtime.send" | "glass" | "glance") => body.len() <= MAX_RUNTIME_BODY,
+        Some("glance.act") => ask_with_files(&v),
+        _ => false,
+    };
+    if body.len() > MAX_BODY && !long {
         return Err(MiniError::invalid("That message is too large."));
     }
     match kind {
@@ -1493,6 +1511,26 @@ mod tests {
         assert!(matches!(parse(&format!(r#"{{"type":"glance","model":{{"v":1,"pad":"{long}"}}}}"#)).unwrap(), ShellIpc::Glance { .. }));
         assert!(parse(&format!(r#"{{"type":"glance","model":{{"v":1,"pad":"{long}{long}"}}}}"#)).is_err());
         assert!(parse(&format!(r#"{{"type":"glance.act","id":"g1","act":{{"kind":"ask","text":"{long}"}}}}"#)).is_err());
+    }
+
+    #[test]
+    fn only_a_message_to_the_agent_with_files_may_be_long() {
+        let msg = |act: Value| {
+            // The order the shell writes: `type` first.
+            format!(r#"{{"type":"glance.act","id":"g1","act":{act}}}"#)
+        };
+        let file = |n: usize| serde_json::json!({ "name": "Copied picture", "mimeType": "image/png", "data": "A".repeat(n) });
+        let ask = |to: &str, files: Vec<Value>| serde_json::json!({ "kind": "ask", "to": to, "text": "what is this?", "files": files });
+        let big = msg(ask("agent", vec![file(600_000), file(600_000), file(600_000)]));
+        assert!(matches!(parse(&big).unwrap(), ShellIpc::GlanceAct { .. }));
+        let nonce = "a".repeat(64);
+        assert_eq!(open_envelope(&serde_json::json!({ "n": nonce, "m": big }).to_string(), &nonce).as_deref(), Some(big.as_str()));
+        assert!(parse(&msg(ask("agent", vec![file(MAX_ASK_BODY)]))).is_err(), "over the limit");
+        assert!(parse(&msg(ask("notes", vec![file(20_000)]))).is_err(), "only the agent takes files");
+        assert!(parse(&msg(serde_json::json!({ "kind": "decide", "id": "r1", "decision": "allow", "files": [file(20_000)] }))).is_err());
+        assert!(parse(&msg(serde_json::json!({ "kind": "ask", "to": "agent", "text": "x".repeat(20_000), "files": [file(4)] }))).is_err(), "the words stay short");
+        assert!(parse(&msg(serde_json::json!({ "kind": "ask", "to": "agent", "text": "x", "files": [], "pad": "p".repeat(20_000) }))).is_err());
+        assert!(parse(&serde_json::json!({ "type": "runtime.send", "pad": "p".repeat(MAX_RUNTIME_BODY + 1) }).to_string()).is_err());
     }
 
     #[test]

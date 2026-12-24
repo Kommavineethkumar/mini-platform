@@ -40,6 +40,8 @@ SetCompressor /SOLID lzma
 !define AUMID_KEY "Software\Classes\AppUserModelId\${AUMID}"
 ; A mini://open?app=...&view=... link clicked in another program starts mini.exe with the address as its one argument.
 !define URL_KEY "Software\Classes\mini"
+!define AI_URL_KEY "Software\Classes\ai"
+!define AI_URL_NAME "URL:Mini Agent link"
 !define WV2_CLIENT "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define WV2_URL "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 !define WV2_PAGE "https://developer.microsoft.com/microsoft-edge/webview2/"
@@ -315,6 +317,16 @@ Section "Mini" SecMain
   WriteRegStr HKCU "${URL_KEY}" "URL Protocol" ""
   WriteRegStr HKCU "${URL_KEY}\DefaultIcon" "" "$INSTDIR\mini.ico"
   WriteRegStr HKCU "${URL_KEY}\shell\open\command" "" '"$INSTDIR\mini.exe" "%1"'
+  ; ai: links (a chat in the Agent). A short name another program may use too: when one has it, it keeps it.
+  ReadRegStr $0 HKCR "ai\shell\open\command" ""
+  ReadRegStr $1 HKCU "${AI_URL_KEY}" ""
+  ${If} $0 == ""
+  ${OrIf} $1 == "${AI_URL_NAME}"
+    WriteRegStr HKCU "${AI_URL_KEY}" "" "${AI_URL_NAME}"
+    WriteRegStr HKCU "${AI_URL_KEY}" "URL Protocol" ""
+    WriteRegStr HKCU "${AI_URL_KEY}\DefaultIcon" "" "$INSTDIR\mini.ico"
+    WriteRegStr HKCU "${AI_URL_KEY}\shell\open\command" "" '"$INSTDIR\mini.exe" "%1"'
+  ${EndIf}
   DeleteRegKey HKCU "${UNINST_KEY}" ; nothing of an older entry stays behind
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
@@ -577,6 +589,10 @@ Section "Uninstall"
   DeleteRegKey HKCU "Software\${APP}"
   DeleteRegKey HKCU "${AUMID_KEY}"
   DeleteRegKey HKCU "${URL_KEY}"
+  ReadRegStr $0 HKCU "${AI_URL_KEY}" ""
+  ${If} $0 == "${AI_URL_NAME}"
+    DeleteRegKey HKCU "${AI_URL_KEY}"
+  ${EndIf}
   ; Background Mini (AK20): "Start Mini at login" lives in the per-user Run key.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Mini"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
