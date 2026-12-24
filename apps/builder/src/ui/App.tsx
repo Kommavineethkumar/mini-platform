@@ -56,6 +56,7 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { sendsOn } from "../core/app/sends";
+import { onSourcesPackaging, sourcesOn } from "../core/app/sourcesSwitch";
 import { showsOn } from "../core/app/shows";
 import { StorageNote } from "./StorageNote";
 import { StartScreen, appName, duplicateName, hasRecentWork } from "./StartScreen";
@@ -429,6 +430,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
   const [loadedActions, setLoadedActions] = useState<InstalledAction[] | undefined>(host.actions);
+  // Choose what an app reads (Labs): asked when an app is packaged, so it is the switch as it is then.
+  onSourcesPackaging(() => ({ offer: sourcesOn(labs()), catalog: readCatalog(loadedActions) }));
   useEffect(() => {
     if (host.actions) { setLoadedActions(host.actions); return; }
     if (!host.actionsPromise) return;

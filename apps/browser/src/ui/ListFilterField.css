@@ -6,7 +6,7 @@
 .lff-input:placeholder-shown { text-overflow: ellipsis; }
 .lff-input::-webkit-search-cancel-button { display: none; }
 .lff-count { flex: none; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
-.lff-key { flex: none; font-family: var(--mono); font-size: var(--fs-micro); color: var(--faint); padding: 0 var(--sp-1); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair); }
+.lff-key { flex: none; font-family: var(--mono); font-size: var(--fs-micro); color: var(--muted); padding: 0 var(--sp-1); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair); }
 .lff-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: var(--sp-15) 0 var(--sp-2); }
 .lff-empty { padding: var(--sp-3) var(--sp-2); text-align: center; color: var(--muted); font-size: var(--fs-sm); display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); }
 @media (forced-colors: active) { .lff { border: 1px solid CanvasText; } }
