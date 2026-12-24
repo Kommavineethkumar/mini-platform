@@ -55,11 +55,11 @@ it("retries unreadable Release gates without treating missing data as an empty m
     const gates = need([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "Release gates");
     await act(() => gates.click());
     await vi.waitFor(() => expect(host.textContent).toContain("Milestones temporarily unavailable"));
-    expect(host.textContent).not.toContain("No active milestones.");
+    expect(host.textContent).not.toContain("No active milestones");
     const retry = need([...host.querySelectorAll("button")].find(button => button.textContent === "Retry release gates"), "Retry release gates");
     patched.mockClear();
     await act(() => { retry.click(); retry.click(); });
-    await vi.waitFor(() => expect(host.textContent).toContain("No active milestones."));
+    await vi.waitFor(() => expect(host.textContent).toContain("No active milestones"));
     expect(host.textContent).not.toContain("Milestones temporarily unavailable");
     expect(milestoneRead).toHaveBeenCalledTimes(2);
     expect(mocks.call).toHaveBeenCalledTimes(2);

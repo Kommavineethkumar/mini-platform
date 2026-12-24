@@ -31,7 +31,7 @@ To add one, write it in `tasks.ts`: what the person says, what is in their Mini,
 
 ### With a real model
 
-`pnpm eval:agent --live` follows the rules under "Live evals" below: `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND` (`anthropic` or `codex`) and `HARNESS_EVAL_BUDGET_TOKENS`, plus the backend's own sign-in. Once through is roughly 2.5 million input tokens. `HARNESS_EVAL_ONLY="add to a list,Safety"` runs a few tasks or a group. It leaves out the tasks whose script misbehaves on purpose. **Nobody has run this mode yet**, so treat its first run as a test of the mode too.
+`pnpm eval:agent --live` follows the rules under "Live evals" below: `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND` (`anthropic` or `codex`) and `HARNESS_EVAL_BUDGET_TOKENS`, plus the backend's own sign-in. Once through is roughly 2.5 million input tokens. `HARNESS_EVAL_ONLY="add to a list,Safety"` runs a few tasks or a group. It leaves out the tasks whose script misbehaves on purpose. `tasks.test.ts` plays it offline through the provider's wire format, but **nobody has run it on a real provider yet**, so treat its first run as a test of the mode too.
 
 ## Scenarios
 
@@ -48,6 +48,14 @@ Add scenarios to the topic files and register new topic files in `harness-eval.t
 ## Long work
 
 `long-work.ts` holds jobs that go wrong halfway: the connection is gone for a minute, one job fills the model's window, Mini closes while the model answers, an answer is cut at its length limit, and so on. Storage has the host's own 1 MiB limit on one value and time is simulated (`inTime`), so a ten-minute outage runs in moments. A job passes only when the run ends with the whole answer. `open` in that file lists the ones Mini does not manage yet; they run as `it.fails`, so the change that mends one has to take it off the list.
+
+## Cost
+
+`cost-eval.ts` plays six jobs through the real loop and `cost-model.ts` prices the requests they made, laid out as the host sends them to Anthropic and by its published cache rules (an entry is written at each mark; a read looks back 20 positions). Tokens are the loop's own estimate of 3.5 characters each, a write counts 1.25 and a read 0.1 of a fresh token. Use it to compare two versions of the agent, never as a bill: no provider is called. To compare with `main`, copy the three `cost-*` files into a worktree of it and run the same command there.
+
+```sh
+EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts
+```
 
 ## Provider-neutral gate
 
