@@ -1037,7 +1037,7 @@ function ManagedConnection({ c, account, status }: { c: Ctx; account: AccountNod
   const retry = () => act.run(async () => {
     try { await api.refreshAccount(account.id); } finally { await refreshContexts(); }
   });
-  return <Frame title={pending ? "Waiting for device approval" : "Your portal is offline"}
+  return <Frame title={pending ? "Waiting for device approval" : "Your Portal is offline"}
     sub={pending ? "Ask an organisation administrator to approve this device in Portal → Devices → Waiting for approval. Then choose Check Portal again."
       : "Mini can’t confirm this Portal’s workspaces right now. Your current workspace stays open."}
     left={stepText(c)} right={<><Button kind="ghost" disabled={act.busy} onClick={c.back}>Back</Button>
@@ -1354,6 +1354,9 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
     })();
   }, [cat.data]);
 
+  // No catalog, nothing to install: finish anyway and say why, instead of turning for ever.
+  useEffect(() => { if (cat.error && !cat.data && !started.current) setPhase("done"); }, [cat.error, cat.data]);
+
   const [inventory, setInventory] = useState<"ready" | "checking" | "failed">("ready");
   const inventoryFlight = useRef(false);
   const inventoryView = useRef(true);
@@ -1385,7 +1388,8 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   const total = Object.keys(rows).length;
   const settled = settledCount(rows);
   const ready = Object.values(rows).filter((v) => v === "installed").length;
-  const busy = phase === "running" || phase === "review" || !cat.data;
+  // "All set" is only ever said once the work is over: before it starts there is a moment with a catalog and no work yet.
+  const busy = phase !== "done";
   // Fifteen seconds: the sentence kept on the first screen is applied here, once the starter apps are in.
   const fifteen = useMemo(() => (labFifteen.value ? readPending() : null), []);
   const fifteenPlan = useLoad(async () => {
@@ -1406,8 +1410,8 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   const steps = c.info.total - 1;
   useEffect(() => { c.onCheer?.(!busy); return () => c.onCheer?.(false); }, [busy]);
   return (
-    <Frame title={busy ? "Setting up Mini" : "You’re all set"} sub={busy ? "Installing your starter apps. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings."}
-      left={busy ? <span class="onb-count">{settled} of {total} apps</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
+    <Frame title={busy ? "Setting up Mini" : "You’re all set"} sub={busy ? "Installing your starter apps." : "Mini is ready. Change anything in Settings."}
+      left={busy ? <span class="onb-count">{total ? `${settled} of ${total} apps` : ""}</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
       lead={busy ? <span class="onb-mark busy" aria-hidden="true"><Spinner size={18} color="var(--on-accent)" /></span> : <span class="onb-cheer"><span class="onb-burst" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i style={{ "--a": `${i * 30}deg`, "--d": `${(i % 3) * 40}ms` }} />)}</span><Tile icon="check" size={44} radius={13} color="var(--ok-ink)" bg="var(--ok-wash)" /></span>}
       right={busy ? <Button kind="ghost" onClick={c.back} disabled>Back</Button>
         : <><Button kind="ghost" onClick={c.back} disabled={finishing.busy}>Back</Button><Button kind="primary" onClick={finish} disabled={finishing.busy}>{fifteenRoom && fifteenRoom.id === "room" ? `Open ${fifteenRoom.name}` : dash ? "Open Dashboard" : "Start using Mini"}<Icon name="right" size={13} /></Button></>}>
@@ -1456,6 +1460,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
         {!busy && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
         {!busy && labMoving.value && apps.some((a) => a.id === "dev.mini.browser") && <Button size="sm" icon="box" onClick={() => { finish(); c.navigate("moving"); }}>Move in from another browser</Button>}
       </div>
+      {!cat.data && cat.error && <ErrorNote error={cat.error} />}
       {errors.map((n) => <ErrorNote error={n} />)}
       {reviews && <CombinedReview reviews={reviews} onClose={() => finishReview([], true)} onDone={(failed) => finishReview(failed, false)} />}
     </Frame>
