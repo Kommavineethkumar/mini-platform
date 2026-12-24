@@ -9,12 +9,19 @@ import { SETTINGS } from "../../frame/palette/settingRows";
 import type { SettingEntry } from "../../frame/palette/settingWords";
 import { colorFilterPref, setColorFilter, setIconPack, setTargets, targetsPref, type ColorFilter, type Targets } from "../../state/appearance";
 import { rowHere } from "../../state/desktopWords";
+import { loadCommands } from "../../frame/commandsLoader";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
+import { gesturePrefs, saveGestures } from "../../state/gestures";
+import { GESTURE_DEFAULTS, PRESSES, STEP_CHOICES, SWIPES, pressOf, setPress, setSwipe, swipeOf, type StepTarget } from "../../state/gesturesModel";
 import { GLASS_DEFAULTS, lookPref, setLook, type Look } from "../../state/glass";
 import { DEFAULT_ICON_PACK, ICON_PACKS, iconPack, type IconPack } from "../../state/iconPacks";
+import { BELL_KEY } from "../../state/inboxBell";
 import { LAYOUT_MODES, layoutMode, setLayoutMode, type LayoutMode } from "../../state/layoutMode";
 import { DETAILS_KEY, DND_MIRROR_KEY } from "../../state/notificationsLogic";
 import { isDesktop } from "../../state/popWindows";
+import { labHyper } from "../../state/labs";
+import { saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
+import { bindingOf, buildCatalog, formatChord, resetTo, type Overrides } from "../../state/shortcutsModel";
 import { DEFAULT_LAYOUT, detachedSidebarScope, setDetachedSidebarScope, type DetachedSidebarScope } from "../../state/sidebar";
 import { START_IN_STRIP_KEY } from "../../state/stageModeModel";
 import { DASHBOARD_APP_ID, DASHBOARD_START } from "../../state/startPage";
@@ -85,16 +92,29 @@ const SHELL: readonly Known[] = [
   { id: "layout-mode", section: "general", row: "layout-mode", title: "Layout mode", value: () => layoutMode.value, dflt: () => "shell", text: named(LAYOUT_MODES), set: (v) => setLayoutMode(v as LayoutMode) },
   core("notification-details", "notifications", "Show details in notifications", DETAILS_KEY, false, isDesktop),
   core("follow-dnd", "notifications", "Follow Do Not Disturb", DND_MIRROR_KEY, true, isDesktop),
+  core("inbox-waiting", "notifications", "Count only what waits on you", BELL_KEY, false),
   { id: "tab-tidy-offer", section: "tabs", row: "tab-tidy-offer", title: "Offer to tidy untouched tabs", value: () => tidyOfferMin.value, dflt: () => TIDY_OFFER_MIN, text: (v) => (v === 0 ? "Off" : `${v} tabs`), set: (v) => setTidyOfferMin(Number(v)) },
 ];
 
 /** What the Browser and Voice keep for their pages in Settings; undefined where the app is not here, or could not be read. */
-export interface AppFacts { browser?: Record<string, unknown>; voice?: Record<string, unknown> }
+export interface AppFacts {
+  browser?: Record<string, unknown>; voice?: Record<string, unknown>;
+  /** What each action a key or a gesture runs is called. Read only when one of them was changed. */
+  actions?: ReadonlyMap<string, string>;
+}
 
-export async function loadChangedFacts(): Promise<AppFacts> {
-  const read = (id: string) => (appById.peek().has(id) ? api.settings(id).catch(() => undefined) : undefined);
-  const [browser, voice] = await Promise.all([read(BROWSER_APP), read(VOICE_APP_ID), loadSettingFacts(false)]);
-  return { browser, voice };
+const readActions = async (): Promise<ReadonlyMap<string, string> | undefined> => {
+  if (!Object.keys(shortcutPrefs.peek().overrides).length && !Object.keys(gesturePrefs.peek().presses).length) return undefined;
+  const m = await loadCommands().catch(() => undefined);
+  const list = buildCatalog(m?.PALETTE_COMMANDS ?? [], (n) => !m || Object.hasOwn(m.COMMANDS, n), [...appById.peek().values()].map((a) => ({ id: a.id, name: a.manifest.name })));
+  return new Map(list.map((e) => [e.cmd, e.title]));
+};
+
+/** `section`: only what its rows need. */
+export async function loadChangedFacts(section?: string): Promise<AppFacts> {
+  const read = (id: string, at: string) => ((!section || section === at) && appById.peek().has(id) ? api.settings(id).catch(() => undefined) : undefined);
+  const [browser, voice, actions] = await Promise.all([read(BROWSER_APP, "tabs"), read(VOICE_APP_ID, "voice"), !section || section === "shortcuts" ? readActions() : undefined, loadSettingFacts(false)]);
+  return { browser, voice, actions };
 }
 
 const plural = (one: string) => (v: Value) => (v === 0 ? "Off" : `${v} ${v === 1 ? one : `${one}s`}`);
@@ -129,11 +149,38 @@ function appRows(facts: AppFacts): Known[] {
   ];
 }
 
+const HYPER_CAPS: Known = { id: "hyper-caps", section: "shortcuts", row: "hyper-caps", title: "Caps Lock is Hyper", text: onOff, value: () => (labHyper.value ? shortcutPrefs.value.capsHyper : null), dflt: () => false,
+  set: (v) => saveShortcutPrefs({ ...shortcutPrefs.peek(), capsHyper: v === true }) };
+const NOTHING = "none";
+const stepText = oneOf(STEP_CHOICES);
+/** An action by its name; one that is gone now (its app was removed) is still a change that can be put back. */
+const actionText = (facts: AppFacts, cmd: string) => facts.actions?.get(cmd) ?? (cmd.startsWith("row:") ? "Something in the launcher" : "An action that is not here now");
+const gestureRows = (facts: AppFacts): Known[] => [
+  ...SWIPES.map((g): Known => ({ id: `gesture-${g.id}`, section: "shortcuts", row: `gesture-${g.id}`, title: g.title, text: stepText,
+    value: () => swipeOf(gesturePrefs.value, g.id) ?? NOTHING, dflt: () => GESTURE_DEFAULTS.swipes[g.id] ?? NOTHING,
+    set: (v) => saveGestures(setSwipe(gesturePrefs.peek(), g.id, v === NOTHING ? null : (v as StepTarget))) })),
+  ...PRESSES.map((g): Known => ({ id: `gesture-${g.id}`, section: "shortcuts", row: `gesture-${g.id}`, title: g.title, text: (v) => (v === NOTHING ? "Do nothing" : actionText(facts, String(v))),
+    value: () => pressOf(gesturePrefs.value, g.id) ?? NOTHING, dflt: () => GESTURE_DEFAULTS.presses[g.id] ?? NOTHING,
+    set: (v) => saveGestures(setPress(gesturePrefs.peek(), g.id, v === NOTHING ? null : String(v))) })),
+];
+
+const KEY = "key:";
+const keysText = (overrides: Overrides, cmd: string) =>
+  (["key", "hyper"] as const).flatMap((slot) => { const c = bindingOf(overrides, cmd, slot, { os: shortcutOs, hyper: labHyper.value }); return c ? [formatChord(c, shortcutOs)] : []; }).join(" and ") || "No key";
+/** One action whose key was changed. Its value is what the person set, written out, so Undo gives back exactly that; "" is the key it came with. */
+const keyRow = (facts: AppFacts, cmd: string): Known => ({
+  id: `${KEY}${cmd}`, section: "shortcuts", row: "shortcuts-list", title: actionText(facts, cmd), dflt: () => "",
+  text: (v) => keysText(v ? { [cmd]: JSON.parse(String(v)) as Overrides[string] } : {}, cmd),
+  // A change that shows nothing here (a Hyper key while that lab is off) is not listed.
+  value: () => { const own = shortcutPrefs.value.overrides[cmd]; return own && keysText({ [cmd]: own }, cmd) !== keysText({}, cmd) ? JSON.stringify(own) : null; },
+  set: (v) => { const p = shortcutPrefs.peek(), rest = resetTo(p.overrides, cmd); return saveShortcutPrefs({ ...p, overrides: v ? { ...rest, [cmd]: JSON.parse(String(v)) as Overrides[string] } : rest }); },
+});
+
 export interface ChangedSetting { id: string; section: string; row: string; title: string; now: string; dflt: string; value: Value; back: Value }
 
 /** Sections in the order of the side list. */
-const ORDER = ["general", "tabs", "appearance", "notifications", "voice", "privacy"];
-const all = (facts: AppFacts): Known[] => [...SETTINGS.flatMap(fromEntry), ...SHELL, ...appRows(facts)].sort((a, b) => ORDER.indexOf(a.section) - ORDER.indexOf(b.section));
+export const ORDER: readonly string[] = ["general", "tabs", "shortcuts", "appearance", "notifications", "voice", "privacy"];
+const all = (facts: AppFacts): Known[] => [...SETTINGS.flatMap(fromEntry), ...SHELL, ...appRows(facts), ...gestureRows(facts), HYPER_CAPS, ...Object.keys(shortcutPrefs.value.overrides).map((cmd) => keyRow(facts, cmd))].sort((a, b) => ORDER.indexOf(a.section) - ORDER.indexOf(b.section));
 
 /** The settings that are not how Mini came, in the order of the side list. Read while drawing, it follows every change the shell hears. */
 export function changedSettings(facts: AppFacts): ChangedSetting[] {
@@ -146,8 +193,8 @@ export function changedSettings(facts: AppFacts): ChangedSetting[] {
 
 /** Sets one setting to `v` by its own setter. False: it was not kept. */
 export async function putSetting(id: string, v: Value, facts: AppFacts): Promise<boolean> {
-  const known = all(facts).find((k) => k.id === id);
+  const known = id.startsWith(KEY) ? keyRow(facts, id.slice(KEY.length)) : all(facts).find((k) => k.id === id);
   return !!known && (await known.set(v)) !== false;
 }
 
-export const NOT_LISTED = "Not in this list: shortcuts, gestures, theme packs, Labs, models, rules and permissions, the lock, the vault, notifications for one app, anything your organisation set, and what other apps keep in their own settings. Change those on their own pages.";
+export const NOT_LISTED = "Not in this list: theme packs, Labs, models, rules and permissions, the lock, the vault, notifications for one app, anything your organisation set, and what other apps keep in their own settings. Change those on their own pages.";

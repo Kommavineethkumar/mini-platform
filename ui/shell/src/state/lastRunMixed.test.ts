@@ -86,6 +86,20 @@ describe("coding.lastrun through the shell", () => {
     await tick();
     expect(status(alone)).toMatchObject({ state: "down", reason: "incompatible" });
   });
+
+  it("carries the results of tests, fewer when they would not fit, and says nothing of a file then", async () => {
+    const w = world([shipped("terminal"), shipped("editor")]), terminal = w.add("t", "dev.mini.terminal", async () => ({ output: { accept: true, version: LAST_RUN_VERSION } })), editor = w.add("e", "dev.mini.editor");
+    w.b.hello(terminal, { type: "link.hello", link: LAST_RUN_LINK, role: "provider", version: LAST_RUN_VERSION, features: [] });
+    w.b.hello(editor, { type: "link.hello", link: LAST_RUN_LINK, role: "consumer", range: LAST_RUN_RANGE, features: [] });
+    await tick();
+    const path = "/home/pat/shop/src/cart.test.ts", test = (n: number) => ({ name: `cart > adds ${n}`, path, line: n + 1, words: "expected 6 to be 5" });
+    publish(w, "t", { ...RUN, files: [], tests: { failed: 2, list: [test(1), test(2)], whole: [path] } });
+    expect(heard(editor)?.tests).toEqual({ failed: 2, list: [test(1), test(2)], whole: [path] });
+    publish(w, "t", { ...RUN, tests: { failed: 300, list: Array.from({ length: 300 }, (_, n) => ({ ...test(n), words: "long words ".repeat(20) })), whole: [path] } });
+    const got = heard(editor)?.tests;
+    expect(got?.failed).toBe(300); expect(got?.whole).toEqual([]);
+    expect(got?.list.length).toBeGreaterThan(5);
+  });
 });
 
 describe("editor.front through the shell", () => {

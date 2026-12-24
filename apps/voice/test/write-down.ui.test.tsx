@@ -34,7 +34,7 @@ it("asks for a question, makes an event of a day, and says beforehand what Enter
   expect(root.querySelector(".wd-hint")?.textContent).toContain("Enter asks the Agent");
   await key("Enter");
   expect(asked).toEqual(["What did I say about the rota?"]);
-  expect(box().value).toBe(""); expect(root.querySelector(".wd-said")?.textContent).toBe("Sent to the Agent.");
+  expect(box().value).toBe(""); expect(root.querySelector(".wd-said")?.textContent).toBe("");
   await type("Dentist tomorrow at 10");
   expect(root.querySelector(".wd-hint")?.textContent).toMatch(/Enter makes an event on .*25/);
   await key("Enter");

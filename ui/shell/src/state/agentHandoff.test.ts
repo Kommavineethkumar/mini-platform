@@ -71,6 +71,11 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     expect(withoutHandoff("dev.mini.editor", changes)).toBeUndefined();
     expect(restingParams("dev.mini.editor", { ...changes, path: "b.ts" })).toEqual({ path: "b.ts" });
   });
+  it("hands a table over once: Tables keeps it itself, and a reload must not make another", () => {
+    const table = { intent: "open.table", data: { name: "Prices", columns: ["a"], rows: [["1"]] }, from: "dev.mini.browser" };
+    expect(withoutHandoff("dev.mini.tables", table)).toBeUndefined();
+    expect(restingParams("dev.mini.tables", table)).toBeUndefined();
+  });
   it("does not touch a file or link another app opened", () => {
     const file = { intent: "open.file", data: { path: "/w/a.ts" }, from: TERMINAL };
     expect(withoutHandoff("dev.mini.editor", file)).toBe(file);

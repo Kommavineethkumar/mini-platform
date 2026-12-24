@@ -65,7 +65,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* Before anything was said: what Voice is for, and two things that need no microphone. */
 .voice .lead { margin: 0 0 var(--sp-1); font-size: var(--fs-body); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
-.voice .starters { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); overflow: hidden; }
+.voice .starters { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .voice .starter { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-4); border: 0; background: none; color: var(--muted); font: inherit; text-align: start; }
 .voice .starter + .starter { border-top: 1px solid var(--hair-0); }
 .voice .starter:hover { background: var(--hover); }
@@ -107,14 +107,14 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   padding: var(--sp-35) var(--sp-4);
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
   min-width: 0;
 }
-.voice .vcard.live { box-shadow: 0 0 0 1px var(--hair2); }
+.voice .vcard.live { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .voice .vcard.err { background: var(--danger-wash); box-shadow: inset 0 0 0 1px var(--hair); }
 .voice .vcard.setup { padding: var(--sp-15) var(--sp-3) var(--sp-4); }
 .voice .title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; color: var(--ink); }
@@ -161,7 +161,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   transition: transform var(--t-press) var(--ease);
 }
 /* At rest it is what the person came to do, so it wears the primary button's fill. */
-.voice .orb.idle { background: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 0 0 1px var(--hair); }
+.voice .orb.idle { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); box-shadow: var(--fill-shadow); }
 .voice .orb:is(.idle, .on, .ink):hover { filter: brightness(1.07); }
 .voice .orb:is(.busy, .muted):hover { background: var(--sel-strong); }
 .voice button.orb:active { transform: scale(var(--press-scale)); }
@@ -197,7 +197,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   padding: 9px var(--sp-3);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   font-size: var(--fs-sm);
   color: var(--muted);
 }
@@ -209,14 +209,14 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--c-card-r, var(--r-md));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   padding: var(--sp-25) var(--sp-3);
   display: flex;
   flex-direction: column;
   gap: var(--sp-15);
   transition: box-shadow var(--t-swap, 0ms);
 }
-.voice .history li:hover { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
+.voice .history li:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .voice .history .q { font-size: var(--fs-body); color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .voice .history .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: calc(11.5px * var(--text-scale)); font-variant-numeric: tabular-nums; }
 .voice .foot { font-size: calc(11.5px * var(--text-scale)); margin: var(--sp-1) 0 0; }
@@ -306,9 +306,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 @media (prefers-reduced-motion: reduce) { .voice .pack-bar > i { transition: none; } }
 .voice .pack-notice { font-size: var(--fs-meta); }
 
-/* Under a look a card's rest edge and its hover edge both resolve to the look's one card shadow, so the hover vanished; the hover edge is a stronger hairline again. */
+/* Under a look a card's rest edge and its hover edge both resolve to the look's one card shadow, so the hover vanished; the hover is the kit's own lift again. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .voice .history li:hover { box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px 0 var(--hair); } /* style-ok: the hover hairline, one step darker than the look's one card shadow that rest and hover would otherwise share */
+  :where(:root[data-look]:not([data-contrast="more"])) .voice .history li:hover { box-shadow: var(--card-lift); }
 }
 /* With more contrast asked for, the level meter is drawn whole: no fade at its older end. */
 :root[data-contrast="more"] .voice .bars { -webkit-mask-image: none; mask-image: none; }

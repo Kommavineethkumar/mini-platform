@@ -8,6 +8,7 @@ import { capital } from "./outlook";
 import { sayPrice } from "./Price";
 import { howOften, isLong, looksAfter, type Row, stateText } from "./teamSubs";
 import type { TeamSubs } from "./useTeamSubs";
+import { Uses } from "./Uses";
 
 const MENU = 230;
 
@@ -27,7 +28,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
   const prices = row.past.length ? [{ amount: sub.amount, currency: sub.currency, until: "" }, ...row.past] : [];
   useListMotion(page, [...row.users.map((u) => u.id), ...prices.map((p) => `price ${p.until}`)]);
   const pick = (what: (row: Row) => void) => () => { setMenu(null); what(row); };
-  const days = sub.cancelDays, uses = row.users.find((u) => u.id === me.id)?.uses;
+  const days = sub.cancelDays;
   const facts = [
     ["In a year", price(perYear(sub, sub.amount))],
     ["Next payment", !over && fullDate(row.next)],
@@ -49,14 +50,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
         <IconButton icon="more" label={`More for ${sub.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />
       </div>}
       {!mine && where === "decide" && <p class="hint">{`${sub.owner.name} decides. Say below whether you use it.`}</p>}
-      {(!over || row.users.length > 0) && <section>
-        <h3 class="bi-group">Who uses it</h3>
-        {row.users.length > 0 ? <ul class="bi-users">{row.users.map((u) => <li key={u.id} data-flip-key={u.id}><span>{u.id === me.id ? "You" : u.name}</span><span class="muted">{u.uses ? (u.id === me.id ? "use it" : "uses it") : u.id === me.id ? "don't need it" : "doesn't need it"}</span></li>)}</ul>
-          : <p class="muted">Nobody has said yet.</p>}
-        {can && !over && <fieldset class="bi-use"><legend class="sr-only">Do you use it</legend>
-          <Button size="sm" pressed={uses === true} onClick={() => onUse(row, uses === true ? undefined : true)}>I use it</Button>
-          <Button size="sm" pressed={uses === false} onClick={() => onUse(row, uses === false ? undefined : false)}>I don't need it</Button></fieldset>}
-      </section>}
+      {(!over || row.users.length > 0) && <Uses users={row.users} me={me} can={can && !over} onUse={(uses) => onUse(row, uses)} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {prices.length > 0 && <section>
         <h3 class="bi-group">Prices</h3>

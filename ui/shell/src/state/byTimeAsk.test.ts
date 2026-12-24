@@ -2,7 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
 import { readByTime, type ByTimeReading } from "./byTime";
-import { askByTime, byTimeSources } from "./byTimeAsk";
+import { askByTime, byTimeRows, byTimeSources } from "./byTimeAsk";
+import type { SbEntry } from "./sidebarModel";
 
 const act = (id: string, appName: string, props: object = {}, sideEffect = "none"): ActionInfo => ({ id, appId: `dev.mini.${appName.toLowerCase()}`, appName, title: id, sideEffect, input: { type: "object", properties: props } }) as unknown as ActionInfo;
 const ACTIONS = [
@@ -38,11 +39,11 @@ describe.each(["America/Los_Angeles", "Asia/Kolkata"])("in %s", (tz) => {
     "moldable.pages.list.v1": { pages: [{ id: "p1", title: "Journal", updated: at(23, 7) }] },
     "schedule.events.list.v1": { events: [{ id: "e1", title: "Review", start: `2026-12-23T10:30`, end: `2026-12-23T11:00`, day: "2026-12-23" }, { id: "e2", title: "Theirs", start: `2026-12-23T12:00`, end: `2026-12-23T13:00`, day: "2026-12-23", yours: false }, { id: "e3", title: "Busy", start: `2026-12-23T12:00`, end: `2026-12-23T13:00`, day: "2026-12-23", busy: true }] },
   });
-  const reading = (): ByTimeReading => ({ now: at(24, 11, 20), order: "dmy", weekStart: 1 });
-  const ask = async (typed: string, over: Record<string, unknown> = {}, actions = ACTIONS) => {
+  const reading = (): ByTimeReading => ({ now: at(24, 11, 20), order: "dmy", weekStart: 1, sessions: true });
+  const ask = async (typed: string, over: Record<string, unknown> = {}, actions = ACTIONS, rows: SbEntry[] = []) => {
     const calls: InvokeRequest[] = [], all: Record<string, unknown> = { ...answers(), ...over }, b = readByTime(typed, reading());
     if (!b) throw new Error(`not read: ${typed}`);
-    const got = await askByTime(b, actions, async (r) => { calls.push(r); const out = all[r.action]; if (out instanceof Error) throw out; return { status: "ok", output: out } as InvokeResponse; }, { workspace: "w1" } as never, reading().now);
+    const got = await askByTime(b, actions, async (r) => { calls.push(r); const out = all[r.action]; if (out instanceof Error) throw out; return { status: "ok", output: out } as InvokeResponse; }, { workspace: "w1" } as never, reading().now, rows);
     return { ...got, calls, titles: got.found.map((f) => f.hit.title) };
   };
 
@@ -89,6 +90,40 @@ describe.each(["America/Los_Angeles", "Asia/Kolkata"])("in %s", (tz) => {
   it("answers what I did across kinds, newest first, without other people's events or what is private", async () => {
     const { found } = await ask("what did I do yesterday");
     expect(found.map((f) => f.hit.title)).toEqual(["Changed late", "Trip", "Ship it", "plan.md", "A", "B", "Review", "Deck", "Written and kept", "Book venue", "Journal", "Written then, changed since"]);
+  });
+  describe("live sessions, among the sidebar's rows", () => {
+    const row = (id: string, subtitle: string, lastActiveAt: number, start?: number, more: Partial<SbEntry> = {}): SbEntry => ({ appId: "dev.mini.creative", id, kind: "item", title: `Retro ${id}`, subtitle, lastActiveAt, ...(start ? { time: { start, end: start + 60 * 60_000 } } : {}), ...more });
+    const rows = (): SbEntry[] => [
+      row("made", "Brainstorm", at(23, 9)), row("planned", "Review", at(1, 9), at(23, 15)), row("later", "Meeting", at(23, 10), at(25, 9)), row("tonight", "Build session", at(23, 10), at(24, 20)), row("on", "Meeting", at(2, 9), at(24, 11)),
+      row("monday", "Review", at(21, 0)), row("private", "Review", at(23, 9), undefined, { private: true }), row("hidden", "Review", at(23, 9), undefined, { redacted: true }), row("undated", "Review", Number.NaN),
+      { ...row("other", "Review", at(23, 9)), appId: "dev.mini.notes" },
+    ];
+    const of = (typed: string, list = rows()) => ask(typed, {}, ACTIONS, list);
+    it("go by their start, else by when they were made, and no app is asked", async () => {
+      const { found, calls } = await of("sessions from yesterday");
+      expect(found.map((f) => [f.hit.ref, f.at])).toEqual([["planned", at(23, 15)], ["made", at(23, 9)]]);
+      expect(calls).toEqual([]);
+      expect(found[0]?.hit).toMatchObject({ id: "live:dev.mini.creative:planned", kind: "live", appId: "dev.mini.creative", workspace: "w1" });
+    });
+    it("are found by title and kind, the ones on and to come first, the soonest leading", async () => {
+      const refs = async (typed: string) => (await of(typed)).found.map((f) => f.hit.ref);
+      expect(await refs("sessions this week")).toEqual(["on", "tonight", "later", "planned", "made", "monday"]);
+      expect(await refs("sessions tomorrow")).toEqual(["later"]);
+      expect(await refs("brainstorms this week")).toEqual(["made"]);
+      expect(await refs("build sessions this week")).toEqual(["tonight"]);
+      expect(await refs("retro review sessions from this week")).toEqual(["planned", "monday"]);
+      expect(await refs("reviews from monday")).toEqual(["monday"]);
+      expect(await refs("offsite sessions this week")).toEqual([]);
+    });
+    it("are part of what I did, once they have begun", async () => {
+      expect((await of("what did I do yesterday")).found.filter((f) => f.hit.kind === "live").map((f) => f.hit.ref)).toEqual(["planned", "made"]);
+      expect((await of("everything from today")).found.filter((f) => f.hit.kind === "live").map((f) => f.hit.ref)).toEqual(["on"]);
+      expect((await of("things I changed yesterday")).found.some((f) => f.hit.kind === "live")).toBe(false);
+    });
+    it("are none without rows, and no other kind looks at them", async () => {
+      expect((await of("sessions from yesterday", [])).found).toEqual([]);
+      expect(["sessions yesterday", "yesterday", "notes yesterday", "things I changed yesterday"].map((t) => { const b = readByTime(t, reading()); return b && byTimeRows(b); })).toEqual([true, true, false, false]);
+    });
   });
   it("names an app that fails and keeps what the others said", async () => {
     const got = await ask("what did I do yesterday", { "notes.list.v1": new Error("down") });

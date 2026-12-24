@@ -82,7 +82,8 @@ describe("your own templates", () => {
     expect(all('[role="menu"] [role="menuitem"]').map((b) => b.textContent)).toEqual(["Meeting notes", "Things to do this week", "A page about a project", "To-do list", "Daily journal", "New recipe", "New notebook", "Import notes…"]);
     await press(all('[role="menuitem"]')[0]);
     expect(box().value).toMatch(/^# Meeting · .+\n\nWith: /);
-    expect(mini.kv.getPrefix).not.toHaveBeenCalled(); expect(mini.kv.get).not.toHaveBeenCalled();
+    expect(mini.kv.getPrefix).not.toHaveBeenCalled(); // "way:" is how the open note was made, read whatever the switch says.
+    expect(vi.mocked(mini.kv.get).mock.calls.map((c) => c[0]).filter((k) => !k.startsWith("way:"))).toEqual([]);
   });
 
   it("makes one from a note compared with those like it, and leaves the note as it is", async () => {
