@@ -22,7 +22,7 @@
   list-style: none;
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--wash);
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--cap-edge));
 }
 .pt-strip li { display: grid; justify-items: center; gap: var(--sp-1); min-width: 0; }
 .pt-col { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: var(--sp-10); }

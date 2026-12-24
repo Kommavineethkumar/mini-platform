@@ -8,7 +8,7 @@
 .floor-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: var(--sp-3); }
 
 .floor-room { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-.floor-room[data-lobby] { background: transparent; box-shadow: inset 0 0 0 var(--bw) var(--hair2); border: var(--bw) dashed var(--hair2); }
+.floor-room[data-lobby] { background: transparent; box-shadow: none; border: var(--bw) dashed var(--hair2); }
 .floor-room[data-state="waiting"] { box-shadow: inset 0 0 0 var(--bw-md) var(--warn), var(--card-shadow); }
 .floor-room[data-state="over"] { box-shadow: inset 0 0 0 var(--bw-strong) var(--danger); background: var(--danger-wash); }
 .floor-room[data-state="busy"] { box-shadow: inset 0 0 0 var(--bw-md) var(--agent-line), var(--card-shadow); }

@@ -14,6 +14,7 @@ import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
+import { readsEchoes } from "./about/echoes";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { notePageLinks } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
@@ -1132,7 +1133,8 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   // "Kept about this" (about/match.ts): what is kept about a web page, an Agent chat or a document. A document is
   // looked up through the index (a note cites it by writing its path); a page or a chat reads the whole library a
   // window at a time, as a search does without the index: the index knows a note's words and kind, not the address
-  // it was kept from or the chat that made it. Only the rows it answers with are held.
+  // it was kept from or the chat that made it. Only the rows it answers with are held. The Reader, and no other caller,
+  // also hears what each note quotes from the document it asks about (about/echoes.ts).
   async "notes.about.v1"(input, ctx) {
     return aboutLookup(input, async (each, subject) => {
       const read = manyReader(ctx);
@@ -1147,7 +1149,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
         const got = await read(window);
         each(window.map((key) => got.get(key)));
       }
-    });
+    }, readsEchoes(ctx.actor, ctx.task));
   },
 
   // Which pages the notes name (about/pageLinks.ts), for the Browser alone: the whole library a window at a time, as above.
