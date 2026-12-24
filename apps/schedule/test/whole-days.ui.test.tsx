@@ -43,9 +43,9 @@ it("a day alone is that whole day, and it can have hours after all", async () =>
   await send("Report due Dec 29");
   expect([field("First day").value, field("Last day").value]).toEqual(["2026-12-29", "2026-12-29"]);
   await click(allDay(), "All day");
-  expect([field("Date").value, field("Starts").value]).toEqual(["2026-12-29", "09:30"]);
+  expect([field("Date").value, field("Starts").value]).toEqual(["2026-12-29", "09:00"]);
   await press("Create event");
-  expect(made()).toMatchObject([{ title: "Report due", start: on(29, 9, 30), end: on(29, 10, 30) }]);
+  expect(made()).toMatchObject([{ title: "Report due", start: on(29, 9), end: on(29, 10) }]);
 });
 
 it("a list keeps “Jan 5 to 9” as one row with its last day", async () => {

@@ -3,7 +3,7 @@
 // since is left as it is, and said. Loaded with the dialog or the first rule that may run.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
-import { RULES_MAX, RUNS_MAX, cleanRule, offFor, offId, ruleId, ruleValue, rulesOf, runsOf, type Rule, type RuleWords, type Run } from "@mini/types/teamRules";
+import { RULES_MAX, RUNS_MAX, cleanRule, offFor, offId, ruleId, ruleValue, rulesOf, runsOf, sameId, type Rule, type RuleWords, type Run } from "@mini/types/teamRules";
 import { api } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
@@ -32,19 +32,22 @@ export async function readRules(scope: CollabScope): Promise<Rules> {
   return { rules: rulesOf(entries), runs: runsOf(runs?.entries ?? []).slice(0, RUNS_MAX), off: offHere(scope) || !!offFor(entries, scope.self?.id ?? ""), place };
 }
 
+const HAVE = "Your team has this rule already.";
 const CHANGED = "A teammate changed this rule while you had it open. Save again to put yours in its place, or go back to leave theirs.";
 export interface Kept { id: string; seq: number; was: unknown }
-async function write(scope: CollabScope, id: string, op: CoreOp, was: unknown): Promise<Kept> {
+async function write(scope: CollabScope, id: string, op: CoreOp, was: unknown, crossed = CHANGED): Promise<Kept> {
   try {
     forgetRules(scope.key);
     const mine = (await writeCoreRoom(scope, "rules", rulesSession, [op]))?.applied.find((a) => a.i === 0);
-    if (!mine) throw new NotKept(CHANGED);
+    if (!mine) throw new NotKept(crossed);
     // Taken out, it counts as not there: the Portal puts a rule back over 0.
     return { id, seq: op.op === "set" ? mine.seq : 0, was };
   } catch (e) { throw whyNotKept(e, scope); }
 }
 /** They do the same, whoever added them. */
 export const sameRule = (a: RuleWords, b: RuleWords): boolean => JSON.stringify([a.when, a.does]) === JSON.stringify([b.when, b.does]);
+/** The id for a new rule: the one its words give, or any when a rule that has been changed since has that. */
+export const freeId = (entries: readonly CoreEntry[], r: RuleWords): string => { const id = sameId(r); return entries.some((e) => e.id === ruleId(id)) ? randomWord(12) : id; };
 /** Keep a rule, switched on: a new one, or `was` with other words. Throws `NotKept` with the reason. */
 export async function keepRule(scope: CollabScope, words: RuleWords, was: Rule | null): Promise<Kept> {
   const clean = cleanRule(words);
@@ -52,11 +55,11 @@ export async function keepRule(scope: CollabScope, words: RuleWords, was: Rule |
   if (was) return write(scope, was.id, { op: "set", id: ruleId(was.id), value: ruleValue({ ...clean, on: was.on, by: was.by, pos: was.pos }), ifSeq: was.seq }, was.value);
   try {
     // Teammates may have added some since this was opened.
-    const rules = rulesOf((await readCoreRoom(scope, "rules"))?.entries ?? []);
-    if (rules.some((r) => sameRule(r, clean))) throw new NotKept("Your team has this rule already.");
+    const entries = (await readCoreRoom(scope, "rules"))?.entries ?? [], rules = rulesOf(entries);
+    if (rules.some((r) => sameRule(r, clean))) throw new NotKept(HAVE);
     if (rules.length >= RULES_MAX) throw new NotKept(`${RULES_MAX} rules are the most in one place. Take one out first.`);
-    const id = randomWord(12), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
-    return await write(scope, id, { op: "set", id: ruleId(id), value: ruleValue({ ...clean, on: true, by, pos: Math.max(0, ...rules.map((r) => r.pos)) + 1 }), ifSeq: 0 }, null);
+    const id = freeId(entries, clean), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
+    return await write(scope, id, { op: "set", id: ruleId(id), value: ruleValue({ ...clean, on: true, by, pos: Math.max(0, ...rules.map((r) => r.pos)) + 1 }), ifSeq: 0 }, null, HAVE);
   } catch (e) { throw whyNotKept(e, scope); }
 }
 /** Switch a rule on or off for everybody. What it says stays as it was kept, a part this Mini does not know too. */
