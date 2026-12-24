@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.66.1",
+    "version": "1.67.0",
     "sha256": "e634968dea781ba882acedde161f0ae72bc5e26027368c9131fd5854c01d5626",
     "size": 2409543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.66.1",
+      "version": "1.67.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -38083,14 +38083,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.22.0",
+    "version": "1.23.0",
     "sha256": "62bd06efb083bc0d8082b8275ba0b2d309bbc5d55c32bfaf5286ab881b738d25",
     "size": 1223518,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.22.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52902,14 +52902,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.56.0",
+    "version": "1.58.0",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.56.0",
+      "version": "1.58.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -82215,14 +82215,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "sha256": "dc5523b503561704fecebd524fbc405f7d94922758e2c797ff2472958f6ec17f",
     "size": 379266,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
