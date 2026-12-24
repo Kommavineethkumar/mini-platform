@@ -15,7 +15,7 @@ export function ReactButton({ m, marks, names, me, stop, onPress }: { m: Message
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const open = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setAt(at ? null : { x: r.right - WIDTH, y: r.bottom + 4 });
+    setAt(at ? null : { x: r.left, y: r.bottom + 4 });
   };
   return <>
     <button type="button" class="msg-add" data-add="react" tabIndex={stop ? 0 : -1} aria-haspopup="menu" aria-expanded={!!at}
