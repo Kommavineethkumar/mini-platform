@@ -295,7 +295,9 @@ describe("after a block for to-dos in Notes", () => {
     host.state.actions.delete(SET); host.state.actions.delete(DATED);
     act(() => render(null, root)); await mount();
     expect(button("Tick it off")).toBeUndefined();
-    expect(button("Open note")).toBeTruthy();
+    // Mini refuses to open an app that is not there, so its note is not offered either.
+    expect(button("Open note")).toBeUndefined();
+    expect(after()?.textContent).toContain("Notes is not installed or is turned off");
     await act(async () => host.setLab("labsPlannedNext", false)); await flush();
     expect(after()).toBeNull();
   });
