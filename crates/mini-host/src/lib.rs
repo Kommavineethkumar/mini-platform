@@ -344,6 +344,7 @@ impl HostBuilder {
         let schedule_cap = Arc::new(schedule::ScheduleCap::default());
         caps.entry(schedule::CAPABILITY.to_string()).or_insert_with(|| schedule_cap.clone() as Arc<dyn Capability>);
         // Long-running helpers owned by apps (`host.service`, service.rs).
+        mini_caps::runtimes::init(&self.profile_dir);
         let services = service::Services::new(&self.profile_dir);
         caps.entry(service::CAPABILITY.to_string()).or_insert_with(|| Arc::new(service::ServiceCap(services.clone())) as Arc<dyn Capability>);
         // Browser engines (§ 3.6): `host.webview` is served by the engine router, which keeps the

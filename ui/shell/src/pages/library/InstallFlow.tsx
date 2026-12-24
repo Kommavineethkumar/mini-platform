@@ -462,6 +462,14 @@ export function ReviewDialog(props: {
           </ul>
         </div>
       )}
+      {review.downloads && (
+        <div data-testid="downloads-review">
+          <h3 class="cap" style={CAP_HEADING}>Mini downloads this once</h3>
+          <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
+            {review.downloads.map((l) => <li key={l}>{l}</li>)}
+          </ul>
+        </div>
+      )}
       {/* The fingerprint is for whoever compares files: one press away, not between the app's name and what it can touch. */}
       {review.sha256 && <details class="set-disc lib-tech"><summary>Technical details</summary>
         <div class="muted mono" data-testid="package-sha256">Package fingerprint (SHA-256) <span class="lib-sha">{review.sha256}</span></div></details>}

@@ -1,0 +1,12 @@
+{
+  "name": "__NAME__",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node build.mjs",
+    "test": "__TEST__"
+  },
+  "dependencies": { "react": "^19", "react-dom": "^19" },
+  "devDependencies": { "@types/node": "^22", "@types/react": "^19", "@types/react-dom": "^19", "esbuild": "^0.28", "typescript": "^5" }
+}

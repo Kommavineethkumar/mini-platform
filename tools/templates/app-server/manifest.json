@@ -24,7 +24,7 @@
     }
   ],
   "capabilities": [
-    { "id": "host.service", "commands": ["python3"], "confined": true, "reason": "Keep __TITLE__'s data in a database of its own" }
+    { "id": "host.service", "commands": ["__COMMAND__"], "confined": true, "reason": "Keep __TITLE__'s data in a database of its own" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

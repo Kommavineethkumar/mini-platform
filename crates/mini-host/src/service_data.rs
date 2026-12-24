@@ -22,6 +22,19 @@ pub fn has_own_data(m: &Manifest) -> bool {
     m.capabilities.iter().any(|c| c.id == crate::service::CAPABILITY && c.constraints.get("confined").and_then(Value::as_bool) == Some(true))
 }
 
+/// The languages this app's own server needs that Mini would download, once the person has said yes in the install review.
+pub fn downloads(m: &Manifest) -> Vec<&'static mini_caps::runtimes::Runtime> {
+    let mut out: Vec<&'static mini_caps::runtimes::Runtime> = Vec::new();
+    for c in m.capabilities.iter().filter(|_| has_own_data(m)).filter(|c| c.id == crate::service::CAPABILITY) {
+        for r in c.constraints.get("commands").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter_map(mini_caps::runtimes::missing) {
+            if !out.iter().any(|o| o.id == r.id) {
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
 /// Which running helper and which folder a call means. A helper the system does not hold keeps the one folder it always had.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slot {

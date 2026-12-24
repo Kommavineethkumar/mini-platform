@@ -6,7 +6,7 @@ description: Build a full app for Mini as a project of many files, with a server
 Work as you would in any code project: read, write, run, read the errors, fix, run again.
 
 1. Start: `platform.project.new.v1` with a stack. Read the README it returns. It says what the app may do and how its parts talk.
-2. Get the packages once with `platform.project.packages.v1`. The person is asked. Add a package only when the app cannot do well without it.
+2. Get the packages once with `platform.project.packages.v1`. The person is asked. Add a package only when the app cannot do well without it. If a tool says that Node.js or Python is not on this computer, get it with `platform.project.language.v1`; the person is asked.
 3. Write whole files with the Files tools. Put the rules and the data in the server, keep the screen thin, and keep `src/mini.js`, `src/mini.d.ts` and `build.mjs` as they are.
 4. Write tests for what must not go wrong: importing, counts, totals, a wrong value. Run them with `platform.project.run.v1`, then the type check and the build. Fix what fails and run again.
 5. Offer the app's useful work as actions in `manifest.json` and `src/worker.js`, so the agent can use the app too.

@@ -14,7 +14,7 @@ function App() {
   useEffect(() => { const off = onState(setState); void start(); return off; }, []);
   useEffect(() => { if (state.phase === "ready") void load(); }, [state.phase]);
   if (state.phase === "failed") return <main className="page"><h1>__TITLE__ could not start</h1><p>{state.message}</p><pre>{state.logTail}</pre><button className="btn primary" onClick={() => void start()}>Try again</button></main>;
-  if (state.phase !== "ready") return <main className="page"><p role="status">Opening…</p></main>;
+  if (state.phase !== "ready") return <main className="page"><p role="status">{state.note ?? "Opening…"}</p></main>;
   return (
     <main className="page">
       <h1>__TITLE__</h1>

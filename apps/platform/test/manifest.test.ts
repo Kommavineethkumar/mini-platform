@@ -49,7 +49,7 @@ describe("manifest", () => {
     expect(input?.properties?.command?.enum).toEqual([...COMMANDS]);
   });
   it("asks before a project reaches the network, and not for work held to its folder", () => {
-    expect(sideEffect("platform.project.packages.v1")).toBe("external");
+    for (const id of ["platform.project.packages.v1", "platform.project.language.v1"]) expect(sideEffect(id), id).toBe("external");
     for (const id of ["platform.project.new.v1", "platform.project.run.v1", "platform.project.try.v1"]) expect(sideEffect(id), id).toBe("local");
     const input = (id: string) => manifest.actions.find((a) => a.id === id)?.input as unknown as { properties: Record<string, { enum?: string[] }> };
     expect(input("platform.project.run.v1").properties.command?.enum).toEqual([...PROJECT_COMMANDS]);

@@ -13,6 +13,7 @@ pub mod agent_cli;
 pub mod agent_status;
 pub mod condense;
 pub mod confine;
+pub mod runtimes;
 mod docs;
 pub mod fg_proc;
 pub mod fs;

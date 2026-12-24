@@ -1,9 +1,9 @@
-// The screen's way to its own server. Mini starts server/app.py, picks a free port and passes requests through.
+// The screen's way to its own server. Mini starts server/__SERVER__, picks a free port and passes requests through.
 import { createHelper, mini, type Helper, type HelperState } from "./mini.js";
 
 let made: Helper | undefined;
 /** Made on first use: `mini` works only after `mini.ready()`, which main.tsx waits for. */
-const server = () => (made ??= createHelper(mini, { id: "server", command: "python3", args: ["${appDir}/server/app.py", "--port", "${port}", "--data", "${dataDir}"] }));
+const server = () => (made ??= createHelper(mini, { id: "server", command: "__COMMAND__", args: ["${appDir}/server/__SERVER__", "--port", "${port}", "--data", "${dataDir}"] }));
 export const start = () => server().start();
 export const onState = (fn: (s: HelperState) => void) => server().subscribe(fn);
 

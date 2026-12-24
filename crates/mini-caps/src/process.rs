@@ -160,7 +160,7 @@ impl Capability for ProcessCap {
         "host.process"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["run", "start", "status", "read", "kill", "confined", "confinedStart"]
+        &["run", "start", "status", "read", "kill", "confined", "confinedStart", "runtime"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
@@ -193,6 +193,12 @@ impl Capability for ProcessCap {
                         json(json!({"data": String::from_utf8_lossy(&data), "cursor": start + data.len() as u64, "truncatedBefore": requested < base}))
                     }
                 };
+            }
+            if call.op == "runtime" {
+                // Asked for by an action the person approves (Platform tools, `platform.project.language.v1`).
+                let r = crate::runtimes::all().iter().find(|r| call.args["name"] == json!(r.id)).ok_or_else(|| MiniError::invalid("`name` must be node or python"))?;
+                crate::runtimes::ensure(r).await?;
+                return json(json!({ "ready": true, "label": r.label, "version": r.version }));
             }
             if !matches!(call.op.as_str(), "run" | "start" | "confined" | "confinedStart") {
                 return Err(unknown_op("host.process", &call.op));
@@ -288,11 +294,15 @@ impl Capability for ProcessCap {
                     std::fs::create_dir_all(d).map_err(|e| io_err(e, "folder"))?;
                 }
                 // `mini` is this program itself, for `mini app check` and `mini app pack`; with no network it cannot call the host.
-                let program = if command == "mini" { std::env::current_exe().ok() } else { crate::confine::on_path(command) }
-                    .ok_or_else(|| MiniError::not_found(format!("`{command}` is not installed")))?;
+                let program = if command == "mini" { std::env::current_exe().ok() } else { crate::runtimes::find(command) }
+                    .ok_or_else(|| match crate::runtimes::missing(command).and_then(|r| r.offer().map(|o| (r, o))) {
+                        Some((r, offer)) => MiniError::not_found(format!("{} is not on this computer. Mini can get it: {offer}.", r.label)).with_detail(json!({ "reason": "runtime_missing", "runtime": r.id })),
+                        None => MiniError::not_found(format!("`{command}` is not installed")),
+                    })?;
                 // A company's own certificate, where the network needs one.
                 let certs = if network { ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"].iter().filter_map(std::env::var_os).map(PathBuf::from).filter(|p| p.is_file()).collect() } else { Vec::new() };
-                let c = crate::confine::command(&program, &crate::confine::Confine { read: certs, write: vec![cwd.clone()], ports: ports.clone(), network })?;
+                let read = certs.into_iter().chain(crate::runtimes::root()).collect();
+                let c = crate::confine::command(&program, &crate::confine::Confine { read, write: vec![cwd.clone()], ports: ports.clone(), network })?;
                 folders = Some((home, tmp, ports, network));
                 c
             } else if command == "mini" {
@@ -319,6 +329,16 @@ impl Capability for ProcessCap {
             }
             if let Some((home, tmp, ports, network)) = &folders {
                 cmd.env("HOME", home).env("TMPDIR", tmp).env("PORT", ports[0].to_string());
+                if let Some(root) = crate::runtimes::root() {
+                    cmd.env(crate::runtimes::SHARED, root);
+                    let path = std::env::var_os("PATH").unwrap_or_default();
+                    // On Linux what the computer has comes first, as in runtimes::find.
+                    let (theirs, ours) = (std::env::split_paths(&path).collect::<Vec<_>>(), crate::runtimes::path_folders());
+                    let all = if cfg!(target_os = "linux") { [theirs, ours].concat() } else { [ours, theirs].concat() };
+                    if let Ok(p) = std::env::join_paths(all) {
+                        cmd.env("PATH", p);
+                    }
+                }
                 let more: Vec<String> = ports[1..].iter().map(u16::to_string).collect();
                 cmd.env("MINI_TRIAL_PORTS", more.join(","));
                 if *network {

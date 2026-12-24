@@ -22,6 +22,7 @@ export type Actions = {
   "platform.project.new.v1": { input: { name: string; title?: string; stack: string }; output: { folder: string; files: string; readme: string } };
   "platform.project.run.v1": { input: { folder: string; command: string; args?: string[]; timeoutMs?: number }; output: Ran };
   "platform.project.packages.v1": { input: { folder: string; packages?: string[] }; output: Ran };
+  "platform.project.language.v1": { input: { language: "node" | "python" }; output: { ready: boolean; label: string; version: string } };
   "platform.project.try.v1": { input: { folder: string; keep?: boolean; stop?: boolean }; output: { running: boolean; url?: string; version?: string; note?: string } };
   "platform.git.status.v1": { input: Empty; output: Json };
   "platform.git.diff.v1": { input: { staged?: boolean; paths?: string[]; stat?: boolean }; output: Json };
@@ -92,6 +93,10 @@ export default defineWorker<Actions>({
     return ran(await ctx.cap<Process>("host.process", "confined", projectPackages(input)));
   },
 
+  async "platform.project.language.v1"(input, ctx) {
+    if (input.language !== "node" && input.language !== "python") throw coded("invalid_input", "language must be node or python.");
+    return ctx.cap("host.process", "runtime", { name: input.language });
+  },
   async "platform.project.try.v1"(input, ctx) {
     const start = projectTry(input), key = `trial:${start.cwd}`;
     // One trial of a project at a time: the last one ends before the next starts, so it always shows the newest build.

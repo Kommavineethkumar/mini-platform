@@ -265,9 +265,10 @@
           "stack": {
             "type": "string",
             "enum": [
-              "react-python"
+              "react-python",
+              "react-node"
             ],
-            "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server."
+            "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages."
           }
         },
         "required": [
@@ -433,6 +434,47 @@
       "sideEffect": "external",
       "handler": "worker",
       "timeoutMs": 310000
+    },
+    {
+      "id": "platform.project.language.v1",
+      "title": "Get Node.js or Python for projects",
+      "description": "Downloads Node.js (up to 59 MB, from nodejs.org) or Python (up to 32 MB, from the python-build-standalone project on GitHub) into Mini's own folder, once. Use it only when a project tool says the language is not on this computer. The person is asked. Nothing else on the computer changes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "node",
+              "python"
+            ]
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ready"
+        ]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 600000
     },
     {
       "id": "platform.project.try.v1",

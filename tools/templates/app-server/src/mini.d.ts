@@ -1,5 +1,5 @@
 // Mini's own library, already built (mini.js). The full guide is developer/sdk-reference.md in Mini.
-export interface HelperState { phase: "idle" | "starting" | "ready" | "failed"; message?: string; logTail?: string }
+export interface HelperState { phase: "idle" | "starting" | "ready" | "failed"; message?: string; note?: string; logTail?: string }
 export interface Helper {
   state(): HelperState; subscribe(fn: (s: HelperState) => void): () => void; start(): Promise<void>; restart(): Promise<void>;
   fetch(path: string, init?: RequestInit): Promise<Response>;

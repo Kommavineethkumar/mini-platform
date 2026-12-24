@@ -575,6 +575,20 @@ fn updating() -> MiniError {
     MiniError::new(ErrorCode::Conflict, "The app is being updated. Try again in a moment.").with_detail(json!({ "reason": "updating" }))
 }
 
+/// Wait a little for a language that is on its way (the person agreed to it in the install review); a slow line says how far it is,
+/// and whoever asked tries again.
+async fn bring(r: &'static mini_caps::runtimes::Runtime, wait_ms: u64) -> MiniResult<()> {
+    let task = tokio::spawn(mini_caps::runtimes::ensure(r));
+    match tokio::time::timeout(Duration::from_millis(wait_ms), task).await {
+        Ok(done) => done.map_err(|e| MiniError::internal(e.to_string()))?,
+        // The download goes on without this caller.
+        Err(_) => {
+            let percent = mini_caps::runtimes::progress(r).unwrap_or(0);
+            Err(MiniError::new(ErrorCode::Conflict, format!("Mini is getting {} ready for this app: {percent}% so far.", r.label)).with_detail(json!({ "reason": "getting_ready", "runtime": r.id, "percent": percent })))
+        }
+    }
+}
+
 fn is_confined(constraints: &Value) -> bool {
     constraints.get("confined").and_then(Value::as_bool) == Some(true)
 }
@@ -772,7 +786,15 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         let _ = std::fs::set_permissions(svcs.profile.join("services"), std::fs::Permissions::from_mode(0o700));
         let _ = std::fs::set_permissions(svcs.data_dir(app_id), std::fs::Permissions::from_mode(0o700));
     }
-    let path = resolve_command(command, &data_dir)
+    // An app held to its own files runs on Node.js or Python as Mini brings them, when the computer has none to rely on.
+    let language = mini_caps::runtimes::for_command(command).filter(|_| confined);
+    if let Some(r) = language.and_then(|_| mini_caps::runtimes::missing(command)) {
+        bring(r, ready_ms).await?;
+    }
+    let path = match language {
+        Some(_) => mini_caps::runtimes::find(command),
+        None => resolve_command(command, &data_dir),
+    }
         .ok_or_else(|| MiniError::not_found(format!("`{command}` is not installed on this machine")).with_detail(json!({ "reason": "command_missing", "command": command })))?;
     let wants_port = raw_args.iter().any(|a| a.contains("${port}"));
     if stdio && wants_port {
@@ -794,7 +816,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
     let held_already = cfg!(target_os = "macos") && std::env::var_os(TRIAL_PORTS).is_some();
     let mut cmd = if confined && !held_already {
         let data = std::fs::canonicalize(&data_dir).map_err(|e| MiniError::internal(e.to_string()))?;
-        let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().collect(), write: vec![data], ports: port.into_iter().collect(), network: false };
+        let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().chain(mini_caps::runtimes::root()).collect(), write: vec![data], ports: port.into_iter().collect(), network: false };
         mini_caps::confine::command(&path, &limits)?
     } else {
         tokio::process::Command::new(&path)

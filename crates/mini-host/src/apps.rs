@@ -870,6 +870,10 @@ pub fn review_json(r: &PendingReview) -> Value {
     if let Some(icon) = package_icon(r) {
         out["icon"] = json!(icon);
     }
+    let downloads: Vec<String> = crate::service_data::downloads(m).iter().filter_map(|r| r.offer()).collect();
+    if !downloads.is_empty() {
+        out["downloads"] = json!(downloads);
+    }
     if m.background.is_some() {
         // AK11: what working in the background means, in plain words (derived from `background`, not a capability).
         let fp = crate::bgwork::first_party_source(m, &r.source);
@@ -1669,6 +1673,18 @@ fn finish_authorized_install(
         None,
     );
     state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": "installed" })));
+    // The language its server needs, which the review named: on its way before the app is first opened.
+    if state.store.grants_for(&app.id, crate::service::CAPABILITY).is_ok_and(|g| g.iter().any(|g| g.decision == RuleDecision::Allow)) {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            for r in crate::service_data::downloads(&app.manifest) {
+                rt.spawn(async move {
+                    if let Err(e) = mini_caps::runtimes::ensure(r).await {
+                        tracing::warn!(runtime = %r.id, error = %e.message, "a language could not be downloaded; the app tries again when it opens");
+                    }
+                });
+            }
+        }
+    }
     Ok(app)
 }
 
