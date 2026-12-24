@@ -47,10 +47,12 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   apps by name. Each says how many of its switches are on. A link or a search pick for a group or a switch opens the fold. Apps that are not installed, or are turned off, wait together under one more fold at the end.
 * Open a group and its name stays at the top while its switches scroll. The name is filled as its card is, so the rows never show
   through it. Groups a person opened stay open while the window lives.
-* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files and Notes today. A lab with no
-  part shows last, under More. Give a group parts when it passes fifteen labs.
-* **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps: today one,
-  Coding, with nine in Terminal, Editor and Files. A set's row says what it gives and how many are on, turns all on or all off with one
+* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files, Notes, Schedule, Browser,
+  Reader and Editor today. A lab with no part shows last, under More. Give a group parts when it passes fifteen labs, and give a new lab in one
+  of these groups its part in the same change. A test speaks up when a long group has no parts, or when More holds more than six.
+* **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps: today two.
+  Coding is ten in Terminal, Editor and Files. Team is ten in Notes, Files, Editor, Reader and Schedule, and shows only while the place in front
+  has somebody else in it (`shared` on the set). A set's row says what it gives and how many are on, turns all on or all off with one
   Undo, and opens to the ordinary rows. It has no switch of its own: its rows are the page's own, a turn goes through the page's own
   queue, and each lab keeps its place in its app's group, where links go. A lab whose app is not here is left out, and the row says so.
 * **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.

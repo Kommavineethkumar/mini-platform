@@ -88,6 +88,7 @@ import { AGENT_APP, CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, hit
 import { activeTeamScope } from "../state/itemDiscussions";
 import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
+import { ADDRESS_GROUP_KEY, ADDRESS_ID, WATCH_PLAN, isLinkRow, linkMade, linkMore, linkOf, linkRows, linkVerb, pickForm, readLink, rowFromPick, snoozeRows, watchForm, watchFromForm, watchQuestion, watchRows, type WatchPlan, type WatchRow } from "./palette/linkChoices";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
 import { readSetting, paletteScoped, peerWindows } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
@@ -250,8 +251,6 @@ const CROSS_ICON: Record<CrossKind, string> = { ...MORE_ICON, tab: "globe", book
 const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task", "notebook", "recipe"]);
 /** Rows that are a web page. */
 const WEB_KINDS: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history"]);
-/** The leading row for a typed web address. */
-const ADDRESS_ID = "web:address", ADDRESS_GROUP_KEY = "address";
 const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "refresh", base: "code", tz: "clock", date: "cal" };
 /** How long after the last key an answer may still change which row is first and selected. Later, the selected row stays selected. */
 const SETTLED_MS = 700;
@@ -954,8 +953,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   // The people of this workspace, and of Keep in touch, by name (palette/people.ts); "task for Sam: …" is one of the rows below.
   const people = usePeople({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus && !pasted, standalone, q, actions, context: contexts.value?.active, session: session.seq, before: () => { follow.current ??= searchSelection.current; } });
+  // A web link in the field, alone or after what to do with it ("snooze https://… friday").
+  const webLink = useMemo(() => (scope === "all" && !locked && !reelFocus ? readLink(q) : null), [q, scope, locked, reelFocus]);
   // A sentence that asks to make something ("lunch with Sam tomorrow 1pm"), read on this device; rows of their own (palette/quickAdd.ts).
-  const quick = useMemo(() => (scope === "all" && !only && !locked && !scopedOn && !reelFocus && !calc && !pasted && !settingRows.typed ? (people.tasks.length ? people.tasks : quickAddItems(q, actions, Date.now())) : []), [people.tasks, q, scope, only, locked, scopedOn, reelFocus, calc, pasted, actions, settingRows.typed]);
+  const quick = useMemo(() => (scope === "all" && !only && !locked && !scopedOn && !reelFocus && !calc && !pasted && !webLink?.job && !settingRows.typed ? (people.tasks.length ? people.tasks : quickAddItems(q, actions, Date.now())) : []), [people.tasks, q, scope, only, locked, scopedOn, reelFocus, calc, pasted, actions, settingRows.typed]);
 
   // Text tools (palette/textTools.ts): change, count, convert or make text, on the words typed, the selected text or the last copy.
   const tools = useTextTools({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus && !pasted, standalone, typed: q, copies: clipEntries, read: () => readBarSelection(focused.peek()?.id), chips: barOn, chip: seedSel, seq: session.seq });
@@ -1221,9 +1222,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // A pasted call line leads everything: the field holds a command, not a search.
     // So does a Mini link: the field holds a place to go.
     // So does a web address, which used to be offered only as words to ask about or search for.
-    const address = scope === "all" && !locked && !reelFocus ? selectionUrl(q) : null;
-    const pastedLead: PaletteGroup[] = address
-      ? [{ kind: "web", key: ADDRESS_GROUP_KEY, title: "Address", items: [{ id: ADDRESS_ID, kind: "web", title: `Open ${shortAddress(address)}`, sub: "In the Browser", icon: "globe", data: { url: address } }] }]
+    // With it stands the best thing to do with the page without opening it (palette/linkChoices.ts); the rest are in its Actions.
+    const pastedLead: PaletteGroup[] = webLink
+      ? [{ kind: "web", key: ADDRESS_GROUP_KEY, title: "Address", items: linkRows(webLink, actions, Date.now(), usage) }]
       : linkItem
       ? [{ kind: linkItem.kind, key: LINK_GROUP_KEY, title: LINK_GROUP_TITLE, items: [linkItem] }]
       : pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
@@ -1241,7 +1242,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const rest = ordered.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== kinItem.id) })).filter((g) => g.items.length);
     const kinGroup: PaletteGroup = { kind: kinItem.kind, key: KIN_FOCUS_GROUP_KEY, title: "From the sidebar", items: [kinItem] };
     return first ? [rest[0] ?? first, kinGroup, ...rest.slice(1)] : [kinGroup, ...rest];
-  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, undoAsk, scopedOn, installedApps, wsName, all, scope, locked, standalone, only, placeMiss, offers]);
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, webLink, actions, undoAsk, scopedOn, installedApps, wsName, all, scope, locked, standalone, only, placeMiss, offers]);
 
   const askedFor = standalone || locked || only ? null : paletteRow.value;
   // What is open already, by its name, and what "new" can make here (palette/nowNew.ts).
@@ -1299,7 +1300,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Several found things held at once (palette/Picks.tsx): while some are, Return, ⌘K and the actions' keys are about them.
   const picks = usePicks({ items: flat, at: Math.max(0, Math.min(sel, flat.length - 1)), off: locked || mention.offering, until: `${ws} ${session.seq}`, move: setSel, say: setSaid });
   searchSelection.current = sel > 0 ? cur?.id ?? null : null;
-  onReturn.current = cur && (!LAST_RESORT.has(cur.kind) || quickOf(cur)) ? cur.id : null;
+  onReturn.current = cur && (!LAST_RESORT.has(cur.kind) || quickOf(cur) || linkOf(cur)) ? cur.id : null;
   // Why the selected row is where it is (lab on, the window's bar): read from what the bar ranked with, never stored.
   const whyGroup = barOn && !locked && !reelFocus && cur && !personOf(cur) && !needs.verb(cur) ? groups.find((g) => g.items.includes(cur)) : undefined;
   // Nothing typed in one of the tabs: the row is there because everything of its kind is, which needs no reason.
@@ -1816,6 +1817,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (callOn && it.kind === "action") out.push({ id: "call", title: "Copy as a command line", icon: "term", run: () => copyCall(it) });
     const quickRowOf = quickOf(it);
     if (quickRowOf) { if (quickRowOf.ask) out.length = 0; out.push({ id: "change", title: quickRowOf.ask ? mainLabel() : "Change it first", icon: "edit", key: "Tab", run: () => changeQuick(it) }); }
+    out.push(...(locked ? [] : linkActions(it)));
     out.push(...textActions(it, tools, textRun));
     if (q.trim() && agent) out.push({ id: "ask", title: "Ask the agent instead", icon: "agent", key: "Mod+Enter", run: askTyped });
     if (here.items[0] && !isAnswerRow(it)) out.push({ id: "here", title: here.items[0].title, icon: "chat", key: ANSWER_KEY, run: () => answerHere(here.items[0]) });
@@ -1856,6 +1858,40 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       push({ kind: "ask", title: row.action.title, icon: it.icon, appId: row.action.appId, sentence: `${riskSentence(row.action)} ${row.label}?`, submit: row.label, danger: row.action.sideEffect === "destructive", done: () => run(made, { asked: true }) });
     } });
   };
+
+  /** What else can be done with a link, in the Actions of its rows; what the row itself does is what Return does. */
+  const linkActions = (it: PaletteItem): RowAction[] => {
+    const own = linkOf(it), url = own?.url ?? (it.id === ADDRESS_ID ? (it.data as { url: string }).url : null);
+    if (!url || own?.do === "say") return [];
+    const act = (r: PaletteItem): RowAction => ({ id: r.id, title: r.title, icon: r.icon, run: () => run(r, { fromList: true }) });
+    const times = snoozeRows(url, actions, Date.now()), watch = watchRows(url, actions)[0], w = own?.do === "watch" ? own : linkOf(watch);
+    return [
+      ...(watch && own?.do !== "watch" ? [act(watch)] : []),
+      ...(w?.do === "watch" ? [{ id: "watch-for", title: "Watch for something on it…", icon: "eye", keywords: ["tell me when", "notify", "how often", "daily", "weekly"], ...(own?.do === "watch" ? { key: "Tab" } : {}), run: () => watchFor(w) }] : []),
+      ...(times[0] && own?.do !== "snooze" ? [act(times[0])] : []),
+      ...(times.length ? [{ id: "snooze-other", title: "Snooze until another time…", icon: "cal", keywords: ["tonight", "weekend", "next week", "later", "date"], ...(own?.do === "snooze" ? { key: "Tab" } : {}), run: () => setRowActions({ title: "Snooze until", find: "Find a time", actions: times.map((r) => ({ ...act(r), title: r.title.replace(/^Snooze until (.)/, (_m, c: string) => c.toUpperCase()) })) }) }] : []),
+    ];
+  };
+  const pickLinkTime = (r: { url: string; action: ActionInfo }) => push({ kind: "form", title: "Snooze a link", icon: "clock", appId: r.action.appId, note: shortAddress(r.url), ...pickForm(Date.now()), submit: "Snooze it", done: (given) => {
+    const next = rowFromPick(r, given, Date.now());
+    if (typeof next === "string") return next;
+    run(next, { fromList: true });
+  } });
+  /** The one question before a page is watched. Words of the person's own are read by the watcher first, which sets nothing up. */
+  const askWatch = async (r: WatchRow): Promise<string | null> => {
+    let plan: WatchPlan | null = null;
+    if (r.ask) {
+      try { const a = await api.invoke({ action: WATCH_PLAN, input: { ask: r.ask } }); plan = a.status === "ok" ? (a.output as WatchPlan | null) : null; } catch { /* said below */ }
+      if (!mounted.current) return null;
+    }
+    const next = watchQuestion(r, plan);
+    if (typeof next === "string") return next;
+    push({ kind: "ask", title: "Watch a page", icon: "eye", appId: r.action.appId, sentence: next.sentence, submit: "Watch it", done: () => run({ id: "link-do:watch", kind: "verb", title: "", data: { ...r, input: next.input } }, { asked: true }) });
+    return null;
+  };
+  const watchFor = (r: WatchRow) => push({ kind: "form", title: "Watch a page", icon: "eye", appId: r.action.appId, note: shortAddress(r.url), ...watchForm(r), submit: "Go on", done: (given) => askWatch(linkOf(watchFromForm(r, given)) as WatchRow) });
+  /** Tab on a link's row: its time, or what to look for. */
+  const linkDetails = (it: PaletteItem | undefined) => { const r = linkOf(it); if (r?.do === "watch") watchFor(r); else if (r && r.do !== "say") pickLinkTime(r); };
 
   /** Put an example of "What you can type" in the field, as if it had been typed. */
   const tryExample = (e: Example) => { setSel(0); placeFilter.typed(e.text); setSaid(`${e.text} is in the field.`); input.current?.focus(); };
@@ -1933,6 +1969,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     // A pasted line Mini cannot use: nothing runs.
     if (item.id === PASTED_MISS_ID) { setSaid("Nothing runs from that line."); return; }
+    // A web link's own rows: one that needs a time asks for it, and one that says why it cannot be done does nothing.
+    const ofLink = linkOf(item);
+    if (ofLink?.do === "say") { setSaid(`Nothing was snoozed. ${ofLink.says}`); return; }
+    if (ofLink?.do === "pick") { pickLinkTime(ofLink); return; }
+    if (ofLink?.do === "watch" && !opts.asked) { void askWatch(ofLink).then((no) => { if (no) toast(no, { icon: "warn" }); }); return; }
     // A Mini link: open what it names (the main window does the opening), or nothing when Mini cannot use it.
     if (item.id === LINK_MISS_ID) { setSaid("Nothing opens from that link."); return; }
     if (item.id === LINK_ROW_ID) {
@@ -2085,7 +2126,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         const made = quickOf(item);
         if (made?.ask) { changeQuick(item); return; }
         const kept = cityOfferOf(item);
-        const quickSaid = kept ? cityMade(kept) : made ? { made: made.made, kind: made.quick.kind, appId: d.action.appId } : undefined;
+        const quickSaid = kept ? cityMade(kept) : made ? { made: made.made, kind: made.quick.kind, appId: d.action.appId } : linkMade(ofLink);
         // A quick verb's action that sends data out or deletes asks once first, as its own row would (SRC-06).
         if (!opts.asked && isRisky(d.action)) {
           setAsk({ itemId: item.id, sentence: riskSentence(d.action), label: made?.label ?? `Run ${d.action.title}`, danger: d.action.sideEffect === "destructive", go: () => run(item, { ...opts, asked: true }) });
@@ -2268,16 +2309,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     else if (e.key === "Enter") { e.preventDefault(); run(cur, { fromList: true }); }
     else if (e.key === "Tab" && !e.shiftKey && cur && quickOf(cur)) { e.preventDefault(); changeQuick(cur); }
+    else if (e.key === "Tab" && !e.shiftKey && linkCur && linkCur.do !== "say") { e.preventDefault(); linkDetails(cur); }
     else if (e.key === "Tab" && !e.shiftKey && fields.length) { e.preventDefault(); focusField(firstField.current); }
     else if (e.key === "Tab" && !e.shiftKey && canNarrow(cur)) { e.preventDefault(); setClue(true); }
   };
 
-  const quickCur = quickOf(cur);
+  const quickCur = quickOf(cur), linkCur = linkOf(cur);
   const dayCur = glanceOf(cur), whenCur = byTimeOf(cur);
   const settingCur = settingOf(cur);
   const exampleCur = exampleOf(cur);
   const reminderVerb = reminders.verb(cur, reminderDeps);
-  const footVerb = mention.verb(cur) ?? lines.verb(cur) ?? (exampleCur ? "try it" : quickCur ? quickVerb(quickCur) : reminderVerb ? reminderVerb : dayCur ? glanceVerb(dayCur) : whenCur ? byTimeVerb(whenCur) : settingCur ? settings.verb(cur) ?? "open" : isAnswerRow(cur) ? "answer" : isFoundApp(cur) ? "open" : needs.verb(cur) ?? people.verb(cur) ?? elsewhere.verb(cur) ?? thing.verb(cur) ?? nowNewVerb(cur) ?? textVerb(cur, tools, whereTextGoes()) ??
+  const footVerb = mention.verb(cur) ?? lines.verb(cur) ?? (exampleCur ? "try it" : quickCur ? quickVerb(quickCur) : linkCur ? linkVerb(linkCur) : reminderVerb ? reminderVerb : dayCur ? glanceVerb(dayCur) : whenCur ? byTimeVerb(whenCur) : settingCur ? settings.verb(cur) ?? "open" : isAnswerRow(cur) ? "answer" : isFoundApp(cur) ? "open" : needs.verb(cur) ?? people.verb(cur) ?? elsewhere.verb(cur) ?? thing.verb(cur) ?? nowNewVerb(cur) ?? textVerb(cur, tools, whereTextGoes()) ??
     (
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
@@ -2320,6 +2362,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       : fields.length > 0 && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> {fields.length === 1 ? "fill it in" : "fill in details"}</span>,
     walk.into(cur) && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> look inside</span>,
     quickCur && !quickCur.ask && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> change it first</span>,
+    linkCur && linkCur.do !== "pick" && linkMore(linkCur) && <span class="pal-tip"><Kbd>{formatShortcut("Tab")}</Kbd> {linkMore(linkCur)}</span>,
     reelOn && <span class="pal-tip"><Kbd>{`${formatShortcut("Alt+Up")}↓`}</Kbd> where to look</span>,
     agent && q.trim() && cur?.kind !== "agent" && <span class="pal-tip"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent</span>,
     picks.canPick(cur) && <span class="pal-tip"><Kbd>{formatShortcut("Shift+Down")}</Kbd> pick several</span>,
@@ -2503,7 +2546,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {(() => { const r = textRowOf(cur); return r ? <TextToolDetail key={cur.id} row={r} way={tools.way(cur, whereTextGoes())} verb={mainLabel()} onRun={() => run(cur)} onCopy={() => runTextTool(cur, tools, textRun, true)} onAnother={tools.another} /> : null; })()}
       {(() => { const w = standalone ? undefined : widgetOfCommand(rowCommand(cur) ?? undefined); return w ? <WidgetBeside key={cur.id} w={w} onClose={close} /> : null; })()}
       <ThingDetail it={cur} />
-      {cur.kind === "verb" && !quickCur && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
+      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "watch" ? "Mini looks at the page for you and tells you when it is different. It asks once before it starts." : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
+      {cur.kind === "verb" && !quickCur && !linkCur && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
       {(() => {
         const ans = barOn ? answerOfItem(cur) : null;
         if (!ans) return null;
@@ -2576,7 +2620,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: "var(--fs-sm)" }}>Preview: {preview.label}. Nothing changes until you press {enterWord()}.</div>}
-      {appPreview && (
+      {appPreview && !linkCur && (
         <div class="pal-app-preview" data-action={appPreview.actionId}>
           <div class="lbl">Preview</div>
           <div class="pal-app-preview-text"><PreviewText p={appPreview} /></div>
@@ -2594,9 +2638,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // polite region at the foot reads the same sentence, so nothing is announced twice.
   // Until the apps have answered for these words, nothing is said to be missing.
   const looking = !locked && actions.length > 0 && source !== "themes" && q.trim().length >= CROSS_MIN_CHARS && (cross.q !== q.trim() || cross.place !== only?.word);
-  const noMatchText = walk.says || mention.on ? null : only ? (placeMiss && !cross.failed.length ? placeSays(only, lines.phrase ?? q, false) : null) : lines.says ? (flat.length ? lines.says : null) : "noMatch" in ranked && ranked.noMatch && !alias && !sheet && flat[0]?.id !== ADDRESS_ID && !isFoundApp(flat[0]) ? (looking ? `Looking for “${quoted(q)}” in your apps…` : `Nothing in Mini matches “${quoted(q)}”.`) : null;
+  const noMatchText = walk.says || mention.on ? null : only ? (placeMiss && !cross.failed.length ? placeSays(only, lines.phrase ?? q, false) : null) : lines.says ? (flat.length ? lines.says : null) : "noMatch" in ranked && ranked.noMatch && !alias && !sheet && !isLinkRow(flat[0]) && !isFoundApp(flat[0]) ? (looking ? `Looking for “${quoted(q)}” in your apps…` : `Nothing in Mini matches “${quoted(q)}”.`) : null;
   // Nothing of Mini's for these words, only what is offered for any: one example to try instead.
-  const tryThis = sheetOn && !lines.says && !mention.on && !sheet && !looking && flat[0]?.id !== ADDRESS_ID && flat.every((i) => LAST_RESORT.has(i.kind) && !quickOf(i) && !isSkillRow(i)) ? fittingExample(q, examples) : null;
+  const tryThis = sheetOn && !lines.says && !mention.on && !sheet && !looking && !isLinkRow(flat[0]) && flat.every((i) => LAST_RESORT.has(i.kind) && !quickOf(i) && !isSkillRow(i)) ? fittingExample(q, examples) : null;
   const scopeName = scope === "all" ? "" : SCOPES.find((s) => s.value === scope)?.label ?? "";
   const emptyText = walk.waiting ? "Looking in that folder…" : only ? placeSays(only, lines.phrase ?? q, looking || lines.looking)
     : scopedOn

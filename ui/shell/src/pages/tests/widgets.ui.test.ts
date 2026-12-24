@@ -85,6 +85,13 @@ const placesOf = async (c: Element) => {
   await act(async () => { (c.querySelector('button[aria-haspopup="menu"][aria-label^="Add "]') as HTMLButtonElement).click(); });
   return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
 };
+/** Press a row of a card's "More" menu. */
+const more = async (c: Element, label: string) => {
+  await act(async () => { (c.querySelector('button[aria-label^="More for "], button[aria-label$=" options"]') as HTMLButtonElement).click(); });
+  const row = [...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')].find((m) => m.textContent?.includes(label));
+  if (!row) throw new Error(`no row: ${label}`);
+  await act(async () => { row.click(); });
+};
 const card = (key: string) => root.querySelector<HTMLElement>(`[data-widget="${key}"]`)!;
 const button = (el: Element, label: string) => Array.from(el.querySelectorAll("button")).find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
 
@@ -210,10 +217,8 @@ describe("the Widget Gallery", () => {
     expect(invoke).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
     expect(root.querySelectorAll("iframe")).toHaveLength(0);
-    // The Glass / Flat preview choice rests until its card is hovered or focused; it stays in the card and the tab order.
-    const notes = card("dev.test.notes/recent");
-    expect(notes.hasAttribute("data-rest-scope")).toBe(true);
-    expect(notes.querySelector('[aria-label^="Preview "][aria-label$=" as"]')?.closest('[data-rest="hover"]')).not.toBeNull();
+    // A card has two buttons: Add, and one menu with everything else (sizes, the preview's look).
+    expect([...card("dev.test.notes/recent").querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Add Recent notes", "More for Recent notes"]);
   });
 
   it("previews Schedule's Up next as the next two islands only while Schedule's River lab is on", async () => {
@@ -228,8 +233,8 @@ describe("the Widget Gallery", () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     expect(chip()).toBe("Up next");
-    const medium = () => card("dev.mini.schedule/next").querySelector<HTMLButtonElement>('[aria-label="Medium"]')?.click();
-    await act(async () => { medium(); });
+    const medium = () => more(card("dev.mini.schedule/next"), "Medium");
+    await medium();
     expect(card("dev.mini.schedule/next").textContent).toContain("Review");
     expect(card("dev.mini.schedule/next").textContent).not.toContain("free before the next event");
     expect(settings).toHaveBeenCalledWith("dev.mini.schedule");
@@ -240,7 +245,7 @@ describe("the Widget Gallery", () => {
     await settle();
     expect(chip()).toBe("Next two events");
     // At the medium size the rows show their words.
-    await act(async () => { medium(); });
+    await medium();
     expect(card("dev.mini.schedule/next").textContent).toContain("45 minutes free before the next event");
     // The card keeps the widget's own name; only its preview follows the lab. Nothing is run to draw it.
     expect(card("dev.mini.schedule/next").querySelector(".wg-head .tt")?.textContent).toBe("Up next");
@@ -255,11 +260,10 @@ describe("the Widget Gallery", () => {
     await addTo(card("dev.test.notes/recent"), "Add to sidebar");
     await settle();
     expect(sidebarWidgets.value.map((w) => `${w.app}/${w.widget}`)).toEqual(["dev.test.notes/recent"]);
-    // Its row in "In your sidebar": the theme and Remove rest until the row is hovered or focused.
+    // Its row in "In your sidebar" has one button, whose menu holds the theme and Remove; it draws no made-up content.
     const row = root.querySelector('.wg-side-i[data-widget="dev.test.notes/recent"]') as HTMLElement;
-    expect(row.hasAttribute("data-rest-scope")).toBe(true);
-    expect(row.querySelector('button[aria-label$=" from the sidebar"]')?.closest('[data-rest="hover"]')).not.toBeNull();
-    expect(row.querySelector('[aria-label^="Theme of "]')?.closest('[data-rest="hover"]')).not.toBeNull();
+    expect([...row.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Recent notes options"]);
+    expect(row.querySelector(".wg")).toBeNull();
     expect(save).toHaveBeenCalledWith({ "sidebar.widgets": expect.objectContaining({ items: [expect.objectContaining({ app: "dev.test.notes", widget: "recent" })] }) });
     await addTo(card("dev.test.sysmon/cpu"), "Add to Dashboard");
     await settle();
@@ -285,7 +289,7 @@ describe("the Widget Gallery", () => {
     const board = card("dev.test.board/due");
     expect(must(button(board, "Add to Dashboard")).disabled).toBe(false);
     expect(board.textContent).not.toMatch(/sidebar|cannot/);
-    expect(board.querySelector('[aria-haspopup="menu"]')).toBeNull();
+    expect(board.querySelector('[aria-haspopup="menu"][aria-label^="Add "]')).toBeNull();
     expect((await placesOf(card("dev.test.notes/recent"))).map((m) => m.textContent)).toEqual(["Add to sidebar", "Add to Dashboard"]);
   });
 
@@ -660,7 +664,14 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     expect([must(a).dataset.wmode, must(a).classList.contains("dark"), must(a).dataset.wpreset]).toEqual(["dark", true, "glass"]);
     expect(must(b).dataset.wmode).toBe("auto");
     expect(must(a).style.getPropertyValue("--wgd-fill")).not.toBe("");
+    // The menu keeps to what is used daily; the size and the theme are behind Look…, in the same pop-up.
     await act(async () => { must(b).querySelector<HTMLButtonElement>(".sw-more")!.click(); });
+    expect(button(document.body, "Theme: Light")).toBeUndefined();
+    expect(document.querySelectorAll('[role^="menuitem"]').length).toBeLessThanOrEqual(10);
+    await act(async () => { must(button(document.body, "Look…")).click(); });
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(document.querySelector('[role="menu"]')?.contains(document.activeElement)).toBe(true);
+    expect(button(document.body, "Taller")).toBeDefined();
     await act(async () => { must(button(document.body, "Theme: Light")).click(); });
     await settle();
     expect(save).toHaveBeenCalled();
@@ -668,31 +679,17 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     expect(must(sidebarWidgets.value.find((w) => w.id === "a")).style).toMatchObject({ mode: "dark" });
   });
 
-  it("draws gallery previews in the shared card with a size switcher limited to the declared sizes", async () => {
+  it("draws gallery previews in the shared card, with the declared sizes in its menu", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     const c = card(`${NOTES.id}/recent`);
     expect(c.querySelector(".wg")?.getAttribute("data-wsize")).toBe("s");
-    expect(Array.from(c.querySelectorAll('.wg-sizes [role="radio"]')).map((x) => x.textContent)).toEqual(["S", "M"]);
-    await act(async () => { c.querySelector<HTMLButtonElement>('[aria-label="Medium"]')!.click(); });
+    await more(c, "Medium");
     expect(c.querySelector(".wg")?.getAttribute("data-wsize")).toBe("m");
+    await act(async () => { c.querySelector<HTMLButtonElement>('[aria-label^="More for "]')!.click(); });
+    expect([...document.querySelectorAll('[role^="menuitem"]')].map((x) => x.textContent?.trim())).toEqual(["Small", "Medium", "Preview without glass"]);
     expect(c.getAttribute("draggable")).toBe("true");
     expect(card(`${BOARD.id}/due`).getAttribute("draggable")).not.toBe("true"); // no sidebar placement: nothing to drag to
-  });
-
-  it("makes the size picker one tab stop that arrow keys move", async () => {
-    await act(async () => { render(h(WidgetsPage, props()), root); });
-    await settle();
-    const c = card(`${NOTES.id}/recent`);
-    const radios = () => Array.from(c.querySelectorAll<HTMLButtonElement>('.wg-sizes [role="radio"]'));
-    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1]);
-    const group = must(c.querySelector<HTMLElement>('.wg-sizes[role="radiogroup"]'), "size group");
-    await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
-    expect(c.querySelector(".wg")?.getAttribute("data-wsize")).toBe("m");
-    expect(radios().map((r) => [r.getAttribute("aria-checked"), r.tabIndex])).toEqual([["false", -1], ["true", 0]]);
-    expect(document.activeElement).toBe(radios()[1]);
-    await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
-    expect(c.querySelector(".wg")?.getAttribute("data-wsize")).toBe("s");
   });
 
   it("says in the list of places why one is full", async () => {
@@ -706,13 +703,13 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     expect(must(dash, "the Dashboard row").disabled).toBe(false);
   });
 
-  it("lists the sidebar's widgets on the gallery page with a theme control and the six-widget count", async () => {
+  it("lists the sidebar's widgets on the gallery page with a theme choice and the six-widget count", async () => {
     sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "recent" }] as never;
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     const shelf = root.querySelector<HTMLElement>('[aria-label="In your sidebar"]')!;
     expect(shelf.textContent).toContain("1 of 6");
-    await act(async () => { must(button(shelf, "Dark")).click(); });
+    await more(must(shelf.querySelector(".wg-side-i")), "Theme: Dark");
     expect(must(sidebarWidgets.value[0]).style).toMatchObject({ mode: "dark" });
   });
 

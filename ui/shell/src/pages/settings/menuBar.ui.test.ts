@@ -23,6 +23,7 @@ let root: HTMLElement;
 const navigate = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  vi.spyOn(api, "coreSettings").mockResolvedValue({});
   apps.value = [
     app("dev.mini.capital", { capabilities: [{ id: "notify" }], widgets: [{ id: "pnl", title: "Capital", action: "x", placements: ["menubar"] }] }),
     app("dev.mini.notes", { topbar: { actions: [{ id: "new", title: "New note", icon: "plus", action: "notes.create.v1" }] } }),
@@ -57,7 +58,7 @@ it("saves a choice at once, and Reset to default puts everything back", async ()
   expect(menubarPrefs.value.actions).toEqual([{ appId: "dev.mini.notes", id: "new" }]);
   expect(reset().disabled).toBe(false);
   await act(async () => { reset().click(); });
-  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null });
+  await vi.waitFor(() => expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null })); // one save after the other
   expect(menubarPrefs.value).toEqual(EMPTY_MENUBAR);
 });
 
@@ -72,10 +73,11 @@ it("has the default widgets on, turns one off for good, and brings it back with 
   const reset = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Reset to default"));
   expect([must(box("Up next")).checked, must(box("Focus timer")).checked, count(), reset().disabled]).toEqual([true, true, "2 of 4", true]);
   await act(async () => { must(box("Focus timer")).click(); });
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
   expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: { ...EMPTY_MENUBAR, offWidgets: [{ app: "dev.mini.focus", widget: "active" }] } });
   expect([must(box("Focus timer")).checked, count(), reset().disabled]).toEqual([false, "1 of 4", false]);
   await act(async () => { reset().click(); });
-  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null });
+  await vi.waitFor(() => expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null })); // one save after the other
   expect([must(box("Focus timer")).checked, count()]).toEqual([true, "2 of 4"]);
 });
 
@@ -99,7 +101,7 @@ it("names each menu bar checkbox for its own app without changing which setting 
   await act(async () => { scheduleStatus.click(); });
   expect(document.activeElement).toBe(scheduleStatus);
   expect(choices.map(input => input.checked)).toEqual([true, true, true, false]);
-  expect(save).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith({ [MENUBAR_KEY]: { ...EMPTY_MENUBAR, hideStatus: ["dev.mini.schedule"] } });
 });
 
@@ -138,6 +140,21 @@ it("shows the key that opens the window from any app, and leads to where it is c
   expect(navigate).toHaveBeenCalledWith("settings", { section: "shortcuts", row: "key.openMenubar" });
   expect(searchSettings([{ value: "menubar", label: "Menu bar", icon: "dock" }], "menu bar shortcut")[0]).toMatchObject({ row: "menubar-key" });
   resetMenubarKeyForTest();
+});
+
+it("shows six widgets and whatever is on, and the rest one press away", async () => {
+  apps.value = Array.from({ length: 12 }, (_, i) => app(`dev.test.a${i}`, { widgets: [{ id: "w", title: `Widget ${i}`, action: "x", placements: ["menubar"] }] }));
+  menubarPrefs.value = { ...EMPTY_MENUBAR, widgets: [{ app: "dev.test.a11", widget: "w" }] };
+  vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+  await act(async () => { render(h(MenubarCustomizeBody, {}), root); });
+  const names = () => [...root.querySelectorAll('[data-setting="menubar-widgets"] label')].map((l) => l.textContent?.split(" a")[0]?.trim());
+  expect(names()).toContain("Widget 11");
+  expect(names().length).toBeLessThanOrEqual(7);
+  // Turned off here, it stays where it was pressed.
+  await act(async () => { must(box("Widget 11")).click(); });
+  expect(must(box("Widget 11")).checked).toBe(false);
+  await act(async () => { must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Show all 12")).click(); });
+  expect(names()).toHaveLength(12);
 });
 
 it("says under each widget what its row says now, and that a quiet one has no row until it has something to say", async () => {

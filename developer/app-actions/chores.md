@@ -349,7 +349,7 @@ const out = await ctx.invoke("chores.done.v1", {});
 | `chore.usually` | string | How often it really gets done, like “every 4 months”. |
 | `date` | string | The day it was recorded on. |
 | `already` | boolean | It was marked done on that day before, so nothing was added. |
-| `undo` | object | How to take this change back: one of Chores' own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of Chores' own actions and its input, with what it does in a line. Null when nothing changed. |
 
 ## Add a chore
 
@@ -543,7 +543,7 @@ const out = await ctx.invoke("chores.putoff.v1", {});
 | `chore.putOff` | boolean |  |
 | `chore.times` | integer |  |
 | `chore.usually` | string | How often it really gets done, like “every 4 months”. |
-| `undo` | object | How to take this change back: one of Chores' own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of Chores' own actions and its input, with what it does in a line. Null when nothing changed. |
 
 ## Correct a date in a chore's history
 
