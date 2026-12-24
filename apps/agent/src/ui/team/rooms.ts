@@ -1,5 +1,5 @@
 // The shared rooms behind Shared chats, kept to the workspace the person is looking at. Team workspaces and projects only: a
-// room is asked for when the page or the dialog is open, never while the person only chats.
+// room is asked for by what shows it, never while the person only chats.
 import type { CollabRoom, CollabScope, Mini, MiniCollab } from "@mini/sdk";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { CopyRoom, OpenRoom } from "../../core/team/copy";
