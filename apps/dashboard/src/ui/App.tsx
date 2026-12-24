@@ -10,7 +10,8 @@ import { Suggested, cards } from "./Suggested";
 import { WrittenForYou } from "./WrittenForYou";
 import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
-import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
+import { FirstCard } from "./FirstCard";
+import { PulseStrip, useSetupAndPulse } from "./Setup";
 import { useLazy } from "./lazy";
 import { audience } from "./Redacted";
 import { labOn } from "../core/labs";
@@ -218,7 +219,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
           {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}
           {doc && <PulseStrip store={store} />}
-          {doc && <SetupChecklist store={store} />}
+          {doc && <FirstCard store={store} />}
           {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
           {teamWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setTeamAnyway(true)}>Show Team today</Button></div>}
           {((teamShown && !teamWaits) || datesShown) && (

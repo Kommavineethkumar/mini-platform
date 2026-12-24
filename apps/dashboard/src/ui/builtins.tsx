@@ -1,4 +1,5 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
+import { agentTried } from "../core/setup";
 import { runsNeedingYou } from "../core/needs";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -82,6 +83,8 @@ function Today({ state }: { state: WState }) {
 }
 
 const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];
+/** For a new Mini with nothing in it yet: each works from an empty start, with the question itself as all there is to go on. */
+const FIRST_SUGGESTIONS = ["What can you do for me?", "Help me plan my week", "Help me write a first draft"];
 
 function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const store = useStore();
@@ -94,6 +97,8 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const sending = useRef(false);
   const active = useRef(true);
   const [busy, setBusy] = useState(false);
+  const flags = store.setup.value;
+  const fresh = !!flags && !flags.dismissed && !agentTried({ flags, runs: store.pulse.value?.runs ?? null, activity: store.pulse.value?.activity ?? null });
   useEffect(() => {
     active.current = true;
     return () => { active.current = false; window.clearTimeout(timer.current); };
@@ -145,9 +150,12 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
     try {
       const how = await store.host.askAgent(p);
       if (!active.current) return;
+      // With no model the question waits in the Agent's box, where a model can be connected: say so, and it is not asked yet.
+      const waits = (how === "intent" || how === "view") && store.agentModel.peek() !== true && (await store.loadAgentModel()) === false;
+      if (!active.current) return;
       if (how === "cancelled") restore();
-      else store.noteSetup("asked");
-      setStatus(how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
+      else if (!waits) store.noteSetup("asked");
+      setStatus(waits ? "Your question is kept in the Agent. Connect a model there to send it." : how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
     } catch (e) {
       if (!active.current) return;
       const error = asDashError(e);
@@ -178,7 +186,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
           }} maxLength={4000} />
         <div class="c-bar">
           <div class="chips" role="group" aria-label="Suggestions">
-            {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => void send(s)}>{s}</Chip>)}
+            {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => void send(s)}>{s}</Chip>)}
           </div>
           <span class="g-status" role="status" aria-live="polite">{status}</span>
           {saved && <LinkButton size="inline" label="Open the note" onClick={() => store.open({ app: NOTES_APP, view: "main", params: { noteId: saved } })}>Open</LinkButton>}

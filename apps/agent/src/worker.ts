@@ -2981,6 +2981,11 @@ export default {
     };
   },
 
+  /** Yes or no, so another app can offer what works now (the Dashboard's first card). Nothing about which model or whose key. */
+  async "agent.ready.v1"(_input: unknown, ctx: WorkerCtx) {
+    return { model: asModels(await ctx.cap("model", "models", {})).length > 0 };
+  },
+
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     return { runs: (await store.listRuns()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
