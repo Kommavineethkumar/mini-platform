@@ -1,6 +1,133 @@
 //! Floating palette, menu bar and island windows, including their clipboard lifecycle.
 use super::*;
 
+/// What asked for the menu bar window. The rectangles are the icon's, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MenubarAsk {
+    /// A click on the icon.
+    Icon((f64, f64, f64, f64)),
+    /// Its key or a command; `None` when there is no icon or the system does not say where it is.
+    Key(Option<(f64, f64, f64, f64)>),
+}
+
+/// Where the menu bar window is between two events.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct Menubar {
+    /// The point it hangs from and the screen it may use, while it hangs.
+    pub at: Option<((f64, f64, f64, f64), MonitorRect)>,
+    /// The corner it was last put at by Mini. Further away than [`TORN`] in a `drag`, the person has torn it off.
+    pub placed: Option<(f64, f64)>,
+    pub drag: Drag,
+    /// Torn off, or asked to stay: it no longer closes by itself, and opens again where it was left.
+    pub kept: bool,
+    /// When it last lost the keyboard.
+    pub left: Option<Instant>,
+}
+
+/// The person moving the window by its head.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Drag {
+    #[default]
+    No,
+    /// They hold it.
+    Held,
+    /// They let go at this time. X11 reports the move only after that, so one that arrives soon is still theirs.
+    Let(Instant),
+}
+
+impl Drag {
+    pub(super) fn moves(self, now: Instant) -> bool {
+        match self {
+            Drag::No => false,
+            Drag::Held => true,
+            Drag::Let(at) => now.saturating_duration_since(at) < LATE_MOVE,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MenubarPress {
+    Open,
+    Close,
+    /// It is on screen behind the person's work: give it the keyboard.
+    Focus,
+    Nothing,
+}
+
+/// How far a drag moves the window before it is torn off its icon, in points: less is a click that slipped.
+const TORN: f64 = 8.0;
+const LATE_MOVE: std::time::Duration = std::time::Duration::from_millis(500);
+/// How soon after the window lost the keyboard a press is the one that took it. On Windows and Linux the press on the icon moves the
+/// keyboard and its release reports the click; on X11 a system-wide key takes the keyboard for as long as it is held.
+const SAME_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// What a press on the icon or the key does. `left`: how long ago the window lost the keyboard. A window that hangs closed at that
+/// moment, and the press that did it must not open it again; one that is kept only lost the keyboard, so that press closes it.
+pub(super) fn menubar_press(shown: bool, kept: bool, focused: bool, left: Option<std::time::Duration>) -> MenubarPress {
+    let same = left.is_some_and(|d| d < SAME_PRESS);
+    match (shown, kept) {
+        (true, true) if !focused && !same => MenubarPress::Focus,
+        (true, _) => MenubarPress::Close,
+        (false, false) if same => MenubarPress::Nothing,
+        (false, _) => MenubarPress::Open,
+    }
+}
+
+/// Whether the window, now at `at`, was dragged off the place Mini put it.
+pub(super) fn torn(placed: Option<(f64, f64)>, at: (f64, f64)) -> bool {
+    placed.is_some_and(|(x, y)| (at.0 - x).abs() > TORN || (at.1 - y).abs() > TORN)
+}
+
+/// The point the menu bar window hangs from and the part of the screen it may use, both logical: under the icon, or in the corner the
+/// system keeps its icons in, on the screen with the pointer.
+fn menubar_place(target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) -> ((f64, f64, f64, f64), MonitorRect) {
+    let icon = match ask {
+        MenubarAsk::Icon(r) => Some(r),
+        MenubarAsk::Key(r) => r,
+    };
+    let anchor = icon.map(|(x, y, w, h)| tray_logical_anchor(target, x, y, w, h));
+    #[cfg(target_os = "macos")]
+    let area = match anchor {
+        Some((x, y, w, h)) => crate::macos::screen_work_area_for_point(x + w / 2.0, y + h / 2.0),
+        None => crate::macos::mouse_screen_work_area(),
+    };
+    #[cfg(windows)]
+    let area = icon
+        .map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0))
+        .or_else(|| target.cursor_position().ok().map(|p| (p.x, p.y)))
+        .and_then(|(x, y)| crate::win::work_area_at(x, y))
+        .map(|(x, y, w, h)| tray_logical_anchor(target, x, y, w, h));
+    #[cfg(target_os = "linux")]
+    let area = Current::work_area_at(anchor.map(|(x, y, ..)| (x, y)));
+    let area = area.or_else(|| monitor_rects(target).into_iter().next()).unwrap_or((0.0, 0.0, 1440.0, 900.0));
+    (anchor.unwrap_or_else(|| crate::window_state::corner_anchor(area, Os::current())), area)
+}
+
+/// The part of every screen windows may use.
+fn work_areas(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {
+    #[cfg(target_os = "macos")]
+    let areas = crate::macos::all_screen_work_areas();
+    #[cfg(not(target_os = "macos"))]
+    let areas = monitor_rects(target);
+    if areas.is_empty() { monitor_rects(target) } else { areas }
+}
+
+impl AuxWin {
+    /// Put the window on screen with the keyboard in it. `set_visible` makes it key; a non-activating one does so without bringing Mini
+    /// or its other windows forward, and hiding it leaves the app the person came from frontmost.
+    fn show_with_keyboard(&self) {
+        self.window.set_visible(true);
+        #[cfg(target_os = "macos")]
+        let keyed = self.non_activating && crate::macos::is_key_window(&self.window);
+        #[cfg(not(target_os = "macos"))]
+        let keyed = false;
+        if !keyed {
+            Current::focus_os_window(&self.window);
+        }
+        let _ = self.view.focus();
+    }
+}
+
 impl Native {
     pub fn is_aux(&self, id: &str) -> bool {
         id == PALETTE_WINDOW || id == MENUBAR_WINDOW || id == ISLAND_WINDOW
@@ -10,7 +137,7 @@ impl Native {
         if id == PALETTE_WINDOW {
             self.hide_palette();
         } else if id == MENUBAR_WINDOW {
-            self.hide_menubar();
+            self.put_back_menubar();
         } else if id == ISLAND_WINDOW {
             // The island has nothing to close: asked to go away, it folds back to its compact shape.
             self.set_island_expanded(false);
@@ -50,12 +177,8 @@ impl Native {
         let non_activating = false;
         #[cfg(target_os = "macos")]
         match style {
-            AuxStyle::Glass(corner_radius) | AuxStyle::QuickEntry(corner_radius) => {
-                if matches!(style, AuxStyle::QuickEntry(_)) {
-                    non_activating = crate::macos::configure_quick_entry_panel(&window, corner_radius);
-                } else {
-                    crate::macos::configure_floating_panel(&window, corner_radius);
-                }
+            AuxStyle::QuickEntry(corner_radius) => {
+                non_activating = crate::macos::configure_quick_entry_panel(&window, corner_radius);
                 // The shell's theme as the main window has it (a rebuilt palette must not fall back to the system's).
                 if let Some(main) = self.windows.get(MAIN_WINDOW) {
                     crate::macos::copy_appearance(&main.window, &window);
@@ -180,7 +303,7 @@ impl Native {
 
     pub fn push_menubar_state(&self) {
         if let Some(m) = &self.menubar {
-            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, &self.last_snapshot));
+            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, self.menubar_state.kept, &self.last_snapshot));
             match self.glance.latest() {
                 Some(model) => {
                     let _ = m.view.evaluate_script(&scripts::glance_script(model));
@@ -209,6 +332,11 @@ impl Native {
     /// What the tray icon carries for the latest glance model.
     pub fn glance_mark(&self) -> crate::glance::TrayMark {
         self.glance.mark()
+    }
+
+    /// Whether the latest glance model says something is at work, for the tray icon's face.
+    pub fn glance_working(&self) -> bool {
+        self.glance.working()
     }
 
     /// Whether `win` is a window that presents the glance model and may ask the main shell to act on it.
@@ -341,17 +469,7 @@ impl Native {
             p.window.set_outer_position(LogicalPosition::new(x, y));
             #[cfg(any(target_os = "macos", windows))]
             let _ = p.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
-            // `set_visible` makes the window key; a non-activating one does so without bringing Mini or its other
-            // windows forward, and hiding it leaves the app the person came from frontmost.
-            p.window.set_visible(true);
-            #[cfg(target_os = "macos")]
-            let keyed = p.non_activating && crate::macos::is_key_window(&p.window);
-            #[cfg(not(target_os = "macos"))]
-            let keyed = false;
-            if !keyed {
-                Current::focus_os_window(&p.window);
-            }
-            let _ = p.view.focus();
+            p.show_with_keyboard();
             p.shown = true;
             p.idle.shown();
         }
@@ -371,42 +489,50 @@ impl Native {
         }
     }
 
-    pub fn toggle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, phys_x: f64, phys_y: f64, phys_w: f64, phys_h: f64) {
-        if self.menubar.as_ref().is_some_and(|m| m.shown) {
-            self.hide_menubar();
-            return;
+    /// Open the menu bar window, or close it when it is open: a click on the icon, its system-wide key, or the shell's command.
+    pub fn toggle_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
+        let left = self.menubar_state.left.take().map(|at| at.elapsed());
+        let (shown, focused) = self.menubar.as_ref().map_or((false, false), |m| (m.shown, m.window.is_focused()));
+        match menubar_press(shown, self.menubar_state.kept, focused, left) {
+            // A kept window closes for now and comes back where it was; its own close button puts it back on the icon.
+            MenubarPress::Close => self.close_menubar(),
+            MenubarPress::Focus => {
+                if let Some(m) = &self.menubar {
+                    m.show_with_keyboard();
+                }
+            }
+            MenubarPress::Nothing => {}
+            MenubarPress::Open => self.open_menubar(target, ask),
         }
+    }
+
+    fn open_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, ask: MenubarAsk) {
         self.hide_palette();
         if self.menubar.is_none() {
             let url = crate::ipc::menubar_url(&self.environments.local.url);
-            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", (MENUBAR_W, MENUBAR_H), AuxStyle::Glass(12.0));
+            // Like the palette, it takes the keyboard without bringing Mini forward, so closing it leaves the person in the app they were in.
+            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", (MENUBAR_W, self.menubar_h), AuxStyle::QuickEntry(12.0));
         }
-        let anchor = tray_logical_anchor(target, phys_x, phys_y, phys_w, phys_h);
-        let work_area = {
-            #[cfg(target_os = "macos")]
-            {
-                crate::macos::screen_work_area_for_point(anchor.0 + anchor.2 / 2.0, anchor.1 + anchor.3 / 2.0)
-            }
-            #[cfg(not(target_os = "macos"))]
-            {
-                None
-            }
-        }
-        .or_else(|| monitor_rects(target).into_iter().next())
-        .unwrap_or((0.0, 0.0, 1440.0, 900.0));
-        let (x, y, w, h) = crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, MENUBAR_H);
+        let kept = self.menubar_state.placed.filter(|_| self.menubar_state.kept).and_then(|at| crate::window_state::kept_rect(at, (MENUBAR_W, self.menubar_h), &work_areas(target)));
+        self.menubar_state.kept = kept.is_some();
+        let (x, y, w, h) = kept.unwrap_or_else(|| {
+            let (anchor, work_area) = menubar_place(target, ask);
+            self.menubar_state.at = Some((anchor, work_area));
+            crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, self.menubar_h)
+        });
+        self.menubar_state.placed = Some((x, y));
+        self.menubar_state.drag = Drag::No;
+        let kept = self.menubar_state.kept;
 
         if let Some(m) = self.menubar.as_mut() {
             m.window.set_inner_size(LogicalSize::new(w, h));
             m.window.set_outer_position(LogicalPosition::new(x, y));
             #[cfg(any(target_os = "macos", windows))]
             let _ = m.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
-            m.window.set_visible(true);
-            Current::focus_os_window(&m.window);
-            let _ = m.view.focus();
+            m.show_with_keyboard();
             m.shown = true;
             m.idle.shown();
-            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(true, &self.last_snapshot));
+            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(true, kept, &self.last_snapshot));
             if let Some(model) = self.glance.latest() {
                 let _ = m.view.evaluate_script(&scripts::glance_script(model));
             }
@@ -415,7 +541,90 @@ impl Native {
         }
     }
 
+    /// Fit the popover to its content. Hanging, it stays on the tray icon, so with a tray at the bottom of the screen it grows upwards;
+    /// kept, its top stays where the person put it for as long as the screen has room.
+    pub fn size_menubar(&mut self, target: &EventLoopWindowTarget<UserEvent>, height: f64) {
+        let h = height.clamp(MENUBAR_MIN_H, MENUBAR_MAX_H).round();
+        if h == self.menubar_h {
+            return;
+        }
+        self.menubar_moved();
+        self.menubar_h = h;
+        let Some(m) = self.menubar.as_ref().filter(|m| m.shown) else { return };
+        let state = &mut self.menubar_state;
+        let rect = if state.kept {
+            state.placed.and_then(|at| crate::window_state::kept_rect(at, (MENUBAR_W, h), &work_areas(target)))
+        } else {
+            state.at.map(|(anchor, work_area)| crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, h))
+        };
+        let Some((x, y, w, h)) = rect else { return };
+        state.placed = Some((x, y));
+        m.window.set_inner_size(LogicalSize::new(w, h));
+        m.window.set_outer_position(LogicalPosition::new(x, y));
+        #[cfg(any(target_os = "macos", windows))]
+        let _ = m.view.set_bounds(Bounds { x: 0.0, y: 0.0, w, h }.to_rect());
+    }
+
+    /// The person pressed the window's head: moved from there, it is torn off.
+    pub fn drag_menubar(&mut self) {
+        if self.menubar.as_ref().is_some_and(|m| m.shown) {
+            self.menubar_state.drag = Drag::Held;
+        }
+    }
+
+    /// The window moved. A drag off its place keeps it open; once kept, the place it is at is the one it comes back to.
+    pub fn menubar_moved(&mut self) {
+        let Some(m) = self.menubar.as_ref().filter(|m| m.shown) else { return };
+        let Ok(at) = m.window.outer_position().map(|p| p.to_logical::<f64>(m.window.scale_factor())) else { return };
+        let at = (at.x, at.y);
+        if self.menubar_state.kept {
+            self.menubar_state.placed = Some(at);
+        } else if self.menubar_state.drag.moves(Instant::now()) && torn(self.menubar_state.placed, at) {
+            self.menubar_state.placed = Some(at);
+            self.keep_menubar();
+        }
+    }
+
+    /// The window took the keyboard. X11 window managers take it for a drag and give it back at the end, so the drag is over.
+    pub fn menubar_focused(&mut self) {
+        if self.menubar_state.drag == Drag::Held {
+            self.menubar_state.drag = Drag::Let(Instant::now());
+        }
+    }
+
+    /// Keep the window open where it is until the person closes it.
+    pub fn keep_menubar(&mut self) {
+        let Some(m) = self.menubar.as_ref().filter(|m| m.shown) else { return };
+        self.menubar_state.kept = true;
+        let _ = m.view.evaluate_script(&scripts::menubar_shown_script(true, true, &self.last_snapshot));
+    }
+
+    /// The window lost the keyboard: it closes, unless it is kept or a drag took the keyboard.
+    pub(super) fn menubar_blurred(&mut self) {
+        if self.menubar.as_ref().is_some_and(|m| m.shown) {
+            self.menubar_state.left = Some(Instant::now());
+        }
+        // macOS and Windows leave the keyboard where it is during a drag, so there a blur is always the person going elsewhere.
+        if !(Os::current().is_linux() && self.menubar_state.drag == Drag::Held) {
+            self.hide_menubar();
+        }
+    }
+
+    /// The person closed the window: it goes back to its icon, to open there next time.
+    pub fn put_back_menubar(&mut self) {
+        self.menubar_state.kept = false;
+        self.close_menubar();
+    }
+
+    /// Get the window out of the way because the person went somewhere else. One they keep open stays.
     pub fn hide_menubar(&mut self) {
+        if !self.menubar_state.kept {
+            self.close_menubar();
+        }
+    }
+
+    fn close_menubar(&mut self) {
+        self.menubar_state.drag = Drag::No;
         if let Some(m) = self.menubar.as_mut() {
             if m.shown {
                 m.shown = false;
@@ -423,7 +632,7 @@ impl Native {
                     m.idle.hidden(Instant::now(), self.pressure);
                 }
                 m.window.set_visible(false);
-                let _ = m.view.evaluate_script(&scripts::menubar_shown_script(false, &self.last_snapshot));
+                let _ = m.view.evaluate_script(&scripts::menubar_shown_script(false, self.menubar_state.kept, &self.last_snapshot));
                 self.run_in_shell(&scripts::glance_watch_script(false, false));
             }
         }
@@ -466,7 +675,7 @@ impl Native {
             }
         }
         if let Some(m) = &self.menubar {
-            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, &self.last_snapshot));
+            let _ = m.view.evaluate_script(&scripts::menubar_shown_script(m.shown, self.menubar_state.kept, &self.last_snapshot));
         }
     }
 

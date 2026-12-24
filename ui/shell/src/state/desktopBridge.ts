@@ -2,6 +2,7 @@
 // Window Tiling, Clipboard History, Installed OS Applications, and Native macOS App Menu sync).
 import { computed, signal } from "@preact/signals";
 import { postDesktop } from "./popWindows";
+import { postWindowOp } from "./windowOps";
 import type { GlanceModel } from "./glanceModel";
 import { keepable, type ClipKeep } from "./clipKeep";
 
@@ -62,7 +63,7 @@ export const paletteSession = signal<{ shown: boolean; locked: boolean; seq: num
   locked: false,
   seq: 0,
 });
-export const menubarSession = signal<{ shown: boolean; snapshot: MenubarSnapshot }>({
+export const menubarSession = signal<{ shown: boolean; /** It stays open by itself: dragged off its icon, or asked to. */ kept?: boolean; snapshot: MenubarSnapshot }>({
   shown: true,
   snapshot: DEFAULT_SNAPSHOT,
 });
@@ -215,7 +216,7 @@ export function receiveMenubarShown(raw: unknown): boolean {
   if (!isObj(raw)) return false;
   const shown = raw.shown !== false;
   const snapshot = parseMenubarSnapshot(raw.snapshot);
-  menubarSession.value = { shown, snapshot };
+  menubarSession.value = { shown, ...(raw.kept === true ? { kept: true } : {}), snapshot };
   return true;
 }
 
@@ -283,8 +284,15 @@ export const clearClipboardHistory = () => {
   clipboardHeld.value = 0;
   postDesktop({ type: "clipboard.clear" });
 };
+/** Open the menu bar window, or close it when it is open (from a command; its system-wide key never reaches the shell). */
+export const toggleMenubarWindow = () => postDesktop({ type: "menubar.toggle" });
 export const requestMenubarReady = () => postDesktop({ type: "menubar.ready" });
 export const closeMenubarPopover = () => postDesktop({ type: "menubar.close" });
+/** The person pressed the menu bar window's head: the desktop moves the window with the pointer, and keeps it open once it is off its icon. */
+export const dragMenubarWindow = () => { postDesktop({ type: "menubar.drag" }); postWindowOp("startDrag"); };
+export const keepMenubarWindow = () => postDesktop({ type: "menubar.keep" });
+/** How tall the menu bar window's content is; the desktop fits the window to it, within its own bounds. */
+export const sizeMenubarPopover = (height: number) => postDesktop({ type: "menubar.size", height });
 export const requestIslandReady = () => postDesktop({ type: "island.ready" });
 /** Ask the desktop for the island's expanded card (true) or its compact shape. */
 export const setIslandExpanded = (expanded: boolean) => postDesktop({ type: "island.expand", expanded });

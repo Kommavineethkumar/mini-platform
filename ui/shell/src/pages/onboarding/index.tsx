@@ -181,8 +181,10 @@ export function OnboardingPage(props: PageProps) {
     setAnnounce(heading && !(firstPaint.current && step === "welcome") ? heading : "");
     if (firstPaint.current) { firstPaint.current = false; if (step === "welcome") return; }
     if (!root || root.contains(document.activeElement) || root.querySelector('[aria-invalid="true"]')) return;
+    // A field in a closed "More options" cannot take focus.
+    const fields = root.querySelectorAll<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled)');
     const first =
-      root.querySelector<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled)') ??
+      [...fields].find((f) => !f.closest("details:not([open])")) ??
       root.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]:not(:disabled)') ??
       root.querySelector<HTMLElement>('[role="radio"]:not(:disabled)');
     (first ?? root).focus({ preventScroll: true });
@@ -1182,6 +1184,7 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
 export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onConnect: (portalUrl: string, setupCode?: string, login?: { email: string; password?: string }) => void }) {
   const [location, setLocation] = useState(c.initialLocation ?? "local");
   const [listen, setListen] = useState(DEFAULT_LISTEN);
+  const [more, setMore] = useState(false);
   const local = useLoad(() => api.localPortal(), []);
   const act = useAction();
   const running = local.data?.running;
@@ -1221,8 +1224,13 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
             {running && <Pill kind="ok" dot>Running</Pill>}
           </div>
           {running ? <div class="mono">{local.data?.listenUrl}</div> : (
-            <Field label="Listen address" name="portal-listen" value={listen} onInput={setListen} mono error={problem} disabled={localBusy}
-              onEnter={() => { if (!localBusy && !problem) void connect(); }} hint="Use a loopback IP address and port, such as 127.0.0.1:7420." />
+            <details class="onb-more" open={more || !!problem} onToggle={(e) => setMore(e.currentTarget.open)}>
+              <summary>More options</summary>
+              <div class="onb-more-body">
+                <Field label="Listen address" name="portal-listen" value={listen} onInput={setListen} mono error={problem} disabled={localBusy}
+                  onEnter={() => { if (!localBusy && !problem) void connect(); }} hint="Use a loopback IP address and port, such as 127.0.0.1:7420." />
+              </div>
+            </details>
           )}
           {localBusy && <div class="muted onb-fine" role="status"><Spinner size={10} />{act.busy ? "Waiting for the portal to start…" : "Checking for a running portal…"}</div>}
           {!localBusy && local.error && !act.error && <div class="muted onb-fine" role="status">Couldn’t check whether a local portal is already running.</div>}
@@ -1237,22 +1245,22 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
           <details class="onb-more">
             <summary>Start a new portal on a server</summary>
             <div class="onb-more-body">
-              <div>Replace the example hostname with yours. Run this on the server and point its HTTPS reverse proxy at {DEFAULT_LISTEN}.</div>
-              <Code copy>{portalCommand(DEFAULT_LISTEN, false) + " --public-url https://mini.example.com"}</Code>
-              <div class="muted onb-desc">Keep the setup code printed in the terminal. At your portal address, choose Create an account and enter the code to become the operator. Mini then asks you to name your team and its first workspace, so there is nothing to set up on the server.</div>
+              <div>Run this on the server and point its HTTPS reverse proxy at {DEFAULT_LISTEN}.</div>
+              <Code copy>{portalCommand(DEFAULT_LISTEN, false)}</Code>
+              <div class="muted onb-desc">It prints a link. Open the link in a browser, with your portal’s address in front, to create your account, name your team and invite people. Then come back here and sign in.</div>
               <div class="muted onb-desc">For a Linux service, the Mini source includes a systemd unit and environment file in <span class="mono">packaging/systemd</span>.</div>
             </div>
           </details>
           <details class="onb-more">
             <summary>Run the portal with Docker</summary>
             <div class="onb-more-body">
-              <div>From the Mini source directory on your server, replace the example hostname and run these commands. Point your HTTPS reverse proxy at {DEFAULT_LISTEN}.</div>
+              <div>From the Mini source directory on your server, run these commands. Point your HTTPS reverse proxy at {DEFAULT_LISTEN}.</div>
               <Code copy>{[
                 "docker build -f packaging/docker/Dockerfile -t mini-portal .",
-                "docker run -d --name mini-portal --restart unless-stopped -p 127.0.0.1:7420:7420 -v mini-portal:/data -e MINI_PORTAL_PUBLIC_URL=https://mini.example.com mini-portal",
+                "docker run -d --name mini-portal --restart unless-stopped -p 127.0.0.1:7420:7420 -v mini-portal:/data mini-portal",
                 "docker logs mini-portal",
               ].join("\n")}</Code>
-              <div class="muted onb-desc">The volume keeps your portal data across restarts. Use the setup code from the logs to create the first account; Mini then asks you to name your team and its first workspace.</div>
+              <div class="muted onb-desc">The volume keeps your portal data across restarts. Open the link from the logs in a browser, with your portal’s address in front, to set the portal up. Then come back here and sign in.</div>
             </div>
           </details>
         </div>

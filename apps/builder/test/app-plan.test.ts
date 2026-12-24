@@ -1,5 +1,6 @@
 // Plan first, past the first plan: the brief kept with the app and sent with every change, the plan in plain words, one
 // question when it truly matters, the check against the plan, plans for large changes, the page structure and style, and thinking for planning.
+import { catalogText, readCatalog } from "../src/core/app/crossApp";
 import type { ModelChunk } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
 import { draftOf } from "../src/core/blueprints";
@@ -13,6 +14,7 @@ import {
   cleanChangePlan,
   doneWhen,
   foldChange,
+  appNow,
   isLargeChange,
   MAX_DONE_WHEN,
   planForPeople,
@@ -162,7 +164,7 @@ describe("the brief is kept with the app", () => {
     expect(cut[3].content.endsWith(`${CHANGE_PLAN_INTRO}\n${CHANGE_PLAN}`)).toBe(true);
 
     // A file that fills the budget by itself gets neither plan: the request is what it always was.
-    const huge = `<!doctype html><html>${"x".repeat(72 * 1024)}</html>`;
+    const huge = `<!doctype html><html>${"x".repeat(96 * 1024)}</html>`;
     expect(editMessages(history, huge, "Rename it", undefined, { brief: BRIEF, change: CHANGE_PLAN })).toEqual(editMessages(history, huge, "Rename it"));
   });
 
@@ -434,6 +436,26 @@ describe("planning a large change", () => {
     ]) expect(isLargeChange(small), small).toBe(false);
   });
 
+  it("plans a change that keeps, links or splits things, and says what the app has become since", async () => {
+    expect(isLargeChange("Keep contacts as their own list, and link leads to them")).toBe(true);
+    const app = (await planned()).app!;
+    const turn = { ...app.turns[0], plan: undefined };
+    const grown = { turns: [app.turns[0], { ...turn, ask: "Keep contacts as their own list" }, { ...turn, ask: "Rename the title" }], head: 2 };
+    expect(storedBrief(grown)).toBe(`${BRIEF}\n\nLATER CHANGE (the person asked: Keep contacts as their own list)`);
+  });
+
+  it("tells the change planner what the file holds now, which the plan may have fallen behind", () => {
+    const html = `<section data-tab="pipeline"></section><section data-tab="report" hidden></section>
+<script type="application/json" data-mini-tables>{"leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Won"}}}</script>
+<script type="text/mini-tool" id="win-rate" data-title="Win rate" data-input='{"month":"text"}'>return { rate: 1 };</script>`;
+    const now = appNow(html);
+    expect(now).toContain("Views: pipeline, report");
+    expect(now).toContain("Table leads: company text!, stage choice (New | Won)");
+    expect(now).toContain("Tool win-rate: Win rate (month; reads)");
+    expect(appNow("<p>Hi</p>")).toBe("");
+    expect(changePlanMessages(BRIEF, BIG_CHANGE, undefined, undefined, now)[1].content).toContain(now);
+  });
+
   it("gives the change planner the stored brief, the change and the budget", () => {
     const [system, user] = changePlanMessages(BRIEF, BIG_CHANGE, ["Never use red"]);
     expect(system.content).toBe(changeSystemPrompt());
@@ -445,6 +467,15 @@ describe("planning a large change", () => {
     expect(cleanChangePlan(EDIT)).toBeNull();
     expect(cleanChangePlan("ok")).toBeNull();
     expect(cleanChangePlan(`CHANGE: ${"y".repeat(5000)}`)!.length).toBeLessThanOrEqual(MAX_CHANGE_PLAN_CHARS);
+  });
+
+  it("plans a change with what an app can really do, and with the other apps its words name", () => {
+    const text = changeSystemPrompt();
+    for (const call of ["mini.fetch(", "mini.ask(", "mini.inbox(", "app:reminders", "FileReader"]) expect(text).toContain(call);
+    expect(text).not.toMatch(/offline HTML file|No internet/);
+    const catalog = readCatalog([{ id: "notes.list.v1", title: "List notes", appName: "Notes", description: "The notes.", sideEffect: "none", handler: "worker" }]);
+    expect(changePlanMessages(BRIEF, "Show my notes beside each guest", undefined, catalogText(catalog, "Show my notes beside each guest", true))[1].content).toContain("notes.list.v1");
+    expect(catalogText(catalog, "Add a total row", true)).toBe("");
   });
 
   it("plans a large change with thinking on, sends the plan with the edit, and folds it into the brief", async () => {

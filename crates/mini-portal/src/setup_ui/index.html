@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Set up your portal</title>
+<link rel="stylesheet" href="/review/app.css">
+<link rel="stylesheet" href="/setup/app.css">
+</head>
+<body>
+<main class="setup" id="main">
+  <p class="where">Mini portal · <span id="host"></span></p>
+  <noscript><p>Setting up a portal needs JavaScript. Turn it on for this page and reload.</p></noscript>
+
+  <section id="loading"><p role="status">Checking this portal…</p></section>
+
+  <section id="account" hidden>
+    <p class="step">Step 1 of 2</p>
+    <h1 tabindex="-1">Create your account</h1>
+    <p>You will run this portal: you decide who joins and how it is set up.</p>
+    <form>
+      <div id="code-row"><label for="code">Setup code</label>
+        <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="code-help" required>
+        <p class="help" id="code-help">The server shows it in its window or log when it starts. If it is gone, run <code>mini portal setup-code --rotate</code> on the server.</p></div>
+      <label for="name">Your name</label><input id="name" autocomplete="name" maxlength="120" required>
+      <label for="email">Email</label><input id="email" type="email" autocomplete="username" required>
+      <label for="password">Password</label><input id="password" type="password" autocomplete="new-password" minlength="8" aria-describedby="password-help" required>
+      <p class="help" id="password-help">At least 8 characters. You will use it to connect from Mini too.</p>
+      <p class="problem" role="alert" tabindex="-1"></p>
+      <button class="primary" type="submit">Create account</button>
+    </form>
+  </section>
+
+  <section id="signin" hidden>
+    <h1 tabindex="-1">Manage this portal</h1>
+    <p>This portal is set up. Sign in with the account that runs it.</p>
+    <form>
+      <label for="in-email">Email</label><input id="in-email" type="email" autocomplete="username" required>
+      <label for="in-password">Password</label><input id="in-password" type="password" autocomplete="current-password" required>
+      <p class="problem" role="alert" tabindex="-1"></p>
+      <button class="primary" type="submit">Sign in</button>
+    </form>
+  </section>
+
+  <section id="team" hidden>
+    <p class="step">Step 2 of 2</p>
+    <h1 tabindex="-1">Name your team</h1>
+    <form>
+      <label for="team-name">Team name</label><input id="team-name" autocomplete="organization" maxlength="60" placeholder="The name of your company or group" required>
+      <label for="workspace">First workspace</label><input id="workspace" value="General" maxlength="60" aria-describedby="workspace-help" required>
+      <p class="help" id="workspace-help">Where the team's shared apps, tasks and files live. You can add more later.</p>
+      <fieldset id="join-choice"><legend>Who can create an account here</legend>
+        <label class="choice"><input type="radio" name="join" value="invite" checked> <span><b>People you invite</b><br>Best for a company or a group.</span></label>
+        <label class="choice"><input type="radio" name="join" value="open"> <span><b>Anyone who opens this address</b><br>They can also start teams of their own.</span></label>
+      </fieldset>
+      <p class="problem" role="alert" tabindex="-1"></p>
+      <button class="primary" type="submit">Create team</button>
+    </form>
+  </section>
+
+  <section id="ready" hidden>
+    <h1 tabindex="-1" id="ready-title">Your portal is ready</h1>
+    <div class="card" id="invite-card">
+      <h2>Invite people</h2>
+      <form id="invite-form">
+        <label for="people">Email addresses</label>
+        <textarea id="people" class="short" rows="3" spellcheck="false" aria-describedby="people-help" required></textarea>
+        <p class="help" id="people-help">One on each line. Mini sends no email: you get a link for each person to pass on yourself.</p>
+        <p class="problem" role="alert" tabindex="-1"></p>
+        <button class="primary" type="submit">Create invitations</button>
+      </form>
+      <ul class="list" id="invites" aria-live="polite"></ul>
+    </div>
+    <div class="card">
+      <h2>Open it in Mini</h2>
+      <p>In Mini, open <b>Settings</b>, then <b>Accounts and organisations</b>, and choose <b>Connect a portal</b>. Sign in with your email and password at this address:</p>
+      <p class="copy"><input id="address" readonly aria-label="Portal address"><button type="button" id="copy-address">Copy</button></p>
+      <p><a href="{downloads}">Get Mini</a> if it is not on your computer yet. The team's colour and logo, its apps and its people are in the <b>Portal</b> app there.</p>
+    </div>
+    <details class="card" id="settings">
+      <summary>Portal settings</summary>
+      <form id="settings-form">
+        <label for="set-join">Who can create an account</label>
+        <select id="set-join"><option value="invite">People with an invitation</option><option value="open">Anyone who opens this address</option></select>
+        <p class="help" id="set-join-fixed" hidden>Set where this server is started, so it is changed there.</p>
+        <label for="set-url">Address people use</label>
+        <input id="set-url" type="url" inputmode="url" spellcheck="false" placeholder="https://portal.example.com" aria-describedby="set-url-help">
+        <p class="help" id="set-url-help">Used in invitation links. Without one, invitations are codes that people type in Mini.</p>
+        <p class="help" id="set-url-fixed" hidden>Set where this server is started, so it is changed there.</p>
+        <p class="problem" role="alert" tabindex="-1"></p>
+        <p role="status" id="settings-saved"></p>
+        <button type="submit">Save settings</button>
+      </form>
+    </details>
+  </section>
+</main>
+<script src="/setup/app.js"></script>
+</body>
+</html>

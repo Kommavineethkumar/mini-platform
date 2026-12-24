@@ -13,6 +13,7 @@
 
 mod appearance;
 mod auxiliary;
+pub use auxiliary::MenubarAsk;
 mod browser;
 mod inspector;
 mod overlays;
@@ -699,17 +700,19 @@ pub const ISLAND_WINDOW: &str = "island";
 /// How an auxiliary window is dressed.
 #[derive(Debug, Clone, Copy)]
 enum AuxStyle {
-    /// Floating glass panel with this corner radius (palette, menu bar popover).
-    Glass(f64),
-    /// The quick-entry palette: floating glass that takes the keyboard without activating Mini (macOS; elsewhere as `Glass`).
+    /// The palette and the menu bar window: a floating glass panel with this corner radius that takes the keyboard without activating
+    /// Mini (macOS; elsewhere a plain floating window).
     QuickEntry(f64),
     /// The notch island: above the menu bar, no glass, no shadow; the page draws the shape.
     Island,
 }
 const PALETTE_W: f64 = 680.0;
 const PALETTE_H: f64 = 470.0;
-const MENUBAR_W: f64 = 328.0;
+const MENUBAR_W: f64 = 360.0;
+/// The height a popover opens at until its page has said how tall its content is (`menubar.size`), and the bounds it is fitted within.
 const MENUBAR_H: f64 = 380.0;
+const MENUBAR_MIN_H: f64 = 200.0;
+const MENUBAR_MAX_H: f64 = 600.0;
 /// How long a hidden palette or menu bar popover keeps its webview (and the WebContent process behind it): reopening
 /// within this is instant; after it the window is let go and the next open builds it again, as its first open did.
 const AUX_KEEP_HIDDEN: std::time::Duration = std::time::Duration::from_secs(60);
@@ -770,6 +773,9 @@ pub struct Native {
     palette: Option<AuxWin>,
     /// Floating menu bar extra popover window (`menubar`).
     menubar: Option<AuxWin>,
+    /// The height last fitted to the popover's content, and where it hangs: the tray icon and the screen's work area.
+    menubar_h: f64,
+    menubar_state: auxiliary::Menubar,
     /// The notch island window (`island`): exists only while the setting is on.
     island: Option<AuxWin>,
     /// `island.notch` as the host last reported it.
@@ -1074,6 +1080,8 @@ impl Native {
             inspectors: BTreeMap::new(),
             palette: None,
             menubar: None,
+            menubar_h: MENUBAR_H,
+            menubar_state: auxiliary::Menubar::default(),
             island: None,
             island_on: false,
             island_expanded: false,
@@ -2146,7 +2154,7 @@ impl Native {
             return;
         }
         if win == MENUBAR_WINDOW {
-            self.hide_menubar();
+            self.menubar_blurred();
             return;
         }
         if self.is_inspector(win) || !self.windows.contains_key(win) {
@@ -2638,6 +2646,36 @@ fn front_after_main_hides(order: &mut Vec<String>, is_pop: impl Fn(&str) -> bool
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn the_menu_bar_window_opens_closes_and_never_reopens_on_the_press_that_closed_it() {
+        use super::auxiliary::{menubar_press as press, MenubarPress as P};
+        let ms = |n| Some(std::time::Duration::from_millis(n));
+        assert_eq!(press(false, false, false, None), P::Open);
+        assert_eq!(press(true, false, true, None), P::Close, "the same press closes it");
+        // The press on the icon (Windows), or the held key (X11), takes the keyboard: that closes the window before the press is reported.
+        assert_eq!(press(false, false, false, ms(120)), P::Nothing);
+        assert_eq!(press(false, false, false, ms(900)), P::Open, "a later press is a new one");
+        // Kept open, it comes to the front first and closes only when it already had the keyboard.
+        assert_eq!(press(true, true, false, ms(9000)), P::Focus);
+        assert_eq!(press(true, true, true, None), P::Close);
+        assert_eq!(press(true, true, false, ms(120)), P::Close, "this press took the keyboard from it");
+        assert_eq!(press(false, true, false, ms(120)), P::Open);
+    }
+
+    #[test]
+    fn a_drag_tears_the_menu_bar_window_off_and_a_slipped_click_does_not() {
+        use super::auxiliary::{torn, Drag};
+        let now = std::time::Instant::now();
+        assert!(!Drag::No.moves(now), "Mini moving it is no drag");
+        assert!(Drag::Held.moves(now));
+        assert!(Drag::Let(now).moves(now + std::time::Duration::from_millis(100)), "X11 reports the move after the button is up");
+        assert!(!Drag::Let(now).moves(now + std::time::Duration::from_secs(2)));
+        assert!(!torn(None, (500.0, 300.0)), "it was never put anywhere");
+        assert!(!torn(Some((1072.0, 30.0)), (1074.0, 35.0)));
+        assert!(torn(Some((1072.0, 30.0)), (1072.0, 39.0)));
+        assert!(torn(Some((1072.0, 30.0)), (900.0, 30.0)));
+    }
 
     #[test]
     fn a_hidden_palette_is_let_go_after_the_grace_period_and_not_before() {

@@ -9,6 +9,7 @@ import { PROJECT_ROLES, WS_ROLES } from "../perms";
 import { useSession } from "../session";
 import { ROLE_OPTIONS } from "./common";
 import type { ScopeMember } from "../types";
+import "./admin.css";
 
 export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: { kind: api.MemberScopeKind; id: string; editable: boolean; leadUserId?: string | null; onChanged?: () => unknown }) {
   const s = useSession();
@@ -80,11 +81,12 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
               ]} />
             )}
             {members.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No members yet.</div>}
-            {editable && (
-              <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
-                <Select label="Add a person" width={240} value={addUser} options={[{ value: "", label: available.length ? "Choose a person" : "Everyone is already here" }, ...available.map((p) => ({ value: p.userId, label: p.title ? `${p.name || p.email}, ${p.title}` : p.name || p.email }))]} onChange={chooseUser} disabled={busy || !available.length} />
+            {editable && !available.length && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Everyone is already here.</div>}
+            {editable && available.length > 0 && (
+              <div class="adm-add">
+                <Select label="Add a person" value={addUser} options={[{ value: "", label: "Choose a person" }, ...available.map((p) => ({ value: p.userId, label: p.title ? `${p.name || p.email}, ${p.title}` : p.name || p.email }))]} onChange={chooseUser} disabled={busy} />
                 <Select label="Role" width={130} value={addRole} options={ROLE_OPTIONS(roles)} onChange={chooseRole} disabled={busy} />
-                <Button kind="primary" disabled={!addUser || busy} onClick={() => void add()}>Add</Button>
+                <Button kind="primary" disabled={!addUser || busy} title={addUser ? undefined : "Choose a person first"} onClick={() => void add()}>Add</Button>
               </div>
             )}
           </div>

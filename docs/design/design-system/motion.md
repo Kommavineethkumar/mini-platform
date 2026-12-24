@@ -1,7 +1,7 @@
 # Motion
 
 How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
-`flip.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts` (shell). The tokens are in
+`flip.ts`, `listMotion.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
 ## 1. What motion is for
@@ -158,6 +158,18 @@ first paint). Reduced motion dips its opacity instead. For badges and counts.
 **Things that change place**: `useFlip` (`flip.ts`) moves rows from where they were to where they are (sidebar order,
 tab strip, toasts restacking). `Segmented` and `Tabs` slide their own indicator.
 
+**Rows that arrive, leave or change place in an app's list**: `useListMotion(ref, keys, { view, layout })` from
+`@mini/kit`, with `data-flip-key={key}` on each row. The row that left fades where it stood (a copy, like an exit), the
+others slide the short way to their new places, a new row settles into the room they made, and a row that overtook the
+rest (a pin, a move to the top) travels there above them. All of it runs over `--dur-settle` on `--ease-settle`; the
+layout is final before it starts. `view` names what the list is showing (folder, filter, search): when it changes the rows
+are other rows, so the list settles as a whole. `layout` names anything else that moves rows, such as the one that is
+unfolded.
+
+It answers a press and nothing else (`personActed()`, `acted.ts`): no motion on first paint, on a refresh, for a change
+made by a sync, an agent or another window, or while the person types. More than six rows in or out at once, or more than
+three overtaking, is a new list and settles whole. Do not use it on a virtual list (rows come and go as it scrolls).
+
 **Press**: one rule, in `tokens.css`, nothing to add per component.
 
 - Controls that scale (`.btn`, `.ib`, the tile and pill buttons in `tactile.css`, the pinned app tile in the sidebar) shrink to
@@ -190,6 +202,8 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Palette results | none | none | text under the cursor must not move while typing |
 | Pages (Library, Themes, Settings, Requests, Widgets, Moving) | none when the page opens with its pane; another page in the same pane, a section, a tab's panel or a picked item's detail settles (the small step) | none | never while typing in a search or filter, never for a request that arrives by itself |
 | Apps (Agent, Notes, Files, Portal, Capital, Check-in, Recipes, Team Board, Moldable) | the panel under a tab or section switch, another note, another previewed file, a wizard step settle (the small step) | none | never on first paint or a refresh |
+| Rows of an app's list (Notes, Files and its Trash, Vault, Recipes and routines, Capital's backlog, Check-ins, Terminal's profiles and agent commands, the Editor's open files, the Dashboard's suggestions) | settle in, after `--dur-fast` | a copy fades where the row stood, `--dur-exit` | the rest slide (`useListMotion`); only as the answer to a press |
+| Board (columns, table, timeline, milestones, inbox) | a new card or row settles in | a card that is deleted fades where it stood; a table row is simply gone | the cards around it slide (`useListMotion`). A card that changes column flies there as a copy above the board, and one let go by the mouse lands from the pointer (`apps/teamboard/src/boardMotion.ts`). Other filters: the columns stay, what they hold settles. The filters row pushes the view down with a slide. A task given another day slides to it. A step in the Milestones sheet settles inside the sheet |
 | Look panel | fade and grow from its button | shrinks back toward it | a bottom sheet under 720 px: leaves downwards |
 | Activity card (island) | grows from the pill | shrinks back to it | |
 | Toasts | rise in, restack with FLIP, leave | fade out | unchanged |

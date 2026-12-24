@@ -8,6 +8,7 @@ use crate::events::{EventSink, HostSink};
 use crate::ipc::{self, InCallback, ShellIpc, WindowOp};
 use crate::magnet;
 use crate::native::{MainView, MakeIpc, Native, NativeNote, Notify, PopClosed, Reply};
+use crate::native::{MenubarAsk, MENUBAR_WINDOW};
 use crate::registry::{Registry, MAIN_WINDOW};
 use crate::window_state::{EnvironmentId, MonitorRect, WindowState, MIN_HEIGHT, MIN_WIDTH};
 use crate::{scripts, DesktopOptions};
@@ -1224,7 +1225,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             if !native.accept_glance(model) {
                                 tracing::debug!("the shell published a glance model that was refused");
                             }
-                            bgrt.set_mark(native.glance_mark());
+                            bgrt.set_glance(native.glance_mark(), native.glance_working());
                             if desktop_services {
                                 menu.update_badge(|| native.glance_badge());
                             }
@@ -1248,14 +1249,23 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Glance { .. } | ShellIpc::GlanceAct { .. } | ShellIpc::GlanceResult { .. } => {
                             tracing::debug!(%win, "a glance message from a window that may not send it");
                         }
-                        ShellIpc::MenubarClose => native.hide_menubar(),
+                        ShellIpc::MenubarClose => native.put_back_menubar(),
+                        ShellIpc::MenubarDrag if win == MENUBAR_WINDOW => native.drag_menubar(),
+                        ShellIpc::MenubarKeep if win == MENUBAR_WINDOW => native.keep_menubar(),
+                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
+                        ShellIpc::MenubarToggle => native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())),
                         ShellIpc::MenubarReady => native.push_menubar_state(),
+                        ShellIpc::MenubarSize { height } if win == crate::native::MENUBAR_WINDOW => native.size_menubar(target, height),
+                        ShellIpc::MenubarSize { .. } => tracing::debug!(%win, "a menu bar size from a window that is not the menu bar's"),
                         // Only the island's own page shapes the island.
                         ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
                         ShellIpc::IslandExpand { expanded } if win == crate::native::ISLAND_WINDOW => native.set_island_expanded(expanded),
                         ShellIpc::IslandReady | ShellIpc::IslandExpand { .. } => tracing::debug!(%win, "an island message from a window that is not the island"),
                         ShellIpc::MenubarAction { op, params } => {
-                            native.hide_menubar();
+                            // A switch changes in place; everything else goes somewhere, so the popover gets out of the way.
+                            if !matches!(op.as_str(), "pause" | "resume") {
+                                native.hide_menubar();
+                            }
                             match op.as_str() {
                                 "open" => bgrt.open(&native, target),
                                 "settings" => {
@@ -1352,6 +1362,11 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                         PaletteKey::Floating => native.toggle_palette(target),
                                         PaletteKey::WindowBar(win) => native.run_in_shell_of(&win, &scripts::shell_command_script("windowBar")),
                                     }
+                                }
+                            } else if name == MENUBAR_WINDOW {
+                                // Handled here, so it answers while the main window is hidden and from any app.
+                                if phase == "down" {
+                                    native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect()));
                                 }
                             } else {
                                 native.run_in_shell(&scripts::shortcut_script(&name, phase));
@@ -1562,7 +1577,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             },
             Event::UserEvent(UserEvent::TrayPopover { x, y, w, h }) => {
-                native.toggle_menubar(target, x, y, w, h);
+                native.toggle_menubar(target, MenubarAsk::Icon((x, y, w, h)));
             }
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 if let Some((n, over)) = wakes.note(Instant::now()) {
@@ -1693,6 +1708,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, true);
                     native.push_window_key(&id, true);
+                    if id == MENUBAR_WINDOW {
+                        native.menubar_focused();
+                    }
                     if !native.is_aux(&id) {
                         // The OS may nudge a window while it activates: that is not a drag towards another window.
                         magnet_state.note_focused(&id, Instant::now());
@@ -1724,7 +1742,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             }
             Event::WindowEvent { window_id, event: WindowEvent::Moved(_), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
-                    if !native.is_aux(&id) {
+                    if id == MENUBAR_WINDOW {
+                        native.menubar_moved();
+                    } else if !native.is_aux(&id) {
                         if id == MAIN_WINDOW {
                             dirty = true;
                         } else if !native.is_inspector(&id) {

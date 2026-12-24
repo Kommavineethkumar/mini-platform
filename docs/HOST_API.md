@@ -10,7 +10,7 @@ Who may call: **S** shell token, **A** app token (own app only), **X** external 
 | --- | --- | --- | --- |
 | GET | `/api/v1/status` | any | `{version, api, role, profile, uptimeMs, capabilities:[id], capabilityAvailability:{[id]:{available, reason?}}, portals:[{id,url,status}]}` |
 | GET | `/api/v1/desktop/capabilities` | any | Current `DesktopCapabilities` or JSON `null` when no desktop is attached. Responses use `Cache-Control: no-store`. |
-| GET | `/api/v1/contexts` | S C | Tree: `{ local: [{id,name,folder?}], accounts: [{id, portalUrl, user:{id,email,name}, orgs:[{id,name,role, workspaces:[{id,name,role, folder?, projects:[{id,name,role}]}]}]}], active: Context }` |
+| GET | `/api/v1/contexts` | S C | Tree: `{ local: [{id,name,folder?}], accounts: [{id, portalUrl, user:{id,email,name}, orgs:[{id,name,role,color?,logoSvg?, workspaces:[{id,name,role, folder?, projects:[{id,name,role}]}]}]}], active: Context }` |
 | PUT | `/api/v1/contexts/active` | S | Body `Context` `{ account?: string, org?: string, workspace: string, project?: string }`; emits `context.changed` |
 | POST | `/api/v1/local/workspaces` | S | `{name, folder?}` → workspace |
 | PATCH/DELETE | `/api/v1/local/workspaces/{id}` | S | rename / set folder / delete. A folder may start with `~` |
@@ -397,6 +397,7 @@ Core keys in use: `agent.mode`; `general.startPage` (shell: `restore` keeps the 
 | GET | `/api/v1/running` | S C | Services and background tasks (AK11, CONTRACT § 3.15): `{items, pausedUntil, policy: {allowThirdParty}, limits}`. Each item has the state (`running`, `enabled`, `paused`, `error`, `off`, `blocked`, `waiting`), last run and result, next run, the triggers with their own last and next run, and what a run used against its limits. Settings, Running draws it |
 | POST | `/api/v1/running/{app}/enable` · `disable` · `pause` · `resume` | S C | The person's choices for one service; each answers the new row. A service from outside Mini is off until `enable`. `enable` is refused with `denied_by_rule` / `services_blocked` when the org's `services.allowThirdParty` is false |
 | POST | `/api/v1/running/{app}/run` | S C | `{trigger?, wait?}`: run a trigger now. Answers `{started, skipped?, reason?, row}` |
+| POST | `/api/v1/running/{app}/time` | S C A | `{trigger, at}`: move the time of a trigger that runs once a day (`at`: `"09:05"`; `null` puts the manifest's own back). Its days stay. An app may only move its own. Answers `{trigger, at, was}`; `invalid_input` with `not_daily` for any other trigger |
 | POST | `/api/v1/app-events` | A | `{name, data?}`: the app sends itself the event `app.event` (only it receives it; background `event:app.event` triggers wake on it) |
 | GET/POST/DELETE | `/api/v1/models/providers[/{id}]` | S | `{kind: anthropic|openai|ollama|openai_compatible, baseUrl?, apiKey? (stored in vault), models:[…], default}` |
 | GET/PUT | `/api/v1/models/routing` | S | Object stored as given (V2): task type (or `default`) → model. A value is a plain model name (`"claude-sonnet-4"`, the form Settings › Models writes: the provider that lists the model, else the default provider), a `"provider/model"` string, or `{provider, model}`. `model/complete` with a `task` looks the task up, then `default` |

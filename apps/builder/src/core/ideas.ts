@@ -3,8 +3,10 @@
 // offers one plain ask with a short reason. Pure: no I/O, no model, no clock. A press only fills the chat box, so nothing changes
 // until the person sends it; the reason is shown beside the ask so the person knows why it was offered.
 // Rules come in order of how much they help: first what makes the app harder to use for someone (no names on icon buttons, fields
-// with no label), then what a list of things usually grows into (search, a count, sorting, undo), then the look. An idea the person
+// with no label), then what a list of things usually grows into (search, a count, sorting, undo), then what Mini can do with it (records, a widget, reminders), then the look. An idea the person
 // already asked for in this app is not offered again.
+import { readStyle } from "./app/look";
+import { surfacesOf } from "./app/surfaces";
 import { FOLLOW_UPS } from "./examples";
 
 export const IDEAS_SETTING = "labsIdeas";
@@ -25,7 +27,10 @@ export type IdeaId =
   | "remember"
   | "done-count"
   | "dark"
-  | "focus";
+  | "focus"
+  | "records"
+  | "widget"
+  | "reminders";
 
 export interface Idea {
   id: IdeaId | "follow-up";
@@ -43,6 +48,8 @@ interface Read {
   /** The markup with <style> and <script> taken out, lower case. */
   body: string;
   text: string;
+  /** Mini gives the app its look: light and dark, and an outline on the focused control, are taken care of. */
+  dressed: boolean;
 }
 
 const blocks = (html: string, tag: "style" | "script"): string => {
@@ -56,7 +63,7 @@ function read(html: string): Read {
   const noComments = html.replace(/<!--[\s\S]*?-->/g, "");
   const body = noComments.replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, "").toLowerCase();
   const text = body.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-  return { html: noComments, style: blocks(noComments, "style"), script: blocks(noComments, "script"), body, text };
+  return { html: noComments, style: blocks(noComments, "style"), script: blocks(noComments, "script"), body, text, dressed: readStyle(html) !== null };
 }
 
 /** Each opening tag of a kind, with its attributes. */
@@ -110,11 +117,13 @@ const hasUndo = (r: Read): boolean => /\bundo\b/i.test(r.text) || /\bundo\b/i.te
 const hasCount = (r: Read): boolean => /\.length\b[\s\S]{0,80}(textcontent|innertext|\$\{)/i.test(r.script) || /\b(total|count|items?|entries)\b/i.test(r.text) && /\.length/.test(r.script);
 const hasEmpty = (r: Read): boolean => /\b(empty|nothing (here|yet)|no [a-z]+ yet|add your first|get started)\b/i.test(`${r.text} ${r.script}`);
 const takesInput = (r: Read): boolean => tags(r.body, "input").length + tags(r.body, "textarea").length > 0;
-const remembers = (r: Read): boolean => /localstorage|mini\.(kv|storage)|storage\.kv/i.test(r.script);
+const remembers = (r: Read): boolean => /localstorage|mini\.(kv|storage|table)|storage\.kv/i.test(r.script);
 const checks = (r: Read): boolean => /type\s*=\s*["']?checkbox/i.test(`${r.body} ${r.script}`) || /\.done\b|\bdone\s*:/i.test(r.script);
 const doneCount = (r: Read): boolean => /\.filter\([^)]*\.done[^)]*\)\.length/i.test(r.script) || /\b\d*\s*(of|\/)\s*\d*\s*done\b|\bdone\b[\s\S]{0,20}\bleft\b/i.test(r.text) || /(done|completed|left)\s*[:=]/i.test(r.script) && /\.length/.test(r.script);
 const darkReady = (r: Read): boolean => /prefers-color-scheme\s*:\s*dark/i.test(r.style) || /:root\.dark|data-theme\s*=\s*["']?dark/i.test(r.style);
 const focusRing = (r: Read): boolean => /:focus(-visible)?\b/i.test(r.style);
+
+const hasDates = (r: Read): boolean => /type\s*=\s*["']?(date|datetime-local)/i.test(`${r.body} ${r.script}`) || (surfacesOf(r.html).tables ?? []).some((t) => t.fields.some((f) => f.type === "date" || f.type === "datetime"));
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
@@ -178,14 +187,29 @@ const RULES: readonly Rule[] = [
     find: (r) => (keepsList(r) && !hasSort(r) ? "The list stays in the order things were added." : null),
   },
   {
+    id: "records",
+    ask: "Keep what this app stores as records, so the Agent can look them up",
+    find: (r) => (keepsList(r) && remembers(r) && !surfacesOf(r.html).tables?.length ? "Mini's Agent cannot see what is in this app yet." : null),
+  },
+  {
+    id: "widget",
+    ask: "Add a widget for the Dashboard with the most useful number",
+    find: (r) => (keepsList(r) && remembers(r) && !surfacesOf(r.html).widget ? "You have to open the app to see where things stand." : null),
+  },
+  {
+    id: "reminders",
+    ask: "Remind me when something is due",
+    find: (r) => (hasDates(r) && remembers(r) && !surfacesOf(r.html).reminders ? "It keeps dates, but nothing tells you when one comes up." : null),
+  },
+  {
     id: "dark",
     ask: "Make it look right in dark mode",
-    find: (r) => (r.style && !darkReady(r) ? "The colours stay light when Mini is dark." : null),
+    find: (r) => (r.style && !r.dressed && !darkReady(r) ? "The colours stay light when Mini is dark." : null),
   },
   {
     id: "focus",
     ask: "Show a clear outline on the focused control",
-    find: (r) => (r.style && !focusRing(r) ? "Someone using the keyboard cannot see where they are." : null),
+    find: (r) => (r.style && !r.dressed && !focusRing(r) ? "Someone using the keyboard cannot see where they are." : null),
   },
 ];
 

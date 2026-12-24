@@ -22,14 +22,14 @@ fn request_json(r: &WorkspaceAccessRequest) -> Value {
 }
 
 /// Whether the caller is an active org member who is not a guest, and so may ask.
-fn can_ask(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<bool> {
+fn can_ask(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<bool> {
     Ok(tx
         .org_member(org_id, &user.id)?
         .is_some_and(|m| m.status == MemberStatus::Active && m.role != OrgRole::Guest))
 }
 
 /// Names of who would decide a request for this workspace.
-fn approver_names(tx: &mut dyn Tx, w: &Workspace) -> MiniResult<Vec<String>> {
+fn approver_names(tx: &mut Tx<'_>, w: &Workspace) -> MiniResult<Vec<String>> {
     let mut names: Vec<String> = tx
         .scope_members(MemberScope::Workspace, &w.id)?
         .into_iter()
@@ -49,7 +49,7 @@ fn approver_names(tx: &mut dyn Tx, w: &Workspace) -> MiniResult<Vec<String>> {
 }
 
 /// `GET /orgs/{org}/workspace-access`: what the caller can ask for, what they asked, and what they can decide.
-pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
+pub fn overview(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let workspaces = tx.workspaces_for_org(&org.id)?;
@@ -90,7 +90,7 @@ pub fn overview(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
 }
 
 /// `POST /workspaces/{ws}/access-requests`: the caller asks to join. Asking again while one is pending answers with it.
-pub fn request(tx: &mut dyn Tx, user: &User, ws: &str) -> MiniResult<Value> {
+pub fn request(tx: &mut Tx<'_>, user: &User, ws: &str) -> MiniResult<Value> {
     let w = super::orgs::find_ws(tx, ws)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(w.org_id.clone()))?;
     if !can_ask(tx, user, &w.org_id)? {
@@ -120,7 +120,7 @@ pub fn request(tx: &mut dyn Tx, user: &User, ws: &str) -> MiniResult<Value> {
 }
 
 /// `GET /workspaces/{ws}/access-requests`: pending requests, for those who manage the workspace.
-pub fn list_pending(tx: &mut dyn Tx, user: &User, ws: &str) -> MiniResult<Value> {
+pub fn list_pending(tx: &mut Tx<'_>, user: &User, ws: &str) -> MiniResult<Value> {
     let w = super::orgs::find_ws(tx, ws)?;
     perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(w.id.clone()))?;
     let mut out = Vec::new();
@@ -134,7 +134,7 @@ pub fn list_pending(tx: &mut dyn Tx, user: &User, ws: &str) -> MiniResult<Value>
 }
 
 /// `POST /workspaces/{ws}/access-requests/{id}/decision`: approving adds the requester as a workspace `member`.
-pub fn decide(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: DecisionIn) -> MiniResult<Value> {
+pub fn decide(tx: &mut Tx<'_>, user: &User, ws: &str, id: &str, input: DecisionIn) -> MiniResult<Value> {
     let w = super::orgs::find_ws(tx, ws)?;
     perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(w.id.clone()))?;
     let approve = match input.decision.as_str() {
@@ -177,7 +177,7 @@ pub fn decide(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: DecisionI
 }
 
 /// Read the requester's exact retained request, independently of the paged overview.
-pub fn read_own_request(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
+pub fn read_own_request(tx: &mut Tx<'_>, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
     let w = super::orgs::find_ws(tx, ws)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(w.org_id.clone()))?;
     let retained = match tx.access_request_by_id(id)? {
@@ -192,7 +192,7 @@ pub fn read_own_request(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> Min
 
 /// `POST /workspaces/{ws}/access-requests/{id}/withdraw`: the requester takes back their own pending request. Anyone
 /// else's request answers `404`, as if it were not there (workspace admins deny instead); a decided one is `409`.
-pub fn withdraw(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
+pub fn withdraw(tx: &mut Tx<'_>, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
     let w = super::orgs::find_ws(tx, ws)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(w.org_id.clone()))?;
     let r = tx

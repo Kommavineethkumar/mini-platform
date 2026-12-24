@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
 import {
   GLANCE_ACTIONS_MAX, GLANCE_ACTIVITIES_MAX, GLANCE_CELL_MAX, GLANCE_NO_AGENT_ID, GLANCE_REQUESTS_MAX, GLANCE_TEXT_MAX, GLANCE_WIDGETS_MAX,
-  buildGlance, glanceAllows, parseGlance, parseGlanceAct, type GlanceInput,
+  atWork, buildGlance, glanceAllows, menubarActivities, parseGlance, parseGlanceAct, type GlanceInput,
 } from "./glanceModel";
 import type { ApprovalCard } from "./trustModel";
 
@@ -43,6 +43,30 @@ describe("the glance model", () => {
     expect(m.requests.map((r) => r.id)).toEqual(["b", "a"]);
     expect(m.requests[0]).toMatchObject({ appId: "dev.mini.notes", appName: "Notes", summary: "Edit the note Q3 plan", risk: "low", inPlace: true });
     expect(m.counts).toEqual({ requests: 2, urgent: 0, activities: 0 });
+  });
+
+  it("says that something is at work to every audience, and never what", () => {
+    for (const audience of ["open", "locked", "presenting", "dnd"] as const) {
+      expect(buildGlance(input({ audience, busy: true })).busy).toBe(true);
+      expect("busy" in buildGlance(input({ audience, busy: false }))).toBe(false);
+    }
+  });
+
+  it("counts what is going as work, and not what is over, stands still or waits for the person", () => {
+    const none = { activities: [], work: [] };
+    const run = { key: "k", appId: "dev.mini.agent", appName: "Agent", title: "T", line: "L" };
+    const chat = (state: "working" | "waiting") => ({ at: 1, busy: true, turns: [{ id: "a", who: "mini" as const, text: "", state }] });
+    expect(atWork(none)).toBe(false);
+    expect(atWork({ ...none, activities: [act("dev.mini.notes/a")] })).toBe(true);
+    expect(atWork({ ...none, activities: [act("dev.mini.notes/a", { endedAt: 5 }), act("dev.mini.notes/b", { stale: true }), act("dev.mini.notes/c", { kind: "timer" })] })).toBe(false);
+    // The Agent's old-style entry is the only sign of a run another app or program started; an organisation's notice is no work.
+    expect(atWork({ ...none, activities: [act("dev.mini.agent/@island", { legacy: { state: "working" } })] })).toBe(true);
+    expect(atWork({ ...none, activities: [act("core/@island", { kind: "generic", legacy: { state: "admin" } })] })).toBe(false);
+    expect(atWork({ ...none, work: [run] })).toBe(true);
+    expect(atWork({ ...none, work: [{ ...run, waiting: true }] })).toBe(false);
+    expect(atWork({ ...none, chat: chat("working") })).toBe(true);
+    expect(atWork({ ...none, chat: chat("waiting") })).toBe(false);
+    expect(atWork({ ...none, chat: { at: 1, turns: [] } })).toBe(false);
   });
 
   it("caps every list", () => {
@@ -289,5 +313,104 @@ describe("a model arriving in a presenter", () => {
     const m = buildGlance(input({ requests: [req("a")] }));
     expect(parseGlance(JSON.parse(JSON.stringify(m)))).toEqual(m);
     for (const bad of [null, {}, { ...m, v: 2 }, { ...m, requests: "no" }, { ...m, counts: null }, { ...m, audience: "everyone" }]) expect(parseGlance(bad)).toBeNull();
+  });
+});
+
+describe("the menu bar's ask, see, start parts", () => {
+  const work = [{ key: "k1", appId: "dev.mini.agent", appName: "Agent", title: "Tidy the handbook", line: "Chapter 3", canStop: true as const }];
+  const recent = [{ key: "k2", appId: "dev.mini.agent", appName: "Agent", title: "Open day", at: 5 }];
+  const chat = { at: 1, canOpen: true as const, turns: [{ id: "a", who: "you" as const, text: "Hi" }] };
+  const made = { to: "notes" as const, title: "Milk", line: "Saved to Notes", canOpen: true as const };
+  const full = (audience: GlanceInput["audience"]) => buildGlance(input({ audience, work, recent, ask: ["agent", "notes"], voice: true, chat, made, switches: { dnd: true, presenting: false, dndEnds: "until 6:00 PM" } }));
+
+  it("carries them for the person, and nothing when there is nothing", () => {
+    expect(full("open")).toMatchObject({ work, recent, ask: ["agent", "notes"], voice: true, chat, made, switches: { dnd: true, presenting: false, dndEnds: "until 6:00 PM" } });
+    const empty = buildGlance(input());
+    for (const k of ["work", "recent", "ask", "voice", "chat", "made", "switches"]) expect(k in empty).toBe(false);
+  });
+
+  it("while presenting names no chat, note or job, and keeps the switches so Presenting can be turned off", () => {
+    const m = full("presenting");
+    expect(JSON.stringify(m)).not.toMatch(/handbook|Chapter|Open day|Hi"|Milk/);
+    expect(m.work).toEqual([{ ...work[0], title: "Agent", line: "Working" }]);
+    expect(m.ask).toBeUndefined();
+    expect(glanceAllows(m, { kind: "switch", name: "presenting", on: false })).toBe(true);
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x" })).toBe(false);
+  });
+
+  it("while presenting an activity says only whose it is; one the shared redaction made keeps its words", () => {
+    const m = buildGlance(input({ audience: "presenting", activities: [act("dev.mini.agent/@island", { appName: "Agent", title: "Make a note: buy oat milk", subtitle: "x", progress: 0.5, actions: [{ id: "stop", label: "Stop oat" }] }), act("dev.mini.ci/p", { proactive: {}, title: "Something needs you" })] }));
+    expect(m.activities.map((a) => [a.title, a.subtitle, a.progress, a.actions])).toEqual([["Agent", undefined, 0.5, []], ["Something needs you", undefined, undefined, []]]);
+  });
+
+  it("the menu bar counts neither a finished activity nor the Agent's old-style entry, which its runs already say", () => {
+    const m = buildGlance(input({ activities: [act("dev.mini.agent/@island"), act("dev.mini.notes/a"), act("dev.mini.notes/b", { endedAt: 5 })] }));
+    expect(menubarActivities(m).going).toBe(1);
+    expect(menubarActivities(m).shown.map((a) => a.key)).toEqual(["dev.mini.notes/a", "dev.mini.notes/b"]);
+  });
+
+  it("while locked carries counts only and allows none of it", () => {
+    const m = full("locked");
+    for (const k of ["work", "recent", "ask", "voice", "chat", "made", "switches"]) expect(k in m).toBe(false);
+    for (const a of [{ kind: "ask", to: "agent", text: "x" }, { kind: "switch", name: "dnd", on: false }, { kind: "stop", key: "k1" }, { kind: "chat", op: "clear" }, { kind: "open", target: "chat" }] as const) expect(glanceAllows(m, a), a.kind).toBe(false);
+  });
+
+  it("allows only what is on screen", () => {
+    const m = full("open");
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x" })).toBe(true);
+    expect(glanceAllows(m, { kind: "ask", to: "builder", text: "x" })).toBe(false);
+    expect(glanceAllows({ ...m, chat: { ...chat, busy: true } }, { kind: "ask", to: "agent", text: "x" })).toBe(false);
+    expect(glanceAllows({ ...m, chat: { ...chat, busy: true } }, { kind: "chat", op: "stop" })).toBe(true);
+    expect(glanceAllows(m, { kind: "chat", op: "stop" })).toBe(false);
+    expect(glanceAllows(m, { kind: "stop", key: "k1" })).toBe(true);
+    expect(glanceAllows(m, { kind: "stop", key: "k2" })).toBe(false);
+    expect(glanceAllows(m, { kind: "open", target: { recent: "k2" } })).toBe(true);
+    expect(glanceAllows(m, { kind: "open", target: { work: "k2" } })).toBe(false);
+    expect(glanceAllows(m, { kind: "open", target: "made" })).toBe(true);
+    expect(glanceAllows(m, { kind: "resume", key: "k2" })).toBe(false);
+    const here = { ...m, recent: [{ ...recent[0], here: true as const }] };
+    expect(glanceAllows(here, { kind: "resume", key: "k2" })).toBe(true);
+    expect(glanceAllows({ ...here, chat: { ...chat, busy: true } }, { kind: "resume", key: "k2" })).toBe(false);
+    expect(glanceAllows(buildGlance(input()), { kind: "switch", name: "dnd", on: true })).toBe(false);
+  });
+
+  it("keeps what the window was left with, never the words while presenting, and nothing while locked", () => {
+    const keep = { text: "Buy oat milk", to: "notes" as const, view: "panel" as const };
+    expect(buildGlance(input({ keep })).keep).toEqual(keep);
+    expect(buildGlance(input({ audience: "presenting", keep })).keep).toEqual({ view: "panel" });
+    expect("keep" in buildGlance(input({ audience: "locked", keep }))).toBe(false);
+    expect(parseGlanceAct({ kind: "keep", keep: { text: " a ", to: "shell", view: "x" } })).toEqual({ kind: "keep", keep: { text: "a" } });
+    expect(parseGlanceAct({ kind: "keep" })).toBeNull();
+  });
+
+  it("times Do Not Disturb only, and only a few days ahead", () => {
+    const m = full("open"), dnd = (until: number) => glanceAllows(m, { kind: "switch", name: "dnd", on: true, until });
+    expect(dnd(Date.now() + 3_600_000)).toBe(true);
+    expect(dnd(Date.now() - 1)).toBe(false);
+    expect(dnd(Date.now() + 9 * 86_400_000)).toBe(false);
+    expect(parseGlanceAct({ kind: "switch", name: "presenting", on: true, until: 5 })).toBeNull();
+    expect(parseGlanceAct({ kind: "switch", name: "dnd", on: false, until: 5 })).toBeNull();
+  });
+
+  it("lets a message go to a bot on the list or the one on screen, and names no bot while presenting", () => {
+    const bot = { id: "b1", title: "Invoices", look: { seed: "b1" } };
+    const m = buildGlance(input({ ask: ["agent", "notes"], bots: [bot] }));
+    expect(m.bots).toEqual([bot]);
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x", bot: "b1" })).toBe(true);
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x", bot: "b2" })).toBe(false);
+    expect(glanceAllows(m, { kind: "ask", to: "notes", text: "x", bot: "b1" })).toBe(false);
+    expect(glanceAllows({ ...m, bots: undefined, chat: { ...chat, with: bot } }, { kind: "ask", to: "agent", text: "x", bot: "b1" })).toBe(true);
+    expect("bots" in buildGlance(input({ audience: "presenting", ask: ["agent"], bots: [bot] }))).toBe(false);
+    expect("bots" in buildGlance(input({ ask: ["notes"], bots: [bot] }))).toBe(false);
+    expect(parseGlanceAct({ kind: "ask", to: "agent", text: "x", bot: "b1" })).toEqual({ kind: "ask", to: "agent", text: "x", bot: "b1" });
+    expect(parseGlanceAct({ kind: "ask", to: "notes", text: "x", bot: "b1" })).toBeNull();
+    expect(parseGlanceAct({ kind: "ask", to: "agent", text: "x", bot: 5 })).toBeNull();
+  });
+
+  it("reads its presses strictly", () => {
+    expect(parseGlanceAct({ kind: "ask", to: "agent", text: "  hi " })).toEqual({ kind: "ask", to: "agent", text: "hi" });
+    for (const bad of [{ kind: "ask", to: "shell", text: "x" }, { kind: "ask", to: "agent", text: " " }, { kind: "ask", to: "agent", text: "x".repeat(9000) }, { kind: "switch", name: "lock", on: true },
+      { kind: "switch", name: "dnd", on: "yes" }, { kind: "chat", op: "send" }, { kind: "made", op: "open" }, { kind: "stop" }]) expect(parseGlanceAct(bad), JSON.stringify(bad)).toBeNull();
+    expect(parseGlanceAct({ kind: "switch", name: "dnd", on: true, extra: 1 })).toEqual({ kind: "switch", name: "dnd", on: true });
   });
 });

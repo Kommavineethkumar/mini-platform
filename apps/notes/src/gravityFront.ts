@@ -9,6 +9,7 @@
 // page and was saved from no tab. The shell keeps it in memory and reads it while this pane is on screen (focused first). The
 // switch is a core setting Notes cannot read: the shell says `labs.gravity {on}` (ui/shell/src/frame/gravityBrowser.ts).
 import { useEffect, useRef } from "preact/hooks";
+import { createLabSwitch, type LabCommandSource } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { titleOf, type Note } from "./core";
 
@@ -23,27 +24,11 @@ export const FRONT_MAX_PAGES = 40;
 /** How long the text must rest before a change is told again. */
 export const FRONT_SETTLE_MS = 600;
 
-let on = false;
-const subs = new Set<(on: boolean) => void>();
-
 /** Whether the shell said Gravity is on. */
-export const gravityLab = {
-  get on(): boolean { return on; },
-  set(next: boolean): void {
-    if (next === on) return;
-    on = next;
-    for (const fn of [...subs]) fn(on);
-  },
-  subscribe(fn: (on: boolean) => void): () => void { subs.add(fn); return () => { subs.delete(fn); }; },
-};
+export const gravityLab = createLabSwitch(GRAVITY_COMMAND);
 
 /** Follow the shell's `labs.gravity` command; returns a function that stops it. Safe to call before the handshake. */
-export function watchGravity(m: Pick<typeof mini, "on"> = mini): () => void {
-  return m.on("command", ({ name, args }) => {
-    if (name !== GRAVITY_COMMAND) return;
-    gravityLab.set((args as { on?: unknown } | undefined)?.on === true);
-  });
-}
+export const watchGravity = (m: LabCommandSource = mini): (() => void) => gravityLab.watch(m);
 
 /** A web address as the shell compares it with a tab: origin and path, no query or fragment, no trailing slash. */
 export function pageOf(url: string): string | null {

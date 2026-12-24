@@ -6,6 +6,7 @@ import { Async, EmptyState, Page, Who, useResource } from "../kitx";
 import { useSession } from "../session";
 import { ROLE_LABEL, canOpenSection } from "../perms";
 import { bare, firstName, greeting } from "../util";
+import { PackageIcon } from "../PackageIcon";
 import { ago } from "@mini/kit";
 import type { AuditRow } from "../types";
 import { scopeLabel } from "./common";
@@ -20,6 +21,19 @@ import { openBoard } from "./Projects";
 import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
 import { FloorOnHome } from "./Floor";
 import { Fold } from "../fold";
+
+/** Who Home greets: the first name, or the whole name when the first word is the organisation's ("Acme Admin" in Acme), so it never reads as greeting the company. */
+export function greetName(name: string | undefined, email: string | undefined, orgName: string): string {
+  const first = firstName(name, email);
+  return name && first.toLowerCase() === firstName(orgName).toLowerCase() ? name.trim() : first;
+}
+
+/** The line under an app in the catalog: what kind of app it is, then when it was added. The version is a detail, so it is the row's tooltip. */
+export function catalogLine(category: string | undefined, added: string): string {
+  const word = (category ?? "").trim().replace(/[-_]+/g, " ");
+  const kind = word.toLowerCase() === "other" ? "" : word;
+  return [kind && kind.charAt(0).toUpperCase() + kind.slice(1), added && `Added ${added}`].filter(Boolean).join(" · ");
+}
 
 type News = { id: string; at: number; who?: string; title: string; body: string; kind: string; go?: () => void };
 
@@ -137,6 +151,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const checkingCatalogRetry = catalog.loading && retryScope.pending;
 
   const names = new Map((catalog.data ?? []).map((c) => [c.packageId, c.name]));
+  const icons = new Map((catalog.data ?? []).map((c) => [c.packageId, c.iconSvg]));
   const work = useMemo(() => myWork(tasks.data ?? [], s.me.user.id, today), [tasks.data, s.me.user.id, today]);
   const checkingEmptyWork = tasks.data !== undefined && work.open === 0 && (tasks.loading || !!tasks.error);
   const visibleWork = checkingEmptyWork ? { ...tasks, data: undefined, loadedAt: undefined } : tasks;
@@ -165,7 +180,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   return (
     <Page>
       <div>
-        <h1 style={{ margin: 0, fontSize: textPx(22), fontWeight: 650, letterSpacing: "-.01em" }}>{greeting()}, {firstName(s.me.user.name, s.me.user.email)}</h1>
+        <h1 style={{ margin: 0, fontSize: textPx(22), fontWeight: 650, letterSpacing: "-.01em" }}>{greeting()}, {greetName(s.me.user.name, s.me.user.email, s.org.name)}</h1>
         <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 3 }}>{facts}</div>
       </div>
 
@@ -214,7 +229,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                   {w.role === "admin" && <Pill kind="progress">Workspace admin</Pill>}
                 </button>
                 {w.projects.length > 0 && (
-                  <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap", paddingLeft: 46 }}>
+                  <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap", paddingLeft: 36 }}>
                     {w.projects.map((p) => <Button key={p.id} size="sm" kind="ghost" icon="folder" onClick={() => s.go("projects", { project: bare(p.id) })}>{p.name}</Button>)}
                   </div>
                 )}
@@ -229,6 +244,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
       {readable && <PolicyYouCanRead policies={currentPolicy?.policies} orgName={s.org.name} failed={!!policy.error} loading={policy.loading} onRetry={() => void policy.reload()} />}
 
       <Fold id="home-more" title="More on Home" sub="Apps, shared items, team skills, news, the catalog and outside mail" autoOpen={moreNeedsYou}>
+        <div class="portal-fold-stack">
         {(hasShared || hasApps) && (
           <div class={hasShared && hasApps ? "portal-home-columns" : undefined}>
             {hasShared && (
@@ -259,9 +275,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
                   : checkingWorkspaceApps ? <p class="muted" role="status">Checking workspace apps…</p> : <Async res={effective} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No apps are set for {ws?.name ?? "this workspace"}. Choose another workspace to see its apps.</div>}>
                   {(items) => (
                     <div style={{ display: "flex", flexDirection: "column" }}>
-                      {[...items].sort((a, b) => Number(b.required) - Number(a.required)).map((i) => (
-                        <div key={i.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "9px 0", borderTop: "1px solid var(--hair)" }}>
-                          <Tile icon="box" size={26} />
+                      {[...items].sort((a, b) => Number(b.required) - Number(a.required)).map((i, n) => (
+                        <div key={i.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "9px 0", borderTop: n ? "1px solid var(--hair)" : 0 }}>
+                          <PackageIcon id={i.packageId} name={i.name ?? names.get(i.packageId) ?? i.packageId} svg={icons.get(i.packageId)} size={26} />
                           <span class="ell" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-body)" }}>{i.name ?? names.get(i.packageId) ?? i.packageId}</span>
                           <Pill kind={i.required ? "progress" : "neutral"}>{i.required ? "Required" : "Suggested"}</Pill>
                         </div>
@@ -291,8 +307,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
                 <div class="portal-cards">
                   {[...items].sort((a, b) => (b.approvedAt ?? 0) - (a.approvedAt ?? 0)).slice(0, 6).map((c) => (
                     <Card key={c.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", minWidth: 0 }}>
-                      <Tile icon="box" size={28} />
-                      <div style={{ lineHeight: 1.25, minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted" style={{ fontSize: textPx(11.5) }}>v{c.version}{c.approvedAt ? ` · ${ago(c.approvedAt)}` : ""}</div></div>
+                      <PackageIcon id={c.packageId} name={c.name} svg={c.iconSvg} size={28} />
+                      <div title={`${c.name}, version ${c.version}`} style={{ lineHeight: 1.25, minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted ell" style={{ fontSize: textPx(11.5) }}>{catalogLine(c.category, c.approvedAt ? ago(c.approvedAt) : "")}</div></div>
                     </Card>
                   ))}
                 </div>
@@ -318,6 +334,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
           </ul>
         )}
         <OutsideMail />
+        </div>
       </Fold>
     </Page>
   );

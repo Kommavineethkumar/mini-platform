@@ -2625,6 +2625,7 @@ dependencies = [
  "hex",
  "hickory-net",
  "include_dir",
+ "jiff",
  "libc",
  "mime_guess",
  "mini-assets",

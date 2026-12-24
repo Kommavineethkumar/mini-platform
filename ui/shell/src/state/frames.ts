@@ -78,8 +78,17 @@ export const mountedFrames = computed<ReadonlyMap<string, Mounted>>(() => {
 const lastTitles = new Map<string, { title: string; subtitle?: string }>();
 export function rememberTitle(id: string, t: { title: string; subtitle?: string }) { lastTitles.set(id, t); }
 
+/** The title a view that waits hidden last said, or undefined. */
+export const parkedTitle = (id: string): { title: string; subtitle?: string } | undefined => lastTitles.get(id);
+
 const isKeepAlive = (item: ViewItem, app?: ShellApp) =>
   (app ?? appById.value.get(item.appId))?.manifest.views.find((v) => v.id === item.viewId)?.keepAlive === true;
+
+/**
+ * Hidden views that are at work, by their own sidebar row (`state.loading` with `ownerInstance`): an app being built, say. They are
+ * not let go to save memory, or leaving a build for another app would end it. State/sidebar.ts fills it.
+ */
+export const busyViews = signal<ReadonlySet<string>>(new Set());
 
 /** Views the person closed (⌘W, Close view, Close and stop): their frames go at once. */
 const closing = new Set<string>();
@@ -145,7 +154,7 @@ function enforce() {
   const ids = new Set(parkedNow.map((p) => p.item.id));
   for (const id of [...retained, ...checks.keys()]) if (!ids.has(id)) forgetCheck(id);
   const byId = new Map(parkedNow.map((p) => [p.item.id, p.app]));
-  discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained])));
+  discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => busyViews.peek().has(item.id) || isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained])));
 }
 
 /**
@@ -161,6 +170,18 @@ export function quitPrep(): Promise<void> {
     post(ctx, { type: "lifecycle", state: "discarding" });
   }
   return new Promise((resolve) => { setTimeout(resolve, DISCARD_GRACE_MS); });
+}
+
+/**
+ * The person closed an app from the sidebar while its views wait hidden: each is told to save and then goes, as a view that is
+ * let go to save memory does (an Editor that cannot save stays, and says so). Views in the layout are the store's to close.
+ * Returns the ones told to go.
+ */
+export function closeParked(appId: string): string[] {
+  const ctx = activeContext.peek();
+  const ids = parked.peek().filter((p) => p.item.appId === appId && (!p.context || sameContext(p.context, ctx))).map((p) => p.item.id);
+  discard(ids);
+  return ids;
 }
 
 /** Note that a frame was on screen (LRU order). */
@@ -189,7 +210,7 @@ export function startFrameLifecycle() {
       }
     }
   };
-  hooks.reuseFrame = (appId, viewId) => reusable(parked.value, appId, viewId, discarding.value);
+  hooks.reuseFrame = (appId, viewId, want) => reusable(parked.value, appId, viewId, discarding.value, want);
 
   // The frames in the layout: its app panes, and the app inside each pane from another workspace.
   const framed = (items: readonly ViewItem[], others: ReadonlyMap<string, OtherFrame>) => (others.size ? [...items, ...[...others.values()].map((f) => f.item)] : items);
@@ -235,7 +256,7 @@ export function startFrameLifecycle() {
     for (const p of gone) postDesktop({ type: "view.closed", viewInstance: p.item.id });
     parked.value = parked.peek().filter((p) => !gone.includes(p));
   });
-  effect(() => { keepAliveLimit.value; enforce(); });
+  effect(() => { keepAliveLimit.value; busyViews.value; enforce(); });
 
   const loadLimit = () => api.coreSettings().then((s) => {
     const v = readSetting<unknown>(s as Record<string, unknown>, "frames.keepAlive", readSetting<unknown>(s as Record<string, unknown>, "core.frames.keepAlive", DEFAULT_KEEP_ALIVE));

@@ -39,7 +39,7 @@ fn view(row: &Offer, now: i64) -> Value {
         "proposedBy":row.lead, "state":state, "createdAt":row.created_at, "expiresAt":row.expires_at})
 }
 
-pub fn confirm(tx: &mut dyn Tx, user: &User, id: &str, input: Confirm) -> MiniResult<Value> {
+pub fn confirm(tx: &mut Tx<'_>, user: &User, id: &str, input: Confirm) -> MiniResult<Value> {
     let (order, receiving) = assignment_review_scene(tx, user, id)?;
     let request = request_key(Some(&input.request_id))?.ok_or_else(|| MiniError::invalid("Missing offer request ID."))?;
     let nominee = input.nominee_id.trim();
@@ -70,14 +70,14 @@ pub fn confirm(tx: &mut dyn Tx, user: &User, id: &str, input: Confirm) -> MiniRe
     Ok(json!({"offer":view(&row, now),"repeated":false}))
 }
 
-pub fn receipt(tx: &mut dyn Tx, user: &User, id: &str, request: &str) -> MiniResult<Value> {
+pub fn receipt(tx: &mut Tx<'_>, user: &User, id: &str, request: &str) -> MiniResult<Value> {
     assignment_review_scene(tx, user, id)?;
     let Some(request) = request_key(Some(request))? else { return Err(MiniError::invalid("Missing offer request ID.")); };
     let offer = tx.assignment_offer_receipt(id, &user.id, request)?;
     Ok(json!({"offer":offer.as_ref().map(|row| view(row, now_ms()))}))
 }
 
-pub fn read(tx: &mut dyn Tx, user: &User, id: &str, offer: &str) -> MiniResult<Value> {
+pub fn read(tx: &mut Tx<'_>, user: &User, id: &str, offer: &str) -> MiniResult<Value> {
     let missing = || MiniError::not_found("Handoff offer not found.");
     let (order, _) = load(tx, user, id)?;
     let row = tx.assignment_offer(id, offer)?.ok_or_else(missing)?;
@@ -98,7 +98,7 @@ pub struct Accept { confirmed: bool }
 
 /// Change only accountability on the exact accepted order. The original lead's review must
 /// still match in this write transaction, including any fixture that appeared after the offer.
-pub fn accept(tx: &mut dyn Tx, user: &User, id: &str, offer: &str, input: Accept) -> MiniResult<Value> {
+pub fn accept(tx: &mut Tx<'_>, user: &User, id: &str, offer: &str, input: Accept) -> MiniResult<Value> {
     let missing = || MiniError::not_found("Handoff offer not found.");
     let (mut order, _) = load(tx, user, id)?;
     let mut row = tx.assignment_offer(id, offer)?.ok_or_else(missing)?;
@@ -144,7 +144,7 @@ pub enum DismissAction { Withdraw, Decline }
 pub struct Dismiss { action: DismissAction, confirmed: bool }
 
 /// Close only the private offer. Even when its original review went stale, do not touch the order.
-pub fn dismiss(tx: &mut dyn Tx, user: &User, id: &str, offer: &str, input: Dismiss) -> MiniResult<Value> {
+pub fn dismiss(tx: &mut Tx<'_>, user: &User, id: &str, offer: &str, input: Dismiss) -> MiniResult<Value> {
     let missing = || MiniError::not_found("Handoff offer not found.");
     let (order, _) = load(tx, user, id)?;
     let mut row = tx.assignment_offer(id, offer)?.ok_or_else(missing)?;
@@ -175,7 +175,7 @@ pub fn dismiss(tx: &mut dyn Tx, user: &User, id: &str, offer: &str, input: Dismi
 }
 
 /// Include private handoff details only in the authenticated receiving actor's projection.
-pub(super) fn add_timeline_status(tx: &mut dyn Tx, user: &User, order: &WorkOrderRow, out: &mut Value) -> MiniResult<()> {
+pub(super) fn add_timeline_status(tx: &mut Tx<'_>, user: &User, order: &WorkOrderRow, out: &mut Value) -> MiniResult<()> {
     let receiving = &order.to_workspace_id;
     if !in_ws(tx, user, Perm::WriteTasks, receiving)? { return Ok(()); }
     if let Some(offer) = tx.recent_assignment_offer(&order.id, &user.id, true)? {

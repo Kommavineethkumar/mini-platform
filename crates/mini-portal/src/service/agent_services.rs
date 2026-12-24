@@ -47,7 +47,7 @@ pub struct Retire {
     expected_revision: i64,
 }
 
-pub(super) fn describe(tx: &mut dyn Tx, row: &ServiceRevision, managed: bool) -> MiniResult<Value> {
+pub(super) fn describe(tx: &mut Tx<'_>, row: &ServiceRevision, managed: bool) -> MiniResult<Value> {
     let provider = workspace(tx, &row.workspace_id)?;
     let person = tx.user_by_id(&row.owner_id)?.map(|u| u.name).unwrap_or_else(|| "Former member".into());
     let s = &row.spec;
@@ -60,13 +60,13 @@ pub(super) fn describe(tx: &mut dyn Tx, row: &ServiceRevision, managed: bool) ->
     Ok(view)
 }
 
-fn can_request(tx: &mut dyn Tx, requester: &crate::model::Workspace, row: &ServiceRevision) -> MiniResult<bool> {
+fn can_request(tx: &mut Tx<'_>, requester: &crate::model::Workspace, row: &ServiceRevision) -> MiniResult<bool> {
     if row.retired || row.org_id != requester.org_id || !row.spec.requester_workspace_ids.contains(&requester.id) { return Ok(false); }
     let Some(owner) = tx.user_by_id(&row.owner_id)? else { return Ok(false); };
     in_ws(tx, &owner, Perm::WriteTasks, &row.workspace_id)
 }
 
-pub(super) fn assignee_task_access(tx: &mut dyn Tx, order: &WorkOrderRow) -> MiniResult<&'static str> {
+pub(super) fn assignee_task_access(tx: &mut Tx<'_>, order: &WorkOrderRow) -> MiniResult<&'static str> {
     let access = match order.owner_user_id.as_deref() {
         None => "unassigned",
         Some(id) => match tx.user_by_id(id)? {
@@ -79,7 +79,7 @@ pub(super) fn assignee_task_access(tx: &mut dyn Tx, order: &WorkOrderRow) -> Min
 
 /// Requesters see listing freshness under the directory rules. Receiving leads may also inspect
 /// the unchanged assignment's current team task access, without acting on the order.
-pub(super) fn work_order_listing_status(tx: &mut dyn Tx, user: &User, order: &WorkOrderRow) -> MiniResult<Option<Value>> {
+pub(super) fn work_order_listing_status(tx: &mut Tx<'_>, user: &User, order: &WorkOrderRow) -> MiniResult<Option<Value>> {
     let Some(pinned) = tx.work_order_service(&order.id)? else { return Ok(None) };
     let mut view = json!({"pinnedRevision": pinned.revision});
     let Some(current) = tx.latest_service(&pinned.id)? else { return Ok(Some(view)); };
@@ -105,7 +105,7 @@ pub(super) fn work_order_listing_status(tx: &mut dyn Tx, user: &User, order: &Wo
     Ok(Some(view))
 }
 
-pub fn list(tx: &mut dyn Tx, user: &User, ws_id: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, ws_id: &str) -> MiniResult<Value> {
     perm::require(tx, user, Perm::WriteTasks, &Target::Workspace(ws_id.to_string()))?;
     let ws = workspace(tx, ws_id)?;
     let mut offered = Vec::new();
@@ -126,14 +126,14 @@ pub fn list(tx: &mut dyn Tx, user: &User, ws_id: &str) -> MiniResult<Value> {
     Ok(json!({"offered": offered, "managed": managed, "canManage": lead, "requesterTeams": requester_teams}))
 }
 
-fn current_offer(tx: &mut dyn Tx, ws: &crate::model::Workspace, id: &str, revision: i64) -> MiniResult<ServiceRevision> {
+fn current_offer(tx: &mut Tx<'_>, ws: &crate::model::Workspace, id: &str, revision: i64) -> MiniResult<ServiceRevision> {
     let row = tx.latest_service(id)?.ok_or_else(|| MiniError::not_found("Service not found."))?;
     if !can_request(tx, ws, &row)? { return Err(MiniError::not_found("Service is no longer available to this team.")); }
     if row.revision != revision { return Err(conflict("This service has a newer listing. Open it from the directory again.")); }
     Ok(row)
 }
 
-pub fn open(tx: &mut dyn Tx, user: &User, ws_id: &str, id: &str, revision: i64) -> MiniResult<Value> {
+pub fn open(tx: &mut Tx<'_>, user: &User, ws_id: &str, id: &str, revision: i64) -> MiniResult<Value> {
     perm::require(tx, user, Perm::WriteTasks, &Target::Workspace(ws_id.to_string()))?;
     let ws = workspace(tx, ws_id)?;
     let row = current_offer(tx, &ws, id, revision)?;
@@ -150,7 +150,7 @@ pub struct ServiceRequest {
     key: String,
 }
 
-pub fn request(tx: &mut dyn Tx, user: &User, ws_id: &str, id: &str, revision: i64, input: ServiceRequest) -> MiniResult<Value> {
+pub fn request(tx: &mut Tx<'_>, user: &User, ws_id: &str, id: &str, revision: i64, input: ServiceRequest) -> MiniResult<Value> {
     perm::require(tx, user, Perm::WriteTasks, &Target::Workspace(ws_id.to_string()))?;
     let ws = workspace(tx, ws_id)?;
     let key = work_orders::request_key(Some(&input.key))?
@@ -171,7 +171,7 @@ pub fn request(tx: &mut dyn Tx, user: &User, ws_id: &str, id: &str, revision: i6
 }
 
 /// Read-only reconciliation. A missing row is deliberately not a claim that a delayed request cannot arrive.
-pub fn receipt(tx: &mut dyn Tx, user: &User, ws_id: &str, id: &str, revision: i64, key: &str) -> MiniResult<Value> {
+pub fn receipt(tx: &mut Tx<'_>, user: &User, ws_id: &str, id: &str, revision: i64, key: &str) -> MiniResult<Value> {
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws_id.to_string()))?;
     let ws = workspace(tx, ws_id)?;
     let key = work_orders::request_key(Some(key))?
@@ -197,7 +197,7 @@ fn clean(label: &str, s: &str, cap: usize) -> MiniResult<String> {
     Ok(s.into())
 }
 
-fn validated(tx: &mut dyn Tx, org: &str, host: &str, mut s: ServiceSpec) -> MiniResult<ServiceSpec> {
+fn validated(tx: &mut Tx<'_>, org: &str, host: &str, mut s: ServiceSpec) -> MiniResult<ServiceSpec> {
     s.name = clean("Name", &s.name, 120)?;
     if s.name.chars().any(char::is_control) { return Err(MiniError::invalid("A listing name must be on one line.")); }
     s.required_inputs = clean("Required inputs", &s.required_inputs, 2000)?;
@@ -214,21 +214,21 @@ fn validated(tx: &mut dyn Tx, org: &str, host: &str, mut s: ServiceSpec) -> Mini
     Ok(s)
 }
 
-fn lead_workspace(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<crate::model::Workspace> {
+fn lead_workspace(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<crate::model::Workspace> {
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(id.to_string()))?;
     let w = workspace(tx, id)?;
     if !leads(tx, user, &w)? { return Err(MiniError::forbidden("Only this team's leads can publish or retire service listings.")); }
     Ok(w)
 }
 
-fn save(tx: &mut dyn Tx, actor: &User, row: ServiceRevision, action: &str) -> MiniResult<Value> {
+fn save(tx: &mut Tx<'_>, actor: &User, row: ServiceRevision, action: &str) -> MiniResult<Value> {
     tx.insert_service_revision(&row)?;
     audit(tx, Some(&row.org_id), Some(actor), action, "agent_service", &row.id,
         json!({"workspaceId":row.workspace_id,"revision":row.revision}))?;
     Ok(json!({"listing": describe(tx, &row, true)?}))
 }
 
-pub fn publish(tx: &mut dyn Tx, user: &User, ws: &str, spec: ServiceSpec) -> MiniResult<Value> {
+pub fn publish(tx: &mut Tx<'_>, user: &User, ws: &str, spec: ServiceSpec) -> MiniResult<Value> {
     let w = lead_workspace(tx, user, ws)?;
     let spec = validated(tx, &w.org_id, &w.id, spec)?;
     save(tx, user, ServiceRevision {
@@ -237,7 +237,7 @@ pub fn publish(tx: &mut dyn Tx, user: &User, ws: &str, spec: ServiceSpec) -> Min
     }, "agent_service.publish")
 }
 
-fn current(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, expected: i64) -> MiniResult<ServiceRevision> {
+fn current(tx: &mut Tx<'_>, user: &User, ws: &str, id: &str, expected: i64) -> MiniResult<ServiceRevision> {
     let w = lead_workspace(tx, user, ws)?;
     let row = tx.latest_service(id)?.filter(|r| r.workspace_id == w.id && r.org_id == w.org_id)
         .ok_or_else(|| MiniError::not_found("Service not found."))?;
@@ -245,7 +245,7 @@ fn current(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, expected: i64) -> M
     Ok(row)
 }
 
-pub fn revise(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: Revise) -> MiniResult<Value> {
+pub fn revise(tx: &mut Tx<'_>, user: &User, ws: &str, id: &str, input: Revise) -> MiniResult<Value> {
     let mut row = current(tx, user, ws, id, input.expected_revision)?;
     if row.owner_id != user.id {
         return Err(MiniError::forbidden("Only the service owner can revise this listing. A team lead can retire it."));
@@ -256,7 +256,7 @@ pub fn revise(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: Revise) -
     save(tx, user, row, "agent_service.revise")
 }
 
-pub fn retire(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: Retire) -> MiniResult<Value> {
+pub fn retire(tx: &mut Tx<'_>, user: &User, ws: &str, id: &str, input: Retire) -> MiniResult<Value> {
     let mut row = current(tx, user, ws, id, input.expected_revision)?;
     row.retired = true;
     row.revision += 1;

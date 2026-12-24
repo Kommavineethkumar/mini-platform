@@ -1162,53 +1162,27 @@ sentence and keeps every number one press away.
   frame/sidebar/lanes.ui.test.ts.
 
 ## The desk at this hour (`start.html#desk`; CRITIQUE row 3/1/4: macOS dynamic wallpaper, Momentum new-tab, iOS StandBy)
-- Switch: Settings › Labs › The desk at this hour (`labs.deskhour`), off by default. Built as CRITIQUE's consolidation asks: a
-  skin of The next thing, not a second suggestion engine. With the switch off the start page is exactly as before.
-- The first empty pane (the shell's start page) becomes a quiet desk: a wall with a window, a lamp and a wooden desk along the
-  bottom, all drawn with the theme's tokens, inline SVG and CSS (no pictures, nothing loaded). Only the sky has its own colours
-  (two style-ok literals for the night sky, dark in every theme). The start page's own content (season card, Mise en place's
-  card, "Open something here" and the app buttons) stays on the wall on a quiet plate, so nothing that was there is lost.
-- The light follows this device's clock only (`nextClock`, read each minute while the window can be seen): morning light
-  (5:00), afternoon (12:00), the evening lamp with dusk (17:00), night with the moon and stars (21:00). The sun crosses the
-  window from 6:00 to 20:00 and the beam from the window leans with it; the caption says the phase and the time.
-- The things on the desk are real, at most one of each, left to right: the one next thing as a note (`theNextThing`, with its
-  press and Not now; its plain card does not show as well), today's next Schedule event as a card (a private event is "A private
-  event", never its title; not shown again when the note already is that meeting), the stone kept most lately with Cairn (with
-  Cairn on; not shown again when the note picks it up), the season on now as a calendar (with Seasons on), and the pane the
-  Ambient rim lights most as the laptop (with the rim on; waiting on you, then listening, then working). Each is one button
-  with a full spoken name; one press opens or goes: The next thing's own press, Schedule opened in this pane, Cairn's reopen,
-  the Seasons page, or focus to the lit pane. Nothing runs on its own, and nothing with a title shows while Mini is locked or
-  you are presenting (the scene stays, empty).
-- With the switch on, The next thing is worked out even if its own switch is off (`nextThingWanted` in nextThingStore.ts):
-  the desk is its skin. Its palette row still follows only its own switch. When Mise en place has a desk to offer, the note
-  steps aside as the card does.
-- Reduced motion: the light does not drift; the scene carries a still light per phase (`--dh-sx`, `--dh-sy`) and CSS uses it,
-  with no transitions and no hover lift. Increased contrast (system or `data-contrast="more"`): a flat room without beam, glow
-  or dusk, solid ink edges on every object. Forced colours: no scene, plain bordered buttons.
-- The hub mock's other objects (follow-up, same switch). Order on the desk: plant, note, card, stickies, stone, mug, calendar,
-  laptop. Each is a button, drawn with CSS shapes and kit tokens only (no pictures), with a full spoken name.
-  - Sticky notes: what is still due today in Schedule, from the same read Mise en place or The next thing already makes
-    (`nextEvents` with The next thing on, else `miseEvents` with Mise en place on; with neither on there are no stickies, even
-    though the desk's own card reads `nextEvents`). At most three (`MAX_STICKIES`), not the note's meeting or the card's event
-    again, private events as "A private event". A group named "Due today: N sticky notes"; each opens Schedule in this pane.
-  - The mug: a break is due, from what the shell already knows and nothing new. The desk counts one stretch at the desk from its
-    own minute ticks (`stepStretch`): a gap over 5 minutes (the window hidden, the ticks stopped), Mini's lock, or, with
-    Glance-safe on, its idle mark ends the stretch. After 90 minutes (`BREAK_AFTER_MIN`) the mug shows. With Focus dims the
-    world on, the end of a focus block of 25 minutes or more brings it too, for 20 minutes, and no mug shows while a block runs.
-    Pressing it takes the break: the stretch starts again from now, with a toast and Undo.
-  - The plant: the Agent as idle, working or waiting on you, from run state the shell already has (the sidebar's runs through
-    `runsFrom`, and the Agent's pending requests). Only when the Agent app is installed. Pressing it opens the run that waits,
-    or the one that goes, or else the Agent in this pane. Leaves sway and steam rises; with reduced motion (system or
-    `data-motion="reduced"`) neither moves and the stickies do not lift. Increased contrast puts the stickies on the raised
-    surface; forced colours show plain buttons.
-- Missing: the laptop is the rim's pane, not a Dashboard, and with the rim on the plant and the laptop can both point at the
-  Agent; dragging the hour (the hub's demo slider) is not offered, since the hour comes from
-  the clock; not yet looked at in a running Mini (only in happy-dom), so the scene's proportions in a narrow third-of-a-window
-  pane need a look.
-- Code: ui/shell/src/state/deskHour.ts (model: `dueToday`, `stepStretch`, `breakDue`), deskHourStore.ts (`deskBreak`,
-  `takeBreak`, `deskAgent`, `wireDeskHour`, wired in frame/Frame.tsx), frame/DeskHour.tsx, frame/deskHour.css; the empty pane in
-  frame/Panes.tsx (`EmptySlot`); `nextThingWanted` in state/nextThingStore.ts. Tests: state/deskHour.test.ts,
-  frame/deskHour.ui.test.ts, frame/deskHourObjects.ui.test.ts.
+- Switch: Settings › Labs › The desk at this hour (`labs.deskhour`), off by default. A skin of The next thing, as CRITIQUE's
+  consolidation asks, not a second suggestion engine.
+- It was first built as the hub draws it: a room with a window, a beam of light, a wooden desk, a plant for the Agent, a mug and
+  sticky notes. In a running Mini the scene took most of the window and pushed the useful part into a small cluster in the
+  middle, so it is now the home page (`docs/design/home.md`) in the light of the hour, and what stood on the desk is a list.
+- The light: a thin wash of the hour's colour at the top of the page (`HourLight`) and the sun or moon on an arc beside the
+  greeting, with the time (`HourArc`). It follows this device's clock only (`nextClock`): morning (5:00), afternoon (12:00),
+  evening (17:00), night (21:00). The sun crosses from 6:00 to 20:00 and the moon from 20:00 to 6:00.
+- The day's list ("Today", `DeskToday`), each at most once, in this order: the pane the Ambient rim lights most (with the rim
+  on); today's next Schedule event, then up to three more (`MAX_LATER`) from the read Mise en place or The next thing already
+  makes (neither on: only the next one); a break when one is due (90 minutes at the desk, `BREAK_AFTER_MIN`, or 20 minutes after
+  a focus block of 25 or more; pressing it counts again from now, with Undo); the stone kept most lately with Cairn; the season
+  on now. A private event is "A private event". Each is one button that opens or goes; nothing runs on its own.
+- The next thing is worked out even if its own switch is off (`nextThingWanted`) and shows as its card on the page; the list
+  leaves out the meeting or the stone that card already is. The Agent's state, once the plant, is in the page's own "Right now".
+- Nothing with a title shows while Mini is locked or you are presenting (the light stays). Reduced motion: the light stands at one
+  place per part of the day (`--dh-sx`, `--dh-still-at`). Increased contrast and forced colours: no wash, the arc in full ink.
+- Missing: dragging the hour (the hub's demo slider) is not offered, since the hour comes from the clock.
+- Code: ui/shell/src/state/deskHour.ts (model: `deskObjects`, `dueToday`, `stepStretch`, `breakDue`), deskHourStore.ts
+  (`deskScene`, `deskBreak`, `takeBreak`, `wireDeskHour`, wired in frame/Frame.tsx), frame/DeskHour.tsx, frame/deskHour.css, drawn
+  by frame/Home.tsx. Tests: state/deskHour.test.ts, frame/deskHour.ui.test.ts, frame/deskHourObjects.ui.test.ts.
 
 ## Say it, see it (`command.html#chips`)
 - Switch: Settings › Labs › Say it, see it (`labs.sayit`), off by default. Core, because the words land in the command bar; it needs

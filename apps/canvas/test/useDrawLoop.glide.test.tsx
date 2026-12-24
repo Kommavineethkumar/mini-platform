@@ -98,7 +98,7 @@ describe("useDrawLoop glide", () => {
     const midPin = pinY(), midLine = lineEndY();
     expect(midPin).toBeGreaterThan(20);
     expect(midPin).toBeLessThan(200);
-    expect(midLine).toBeCloseTo(midPin + 50);
+    expect(Math.abs(midLine - (midPin + 50))).toBeLessThanOrEqual(1); // to the nearest screen pixel
     expect(frames.size).toBe(1);
     later(GLIDE_MS);
     expect(pinY()).toBe(20);
