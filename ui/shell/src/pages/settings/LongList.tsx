@@ -17,11 +17,13 @@ export interface LongListProps<T> {
   stays?: (row: T) => boolean;
   /** Ways to keep only some rows, each a chip with its count. "All" is always the first. */
   filters?: readonly ListFilter<T>[];
+  /** What can be done to all the rows a search or a chip keeps (those behind "Show all" too), while there is more than one. */
+  bulk?: (kept: readonly T[]) => ComponentChildren;
   /** One row: exactly one element, so the rows sit in the card as they would without the list. */
   children: (row: T) => ComponentChildren;
 }
 
-export function LongList<T>({ rows, idOf, words, noun, stays, filters = [], children }: LongListProps<T>) {
+export function LongList<T>({ rows, idOf, words, noun, stays, filters = [], bulk, children }: LongListProps<T>) {
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
   const [only, setOnly] = useState<string | undefined>();
@@ -73,6 +75,7 @@ export function LongList<T>({ rows, idOf, words, noun, stays, filters = [], chil
             </ChipGroup>
           )}
           <span class="muted set-long-n" role="status">{find.trim() ? countLine(kept.length, rows.length, noun) : ""}</span>
+          {bulk && narrowed && kept.length > 1 && <div class="set-long-bulk">{bulk(kept)}</div>}
         </div>
       )}
       <div ref={list} class="set-long-rows">
