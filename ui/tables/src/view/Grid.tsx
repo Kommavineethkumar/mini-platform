@@ -42,7 +42,7 @@ interface Typing extends Place { row: number; was: string; /** Begun by typing: 
 interface Held { sig: readonly unknown[]; node: VNode }
 
 /** Rows drawn beyond each edge, and how far a scroll goes before the drawn rows are worked out again. */
-const OVER = 10, STEP = 4;
+const OVER = 8, STEP = 4;
 /** Copying more than this would hold the page still for seconds. */
 const COPY_MAX = 400_000;
 const FORMULA = "This cell is worked out by a formula in the file.";
@@ -108,7 +108,7 @@ export function Grid(props: GridProps) {
   const reading = useRef(false);
   const flash = useRef(-1);
   const box = useRef({ w: 0, h: 0, row: 28, left: 0 }), tall = useRef<Tall>({ top: 0, off: 0 });
-  const held = useRef(new Map<number, Held>());
+  const held = useRef(new Map<number, Held>()), line = useRef<number[]>([]);
 
   const count = rows.length, nCols = sheet.columns.length, rowH = box.current.row, HEAD = rowH + 4;
   const gut = Math.max(44, String(sheet.rows).length * 8 + 26);
@@ -247,17 +247,15 @@ export function Grid(props: GridProps) {
     if (probe.current) ro.observe(probe.current);
     return () => ro.disconnect();
   }, []);
-  const windowKey = useRef(""), flying = useRef(false), settle = useRef(0);
+  const windowKey = useRef(""), moving = useRef(false), settle = useRef(0);
   useEffect(() => () => clearTimeout(settle.current), []);
   const onScroll = () => {
     const el = root.current;
     if (!el) return;
-    const from = tall.current.top + tall.current.off;
     tall.current = tallScroll(tall.current, el.scrollTop, box.current.h, real);
-    // Flying past whole screens of rows: only those in sight are drawn, and the ones around them once it slows down.
     clearTimeout(settle.current);
-    flying.current = Math.abs(tall.current.top + tall.current.off - from) > box.current.h * 0.6;
-    if (flying.current) settle.current = window.setTimeout(() => { flying.current = false; paint(0); }, 90);
+    moving.current = true;
+    settle.current = window.setTimeout(() => { moving.current = false; paint(0); }, 120);
     box.current.left = el.scrollLeft;
     // The browser moves the rows; only when others come into sight is anything drawn.
     if (keyOf() !== windowKey.current) paint(0);
@@ -423,22 +421,20 @@ export function Grid(props: GridProps) {
 
   // ------------------------------------------------------------------ drawing
   const spanOf = () => {
-    const { h, w, left } = box.current, top = tall.current.top + tall.current.off, high = h || 600, broad = w || 1200, over = flying.current ? 1 : OVER;
-    const v1 = Math.max(0, Math.floor((top / rowH - over) / STEP) * STEP), v2 = Math.min(count, Math.ceil(((top + high) / rowH + over) / STEP) * STEP);
+    const { h, w, left } = box.current, top = tall.current.top + tall.current.off, high = h || 600, broad = w || 1200;
+    const v1 = Math.max(0, Math.floor((top / rowH - OVER) / STEP) * STEP), slots = Math.ceil((high / rowH + 2 * OVER) / STEP + 1) * STEP, v2 = Math.min(count, v1 + slots);
     const c1 = clamp(colAt(edges, left + (pin ? first : 0)) - 1, pin ? 1 : 0, Math.max(0, nCols - 1)), c2 = nCols ? Math.min(nCols - 1, colAt(edges, left + broad - gut) + 1) : -1;
-    return { v1: Math.min(v1, Math.max(0, count - 1)), v2, c1, c2 };
+    return { v1: Math.min(v1, Math.max(0, count - 1)), v2, c1, c2, slots };
   };
   const keyOf = (): string => { const s = spanOf(); return `${s.v1} ${s.v2} ${s.c1} ${s.c2} ${tall.current.off === 0 ? 0 : tall.current.off} ${box.current.left > 0}`; };
   windowKey.current = keyOf();
-  const { v1, v2, c1, c2 } = spanOf(), across = `${c1} ${c2}`;
+  // `slots`: as many places as are drawn. A row that scrolls out hands its elements to the one that scrolls in.
+  const { v1, v2, c1, c2, slots } = spanOf(), across = `${c1} ${c2}`;
   const cols = useMemo(() => Array.from({ length: Math.max(0, c2 - c1 + 1) }, (_, i) => c1 + i), [across]);
   const pattern = useMemo(() => wordsPattern(words), [words]);
   const off = tall.current.off, before = (edges[c1] ?? 0) - (pin ? first : 0), full = gut + wide + 14;
   const a = at.current, sel = range(), several = sel.v2 > sel.v1 || sel.c2 > sel.c1, e = typing.current;
 
-  /** As many places as are drawn: a row that scrolls out hands its elements to the one that scrolls in. */
-  const slots = Math.ceil(((box.current.h || 600) / rowH + 2 * OVER) / STEP + 2) * STEP;
-  const drawn: VNode[] = [];
   const old = held.current, next = new Map<number, Held>();
   for (let v = v1; v < v2; v++) {
     const row = rows[v];
@@ -452,9 +448,13 @@ export function Grid(props: GridProps) {
       </div>
     ) as VNode };
     next.set(slot, keep);
-    drawn.push(keep.node);
   }
   held.current = next;
+  // On the page the rows are in their own order, for a screen reader reads them so. Putting them back in it costs a layout of
+  // everything, so while the table is moving they stay where they are among each other (each is placed by its top anyway).
+  const kept = moving.current ? line.current.filter((slot) => next.has(slot)) : [], had = new Set(kept);
+  line.current = [...kept, ...[...next.keys()].filter((slot) => !had.has(slot))];
+  const drawn = line.current.map((slot) => (next.get(slot) as Held).node);
 
   const heading = (c: number) => {
     const col = sheet.columns[c], s = sort?.column === c ? (sort.down ? -1 : 1) : 0, to = nextSort(c), on = touched.current && a.v < 0 && a.c === c;
