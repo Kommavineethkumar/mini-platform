@@ -58,7 +58,7 @@ export function drawAurora(canvas: HTMLCanvasElement, cssW: number, cssH: number
   }
 }
 
-/** The voice as a waveform across the bar, behind the words. `levels` is the recent input level, newest last. */
+/** The voice as a waveform in the bar, between the words and the "Mic in use" chip (`waveSpan`). `levels` is the recent input level, newest last. */
 export function drawWave(canvas: HTMLCanvasElement, cssW: number, cssH: number, dpr: number, hues: Hues, m: Mood, levels: ArrayLike<number>, mode: "level" | "speaking" | "thinking" | "idle") {
   fit(canvas, cssW * dpr, cssH * dpr);
   const c = canvas.getContext("2d");

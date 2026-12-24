@@ -6,6 +6,8 @@ import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { countProblem, dateInput, endsNextDay, eventOf, everyProblem, minuteOfInput, timeInput, untilProblem, type Draft, type Visibility } from "./form";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
+import type { EndEarly } from "./endEarly";
+import { useEndEarly } from "./EndEarlyNote";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
 import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
@@ -56,6 +58,8 @@ export interface EventDialogProps {
   finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean) => ComponentChildren) | undefined;
   /** "Second clock" (Labs): the chosen time, in words, in another zone. */
   elsewhere?: ((span: Span) => string) | undefined;
+  /** "End a little early" (Labs): the new event in `initial` was made shorter by this much. Left out while the lab is off. */
+  early?: EndEarly | undefined;
 }
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
@@ -82,7 +86,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder, elsewhere }: EventDialogProps) {
+export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, finder, elsewhere, early }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(initial);
@@ -146,6 +150,11 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     currentDraft.current = next;
     setDraft(next); setFailure(null);
   };
+  const ending = useEndEarly(early, draft, (end) => patch({ end }), (end) => {
+    // The form would have opened this way with the lab off, so this is not a change of the person's to ask about later.
+    if (openingDraft.current.end === currentDraft.current.end) openingDraft.current = { ...openingDraft.current, end };
+    patch({ end });
+  });
   const closeEditor = () => {
     if (!active.current) return;
     active.current = false;
@@ -393,11 +402,12 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           </section>}
           <div class="when-row">
             <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
-            <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
-            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endHint} />
+            <Field label="Starts" type="time" value={draft.start} onInput={(start) => { ending.settle(); patch({ start }); }} disabled={readOnly} />
+            <Field label="Ends" type="time" value={draft.end} onInput={(end) => { ending.settle(); patch({ end }); }} disabled={readOnly} hint={endHint} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
+          {ending.note}
           {!moreOpen && finding}
           {savedTiming && draft.visibility === initial.visibility && <section aria-label="Saved timing changes" class="when-said" role="status">
             {savedTiming === "unavailable" ? <p>The latest saved time can’t be confirmed here.</p> : <>

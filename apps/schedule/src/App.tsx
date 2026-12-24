@@ -6,7 +6,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
+import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
 import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -15,6 +15,9 @@ import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, wo
 import { River } from "./RiverView";
 import { FindTime } from "./FindTimeView";
 import { HoldFocusLine } from "./HoldFocusLine";
+import { dayLoads, weekSaid } from "./dayLoad";
+import { endedEarly, type EndEarly } from "./endEarly";
+import { TypeEventLine } from "./TypeEventLine";
 import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
@@ -22,7 +25,8 @@ import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
-import { WeekGrid } from "./WeekGrid";
+import { WeekGrid, type WeekGridProps } from "./WeekGrid";
+import { countedKeys, placeSig } from "./gridMotion";
 import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
@@ -46,11 +50,12 @@ import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
-type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
+/** `line`: "Type an event" (Labs), before there is a form. */
+type Open = NewEvent | { mode: "line" } | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
   JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
@@ -372,6 +377,8 @@ export function App() {
   }, []);
   useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
 
+  useEffect(() => { if (!labs.typeEvent) setOpen((o) => (o?.mode === "line" ? null : o)); }, [labs.typeEvent]);
+
   // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
   // check to match. Nothing is asked while it is off, unless it was on earlier in this session and must now be taken away.
   // The host keeps one check per workspace and runs it with that workspace's context, so the workspace is part of what was
@@ -564,12 +571,24 @@ export function App() {
     () => (view === "river" && shownSources.board ? riverTasks(gathered?.items ?? [], firstDay) : []),
     [view, shownSources.board, gathered, days],
   );
+  // Motion (docs/design/design-system/motion.md): another view settles in the place of the last one. The grids settle another week
+  // or month by themselves, under heads and hours that stay; the river does it here. In the Agenda an event goes where its new
+  // time puts it, and a day that got its first event, or lost its last, comes and goes with it.
+  const viewRoot = useRef<HTMLDivElement & HTMLElement>(null), agendaRoot = useRef<HTMLElement>(null);
+  const surface = view === "week" || view === "day" ? "grid" : view === "river" ? `river/${firstDay}/${riverLayout}` : view;
+  useSettle(viewRoot, surface, SETTLE_SM);
+  useSettle(agendaRoot, surface, SETTLE_SM);
+  useListMotion(agendaRoot, view === "agenda" ? [...shown, ...overlays].map((x) => x.id) : [],
+    { view: `${surface}/${firstDay}/${q}`, layout: placeSig(shown) });
   const known = useMemo(() => {
     const people = new Map<string, Person>();
     for (const p of rs.peers) people.set(p.id, { id: p.id, name: p.name });
     for (const e of stored) for (const p of [e.value.host, ...e.value.attendees]) if (!people.has(p.id)) people.set(p.id, p);
     return [...people.values()];
   }, [rs.peers, stored]);
+
+  // "Type an event" (Labs) matches a "with" to these. The person themselves hosts what they make, so they are not among them.
+  const otherNames = useMemo(() => known.filter((p) => p.id !== selfId).map((p) => p.name), [known, selfId]);
 
   // "Join meeting" (joinAction.ts): cleared on every render and set again only once there is a room (below), so a render
   // without one, or after a change of scope, never leaves a closure over the old events for the action to use.
@@ -634,6 +653,10 @@ export function App() {
   // The month's grid also holds days of the months either side: "this period" is the month, not the grid.
   const showsToday = view === "month" ? startOfMonth(anchor) === startOfMonth(now) : days.includes(todayStart);
   const newEventDay = showsToday ? todayStart : startOfDay(anchor);
+  const plainDraft = (at: number): Draft => newDraft(at, undefined, defaultVisibility, newEventDay);
+  /** "End a little early" (Labs). `exact`: the length was chosen (drawn or typed), so it is left as it is. */
+  const early = (draft: Draft, exact: boolean) => (labs.endEarly && !exact ? endedEarly(draft) : null) ?? { draft };
+  const openNew = (draft: Draft, exact = false) => setOpen({ mode: "new", id: crypto.randomUUID(), ...early(draft, exact) });
   const period = oneDay ? "day" : view === "month" ? "month" : "week";
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();
@@ -1017,6 +1040,8 @@ export function App() {
     ? "Shared events can’t be confirmed while offline."
     : q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week.";
 
+  const agendaKey = countedKeys();
+
   const chooseView = (next: View) => {
     if (next !== view) portfolio.close();
     setView(next);
@@ -1104,6 +1129,18 @@ export function App() {
   const otherZone = secondClock?.choice;
   const elsewhere: EventDialogProps["elsewhere"] = otherZone ? (span) => spanIn(span, otherZone, hour12) : undefined;
 
+  // Both rooms have been read, so a day without events is one (Labs: an open time is never offered or said before that).
+  const eventsRead = rs.status !== "loading" && (privateRoom === null || ps.status !== "loading");
+  // "How full each day is" (Labs, dayLoad.ts), whatever the search shows. The line of Hold focus time already speaks of the open
+  // time of the week, so with both on there is still one line.
+  const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
+  const loadsNow = (): WeekGridProps["loads"] => {
+    if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
+    const mine = scope.kind === "personal" ? null : me;
+    const all = dayLoads(occurrences, days, mine, now);
+    return { days: all, said: holdShown ? null : weekSaid(all, occurrences, mine, now) };
+  };
+
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   const finderFor = (id: string): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
     <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} offline={rs.status === "offline"}
@@ -1142,7 +1179,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
-        <Button kind="primary" size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}><span class="new-ev-t">New event</span></Button>
+        <Button kind="primary" size="sm" icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={() => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)))}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -1209,6 +1246,7 @@ export function App() {
 
       {view === "river" ? (
         <River
+          rootRef={viewRoot}
           day={riverDay}
           entries={occurrences}
           today={todayOccurrences}
@@ -1229,15 +1267,15 @@ export function App() {
           onDismissPlanned={() => setPlanned(null)}
         />
       ) : view === "agenda" ? (
-        <section class="agenda" aria-label="Agenda">
+        <section class="agenda" aria-label="Agenda" ref={agendaRoot}>
           {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} body={canCreate && !q && agendaEmptyTitle === "Nothing is planned this week." ? "Choose New event to add one." : undefined} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
-              <h2>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
-              {g.day === todayStart && todayFree > 0 && <p class="agenda-free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
+              <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
+              {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
               <ul>
                 {g.allDay.map((it) => (
-                  <li key={it.id} class={`row ov ${it.source}`}>
+                  <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                     <button type="button" class="row-open" title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => openItem(it)}>
                       <span class="row-time">All day</span>
                       <span class="row-title"><Icon name={OVERLAY_ICON[it.source]} size={13} /><span class="t">{it.title}</span></span>
@@ -1249,7 +1287,7 @@ export function App() {
                   if ("it" in x) {
                     const it = x.it;
                     return (
-                      <li key={it.id} class={`row ov ${it.source}`}>
+                      <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                         <button type="button" class="row-open" title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => openItem(it)}>
                           <span class="row-time">{rangeLabel(it.start, it.end, hour12)}</span>
                           <span class="row-title"><Icon name={OVERLAY_ICON[it.source]} size={13} /><span class="t">{it.title}</span></span>
@@ -1262,7 +1300,7 @@ export function App() {
                   const v = o.value;
                   const status = statusOf(v, now);
                   return (
-                    <li key={o.id} class={`row ${v.kind} ${status}`}>
+                    <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}`}>
                       <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
                         <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} /></span>
@@ -1284,6 +1322,8 @@ export function App() {
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Choose New event to add the first one."}</p>}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
           <MonthGrid
+            rootRef={viewRoot}
+            search={q}
             weeks={weeks}
             month={anchor}
             entries={shown}
@@ -1300,11 +1340,13 @@ export function App() {
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
-          {labs.holdFocus && planWhere !== null && rs.status !== "loading" && (planWhere !== "private" || ps.status !== "loading") && (
+          {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
               now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} />
           )}
           <WeekGrid
+            rootRef={viewRoot}
+            search={q}
             days={days}
             entries={shown}
             overlays={overlays}
@@ -1312,11 +1354,12 @@ export function App() {
             now={now}
             hour12={hour12}
             secondClock={secondClock}
+            loads={loadsNow()}
             readOnly={!canCreate}
             draftAudience={defaultVisibility}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
-            onCreate={(span) => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, span, defaultVisibility) })}
+            onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
             onChange={change}
             onTimingConflict={(occ, reason) => {
               if (occ.private || occ.repeating || room.scope.kind === "personal" || roomFor(false) !== room || !room.capabilities?.canRead) return;
@@ -1335,6 +1378,10 @@ export function App() {
         <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private}
           onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />
       )}
+      {open?.mode === "line" && labs.typeEvent && (
+        <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}
+          asOpened={(draft, exact) => early(draft, exact).draft} onOpen={openNew} onClose={() => setOpen(null)} />
+      )}
       {open?.mode === "new" && (
         <EventDialog
           key={open.id}
@@ -1343,6 +1390,7 @@ export function App() {
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           openLinks={openMeetingLinks}
           finder={finderFor(open.id)}
+          early={labs.endEarly ? open.early : undefined}
           elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />

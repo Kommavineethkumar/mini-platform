@@ -5,6 +5,7 @@
 // "Plan here" from the keyboard, to plan it as an Only me block. In a narrow pane the next two islands and the water between
 // them come first, with the whole day a press away.
 // The river never moves, resizes or deletes an event: a stone or a buoy opens the same dialog as everywhere else in Schedule.
+import type { Ref } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Segmented } from "@mini/kit";
 import { OVERLAY_APP } from "./overlays";
@@ -40,6 +41,8 @@ function useFrameWidth(): number {
 export interface PlannedNote { title: string; when: string; taskId?: string | undefined }
 
 export interface RiverProps {
+  /** The whole view, for the settle when another view or another day takes its place. */
+  rootRef?: Ref<HTMLElement>;
   /** Start of the day shown. */
   day: number;
   /** The occurrences that fall on the day. */
@@ -77,7 +80,7 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
 }
 
-export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
+export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [selection, paintSelection] = useState<{ id: string } | null>(null);
   const currentSelection = useRef<typeof selection>(null);
@@ -176,7 +179,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
   }, [day, across, compact]);
 
   return (
-    <section ref={view} class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river">
+    <section class={`river-view${across ? " across" : ""}${narrow ? " narrow" : ""}${compact ? " compact" : ""}`} aria-label="The day as a river" ref={(el) => { view.current = el; if (typeof rootRef === "function") rootRef(el); else if (rootRef) rootRef.current = el; }}>
       {narrow && (
         <div class="river-compact">
           <NextIslands today={today ?? (isToday ? entries : [])} now={now} hour12={hour12} onOpen={onOpen} />

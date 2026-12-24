@@ -11,13 +11,14 @@ import { categoryIcon } from "../../../state/launcher";
 import { focused, itemTitle, openCore } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, DragRegion, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit } from "../actions";
+import { AccountMenuButton, attention, DragRegion, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit } from "../actions";
 import { InboxButton } from "../../Inbox";
 import { FrameField } from "../FrameField";
 import { FrameMenuButton } from "../FrameMenu";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
+import { appStatusLabel, entryHint, SplitButton, TabCloseButton } from "../shared";
 import { useOptimisticCurrent } from "../useCurrent";
 
 /**
@@ -51,7 +52,7 @@ function RailApp({ entry }: { entry: ChromeApp }) {
   const { app, open, current, working } = entry;
   const { props, menu } = useAppButton(app);
   const needs = attention(app.id);
-  const label = `${app.manifest.name}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  const label = appStatusLabel(entry, needs, "none");
   return (
     <span class="lamp-rw">
       <button type="button" class="frame-hit lamp-rb" aria-label={label} data-tip={label} aria-current={current ? "true" : undefined}
@@ -164,17 +165,12 @@ function Strip() {
         <ul class="lamp-tl" aria-label={f ? `${itemTitle(f).app} titles` : "Titles"}>
           {rows.map((e) => {
             const key = keyOf(e);
-            const hint = e.subtitle ? `${e.title}, ${e.subtitle}` : e.title;
             return (
               <li key={key} class="lamp-tb" data-st={rowState(e)}>
-                <button type="button" class="lamp-hit" title={hint} aria-current={key === currentKey ? "true" : undefined} onClick={() => void activate(e)}>
+                <button type="button" class="lamp-hit" title={entryHint(e)} aria-current={key === currentKey ? "true" : undefined} onClick={() => void activate(e)}>
                   <span>{e.title}</span>
                 </button>
-                {e.kind === "tab" && (
-                  <button type="button" class="frame-hit lamp-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
-                    <Icon name="x" size={11} stroke={2} />
-                  </button>
-                )}
+                <TabCloseButton entry={e} class="lamp-x" size={11} />
               </li>
             );
           })}
@@ -189,11 +185,7 @@ function Strip() {
       )}
       <span class="lamp-grow window-drag-space" />
       <div class="lamp-tools">
-        {split && (
-          <button type="button" class="frame-hit lamp-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-            <Icon name="split" size={17} stroke={1.6} />
-          </button>
-        )}
+        <SplitButton split={split} class="frame-hit lamp-ib" size={17} stroke={1.6} />
         <MoreActionsButton class="frame-hit lamp-ib">
           <Icon name="more" size={17} stroke={1.6} />
         </MoreActionsButton>

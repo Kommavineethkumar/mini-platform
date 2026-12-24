@@ -13,7 +13,10 @@ import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
 import { fileSize, groupByDay, isFreshDownload } from "../core/downloadDays";
-import { DOWNLOAD_FILTERS, downloadFilterCounts, emptyFilterTitle, filterDownloads, type DownloadFilter } from "../core/downloadKinds";
+import { DOWNLOAD_FILTERS, downloadFilterCounts, downloadKind, emptyFilterTitle, filterDownloads, type DownloadFilter } from "../core/downloadKinds";
+
+/** What a row shows beside a file's name, so a list of files can be told apart at a glance. */
+const KIND_ICON = { documents: "doc", images: "image", media: "play", archives: "box", other: "file" } as const;
 
 /** The search and kind chips show once the list is long enough to need them. */
 const FILTERS_FROM = 4;
@@ -221,9 +224,12 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory(retryButton()) }} />
       </div>}
       {filtering && <div class="dl-filter">
-        <input ref={searchBox} type="search" class="dl-search" placeholder="Search downloads  /" aria-label="Search downloads by file name or site"
+        <span class="dl-find">
+        <input ref={searchBox} type="search" class="dl-search" placeholder="Search downloads" aria-label="Search downloads by file name or site"
           value={query} onInput={(e) => setQuery(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
+        {!query && <span class="lff-key dl-key" aria-hidden="true">/</span>}
+        </span>
         {showKinds && <fieldset class="dl-chips" aria-label="Show downloads of one kind">
           {chips.map(f => <button type="button" key={f.id} class="dl-chip" aria-pressed={kind === f.id} onClick={() => setKind(f.id)}>
             {f.label}<span class="dl-chip-n">{counts[f.id]}</span>
@@ -258,14 +264,14 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             if (finishFocus.current?.trigger === e.target) finishFocus.current = undefined;
             if (dismissFocus.current?.trigger === e.target) dismissFocus.current = undefined;
           }}>
-          <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : "file"} size={16} /></span>
+          <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : KIND_ICON[downloadKind(d.name)]} size={16} /></span>
           <div class="dl-main">
-            <div class="dl-name" title={d.name}>{d.name}</div>
+            <div class="dl-name" dir="auto" title={d.name}>{d.name}</div>
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{size ? ` · ${size}` : ""}{d.private ? " · Private" : ""}</div>
-            {from && <div class="dl-sub dl-from" data-download-from="">{from}</div>}
+            {from && <div class="dl-sub dl-from" data-download-from="" title={from}>{from}</div>}
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
-            {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
-            {retryable && <Button size="sm" kind="ghost" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
+            {canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
+            {retryable && <Button size="sm" kind="ghost" class="dl-do" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
             {d.state === "started" && <div class="dl-bar" role="progressbar" aria-label={d.name} aria-valuenow={percent}>
               <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
             </div>}

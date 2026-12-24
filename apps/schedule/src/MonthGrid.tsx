@@ -1,10 +1,12 @@
 // The month: one cell per day with the first few things on it. A press on a day opens that day; a press on an event
 // opens the event. Nothing is dragged here: the week and the day are where times are changed.
 // From the keyboard the month is one Tab stop: the arrows go from day to day, and Tab goes on to what that day holds.
-import { useState } from "preact/hooks";
-import { Icon, gridStep } from "@mini/kit";
+import type { Ref } from "preact";
+import { useRef, useState } from "preact/hooks";
+import { Icon, gridStep, useListMotion, useSettle } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
 import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
+import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 
 /** How many things a day shows before "N more". */
 export const MONTH_ROWS = 3;
@@ -21,11 +23,15 @@ export interface MonthGridProps {
   onOpen(o: Occurrence): void;
   onOpenItem(it: OverlayItem): void;
   onOpenDay(day: number): void;
+  /** The whole month, for the settle when another view takes its place. */
+  rootRef?: Ref<HTMLElement>;
+  /** The search in the header: what it leaves is another set of events, not a changed one. */
+  search?: string;
 }
 
 const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" };
 
-export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen, onOpenItem, onOpenDay }: MonthGridProps) {
+export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen, onOpenItem, onOpenDay, rootRef, search = "" }: MonthGridProps) {
   const today = startOfDay(now);
   const shownMonth = startOfMonth(month);
   const days = weeks.flat();
@@ -43,12 +49,18 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
     e.preventDefault();
     cells[to]?.querySelector<HTMLElement>(".month-open")?.focus();
   };
+  // An event that is added, moved or deleted goes to its day, and the ones under it close up; another month settles in place.
+  const body = useRef<HTMLDivElement>(null);
+  useListMotion(body, [...entries, ...overlays].map((x) => x.id), { view: `${shownMonth}/${search}`, layout: placeSig(entries) });
+  // After the list's own settle, so it takes its place: the frame of the month stays, so it dims and never goes blank.
+  useSettle(body, shownMonth, REPLACED);
+  const flipKey = countedKeys();
   return (
-    <section class="month" aria-label="Month" onKeyDown={onKeyDown}>
+    <section class="month" aria-label="Month" ref={rootRef} onKeyDown={onKeyDown}>
       <div class="month-head" aria-hidden="true">
         {(weeks[0] ?? []).map((d) => <span key={d}>{new Date(d).toLocaleDateString(undefined, { weekday: "short" })}</span>)}
       </div>
-      <div class="month-weeks" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(96px, 1fr))` }}>
+      <div class="month-weeks" ref={body} style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(96px, 1fr))` }}>
         {weeks.map((week) => (
           <div key={week[0]} class="month-week">
             {week.map((day) => {
@@ -74,7 +86,7 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                       if ("it" in row) {
                         const it = row.it;
                         return (
-                          <li key={it.id}>
+                          <li key={it.id} data-flip-key={flipKey(it.id)}>
                             <button type="button" class={`month-ev ov ${it.source}`} data-event={it.id} tabIndex={tabIndex} title={`${it.title} · Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
                               <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>
                             </button>
@@ -84,7 +96,7 @@ export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen
                       const o = row.o, v = o.value;
                       const time = v.start >= day ? clock(v.start, hour12) : "";
                       return (
-                        <li key={o.id}>
+                        <li key={o.id} data-flip-key={flipKey(o.id)}>
                           <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time ? `${time} · ` : ""}${v.title}`} onClick={() => onOpen(o)}>
                             <Icon name={KIND_ICON[v.kind]} size={11} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>

@@ -13,6 +13,7 @@ import {
 } from "./layout";
 import { panMove, panStart, shouldPan, wheelTurn, type PanState, type WheelTurn } from "./pan";
 import type { LinkTarget } from "./links";
+import type { Passage } from "../labs/passage";
 import type { FindOptions } from "./find";
 import { boxStyle, PageView, type PageFind } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
@@ -55,7 +56,9 @@ export interface StudyMark {
 export interface ScrollerStudy { marks: StudyMark[]; onPick(id: string): void }
 
 /** What find marks on the pages: the query and options, and the current hit, marked apart on its page. */
-export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: number; ordinal: number } | null }
+export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: number; ordinal: number } | null;
+  /** One passage on one page to light instead (the Labs tools), with no query. */
+  passage?: Passage & { page: number } }
 
 /** How long a `showMark` waits for its mark to be drawn before giving up. */
 const MARK_WAIT_MS = 3000;
@@ -715,6 +718,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const fq = find?.query ?? "", fOpts = find?.opts, hitPage = find?.hit?.page ?? 0, hitOrdinal = find?.hit?.ordinal ?? -1;
   const pageFind = useMemo<PageFind | null>(() => (fq && fOpts ? { query: fq, opts: fOpts, current: null } : null), [fq, fOpts]);
   const hitFind = useMemo<PageFind | null>(() => (fq && fOpts && hitOrdinal >= 0 ? { query: fq, opts: fOpts, current: hitOrdinal } : null), [fq, fOpts, hitOrdinal]);
+  const passage = find?.passage;
+  const litFind = useMemo<PageFind | null>(() => (passage && fOpts ? { query: "", opts: fOpts, current: null, passage } : null), [passage, fOpts]);
 
   const p = pane;
   if (!layout || !p) return <div class="pages" ref={hostRef} data-mini-region="off" />;
@@ -738,7 +743,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
       {layout.boxes.map((b) => near.has(b.page)
         ? <PageView key={b.page} doc={doc} box={b} rotation={view.rotation} live={live.has(b.page)} label={labelOf(b.page)}
             queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
-            find={b.page === hitPage ? hitFind : pageFind} />
+            find={litFind && b.page === passage?.page ? litFind : b.page === hitPage ? hitFind : pageFind} />
         : empty(b))}
       {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} />}
       {lit && litBox && (

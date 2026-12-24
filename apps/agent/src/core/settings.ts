@@ -136,7 +136,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsStain: s.labsStain === true,
     labsWakeLater: s.labsWakeLater === true,
     labsLiveBoard: s.labsLiveBoard === true,
-    liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "auto",
+    liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "ask",
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),
     labsShades: s.labsShades === true,

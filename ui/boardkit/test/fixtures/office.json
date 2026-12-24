@@ -1,0 +1,348 @@
+{
+ "board": {
+  "title": "New office for 22",
+  "goal": "Sign for an office that fits our team of 22 and is ready before our lease ends on May 31, 2027.",
+  "decision": {
+   "title": "I suggest Canal Street",
+   "note": "It is the only place that meets our limits on rent, desks, travel time and move-in date.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "Four places side by side",
+   "parts": [
+    {
+     "id": "canal",
+     "kind": "pick",
+     "title": "Canal Street",
+     "value": "Rent $1,200 under our limit",
+     "note": "Everyone gets a desk, and four are left for new people.",
+     "facts": {
+      "Monthly rent": "$7,800",
+      "Desks": "26",
+      "Meeting rooms": "3",
+      "Travel time": "24 min",
+      "Move-in": "May 3"
+     },
+     "source": "Owner's offer, February 5",
+     "object": {
+      "is": "dial",
+      "value": 7800,
+      "limit": 9000,
+      "max": 12000,
+      "unit": "$"
+     }
+    },
+    {
+     "id": "station",
+     "kind": "option",
+     "title": "Station Court",
+     "value": "Rent $600 over our limit",
+     "note": "It has the shortest trip and the most desks.",
+     "facts": {
+      "Monthly rent": "$9,600",
+      "Desks": "30",
+      "Meeting rooms": "4",
+      "Travel time": "18 min",
+      "Move-in": "April 19"
+     },
+     "source": "Owner's offer, February 5",
+     "object": {
+      "is": "dial",
+      "value": 9600,
+      "limit": 9000,
+      "max": 12000,
+      "unit": "$"
+     }
+    },
+    {
+     "id": "mill",
+     "kind": "option",
+     "title": "Mill Yard",
+     "value": "Ready 2 weeks too late",
+     "note": "The rent and the space are good, but the owner is still rebuilding the floor.",
+     "facts": {
+      "Monthly rent": "$7,100",
+      "Desks": "28",
+      "Meeting rooms": "3",
+      "Travel time": "29 min",
+      "Move-in": "June 14"
+     },
+     "source": "Owner's offer, February 5",
+     "object": {
+      "is": "dial",
+      "value": 7100,
+      "limit": 9000,
+      "max": 12000,
+      "unit": "$"
+     }
+    },
+    {
+     "id": "foundry",
+     "kind": "option",
+     "title": "Foundry Lane",
+     "value": "20 desks for 22 people",
+     "note": "It has the lowest rent, but there is no room for more desks.",
+     "facts": {
+      "Monthly rent": "$6,400",
+      "Desks": "20",
+      "Meeting rooms": "2",
+      "Travel time": "27 min",
+      "Move-in": "May 17"
+     },
+     "source": "Owner's offer, February 5",
+     "object": {
+      "is": "dial",
+      "value": 6400,
+      "limit": 9000,
+      "max": 12000,
+      "unit": "$"
+     }
+    }
+   ]
+  },
+  "checks": {
+   "title": "What Canal Street must meet",
+   "items": [
+    {
+     "id": "rent",
+     "title": "The rent fits our budget",
+     "value": "At most $9,000 a month",
+     "note": "Canal Street costs $7,800 a month.",
+     "state": "pass",
+     "object": {
+      "is": "dial",
+      "value": 7800,
+      "limit": 9000,
+      "max": 12000,
+      "unit": "$"
+     }
+    },
+    {
+     "id": "desks",
+     "title": "Everyone gets a desk",
+     "value": "At least 22 desks",
+     "note": "We counted 26 desks at the visit.",
+     "state": "pass",
+     "object": {
+      "is": "dial",
+      "value": 26,
+      "target": 22,
+      "max": 40
+     }
+    },
+    {
+     "id": "travel",
+     "title": "The trip stays short",
+     "value": "At most 30 min on average",
+     "note": "The team's average is 24 minutes from door to door.",
+     "state": "pass",
+     "source": "Team travel survey, January 29",
+     "object": {
+      "is": "dial",
+      "value": 24,
+      "limit": 30,
+      "max": 60,
+      "unit": "min"
+     }
+    },
+    {
+     "id": "movein",
+     "title": "We can move before our lease ends",
+     "note": "Canal Street is free four weeks before this day.",
+     "when": "2027-05-31",
+     "state": "pass",
+     "object": {
+      "is": "calendar",
+      "day": "31"
+     }
+    },
+    {
+     "id": "lease",
+     "title": "The lease has no extra costs",
+     "note": "Not checked yet. The owner sends the draft lease once you choose.",
+     "state": "todo",
+     "object": {
+      "is": "page",
+      "pages": 2
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Agree what we need",
+    "note": "We set limits for rent, desks, travel time and move-in date.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Visit four places",
+    "note": "We counted desks and meeting rooms at each one.",
+    "when": "2027-02-04",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Compare the four places",
+    "note": "Canal Street is the only one inside every limit.",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "title": "Choose a place",
+    "note": "Canal Street's owner keeps the offer open until this day.",
+    "when": "2027-02-19",
+    "state": "wait"
+   },
+   {
+    "id": "s5",
+    "title": "Check the draft lease",
+    "note": "I look for extra costs, the notice period and rent increases.",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Sign the lease",
+    "note": "You sign it after you have seen what I found.",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s7",
+    "title": "Move in",
+    "note": "It is a Saturday, so nobody loses a working day.",
+    "when": "2027-05-08",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "q1",
+    "kind": "question",
+    "title": "Can the rent go above $9,000?",
+    "note": "If $9,600 is fine, Station Court saves each person 6 minutes a trip.",
+    "when": "2027-02-19"
+   },
+   {
+    "id": "q2",
+    "kind": "question",
+    "title": "Will more than 4 people join?",
+    "note": "Canal Street has 4 spare desks and Station Court has 8.",
+    "when": "2027-02-19"
+   },
+   {
+    "id": "n1",
+    "kind": "thought",
+    "title": "The lowest rent is not the best",
+    "note": "Foundry Lane saves $1,400 a month against Canal Street, but two people would have no desk."
+   },
+   {
+    "id": "n2",
+    "kind": "noticed",
+    "title": "Mill Yard leaves a gap",
+    "note": "We would need another place for two weeks, and we would have to move twice."
+   },
+   {
+    "id": "n3",
+    "kind": "thought",
+    "title": "I left moving costs out",
+    "note": "They should be about the same for every place, so they don't change the order."
+   }
+  ]
+ },
+ "change": {
+  "decision": {
+   "note": "Station Court now fits too, but Canal Street costs $900 a month less for 6 more minutes of travel.",
+   "why": "Station Court's rent went down to $8,700"
+  },
+  "picture": {
+   "title": "Five places side by side",
+   "parts": [
+    {
+     "id": "station",
+     "value": "Rent $300 under our limit",
+     "facts": {
+      "Monthly rent": "$8,700"
+     },
+     "source": "Owner's new offer, February 9",
+     "object": {
+      "value": 8700,
+      "was": 9600
+     },
+     "why": "The owner lowered the rent by $900 a month"
+    },
+    {
+     "id": "harbour",
+     "kind": "option",
+     "by": "Dana's agent",
+     "title": "Harbour House",
+     "value": "Rent $1,500 under our limit",
+     "note": "We have not visited it yet. The numbers come from the listing.",
+     "facts": {
+      "Monthly rent": "$7,500",
+      "Desks": "24",
+      "Meeting rooms": "2",
+      "Travel time": "Not known",
+      "Move-in": "May 10"
+     },
+     "source": "Listing from Dana's agent",
+     "object": {
+      "is": "dial",
+      "value": 7500,
+      "limit": 9000,
+      "max": 12000,
+      "unit": "$"
+     },
+     "why": "You took up this suggestion as a real option"
+    }
+   ]
+  },
+  "steps": {
+   "items": [
+    {
+     "id": "s3",
+     "note": "Canal Street was the only one inside every limit at the time."
+    },
+    {
+     "id": "s4",
+     "state": "todo",
+     "asks": true,
+     "why": "We visit Harbour House before you choose"
+    },
+    {
+     "id": "s8",
+     "title": "Visit Harbour House",
+     "note": "I am setting up the visit and working out the team's travel time.",
+     "when": "2027-02-11",
+     "state": "doing",
+     "why": "It is a real option now"
+    }
+   ],
+   "order": [
+    "s1",
+    "s2",
+    "s3",
+    "s8",
+    "s4",
+    "s5",
+    "s6",
+    "s7"
+   ]
+  },
+  "thinking": [
+   {
+    "id": "q1",
+    "remove": true
+   },
+   {
+    "id": "n4",
+    "kind": "thought",
+    "title": "Harbour House could win",
+    "note": "It costs $300 a month less than Canal Street, but it has only 2 spare desks and 2 meeting rooms."
+   }
+  ]
+ }
+}

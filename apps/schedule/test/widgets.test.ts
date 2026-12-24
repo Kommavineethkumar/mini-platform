@@ -207,6 +207,11 @@ describe("the Join button on Up next", () => {
     expect(nextWidget([call("call")], NOW).glance.text).toBe("Live now");
   });
 
+  it("can be placed in the menu bar", () => {
+    const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { widgets: { id: string; placements: string[] }[] };
+    expect(manifest.widgets.find((w) => w.id === "next")?.placements).toEqual(["sidebar", "menubar", "dashboard"]);
+  });
+
   it("uses an action that the manifest declares", () => {
     const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { actions: { id: string }[] };
     const id = firstRow(nextWidget([call("call")], NOW)).action?.id;

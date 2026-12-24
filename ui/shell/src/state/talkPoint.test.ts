@@ -130,6 +130,7 @@ describe("listening", () => {
     expect(voiceLiveOf({ phase: "listening", face: "listening", n: 3 })).toEqual({ listening: true, open: true, n: 3 });
     expect(voiceLiveOf({ phase: "listening", face: "muted", muted: true, n: 3 }).listening).toBe(false);
     expect(voiceLiveOf({ phase: "thinking", n: 3 })).toEqual({ listening: false, open: true, n: 3 });
+    expect(voiceLiveOf({ phase: "thinking", n: 3, call: { title: "Scout", kind: "bot", since: 5 } }).call).toBe(true);
     expect(voiceLiveOf({ phase: "off" })).toEqual({ listening: false, open: false, n: 0 });
     expect(voiceLiveOf("nonsense")).toEqual({ listening: false, open: false, n: 0 });
   });

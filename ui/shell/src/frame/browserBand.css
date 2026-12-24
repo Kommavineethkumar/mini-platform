@@ -126,6 +126,12 @@
   margin: 0; border-top: 1px solid var(--hair); padding: var(--sp-15);
   border-radius: 0; box-shadow: none; max-height: min(420px, calc(var(--vvh) - var(--bb-top) - 64px));
 }
+/* One column down the panel: every row's icon sits under the field's own search mark, and its words under what is typed. */
+.bb-row-ic { display: inline-flex; flex: none; color: var(--muted); }
+.bb-addr.centered .bb-sug > [role="option"] { padding-inline: calc(var(--sp-4) - var(--sp-15)); gap: var(--sp-3); }
+/* The no-match line starts where the typed words do (field padding, 14 px mark, gap). */
+.bb-addr .bb-none { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
+.bb-addr.centered .bb-none { padding: var(--sp-25) calc(var(--sp-4) + var(--fs-body) + var(--sp-3)); }
 .bb-sug .bb-note { flex: none; margin-left: var(--sp-1); }
 /* Forced colours drop box-shadows, so the field, the list and the centred panel get real edges. Inside the centred panel only the
    panel is edged, with one rule between the field and the list (no doubled lines). */
@@ -135,6 +141,8 @@
   .bb-addr.centered .bb-sug { border-top: 1px solid CanvasText; }
 }
 .bb-foot { display: flex; flex-wrap: wrap; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
+.bb-foot > span { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.bb-addr.centered .bb-foot { padding-inline: calc(var(--sp-4) - var(--sp-15)); }
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
 .bb-it { position: relative; display: inline-flex; }
@@ -143,6 +151,10 @@
 .bb-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .bb-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .bb-btn.on { background: var(--sel); color: var(--ink); }
+/* A saved page's star is filled in, so saved and not saved differ by shape and not by a tint alone. */
+.bb-btn.on[data-item="bookmark"] { background: transparent; color: var(--bb-ink); }
+.bb-btn.on[data-item="bookmark"]:hover { background: var(--hover); }
+.bb-btn.on[data-item="bookmark"] svg { fill: currentColor; }
 .bb-btn:disabled { opacity: var(--op-disabled); }
 .bb-btn.chip { width: auto; min-width: var(--icon-hit, 26px); gap: 5px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 /* A chip can be short of the 24 px hit target; an invisible strip grows the hit area, the drawn chip stays. */
@@ -151,7 +163,7 @@
    keeps its style in forced colours, where it takes the button's text colour. */
 .bb-btn.hollow { border: var(--bw-md, 1.5px) dashed var(--hair3, currentColor); }
 .bb-btn.hollow.on { border-color: var(--accent); }
-@media (forced-colors: active) { .bb-btn.hollow { border-color: ButtonText; } }
+@media (forced-colors: active) { .bb-btn.hollow { border-color: ButtonText; } .bb-btn.on, .bb-tab-scope[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .bb-btn.chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 24px); transform: translateY(-50%); }
 .bb-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); pointer-events: none; }
 /* Reload and Stop are one button in one box (BrowserBand.tsx ReloadButton): the two glyphs sit on top of each other and cross-fade on opacity
@@ -170,14 +182,18 @@
 :root[data-motion="reduced"] .bb-dot.busy { animation: none; }
 .bb-tabs { max-height: min(calc(50 * var(--dvh)), 360px); overflow-y: auto; }
 
+/* A heading inside the band's menus ("This page", "Snooze this tab"): quiet, on the same left edge as the rows' icons. */
+.bb-sec { padding: var(--sp-15) var(--sp-25) var(--sp-05) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+/* The zoom row keeps the menu rows' own columns (icon, 7 px, label), so its label lines up with theirs. */
 .bb-zoom { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-2); font-size: var(--fs-body); }
-.bb-zoom .t { flex: 1; }
+.bb-zoom .bb-ic { color: var(--muted); }
+.bb-zoom .t { flex: 1; margin-left: calc(var(--sp-15) / 2); }
 .bb-zoom-v { border: 0; background: transparent; color: var(--ink); min-width: 42px; font-size: var(--fs-sm); }
 
 .bb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .bb-cust-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-md)); }
 .bb-cust-row .t { flex: 1; min-width: 0; }
-.bb-cust-row .sub { color: var(--muted); font-size: var(--fs-sm); }
+.bb-cust-row .sub { display: block; color: var(--muted); font-size: var(--fs-sm); }
 .bb-cust-opt { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 
 @media (prefers-reduced-motion: reduce) { .bb-pill { transition: none; } }

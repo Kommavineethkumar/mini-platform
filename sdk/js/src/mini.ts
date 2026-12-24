@@ -1,4 +1,4 @@
-import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilities, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilities, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TeamLook, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
@@ -53,6 +53,8 @@ import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./vie
 export interface MiniEventMap {
   theme: Theme;
   context: Context;
+  /** The organisation of this team workspace changed its look, or the view moved to another workspace (CONTRACT § 5 `team`); `mini.team` has the current one. */
+  team: TeamLook | null;
   visibility: boolean;
   rect: FrameRect;
   settings: Record<string, unknown>;
@@ -87,7 +89,7 @@ export interface MiniEventMap {
 export interface ViewHandoff { id?: string; initial: boolean; resume: boolean; redelivered: boolean }
 export type ViewParamsListener = (params: Record<string, unknown>, handoff: ViewHandoff) => void | Promise<void>;
 
-const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "params", "intent", "slot", "token", "sidebar", "audience", "room", "access"]);
+const LOCAL_EVENTS = new Set(["theme", "context", "team", "visibility", "rect", "settings", "command", "params", "intent", "slot", "token", "sidebar", "audience", "room", "access"]);
 
 /** Second argument of a `mini.handle` function: who is calling and under which org policy (`policy` is fetched only when the function declares this parameter). */
 export interface UiHandlerCtx {
@@ -269,6 +271,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let sidebarVisible = true;
   /** The Room the window is in (the Customs lab); null until the shell says, and always for apps it does not tell. */
   let room: RoomContext | null = null;
+  /** The organisation this team workspace belongs to; null in a personal one, and with a shell that does not say. */
+  let team: TeamLook | null = null;
   /** Who is looking at widgets (locked, presenting, ...). Not locked, not presenting until the shell says. */
   let audience: AudienceContext = {};
   /** Is this view on screen, as the shell last said (assumed so until it does). */
@@ -555,6 +559,17 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    * Takes a `room` payload: a Room with an id, the hallway (`hallway: true`, the lab on and no Room), or null. Returns
    * false, and changes nothing, when it is the same as before.
    */
+  function setTeam(t: unknown): boolean {
+    const next: TeamLook | null = !isRecord(t) || typeof t.name !== "string" || !t.name ? null : {
+      name: t.name,
+      ...(typeof t.color === "string" && /^#[0-9a-f]{6}$/i.test(t.color) ? { color: t.color } : {}),
+      ...(typeof t.logoSvg === "string" && /^\s*<(svg|\?xml)[\s/>]/.test(t.logoSvg) ? { logoSvg: t.logoSvg } : {}),
+    };
+    if (next?.name === team?.name && next?.color === team?.color && next?.logoSvg === team?.logoSvg) return false;
+    team = next;
+    return true;
+  }
+
   function setRoom(r: unknown): boolean {
     const base: RoomContext | null = !isRecord(r) ? null
       : typeof r.id === "string" && r.id ? { id: r.id, name: typeof r.name === "string" ? r.name : "" }
@@ -600,6 +615,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       tell.push(() => emit("sidebar", { visible: sidebarVisible }));
     }
     if (setAudience(m.audience)) tell.push(() => emit("audience", audience));
+    if ("team" in m && setTeam(m.team)) tell.push(() => emit("team", team));
     if ("room" in m && setRoom(m.room)) tell.push(() => emit("room", room));
     if (typeof m.visible === "boolean" && m.visible !== shown) { shown = m.visible; tell.push(() => emit("visibility", shown)); }
     if (setLifecycle(m.lifecycle)) tell.push(notifyLifecycle);
@@ -649,6 +665,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       emit("sidebar", { visible: m.visible });
     });
     b.on("audience", (m) => { if (setAudience(m.audience)) emit("audience", audience); });
+    b.on("team", (m) => { if (setTeam(m.team)) emit("team", team); });
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
     b.on("rect", (m) => emit("rect", frameRect(m)));
     b.on("settings", (m) => { if (isRecord(m.settings)) { settingsRevision++; need().settings = m.settings; emit("settings", m.settings); } });
@@ -1187,6 +1204,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** `true` once `ready()` has resolved. */
     get isReady() { return !!state; },
     get context(): Context { return need().context; },
+    /**
+     * The organisation this team workspace belongs to: its name, and its colour and logo when it chose them. Null in a personal
+     * workspace. For things that are the team's, like a report or slides; buttons and selections keep the person's accent.
+     */
+    get team(): TeamLook | null { return team; },
     get app() { return need().app; },
     get view() { return need().view; },
     get theme(): Theme { return need().theme; },

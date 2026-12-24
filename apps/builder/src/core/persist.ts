@@ -242,8 +242,8 @@ export class Store {
     await this.saves;
     return this.readProjects();
   }
-  async create(name: string, bp = DEFAULT_BLUEPRINT): Promise<Draft> {
-    const projectId = uniqueId();
+  /** A new project. With `projectId`, the one kept under that id starts again from nothing (an agent's draft being built). */
+  async create(name: string, bp = DEFAULT_BLUEPRINT, projectId: string = uniqueId()): Promise<Draft> {
     const draft = {
       ...draftOf(bp),
       projectId,

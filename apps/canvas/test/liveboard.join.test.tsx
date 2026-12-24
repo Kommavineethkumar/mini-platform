@@ -8,9 +8,14 @@ import { act } from "preact/test-utils";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown,
-  handlers: new Map<string, (input: unknown) => unknown>(),
+  handlers: new Map<string, (input: unknown, ctx?: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
+// These tasks go on the team's shared board, as when the person picks it. A task's own board: liveboard.session.test.tsx.
+vi.mock("../../agent/src/core/liveboard/view", async (actual) => {
+  const real = await actual<typeof import("../../agent/src/core/liveboard/view")>();
+  return { ...real, liveBoardOptions: ((s, o = {}) => real.liveBoardOptions(s, { board: {}, ...o })) satisfies typeof real.liveBoardOptions };
+});
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = (action: string, fn: (input: unknown) => unknown) => {
