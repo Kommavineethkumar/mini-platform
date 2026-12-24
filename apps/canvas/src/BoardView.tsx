@@ -36,7 +36,7 @@ import { CAPTION_H, CAPTION_SIZE, pictureOf as pictureOn } from "./pictures";
 import { frameTitle, layerName, layerRowName, layerWhere, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
-  descendants, isBox, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
+  descendants, isBox, isConnector, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { TOOL_ENTRIES } from "./kinds";
 import { readPalette } from "./palette";
@@ -155,7 +155,9 @@ export interface BoardViewProps {
   voteNote?: import("preact").ComponentChild;
   /** Whether that vote takes dots now. */
   voting?: boolean;
-  /** Find on the board (Labs): the bar at the top while finding; the board's other top notes sit below it. */
+  /** Opens Find on the board; absent when it is turned off. */
+  openFind?: (() => void) | undefined;
+  /** Find on the board: the bar at the top while finding; the board's other top notes sit below it. */
   findNote?: import("preact").ComponentChild;
   /** Speaker notes (Labs): the panel that writes a slide's notes, docked at the board's bottom right. */
   notesPanel?: import("preact").ComponentChild;
@@ -912,7 +914,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
-    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), apps: () => p.things?.add?.(), commandMenu: nav.openMenu,
+    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), apps: () => p.things?.add?.(), commandMenu: nav.openMenu, find: p.openFind,
     // A shape unlocked where it was pressed is picked, as a press on it now does.
     flag: (flag, on) => { const { locked } = menuUp; p.flagLayer?.(locked ? [locked] : selection, flag, on); if (locked) setSelection([locked]); },
   } : null;
@@ -1148,7 +1150,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               style={naming ? frameNameField(editShape, vp) : captioned
                 ? { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y + editShape.h - CAPTION_H - vp.y) * vp.zoom, width: editShape.w * vp.zoom, height: CAPTION_H * vp.zoom, padding: `${6 * vp.zoom}px ${8 * vp.zoom}px`, fontSize: CAPTION_SIZE * vp.zoom, textAlign: "center", background: "var(--ground-solid)", overflow: "hidden" }
                 : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure, typedPx)
-                : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
+                : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: textPx(isConnector(editingShape) ? editingShape : undefined) * vp.zoom }}
               onInput={(e) => setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
               onCompositionEnd={(e) => {
@@ -1279,7 +1281,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {past.overlay}
       {diagram.overlay}
       {p.layoutPicker && !readOnly && <StarterDialog timeline={p.timelines?.starter} onPick={p.startLayout} onClose={() => p.setLayoutPicker(false)} />}
-      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate, vote: voting, dates: anyTimeline(store.current.doc) })} onClose={keysHelp.close} />}
+      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, find: !!p.openFind, readOnly, comment: canAnnotate, vote: voting, dates: anyTimeline(store.current.doc) })} onClose={keysHelp.close} />}
     </div>
   );
 }

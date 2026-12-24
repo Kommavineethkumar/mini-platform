@@ -8,10 +8,10 @@ import { buildTree, transact, validShape, type BoxShape, type Doc, type Shape, t
 import { nextNoteOps } from "../src/nextNote";
 import { splitNoteOps } from "../src/pasteLines";
 import { draw, type Palette } from "../src/render";
-import { Layout } from "../src/spatial";
+import { labelUnder, Layout } from "../src/spatial";
 import { heightFor } from "../src/textFit";
 import { LINE, textPx } from "../src/textLayout";
-import { sizable, sizableIn, sizeNow, sizeOf, sizeWords, textSizeOps } from "../src/textSize";
+import { sizable, sizableIn, sizeNow, sizeOf, sizeStep, sizeWords, textSizeOps } from "../src/textSize";
 import { olderValidShape } from "./olderBuild";
 import { connector, FIXED_PALETTE, recorder, sceneOf } from "./fixtures/boards";
 
@@ -46,7 +46,8 @@ describe("the size on the shape", () => {
 
   it("is offered for shapes with words of their own, and not for locked ones", () => {
     expect(sizable(box())).toBe(true);
-    for (const s of [box({ text: "" }), box({ text: "  " }), box({ kind: "frame", text: "Plan" }), connector(), undefined]) expect(sizable(s)).toBe(false);
+    for (const s of [box({ text: "" }), box({ text: "  " }), box({ kind: "frame", text: "Plan" }), connector(), connector({ text: "to", cable: "api" }), undefined]) expect(sizable(s)).toBe(false);
+    expect(sizable(connector({ text: "yes" }))).toBe(true);
     const doc = docOf(box(), box({ locked: true }), box({ textSize: "large" }), box({ kind: "text" }));
     expect(sizableIn(doc, [id(1), id(2), id(3), id(4)])).toEqual([id(1), id(3), id(4)]);
     expect(sizeNow(doc, [id(1), id(4)])).toBe("normal");
@@ -68,6 +69,13 @@ describe("the size on the shape", () => {
     expect(h(large, 4)).toBe(40);
     const back = transact(large, textSizeOps(large, [id(1), id(2), id(3)], "normal", at)).doc;
     expect([h(back, 1), h(back, 2), h(back, 3)]).toEqual([fitted, heightFor("sticky", words, 160, 160, at(16)), 300]);
+  });
+
+  it("goes one step up or down, brings different sizes together first, and stops at the ends", () => {
+    const doc = docOf(box(), box({ textSize: "large" }), box({ textSize: "small" }), box({ text: "" }));
+    expect([sizeStep(doc, [id(1)], 1), sizeStep(doc, [id(1)], -1)]).toEqual(["large", "small"]);
+    expect([sizeStep(doc, [id(1), id(3)], 1), sizeStep(doc, [id(1), id(2)], -1)]).toEqual(["normal", "normal"]);
+    expect([sizeStep(doc, [id(2)], 1), sizeStep(doc, [id(3)], -1), sizeStep(doc, [id(4)], 1)]).toEqual([null, null, null]);
   });
 
   it("goes on to the next note and to the notes made from pasted lines", () => {
@@ -111,6 +119,29 @@ describe("on the board", () => {
     expect(fonts).toEqual([24, 12, 24]);
     const ys = calls.filter((c) => c.op === "fillText").map((c) => c.args[2] as number);
     expect([1, 3, 5].map((i) => (ys[i] ?? 0) - (ys[i - 1] ?? 0)).map((n) => Math.round(n * 10) / 10)).toEqual([31.2, 15.6, 31.2]);
+  });
+});
+
+describe("the label of a line", () => {
+  const line = (textSize?: "small" | "large") => connector({ to: { x: 400, y: 0 }, text: "yes", ...(textSize ? { textSize } : {}) });
+  it("takes a size as one update and goes back to nothing, and a size this build does not know reads as Normal", () => {
+    const doc = docOf(line()), large = transact(doc, textSizeOps(doc, [id(1)], "large", at)).doc;
+    expect(large.get(id(1))).toEqual(line("large"));
+    const odd = { ...line(), textSize: "enormous" } as unknown as Shape;
+    expect([validShape(id(1), large.get(id(1))), validShape(id(1), odd), sizeOf(odd as BoxShape)]).toEqual([null, null, "normal"]);
+    expect(transact(large, textSizeOps(large, [id(1)], "normal", at)).doc.get(id(1))).toEqual(line());
+  });
+
+  it("is drawn, exported and pressed at that size, on ground as tall as its words", () => {
+    const layout = new Layout(docOf(line("large"))), { g, calls } = recorder();
+    draw(g, sceneOf(layout), { x: 0, y: 0, zoom: 1 }, { w: 1000, h: 600, dpr: 1 }, FIXED_PALETTE);
+    expect(calls.filter((c) => c.op === "=font").map((c) => Number.parseInt(String(c.args[0]), 10))).toEqual([24]);
+    expect(calls.filter((c) => c.op === "fillRect").map((c) => c.args[3])).toContain(24 * LINE);
+    expect(exportSvg(layout.doc, { kind: "board" }, { palette: pal, text })).toMatch(/font-size="24"[^>]*>(<tspan[^>]*>)yes/);
+    const width = (t: string) => t.length * 8, under = (l: Layout) => labelUnder(l, { x: 200, y: 14 }, 1, width);
+    expect([under(layout), under(new Layout(docOf(line())))]).toEqual([id(1), null]);
+    const b = layout.path(id(1))?.bounds;
+    expect(b && b.y <= -12 * LINE && b.y + b.h >= 12 * LINE).toBe(true);
   });
 });
 

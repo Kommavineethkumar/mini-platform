@@ -1,7 +1,7 @@
-// Find on the board (Labs): the bar at the top middle of the board while finding. One field, how many shapes match and
+// Find on the board: the bar at the top middle of the board while finding. One field, how many shapes match and
 // which one is in view, the frame it sits in, Previous and Next, Select all, and Close. Enter and Shift+Enter step
-// through the matches, Alt+Enter selects them all, and Escape closes the bar with the match in view selected, so you
-// can start working on it at once. Everything comes from what the app hands it; it keeps nothing but the field's focus.
+// through the matches, Alt+Enter selects them all, Mod+Enter closes the bar with the match in view selected, so you can
+// start working on it at once, and Escape goes back to where you were. Everything comes from what the app hands it; it keeps nothing but the field's focus.
 import { frameHidden, Icon } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { FIND_MAX, countWords } from "./find";
@@ -18,8 +18,8 @@ export interface FindBarProps {
   onQuery(query: string): void;
   onStep(dir: 1 | -1): void;
   onSelectAll(): void;
-  /** `select`: Escape, which leaves the match in view selected. `keep`: the close button, which leaves the selection alone. */
-  onClose(how: "select" | "keep"): void;
+  /** `back`: Escape, which shows what was in view before. `select`: Mod+Enter, which stays and selects the match in view. `keep`: the close button, which only closes. */
+  onClose(how: "back" | "select" | "keep"): void;
 }
 
 export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSelectAll, onClose }: FindBarProps) {
@@ -37,7 +37,10 @@ export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSe
   useEffect(() => { field.current?.focus(); field.current?.select(); }, [ask]);
   const typed = query.trim().length > 0, many = count > 1;
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose("select"); return; }
+    // An input method takes these keys for the word it is making.
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose("back"); return; }
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (count) onClose("select"); return; }
     if (e.key === "Enter" && e.altKey) { e.preventDefault(); if (count) onSelectAll(); return; }
     if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -46,7 +49,7 @@ export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSe
   };
   const words = countWords(index, count, typed);
   return (
-    <search ref={bar} class="find-bar" aria-label="Find on the board">
+    <search ref={bar} class="find-bar" aria-label="Find on the board" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onClose("back"); } }}>
       <span class="find-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
       <input
         ref={field} class="find-field" type="search" value={query} maxLength={FIND_MAX} placeholder="Find on the board"
@@ -61,7 +64,7 @@ export function FindBar({ query, index, count, where, ask, onQuery, onStep, onSe
         </>
       ) : null}
       {count ? <button type="button" class="find-all" title="Select every match (Alt+Enter)" onClick={onSelectAll}>{many ? `Select all ${count}` : "Select"}</button> : null}
-      <button type="button" class="ib find-close" aria-label="Close find" title="Close (Escape)" onClick={() => onClose("keep")}><Icon name="x" size={14} /></button>
+      <button type="button" class="ib find-close" aria-label="Close find" title="Close and stay here (Escape goes back to where you were)" onClick={() => onClose("keep")}><Icon name="x" size={14} /></button>
     </search>
   );
 }

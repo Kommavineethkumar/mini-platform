@@ -25,6 +25,7 @@ import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
+import { checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
@@ -338,15 +339,16 @@ export function nameWithin(name: string, width: number, measure: (t: string) => 
   return `${name.slice(0, lo).trimEnd()}…`;
 }
 
-/** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
-function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette, size: number) {
+/** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". A checklist's lines start under each other. */
+function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette, size: number, list = false) {
   const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = size * LINE;
   const lines = fitLines(layout(g, text, width, box.w), box.h, step, width, (t) => cachedTextWidth(g, t));
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
-  g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
-  const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2;
-  lines.forEach((line, i) => { g.fillText(line, box.x + box.w / 2, crispAt(top + i * step, "y", 0)); });
+  g.fillStyle = pal.ink; g.textAlign = list ? "left" : "center"; g.textBaseline = "middle";
+  const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2, middle = box.x + box.w / 2;
+  const x = list ? checkLeft(lines, middle, (t) => cachedTextWidth(g, t)) : middle;
+  lines.forEach((line, i) => { g.fillText(line, x, crispAt(top + i * step, "y", 0)); });
   g.restore();
 }
 
@@ -424,9 +426,9 @@ export function guideParts(l: Guide, boxes: readonly Rect[], slack: number): [nu
   return out;
 }
 
-/** Where a connector's label stands, with its patch of ground: the context's font must be the label's. */
-function labelBox(g: CanvasRenderingContext2D, text: string, mid: Pt): Rect {
-  const w = cachedTextWidth(g, text) + 8, h = TEXT_SIZE * LINE;
+/** Where a connector's label stands, with its patch of ground: the context's font must be the label's, `size` large. */
+function labelBox(g: CanvasRenderingContext2D, text: string, mid: Pt, size: number): Rect {
+  const w = cachedTextWidth(g, text) + 8, h = size * LINE;
   return { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
 }
 
@@ -445,7 +447,7 @@ export function shaftOf(points: readonly Pt[], from: boolean, to: boolean): Pt[]
 }
 
 /** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
-function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false, patch = pal.ground) {
+function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "textSize" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false, patch = pal.ground) {
   const { stroke } = pal.fills[c.stroke], width = crispWidth(Math.max(1.5, 1 / zoom) * lineWeight(c.line));
   const pts = px ? line.points.map((p) => ({ x: crispAt(p.x, "x", width), y: crispAt(p.y, "y", width) })) : line.points;
   const lowDetail = zoom < 0.2;
@@ -474,8 +476,8 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
     g.beginPath(); g.moveTo(tip.x, tip.y); g.lineTo(barbs[0].x, barbs[0].y); g.lineTo(barbs[1].x, barbs[1].y); g.closePath(); g.fill();
   }
   if (c.text && !editing) {
-    g.font = `${TEXT_SIZE}px ${pal.font}`;
-    const b = labelBox(g, c.text, line.mid);
+    g.font = `${textPx(c)}px ${pal.font}`;
+    const b = labelBox(g, c.text, line.mid, textPx(c));
     g.fillStyle = patch; g.fillRect(b.x, b.y, b.w, b.h);
     g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(c.text, line.mid.x, line.mid.y);
@@ -639,7 +641,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.restore();
   } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${textPx(s)}px ${pal.font}`;
-    label(g, s.text, box, pal, textPx(s));
+    const list = checkText(s);
+    label(g, list ?? s.text, box, pal, textPx(s), list !== null);
   }
   if (!plain) g.restore();
 }
@@ -1346,8 +1349,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const aroundLabel = (id: ShapeId, line: ConnectorPath) => {
     const c = doc.get(id);
     if (!c || !isConnector(c) || !c.text || id === editing || zoom < 0.2) return;
-    g.font = `${TEXT_SIZE}px ${pal.font}`;
-    const b = labelBox(g, c.text, line.mid), r = line.bounds, out = 8 / zoom + ARROW;
+    g.font = `${textPx(c)}px ${pal.font}`;
+    const b = labelBox(g, c.text, line.mid, textPx(c)), r = line.bounds, out = 8 / zoom + ARROW;
     g.beginPath(); g.rect(r.x - out, r.y - out, r.w + out * 2, r.h + out * 2); g.rect(b.x, b.y, b.w, b.h); g.clip("evenodd");
     // The words' own box takes the mark too, as a long label can cover the whole of a short line.
     g.beginPath(); g.rect(b.x, b.y, b.w, b.h); g.stroke();
@@ -1416,7 +1419,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.lineWidth = width; g.strokeStyle = pal.accent;
     g.beginPath();
     const words = list.flatMap((id) => { const s = doc.get(id);
-      if (s && isConnector(s) && s.text) { const line = lineOf(id); g.font = `${TEXT_SIZE}px ${pal.font}`; return line ? [labelBox(g, s.text, line.mid)] : []; }
+      if (s && isConnector(s) && s.text) { const line = lineOf(id); g.font = `${textPx(s)}px ${pal.font}`; return line ? [labelBox(g, s.text, line.mid, textPx(s))] : []; }
       const b = s && isBox(s) && s.kind !== "frame" && s.text ? boundsOf(id) : undefined;
       return b ? [b] : [];
     });

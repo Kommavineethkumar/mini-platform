@@ -24,6 +24,7 @@ import {
   addChildOps, addSiblingOps, arrowTarget, carried, detachOps, directionOps, dropTarget, foldOps, newMapOps, outlineOf, outlineOps,
   nodeTextSizeOps, removeNodeOps, reorderOps, reparentOps, textOps, type Arrow, type MindCtx, type MindEdit,
 } from "./mindOps";
+import { stayedWords } from "./layerFlags";
 import { isMindNode, mindForest } from "./mindTree";
 import { frameAt, toLocal, type DocOp, type MindDir, type ParentId, type Rect, type ShapeId, type World } from "./model";
 import { copyText, isTyping } from "./navigation";
@@ -288,7 +289,10 @@ export function useMindMap(host: MindMapHost): MindMap {
       if (h.readOnly && k.do !== "go") return false;
       e.preventDefault();
       const c = ctx();
-      if (k.do === "remove") run(removeNodeOps(c, h.selection));
+      if (k.do === "remove") {
+        const edit = removeNodeOps(c, h.selection), stay = edit?.kept.length ?? 0, none = !edit?.ops.length;
+        if ((stay && none) || (run(edit) && stay)) h.say(stayedWords(stay, none), true);
+      }
       else if (!id) return true;
       else if (k.do === "child") run(addChildOps(c, id));
       else if (k.do === "sibling") run(addSiblingOps(c, id, k.where));

@@ -24,6 +24,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
+import { commands, type CommandContext } from "../src/commands";
 import { isBox, isConnector, validShape, type BoxShape, type Shape, type ShapeId } from "../src/model";
 import { reach } from "./fixtures/boardMenus";
 import { isMindNode, mindForest } from "../src/mindTree";
@@ -231,6 +232,18 @@ describe("building a mind map from the keyboard", () => {
     expect(await lines()).toBe(3);
   });
 
+  it("deleting a branch keeps a locked node in it, and > makes the words of a node larger rather than typing", async () => {
+    await plan();
+    await key("Tab");
+    await type("B1", "Enter");
+    await key(">", { shiftKey: true });
+    expect((await boxOf("B1")).textSize).toBe("large");
+    await act(async () => { await commands.list().find((c) => c.id === "layers.lock")?.run({} as CommandContext); });
+    await key("ArrowLeft");
+    await key("Delete");
+    expect((await maps()).sort()).toEqual(["B1", "Plan(A)"]);
+  });
+
   it("folds a branch with Ctrl+. and brings it back, keeping what is under it", async () => {
     await plan();
     await key("Tab");
@@ -275,6 +288,31 @@ describe("shapes that are not mind map nodes", () => {
     expect(await maps()).toEqual([]);
     await key("Delete");
     expect((await stored()).size).toBe(before - 1);
+  });
+});
+
+describe("a checklist in a sticky note", () => {
+  it("ticks the box that is pressed, in one undo step, and leaves the rest of the note to a drag or a press", async () => {
+    const shared = await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" });
+    await shared.batch([{ op: "set", id: "me1:9", value: rect({ kind: "sticky", x: 100, y: 100, w: 200, h: 160, text: "[] Milk\n[] Eggs" }) }]);
+    shared.close();
+    // Opened again, with the note on it.
+    render(null, el);
+    await act(async () => { render(<App />, el); });
+    await tick(40);
+    const words = async () => { const s = (await stored()).get("me1:9" as ShapeId); return isBox(s) ? s.text : undefined; };
+    // Two lines of 20.8 in the middle of 160: the first runs from 159 to 180 on the board. Its box is left of the middle.
+    const xs = Array.from({ length: 14 }, (_, i) => 200 - i * 6);
+    let box = 0;
+    for (const x of xs) { await press(x, 170); if ((await words()) !== "[] Milk\n[] Eggs") { box = x; break; } }
+    expect(await words()).toBe("[x] Milk\n[] Eggs");
+    await key("z", { ctrlKey: true });
+    expect(await words()).toBe("[] Milk\n[] Eggs");
+    // Dragged by its box, the note moves and nothing is ticked.
+    await drag([box, 170], [box + 40, 170]);
+    expect(await words()).toBe("[] Milk\n[] Eggs");
+    const moved = (await stored()).get("me1:9" as ShapeId);
+    expect(isBox(moved) && moved.x).toBeGreaterThan(100);
   });
 });
 

@@ -19,6 +19,7 @@ import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type D
 import { capOf, LINE_DASH, lineWeight, nameWithin, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
+import { checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, labelPad, textPx, wrapLines, type TextMeasure } from "./textLayout";
 import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";
@@ -148,11 +149,11 @@ const cylinder: ShapeWriter = (s, r, cx) => {
   return out;
 };
 
-/** Lines of text centred on a point, as the canvas centres them (`label` in render.ts). */
-function centred(lines: readonly string[], x: number, y: number, cx: SvgContext, clip?: string, px = TEXT_SIZE): string {
+/** Lines of text centred on a point, as the canvas centres them (`label` in render.ts); a checklist's lines start at `x`. */
+function centred(lines: readonly string[], x: number, y: number, cx: SvgContext, clip?: string, px = TEXT_SIZE, anchor: "middle" | "start" = "middle"): string {
   const step = px * LINE, first = y - ((lines.length - 1) * step) / 2 + (cx.text.ascent - 0.5) * px;
   const spans = lines.map((line, i) => (line ? `<tspan x="${num(x)}" y="${num(first + i * step)}">${xmlText(line)}</tspan>` : "")).join("");
-  return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="middle" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
+  return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="${anchor}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
 }
 
 /** A writer that also writes the shape's text in its middle, wrapped to its width less a margin and cut off at its box. */
@@ -161,8 +162,9 @@ function labelled(body: ShapeWriter): ShapeWriter {
     const out = body(s, box, cx, id);
     if (!s.text) return out;
     const pad = labelPad(box.w), px = textPx(s), clip = cx.uid("clip");
-    const lines = wrapLines(s.text, Math.max(1, box.w - pad * 2), (t) => cx.text.width(t, px), box.w);
-    out.push(`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, centred(lines, box.x + box.w / 2, box.y + box.h / 2, cx, clip, px));
+    const list = checkText(s), width = (t: string) => cx.text.width(t, px), middle = box.x + box.w / 2;
+    const lines = wrapLines(list ?? s.text, Math.max(1, box.w - pad * 2), width, box.w);
+    out.push(`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, centred(lines, list === null ? middle : checkLeft(lines, middle, width), box.y + box.h / 2, cx, clip, px, list === null ? "middle" : "start"));
     return out;
   };
 }
@@ -251,9 +253,9 @@ function connectorSvg(c: Connector, id: ShapeId, cx: SvgContext): string {
     if (barbs && tip) out.push(`<polygon points="${[tip, ...barbs].map(at).join(" ")}" ${paint("fill", stroke)} ${paint("stroke", stroke)} stroke-width="${num(width)}" stroke-linejoin="round"/>`);
   }
   if (c.text) {
-    const w = cx.text.width(c.text, TEXT_SIZE) + 8, h = TEXT_SIZE * LINE, ground = shown(cx.palette.ground);
+    const px = textPx(c), w = cx.text.width(c.text, px) + 8, h = px * LINE, ground = shown(cx.palette.ground);
     if (ground) out.push(`<rect ${boxAttrs({ x: line.mid.x - w / 2, y: line.mid.y - h / 2, w, h })} ${paint("fill", ground)}/>`);
-    out.push(centred([c.text], line.mid.x, line.mid.y, cx));
+    out.push(centred([c.text], line.mid.x, line.mid.y, cx, undefined, px));
   }
   return out.join("\n");
 }
