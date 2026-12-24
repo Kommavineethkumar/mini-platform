@@ -86,6 +86,15 @@ describe("what is in the way", () => {
     expect(copies.find((c) => c.value.title === "a")?.over).toBe("trip");
     expect(copies.find((c) => c.value.title === "z")?.over).toBe("far");
   });
+  it("leaves one changed date of a series unticked when the series is there that week", () => {
+    const series = (skipped: string[], o: Partial<ScheduleEvent> = {}) => stored("series", { title: "Standup", repeat: "weekly", start: on(6, 9), end: on(6, 10), skipped, ...o });
+    const moved = stored("moved", { title: "Standup", start: on(7, 11), end: on(7, 12) });
+    const note = "One changed time of a repeating event, which is in that week already.";
+    const [c] = plan([series(["2024-02-06"]), moved]).copies;
+    expect(c && [tickedFirst(c), copyNotes(c)]).toEqual([false, [{ text: note, warn: false }]]);
+    // An event of that name beside the series, and one whose series is over, are single events like any other.
+    for (const s of [series([]), series(["2024-02-06"], { until: "2024-02-07" })]) expect(plan([s, moved]).copies.map((x) => [tickedFirst(x), copyNotes(x)])).toEqual([[true, []]]);
+  });
   it("says when the time has passed", () => {
     const { copies } = plan([stored("a", {}), stored("b", { start: on(9, 9), end: on(9, 10) })], { now: on(14, 9) });
     expect(copies.map((c) => [c.past, tickedFirst(c)])).toEqual([[true, false], [false, true]]);

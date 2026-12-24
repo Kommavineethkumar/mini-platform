@@ -83,6 +83,25 @@ it("keeps the other people only when that is ticked, and says what it means", as
   expect(values(lab.shared).at(-1)?.attendees).toEqual([asha]);
 });
 
+it("asks about the people again for another week, and the week offered first stays in the list", async () => {
+  // Far enough back to be outside the weeks round the one shown.
+  lab.mine.rows = [];
+  const old = (d: number, h: number) => new Date(2023, 9, d, h).getTime();
+  lab.shared.rows = [row("a", { title: "Planning", attendees: [asha], start: old(5, 12), end: old(5, 13) })];
+  await start();
+  await openPanel();
+  await tick(box(need(keepBox(), "the choice about people")));
+  const from = () => field("Copy from") as unknown as HTMLSelectElement;
+  const first = from().value;
+  const pick = (v: string) => act(async () => { from().value = v; from().dispatchEvent(new Event("change", { bubbles: true })); });
+  await pick(need(from().options[3], "another week").value);
+  expect(keepBox()).toBeUndefined();
+  await pick(first);
+  expect(box(need(keepBox(), "the choice about people")).checked).toBe(false);
+  await click(addButton(), "Add");
+  expect(values(lab.shared).at(-1)?.attendees).toEqual([]);
+});
+
 it("leaves what is there already unticked, so a second time adds nothing twice", async () => {
   await start();
   await openPanel();
@@ -141,6 +160,24 @@ it("does not write one again whose answer was lost though it was added", async (
   expect(panel()).toBeNull();
   expect(lab.toast).toHaveBeenCalledWith(expect.stringContaining("Added 1 event to "), "Undo");
   expect(values(lab.shared).filter((v) => v.title === "Planning")).toHaveLength(2);
+});
+
+it("does not take back one that somebody changed before it was known to be added", async () => {
+  const real = lab.shared.batch.getMockImplementation();
+  lab.shared.batch.mockImplementationOnce(async (ops) => {
+    await real?.(ops);
+    const made = need(lab.shared.rows.at(-1), "the copy");
+    await lab.shared.update(made.id, { ...(made.value as ScheduleEvent), notes: "Changed by Asha" });
+    throw new Error("No answer.");
+  });
+  await start();
+  await openPanel();
+  await click(addButton(), "Add");
+  expect(panel()).toBeNull();
+  expect(lab.toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Added 1 event to "), "Undo");
+  await undo();
+  expect(lab.mine.rows).toHaveLength(1);
+  expect(values(lab.shared).at(-1)?.notes).toBe("Changed by Asha");
 });
 
 it("two quick presses add once", async () => {

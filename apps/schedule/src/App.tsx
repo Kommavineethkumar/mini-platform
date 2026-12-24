@@ -1059,11 +1059,14 @@ export function App() {
       const seqs = new Map(written.map((w) => [w.id, w.seq]));
       for (const a of list) {
         const now = target.get(a.id);
-        const seq = seqs.get(a.id) ?? (now && !now.pending ? now.seq : undefined);
+        // Added though the answer was lost. One that somebody changed since is there too, but it is no longer only this press's to take back.
+        const landed = now && !now.pending ? now : undefined;
+        const seq = seqs.get(a.id) ?? (landed && eventFingerprint(landed.value) === eventFingerprint(keptIn(target, a.value)) ? landed.seq : undefined);
         if (seq !== undefined) {
           answer.added.push(a.id);
           undo.push({ room: target, private: own, id: a.id, value: null, before: 0, after: seq, day: a.value.start, noun: "event" });
-        } else if (now) answer.queued.push(a.id);
+        } else if (landed) answer.added.push(a.id);
+        else if (now) answer.queued.push(a.id);
       }
     }
     // Another workspace was opened meanwhile: what was added stays there, and nothing is said about it here.

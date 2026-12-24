@@ -4,7 +4,7 @@
 // A copy is a new event at the same time on the clock, the same weekday, hosted by this person. A series is never copied: it
 // comes back by itself, or not, as its own repeat says. Answers, and what was to be talked about, belong to the old event.
 import { overlaps, samePerson, takesTimeOf } from "./freeTime";
-import { LIMITS, addDays, atMinute, dayKey, daysBetween, eventProblem, expandEvents, minuteOfDay, startOfDay, startOfWeek, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart } from "./model";
+import { LIMITS, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, minuteOfDay, startOfDay, startOfWeek, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart } from "./model";
 
 /** How many weeks back and on from the one shown can be copied, and how many can be copied into. */
 const BACK = 8, ON = 4, INTO = 8;
@@ -29,6 +29,8 @@ export interface Copy {
   /** An event of that name is there at that time already. */
   there: boolean;
   past: boolean;
+  /** One date of a series that was changed by itself, and the series is there that week: the copy would come on top of it. */
+  ofSeries: boolean;
   /** The title of an event of this person's that is in the way. */
   over: string | null;
   /** Who hosts it, when that is somebody else. */
@@ -75,7 +77,9 @@ export function planWeek({ stored, from, into, me, allMine, shared, own, now }: 
   const there = expandEvents(stored, weekSpan(into));
   // A copy near the end of the week can run into the next one, and one from before into it.
   const inTheWay = expandEvents(stored, { start: addDays(into, -1), end: addDays(into, 7 + LIMITS.maxDays) }).filter(mine);
-  const returns = new Set(there.filter((o) => o.repeating).map((o) => `${o.private}/${o.eventId}`));
+  const seriesThere = there.filter((o) => o.repeating);
+  const skippedNear = (e: ScheduleEvent, day: number): boolean => (e.skipped ?? []).some((k) => { const d = dayFromKey(k); return d !== null && Math.abs(daysBetween(d, day)) <= 7; });
+  const returns = new Set(seriesThere.map((o) => `${o.private}/${o.eventId}`));
   const [again, other, foreign] = [new Set<string>(), new Set<string>(), new Set<string>()];
   let before = 0;
   const copies: Copy[] = [];
@@ -100,6 +104,8 @@ export function planWeek({ stored, from, into, me, allMine, shared, own, now }: 
     const isThere = at !== null && there.some((t) => t.value.start === at.start && sameTitle(t.value.title) === sameTitle(value.title));
     copies.push({
       key: o.id, from: o, day, to, goes, value, people: quiet ? [] : people, cannot, there: isThere, past: at !== null && at.start < now,
+      // A date changed by itself is a single event under the same title, taken out of its series near that day (oneDate.ts).
+      ofSeries: !isThere && seriesThere.some((t) => t.private === o.private && sameTitle(t.value.title) === sameTitle(value.title) && skippedNear(t.value, day)),
       over: at === null || isThere ? null : inTheWay.find((t) => overlaps(t.value, at))?.value.title ?? null,
       hostedBy: allMine || samePerson(o.value.host, me) ? null : o.value.host.name.trim() || "Someone else",
       forTask: about !== undefined,
@@ -108,8 +114,8 @@ export function planWeek({ stored, from, into, me, allMine, shared, own, now }: 
   return { copies, left: { repeats: again.size, repeatsElse: other.size, notMine: foreign.size, before } };
 }
 
-/** Whether a row starts ticked: not when it is there already, has passed, is somebody else's to host, or was time for one task. */
-export const tickedFirst = (c: Copy): boolean => c.cannot === null && !c.there && !c.past && c.hostedBy === null && !c.forTask;
+/** Whether a row starts ticked: not when it is there already, has passed, comes back with its series, is somebody else's to host, or was time for one task. */
+export const tickedFirst = (c: Copy): boolean => c.cannot === null && !c.there && !c.past && !c.ofSeries && c.hostedBy === null && !c.forTask;
 
 /** The event to write. `keep`: the person ticked that the others stay on it. */
 export const copyToWrite = (c: Copy, keep: boolean): ScheduleEvent => (keep && c.people.length > 0 ? { ...c.value, attendees: c.people } : c.value);
@@ -162,6 +168,7 @@ export function copyNotes(c: Copy): { text: string; warn: boolean }[] {
   const out: { text: string; warn: boolean }[] = [];
   if (c.there) out.push({ text: "Already there at that time.", warn: false });
   if (c.past) out.push({ text: "That time has passed.", warn: true });
+  if (c.ofSeries) out.push({ text: "One changed time of a repeating event, which is in that week already.", warn: false });
   if (c.over) out.push({ text: `Overlaps with “${c.over}”.`, warn: true });
   if (c.hostedBy) out.push({ text: `${c.hostedBy} hosts this one. You would host the copy.`, warn: false });
   if (c.forTask) out.push({ text: "This time was set aside for one task. The copy is not linked to it.", warn: false });

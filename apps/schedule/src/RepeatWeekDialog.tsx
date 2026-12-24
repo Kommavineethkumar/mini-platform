@@ -69,6 +69,7 @@ export function RepeatWeekDialog(p: RepeatWeekProps) {
   const into = pickedInto !== null && intoWeeks.includes(pickedInto) ? pickedInto : intoWeeks[0] ?? from;
 
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
+  /** Asked about the people of the week in the list, so another week to copy from asks again. */
   const [keep, setKeep] = useState(false);
   const [adding, setAdding] = useState<WeekPlan | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -121,7 +122,7 @@ export function RepeatWeekDialog(p: RepeatWeekProps) {
   const goes = [
     plan.copies.some((c) => c.goes === "everyone") && !allMine ? `Copies of shared events are seen by: ${p.audience}.` : "",
     plan.copies.some((c) => c.goes === "me" && !c.from.private) ? "Your role cannot add to this schedule, so every copy is an Only me event." : "",
-    "Copies keep the time, length, notes and join link. Answers are not copied.",
+    "Copies keep the times on the clock, notes and join link. Answers are not copied.",
   ].filter(Boolean).join(" ");
 
   return (
@@ -135,7 +136,7 @@ export function RepeatWeekDialog(p: RepeatWeekProps) {
     >
       <div class="repeat-week">
         <div class="rw-weeks">
-          <Select label="Copy from" value={String(from)} disabled={adding !== null} options={weeksFrom(shown, from).map((w) => ({ value: String(w), label: weekOption(w, now) }))} onChange={(v) => choose(() => setFrom(Number(v)))} />
+          <Select label="Copy from" value={String(from)} disabled={adding !== null} options={weeksFrom(shown, first ?? from).map((w) => ({ value: String(w), label: weekOption(w, now) }))} onChange={(v) => choose(() => { setFrom(Number(v)); setKeep(false); })} />
           <Select label="Copy into" value={String(into)} disabled={adding !== null} options={intoWeeks.map((w) => ({ value: String(w), label: weekOption(w, now) }))} onChange={(v) => choose(() => setInto(Number(v)))} />
         </div>
         {!read || first === null ? <p class="rw-by" role="status"><Spinner /> Reading your events…</p> : <>
