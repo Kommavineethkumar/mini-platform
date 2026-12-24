@@ -6,6 +6,8 @@
 .pw-row > :nth-child(2) { margin-top: 1px; }
 .hist-row.pw-row .lnk { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); }
 .pw-top { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+/* A long site name gives way before the title does. */
+.hist-row.pw-row .lnk .ho { max-width: 40%; }
 .pw-said { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .pw-said mark.found { color: var(--ink); }
 .hist-rows .hist-row.pw-row .row-acts { inset-block: 0 auto; height: 34px; }
@@ -24,4 +26,6 @@
 .pw-text p.here { background: var(--fill2); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-25); margin-inline: calc(var(--sp-25) * -1); }
 @container page (max-width: 540px) {
   .pw-more { padding-left: 0; }
+  .pw-top { flex-direction: column; align-items: stretch; gap: 0; }
+  .hist-row.pw-row .lnk .ho { max-width: 100%; }
 }
