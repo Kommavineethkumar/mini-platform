@@ -868,7 +868,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
     navigator.clipboard.writeText(text).then(() => mini.ui.toast("Task title copied"), () => mini.ui.toastError("Could not copy the task title."));
   };
   /** Hands the task to the app the person picks. Mini's own chooser says what became of it. */
-  const hand = async (request: Parameters<typeof mini.intents.send>[0]) => {
+  const passOn = async (request: Parameters<typeof mini.intents.send>[0]) => {
     try { await mini.intents.send(request); } catch (e) { mini.ui.toastError(explain(e)); }
   };
   const moreButton = !discard
@@ -891,8 +891,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
           }}>Draft proposal with Agent</MenuItem>}
           {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
           {canEdit && onDuplicate && <MenuItem icon="plus" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => onDuplicate(task)); }}>Duplicate task</MenuItem>}
-          {task.column !== boardDoneColumn(data.board) && <MenuItem icon="clock" onClick={() => { closeSheetMenu(); void hand({ intent: "focus.start", data: taskFocus(task) }); }}>Start a focus block</MenuItem>}
-          <MenuItem icon="send" sub={dirty ? "As last saved" : undefined} onClick={() => { closeSheetMenu(); void hand({ intent: "share.text", choose: true, data: taskShare(task, data.board, today) }); }}>Send to…</MenuItem>
+          {task.column !== boardDoneColumn(data.board) && <MenuItem icon="clock" onClick={() => { closeSheetMenu(); void passOn({ intent: "focus.start", data: taskFocus(task) }); }}>Start a focus block</MenuItem>}
+          <MenuItem icon="send" sub={dirty ? "As last saved" : undefined} onClick={() => { closeSheetMenu(); void passOn({ intent: "share.text", choose: true, data: taskShare(task, data.board, today) }); }}>Send to…</MenuItem>
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}
