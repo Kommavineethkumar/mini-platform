@@ -13,7 +13,8 @@ const pickElement = vi.fn(async () => ({ state: "picked", selector: "#p", url: "
 let n = 0;
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 vi.mock("../live", () => ({ quietToast }));
-vi.mock("../mini", () => ({ mini: { ui: { toastError: vi.fn() } } }));
+const send = vi.fn(async (_: unknown) => ({}));
+vi.mock("../mini", () => ({ mini: { ui: { toastError: vi.fn() }, intents: { send } } }));
 vi.mock("../state", () => ({ tabs, uid: (p: string) => `${p}-${++n}` }));
 vi.mock("../pages", () => ({ evalIn: async () => ({ text: "Paid", rows: [], label: "Status", mark: null }) }));
 vi.mock("../elementPop", () => ({ pickElement }));
@@ -29,7 +30,7 @@ beforeEach(async () => {
   readPage.mockImplementation(async (_, parts) => ({ title: "Shop", signIn: false, parts: parts.map(() => ({ found: true, text: "Paid", rows: [] })) }));
   root = document.createElement("div"); document.body.appendChild(root);
   await openCardDraft("t");
-  await act(async () => { render(h(SiteCardDialog, {}), root); });
+  await act(async () => { render(h(SiteCardDialog, { front: "t" }), root); });
 });
 afterEach(() => { act(() => { closeCardDraft(); render(null, root); }); root.remove(); });
 
@@ -64,4 +65,20 @@ it("turns a ready-made card off", async () => {
   expect(t?.getAttribute("aria-checked")).toBe("true");
   await act(async () => { t?.click(); });
   expect(setReadyCard).toHaveBeenCalledWith("price", false);
+});
+it("hands the person's words to the agent as a draft there, and closes", async () => {
+  const field = document.querySelector<HTMLInputElement>('input[placeholder="Order status and delivery day"]');
+  if (!field) throw new Error("no field");
+  await act(async () => { field.value = "price and stock"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("Ask the agent");
+  expect(send).toHaveBeenCalledWith({ intent: "ask.agent", data: { prompt: expect.stringContaining("I want it to show: price and stock") } });
+  expect(cardDraft.value).toBeNull();
+});
+it("says when the agent suggested the card, and waits while another tab is in front", async () => {
+  await press("Pick a part of the page");
+  await act(async () => { cardDraft.value = cardDraft.value && { ...cardDraft.value, suggested: true }; });
+  expect(text()).toContain("The agent suggested this card. Check it, then save it or close it.");
+  await act(async () => { render(h(SiteCardDialog, { front: "other" }), root); });
+  expect(text()).not.toContain("Live card for");
+  expect(cardDraft.value).not.toBeNull();
 });

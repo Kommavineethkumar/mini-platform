@@ -4,6 +4,7 @@
 //
 // What someone types is never read: a form field or an editor is skipped, also inside a part that holds one, and only its being
 // there says a password box is on the page.
+import { PATH_FN } from "../elementView";
 import { MARK_ATTRS, MAX_ROWS, type CardPart } from "./siteCards";
 
 /** Shared by both scripts: finding text the page draws, without anything typed. */
@@ -142,4 +143,40 @@ export function pickedPartScript(selector: string): string {
   return { text: text, rows: rowsOf(el), label: label === text ? "" : label, mark: mark };
   } catch (e) { return null; }
 })(${JSON.stringify(selector).replace(/</g, "\\u003c")})`;
+}
+
+/**
+ * Where the page shows each of these words, for a card the agent suggests: one selector per entry, or null when the words are not
+ * there or are there more than once with nothing beside them that is like the label. `text` is matched whole, spaces aside.
+ */
+export function findWordsScript(words: readonly { label: string; text: string }[]): string {
+  return `(function(words){
+  try {${COMMON}
+  ${PATH_FN}
+  var tidy = function(v){ return String(v == null ? "" : v).replace(/\\s+/g, " ").trim(); };
+  var hits = words.map(function(){ return []; });
+  var walk = document.createTreeWalker(document.body, 4), n, seen = 0;
+  while ((n = walk.nextNode()) && seen++ < 50000) {
+    var own = tidy(n.nodeValue);
+    if (!own) continue;
+    for (var i = 0; i < words.length; i++) {
+      if (hits[i].length > 20 || words[i].text.indexOf(own) !== 0) continue;
+      var el = n.parentElement;
+      while (el && el !== document.body && tidy(el.textContent).length < words[i].text.length) el = el.parentElement;
+      if (!el || el === document.body || typed(el) || el.closest(HIDDEN) || tidy(el.textContent) !== words[i].text || hits[i].indexOf(el) >= 0) continue;
+      hits[i].push(el);
+    }
+  }
+  return hits.map(function(found, i){
+    if (found.length === 1) return path(found[0]);
+    var label = words[i].label.toLowerCase();
+    if (!found.length || !label) return null;
+    // What stands right before the words settles it first, then what is around them.
+    var says = function(n, max){ var t = tidy((n || {}).textContent).toLowerCase(); return t.length < max && t.indexOf(label) >= 0; };
+    var near = found.filter(function(el){ return says(el.previousElementSibling, 80); });
+    if (!near.length) near = found.filter(function(el){ return says(el.parentElement, 200); });
+    return near.length === 1 ? path(near[0]) : null;
+  });
+  } catch (e) { return null; }
+})(${JSON.stringify(words.map((w) => ({ label: w.label, text: w.text }))).replace(/</g, "\\u003c")})`;
 }

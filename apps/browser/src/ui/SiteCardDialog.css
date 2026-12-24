@@ -16,3 +16,5 @@
 .sc-line > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-line span { color: var(--muted); font-size: var(--fs-meta); }
 .sc-ask { flex: 1; align-self: center; font-size: var(--fs-sm); }
+.sc-want { display: flex; align-items: flex-end; gap: var(--sp-2); }
+.sc-want > :first-child { flex: 1; min-width: 0; }
