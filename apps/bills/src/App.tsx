@@ -36,6 +36,8 @@ type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut }
 /** `of`: the bill it is about. `holds`: that bill keeps its place in the list while the message shows. */
 type Message = StackToast & { of?: string; holds?: boolean };
 
+/** A subscription of the team's, from the launcher or the widget. */
+const sharedOf = (params: unknown): string | null => { const key = (params as { shared?: unknown } | null | undefined)?.shared; return typeof key === "string" && key ? key : null; };
 const billIn = (params: unknown): string | null => { const id = (params as { bill?: unknown } | null | undefined)?.bill; return typeof id === "string" ? id : null; };
 const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)?.focus();
 
@@ -53,14 +55,14 @@ export function App() {
   const [toasts, setToasts] = useState<Message[]>([]);
   const toastId = useRef(0);
   const [workspace, setWorkspace] = useState(() => mini.context?.workspace), [openSubKey, setSubOpen] = useState<string | null>(null);
-  /** A teammate's link that waits for the list. */
-  const [sent, setSent] = useState<string | null>(null);
+  /** A teammate's link, or one chosen in the launcher, that waits for the list. */
+  const [sent, setSent] = useState<string | null>(() => sharedOf(mini.view?.params));
   const today = list?.today ?? localDay(Date.now());
   const subs = useTeamSubs(workspace, today, () => failed(new Error("A change you made as the connection dropped could not be saved. The list shows what the team has.")));
   const { team, me } = subs, onTeam = !!team && tab === "team", openSub = onTeam && openSubKey ? subs.rowOf(openSubKey) : undefined;
   const forMe = subs.rows.filter((r) => needsMe(r, me)).length;
 
-  useEffect(() => mini.on("params", (p) => { const id = billIn(p); if (id) setOpenId(id); }), []);
+  useEffect(() => mini.on("params", (p) => { const id = billIn(p), key = sharedOf(p); if (id) { setTab((t) => (t === "team" ? "list" : t)); setOpenId(id); } if (key) setSent(key); }), []);
   useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setTab("list"); setSubOpen(null); }), []);
   // The subscription on show is one the whole team can open, so Mini gives it a discussion and "Hand to a teammate". A person's own bill never is.
   useEffect(() => { mini.shared?.show(openSub ? { key: openSub.key, title: openSub.sub.name } : null); }, [openSub?.key, openSub?.sub.name]);

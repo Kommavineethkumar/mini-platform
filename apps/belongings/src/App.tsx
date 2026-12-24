@@ -37,6 +37,8 @@ const NONE: readonly string[] = [];
 type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" }
   | { kind: "tell"; thing?: ThingRow } | { kind: "retell" | "day" | "ask" | "book"; shared: SharedRow };
 
+/** A thing of the team's, from the launcher or the widget. */
+const sharedOf = (params: unknown): string | null => { const key = (params as { shared?: unknown } | null | undefined)?.shared; return typeof key === "string" && key ? key : null; };
 const thingOf = (params: unknown): string | null => {
   const id = (params as { thing?: unknown } | null | undefined)?.thing;
   return typeof id === "string" ? id : null;
@@ -65,8 +67,8 @@ export function App() {
   const [workspace, setWorkspace] = useState(() => mini.context?.workspace);
   /** The team's things in front of the person's own, and which of them is open. */
   const [onTeam, setOnTeam] = useState(false), [sharedKey, setSharedKey] = useState<string | null>(null);
-  /** A teammate's link that waits for the list. */
-  const [sent, setSent] = useState<string | null>(null);
+  /** A teammate's link, or a thing chosen in the launcher, that waits for the list. */
+  const [sent, setSent] = useState<string | null>(() => sharedOf(mini.view?.params));
   const toastId = useRef(0);
   const beside = useRef<HTMLElement>(null), goAlong = useRef(false);
   const close = () => setDialog(null);
@@ -84,7 +86,7 @@ export function App() {
   useListMotion(all, wide && (open ?? openShared) ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", ready: !!list });
   useListMotion(first, NONE, { view: teamTab ? "team" : rows.length ? "" : "none", ready: !!list });
 
-  useEffect(() => mini.on("params", (p) => { const id = thingOf(p); if (id) setOpenId(id); }), []);
+  useEffect(() => mini.on("params", (p) => { const id = thingOf(p), key = sharedOf(p); if (id) { setOnTeam(false); setOpenId(id); } if (key) setSent(key); }), []);
   useEffect(() => {
     if (!list) return;
     const soon = coming(list.things, list.today).length;
