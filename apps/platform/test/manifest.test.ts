@@ -64,6 +64,8 @@ describe("manifest", () => {
     const input = (id: string) => manifest.actions.find((a) => a.id === id)?.input as unknown as { properties: Record<string, { enum?: string[] }> };
     expect(input("platform.project.run.v1").properties.command?.enum).toEqual([...PROJECT_COMMANDS]);
     expect(input("platform.project.new.v1").properties.stack?.enum).toEqual([...STACKS]);
+    for (const stack of STACKS) expect(newProject({ name: "stock", stack })).toMatchObject({ stack });
+    expect(() => newProject({ name: "stock", stack: "cobol" })).toThrow("react-web");
   });
   it("reads a trial's address only once it is ready, and only on this computer", () => {
     expect(projectTry({ folder: "stock", keep: true })).toMatchObject({ command: "mini", args: ["app", "try", ".", "--keep"], cwd: "stock" });

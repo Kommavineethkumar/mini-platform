@@ -11,6 +11,8 @@ export interface FoundTable {
   box: TableBox;
   /** Every row has the same number of cells; an empty cell is "". */
   rows: string[][];
+  /** Where each cell's words stand, in the shape of `rows`; null for an empty cell (tablemath/ draws over them). */
+  spots: (TableBox | null)[][];
   /** The first row reads as column names. */
   header: boolean;
   /** The columns are a best guess. */
@@ -199,7 +201,7 @@ function judge(c: Candidate, lead: Line | null, page: { width: number; height: n
   // What follows a table is not its last row: single cells at the end stay only where they carry a row on.
   while (lines.length > 3 && lines.at(-1)?.chunks.length === 1 && !joined[lines.length - 1]) { lines = lines.slice(0, -1); joined = carried(lines, columns, crossed); }
 
-  const made: { cells: string[]; chunks: Chunk[] }[] = [];
+  const made: { cells: string[]; at: Chunk[][]; chunks: Chunk[] }[] = [];
   const perLine: (Chunk[] | undefined)[][] = [];
   lines.forEach((l, i) => {
     const cells: string[] = Array.from({ length: n }, () => ""), at: (Chunk[] | undefined)[] = [];
@@ -210,10 +212,10 @@ function judge(c: Candidate, lead: Line | null, page: { width: number; height: n
     }
     perLine.push(at);
     const last = made.at(-1);
-    if (last && joined[i]) { last.cells = last.cells.map((t, k) => carry(t, cells[k] as string)); last.chunks.push(...l.chunks); }
-    else made.push({ cells, chunks: [...l.chunks] });
+    if (last && joined[i]) { last.cells = last.cells.map((t, k) => carry(t, cells[k] as string)); last.at = last.at.map((c, k) => [...c, ...at[k] ?? []]); last.chunks.push(...l.chunks); }
+    else made.push({ cells, at: cells.map((_, k) => at[k] ?? []), chunks: [...l.chunks] });
   });
-  let rows = made.map((r) => r.cells);
+  let rows = made.map((r) => r.cells), stood = made.map((r) => r.at);
   // Words that stand well apart in one cell, line after line, may be two columns that a long cell over both has joined.
   const parted = perLine.filter((at) => at.some((cs) => cs?.some((k, i) => { const p = cs[i - 1]; return !!p && k.x0 - p.x1 >= CELL_GAP * h && ![p.text, k.text].some((t) => BEFORE.test(t) || AFTER.test(t)); }))).length;
 
@@ -224,6 +226,7 @@ function judge(c: Candidate, lead: Line | null, page: { width: number; height: n
     const to = only(BEFORE) && k + 1 < n ? k + 1 : only(AFTER) ? k - 1 : -1;
     if (to < 0) continue;
     rows = rows.map((r) => { const out = [...r]; out[to] = to > k ? glue(r[k] as string, r[to] as string, "") : glue(r[to] as string, r[k] as string, ""); out.splice(k, 1); return out; });
+    stood = stood.map((r) => { const out = [...r]; out[to] = [...r[to] ?? [], ...r[k] ?? []]; out.splice(k, 1); return out; });
     for (const at of perLine) { const [gone] = at.splice(k, 1); const t = Math.min(k, to); if (gone) at[t] = [...(at[t] ?? []), ...gone]; }
     n--;
   }
@@ -283,19 +286,20 @@ function judge(c: Candidate, lead: Line | null, page: { width: number; height: n
   let named2 = header;
   if (lead && !marks) {
     // Names set over several columns: each goes to the first column it stands over.
-    const cells: string[] = Array.from({ length: columns.length }, () => "");
-    for (const k of lead.chunks) { const col = columnOf(k, columns); cells[col] = glue(cells[col] as string, k.text, " "); }
-    if (columns.length === n && cells.some(Boolean)) { rows = [cells, ...rows]; lines = [lead, ...lines]; named2 = true; unsure = true; }
+    const cells: string[] = Array.from({ length: columns.length }, () => ""), at: Chunk[][] = cells.map(() => []);
+    for (const k of lead.chunks) { const col = columnOf(k, columns); cells[col] = glue(cells[col] as string, k.text, " "); at[col]?.push(k); }
+    if (columns.length === n && cells.some(Boolean)) { rows = [cells, ...rows]; stood = [at, ...stood]; lines = [lead, ...lines]; named2 = true; unsure = true; }
   }
   const x0 = Math.min(...lines.flatMap((l) => l.chunks.map((k) => k.x0))), x1 = Math.max(...lines.flatMap((l) => l.chunks.map((k) => k.x1)));
   const y0 = (lines[0] as Line).y - (lines[0] as Line).h, y1 = (lines.at(-1) as Line).y + 0.3 * h;
   // A table read from the right on a page that is not.
   const lettered = lines.flatMap((l) => l.chunks.filter((k) => /\p{L}/u.test(k.text)));
-  if (!mirror && share(lettered, (k) => k.rtl) > 0.5) rows = rows.map((r) => [...r].reverse());
+  if (!mirror && share(lettered, (k) => k.rtl) > 0.5) { rows = rows.map((r) => [...r].reverse()); stood = stood.map((r) => [...r].reverse()); }
   const unit = (v: number) => Math.min(1, Math.max(0, v));
-  const box = { x: unit(x0 / page.width), y: unit(y0 / page.height), w: 0, h: 0 };
-  box.w = unit(x1 / page.width) - box.x; box.h = unit(y1 / page.height) - box.y;
-  return box.w > 0 && box.h > 0 ? { box, rows, header: named2, unsure } : null;
+  const onPage = (a: number, b: number, c: number, d: number): TableBox => { const x = unit(a / page.width), y = unit(b / page.height); return { x, y, w: unit(c / page.width) - x, h: unit(d / page.height) - y }; };
+  const box = onPage(x0, y0, x1, y1);
+  const spots = stood.map((r) => r.map((cs) => (cs.length ? onPage(Math.min(...cs.map((c) => c.x0)), Math.min(...cs.map((c) => c.y - c.h)), Math.max(...cs.map((c) => c.x1)), Math.max(...cs.map((c) => c.y + 0.3 * c.h))) : null)));
+  return box.w > 0 && box.h > 0 ? { box, rows, spots, header: named2, unsure } : null;
 }
 
 function search(lines: readonly Line[], page: { width: number; height: number }, plain: boolean, mirror: boolean, work: Work, ok: (used: readonly Line[]) => boolean = () => true): { table: FoundTable; used: Line[] }[] {
@@ -357,7 +361,8 @@ export function tablesOnPage(pieces: readonly Piece[], page: { width: number; he
       found.push(...search(half, page, false, mirror, work, (run) => { const beside = run.flatMap((l) => { const o = other.get(l) ?? []; return o.length ? [o] : []; }); return share(beside, (o) => words(o.map((k) => k.text).join(" ")) < 3) <= 0.4; }));
     }
   }
-  return found.map(({ table: t }) => (mirror ? { ...t, box: { ...t.box, x: 1 - t.box.x - t.box.w } } : t)).sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
+  const flip = (b: TableBox): TableBox => ({ ...b, x: 1 - b.x - b.w });
+  return found.map(({ table: t }) => (mirror ? { ...t, box: flip(t.box), spots: t.spots.map((r) => r.map((b) => b && flip(b))) } : t)).sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
 }
 
 /** `box` on a page the person has turned. */
