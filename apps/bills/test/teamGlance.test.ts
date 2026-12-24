@@ -63,3 +63,13 @@ it("are nowhere else: not in a personal workspace, another one, or one I may no 
   kv.set(`${AT}/access-removed`, true);
   expect(await screen()).toEqual([]);
 });
+it("say what a teammate asks me in the widget and to an agent, until I answer", async () => {
+  sub("4", { name: "Miro", owner: asha, start: "2026-06-15" }); kept("q:4", { kind: "question", by: asha, on: "2026-12-23" });
+  const miro = async () => (await ask() as { summary: string; subscriptions: { name: string }[] });
+  expect((await miro()).summary).toContain("The person is asked whether they use 1 of them.");
+  expect((await miro()).subscriptions).toContainEqual(expect.objectContaining({ name: "Miro", askedWhoUsesIt: { by: "Asha", on: "2026-12-23", waitsForThePerson: true } }));
+  expect(JSON.stringify(await run("bills.widget.upcoming.v1"))).toContain("Do you use Miro?");
+  kept("u:4~u2", { kind: "use", name: "Ben", uses: true }, "u2");
+  expect((await miro()).summary).not.toContain("asked whether");
+  expect(JSON.stringify(await run("bills.widget.upcoming.v1"))).not.toContain("Do you use Miro?");
+});

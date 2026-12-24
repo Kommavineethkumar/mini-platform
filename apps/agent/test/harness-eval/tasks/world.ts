@@ -120,7 +120,10 @@ export class World extends FakePlatform {
     const rank = { read: 0, ask: 1, full: 2 };
     const mode = asked && rank[asked] < rank[this.mode] ? asked : this.mode;
     if (def.sideEffect !== "none" && mode === "read") return { status: "denied", invocation: "", error: { code: "forbidden", message: "This chat can only read." } } as InvokeResponse;
-    if (def.sideEffect !== "none" && mode === "ask" && !this.approved.delete(key(action, input))) {
+    // The host's own rule (`evaluate_call` in crates/mini-host/src/dispatch.rs): Full lets changes inside Mini through, and still
+    // asks before anything external or destructive.
+    const free = def.sideEffect === "none" || (mode === "full" && def.sideEffect === "local");
+    if (!free && !this.approved.delete(key(action, input))) {
       const request = `req_${++this.made}`;
       this.held.set(request, { action, input });
       return { status: "pending", request, expiresAt: 0, invocation: "" };
