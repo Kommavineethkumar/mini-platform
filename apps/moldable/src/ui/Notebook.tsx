@@ -92,11 +92,12 @@ export function Notebook(p: SurfaceProps) {
     book.edit({ ...next, updated: Date.now() });
     if (!chosen) setPick({ id: next.id, chosen: true });
   };
+  const selectedRow = () => root.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]') ?? root.current?.querySelector<HTMLElement>(".sf-pages button");
   const remove = (gone: Page) => {
     const rest = pages.filter((x) => x.id !== gone.id);
     book.remove(gone.id);
     setPick({ id: rest[Math.min(pages.indexOf(gone), rest.length - 1)]?.id ?? "", chosen: false });
-    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')?.focus());
+    requestAnimationFrame(() => selectedRow()?.focus());
   };
   const teamBook = team?.book;
   const sharedPages = teamBook?.pages ?? [];
@@ -121,6 +122,12 @@ export function Notebook(p: SurfaceProps) {
     setSharing(undefined);
     select(id);
     focusAfter(titleField);
+  };
+  // The page leaves the screen at once and comes back when it could not be removed, so what went wrong is said here.
+  const removeShared = (id: string) => {
+    setProblem("");
+    focusAfter(selectedRow);
+    teamBook?.removePage(id).catch((e: Error) => setProblem(e.message));
   };
   const keep = (from: Page) => {
     const title = from.title.trim() || "Untitled";
@@ -174,7 +181,7 @@ export function Notebook(p: SurfaceProps) {
         {shared && team && teamBook && (
           <NotebookPage key={shared.id} page={shared} pages={sharedPages} services={p.services} inspect={p.inspect} edits={teamEdits(teamBook, shared.id)}
             onOpenTitle={openTitle} onOpenPage={(id) => { select(id); focusAfter(titleField); }}
-            shared={{ book: teamBook, team: team.name, onKeep: () => keep(shared) }} />
+            shared={{ book: teamBook, team: team.name, onKeep: () => keep(shared), onRemove: () => removeShared(shared.id) }} />
         )}
       </Panel>
       {sharing && team && <ShareCopy page={sharing} team={team.name} shared={sharedPages} onShare={(title) => share(sharing, title)} onClose={() => setSharing(undefined)} />}

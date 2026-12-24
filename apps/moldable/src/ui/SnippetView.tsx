@@ -68,7 +68,7 @@ export function SnippetView(p: Props) {
           </span>
         )}
       </header>
-      {code ? <Editor value={s.source} onChange={change} readOnly={!onChange} errorLine={p.run?.state === "error" && p.run.source === s.source ? p.run.line : undefined} onRun={p.onRun} />
+      {code ? <Editor value={s.source} onChange={change} readOnly={!onChange} errorLine={p.run?.state === "error" && (!shared || p.run.source === s.source) ? p.run.line : undefined} onRun={p.onRun} />
         : <TextSnippet source={s.source} onChange={change} readOnly={!onChange} start={shared?.start} onOpenTitle={p.onOpenTitle} />}
       {shared?.problem && <ErrorNote error={shared.problem} />}
       {shared?.note && <p role="status" class="sf-muted">{shared.note}</p>}

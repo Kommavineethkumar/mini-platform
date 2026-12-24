@@ -216,7 +216,21 @@ describe("a notebook in a team", () => {
     await settle();
     expect(kim.pages).toEqual([]);
     expect(heading()).toBe("Diary");
+    expect(document.activeElement).toBe(ui.q('[role="option"][aria-selected="true"]'));
     expect(ui.host.textContent).not.toContain("removed “Plan”");
+  });
+
+  it("brings a page back that could not be removed, and says so", async () => {
+    const { ui } = await plan();
+    await more();
+    await click(menuItem("Remove for everyone"));
+    net.refuse(true);
+    await click(button("Remove for everyone"));
+    await settle();
+    net.refuse(false);
+    expect(heading()).toBe("Plan");
+    expect(ui.q("main .mini-banner")?.textContent).toContain("Not saved. Check your connection, then try again.");
+    expect(kim.pages).toHaveLength(1);
   });
 
   it("tells a person whose page is removed, and offers a copy", async () => {

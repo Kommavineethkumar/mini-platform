@@ -38,6 +38,8 @@ interface Props {
     team: string;
     /** Copy it among the person's own pages. */
     onKeep(): void;
+    /** Take it away from everyone. */
+    onRemove(): void;
   };
 }
 
@@ -52,7 +54,6 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
   const { runs, run, runPage } = useSnippetRuns(session);
   const [dialog, setDialog] = useState<"delete" | "import">();
   const [note, setNote] = useState("");
-  const [problem, setProblem] = useState("");
   const list = useRef<HTMLDivElement>(null);
   // The snippet the keyboard goes to once it is drawn: one just added (its menu button is up in the toolbar), or the one the
   // person's own words went to when a teammate changed the same words.
@@ -92,12 +93,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
     try { setNote((await services.keepInNotes(toMarkdown(page))) ? "Kept a copy in Notes as a notebook note. Run it from there." : "Not kept in Notes."); }
     catch { setNote("Could not hand the page to Notes."); }
   };
-  const removeForEveryone = () => {
-    setDialog(undefined);
-    setProblem("");
-    book?.removePage(page.id).catch((e: Error) => setProblem(e.message));
-  };
-  const refused = problem || book?.problem(page.id);
+  const refused = book?.problem(page.id);
   const title = page.title || "Untitled";
 
   return (
@@ -157,7 +153,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
       {dialog === "delete" && own && <ConfirmDialog title="Delete this page?" message={`"${title}" and its snippets will be removed.`} confirm="Delete page" onConfirm={own.onDelete} onCancel={() => setDialog(undefined)} />}
       {dialog === "delete" && shared && (
         <ConfirmDialog title="Remove this page for everyone?" message={`“${title}” will be gone for everyone in ${shared.team}. Anyone who has it open can keep a copy.`}
-          confirm="Remove for everyone" onConfirm={removeForEveryone} onCancel={() => setDialog(undefined)} />
+          confirm="Remove for everyone" onConfirm={() => { setDialog(undefined); shared.onRemove(); }} onCancel={() => setDialog(undefined)} />
       )}
       {dialog === "import" && own && (
         <Dialog title="Import markdown" onClose={() => setDialog(undefined)}
