@@ -57,6 +57,8 @@ body { overflow: hidden; background: var(--ground); }
 .fc-goals { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
 @container (min-width: 540px) { .fc-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (min-width: 1040px) { .fc-goals { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* After the first thing: the one that goes with it, no wider than it reads well. */
+.fc-goals[data-one] { grid-template-columns: minmax(0, 420px); }
 .fc-group { margin-top: var(--sp-2); }
 .fc-group > .fc-cap { margin-bottom: var(--sp-15); font-weight: var(--fw-medium); }
 .fc-goals li { display: flex; min-width: 0; }

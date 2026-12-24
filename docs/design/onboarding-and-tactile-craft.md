@@ -40,6 +40,8 @@ Welcome is a three-card bento radio group (`For me` is the large lead card). Whe
 
 The same goals are in two more places. The **command bar** finds them by words ("plan week", "read pdf", "sketch"): at most two rows, under "Get something done", never in the empty bar and always below an app or a command named by the same words (`frame/goalCommands.ts`; the matching rule is `searchGoals`). After **Skip for now**, they stand in for the blank first page until something is open (`FirstRunChoice.tsx`). Both add a missing app from the apps that come with Mini first, and say so (`state/startGoals.ts`).
 
+The Dashboard's first card moves on by itself: after the first goal, wherever it was started, it shows the one goal that goes well with it (`nextGoal`, `apps/dashboard/src/core/firstCard.ts`), with the rest behind "More to do"; after the second it is one line.
+
 The recovery key is **no longer a wall**. It is "Save recovery key", with the other things that can wait, on `done` (shown while `needsRecovery(status)`), opening the same `RecoveryBody` in a dialog. Settings, Privacy and data keeps the full flow.
 
 ### 1.3 Resume safety
