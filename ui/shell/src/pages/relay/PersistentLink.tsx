@@ -20,7 +20,7 @@ export function RelayPersistentLink({ relayRunning, disabled, toast }: { relayRu
   const status = linkStatus(data, relayRunning);
   const set = (body: { enabled: boolean; rotate?: boolean }) => act.run(async () => { await api.setRelayLink(body); await load.reload(); });
   const copy = () => act.run(async () => { if (!data.link) return; await navigator.clipboard.writeText(data.link); toast("Persistent link copied"); });
-  return <SettingGroup id="relay-link" title="Persistent link" sub="One bookmark that always finds this computer, even after a quick tunnel gets a new address.">
+  return <SettingGroup id="relay-link" title="Persistent link" sub="One bookmark that always finds this computer, even after it gets a new address.">
     <Setting id="relay-link-on" title="Keep a persistent link for this computer"
       sub={enabled ? "On. Turning it off or replacing it deletes the stored record." : "Off. Turn it on to get a link you can bookmark on another device."}
       control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
