@@ -199,7 +199,7 @@
 .tb-figure:hover:not(:disabled) { background: var(--hover); }
 .tb-figure[aria-pressed="true"] { background: var(--sel); }
 .tb-title { color: var(--ink2); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-.tb-big { font-size: calc(34px * var(--text-scale)); font-weight: var(--fw-semibold); line-height: 1.2; letter-spacing: var(--track-head); overflow-wrap: break-word; }
+.tb-big { font-size: calc(var(--fs-head) * 1.7); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: break-word; }
 .tb-from { color: var(--muted); font-size: var(--fs-sm); }
 .tb-copy { flex: none; margin-right: calc(var(--sp-2) * -1); }
 .tb-left { margin: var(--sp-1) 0 0; text-wrap: pretty; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); max-width: 64ch; }
@@ -245,7 +245,7 @@
 .tb-side:hover:not(:disabled) { background: var(--hover); }
 .tb-side[aria-pressed="true"] { background: var(--sel); border-color: transparent; }
 .tb-side-l { max-width: 100%; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.tb-side-v { max-width: 100%; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tb-side-v { max-width: 100%; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tb-side-track { align-self: stretch; overflow: hidden; height: 8px; margin: var(--sp-1) 0; }
 .tb-side-track .tb-fill { border-radius: 0 var(--r-xs) var(--r-xs) 0; }
 .tb-side:not(.last) .tb-fill { background: var(--faint); opacity: .6; }
@@ -293,15 +293,15 @@
 .tb-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--ground-solid); pointer-events: none; }
 .tb-spot { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; }
 .tb-along { grid-column: 2; position: relative; height: calc(var(--fs-meta) * 3); margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
-.tb-along > span { position: absolute; transform: translateX(-50%); white-space: nowrap; text-align: center; line-height: 1.35; }
-.tb-year { display: block; color: var(--faint); }
+.tb-along > span { position: absolute; transform: translateX(-50%); white-space: nowrap; text-align: center; line-height: var(--lh-tight); }
+.tb-year { display: block; color: var(--muted); }
 
 /* Wide and low, as over a table: the figure on the left, what it is made of beside it. */
 @container (min-width: 600px) {
   /* As wide as the figure needs, so that it is never broken in two. */
   .tb-answer-in.two { grid-template-columns: minmax(min-content, 1fr) minmax(0, 2.4fr); column-gap: var(--sp-6); }
   .tb-answer-say { min-width: 170px; }
-  .tb-big { font-size: calc(28px * var(--text-scale)); }
+  .tb-big { font-size: calc(var(--fs-head) * 1.4); }
   .tb-answer-show > :first-child { margin-top: var(--sp-1); }
   .tb-chart { grid-template-rows: 124px auto; }
 }
@@ -311,7 +311,7 @@
   .tb-bars:not(.plain) .tb-track { grid-row: 2; grid-column: 1 / -1; height: 8px; }
   .tb-zero, .tb-level { top: -3px; bottom: -3px; }
   .tb-bars.parts .tb-bar { grid-template-columns: minmax(0, 1fr) max-content max-content; }
-  .tb-big { font-size: calc(28px * var(--text-scale)); }
+  .tb-big { font-size: calc(var(--fs-head) * 1.4); }
 }
 
 /* ---------------------------------------------------------------- asking */

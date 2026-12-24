@@ -163,10 +163,10 @@ export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER
   }));
 }
 
-/** Can a recipe run from its row? The rule Recipes' own launcher screen has (apps/recipes `runsAsIs`): one with a part for the agent, a box to fill or a step that asks first is opened instead. */
+/** Can a recipe run from its row? The rule Recipes' own launcher screen has (apps/recipes `runsAsIs`): one with a part for the agent, a box to fill or a step that asks (first, or a question) is opened instead. */
 const runsAsIs = (r: Record<string, unknown>): boolean => {
   const steps = arr(r.steps);
-  return steps.length > 0 && !str(r.prompt).trim() && !steps.some((s) => s.ask) && arr(r.inputs).every((i) => !i.required || !!i.default);
+  return steps.length > 0 && !str(r.prompt).trim() && !steps.some((s) => s.ask || s.action === "recipes.question.v1") && arr(r.inputs).every((i) => !i.required || !!i.default);
 };
 
 /** `recipes.list.v1` → `{ recipes: [{ id, title, description, category, steps?, inputs?, prompt? }] }`. */

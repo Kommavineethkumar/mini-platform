@@ -292,6 +292,7 @@ export type LabId =
   | "togetherbuilder"
   | "appsends"
   | "appopens"
+  | "appsources"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
@@ -403,8 +404,6 @@ export type LabId =
   | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
-  | "pdfreviewmarks"
-  | "teammarks"
   | "phonepresent"
   | "passon"
   | "readto"
@@ -422,8 +421,6 @@ export type LabId =
   | "comparepages"
   | "newsshort"
   | "pageguide"
-  | "jsonview"
-  | "logview"
   | "siteswait"
   | "picturesready"
   | "zipfiles"
@@ -431,6 +428,7 @@ export type LabId =
   | "widgetglance"
   | "repeatweek"
   | "appdates" | "datetime" | "datedone" | "weekwent"
+  | "workhours"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -456,7 +454,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2539,6 +2537,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsWeekWent" },
   },
   {
+    id: "workhours",
+    name: "My working hours",
+    sentence: "Set the hours you work, your days off and a time for lunch, once. Schedule, Board, Capital, Focus, the Dashboard and the launcher then offer you time inside them. Only you see them, and they stay on this device.",
+    where: "Schedule, More menu: My working hours…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsWorkHours" },
+  },
+  {
     id: "bring",
     name: "Have things ready for a meeting",
     sentence: "Put notes, files, pages and apps on an event and open them all with one press when it starts. Only you see the list, also on a team's event. For a repeating event, a thing can come every time.",
@@ -2586,6 +2591,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Searching your schedule also finds what was written down in its meetings: decisions, next steps and what there was to talk about. Each line says which meeting it is from, and a press opens it.",
     where: "Schedule, type in the search at the top",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsFindSaid" },
+  },
+  {
+    id: "catchUp",
+    name: "Catch up on meetings",
+    sentence: "What came of your meetings in the last two weeks, as one list to read: what was decided and who does what next. It marks what is new since you last looked, and the meetings you could not come to.",
+    where: "Schedule, More, \"Catch up on meetings…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsCatchUp" },
   },
   {
     id: "todos",
@@ -4038,6 +4050,15 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, ask for an app that shows your notes, tasks, events or files. Press one, and it opens in Notes, Board, Schedule or Files, beside the app. Nothing opens until you press it. An app that can do this keeps it when you turn this off.",
     where: "Builder: ask for it, like \"press a note to open it\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsOpens" },
+  },
+  // Choose what an app reads (docs/design/builder-app-sources.md): an installed app made in Builder that reads other apps gets the
+  // panel "From your other apps". Off: no new app gets it, and one that has a choice keeps both (apps/builder/src/core/app/sources.ts).
+  {
+    id: "appsources",
+    name: "Choose what an app reads",
+    sentence: "An app you made in Builder that reads your other apps gets a panel at its foot, \"From your other apps\". There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Its timed jobs keep to the same choice. Your choices stay when you turn this off.",
+    where: "Builder: publish an app that reads your notes, tasks, files or events, then look at the foot of the app",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSources" },
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).

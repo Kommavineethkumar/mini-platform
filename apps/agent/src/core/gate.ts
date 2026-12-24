@@ -83,6 +83,6 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
 
 export function virtualActionId(name: string): string {
   if (BG_NAMES.has(name)) return `agent.${name}.v1`;
-  const ids: Record<string, string> = { agent_status: "agent.status.v1", agent_cancel: "agent.cancel.v1", agent_send: "agent.send.v1", agent_wait: "agent.wait.v1", delegate: "agent.delegate.v1", delegate_parallel: "agent.delegate.v1", handoff_to_bot: "agent.handoff.v1", submit_plan: "agent.plan.submit.v1", submit_task_graph: "agent.task_graph.submit.v1", submit_review: "agent.review.submit.v1" };
+  const ids: Record<string, string> = { agent_status: "agent.status.v1", agent_cancel: "agent.cancel.v1", agent_send: "agent.send.v1", agent_wait: "agent.wait.v1", delegate: "agent.delegate.v1", delegate_parallel: "agent.delegate.v1", handoff_to_bot: "agent.handoff.v1", submit_plan: "agent.plan.submit.v1", start_plan: "agent.plan.start.v1", check_plan: "agent.plan.check.v1", submit_task_graph: "agent.task_graph.submit.v1", submit_review: "agent.review.submit.v1" };
   return ids[name] ?? `agent.${name.replace(/_/g, ".")}.v1`;
 }

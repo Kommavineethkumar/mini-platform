@@ -71,11 +71,11 @@
 
 /* ---------------------------------------------------------------- the words */
 .onb-stage :is(.onb-head, .onb-body, .onb-foot, .onb-hello) { padding-inline: 0; }
-.onb-stage .t-head { margin: 0; font-size: calc(clamp(26px, 3cqw, 36px) * var(--text-scale)); line-height: 1.06; letter-spacing: -.035em; font-weight: 640; text-wrap: balance; } /* style-ok: the one large line of each step */
+.onb-stage .t-head { margin: 0; font-size: calc(clamp(26px, 3cqw, 36px) * var(--text-scale)); line-height: 1.06; letter-spacing: -.035em; font-weight: var(--fw-semibold); text-wrap: balance; } /* style-ok: the one large line of each step */
 .onb-stage .onb-hero-title { font-size: calc(clamp(32px, 4.1cqw, 48px) * var(--text-scale)); line-height: 1.02; letter-spacing: -.04em; } /* style-ok: the welcome line */
-.onb-stage .onb-lede { margin: var(--sp-3) 0 0; max-width: 44ch; font-size: var(--fs-lead); line-height: 1.5; text-align: start; }
+.onb-stage .onb-lede { margin: var(--sp-3) 0 0; max-width: 44ch; font-size: var(--fs-lead); line-height: var(--lh); text-align: start; }
 .onb-stage .onb-ask { display: inline; }
-.onb-where { margin-bottom: var(--sp-3); font-size: var(--fs-body); font-weight: var(--fw-medium, 500); color: var(--muted); }
+.onb-where { margin-bottom: var(--sp-3); font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--muted); }
 .onb-stage .onb-head { padding-block: 0 var(--sp-1); }
 .onb-stage .onb-body { flex: 0 1 auto; gap: var(--sp-35); padding-block: var(--sp-5) var(--sp-4); margin-inline: -8px -14px; padding-inline: 8px 14px; } /* style-ok: room for the edges and focus rings of what scrolls */
 .onb-stage .onb-body > p { margin: 0; }
@@ -83,13 +83,13 @@
 .onb-stage .onb-body .mini-seg::-webkit-scrollbar { display: none; }
 .onb-stage .onb-body .mini-seg:has(> button:nth-of-type(4)) > button { flex: none; padding-inline: var(--sp-15); }
 .onb-stage .onb-foot { border-top: 0; background: transparent; justify-content: flex-start; flex-wrap: wrap; gap: var(--sp-15); padding-block: var(--sp-3) var(--sp-1); }
-.onb-stage :is(.onb-foot .btn, .onb-act:not(.sm)) { min-height: var(--onb-hit); padding-inline: 18px; border-radius: var(--c-btn-r, var(--r-xl)); font-size: calc(14px * var(--text-scale)); font-weight: var(--fw-semibold); gap: var(--sp-2); } /* style-ok: the stage's own button size */
-.onb-stage .onb-foot .btn.ghost { padding-inline: var(--sp-3); color: var(--muted); font-weight: var(--fw-medium, 500); }
+.onb-stage :is(.onb-foot .btn, .onb-act:not(.sm)) { min-height: var(--onb-hit); padding-inline: 18px; border-radius: var(--c-btn-r, var(--r-xl)); font-size: var(--fs-title); font-weight: var(--fw-semibold); gap: var(--sp-2); } /* style-ok: the stage's own button size */
+.onb-stage .onb-foot .btn.ghost { padding-inline: var(--sp-3); color: var(--muted); font-weight: var(--fw-medium); }
 /* While the apps install, Back is the only button: its word starts where the lines above it start. */
 .onb-stage .onb-foot > .btn.ghost:only-child { margin-inline-start: calc(-1 * var(--sp-3)); }
 .onb-stage .onb-foot .btn.ghost:hover:not(:disabled) { color: var(--ink); }
 .onb-stage .inp { --field-h: 42px; border-radius: var(--c-field-r, var(--r-xl)); padding-inline: var(--sp-35); font-size: var(--fs-title); } /* style-ok: fields at the stage's size */
-.onb-stage[data-step="workspace"] .inp { --field-h: 58px; font-size: calc(21px * var(--text-scale)); font-weight: 600; letter-spacing: -.015em; padding-inline: 18px; border-radius: var(--c-field-r, 16px); } /* style-ok: the one field of its step is as large as what it names */
+.onb-stage[data-step="workspace"] .inp { --field-h: 58px; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); padding-inline: 18px; border-radius: var(--c-field-r, 16px); } /* style-ok: the one field of its step is as large as what it names */
 
 /* The named steps stay for screen readers; "Step 2 of 5" says it to everyone else. */
 .onb-stage .onb-dots { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* style-ok: kept for screen readers only */
@@ -117,7 +117,7 @@
 .onb-stage .onb-pick::before { inset: 3px; background: var(--ink); }
 .onb-stage :is(.onb-mode-card.on, .onb-engine[aria-checked="true"]) .onb-pick { border-color: var(--ink); }
 .onb-stage :is(.onb-mode-card:not(.on), .onb-engine:not([aria-checked="true"], [aria-disabled="true"])):hover .onb-pick { border-color: var(--ink); }
-.onb-stage .onb-mode-tx b { font-size: var(--fs-lead); letter-spacing: -.01em; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
+.onb-stage .onb-mode-tx b { font-size: var(--fs-lead); letter-spacing: var(--track-title); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
 .onb-stage .onb-mode-tx .muted { font-size: var(--fs-body); }
 .onb-stage .onb-lead-tag { align-self: baseline; font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; color: var(--muted); }
 .onb-stage .onb-path-more { gap: var(--sp-3); padding: 0 0 var(--sp-5) 32px; } /* style-ok: under the words, past the ring */
@@ -144,7 +144,7 @@
 .onb-stage .onb-list:has(.onb-row) { position: relative; }
 .onb-stage .onb-rows { grid-template-columns: repeat(auto-fill, minmax(calc(76px * var(--text-scale)), 1fr)); gap: var(--sp-4) var(--sp-15); } /* style-ok: the pictures' own grid */
 .onb-stage .onb-row { position: relative; flex-direction: column; justify-content: flex-start; gap: var(--sp-15); min-width: 0; min-height: 0; padding: 0; background: none; box-shadow: none; text-align: center; }
-.onb-stage .onb-row-nm { flex: none; max-width: 100%; font-weight: var(--fw-medium, 500); white-space: normal; overflow-wrap: break-word; }
+.onb-stage .onb-row-nm { flex: none; max-width: 100%; font-weight: var(--fw-medium); white-space: normal; overflow-wrap: break-word; }
 .onb-stage .onb-row > :first-child { transition: opacity var(--dur-slow) var(--ease), transform 420ms cubic-bezier(.34, 1.45, .5, 1); } /* style-ok: an app lands as it is ready */
 .onb-stage .onb-row[data-state="waiting"] > :first-child { opacity: .35; transform: scale(.86); }
 .onb-stage .onb-row[data-state="installing"] > :first-child { opacity: .7; transform: scale(.92); }
