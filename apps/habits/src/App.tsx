@@ -1,5 +1,8 @@
 import { saveCsv } from "@mini/bring/save";
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -36,7 +39,9 @@ type Focus = "title" | { together: string } | { id: string; on: ".habit-open" | 
 export function App() {
   const { lists, version, error, clearError, load, send, run, change } = useHabits(), together = useTogether(lists);
   const [page, setPage] = useState<Page>({ at: "today" }), [form, setForm] = useState<"new" | HabitView | null>(null), [filled, setFilled] = useState<Details>();
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<{ brought?: BroughtFile[] } | null>(null);
+  // A file chosen in Mini's "Bring something in" opens the import with it; something half written stays.
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? "Finish or close what is open in Habits first." : setImporting({ brought })));
   /** What is about to be kept together: a habit of the person's own, or one others keep here. */
   const [keeping, setKeeping] = useState<{ habit?: HabitView; group?: Group } | null>(null), [asked, setAsked] = useState("");
   /** The habit kept together whose goal for the week is being set. */
@@ -360,13 +365,13 @@ export function App() {
                   ))}
                 </ul>
               </>
-            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={(from) => { setFilled(from); setForm("new"); }} onStart={start} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting(true)} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
+            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={(from) => { setFilled(from); setForm("new"); }} onStart={start} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting({})} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
               together={together} now={now} onKeep={onKeep} onAway={() => setLeaving(true)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
       {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} start={filled} today={lists?.date ?? ""} save={save} team={form === "new" && together?.mayKeep ? { place: together.place, whose } : undefined} onClose={() => { clearError(); setForm(null); }} />}
-      {importing && <ImportHabits send={send} onClose={() => setImporting(false)} onFail={failed} onDone={async (message, undo) => {
+      {importing && <ImportHabits brought={importing.brought} send={send} onClose={() => setImporting(null)} onFail={failed} onDone={async (message, undo) => {
         await load();
         // What stayed because it was changed since is said after an undo too.
         toast(message, undo && (async () => { const r = await run("habits.import.undo.v1", { id: String(undo.input.id) }); if (r) toast(r.message); }));
