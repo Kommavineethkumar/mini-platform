@@ -6,7 +6,7 @@ import { afterWords } from "./chainWords";
 import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
 import { whenWords } from "./when";
 
-export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "after" | "skipUntil" | "when">> & {
+export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "after" | "skipUntil" | "when" | "ranOnce">> & {
   history?: RunRecord[];
   host?: { nextAt?: number | null };
 };
@@ -142,7 +142,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
     }
   }
   for (const d of days) d.entries.sort((a, b) => a.at - b.at || a.label.localeCompare(b.label));
-  return { days, now: clockTime(c, now), events, patterns, clashes: clashesIn(days), paused: routines.length - on.length, on: on.length };
+  return { days, now: clockTime(c, now), events, patterns, clashes: clashesIn(days), paused: routines.filter((r) => !r.enabled && r.ranOnce === undefined).length, on: on.length };
 }
 
 /** Runs still to come that crowd together, the same group on several days told once. Runs of a band are everywhere, so they don't count. */
