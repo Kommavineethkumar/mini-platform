@@ -77,7 +77,7 @@ the inbox one press adds it, for that person only, and the end offers Open. An a
 
 | Way | For | Against | To switch later |
 | --- | --- | --- | --- |
-| **Listings with people; a member shares alone in their workspace** (this, D153) | No waiting, as D26 and D31 say | Apps nobody else looked at reach the whole workspace, though each person still chooses to add one | |
+| **Listings with people; a member shares alone in their workspace** (this, D154) | No waiting, as D26 and D31 say | Apps nobody else looked at reach the whole workspace, though each person still chooses to add one | |
 | An admin lets every member's app in | Someone looks first | A member waits for an admin | Easy: `memberShare: false` in the publishing policy |
 | A link anyone can open | Simplest for people outside | Code from a stranger, one press away; needs signing and a public Portal first | Large |
 | Updates by themselves | Nobody runs an old version | An app could change under someone's hands | Moderate; the update rules exist (`updates`) |
