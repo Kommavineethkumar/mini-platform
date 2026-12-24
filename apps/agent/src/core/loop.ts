@@ -84,6 +84,7 @@ import { repairToolName } from "./tool-repair";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
 import { MAX_SUBTASK_DEPTH } from "./work";
 import { assertWorkLease, withWorkLease } from "./work-lease";
@@ -112,6 +113,7 @@ import {
   REPORT_ISSUE,
   SELF_NOTE_TOOLS,
   SHOW_UI_TOOL,
+  PROJECTS_LOOK,
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
   SUBMIT_TASK_GRAPH,
@@ -1561,6 +1563,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
   // Labs (generative UI, off by default): only a run a person started in a view has someone to look at a surface.
   const surfaceUi = opts.labsGenUi === true && !!p.surfaceAction && !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral;
+  // Labs (Projects, off by default): the names of the person's projects, only for a chat they started in a view (core/project-names.ts).
+  const lookNames = !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral && p.projectNames?.offered() ? p.projectNames : undefined;
   // Who may call `report_issue`, asked once, time-limited and never throwing: a throw, a timeout, an abort or an unknown value is "off".
   const readScope = async (): Promise<"off" | "bots" | "all"> => {
     const room = p.deadlineAt === undefined ? SELF_REPORT_BUDGET_MS : Math.min(SELF_REPORT_BUDGET_MS, p.deadlineAt - Date.now());
@@ -1574,7 +1578,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, projects: !!lookNames, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2388,6 +2392,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (parsed.surfaceId && !prior) return res(`This chat has no surface "${parsed.surfaceId}". Leave surfaceId out to show a new one.`, true);
       const built = buildSurface(parsed, prior?.surface.surfaceId ?? newId("ui"), prior?.surface);
       return "errors" in built ? res(surfaceErrorText(built.errors), true) : showSurface(tu, built.shown, prior);
+    }
+    if (tu.name === PROJECTS_LOOK) {
+      if (!lookNames) return res("Projects can't be looked up in this run.", true);
+      const project = askedProject(tu.input), startedAt = now();
+      const answer = await lookNames.look(project, signal, runContext?.workspace).catch(() => null);
+      const failed = !answer;
+      const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(PROJECTS_LOOK), toolUseId: tu.id, risk: "read", title: lookTitle(project).slice(0, 120), summary: answer ? lookSummary(answer) : "Mini's window did not answer", output: storable(answer ?? {}, 16_000), status: failed ? "error" : "ok", startedAt, endedAt: now() };
+      run.steps.push(step);
+      run.segments.push({ type: "step", stepId: step.id });
+      textSeg = undefined;
+      thinkSeg = undefined;
+      await saveRun();
+      return res(answer ? lookText(answer) : "Mini's window did not answer. Go on without the projects.", failed);
     }
     if (tu.name === SUBMIT_PLAN) {
       if (!virtualBase.plan) return res("submit_plan is only available in plan mode.", true);
