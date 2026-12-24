@@ -32,6 +32,7 @@ import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
 import { CANT, askWords, hasOthers, type Turnout } from "./replies";
 import { countedKeys, placeSig } from "./gridMotion";
+import { copyDraft } from "./copyEvent";
 import { oneOf, splitDate } from "./oneDate";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
@@ -60,7 +61,7 @@ import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
@@ -939,6 +940,11 @@ export function App() {
     if (eventFingerprint(value) === eventFingerprint(oneOf(s.value, at))) return;
     await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value });
   };
+  /** A new form like the one that is open, which closes without saving. */
+  const duplicate = (s: Stored, at: Span) => (draft: Draft) => setOpen({
+    mode: "new", id: crypto.randomUUID(), copied: true,
+    draft: copyDraft(draft, { from: s.value, day: at.start, now, me, visibility: privateRoom && (s.private || rs.readOnly) ? "me" : "everyone" }),
+  });
 
   const saveNew = async (request: NewEvent, value: ScheduleEvent, visibility: Visibility) => {
     if (roomContext.current !== scheduleContext()) throw new Error("This workspace changed. Reopen the event in the current schedule.");
@@ -957,6 +963,7 @@ export function App() {
     const saved = await target.update(request.id, value, { ifSeq: 0 });
     if (saved?.pending) throw new Error(awaitingSync);
     setSpoken(`Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
+    if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); }
   };
 
   const reviewedRoom = (s: Stored, seq: number) => {
@@ -1633,6 +1640,7 @@ export function App() {
           preserveProjectClockDates={!editing.private && scope.kind === "project"}
           occurrenceAt={open.at}
           onSaveOne={(value) => saveOne(editing, open.seq, open.at, value)}
+          onDuplicate={canCreate ? duplicate(editing, open.at) : undefined}
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}

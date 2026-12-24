@@ -43,6 +43,8 @@ export interface EventDialogProps {
   occurrenceAt?: Span | undefined;
   /** Save only the occurrence that was opened, as `value`; the rest of the series stays. */
   onSaveOne?: ((value: ScheduleEvent) => Promise<void>) | undefined;
+  /** Start a new event from what the form holds. Without it the dialog has no Duplicate button. */
+  onDuplicate?: ((draft: Draft) => void) | undefined;
   savedTiming?: SavedTiming | undefined;
   /** Project viewers see the confirmed instance, separately from the series template. */
   selectedOccurrence?: Span | "unavailable";
@@ -97,7 +99,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, finder, elsewhere, early, blank }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, finder, elsewhere, early, blank }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is.
   const [only, setOnly] = useState(false);
@@ -335,6 +337,9 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     }
     else if (hasExtras(exact)) setMoreOpen(true);
   };
+  const duplicate = () => {
+    if (active.current && !writing.current && !composing.current && !currentDiscard.current && !reviewingDeletion.current) onDuplicate?.(meant(currentDraft.current));
+  };
   const remove = (which: "one" | "all") => {
     if (!composing.current && reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
   };
@@ -382,7 +387,10 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           <span class="confirm" id={askId}>Discard unsaved changes to this event?</span>
           <button ref={keep} type="button" class="btn" aria-describedby={askId} onClick={() => settleDiscard(discard, false)}>Keep editing</button>
           <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard draft</Button>
-        </> : readOnly ? <Button onClick={dismiss}>Close</Button> : confirming ? (
+        </> : readOnly ? <>
+          {onDuplicate && <><Button kind="ghost" icon="copy" onClick={duplicate}>Duplicate</Button><span class="grow" /></>}
+          <Button onClick={dismiss}>Close</Button>
+        </> : confirming ? (
           <>
             <span class="confirm" id={askId}>
               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`
@@ -395,6 +403,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
         ) : (
           <>
             {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (active.current && !writing.current && !composing.current && !currentDiscard.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
+            {onDuplicate && <Button kind="ghost" icon="copy" onClick={duplicate} disabled={busy !== null}>Duplicate</Button>}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
@@ -446,7 +455,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
             <Segmented label="Change" value={only ? "one" : "all"} onChange={(v) => chooseOnly(v === "one")}
               items={[{ value: "all", label: "Every time" }, { value: "one", label: `Only ${occurrence ?? "this date"}` }]} />
             {/* The date below is the first day of the series, which is often long before the day that was pressed. */}
-            <p class="when-said">{only ? "The other dates stay as they are." : "The date below is the first day it happens."}</p>
+            <p class="when-said">{only ? `The other dates stay as they are.${replies ? " Everyone is asked again whether they are coming that day." : ""}` : "The date below is the first day it happens."}</p>
           </div>}
           <div class="when-row">
             <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} invalid={timesRefused} describedBy={timesId} />
