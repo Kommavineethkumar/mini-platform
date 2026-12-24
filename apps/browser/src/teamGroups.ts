@@ -9,6 +9,7 @@ import {
   TEAM_GROUPS_MAX, TEAM_GROUP_PAGES_MAX, arrivals, arrivedWords, canShareGroup, cleanGroupName, follows, groupEntryId, groupPageEntryId, unshared,
   type TeamGroup, type TeamGroupPage, type TeamGroupRow,
 } from "./core/teamGroups";
+import { choiceEntryId } from "./core/teamPicks";
 import { uniqueGroupName } from "./core/groupName";
 import { teamOffer, type Offer } from "./core/teamPages";
 import type { Group } from "./core/types";
@@ -117,7 +118,7 @@ export async function stopTeamGroup(groupId: string): Promise<string | null> {
   try {
     if (room.get(groupEntryId(groupId))) await room.remove(groupEntryId(groupId));
   } catch (e) { return teamWhy(e, "The group is still shared."); }
-  await Promise.allSettled(room.entries().filter((e) => e.id.startsWith(`t:${groupId}:`)).map((e) => room.remove(e.id)));
+  await Promise.allSettled(room.entries().filter((e) => e.id.startsWith(`t:${groupId}:`) || e.id === choiceEntryId(groupId)).map((e) => room.remove(e.id)));
   await dispatch({ type: "leaveTeam", groupId });
   return null;
 }

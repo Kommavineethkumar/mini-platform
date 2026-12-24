@@ -33,6 +33,7 @@ import { RunPreview } from "./Porthole";
 import { AgentBarDryRun } from "./BarDryRun";
 import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
 import { relayPlaneDrag } from "./planeDrag";
+import { runningWords } from "./steerAskModel";
 
 const PANEL_MORE_WIDTH = 220;
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
@@ -264,14 +265,14 @@ export function Panel({ c }: { c: Controller }) {
         </div>
       </div>
       {/* More of the thread lies below: its foot fades out (the strip's own ::before) and a small pill floats over it. */}
-      {follow.away && (
+      {follow.away && !(noModels && !run) && (
         <div class="pn-jump">
           <Button size="sm" icon="down" class="pn-jump-btn" onClick={jump}>Jump to latest</Button>
         </div>
       )}
       {s.customsLab && run && <CustomsCarryingLine run={run} onOpen={() => openRun(c, run.id)} />}
       <AgentsStrip c={c} s={s} run={stripRun(s, run)} onOpen={openAgents} />
-      <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : c.followUpDefault() === "queue" ? "Ask a follow-up (queued)" : "Message while it works (steer or queue)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
+      <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : c.followUpDefault() === "queue" ? "Ask a follow-up (queued)" : runningWords("ask").placeholder) : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
       {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
       {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}

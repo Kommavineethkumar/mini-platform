@@ -1,9 +1,11 @@
-// Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, a board in Canvas, a live session in Creative, or the
+// Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, a board in Canvas, a live session in Creative, an app the person picks, or the
 // clipboard, each on the person's press, and one quiet line when something did not go.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { boardHandoff, boardLeftOut, mini, putOnBoard, sendToSession, sessionCardsHere, SESSION_CARDS_LIMITS } from "@mini/sdk";
 import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsMarkdown, notesCapture, sessionSend, type ShareDoc } from "./share";
 import type { Excerpt } from "./model";
+import { sendTo } from "@mini/sdk/sendTo";
+import { excerptsRequest } from "../sendTo";
 
 export interface ShareDeps {
   /** There are excerpts to send: Study is on. */
@@ -21,6 +23,8 @@ export interface ShareApi {
   /** Into a live session: Creative asks which cards and which session. Absent while Creative is not here, or is off. */
   session?: (docs: readonly ShareDoc[]) => void;
   copy(docs: readonly ShareDoc[]): void;
+  /** "Send to…": the same words, to an app the person picks. */
+  send(docs: readonly ShareDoc[]): void;
   /** One card, with its PDF and page. */
   copyOne(title: string, e: Excerpt): void;
 }
@@ -90,6 +94,7 @@ export function useShare(deps: ShareDeps): ShareApi {
         else if (send.cards.length > most) now.current.tell(`The first ${most} of ${send.cards.length} went to Creative.`);
       },
       copy(docs) { const n = countOf(docs); if (n) void put(excerptsMarkdown(docs), `${excerptWords(n)} copied`); },
+      send(docs) { const req = excerptsRequest(docs); if (req) void sendTo(mini, req); },
       copyOne(title, e) { void put(excerptMarkdown(title, e), "Excerpt copied with its source"); },
     };
   }, []);

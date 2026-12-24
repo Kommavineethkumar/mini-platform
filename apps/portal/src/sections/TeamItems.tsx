@@ -123,7 +123,7 @@ function ItemList({ rows, label }: { rows: readonly Row[]; label: string }) {
   </>;
 }
 
-function NotChecked({ words, checking, onRetry }: { words: string; checking: boolean; onRetry: () => void }) {
+export function NotChecked({ words, checking, onRetry }: { words: string; checking: boolean; onRetry: () => void }) {
   return <p class="muted pt-team-note" role="status">{checking ? "Checking…" : words} <LinkButton size="inline" disabled={checking} onClick={onRetry}>Try again</LinkButton></p>;
 }
 

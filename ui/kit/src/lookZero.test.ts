@@ -18,6 +18,10 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // The row the keys are on is lit in a menu that was opened with the mouse too (tokens.css).
+  "[data-keys] .mi:focus{background: var(--accent-fill);color: var(--on-accent, #fff) !important;outline: none;}",
+  "[data-keys] .mi:focus :not(.mini-opt-lead, .mini-opt-lead *){color: var(--on-accent, #fff) !important;}",
+  "@media (forced-colors: active){[data-keys] .mi:focus{background: Highlight;color: HighlightText !important;forced-color-adjust: none;}}",
   // A segmented control wider than its place scrolls by itself, and its cut edge fades (tokens.css).
   ".mini-seg{max-width: 100%;}",
   ".mini-seg[data-more-x]{overflow-x: auto;overscroll-behavior-x: contain;scrollbar-width: none;}",
@@ -25,6 +29,9 @@ const ADDED_RULES: readonly string[] = [
   '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg[data-more-x]{--fade-s: 0px;--fade-e: 0px;-webkit-mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent);mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent);}}',
   '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg:is([data-more-x="start"], [data-more-x="both"]){--fade-s: 28px;}}',
   '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg:is([data-more-x="end"], [data-more-x="both"]){--fade-e: 28px;}}',
+  // An offer stands on the ground it is on: a Banner without its wash (offerLine.css).
+  ".mini-banner.mini-offer{background: transparent;}",
+  ".mini-banner.mini-offer .mini-banner-glyph{color: var(--muted);}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).

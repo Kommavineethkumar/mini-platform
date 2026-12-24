@@ -20,6 +20,9 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Notices that wait while you read": "lab-tide",
   "See the command behind an action": "lab-copycall",
   "A note when you leave a pane": "lab-cairn",
+  "A spare key for shortcuts": "lab-hyper",
+  "Meeting plan": "lab-cuesheet",
+  "New themes sweep across": "lab-wipe",
   "A diary of your day": "lab-journal",
   "What Mini keeps on this device": "lab-receipt",
   "Drag two apps together": "lab-pair",
@@ -92,5 +95,6 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Update open apps in place": "lab-molt",
   "Open a pane as its own app": "lab-fledge",
   "Opening and icon animation": "lab-unfold",
+  "Screen pictures on Windows": "lab-winpicture",
   "Widgets at a glance": "lab-widgetglance",
 };
