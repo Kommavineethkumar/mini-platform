@@ -91,7 +91,7 @@ function Ask({ scope, item, me, lift, onBack }: { scope: CollabScope; item?: str
       {me.guest ? <Button kind="primary" onClick={() => void copy()} disabled={!text.trim()}>Copy</Button> : <Button kind="primary" onClick={() => void send()} disabled={busy || offline || !text.trim()} title={offline ? "You are offline" : undefined}>Send to {who.name}</Button>}
     </>}>
       <p class="who-sees-note">{whyLook(me.why, namesOf(scope))}</p>
-      {me.guest ? <p class="who-sees-note">{lift.slice(0, 5).map((m) => m.name).join(", ")}{lift.length > 5 ? ` and ${lift.length - 5} more` : ""} can change this.</p>
+      {me.guest ? lift.length > 1 && <p class="who-sees-note">{lift.slice(0, 5).map((m) => m.name).join(", ")}{lift.length > 5 ? ` and ${lift.length - 5} more` : ""} can change this.</p>
         : lift.length > 1 && <Select label="Who to ask" value={to} options={lift.map((m) => ({ value: m.userId, label: m.name }))} onChange={setTo} disabled={busy} />}
       <TextArea label="What to say" value={text} onInput={(v) => { setText(v); setError(null); }} rows={4} maxLength={ASK_MAX} disabled={busy} />
       {error && <ErrorNote error={error} />}

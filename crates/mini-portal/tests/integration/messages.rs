@@ -692,6 +692,9 @@ fn a_message_is_kept_at_the_top_for_everyone_in_the_conversation() {
     }
     assert_eq!(pin(&c.priya, &many[10], true).0, 400);
     p.ok(pin(&c.priya, &many[0], true));
+    // One of the ten is taken back by who wrote it: its place is free.
+    p.ok(p.delete(&format!("{}/{id}/messages/{}", convs(&c), many[9]), &c.rahul));
+    p.ok(pin(&c.priya, &many[10], true));
 
     // Not a message of elsewhere, not from outside the conversation; a viewer reads the list and changes nothing.
     assert_eq!(pin(&c.priya, "msg_nowhere", true).0, 404);
@@ -710,6 +713,19 @@ fn a_message_is_kept_at_the_top_for_everyone_in_the_conversation() {
     p.ok(p.post(&format!("{room}/members"), &c.rahul, json!({"add": [format!("user:{vik_id}")]})));
     assert_eq!(p.ok(p.get(&format!("{room}/pins"), &vik))["pins"], json!([]));
     assert_eq!(p.post(&format!("{room}/messages/{old}/pin"), &vik, json!({"on": false})).0, 404);
+
+    // The list is full of what somebody who came later cannot see: they hear why they cannot keep one.
+    let line = |n: usize| p.ok(send(&p, &c, &c.rahul, &mail, json!({"body": format!("Line {n}")})))["message"]["id"].as_str().unwrap().to_string();
+    for n in 1..10 {
+        p.ok(p.post(&format!("{room}/messages/{}/pin", line(n)), &c.priya, json!({"on": true})));
+    }
+    let (noor, noor_id) = p.join(&c.w.op, &c.w.org, "noor@acme.test", "member", &[&c.w.eng]);
+    p.ok(p.post(&format!("{room}/members"), &c.rahul, json!({"add": [format!("user:{noor_id}")]})));
+    let new = line(10);
+    let full = |t: &str| p.post(&format!("{room}/messages/{new}/pin"), t, json!({"on": true}));
+    assert_eq!(p.ok(p.get(&format!("{room}/pins"), &noor))["pins"], json!([]));
+    assert!(full(&noor).1.to_string().contains("All of them are from before you joined"), "{:?}", full(&noor));
+    assert!(full(&c.priya).1.to_string().contains("pinned already. Unpin one first.\""), "{:?}", full(&c.priya));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 // Wrap-up (Labs, `labsWrapUp`; wrapUp.ts has the rules). The moment a live session ends, one dialog over the board says
-// what it came to and gives everyone credit: the numbers counting up, the three cards with the most votes revealed third,
-// second, then first, everyone who took part and what they brought, what happens next (ready for Builder, Canvas or a
-// checklist), and "How it filled up", the board coming together again in a few seconds, to play or to scrub through.
+// what it came to and gives everyone credit, in the recap's order (recapOrder.ts): the numbers counting up, what happens next
+// (ready for Builder, Canvas or a checklist), the questions still open, the three cards with the most votes revealed third,
+// second, then first, everyone who took part and what they brought, and "How it filled up", the board coming together again in a few seconds, to play or to scrub through.
 //
 // Motion: transform and opacity only, from the kit's tokens; with reduced motion everything is simply there, and nothing
 // plays by itself. Hidden votes stay hidden: no podium, no counts, and whoever runs the session can show them from here,
@@ -11,9 +11,10 @@ import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { LABEL_ICON, LABEL_TEXT, voteCount, type Board, type Entry, type Item, type Kind } from "./model";
 import {
-  checklistText, creditsOf, durationText, FILL_PLAY_MS, fillAt, fillLine, fillOf, madeByText, nextStepsOf, podiumOf,
-  REVEAL_ORDER, type Credit, type Fill, type Place,
+  checklistText, creditsOf, durationText, FILL_PLAY_MS, fillAt, fillLine, fillOf, madeByText, nextStepsOf, openQuestionsOf, podiumOf,
+  REVEAL_ORDER, type Credit, type Fill, type Place, type Steps,
 } from "./wrapUp";
+import { OPEN_QUESTIONS, type StillOpen } from "./recapOrder";
 import "./WrapUp.css";
 
 export const WRAP_UP_TITLE = "The session has ended";
@@ -35,6 +36,8 @@ export interface WrapUpProps {
   title: string;
   kind: Kind;
   board: Board;
+  /** Whether a card is a question nobody has answered. */
+  open: StillOpen;
   entries: readonly Entry<Item>[];
   veiled: boolean;
   hues: ReadonlyMap<string, number>;
@@ -58,7 +61,8 @@ export interface WrapUpProps {
 export function WrapUp(p: WrapUpProps) {
   const credits = useMemo(() => creditsOf(p.entries, p.board, { veiled: p.veiled, host: p.host, hues: p.hues }), [p.entries, p.board, p.veiled, p.host, p.hues]);
   const podium = useMemo(() => podiumOf(p.board, p.veiled), [p.board, p.veiled]);
-  const next = useMemo(() => nextStepsOf(p.board, p.kind, p.veiled), [p.board, p.kind, p.veiled]);
+  const next = useMemo(() => nextStepsOf(p.board, p.kind, p.veiled, p.open), [p.board, p.kind, p.veiled, p.open]);
+  const asked = useMemo(() => openQuestionsOf(p.board, p.kind, p.veiled, p.open), [p.board, p.kind, p.veiled, p.open]);
   const fill = useMemo(() => fillOf(p.entries, p.board, { veiled: p.veiled, start: p.start, end: p.end, hues: p.hues }), [p.entries, p.board, p.veiled, p.start, p.end, p.hues]);
   const people = credits.filter((c) => !c.app).length;
   const span = p.start !== undefined && p.end !== undefined ? durationText(p.end - p.start) : "";
@@ -83,11 +87,18 @@ export function WrapUp(p: WrapUpProps) {
           </li>
         </ul>
 
+        <NextSteps kind={p.kind} title={p.title} next={next} canSend={p.canSend} onApp={p.onApp} onBoard={p.onBoard} onCopy={p.onCopy} />
+
+        {asked.steps.length > 0 && (
+          <section class="wu-sec" aria-label={OPEN_QUESTIONS}>
+            <h3 class="wu-h">{OPEN_QUESTIONS}</h3>
+            <StepList of={asked} mark={LABEL_ICON.question} />
+          </section>
+        )}
+
         <Podium key={revealKey} podium={podium} veiled={p.veiled} canRun={p.canRun} onShow={p.onShowVotes} canSend={p.canSend} onApp={p.onApp} />
 
         <Credits credits={credits} />
-
-        <NextSteps kind={p.kind} title={p.title} next={next} canSend={p.canSend} onApp={p.onApp} onBoard={p.onBoard} onCopy={p.onCopy} />
 
         {fill && <FilledUp fill={fill} />}
       </div>
@@ -163,6 +174,28 @@ function Credits({ credits }: { credits: Credit[] }) {
 
 // ------------------------------------------------------------------ what happens next
 
+/** Rows of cards with their lane and votes; a box before each one to do, or `mark` in its place. */
+function StepList({ of, mark, onApp }: { of: Steps; mark?: string; onApp?: (card: string) => void }) {
+  return (
+    <ul class="wu-next">
+      {of.steps.map((s, i) => (
+        <li key={s.id} class="wu-step" style={{ "--wu-i": Math.min(i, 7) } as JSX.CSSProperties}>
+          {mark ? <span class="wu-mark" aria-hidden="true"><Icon name={mark} size={14} /></span> : <span class="wu-box" aria-hidden="true" />}
+          <span class="wu-step-words">
+            <span class="wu-step-text">{s.text}</span>
+            <span class="wu-meta">
+              {s.label && !(mark && s.label === "question") && <span class="label-chip" data-label={s.label}><Icon name={LABEL_ICON[s.label]} size={12} />{LABEL_TEXT[s.label]}</span>}
+              {[s.lane, s.votes > 0 ? voteCount(s.votes) : ""].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          {onApp && <span class="wu-step-act"><IconButton icon="puzzle" label={`Make an app from “${s.text}”`} size={14} onClick={() => onApp(s.id)} /></span>}
+        </li>
+      ))}
+      {of.more > 0 && <li class="wu-meta wu-more">{of.more === 1 ? "And 1 more" : `And ${of.more} more`}</li>}
+    </ul>
+  );
+}
+
 function NextSteps({ kind, title, next, canSend, onApp, onBoard, onCopy }: { kind: Kind; title: string; next: ReturnType<typeof nextStepsOf>; canSend: boolean; onApp: (card: string | null) => void; onBoard: () => void; onCopy: (text: string) => Promise<boolean | null> }) {
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
@@ -181,22 +214,7 @@ function NextSteps({ kind, title, next, canSend, onApp, onBoard, onCopy }: { kin
       {empty ? (
         <p class="wu-meta">{next.lane ? `Nothing was put in ${next.lane} and no card is labelled Action.` : "No card is labelled Action."} {kind === "build" ? "" : "The whole board can still go on to a board or an app."}</p>
       ) : (
-        <ul class="wu-next">
-          {next.steps.map((s, i) => (
-            <li key={s.id} class="wu-step" style={{ "--wu-i": Math.min(i, 7) } as JSX.CSSProperties}>
-              <span class="wu-box" aria-hidden="true" />
-              <span class="wu-step-words">
-                <span class="wu-step-text">{s.text}</span>
-                <span class="wu-meta">
-                  {s.label && <span class="label-chip" data-label={s.label}><Icon name={LABEL_ICON[s.label]} size={12} />{LABEL_TEXT[s.label]}</span>}
-                  {[s.lane, s.votes > 0 ? voteCount(s.votes) : ""].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-              {canSend && <span class="wu-step-act"><IconButton icon="puzzle" label={`Make an app from “${s.text}”`} size={14} onClick={() => onApp(s.id)} /></span>}
-            </li>
-          ))}
-          {next.more > 0 && <li class="wu-meta wu-more">{next.more === 1 ? "And 1 more" : `And ${next.more} more`}</li>}
-        </ul>
+        <StepList of={next} onApp={canSend ? onApp : undefined} />
       )}
       {canSend && (
         <div class="wu-acts">

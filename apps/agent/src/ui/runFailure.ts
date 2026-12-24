@@ -6,6 +6,8 @@
 export type FailureHelp = "settings" | "retry";
 export interface RunFailureWords { text: string; help: FailureHelp }
 
+const TOO_MANY: RunFailureWords = { text: "The AI service is getting too many requests from your account right now. Wait a minute, then try again.", help: "retry" };
+
 /** In order: an account out of credit is often reported as a rate limit, so it is looked for first. */
 const KNOWN: readonly [RegExp, RunFailureWords][] = [
   [/insufficient[_\s-]?(?:quota|credits?|funds|balance)|exceeded your current quota|credit balance is too low|out of credits?|billing (?:hard )?limit|payment required|\b402\b/i,
@@ -15,7 +17,7 @@ const KNOWN: readonly [RegExp, RunFailureWords][] = [
   [/context[_\s-]?length|context[_\s-]?window|maximum context|prompt is too long/i,
     { text: "This chat has become too long for the model. Start a new chat, or choose a model that can read more.", help: "retry" }],
   [/rate[_\s-]?limit|too many requests|\b429\b/i,
-    { text: "The AI service is getting too many requests from your account right now. Wait a minute, then try again.", help: "retry" }],
+    TOO_MANY],
   [/overloaded|temporarily unavailable|model is busy|server is busy|\b50[23]\b|\b529\b/i,
     { text: "The AI service is busy right now. Your message is fine. Wait a minute, then try again.", help: "retry" }],
   [/fetch failed|error sending request|econnrefused|econnreset|enotfound|dns error|network (?:error|is unreachable)|could not (?:connect|reach)|connection (?:reset|closed|refused|error)|failed to connect|\boffline\b/i,
@@ -27,5 +29,7 @@ const KNOWN: readonly [RegExp, RunFailureWords][] = [
 /** The failure in plain words when it is one of the known ones; undefined for any other (and for none). */
 export function runFailureWords(error: string | undefined): RunFailureWords | undefined {
   const text = (error ?? "").trim();
+  // A limit by the minute can speak of quota and billing too, but it says when to come back: that is not an empty account.
+  if (/retry (?:in|after)\b/i.test(text) && /quota|rate[_\s-]?limit|\b429\b/i.test(text)) return TOO_MANY;
   return text ? KNOWN.find(([re]) => re.test(text))?.[1] : undefined;
 }
