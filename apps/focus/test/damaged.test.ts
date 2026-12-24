@@ -15,7 +15,7 @@ describe("the blocks that were finished", () => {
       host.store().set(LOG, structuredClone(stored));
       await host.mini.call("focus.session.start.v1", { title: "Write", minutes: 25 });
       vi.advanceTimersByTime(25 * 60_000);
-      expect(await host.mini.call("focus.session.status.v1", {})).toMatchObject({ status: "idle", todayCount: 1 });
+      expect(await host.mini.call("focus.session.status.v1", {})).toMatchObject({ status: "idle", session: { status: "completed" } });
       expect(host.store().get(LOG)).toEqual(stored);
     } finally { vi.useRealTimers(); }
   });
