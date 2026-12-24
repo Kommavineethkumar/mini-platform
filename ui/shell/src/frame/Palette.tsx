@@ -112,6 +112,7 @@ import { isDesktop } from "../state/popWindows";
 import { changeLauncherSettings, launcherSettings, loadLauncherSettings, wireLauncherSettings } from "../state/launcherSettings";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { LayersContext, keyIs, type Layers } from "./picker/keys";
+import { kindWord } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { Places, type Place, type PlaceHost } from "./picker/Place";
 import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows } from "./picker/rows";
@@ -2229,6 +2230,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   const themeRow = source === "themes" ? (it.data as { reelTheme?: ThemeRow } | undefined)?.reelTheme ?? null : null;
                   const card = reelFocus && it.kind !== "agent" && !themeRow ? (it.data as CrossHit) : null;
                   const swatch = themeRow ? themeSwatch(themeRow.id === null ? null : packById(themeRow.id), resolvedTheme.value === "dark" ? "dark" : "light") : null;
+                  // The last thing on the row, so the words line up in a column whatever comes before them.
+                  const kind = call || card || themeRow ? null : kindWord(it, g.title, !!q.trim());
                   const row = (
                     <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}${card || themeRow ? " pal-reel-card" : ""}${themeRow ? " pal-reel-theme" : ""}`}
                       style={card || themeRow ? { "--reel-delay": reelDelay(flatIdx) } : undefined} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flatIdx + 1} tabIndex={-1}
@@ -2242,7 +2245,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       onClick={() => { setSel(flatIdx); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => focusField(firstField.current), 0); return; } } run(it); }}>
                       {themeRow
                         ? <span class={`pal-reel-swatch${swatch ? "" : " mini"}`} aria-hidden="true">{(swatch ?? []).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-                        : symbolOf(it) ? <span class="pal-symbol" aria-hidden="true">{symbolOf(it)}</span> : <ItemMark it={it} size={28} lead />}
+                        : symbolOf(it) ? <span class="pal-symbol" aria-hidden="true">{symbolOf(it)}</span> : <ItemMark it={it} size={24} radius={7} lead />}
                       <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a" title={longTip(rowName(it))}>{rowName(it)}</span>{it.sub && it.sub !== g.title && <span class={subIsCode(it.sub) ? "b code" : "b"} title={longTip(it.sub, 40)}>{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
@@ -2250,6 +2253,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       </span>
                       {custom.aliases[it.id] && <span class="lp-alias" title="Its alias">{custom.aliases[it.id]}</span>}
                       {barOn && modHeld && !call && flatIdx < 9 ? <Kbd>{formatShortcut(`Mod+${flatIdx + 1}`)}</Kbd> : selected && !call ? <Kbd>↵</Kbd> : !call && rowKey && <Kbd>{rowKey}</Kbd>}
+                      {kind && <span class="pal-kind">{kind}</span>}
                     </button>
                   );
                   if (!call) return row;

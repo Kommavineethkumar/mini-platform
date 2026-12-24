@@ -1,0 +1,68 @@
+// @vitest-environment happy-dom
+// The look of the launcher's rows and foot: one line with the name first, a plain word for the kind of thing at the end, and
+// a foot that stays short.
+import { readFileSync } from "node:fs";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KIND_ORDER, KIND_TITLE, type PaletteItem } from "../../state/rank";
+import { apps, contexts, layout, paletteOpen, paletteSeed, toasts } from "../../state/store";
+import { kindWord } from "./kind";
+
+vi.mock("../../api/client", async (load) => {
+  const m = await load<typeof import("../../api/client")>();
+  return { ...m, api: { ...m.api, iconUrl: () => "", coreSettings: async () => ({}), actions: async () => [
+    { id: "notes.create.v1", appId: "dev.mini.notes", appName: "Notes", title: "Create a note with a name long enough to fill the row by itself", sideEffect: "local", input: { type: "object", properties: { title: { type: "string" } } } },
+  ] } };
+});
+const { Palette } = await import("../Palette");
+
+let root: HTMLElement;
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Search, open or ask"]')!;
+const type = async (text: string) => { input().value = text; await act(async () => { input().dispatchEvent(new Event("input", { bubbles: true })); }); await flush(); };
+const rows = () => [...root.querySelectorAll<HTMLElement>('.pal-root [role="option"]')];
+
+beforeEach(async () => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  localStorage.clear();
+  apps.value = []; contexts.value = null; layout.value = { mode: 1, items: [] }; toasts.value = [];
+  root = document.createElement("div"); document.body.appendChild(root);
+  paletteOpen.value = true;
+  act(() => render(h(Palette, {}), root)); await flush();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); paletteOpen.value = false; paletteSeed.value = ""; vi.unstubAllGlobals(); });
+
+describe("the word for a row's kind", () => {
+  const item = (over: Partial<PaletteItem>): PaletteItem => ({ id: "x", kind: "note", title: "Plan", ...over });
+  it("is one plain word or two for every kind", () => {
+    for (const kind of KIND_ORDER) expect(kindWord(item({ kind, id: "view:a/b" })), kind).toMatch(/^[A-Z][a-z]+( [a-z]+)?$/);
+    expect(kindWord(item({ kind: "view", id: "snippet:1" }))).toBe("Snippet");
+    expect(kindWord(item({ kind: "view", id: "command:split" }))).toBe("Command");
+  });
+  it("is left out where it says nothing new", () => {
+    expect(kindWord(item({}), KIND_TITLE.note, false)).toBeNull();
+    expect(kindWord(item({}), KIND_TITLE.note, true)).toBe("Note");
+    expect(kindWord(item({}), "Suggested", false)).toBe("Note");
+    expect(kindWord(item({ sub: "Note" }), "Suggested")).toBeNull();
+    expect(kindWord(item({ kind: "view", id: "answer:1" }))).toBeNull();
+  });
+});
+
+describe("a row", () => {
+  it("has its whole name first, its detail after it on the same line, and its kind last", async () => {
+    await type("create a note");
+    const row = rows().find((r) => r.id.includes("notes.create"))!;
+    const [name, detail] = [...row.querySelector(".tl")!.children];
+    expect(name!.className).toBe("a");
+    expect(name!.textContent).toBe("Create a note with a name long enough to fill the row by itself");
+    expect(detail!.className).toMatch(/^b\b/);
+    expect(row.lastElementChild!.className).toBe("pal-kind");
+    expect(row.lastElementChild!.textContent).toBe("Action");
+  });
+  it("cuts the detail before the name", () => {
+    const css = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
+    expect(css).toMatch(/\.pal-item \.tl \.a \{ flex: 0 1 auto; min-width: 0;/);
+    expect(css).toMatch(/\.pal-item \.tl \.b \{ flex: 1 1 0; min-width: 0;/);
+  });
+});
