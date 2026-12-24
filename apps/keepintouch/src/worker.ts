@@ -30,7 +30,7 @@ export type Actions = {
   "keepintouch.coming.v1": { input: { days?: number }; output: { today: string; days: number; coming: Coming[]; hello: PersonRow[] } };
   "keepintouch.people.search.v1": { input: { query?: string; circle?: string; limit?: number }; output: { people: Found[]; total: number } };
   "keepintouch.person.get.v1": { input: Which & { contact?: boolean; talks?: number }; output: { person: PersonOut } };
-  "keepintouch.talked.v1": { input: Which & { date?: string; note?: string; talked?: boolean }; output: Changed & { date: string; already: boolean } };
+  "keepintouch.talked.v1": { input: Which & { date?: string; note?: string; talked?: boolean }; output: Omit<Changed, "undo"> & { /** Null: it was noted already. */ undo: Undo | null; date: string; already: boolean } };
   "keepintouch.person.add.v1": { input: NewPerson & { sameName?: boolean }; output: Changed };
   "keepintouch.person.update.v1": { input: PersonFields & { id: string }; output: Changed };
   "keepintouch.notnow.v1": { input: Which & { for?: NotNow; clear?: boolean }; output: Changed };
@@ -136,9 +136,9 @@ export default defineWorker<Actions>({
     const day = today(), date = input?.date ? parsePast(input.date, day) : day, note = parseSaid(input?.note), id = await idOf(ctx, input);
     let already = false;
     // The way back from one press on a widget, which cannot know the entry's id.
-    if (input?.talked === false) return { ...(await change(ctx, id, (p) => withoutTalk(p, date), (p) => `Note again that you talked to ${p.name}`)), date, already };
+    if (input?.talked === false) { const r = await change(ctx, id, (p) => withoutTalk(p, date), (p) => `Note again that you talked to ${p.name}`); return { ...r, undo: r.undo ?? null, date, already }; }
     const r = await change(ctx, id, (p) => { const t = addTalk(p, newId(), date, note); already = t.already; return t.person; }, (p) => `Take back that you talked to ${p.name} ${date === day ? "today" : `on ${dateText(date, day)}`}`);
-    return { ...r, date, already };
+    return { ...r, undo: r.undo ?? null, date, already };
   },
 
   async "keepintouch.person.add.v1"(input, ctx) {
