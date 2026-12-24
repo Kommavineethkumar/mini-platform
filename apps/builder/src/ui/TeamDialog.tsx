@@ -1,8 +1,9 @@
 // The maker's side of showing an app to the team (docs/design/builder-team-apps.md): what the team gets and a question for them
 // before the first time; after it what they said, a newer version for them, and the way to stop.
-import { ago, Banner, Button, Dialog, Field, Radio } from "@mini/kit";
+import { ago, Banner, Button, Dialog, Field, Radio, TextArea } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
+import { MAX_CHANGED, MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
+import { names } from "../core/teamAsks";
 import { TeamAnswers, TeamComments } from "./TeamComments";
 import { TeamSuggested } from "./TeamSuggested";
 import "./TeamApps.css";
@@ -16,26 +17,31 @@ export interface TeamDialogProps {
   shown?: TeamApp;
   /** The open version is not the one that the team has. */
   behind: boolean;
+  /** What was asked for since the version that the team has, as a first word on what is new. */
+  since?: string;
   comments: readonly TeamComment[];
   answers: readonly TeamAnswer[];
   /** The versions of it that teammates suggest. */
   suggested: readonly TeamApp[];
-  /** This app is a copy of a teammate's, which is shown here: it can be suggested for that one. `note` is what was asked for since. */
-  origin?: { app: TeamApp; note: string };
+  /** This app is a copy of a teammate's, which is shown here: it can be suggested for that one. `note` is what was asked for since; `behind` the version of it that this copy has, when the teammate shows a newer one. */
+  origin?: { app: TeamApp; note: string; behind?: number };
+  /** The teammates who asked for this app and wait for it (core/teamAsks.ts). */
+  waiting?: readonly string[];
   /** False for someone who may only look: everything can be read and nothing changed. */
   canWrite: boolean;
   /** A change is being made: the version on screen is about to be another one, so nothing is shown until it is done. */
   busy: boolean;
-  /** `suggest`: for the app that this one is a copy of, not as an app of its own. */
-  onShow: (question: string, suggest: boolean) => Promise<void>;
+  /** `suggest`: for the app that this one is a copy of, not as an app of its own. `changed`: what is new in this version. */
+  onShow: (question: string, suggest: boolean, changed: string) => Promise<void>;
   onTry: (a: TeamApp) => void;
   onStop: () => Promise<void>;
   onChange: (c: TeamComment) => void;
   onDone: (c: TeamComment, done: boolean) => Promise<void>;
+  onReply: (c: TeamComment, text: string) => Promise<void>;
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, comments, answers, suggested, origin, canWrite, busy: making, onShow, onTry, onStop, onChange, onDone, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, since = "", comments, answers, suggested, origin, waiting = [], canWrite, busy: making, onShow, onTry, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
   // Suggested or shown: chosen before the first time, and kept while the team has it.
   const [suggest, setSuggest] = useState(Boolean(origin));
   const forApp = shown ? Boolean(shown.of) : suggest && Boolean(origin);
@@ -43,25 +49,36 @@ export function TeamDialog({ name, team, number, shown, behind, comments, answer
   const [note, setNote] = useState(shown?.of ? shown.question : origin?.note ?? "");
   const [plain, setPlain] = useState(shown && !shown.of ? shown.question : "");
   const question = forApp ? note : plain, setQuestion = forApp ? setNote : setPlain;
+  // Until the person writes it themselves, what is new follows the app.
+  const [news, setNews] = useState<string>();
+  const telling = Boolean(shown) && behind && !forApp, changed = telling ? news ?? since : shown?.changed ?? "";
+  const show = () => run(() => onShow(question, forApp, changed), () => setNews(undefined));
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string>();
-  const run = async (work: () => Promise<void>, then?: () => void) => {
+  const run = async (work: () => Promise<void>, then?: () => void): Promise<boolean> => {
+    let went = false;
     setBusy(true); setError(undefined);
-    try { await work(); then?.(); } catch (e) { setError(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); }
+    try { await work(); went = true; then?.(); } catch (e) { setError(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); }
     setBusy(false);
+    return went;
   };
   const ask = (
     <Field label={forApp ? "What did you change? (optional)" : "What do you want to know? (optional)"} value={question} onInput={(v) => setQuestion(v.slice(0, MAX_QUESTION))} autoFocus={!shown}
-      placeholder={forApp ? "For example: the list is easier to read" : "For example: is the first screen clear?"} onEnter={() => { if (!busy && !making && canWrite) void run(() => onShow(question, forApp)); }} />
+      placeholder={forApp ? "For example: the list is easier to read" : "For example: is the first screen clear?"} onEnter={() => { if (!busy && !making && canWrite) void show(); }} />
+  );
+  const newer = origin?.behind !== undefined && (
+    <div class="bd-team-newer"><p class="muted small">{maker} shows version {origin.app.number} of {origin.app.name}. Your copy has version {origin.behind}.</p><Button size="sm" onClick={() => onTry(origin.app)}>See version {origin.app.number}</Button></div>
   );
   const problem = error && <Banner tone="warn" role="alert" title={error} />;
   if (!shown) {
     return (
       <Dialog title={forApp ? `Suggest your version to ${maker}` : `Show ${name} to ${team}`} width={460} onClose={onClose} sub={forApp ? `${maker} can try it beside ${origin?.app.name} and use it there. Nothing in their app changes until they do.` : `Everyone there can try version ${number} and comment on it.`}
-        footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || making || !canWrite} onClick={() => void run(() => onShow(question, forApp))}>{forApp ? "Suggest it" : "Show it"}</Button></>}>
+        footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || making || !canWrite} onClick={() => void show()}>{forApp ? "Suggest it" : "Show it"}</Button></>}>
         <div class="bd-team-dialog">
           {problem}
+          {newer}
+          {waiting.length > 0 && !forApp && <p>{names(waiting)} asked for this app. {waiting.length === 1 ? "They find" : "They all find"} it with what they asked for.</p>}
           {origin && (
             <div class="bd-team-how" role="radiogroup" aria-label="How the team gets it">
               <Radio name="bd-team-how" checked={suggest} onChange={() => setSuggest(true)} label={`Suggest it to ${maker}`} sub={`As a version of ${origin.app.name}`} />
@@ -91,18 +108,20 @@ export function TeamDialog({ name, team, number, shown, behind, comments, answer
         <>
           {canWrite && <Button kind="ghost" onClick={() => setStopping(true)}>Stop showing it</Button>}
           {canWrite && (behind || asked)
-            ? <Button kind="primary" disabled={busy || making} onClick={() => void run(() => onShow(question, forApp))}>{behind ? `${forApp ? "Suggest" : "Show"} version ${number}` : forApp ? "Save the note" : "Save the question"}</Button>
+            ? <Button kind="primary" disabled={busy || making} onClick={() => void show()}>{behind ? `${forApp ? "Suggest" : "Show"} version ${number}` : forApp ? "Save the note" : "Save the question"}</Button>
             : <Button onClick={onClose}>Close</Button>}
         </>
       )}>
       <div class="bd-team-dialog">
         {problem}
+        {newer}
         {shown.used && <p>{maker} used it as version {shown.used.number} of {origin?.app.name ?? "their app"}.</p>}
         <TeamSuggested versions={suggested} onTry={onTry} />
         <TeamAnswers answers={answers} version={shown.version} />
         {comments.length
-          ? <TeamComments comments={comments} number={shown.number} onChange={onChange} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)) } : {})} />
+          ? <TeamComments comments={comments} number={shown.number} onChange={onChange} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)), onReply: (c, text) => run(() => onReply(c, text)) } : {})} />
           : <p class="muted">{answers.length ? "No comments." : "No comments yet."} {forApp ? `The team finds it beside ${origin?.app.name ?? "the app you copied"}.` : `The team finds the app on Builder's first screen, under “Shown in ${team}”.`}</p>}
+        {canWrite && telling && <TextArea label={`What is new in version ${number}? (optional)`} value={changed} rows={2} maxLength={MAX_CHANGED} onInput={setNews} placeholder="For example: the list can be sorted" />}
         {canWrite && ask}
       </div>
     </Dialog>

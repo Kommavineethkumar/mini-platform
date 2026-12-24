@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Learn words, names and facts with cards that come back when it is time. Share a deck with your workspace and fill it together.",
+  "description": "Learn words, names and facts with cards that come back when it is time. Share a deck with your workspace, fill it together, and answer it together in a live round.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -2279,7 +2279,18 @@
             "badge": "2",
             "icon": "layers"
           }
-        ]
+        ],
+        "value": 3,
+        "footer": {
+          "text": "Review 12 cards",
+          "open": {
+            "app": "dev.mini.flashcards",
+            "view": "main",
+            "params": {
+              "review": true
+            }
+          }
+        }
       }
     }
   ],

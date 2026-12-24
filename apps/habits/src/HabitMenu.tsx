@@ -3,7 +3,7 @@ import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { HabitView } from "./core";
 
-export type Command = "skip" | "unskip" | "pause" | "resume" | "edit" | "up" | "down" | "stop" | "restart" | "delete" | "keep" | "leave";
+export type Command = "amount" | "skip" | "unskip" | "pause" | "resume" | "edit" | "up" | "down" | "stop" | "restart" | "delete" | "keep" | "leave";
 export type OnCommand = (h: HabitView, command: Command) => void;
 
 /**
@@ -19,6 +19,7 @@ export function HabitMenu({ habit, onCommand, up, down, page, together }: { habi
       <IconButton icon="more" label={page ? "More" : `More for ${habit.name}`} haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right - 230, y: r.bottom + 4 }); }} />
       {at && (
         <Popover x={at.x} y={at.y} width={230} label={habit.name} onClose={() => setAt(null)}>
+          {habit.amount > 1 && habit.status === "active" && item("amount", "plus", "Enter an amount…")}
           {canSkip && (state === "skipped" ? item("unskip", "right", "Do not skip today") : item("skip", "right", "Skip today"))}
           {!page && (habit.status === "paused" ? item("resume", "play", "Start again") : habit.status === "active" && item("pause", "pause", "Pause until I start again"))}
           {!page && item("edit", "edit", "Edit")}
