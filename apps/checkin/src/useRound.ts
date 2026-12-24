@@ -200,7 +200,8 @@ export function useRound({ on, ctx, feed, refresh }: { on: boolean; ctx: Context
         const over = room.get(KEY)?.seq ?? 0;
         try {
           const made = await put(over);
-          if (made.pending) { await room.remove(KEY).catch(() => {}); return `${what} ${OFFLINE}`; }
+          // Taken back only while nobody started one in the meantime: theirs would end for everyone.
+          if (made.pending) { await room.remove(KEY, { ifSeq: over }).catch(() => {}); return `${what} ${OFFLINE}`; }
           enter(value.id);
           return null;
         } catch (e) {

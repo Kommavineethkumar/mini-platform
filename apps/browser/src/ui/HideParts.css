@@ -1,0 +1,27 @@
+/* Hide parts of a site (Labs): the bar above a page (with CardPartsBar.css) and the list of what is hidden. Tokens only. */
+.hp-bar:focus { outline: none; }
+.hp-bar:focus-visible { box-shadow: inset 0 0 0 var(--bw-strong) var(--focus-ring); }
+.hp-said { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 340px; }
+.hp-acts { display: inline-flex; flex-wrap: wrap; gap: var(--sp-05); }
+.hp-where { font-size: var(--fs-sm); }
+.hp-where > div { min-width: 0; max-width: 100%; }
+.hp-note { margin: var(--sp-1) 0 0; line-height: var(--lh); }
+.hp-note:empty { display: none; }
+
+.hp-panel { padding: var(--sp-2); }
+.hp-section { border-top: 1px solid var(--hair); padding: var(--sp-2); }
+.hp-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.hp-list { margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+.hp-list li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) 0; }
+.hp-list li .btn { flex: none; }
+/* The window in small: where the part stood. */
+.hp-pic { flex: none; position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 24px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); }
+.hp-spot { position: absolute; border-radius: var(--r-xs, var(--r-sm)); background: var(--accent); }
+.hp-what { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+.hp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.hp-sub { font-size: var(--fs-meta); overflow-wrap: anywhere; }
+p.hp-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }
+.hp-pause { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 28px; margin-top: var(--sp-1); font-size: var(--fs-sm); }
+.hp-all { margin-left: calc(var(--sp-2) * -1); }
+.hp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); }
+.hp-section .hp-foot { margin-left: calc(var(--sp-2) * -1); }
