@@ -28,6 +28,7 @@ Remembers what you own: where it is, its serial number and warranty, and who bor
 | [Import a photo of a belonging](#import-a-photo-of-a-belonging) | Adds a photo from a file to a thing the same import added. | Changes |
 | [Take back an import of belongings](#take-back-an-import-of-belongings) | Removes the things one import added, with the photos that came along. | Changes |
 | [Choose the currency](#choose-the-currency) | Sets the currency the prices are in. | Changes |
+| [Turn the morning reminder for belongings on or off](#turn-the-morning-reminder-for-belongings-on-or-off) | Turns Belongings' own morning reminder on or off, and sets its time. | Changes |
 | [Delete a belonging](#delete-a-belonging) | Deletes a thing with its photos and its history. | Deletes |
 | [Delete for good](#delete-for-good) | Deletes for good everything in the list of deleted things and photos. | Deletes |
 
@@ -969,6 +970,34 @@ const out = await ctx.invoke("belongings.currency.set.v1", { currency: "…" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `currency` | string |  |
+| `undo` | object | How to take this change back: one of Belongings' own actions and its input, with what it does in words. |
+
+## Turn the morning reminder for belongings on or off
+
+`belongings.reminder.set.v1`
+
+Turns Belongings' own morning reminder on or off, and sets its time. It says when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. Use this when the person asks to be told each morning about returns, warranties or things lent. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("belongings.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | True turns the reminder on, false turns it off. |
+| `time` | string | When, on a 24-hour clock (HH:MM), like 09:00. Left out, it stays as it was; 09:00 at first. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | HH:MM, on a 24-hour clock. |
+| `message` | string |  |
 | `undo` | object | How to take this change back: one of Belongings' own actions and its input, with what it does in words. |
 
 ## Delete a belonging

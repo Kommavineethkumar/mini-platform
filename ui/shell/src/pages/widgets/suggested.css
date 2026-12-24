@@ -9,3 +9,4 @@
 .sg-from { color: var(--muted); display: inline-flex; flex: none; }
 .sg-why { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .sg-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: auto; }
+@media (forced-colors: active) { .sg-card { border: 1px solid CanvasText; } }
