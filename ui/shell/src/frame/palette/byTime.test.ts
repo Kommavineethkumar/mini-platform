@@ -4,6 +4,8 @@ import { readByTime, type ByTime, type ByTimeReading } from "../../state/byTime"
 import type { TimedHit } from "../../state/byTimeAsk";
 import type { CrossHit, CrossKind } from "../../state/crossSearch";
 import { BYTIME_GROUP_KEY, BYTIME_ROWS, byTimeItems, byTimeOf, byTimeTitle, placeByTime } from "./byTime";
+import { must } from "../../testSupport";
+import { whyHere } from "./barWhy";
 import { quickAddItems } from "./quickAdd";
 
 const at = (d: number, h = 0, min = 0) => new Date(2026, 11, d, h, min).getTime();
@@ -41,6 +43,7 @@ describe("the rows", () => {
     expect(sub("what did I do yesterday", hit("task", 0, { what: "done" }))).toMatch(/^Finished yesterday/);
     expect(sub("tasks due this week", hit("task", 0, { at: at(25), day: true, what: "due" }, "To do · due 2026-12-25"))).toBe("Due tomorrow · To do");
     expect(sub("tasks due this week", hit("task", 0, { at: at(21), day: true, what: "due" }, "To do · due 2026-12-21"))).toMatch(/^Was due Monday .* · To do$/);
+    expect(sub("notes from yesterday", hit("note", 0, {}, "note 0 tiles and paint"))).toMatch(/ · tiles and paint$/);
     expect(sub("notes from 2025", hit("note", 0, { at: new Date(2025, 4, 2, 9).getTime() }))).toMatch(/2025 at /);
   });
   it("keep the found thing as the search has it, so nothing that depends on today is remembered with it", () => {
@@ -81,4 +84,9 @@ it("offers no new task for a question about the tasks there are", () => {
   const actions = [{ id: "teamboard.task.create.v1", appId: "b", appName: "Board", title: "Add a task", sideEffect: "local", input: {} }] as never;
   expect(quickAddItems("tasks due friday", actions, r.now)).toEqual([]);
   expect(quickAddItems("send invoice by friday", actions, r.now)).toHaveLength(1);
+});
+
+it("needs no reason beside it: the heading says why the rows are there", () => {
+  const row = must(items("notes from yesterday", [])[0]);
+  expect(whyHere(row, { query: "notes from yesterday", groupKey: BYTIME_GROUP_KEY, groupTitle: "Notes from yesterday", paneApp: null, first: true })).toEqual([]);
 });

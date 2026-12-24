@@ -79,7 +79,9 @@ function lineOf(t: TimedHit, b: ByTime, now: number): string {
   // An event's own line is when it is.
   const said = hit.kind === "event" ? hit.sub ?? "" : !Number.isFinite(t.at) ? "" : t.day ? `${t.at < startOfDay(now) ? "Was due" : "Due"} ${dayName(t.at, now, true)}` : momentSaid(t.at, now);
   const did = b.kind === "any" || (b.kind === "pdf" && !b.what) || (b.kind === "task" && b.what === "changed" && t.what === "done") ? didSaid(t) : "";
-  const rest = hit.kind === "event" ? "" : hit.kind === "task" ? (hit.sub ?? "").split(" · ").filter((p) => !p.startsWith("due ")).join(" · ") : hit.sub ?? "";
+  const rest = hit.kind === "event" ? "" : hit.kind === "task" ? (hit.sub ?? "").split(" · ").filter((p) => !p.startsWith("due ")).join(" · ")
+    // A note's words begin with its title, which the row already says.
+    : hit.kind === "note" && hit.sub?.startsWith(hit.title) ? hit.sub.slice(hit.title.length).trim() : hit.sub ?? "";
   return [did ? `${did} ${lower(said)}` : said, rest].filter(Boolean).join(" · ");
 }
 
