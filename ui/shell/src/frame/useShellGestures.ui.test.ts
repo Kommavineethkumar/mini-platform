@@ -13,6 +13,8 @@ import { EMPTY_GESTURES, setPress, setSwipe } from "../state/gesturesModel";
 import { focusedId, layout } from "../state/store";
 import { paneNameGestures, usePinch, useSwipe } from "./useShellGestures";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
+
 function Surface() {
   const ref = useRef<HTMLElement>(null);
   const swipe = useSwipe(ref, "sidebar.swipe");
@@ -20,7 +22,7 @@ function Surface() {
   return h("aside", { ref, ...swipe }, h("div", { class: "row" }, "row"), h("header", { ...paneNameGestures("b") }, h("span", { class: "name" }, "Notes"), h("button", { type: "button" }, "More")));
 }
 let root: HTMLElement;
-const q = (s: string) => root.querySelector<HTMLElement>(s)!;
+const q = (s: string) => must(root.querySelector<HTMLElement>(s));
 const wheel = (init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }) => {
   const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: init.deltaX ?? 0, deltaY: init.deltaY ?? 0 });
   // happy-dom drops ctrlKey from WheelEvent's init (ui/kit/src/zoom.test.tsx).

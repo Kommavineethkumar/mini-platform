@@ -28,7 +28,7 @@ export function Gestures({ catalog, toast }: { catalog: readonly CatalogEntry[] 
       {SWIPES.map((g) => (
         <Setting key={g.id} id={`gesture-${g.id}`} title={g.title} sub={g.sub}
           control={<Select<StepTarget | "none"> ariaLabel={g.title} width={SELECT_W} value={swipeOf(p, g.id) ?? NOTHING} options={[...STEP_CHOICES]}
-            onChange={(v) => { void save(setSwipe(gesturePrefs.peek(), g.id, v === NOTHING ? null : v), `${g.title}: ${STEP_CHOICES.find((c) => c.value === v)!.label.toLowerCase()}.`); }} />} />
+            onChange={(v) => { void save(setSwipe(gesturePrefs.peek(), g.id, v === NOTHING ? null : v), `${g.title}: ${STEP_CHOICES.find((c) => c.value === v)?.label.toLowerCase() ?? ""}.`); }} />} />
       ))}
       <MoreOptions summary="More gestures" name="gestures" open={Object.keys(p.presses).length > 0}>
         {PRESSES.map((g) => {

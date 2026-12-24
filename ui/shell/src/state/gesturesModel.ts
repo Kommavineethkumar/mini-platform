@@ -68,8 +68,14 @@ export function parseGestures(v: unknown): GesturePrefs {
   return out;
 }
 
-export const swipeOf = (p: GesturePrefs, id: SwipeGesture): StepTarget | null => p.swipes[id] !== undefined ? p.swipes[id]! : GESTURE_DEFAULTS.swipes[id];
-export const pressOf = (p: GesturePrefs, id: PressGesture): string | null => p.presses[id] !== undefined ? p.presses[id]! : GESTURE_DEFAULTS.presses[id];
+export const swipeOf = (p: GesturePrefs, id: SwipeGesture): StepTarget | null => {
+  const v = p.swipes[id];
+  return v !== undefined ? v : GESTURE_DEFAULTS.swipes[id];
+};
+export const pressOf = (p: GesturePrefs, id: PressGesture): string | null => {
+  const v = p.presses[id];
+  return v !== undefined ? v : GESTURE_DEFAULTS.presses[id];
+};
 
 /** `p` with one gesture set; a value that is the default is not stored, so a later default reaches people who never chose. */
 export function setSwipe(p: GesturePrefs, id: SwipeGesture, to: StepTarget | null): GesturePrefs {
@@ -95,8 +101,8 @@ export function stepCommand(to: StepTarget, delta: 1 | -1): string {
 export function stepPane(ids: readonly string[], focused: string | null, delta: 1 | -1): string | null {
   if (ids.length < 2) return null;
   const at = focused ? ids.indexOf(focused) : -1;
-  if (at < 0) return delta > 0 ? ids[0]! : ids[ids.length - 1]!;
-  return ids[(at + delta + ids.length) % ids.length]!;
+  if (at < 0) return ids[delta > 0 ? 0 : ids.length - 1] ?? null;
+  return ids[(at + delta + ids.length) % ids.length] ?? null;
 }
 
 // ---------------------------------------------------------------- reading a swipe
