@@ -382,6 +382,10 @@ Windows
 4. A Chromium pack started from a signed artifact with `publisher` set: the PowerShell Authenticode check passes; a changed binary refuses
    to start with reason `signature`.
 
+6. Windows Hello: with Hello set up, Settings, Privacy and data shows *Use Windows Hello*. Turning it on shows Windows' own prompt over
+   Mini. After *Lock now*, *Unlock with Windows Hello* opens Mini; a wrong PIN or Cancel doesn't. Showing a saved secret asks each time.
+   With Hello not set up, the setting isn't there.
+
 ## Background Mini (AK20, D27)
 
 Settings > General > Background has two switches, both **off** by default: *Keep Mini running in the background* and *Start Mini at login*. The org policy `background.allow` (`false`) locks both off. Code: `background.rs` (decisions, icon menu model), `login.rs` (login items), `tray.rs` (the icon, `tray-icon` crate, MIT or Apache-2.0), `bgrun.rs` (watcher and main-thread glue), `mini-host/src/background.rs` (settings, policy, glance counts, pause).

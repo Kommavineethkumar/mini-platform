@@ -7,6 +7,9 @@ impl Backend for Windows {
     fn prepare(_: &Path) -> Self {
         Self
     }
+    fn install_services() {
+        mini_host::biometric::install(std::sync::Arc::new(crate::windows_hello::HelloGate));
+    }
     fn display() -> Display {
         Display::Win32
     }

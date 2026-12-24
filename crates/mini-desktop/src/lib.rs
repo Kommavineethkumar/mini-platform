@@ -69,6 +69,8 @@ mod unfold_dock_mac;
 mod macos;
 #[cfg(target_os = "macos")]
 mod touch_id;
+#[cfg(windows)]
+mod windows_hello;
 #[cfg(target_os = "linux")]
 mod auto_gtk;
 #[cfg(target_os = "linux")]
