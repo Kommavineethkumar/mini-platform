@@ -1,5 +1,6 @@
 import type { Actor } from "@mini/types";
 import { humanizeId } from "./format";
+import { deviceWord } from "../../state/journalStore";
 
 export type AppNames = Record<string, string>;
 
@@ -15,10 +16,10 @@ export function actorLabel(actor: Actor, apps: AppNames = {}): string {
 
 export function actorSub(actor: Actor, apps: AppNames = {}): string | undefined {
   switch (actor.kind) {
-    case "user": return "This Mac";
-    case "agent": return `acting for you · run ${actor.runId.slice(-6)}`;
-    case "external": return "external agent";
-    case "app": return apps[actor.appId] ? actor.appId : "app";
+    case "user": return deviceWord() === "this Mac" ? "This Mac" : "This computer";
+    case "agent": return "Acting for you";
+    case "external": return "External agent";
+    case "app": return "Mini app";
     default: return undefined;
   }
 }

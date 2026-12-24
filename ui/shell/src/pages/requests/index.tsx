@@ -12,7 +12,7 @@ import { Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Fi
 import { api, decideShown } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
-import { clock, expiresIn, formatCountdown, fullTime } from "../common/format";
+import { clock, dayHeading, expiresIn, formatCountdown, fullTime } from "../common/format";
 import { useRowFill } from "../common/rowFill";
 import { useAction, useLoad, useSettleSm } from "../common/hooks";
 import { pendingRequests, rulesTick } from "../../state";
@@ -30,10 +30,13 @@ import { summaryShown } from "../../state/summaryShown";
 import { stainLabOn } from "../../state/stainLab";
 import { StainHint } from "../common/StainHint";
 import { RequestStainPlaces } from "./RequestStainPlaces";
+import { capabilityInfo } from "../common/capabilities";
+import { appById } from "../../state/store";
 import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice } from "./logic";
+import "../common/techDetails.css";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedByText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -129,7 +132,7 @@ export function RequestsPage(props: PageProps) {
               : list.loading && !list.data ? <div style={{ padding: "var(--sp-2)" }}><Loading /></div>
               : tab === "waiting" ? (
                 pending.length === 0
-                  ? <Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and in the island." />
+                  ? <Empty icon="check" title="Nothing waiting" sub="When an app or an agent needs you, it shows here and at the top of the window." />
                   : shownPending.length === 0 ? <NoMatch onClear={() => setFilter({})} />
                   : shownPending.slice(0, fill.upTo).map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} pick={setSel} />)
               ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
@@ -149,7 +152,9 @@ export function RequestsPage(props: PageProps) {
           {current
             ? <Detail key={current.id} settle={chosen} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
                 onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); setSel(undefined); void list.reload(); }} />
-            : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
+            : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}>{rows.length
+              ? <Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." />
+              : <Empty icon="shield" title="Nothing to decide" sub="You will see who is asking and what happens if you allow it, before anything runs." />}</div>}
         </div>}
       </div>
     </Page>
@@ -225,7 +230,7 @@ const Row = memo(function Row({ id, w, selected, pick }: { id: string; w: RowWor
       <RowLead lead={w.lead} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.title}</span>
-        <span style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.summary}</span>
+        <span title={w.summary} style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: "var(--fs-sm)", lineHeight: 1.35 }}>{w.summary}</span>
         {w.stain && <StainHint text={w.stain} class="req-row-stain" />}
         <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>{w.when}</span>
       </span>
@@ -246,6 +251,12 @@ function checkLook(ok: boolean | "warn"): { icon: string; ink: string; word: str
   return { icon: "x", ink: "var(--danger-ink)", word: "Failed" };
 }
 
+/** The plain name of what a request is about: the action's title in its app, or the permission's as an install review says it. */
+function exactTitle(r: ApprovalRequest): string | undefined {
+  if (r.capability) { const t = capabilityInfo(r.capability).title; return t && t !== r.capability ? t : undefined; }
+  return r.appId ? appById.value.get(r.appId)?.manifest.actions?.find((a) => a.id === r.action)?.title : undefined;
+}
+
 function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void; /** Mounted by the person's own choice: settle into place (kit `.mini-settle-sm`), read once as it mounts. */ settle?: boolean }) {
   const k = KIND_META[r.kind];
   const risk = RISK_META[r.risk];
@@ -255,7 +266,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
   // An install request that carries its permission lines shows them in the install review's words, in place of the raw rows.
   const ask = installAsk(r.kind, detailShown);
   const dv = detailView(detailShown);
-  const nodes = chain(r, names);
+  const nodes = chain(r, names, undefined, exactTitle);
   const site = siteOf(r);
   const [limits, setLimits] = useState<LimitChoice>({ for: "default", where: "default" });
   const [settleOnMount] = useState(() => (settle ? "mini-settle-sm" : undefined));
@@ -291,7 +302,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
     // Round two hundred and sixty-five: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line,
     // as the approval card's toast does (frame/decidedLedger.ts); nothing is read until it is pressed.
     const ledger = decidedLedgerAction(r.id, d.decision);
-    onDecided(d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once",
+    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once",
       ledger && { label: ledger.action, run: ledger.onAction });
   };
 
@@ -303,7 +314,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
           <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
             <h2 class="t-title" style={{ margin: 0 }}>{summaryShown(r)}</h2>
-            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {clock(r.createdAt)}</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {dayHeading(r.createdAt, now) === "Today" ? clock(r.createdAt) : `${dayHeading(r.createdAt, now)} at ${clock(r.createdAt)}`}</div>
           </div>
           <Pill kind={risk.pill}>{risk.label} risk</Pill>
           {r.status === "pending"
@@ -315,7 +326,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
           {nodes.map((n, i) => (
             <>
               {i > 0 && <span style={{ color: "var(--faint)", display: "flex" }}><Icon name="right" size={13} /></span>}
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-25) 5px var(--sp-15)", borderRadius: "var(--r-lg)", background: "var(--fill)" }}>
+              <span title={n.exact} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-25) 5px var(--sp-15)", borderRadius: "var(--r-lg)", background: "var(--fill)" }}>
                 <Tile icon={n.icon} size={24} radius={7} color="var(--muted)" />
                 <span style={{ lineHeight: 1.2, fontSize: "var(--fs-sm)" }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
               </span>
@@ -328,6 +339,12 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
           {ask ? <InstallAskLines ask={ask} /> : dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
           {!ask && dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>])} />}
           {!ask && !dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.summary ? `It wants to: ${r.summary.replace(/[.\s]+$/, "")}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
+          {!ask && dv.tech && (
+            <details class="req-tech tech-disc">
+              <summary>Technical details</summary>
+              <div style={{ paddingTop: "var(--sp-2)" }}><KV keyWidth={160} rows={dv.tech.map(([a, b]) => [a, <span class="mono" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{b}</span>])} /></div>
+            </details>
+          )}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
         </div>
 
@@ -355,7 +372,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
         {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: "var(--fs-sm)" }}>{answerText(r)}</span>]]} />}
 
         {canDecide && (r.kind === "action" || r.kind === "capability" || r.kind === "credential") && (
-          <details class="card req-limits" open={limits.for !== "default" || limits.where !== "default" || undefined} style={{ padding: "var(--sp-3) var(--sp-4)" }}>
+          <details class="card req-limits tech-disc" open={limits.for !== "default" || limits.where !== "default" || undefined} style={{ padding: "var(--sp-3) var(--sp-4)" }}>
             <summary class="cap">Limits if you allow</summary>
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", paddingTop: "var(--sp-2)" }}>
             <div style={{ display: "flex", gap: "var(--sp-25)", flexWrap: "wrap" }}>
@@ -374,7 +391,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
         {r.status !== "pending" && (
           <KV keyWidth={160} rows={[
             ["Outcome", st.text],
-            ["Decided by", r.decidedBy ?? (r.status === "expired" ? "No one. It expired." : "Unknown")],
+            ["Decided by", decidedByText(r)],
             ["When", r.decidedAt ? fullTime(r.decidedAt) : "Unknown"],
             ...(limitsText(r.limits) ? [["Limits", limitsText(r.limits)] as [string, string]] : []),
           ]} />
@@ -389,7 +406,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalReques
 
       {r.status === "pending" && (
         <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
-          <span class="muted" style={{ flex: "1 1 220px", fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
+          <span class="muted" style={{ flex: "1 1 220px", fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Mini asks you this, not the app or page.</span>
           {canDecide && r.kind === "question" ? null : canDecide
             ? <div ref={decisionBar} style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{(() => {
                 const all = narrowDecisions(decisionsFor(r.kind, r), refused);
@@ -442,16 +459,16 @@ function InstallAskLines({ ask }: { ask: NonNullable<ReturnType<typeof installAs
         <h3 class="cap" style={{ margin: "0 0 var(--sp-1)" }}>Permissions</h3>
         <ul class="req-perms" style={PERM_LIST}>{ask.lines.map((l, i) => <InstallLineRow key={i} l={l} />)}</ul>
         {hidden > 0 && (
-          <details class="req-perms-more" style={{ borderTop: "1px solid var(--hair)", paddingTop: "var(--sp-2)" }}>
-            <summary style={{ fontSize: "var(--fs-sm)", color: "var(--ink2)" }}>{morePermissionsLabel(hidden)}</summary>
+          <details class="req-perms-more tech-disc" style={{ borderTop: "1px solid var(--hair)", paddingTop: "var(--sp-2)" }}>
+            <summary>{morePermissionsLabel(hidden)}</summary>
             <ul style={{ ...PERM_LIST, marginTop: "var(--sp-2)" }}>{ask.rest.map((l, i) => <InstallLineRow key={i} l={l} />)}</ul>
             {ask.more > 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-2) 0", borderTop: "1px solid var(--hair)" }}>{ask.rest.length ? "and " : ""}{ask.more} more</div>}
           </details>
         )}
       </div>
       {ask.rows.length > 0 && (
-        <details class="req-install-tech">
-          <summary style={{ fontSize: "var(--fs-sm)", color: "var(--ink2)" }}>Technical details</summary>
+        <details class="req-install-tech tech-disc">
+          <summary>Technical details</summary>
           <div style={{ paddingTop: "var(--sp-2)" }}><KV keyWidth={160} rows={ask.rows.map(([a, b]) => [a, <span style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{b}</span>])} /></div>
         </details>
       )}
