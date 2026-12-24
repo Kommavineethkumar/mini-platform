@@ -473,20 +473,20 @@ pub enum Reach {
     Remote(Host),
 }
 
-pub fn reach(tx: &mut dyn Tx, org_id: &str, a: &Address) -> MiniResult<Reach> {
+pub fn reach(tx: &mut Tx<'_>, org_id: &str, a: &Address) -> MiniResult<Reach> {
     if let Some(h) = a.host() {
         return Ok(Reach::Remote(h.clone()));
     }
     Ok(if active(tx, org_id, &a.owner())? { Reach::Here } else { Reach::Local })
 }
 
-pub fn active(tx: &mut dyn Tx, org_id: &str, user_id: &str) -> MiniResult<bool> {
+pub fn active(tx: &mut Tx<'_>, org_id: &str, user_id: &str) -> MiniResult<bool> {
     Ok(tx.org_member(org_id, user_id)?.is_some_and(|m| m.status == MemberStatus::Active))
 }
 
 /// The org where `user_id` receives mail from outside: their choice while they are active there, else the oldest org
 /// they are active in.
-pub fn receive_org(tx: &mut dyn Tx, user_id: &str) -> MiniResult<Option<Org>> {
+pub fn receive_org(tx: &mut Tx<'_>, user_id: &str) -> MiniResult<Option<Org>> {
     if let Some(org) = tx.fed_receive_org(user_id)? {
         if active(tx, &org, user_id)? {
             return tx.org_by_id(&org);
@@ -502,7 +502,7 @@ pub fn receive_org(tx: &mut dyn Tx, user_id: &str) -> MiniResult<Option<Org>> {
 
 /// The org that already holds the conversation started at `origin` with `a` as a member, so an answer joins the
 /// conversation it answers instead of opening a second one in the person's receiving org.
-pub fn holding_org(tx: &mut dyn Tx, origin: &wire::FedId, a: &Address) -> MiniResult<Option<String>> {
+pub fn holding_org(tx: &mut Tx<'_>, origin: &wire::FedId, a: &Address) -> MiniResult<Option<String>> {
     let mut candidates: Vec<(String, String)> = Vec::new();
     if origin.portal == Peer::Local {
         if let Some(c) = tx.conversation_by_id(&origin.id)? {
@@ -519,7 +519,7 @@ pub fn holding_org(tx: &mut dyn Tx, origin: &wire::FedId, a: &Address) -> MiniRe
 }
 
 /// Where a recipient on this portal gets their copy: the org holding the conversation with them, else their receiving org.
-pub fn recipient_org(tx: &mut dyn Tx, origin: &wire::FedId, a: &Address) -> MiniResult<Option<Org>> {
+pub fn recipient_org(tx: &mut Tx<'_>, origin: &wire::FedId, a: &Address) -> MiniResult<Option<Org>> {
     if let Some(org) = holding_org(tx, origin, a)? {
         return tx.org_by_id(&org);
     }
@@ -527,11 +527,11 @@ pub fn recipient_org(tx: &mut dyn Tx, origin: &wire::FedId, a: &Address) -> Mini
 }
 
 /// Where a conversation started: its origin when it is a copy of one from elsewhere, else here.
-pub fn origin_of(tx: &mut dyn Tx, conversation_id: &str) -> MiniResult<wire::FedId> {
+pub fn origin_of(tx: &mut Tx<'_>, conversation_id: &str) -> MiniResult<wire::FedId> {
     Ok(tx.fed_copy_origin(conversation_id)?.and_then(|o| wire::FedId::parse(&o)).unwrap_or_else(|| wire::FedId::local(conversation_id)))
 }
 
-pub fn org_policy(tx: &mut dyn Tx, org_id: &str) -> MiniResult<OrgPolicy> {
+pub fn org_policy(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<OrgPolicy> {
     Ok(tx.fed_policy(org_id)?.map(|r| r.policy).unwrap_or_default())
 }
 

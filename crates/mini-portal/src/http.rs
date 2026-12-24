@@ -1402,7 +1402,7 @@ async fn change_password(
 
 /// The caller of a request, looked up again inside the write that acts for them. The extractor may answer from the
 /// auth cache; a session that expired or was signed out since then must not change a password or end other sessions.
-fn caller_in_tx(tx: &mut dyn crate::store::Tx, raw: &str, expected: &Caller) -> MiniResult<Caller> {
+fn caller_in_tx(tx: &mut crate::store::Tx<'_>, raw: &str, expected: &Caller) -> MiniResult<Caller> {
     let (caller, _) = service::authenticate(tx, raw)?;
     if caller.user.id != expected.user.id || caller.token_id != expected.token_id {
         return Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in again: your session is missing or expired."));

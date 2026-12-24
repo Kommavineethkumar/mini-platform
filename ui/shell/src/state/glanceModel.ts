@@ -93,6 +93,10 @@ export interface GlanceRecent { key: string; appId: string; appName: string; tit
 /** The switches of the control panel: what they say now. `dndEnds` is when Do Not Disturb goes off by itself, in words. */
 export type GlanceSwitch = "dnd" | "presenting";
 export interface GlanceSwitches { dnd: boolean; presenting: boolean; dndEnds?: string }
+/** What the menu bar window was left with: the words not sent, where they were going, and which of its two resting views was up. */
+export interface GlanceKeep { text?: string; to?: GlanceAskTo; view?: "panel" }
+/** The longest a timed Do Not Disturb may be asked for from here: longer than any choice (`dndChoices`). */
+const DND_MAX_MS = 3 * 86_400_000;
 export interface GlanceCounts { requests: number; urgent: number; activities: number }
 export interface GlanceModel {
   v: typeof GLANCE_VERSION;
@@ -118,6 +122,11 @@ export interface GlanceModel {
   made?: GlanceMade;
   /** Shown while presenting too, so Presenting can be turned off from here. Absent while locked. */
   switches?: GlanceSwitches;
+  /**
+   * The desktop lets a hidden menu bar window go after a minute (native.rs `AUX_KEEP_HIDDEN`); the next one starts from this. Held in
+   * the main shell's memory only. The words are left out while presenting, and forgotten on a lock.
+   */
+  keep?: GlanceKeep;
 }
 
 export interface GlanceInput {
@@ -142,6 +151,7 @@ export interface GlanceInput {
   chat?: GlanceChat | null;
   made?: GlanceMade | null;
   switches?: GlanceSwitches;
+  keep?: GlanceKeep;
   /** Labs Stain is on: a request that carries values a page showed says so on its row (`GlanceRequest.stain`). */
   stainLab?: boolean;
 }
@@ -167,7 +177,9 @@ export type GlanceAct =
   /** Stop a run listed under Working now. */
   | { kind: "stop"; key: string }
   /** A switch of the control panel, set to what the person wants (not flipped, so pressing twice does no harm). */
-  | { kind: "switch"; name: GlanceSwitch; on: boolean };
+  | { kind: "switch"; name: GlanceSwitch; on: boolean; /** Do Not Disturb on until then (ms); absent: until it is turned off. */ until?: number }
+  /** The window closed with this in it. */
+  | { kind: "keep"; keep: GlanceKeep };
 
 const cut = (s: unknown, max = GLANCE_TEXT_MAX): string => (typeof s === "string" ? s.trim().slice(0, max) : "");
 const opt = (s: unknown, max = GLANCE_TEXT_MAX): string | undefined => cut(s, max) || undefined;
@@ -306,8 +318,14 @@ export function buildGlance(input: GlanceInput): GlanceModel {
     ...(input.voice ? { voice: true as const } : {}),
     ...(chat ? { chat } : {}),
     ...(input.switches ? { switches: dropUndefined({ dnd: input.switches.dnd, presenting: input.switches.presenting, dndEnds: opt(input.switches.dndEnds, 40) }) } : {}),
+    ...keepFor(input.keep, open),
     ...(open && input.made ? { made: { ...input.made, title: cut(input.made.title), ...(input.made.line ? { line: cut(input.made.line) } : {}) } } : {}),
   };
+}
+
+function keepFor(k: GlanceKeep | undefined, open: boolean): { keep?: GlanceKeep } {
+  const keep: GlanceKeep = { ...(open && k?.text ? { text: k.text, ...(k.to ? { to: k.to } : {}) } : {}), ...(k?.view ? { view: k.view } : {}) };
+  return Object.keys(keep).length ? { keep } : {};
 }
 
 /** A widget row as published: words cut to fit; `library` and its `areas` (round one hundred and forty-five) only together. */
@@ -352,7 +370,8 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
     case "ask": return !!model.ask?.includes(act.to) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
     case "chat": return !!model.chat && (act.op === "stop" ? model.chat.busy === true : !model.chat.busy);
     case "made": return !!model.made && !model.made.busy;
-    case "switch": return !!model.switches;
+    case "switch": return !!model.switches && (act.until === undefined || (act.until > Date.now() && act.until <= Date.now() + DND_MAX_MS));
+    case "keep": return true;
     case "resume": return !model.chat?.busy && !!model.recent?.some((r) => r.key === act.key && r.here);
     case "stop": return !!model.work?.some((w) => w.key === act.key && w.canStop);
   }
@@ -391,7 +410,13 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     }
     case "chat": return raw.op === "stop" || raw.op === "clear" ? { kind: "chat", op: raw.op } : null;
     case "made": return raw.op === "clear" ? { kind: "made", op: "clear" } : null;
-    case "switch": return (raw.name === "dnd" || raw.name === "presenting") && typeof raw.on === "boolean" ? { kind: "switch", name: raw.name, on: raw.on } : null;
+    case "switch": return (raw.name === "dnd" || raw.name === "presenting") && typeof raw.on === "boolean" && (raw.until === undefined || (raw.name === "dnd" && raw.on && typeof raw.until === "number" && Number.isFinite(raw.until)))
+      ? { kind: "switch", name: raw.name, on: raw.on, ...(raw.until === undefined ? {} : { until: raw.until as number }) } : null;
+    case "keep": {
+      if (!isRec(raw.keep)) return null;
+      const { text, to, view } = raw.keep, words = parseAskText(text);
+      return { kind: "keep", keep: { ...(words ? { text: words, ...(to === "agent" || to === "builder" || to === "notes" ? { to } : {}) } : {}), ...(view === "panel" ? { view } : {}) } };
+    }
     case "resume": return id(raw.key) ? { kind: "resume", key: raw.key } : null;
     case "stop": return id(raw.key) ? { kind: "stop", key: raw.key } : null;
     default: return null;
@@ -407,6 +432,6 @@ export function parseGlance(raw: unknown): GlanceModel | null {
   if (typeof raw.requestsMore !== "number") return null;
   for (const k of ["work", "recent", "ask"]) if (raw[k] !== undefined && !Array.isArray(raw[k])) return null;
   if (raw.chat !== undefined && (!isRec(raw.chat) || !Array.isArray(raw.chat.turns))) return null;
-  if (raw.switches !== undefined && !isRec(raw.switches)) return null;
+  for (const k of ["switches", "keep"]) if (raw[k] !== undefined && !isRec(raw[k])) return null;
   return raw as unknown as GlanceModel;
 }
