@@ -1,13 +1,22 @@
 // The lists' shared behaviour. The rows of a list are one Tab stop, and a single light moves to the row that is open, so the eye
 // follows it instead of finding a new box each time.
+import { useKeepFocus } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
+/** What stands beside a row (Remove, More) is a stop only with its row: one for every row is a long way through. A post's own menu (`row-more`) is never one, see RowMenu.tsx. */
+const setStop = (r: HTMLElement, on: boolean): void => {
+  r.tabIndex = on ? 0 : -1;
+  if (on) r.dataset.stop = ""; else delete r.dataset.stop;
+  for (const b of r.closest(".row")?.querySelectorAll<HTMLElement>(".row-end:not(.row-more) button") ?? []) b.tabIndex = on ? 0 : -1;
+};
 const rowsIn = (box: ParentNode): HTMLElement[] => [...box.querySelectorAll<HTMLElement>("[data-row]")];
 
 export function Rows({ children }: { children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
   const light = useRef<HTMLDivElement>(null);
+  // Remove takes its row with it: the keyboard goes on to the next one.
+  useKeepFocus(box);
   // After every draw: rows come and go (a fold opens, a post is saved), and the light and the Tab stop go with them.
   useLayoutEffect(() => {
     const el = box.current, lit = light.current;
@@ -15,7 +24,7 @@ export function Rows({ children }: { children: ComponentChildren }) {
     const rows = rowsIn(el);
     const open = rows.find((r) => r.getAttribute("aria-current") === "true");
     const stop = rows.find((r) => r === document.activeElement) ?? open ?? rows.find((r) => r.tabIndex === 0 && r.dataset.stop === "") ?? rows[0];
-    for (const r of rows) { r.tabIndex = r === stop ? 0 : -1; if (r === stop) r.dataset.stop = ""; else delete r.dataset.stop; }
+    for (const r of rows) setStop(r, r === stop);
     const row = open?.closest<HTMLElement>(".row");
     if (!row) { delete lit.dataset.on; return; }
     const top = row.getBoundingClientRect().top - el.getBoundingClientRect().top;
@@ -26,8 +35,8 @@ export function Rows({ children }: { children: ComponentChildren }) {
   });
   return (
     <div class="rows" ref={box} onFocusIn={(e) => {
-      const to = (e.target as Element).closest<HTMLElement>("[data-row]");
-      if (to && box.current) for (const r of rowsIn(box.current)) { r.tabIndex = r === to ? 0 : -1; if (r === to) r.dataset.stop = ""; else delete r.dataset.stop; }
+      const at = e.target as Element, to = at.closest<HTMLElement>("[data-row]") ?? at.closest(".row-end")?.closest(".row")?.querySelector<HTMLElement>("[data-row]");
+      if (to && box.current) for (const r of rowsIn(box.current)) setStop(r, r === to);
     }}>
       <div class="light" ref={light} aria-hidden="true" />
       {children}
