@@ -2678,6 +2678,11 @@ mod tests {
         assert!(!torn(Some((1072.0, 30.0)), (1074.0, 35.0)));
         assert!(torn(Some((1072.0, 30.0)), (1072.0, 39.0)));
         assert!(torn(Some((1072.0, 30.0)), (900.0, 30.0)));
+        use crate::capabilities::Display;
+        assert!(super::auxiliary::drag_tells_no_place(Display::Wayland), "a window never learns where it is there, so the drag itself has to count");
+        for d in [Display::X11, Display::AppKit, Display::Win32] {
+            assert!(!super::auxiliary::drag_tells_no_place(d), "{d:?} reports the move");
+        }
     }
 
     #[test]
