@@ -103,7 +103,7 @@ const ID = /^[A-Za-z0-9._:-]{1,64}$/;
 const ACTION_ID = /^[a-z0-9._-]{1,64}$/;
 const ICON = /^[a-z0-9-]{1,40}$/;
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const CONTROL = /\p{Cc}/u;
 
 class Bad extends Error {}
 const bad = (m: string): never => { throw new Bad(m); };

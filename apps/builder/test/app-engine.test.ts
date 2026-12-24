@@ -132,7 +132,7 @@ describe("runTurn", () => {
 
   it("tells the model the name and icon the person sees, and a change that says nothing of them keeps both", async () => {
     const draft = { ...(await created()), name: "My scores", icon: { glyph: "truck", colour: "#0b7069" } };
-    const { model, calls } = fakeModel([edit("<h1>Tally</h1>", "<h1>Total</h1>"), "@@ICON star\n" + edit("<h1>Total</h1>", "<h1>Sum</h1>")]);
+    const { model, calls } = fakeModel([edit("<h1>Tally</h1>", "<h1>Total</h1>"), `@@ICON star\n${edit("<h1>Total</h1>", "<h1>Sum</h1>")}`]);
     const first = await runTurn(request(draft, "Say Total", model).req);
     expect(JSON.stringify(calls[0].messages)).toContain('name\\":\\"My scores');
     expect(first.draft).toMatchObject({ name: "My scores", icon: draft.icon });

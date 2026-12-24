@@ -19,7 +19,7 @@ function fakeHost(over: Partial<HostApi> = {}, decls: WidgetDecl[] = []): HostAp
     async widgets() { return { decls, source: "widgets" }; },
     async actions() { return []; },
     async invokeRead(action) { calls.push(action); return { kind: "metric", value: 7, title: action }; },
-    async invokePerson(action) { calls.push("person:" + action); return {}; },
+    async invokePerson(action) { calls.push(`person:${action}`); return {}; },
     async activity() { return []; },
     async requests() { return { ok: false, reason: "forbidden", message: "no" }; },
     async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },

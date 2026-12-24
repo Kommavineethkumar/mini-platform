@@ -152,7 +152,7 @@ describe("the screen of one table", () => {
   it("what the actions are given is what the table's own actions take", async () => {
     const kv = seed(), { run, screen } = worker(kv);
     const bo = byTitle((await screen({ table: "customers" })).items, "Bo Lind");
-    const input = (title: string) => (bo?.actions?.find((a) => a.title === title) as { input: object }).input;
+    const input = (title: string) => (bo?.actions?.find((a) => a.title === title) as { input: object } | undefined)?.input;
     await run("customers.update", input("Mark as Away"));
     expect(kv.get("tb:customers:c1")).toMatchObject({ stage: "Away", vip: true });
     await run("customers.update", input("Edit customer"));

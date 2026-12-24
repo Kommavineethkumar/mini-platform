@@ -185,7 +185,7 @@ describe("FailureCard tones and variants", () => {
     const toggle = vi.fn();
     mount(<FailureCard {...base} staged={{
       change: "Two changes.",
-      diff: [{ text: "− A: old", then: "+ A: new", result: "pass", note: "A works." }, { text: "− B: old", then: "+ B: new", checked: false }],
+      diff: [{ text: "− A: old", to: "+ A: new", result: "pass", note: "A works." }, { text: "− B: old", to: "+ B: new", checked: false }],
       onToggleLine: toggle, status: "Tried on a copy.",
     }} />);
     const lis = [...root.querySelectorAll(".mini-fail-diff li")];

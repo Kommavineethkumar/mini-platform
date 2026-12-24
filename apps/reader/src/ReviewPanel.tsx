@@ -57,7 +57,7 @@ export interface ReviewPanelProps {
   selection: () => string;
   onOpen: (ref: ReviewRef) => void;
   /** Local return for the already-open draft and verified PDF; other review opens use onOpen. */
-  onDraftPage?: ((ref: ReviewRef, hash: string) => boolean) | ((ref: ReviewRef, hash: string) => void);
+  onDraftPage?: (ref: ReviewRef, hash: string) => unknown;
   earlierRevisions?: EarlierRevisions;
   /** A local cue only for the already-confirmed review and exact page opened by a note link. */
   linkedNote?: { ref: ReviewRef; current(): boolean };

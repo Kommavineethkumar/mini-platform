@@ -281,7 +281,7 @@ describe("collaboration indicators", () => {
   });
 
   it("every decorative mark is hidden, every list item is in a list, and peers add no tab stops", () => {
-    mount(<><PresenceStack peers={peers} /><PeerSelection peer={peers[0]}><button type="button" id="card">Card</button></PeerSelection><PeerCursor peer={peers[1]} x={4} y={4} /></>);
+    mount(<><PresenceStack peers={peers} /><PeerSelection peer={peers[0]!}><button type="button" id="card">Card</button></PeerSelection><PeerCursor peer={peers[1]!} x={4} y={4} /></>);
     for (const svg of root.querySelectorAll("svg")) expect(svg.getAttribute("aria-hidden")).toBe("true");
     for (const g of root.querySelectorAll(".peer-glyph")) expect(g.closest('[aria-hidden="true"]')).not.toBeNull();
     for (const li of root.querySelectorAll("li")) expect(li.parentElement!.tagName).toBe("UL");

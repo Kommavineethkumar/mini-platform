@@ -1079,7 +1079,7 @@
             "type": "string"
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {
               "action": {
                 "type": "string"
@@ -1096,7 +1096,7 @@
               "input",
               "title"
             ],
-            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+            "description": "How to take this change back: one of Spending's own actions and its input. Null when nothing changed."
           }
         },
         "required": [

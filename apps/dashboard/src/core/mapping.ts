@@ -187,7 +187,7 @@ const previewOf = (v: unknown): string => {
   if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? "" : "s"}`;
   if (isObj(v)) return `{${Object.keys(v).slice(0, 3).join(", ")}${Object.keys(v).length > 3 ? ", …" : ""}}`;
   const s = typeof v === "string" ? v : String(v);
-  return s.length > 40 ? s.slice(0, 39) + "…" : s;
+  return s.length > 40 ? `${s.slice(0, 39)}…` : s;
 };
 
 /** Every path in a sample, for the picker. Arrays are shown through their first element (`$.notes[0].title`); `$` itself is first. */
@@ -250,7 +250,7 @@ export function suggestMap(kind: Kind, sample: unknown): MapSpec {
         const nums = Object.keys(sample).filter((n) => typeof sample[n] === "number");
         const v = nums.find((n) => /done|value|count|completed/i.test(n)) ?? nums[0];
         const mx = nums.find((n) => /total|max|of/i.test(n) && n !== v);
-        return { value: kp(v), max: kp(mx), label: "{{" + (kp(v) ?? "$") + "}} of {{" + (kp(mx) ?? "$") + "}}" };
+        return { value: kp(v), max: kp(mx), label: `{{${kp(v) ?? "$"}}} of {{${kp(mx) ?? "$"}}}` };
       }
       return {};
     }

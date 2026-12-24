@@ -147,7 +147,7 @@ export function toMarkdown(page: Page): string {
   const parts = page.snippets
     .map((s) => (s.kind === "text" ? s.source.trim() : `${OPEN[s.kind]}\n${s.source}\n\`\`\``))
     .filter(Boolean);
-  return [`# ${page.title}`, ...parts].join("\n\n") + "\n";
+  return `${[`# ${page.title}`, ...parts].join("\n\n")}\n`;
 }
 
 // A question (core/questions.ts) is a text snippet of its own.

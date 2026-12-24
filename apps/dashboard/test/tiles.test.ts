@@ -20,7 +20,7 @@ function host(over: Partial<HostApi> = {}, decls: WidgetDecl[] = [], actions: Ac
   const h: HostApi = {
     async widgets() { return { decls, source: "widgets" }; },
     async actions() { return actions; },
-    async invokeRead(a) { calls.push("read:" + a); return { kind: "metric", value: 1 }; },
+    async invokeRead(a) { calls.push(`read:${a}`); return { kind: "metric", value: 1 }; },
     async invokePerson(a, i) { calls.push(`person:${a}:${JSON.stringify(i)}`); return {}; },
     async activity() { return []; },
     async requests() { return { ok: false, reason: "forbidden", message: "no" }; },

@@ -183,7 +183,7 @@ function makeLineOf(text) {
 
 const NUM = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
 const FS_VALUE = new RegExp(String.raw`^calc\(\s*(${NUM})px\s*\*\s*var\(--text-scale\)\s*\)$|^(${NUM})px$`);
-const PX_VALUE = new RegExp(String.raw`^(${NUM})px$`);
+const PX_VALUE = new RegExp(`^(${NUM})px$`);
 
 /**
  * Reads the scales from the top-level `:root` rule(s) of tokens.css:

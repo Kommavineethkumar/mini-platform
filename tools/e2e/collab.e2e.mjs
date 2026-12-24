@@ -371,7 +371,8 @@ async function bothOnline(hosts = [A, B]) {
 
 async function latency() {
   const room = roomName("latency");
-  const m = (metrics.scenarios.latency = { writes: LATENCY_WRITES, writer: "sequential (await each POST)", build: /release/.test(binary) ? "release" : "debug" });
+  const m = { writes: LATENCY_WRITES, writer: "sequential (await each POST)", build: /release/.test(binary) ? "release" : "debug" };
+  metrics.scenarios.latency = m;
   await postOps(A, room, [{ op: "set", id: "warm", value: 0 }]);
   await B.rec.wait("B sees warm-up", (ev) => roomOps(ev, room).some((o) => o.id === "warm"), 10000);
   const sent = [], status429 = [];
@@ -484,7 +485,8 @@ async function convergeProps() {
     // and the live feed carried the merged value, not just the doc
     await h.rec.wait(`${h.label} feed has the merged value`, (ev) => roomOps(ev, room).some((o) => o.id === "shape-1" && o.seq === final && canon(o.value) === canon(want)), 10000);
   }
-  return (metrics.scenarios["converge-props"] = { startSeq: s1, finalSeq: final, mergedBy: merged[0] === ra.json ? "A" : "B", value: want });
+  metrics.scenarios["converge-props"] = { startSeq: s1, finalSeq: final, mergedBy: merged[0] === ra.json ? "A" : "B", value: want };
+  return metrics.scenarios["converge-props"];
 }
 
 async function deleteVsLateWrite() {
@@ -509,10 +511,11 @@ async function deleteVsLateWrite() {
   await postOps(A, room, [{ op: "del", id: "shape-p", ifSeq: s2 }]);
   const blind = (await postOps(B, room, [{ op: "set", id: "shape-p", value: { title: "Blind write" } }])).json;
   const after = (await getRoom(A, room)).entries?.["shape-p"];
-  return (metrics.scenarios["delete-vs-late-write"] = {
+  metrics.scenarios["delete-vs-late-write"] = {
     deleteSeq: del.applied[0].seq, lateWrite: { code: rej.code, currentTomb: rej.current.tomb },
     blindSetAfterDelete: { applied: blind.applied.length === 1, resurrected: after?.tomb !== true, note: "a set without ifSeq is last-writer-wins and recreates a deleted entry" },
-  });
+  };
+  return metrics.scenarios["delete-vs-late-write"];
 }
 
 async function standaloneOrg() {
@@ -536,7 +539,8 @@ async function standaloneOrg() {
   // the org is Carol's alone: Alice's host cannot reach that workspace
   const fromA = await A.app("GET", `/api/v1/collab/workspace/${enc(`${A.acct}/${ws}`)}/${room}?account=${enc(A.acct)}`, undefined, { allow: ["*"] });
   must(fromA.status === 404, `A reached Carol's room: ${fromA.status}`);
-  return (metrics.scenarios["standalone-org"] = { accountStatus: acct.status, orgCreatedVia: "host portal proxy POST /orgs", role: empty.role, firstSeq: 1, feedLiveMs, outsiderStatus: fromA.status });
+  metrics.scenarios["standalone-org"] = { accountStatus: acct.status, orgCreatedVia: "host portal proxy POST /orgs", role: empty.role, firstSeq: 1, feedLiveMs, outsiderStatus: fromA.status };
+  return metrics.scenarios["standalone-org"];
 }
 
 /** Everything an SDK room shows for `id` over time (change events), so a check can say what a person would have seen. */
@@ -1755,7 +1759,8 @@ async function portalMessagesUi() {
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
   const pkg = resolve(root, "packages/.local", `${PORTAL}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${PORTAL}.minipkg is missing: pack Portal (node tools/pack-apps.mjs --apps portal)`);
-  const m = (metrics.scenarios["portal-messages-ui"] = { screenshots: [] });
+  const m = { screenshots: [] };
+  metrics.scenarios["portal-messages-ui"] = m;
   const install = async (h) => {
     const { json: r } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });
     if (r.status === "review") await h.call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
@@ -1903,7 +1908,8 @@ async function messagesOwnBots() {
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
   const pkg = resolve(root, "packages/.local", `${AGENT}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
-  const m = (metrics.scenarios["messages-own-bots"] = { stages: {} });
+  const m = { stages: {} };
+  metrics.scenarios["messages-own-bots"] = m;
   const stage = (name, v) => { m.stages[name] = v; say(`own-bots: ${name} ${typeof v === "object" ? JSON.stringify(v) : v}`); };
   // 1. A person alone on the portal: registers, makes their own org and workspace, joins one host to it.
   G ??= await startHost("G");
@@ -2187,7 +2193,8 @@ async function botWorldUp() {
 /** The owner gives their own bot a task with no Agent window open: the host runs it headless and the report lands on the task. */
 async function botTaskOwn() {
   const w = await botWorldUp();
-  const m = (metrics.scenarios["bot-task-own"] = { feedLiveMs: w.feedLiveMs });
+  const m = { feedLiveMs: w.feedLiveMs };
+  metrics.scenarios["bot-task-own"] = m;
   const t0 = now();
   const title = `Own task ${run}`;
   const made = (await w.pr("POST", `workspaces/${enc(w.ws)}/tasks`, { title, notes: "Sort the inbox.", assignee: w.bots.solo.address })).task;
@@ -2746,7 +2753,8 @@ async function fedPortals() {
   const A1 = await startFedPortal("A"), B2 = await startFedPortal("B");
   const alice = await fedPerson(A1, "falice", `facme-${run}`, [B2.host]);
   const bob = await fedPerson(B2, "fbob", `fbeta-${run}`, [`${A1.host}/facme-${run}`]);
-  return (fed.pair = { A1, B2, alice, bob });
+  fed.pair = { A1, B2, alice, bob };
+  return fed.pair;
 }
 const fedUp = async (fp) => { if (fp.p?.proc.exitCode === null && !fp.p.proc.signalCode) return; await startFedPortal(fp.label); };
 
@@ -2944,7 +2952,8 @@ async function fedBotRemote() {
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=): the MailWatcher runs only in an open Agent view`);
   const pkg = resolve(root, "packages/.local", `${AGENT}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
-  const m = (metrics.scenarios["fed-bot-remote"] = { stages: {} });
+  const m = { stages: {} };
+  metrics.scenarios["fed-bot-remote"] = m;
   const stage = (name, v) => { m.stages[name] = v; say(`fed-bot-remote: ${name} ${typeof v === "object" ? JSON.stringify(v) : v}`); };
   const { A1, B2, alice, bob } = await fedPortals();
   await fedUp(B2);
@@ -3024,7 +3033,8 @@ async function fedBotRemote() {
 async function companyEndToEnd() {
   const pkg = resolve(root, "packages/.local", `${AGENT}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/.local/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
-  const m = (metrics.scenarios["company-end-to-end"] = { stages: {} });
+  const m = { stages: {} };
+  metrics.scenarios["company-end-to-end"] = m;
   const stage = (name, v) => { m.stages[name] = v; say(`company-end-to-end: ${name} ${typeof v === "object" ? JSON.stringify(v) : v}`); };
   const P = await startFedPortal("CE", { insecure: false });
   const [acmeSlug, betaSlug] = [`cacme-${run}`, `cbeta-${run}`];
@@ -3177,7 +3187,8 @@ async function browserWalkthrough() {
   const enginePkg = resolve(root, "packages/.local", `${ENGINE}.minipkg`);
   if (!existsSync(enginePkg)) throw new Inconclusive(`skipped: packages/.local/${ENGINE}.minipkg is missing (node tools/pack-apps.mjs browser-chromium)`);
   if (!existsSync(CHROME)) throw new Inconclusive(`Chrome not found at ${CHROME} (set CHROME=)`);
-  const m = (metrics.scenarios["browser-walkthrough"] = { claims: {} });
+  const m = { claims: {} };
+  metrics.scenarios["browser-walkthrough"] = m;
   const claim = (k, v) => { m.claims[k] = v; say(`browser-walkthrough: ${k}: ${JSON.stringify(v)}`); };
 
   for (const h of [A, B]) {

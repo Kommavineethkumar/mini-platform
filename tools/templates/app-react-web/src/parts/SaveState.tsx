@@ -19,7 +19,7 @@ export function SaveState() {
         <div className="notice" role="alert">
           <div>
             <strong>Not saved, because the same data was changed elsewhere:</strong>
-            <ul>{left.map((l, i) => <li key={i}>{l.name}. {l.message}</li>)}</ul>
+            <ul>{left.map((l) => <li key={`${l.name} ${l.message}`}>{l.name}. {l.message}</li>)}</ul>
           </div>
           <button type="button" className="btn" onClick={db.seen}>OK</button>
         </div>

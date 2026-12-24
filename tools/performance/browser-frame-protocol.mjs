@@ -26,7 +26,7 @@ class Viewer {
     while (!this.helloAt) { if (now() > deadline) throw new Error("No event socket hello"); await sleep(10); }
     return this;
   }
-  page(id) { let p = this.pages.get(id); if (!p) this.pages.set(id, p = { frames: [], lastAckDone: null, lastAckedSeq: 0, maxSeq: 0, gen: 0 }); return p; }
+  page(id) { let p = this.pages.get(id); if (!p) { p = { frames: [], lastAckDone: null, lastAckedSeq: 0, maxSeq: 0, gen: 0 }; this.pages.set(id, p); } return p; }
   async close() { this.closed = true; this.ws.close(); await Promise.allSettled([...this.pending]); }
   onMsg(text) {
     if (this.closed) return;

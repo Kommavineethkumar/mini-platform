@@ -48,7 +48,7 @@ describe("a dialog that is told what its form holds", () => {
       out();
       expect(dialogs()).toBe(2);
       expect(root.textContent).toContain("Leave without saving?");
-      expect(root.querySelectorAll('[role="dialog"]')[1].contains(document.activeElement)).toBe(true);
+      expect(root.querySelectorAll('[role="dialog"]')[1]!.contains(document.activeElement)).toBe(true);
       pressEscape();
       expect(dialogs()).toBe(1);
       expect(input().value).toBe("Washing machine");
