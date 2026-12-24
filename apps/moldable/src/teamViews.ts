@@ -2,7 +2,7 @@
 // its owner presses Share, and comes out as text: adding one to the person's own views is what makes it something that can run.
 import type { CollabRoom, CollabStatus, MiniCollab } from "@mini/sdk";
 import { entryOf, MINE_MOST, viewKey, viewProblem, viewsOf, type TeamView, type ViewEntry } from "./core/teamViews";
-import { ENTRY_MOST, entryBytes } from "./core/teamPages";
+import { ENTRY_MOST, entryBytes, looksAfter } from "./core/teamPages";
 
 export const VIEWS_ROOM = "shared-views";
 
@@ -33,6 +33,8 @@ export class TeamViews {
 
   get status(): CollabStatus { return this.room.status; }
   get canWrite(): boolean { return !this.room.readOnly && this.room.status !== "closed" && this.room.status !== "access-removed"; }
+  /** May take what anyone shared off the list: who looks after the team, for when its owner has left. */
+  get manages(): boolean { return this.canWrite && looksAfter(this.room.scope.role); }
   private get me(): string | undefined { return this.room.scope.self?.id; }
   find(key: string | undefined): TeamView | undefined { return key === undefined ? undefined : this.views.find((v) => v.key === key); }
   /** The team's version of a view of this person's. */
@@ -51,7 +53,7 @@ export class TeamViews {
     return key;
   }
 
-  /** Takes one of this person's own off the list. Copies people added are theirs. */
+  /** Takes a view off the list: one's own, or anyone's for who looks after the team. Copies people added are theirs. */
   async stop(key: string): Promise<void> {
     try { await this.room.remove(key); } catch (e) { throw said(e); }
   }
