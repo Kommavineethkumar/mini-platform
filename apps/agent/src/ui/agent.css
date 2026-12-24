@@ -2245,6 +2245,11 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rewind-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-1); margin-top: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ag-rewind-row > .ag-receipt-act.btn { font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
 .ag-rewind-row > .ag-receipt-act.btn:focus-visible { text-decoration-color: currentColor; }
+/* After a run that changed files (afterChanges.tsx): run the command that failed again. The command gives way before the words do. */
+.ag-check-again { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
+.ag-check-words { min-width: 0; }
+.ag-check-words code { overflow-wrap: anywhere; font-family: var(--mono); }
+.ag-see-changes { align-self: flex-start; }
 .ag-receipt { font-variant-numeric: tabular-nums; color: var(--muted); }
 .ag-receipt .add { color: var(--ok-ink); }
 .ag-receipt .del { color: var(--danger-ink); }
