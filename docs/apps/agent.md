@@ -66,17 +66,18 @@ The code is `apps/agent/src/core/askElsewhere.ts` and `src/ui/AskElsewhere.tsx`;
 
 ## Sending an answer on
 
-`Send to…` in an answer's `⋯` menu turns the menu into a small panel with every place the answer can go. With words selected in the answer, the panel says `The part you selected` and the rows send just that part. When nothing but another app is left, the menu has `Send to another app…` instead of the panel.
+`Send to…` in an answer's `⋯` menu turns the menu into a small panel with every place the answer can go. With words selected in the answer, the panel says `The part you selected` and the rows send just that part. When nothing but another app is left, the menu has `Send to…` instead of the panel.
 
 - **Save to Notes** opens Notes' own sheet, with the selected part first and the whole answer beside it. **Put on a board** makes stickies in Canvas, for an answer with three points or more. **Save as slides** writes a PowerPoint file, for an answer in sections or with a table.
 - **Make a task** shows the task's title first (the answer's first line, up to 200 characters) to read and change; the answer goes in its notes. `Make the task` then opens Mini's chooser, as every task an app sends does.
 - **Make 5 tasks** is there instead when the answer lists things to do: tick boxes, or a list under words like `Next steps`, `To do` or `Action items`; in a selected part, any list. Up to 40 are shown with ticks, the ones already done unticked, and nothing is made before the press. They are made one after another; at the first one Board does not take it stops, says why and keeps the rest. When it is not known whether one was made, it loses its tick, so it is not made twice by itself.
+- **Plan it** opens Schedule with a new event filled in: the answer's first line as its title and the answer in its notes. No day or time is guessed; you pick them there and make the event yourself.
 - **On a team's board** the panel says who can see it (`Everyone in Website can see it`).
 - **Another app…** opens Mini's chooser every time, for any app that takes text (People, Trips, Cookbook, Flashcards, the Editor, Creative). The sources go under the answer, as with Save to Notes.
 - **What stays here.** An app that is not installed or is switched off has no row. A run that used a private tab, ran Incognito or is walled in a Room goes on no board, and sends no sources, no name of the chat and no way back to it. The way back is also left out when any other run of the chat was one of those.
 - **Keyboard.** Up, Down, Home and End move, Escape goes back one step, and the focus returns to the `⋯` button.
 
-There is no `Plan it` row for Schedule yet: no app takes an event from another app (`create.event`) today. The code is `apps/agent/src/core/sendTo.ts` and `src/ui/SendTo.tsx`; the tests are `test/send-to.test.ts` and `test/send-to.ui.test.tsx`.
+The code is `apps/agent/src/core/sendTo.ts`, `src/ui/SendPanel.tsx` and, for Another app, `src/ui/sendTo.ts`; the tests are `test/send-to.test.ts`, `test/send-to.ui.test.tsx` and `test/sendTo.ui.test.tsx`.
 
 ## Adding a skill from a file
 
@@ -109,6 +110,10 @@ With unsaved changes on a bot's Behaviour tab, or a changed trigger on Automatio
 ## Using fewer tokens
 
 Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where most of them went and up to three suggestions: a bot that runs on its own a lot, a chat that has grown long, short answers on a costly model, or runs that failed. Each opens the place to change; nothing is changed for you. The advice comes from the run list (counts, times, models, titles) with no model call. `Ask the Agent about this…` puts the numbers in a new chat, not sent. The code is `apps/agent/src/core/usage-advice.ts`; the tests are `test/usage-advice.test.ts` and `test/usage-advice-ui.test.tsx`.
+
+### What fills one chat, and what to shorten
+
+The percentage in the message box is how full the chat's memory is. Press it to see what fills it, and to summarize older messages. `See details` (or ⌘K, Inspect context) lists everything with its size, and `Ways to save`: the same page kept twice, old results that go out again with every message, a chat read again at full price after a break, answers that failed. Each says whether its size was measured or estimated and has one button. `Shorten` makes an old result short in what the model is sent; the chat still shows it in full. No model is called to find any of this. More: [What fills a chat's memory](../design/agent-ways-to-save.md).
 
 ## A bot that introduces itself
 

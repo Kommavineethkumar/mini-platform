@@ -8,7 +8,7 @@ import type { Conversation } from "../core/types";
 import type { Controller } from "./controller";
 import { toastError } from "./common";
 import { placesKept, placesOf } from "./places";
-import { moveInMenu } from "./SendTo";
+import { moveInMenu } from "./SendPanel";
 import "./send-to.css";
 
 export const ASK_ELSEWHERE_ROW = "[data-ask-elsewhere]";

@@ -9,7 +9,8 @@ import type { Controller } from "../src/ui/controller";
 import { MessageMenu, type MessageMenuProps } from "../src/ui/MessageMenu";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
-const NOTES = "dev.mini.notes", CANVAS = "dev.mini.canvas", BOARD = "dev.mini.teamboard";
+const NOTES = "dev.mini.notes", CANVAS = "dev.mini.canvas", BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule";
+const here = { view: "main", params: { conversationId: "c1", seamItem: "i", seam: true } };
 const back = { view: "main", params: { conversationId: "c1" } };
 const chat = { id: "c1", title: "The move" };
 const source: Source = { title: "Lease", url: "https://a.example/lease" } as Source;
@@ -43,7 +44,7 @@ const button = (words: string) => [...document.querySelectorAll<HTMLButtonElemen
 const said = () => document.querySelector(".ag-send [role='alert']")?.textContent;
 
 async function open(c: Controller, p: Partial<MessageMenuProps> = {}, o: { select?: string; panel?: boolean } = {}) {
-  await act(() => render(<div data-item="i"><div class="body">{(p.text ?? answer).split("\n").map((l, i) => <p key={i}>{l.replace(/^[-#]+ /, "")}</p>)}</div><MessageMenu c={c} itemId="i" text={answer} what="answer" notes={chat} sources={[source]} board {...p} /></div>, root));
+  await act(() => render(<div data-item="i"><div class="body msg-agent">{(p.text ?? answer).split("\n").map((l, i) => <p key={i}>{l.replace(/^[-#]+ /, "")}</p>)}</div><MessageMenu c={c} itemId="i" text={answer} what="answer" notes={chat} sources={[source]} board {...p} /></div>, root));
   if (o.select) {
     const r = document.createRange(), p = must([...root.querySelectorAll(".body p")].find((x) => x.textContent === o.select));
     r.selectNodeContents(p);
@@ -67,8 +68,8 @@ describe("the panel", () => {
     const { c, mini } = ctl({ apps: ["dev.mini.people"] });
     await open(c, { text: "Use a ring.", sources: [] }, { panel: false });
     expect(document.querySelector("[data-send-to]")).toBeNull();
-    await press(menu().find((b) => b.textContent === "Send to another app…"));
-    expect(mini.intents.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "Use a ring.", title: "The move", back } });
+    await press(menu().find((b) => b.textContent === "Send to…"));
+    expect(mini.intents.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "Use a ring.", title: "The move", back: here } });
   });
   it("keeps the ⋯ menu within ten rows with every optional row there, from the button and from a right-click", async () => {
     const { c } = ctl();
@@ -90,7 +91,7 @@ describe("another app", () => {
     const { c, mini } = ctl();
     await open(c);
     await press(row("other"));
-    expect(mini.intents.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: `${answer}\n\n## Sources\n\n1. [Lease](https://a.example/lease)`, title: "Moving house", back } });
+    expect(mini.intents.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: `${answer}\n\n## Sources\n\n1. [Lease](https://a.example/lease)`, title: "Moving house", back: here } });
     expect(document.querySelector(".ag-send")).toBeNull();
     // Mini says where it went.
     expect(mini.ui.toast).not.toHaveBeenCalled();
@@ -100,7 +101,7 @@ describe("another app", () => {
     await open(c, { sources: [] }, { select: "It takes a week." });
     expect(document.querySelector(".ag-send h3")?.textContent).toBe("The part you selected");
     await press(row("other"));
-    expect(mini.intents.send.mock.calls[0]?.[0]).toEqual({ intent: "share.text", choose: true, data: { text: "It takes a week.", title: "The move", back } });
+    expect(mini.intents.send.mock.calls[0]?.[0]).toEqual({ intent: "share.text", choose: true, data: { text: "It takes a week.", title: "Moving house", back: here } });
   });
   it("gets no source, no name of the chat and no way back from a run that may not share, nor a way back into a chat that had one", async () => {
     const { c, mini } = ctl();
@@ -119,7 +120,27 @@ describe("another app", () => {
     mini.intents.send.mockRejectedValue(new Error("no shell"));
     await open(c);
     await press(row("other"));
-    expect(mini.ui.toastError).toHaveBeenCalledExactlyOnceWith("Could not send it from here. Try again.");
+    expect(mini.ui.toastError).toHaveBeenCalledExactlyOnceWith("Could not send this. Try again.");
+  });
+});
+
+describe("an event", () => {
+  it("opens Schedule with the title and the answer, and guesses no time", async () => {
+    const { c, mini } = ctl({ apps: [NOTES, SCHEDULE] });
+    await open(c, { sources: [] });
+    expect(rows()).toContainEqual(["Plan it", "You pick the day and time there"]);
+    await press(row("schedule"));
+    expect(mini.intents.send).toHaveBeenCalledExactlyOnceWith({ intent: "create.event", data: { title: "Moving house", notes: answer, back } });
+    expect(document.querySelector(".ag-send")).toBeNull();
+  });
+  it("is not offered without Schedule, and carries no way back from a run that may not share", async () => {
+    await open(ctl().c);
+    expect(row("schedule")).toBeNull();
+    await act(() => render(null, root));
+    const { c, mini } = ctl({ apps: [SCHEDULE] });
+    await open(c, { board: false, text: "Use a ring." });
+    await press(row("schedule"));
+    expect(mini.intents.send.mock.calls[0]?.[0]).toEqual({ intent: "create.event", data: { title: "Use a ring." } });
   });
 });
 

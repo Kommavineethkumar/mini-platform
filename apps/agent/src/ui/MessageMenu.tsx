@@ -1,5 +1,5 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
-// does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Send to… (SendTo.tsx: Notes, a board, tasks, slides or another app), Regenerate (the chat's last answer only; the answer it replaces is kept as a
+// does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Send to… (SendPanel.tsx: Notes, a board, tasks, slides or another app), Regenerate (the chat's last answer only; the answer it replaces is kept as a
 // version of the turn), Make this a routine (routineFromChat.ts), Ask in another project… (a message only, AskElsewhere.tsx), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
@@ -18,7 +18,9 @@ import { copyText } from "./copy";
 import { lazyModule } from "./lazy";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { selectionIn, withSources } from "./notesFromChat";
-import { SEND_TO_LABEL, SendTo, moveInMenu, sendNames, sendRows } from "./SendTo";
+import { SEND_TO } from "@mini/sdk/sendTo";
+import { SendPanel, moveInMenu, sendNames, sendRows } from "./SendPanel";
+import { replySelection } from "./sendTo";
 import type { WhereAsk } from "./WhereFrom";
 import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
 import { hasReads } from "./whereFromReads";
@@ -125,7 +127,7 @@ export interface MessageMenuProps {
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "send" | "elsewhere" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; at?: { x: number; y: number }; /** Back from the panel this row opens: focus returns to it. */ back?: string };
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "send" | "elsewhere" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number }; /** Back from the panel this row opens: focus returns to it. */ back?: string };
 
 const pickedFor = (row: Element | null): Pick<MessageOverlay, "picked" | "words"> => { const words = pickedIn(row); return words ? { picked: words.text, words } : {}; };
 
@@ -282,12 +284,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     }
   };
   // Where the answer can go: read when the menu opens, not on every redraw. With nothing but another app there is no panel.
-  const ask = open && open.kind !== "fork" && what === "answer" && notes && text.trim() ? { c, chat: notes, text, sources, share: board, ...(open.picked ? { picked: open.picked } : {}), ...(door ? { team: door.team } : {}) } : null;
-  const places = useMemo(() => (ask ? sendRows(ask) : []), [!!ask, open?.picked, board, notes?.id, text]);
+  const ask = open && open.kind !== "fork" && what === "answer" && notes && text.trim() ? { c, chat: notes, itemId, text, sources, share: board, ...(open.part ? { picked: open.part } : {}), stay: () => { if (open.anchor.isConnected) open.anchor.focus({ preventScroll: true }); }, ...(door ? { team: door.team } : {}) } : null;
+  const places = useMemo(() => (ask ? sendRows(ask) : []), [!!ask, open?.part, board, notes?.id, text]);
   const label = `More actions for this ${what}`;
   return (
     <>
-      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")) }); }} /></span>
+      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")), ...(notes ? { part: replySelection(a.closest("[data-item]")) } : {}) }); }} /></span>
       {where && run && notes && <LazyWhereFrom c={c} run={run} reply={text} chat={notes} ask={where} item={answerRow} onClose={() => { setWhere(undefined); button.current?.querySelector("button")?.focus({ preventScroll: true }); }} />}
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "menu" ? "" : " wide"}`} data-seam-item={open.kind === "fork" ? undefined : itemId} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": open.kind === "send" ? "Send to" : open.kind === "elsewhere" ? "Ask in" : "Fork from here" })}>
@@ -338,12 +340,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
               )}
               {places.length === 1 ? (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { close(); places[0]?.run?.(); }}>
-                  <span class="l"><Icon name="send" size={13} />Send to another app…</span>
-                  {open.picked ? <span class="s">Just the part you selected</span> : null}
+                  <span class="l"><Icon name="send" size={13} />{SEND_TO}</span>
+                  {open.part ? <span class="s">Just the part you selected</span> : null}
                 </button>
               ) : places.length > 0 && (
                 <button type="button" role="menuitem" class="mrow" data-send-to="" aria-haspopup="dialog" onClick={() => setOpen({ ...open, kind: "send" })}>
-                  <span class="l"><Icon name="send" size={13} />{SEND_TO_LABEL}</span>
+                  <span class="l"><Icon name="send" size={13} />{SEND_TO}</span>
                   <span class="s">{sendNames(places)}</span>
                 </button>
               )}
@@ -377,7 +379,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
               </button>
             </>
           ) : open.kind === "send" && ask ? (
-            <SendTo ask={ask} rows={places} onBack={() => setOpen({ ...open, kind: "menu", back: "[data-send-to]" })} onClose={close} onResize={place} />
+            <SendPanel ask={ask} rows={places} onBack={() => setOpen({ ...open, kind: "menu", back: "[data-send-to]" })} onClose={close} onResize={place} />
           ) : open.kind === "elsewhere" ? elsewhere && (
             <AskElsewhere c={c} {...elsewhere} onBack={() => setOpen({ ...open, kind: "menu", back: ASK_ELSEWHERE_ROW })} onClose={close} onResize={place} />
           ) : (

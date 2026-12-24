@@ -184,8 +184,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
     );
   }
   const next = hand?.next;
-  // Records are what people can share while they try it; an app without any is the same for each of them anyway.
-  const together = Boolean(onSee && app && tablesOf(app.html).length);
+  const together = Boolean(onSee && app);
   const placed = open.some((c) => c.part && c.version === shown.version);
   // Most of them prefer the version that is not the one here.
   const best = pickLines(picks)[0], back = best && best.version === shown.other?.version ? had : undefined;
@@ -227,8 +226,8 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
         )}
         {!hand && ((onTell && !behind) || together) && (
           <div class="bd-team-newer">
-            <p class="muted small">{onTell && !behind ? "Teammates see it when they open Builder. To have someone look now, ask them." : "See what each of you adds to it."}</p>
-            {together && <Button size="sm" title="On the same records, live, as if the app was finished and shared" onClick={() => onSee?.(true)}>Try it together</Button>}
+            <p class="muted small">{onTell && !behind ? "Teammates see it when they open Builder. To have someone look now, ask them." : "See what each of you adds to it and selects in it."}</p>
+            {together && <Button size="sm" title="Live: you see what each other adds to it, and which part each other selects" onClick={() => onSee?.(true)}>Try it together</Button>}
             {onTell && !behind && <Button size="sm" onClick={onTell}>Ask a teammate to try it</Button>}
           </div>
         )}

@@ -12,8 +12,8 @@ afterEach(() => { act(() => render(null, root)); root.remove(); clearSeams(); re
 
 it("says nothing has crossed, then lists each pair as it crosses", () => {
   act(() => render(h(SeamsThisSession, {}), root));
-  expect(root.querySelector('[aria-label="Seams this session"]')).not.toBeNull();
-  expect(root.textContent).toContain("Nothing has crossed between panes yet");
+  expect(root.querySelector('[aria-label="What moved between panes this session"]')).not.toBeNull();
+  expect(root.textContent).toContain("Nothing has moved between panes yet");
   act(() => { recordSeam({ from: { app: "dev.mini.browser", item: "b1" }, to: { app: "dev.mini.notes", item: "n1" }, kind: "share", content: "link" }); });
   const rows = [...root.querySelectorAll("[data-seam-pair]")].map((n) => n.textContent);
   expect(rows).toHaveLength(1);
