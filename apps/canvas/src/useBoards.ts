@@ -40,6 +40,8 @@ export interface BoardsHost {
   /** This view's own id in Mini. */
   me(): string;
   setToast(text: string | null): void;
+  /** The same for something that was done. */
+  toastDone(text: string): void;
   explain(e: unknown): string;
 }
 
@@ -168,7 +170,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
       setAsking(null);
       if (!id) return;
       h.current.openBoard(id);
-      if (ops) h.current.setToast(`The team has a copy of “${name}” now. Yours is still on this device.`);
+      if (ops) h.current.toastDone(`The team has a copy of “${name}” now. Yours is still on this device.`);
     } catch (e) { setAsking(null); h.current.setToast(h.current.explain(e)); } finally { setBusy(false); }
   };
   /** Say what was removed, with Undo for a moment. */

@@ -1,6 +1,6 @@
 // Settings > MCP servers (PAR7/H25): the servers Mini connects to as a client. Consent is once per server.
 import { useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Pill, Select, Table, textPx, tidyPath } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Pill, Select, Table, tidyPath } from "@mini/kit";
 import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { contexts, mcpTick, vaultLocked, vaultTick } from "../../state";
@@ -63,10 +63,10 @@ export function McpServers(props: PageProps) {
             <Table<McpServer> rows={servers}
               empty={<SettingsNone icon="server" title="No servers yet" sub="A server gives the agent more tools, like Slack or Figma." />}
               columns={[
-                { key: "n", title: "Server", render: (s) => <span><b>{s.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
+                { key: "n", title: "Server", render: (s) => <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{s.name}</b><span class="muted mono" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
                 { key: "t", title: "Tools", render: (s) => (s.tools.length ? `${s.tools.length}` : <span class="muted">Not listed yet</span>) },
                 { key: "e", title: "Effect", render: (s) => EFFECT_TEXT[s.sideEffect] ?? s.sideEffect },
-                { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: textPx(11.5), color: "var(--danger)" }}>{s.error}</span>}</span> },
+                { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{s.error}</span>}</span> },
                 { key: "a", title: "", width: 150, align: "right", render: (s) => { const p = primaryAction(s); return p ? <Button size="sm" disabled={act.busy} onClick={() => press(s)}>{p.label}</Button> : null; } },
                 { key: "m", title: "", width: 44, align: "right", render: (s) => (
                   <RowMenu label={`Server ${s.name}`} items={[
@@ -93,8 +93,8 @@ export function McpServers(props: PageProps) {
       {consent && (
         <Dialog title={`Allow ${consent.name}?`} sub="You are asked once for each server." width={480} onClose={() => setConsent(undefined)}
           footer={<><Button onClick={() => setConsent(undefined)}>Cancel</Button><Button kind="primary" onClick={() => { const s = consent; setConsent(undefined); void run(s, "start"); }}>Allow and start</Button></>}>
-          <div style={{ fontSize: textPx(13.5) }}>{consentText(consent)}</div>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>If you later change what it runs, Mini asks again.</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>{consentText(consent)}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>If you later change what it runs, Mini asks again.</div>
         </Dialog>
       )}
       {editing && <ServerDialog {...editing} others={servers.map((s) => s.name)} onClose={() => setEditing(undefined)}
@@ -192,14 +192,14 @@ function PresetGuide({ preset, value, error, onPick, onOpenVault }: { preset: Mc
   const locked = vaultLocked.value === true;
   return (
     <div style={{ marginBottom: "var(--sp-3)" }}>
-      <div class="muted" style={{ fontSize: textPx(12.5) }}>{preset.blurb}</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{preset.blurb}</div>
       <ol class="set-sub">{preset.steps.map((s) => <li key={s}>{s}</li>)}</ol>
       {locked ? (
-        <div class="muted" style={{ fontSize: textPx(12.5) }}>Unlock your Vault to pick your {preset.tokenLabel}. <Button onClick={onOpenVault}>Open Vault</Button>{error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Unlock your Vault to pick your {preset.tokenLabel}. <Button onClick={onOpenVault}>Open Vault</Button>{error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}</div>
       ) : items.error && !items.data ? (
-        <><ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot read your Vault" safe="Nothing was changed." />{error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}</>
+        <><ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot read your Vault" safe="Nothing was changed." />{error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}</>
       ) : items.data && items.data.length === 0 ? (
-        <div class="muted" style={{ fontSize: textPx(12.5) }}>Your Vault has no keys or logins yet. Save your {preset.tokenLabel} there first. <Button onClick={onOpenVault}>Open Vault</Button>{error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Your Vault has no keys or logins yet. Save your {preset.tokenLabel} there first. <Button onClick={onOpenVault}>Open Vault</Button>{error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}</div>
       ) : (
         <Select label={preset.tokenLabel} value={value} onChange={onPick} invalid={!!error} hint={error || undefined}
           options={[{ value: "", label: "Choose an item" }, ...(items.data ?? []).map((i) => ({ value: i.id, label: i.title }))]} />
@@ -214,8 +214,8 @@ function WorkspaceFence({ picked, onChange }: { picked: string[]; onChange: (ids
   const all = [...choices, ...picked.filter((id) => !choices.some((c) => c.id === id)).map((id) => ({ id, label: id }))];
   return (
     <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-      <legend style={{ fontSize: textPx(12.5), fontWeight: "var(--fw-semibold)" }}>Which workspaces' agents get an ID</legend>
-      <div class="muted" style={{ fontSize: textPx(12) }}>{fenceText(picked, all)}. Each ID also names the workspace, so the server can see where the agent was working.</div>
+      <legend style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)" }}>Which workspaces' agents get an ID</legend>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{fenceText(picked, all)}. Each ID also names the workspace, so the server can see where the agent was working.</div>
       {all.map((c) => (
         <Checkbox key={c.id} checked={picked.includes(c.id)} label={c.label}
           onChange={(on) => onChange(on ? [...picked, c.id] : picked.filter((x) => x !== c.id))} />

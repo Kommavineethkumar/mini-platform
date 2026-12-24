@@ -60,6 +60,9 @@ export interface ShelfNeeds {
 export interface Shelf {
   /** For the open file's More menu. */
   rows: (path: string) => MoreRow[];
+  /** What this device knows of `path` and the team: shared by the person, or a copy of what a teammate shared. */
+  about: (path: string) => Promise<{ id: string; team: string; at: number; by?: string }[]>;
+  open: (id: string) => void;
   /** For the folder's. */
   folderRows: MoreRow[];
   /** What is new in Shared files, in words, for the button of the menu that holds it: empty for nothing, left out without a team. */
@@ -262,7 +265,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
       } : undefined }} />;
   };
 
-  if (!team || scopeKey === undefined) return { rows: () => [], folderRows: [], many: undefined, found: () => null, asked, hear: words.hear, layer: wordsLayer(async () => { throw new ShelfProblem(OFFLINE); }) };
+  if (!team || scopeKey === undefined) return { rows: () => [], about: async () => [], open: () => {}, folderRows: [], many: undefined, found: () => null, asked, hear: words.hear, layer: wordsLayer(async () => { throw new ShelfProblem(OFFLINE); }) };
 
   const theirs = (): Device => { if (!device) throw new ShelfProblem(OFFLINE); return device; };
   /** Which version of a file the person has a copy of, or none again. */
@@ -402,6 +405,12 @@ export function useShelf(needs: ShelfNeeds): Shelf {
   };
   return {
     rows: (path) => readOnly ? [] : [{ key: "share-file", label: `Share with ${name}…`, icon: "share", onSelect: () => setOpen({ of, kind: "share", path }) }],
+    about: async (path) => {
+      if (!device || !files.length) return [];
+      const [mine, saved] = await Promise.all([device.read("mine"), device.read("kept")]);
+      return files.flatMap((f) => f.by.id === me?.id ? mine[f.id]?.path === path ? [{ id: f.id, team: name, at: f.at }] : [] : saved[f.id]?.path === path ? [{ id: f.id, team: name, at: f.at, by: f.by.name }] : []);
+    },
+    open: (id) => setOpen({ of, kind: "shelf", pick: id }),
     folderRows: [{ key: "shelf", label: "Shared files", icon: "users", ...(settled && news ? { sub: news } : {}), onSelect: () => setOpen({ of, kind: "shelf" }) }],
     news: newsWords(fresh, newNeeds.length),
     many: readOnly ? undefined : { label: `Share with ${name}…`, open: (paths, done) => setOpen({ of, kind: "many", paths, done }) },

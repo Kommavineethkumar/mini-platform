@@ -10,7 +10,8 @@ import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
-import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
+import { TALLY_BAR, TALLY_BAR_GAP, TALLY_GAP, TALLY_SIZE, tallyWidth, type ShownTally } from "./tallies";
+import { markFits, nameLimit } from "./frameStands";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
@@ -24,6 +25,7 @@ import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
+import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
 import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
@@ -78,6 +80,8 @@ export interface Scene {
   loops?: ReadonlySet<ShapeId>;
   /** Frame tallies (Labs): what each frame holds, drawn after its name (tallies.ts). */
   tallies?: ReadonlyMap<ShapeId, ShownTally>;
+  /** Frames with a mark beside their name (FrameState.tsx): the name ends early enough to leave it room. */
+  marked?: ReadonlySet<ShapeId>;
   /** Sprout (Labs): the "+" buttons round the one selected shape, the one under the pointer, and what it would add (sprout.ts). */
   sprout?: { buttons: readonly SproutButton[]; hot: Dir | null; ghost: SproutGhost | null };
   /** Turn (Labs, turn.ts): the corner whose turning zone the pointer is in, and the way out from the shape there. */
@@ -132,6 +136,8 @@ export interface Scene {
   sway?: number;
   /** Follow the flow (Labs, flow.ts): where the selection leads, drawn as moving dots and step numbers. Live board only. */
   flow?: FlowLook | null;
+  /** A thing in hand over a timeline (timelineDraw.ts): the columns it would settle on, and their date beside it. Live board only. */
+  aim?: TimelineAim | null;
   /** Keeping the board in step (Labs, boardInStep.ts): parts just brought in from the app, outlined in the accent as it fades (1 to 0). Live board only. */
   lit?: ReadonlyMap<ShapeId, number>;
 }
@@ -198,23 +204,32 @@ export function readoutBox(px: number, py: number, w: number, h: number, size: {
   return { x: Math.max(READOUT_EDGE, Math.min(sx, size.w - w - READOUT_EDGE)), y: Math.max(READOUT_EDGE, Math.min(sy, size.h - h - READOUT_EDGE)) };
 }
 
-/** The size pill beside the pointer, in screen pixels: the same size at every zoom, and kept inside the board. */
-function drawReadout(g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"]>, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) {
+/** A small pill of words, in screen pixels: the same size at every zoom. `at` says where its top-left corner goes for its size. */
+function drawPill(g: CanvasRenderingContext2D, text: string, at: (w: number, h: number) => { x: number; y: number }, alpha: number | undefined, size: { dpr: number }, pal: Palette) {
   g.save();
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
-  if (r.alpha !== undefined) g.globalAlpha = r.alpha;
+  if (alpha !== undefined) g.globalAlpha = alpha;
   g.font = `600 11px ${pal.font}`;
-  const w = g.measureText(r.text).width + 12, h = 20;
-  const { x, y } = readoutBox((r.at.x - vp.x) * vp.zoom, (r.at.y - vp.y) * vp.zoom, w, h, size, r.finger);
+  const w = g.measureText(text).width + 12, h = 20, { x, y } = at(w, h);
   g.fillStyle = pal.ink;
   g.beginPath();
   if (typeof g.roundRect === "function") g.roundRect(x, y, w, h, h / 2); else g.rect(x, y, w, h);
   g.fill();
   g.fillStyle = pal.ground;
-  g.textBaseline = "middle";
-  g.fillText(r.text, x + 6, y + h / 2);
+  g.textAlign = "left"; g.textBaseline = "middle";
+  g.fillText(text, x + 6, y + h / 2);
   g.restore();
 }
+/** The size pill beside the pointer, kept inside the board. */
+const drawReadout = (g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"]>, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) =>
+  drawPill(g, r.text, (w, h) => readoutBox((r.at.x - vp.x) * vp.zoom, (r.at.y - vp.y) * vp.zoom, w, h, size, r.finger), r.alpha, size, pal);
+/** The date of a thing in hand over a timeline: just above it, or below it at the top edge of the board. */
+const AIM_GAP = 6;
+const drawAimWords = (g: CanvasRenderingContext2D, a: TimelineAim, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) =>
+  drawPill(g, a.words, (w, h) => {
+    const x = (a.box.x - vp.x) * vp.zoom, y = (a.box.y - vp.y) * vp.zoom, over = y - h - AIM_GAP;
+    return { x: Math.max(READOUT_EDGE, Math.min(x, size.w - w - READOUT_EDGE)), y: over >= READOUT_EDGE ? over : Math.min(y + a.box.h * vp.zoom + AIM_GAP, size.h - h - READOUT_EDGE) };
+  }, undefined, size, pal);
 
 /** A shape no longer on the board, as it was last drawn: a box by its world transform, a connector by its line. */
 export type Departed =
@@ -481,15 +496,20 @@ export function hairline(css: number, zoom: number, dpr: number): number {
  * Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. `up` (0..1)
  * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
  */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
-  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch); return; }
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false) {
+  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked); return; }
   // Keeping the board in step (Trail, Labs; boardInStep.ts): a part no longer in the app is dimmed and says so.
   g.save();
   g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * NOT_IN_APP_ALPHA;
-  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch);
+  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked);
   g.restore();
   drawNotInApp(g, s, m, pal, zoom);
 }
+
+/** What a timeline is drawn with: this frame's hairline, its whole screen pixels (not for a turned frame) and its measured words. */
+const penOf = (g: CanvasRenderingContext2D, line: number, plain: boolean): Pen => ({
+  line, x: (v) => (plain ? crispAt(v, "x", line) : v), y: (v) => (plain ? crispAt(v, "y", line) : v), width: (t) => cachedTextWidth(g, t),
+});
 
 /** The outline of the shape a line in hand joins when let go, in screen pixels. */
 const JOIN_LINE = 3;
@@ -513,7 +533,7 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
   g.restore();
 }
 
-function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground) {
+function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false) {
   const card = editing ? undefined : cardOf(s), thing = editing || card ? null : thingOf(s, thingsNow?.shared === true);
   if ((card || thing) && Math.max(s.w, s.h) * zoom >= 16) {
     g.save();
@@ -582,6 +602,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
+  // A timeline (Labs, timelineDraw.ts): its ruler, its columns and today, on the frame and under what stands on it.
+  if (s.timeline !== undefined && maxPx >= 40) drawTimeline(g, s, exact, pal, zoom, penOf(g, line, plain));
   // While a frame is being named, the field stands where its name is drawn.
   if (s.kind === "frame" && zoom >= FRAME_NAME_ZOOM && !editing) {
     g.fillStyle = pal.muted;
@@ -589,7 +611,9 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.textBaseline = "bottom";
     // A long name ends in "…" at its frame's right side, so it never runs over the next frame's; on the board it has a
     // patch of ground under it, as a grid dot over a letter reads as an accent.
-    const name = nameWithin(s.text || FRAME_LABEL.fallback, Math.max(s.w, 48 / zoom), (t) => cachedTextWidth(g, t)), foot = crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0);
+    const after = marked && tally ? tallyWidth(tally, (cachedTextWidth(g, String(tally.total)) * zoom * TALLY_SIZE) / FRAME_LABEL.size) : 0;
+    const room = marked && markFits(s.w * zoom, after) ? nameLimit(s.w * zoom, after) / zoom : Math.max(s.w, 48 / zoom);
+    const name = nameWithin(s.text || FRAME_LABEL.fallback, room, (t) => cachedTextWidth(g, t)), foot = crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0);
     if (px) { g.fillStyle = patch; g.fillRect(exact.x, foot - (FRAME_LABEL.size + 1) / zoom, cachedTextWidth(g, name) + 2 / zoom, (FRAME_LABEL.size + 1) / zoom); g.fillStyle = pal.muted; }
     g.fillText(name, exact.x, foot);
     if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
@@ -635,7 +659,7 @@ function drawTally(g: CanvasRenderingContext2D, t: ShownTally, x: number, y: num
   g.fillText(text, at, y);
   const colours = t.parts.filter((p) => p.fill !== "none");
   if (colours.length > 1) {
-    const bx = at + cachedTextWidth(g, text) + 6 * k, by = y - (TALLY_SIZE * 0.5 + TALLY_BAR.h / 2) * k;
+    const bx = at + cachedTextWidth(g, text) + TALLY_BAR_GAP * k, by = y - (TALLY_SIZE * 0.5 + TALLY_BAR.h / 2) * k;
     const w = TALLY_BAR.w * k, h = TALLY_BAR.h * k, sum = colours.reduce((a, p) => a + p.n, 0);
     g.save();
     g.beginPath();
@@ -1250,11 +1274,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (a) {
       g.save();
       g.globalAlpha = a.alpha * dim;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id));
       g.restore();
       return;
     }
-    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
+    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id));
     if (scene.crisp && zoom >= 0.22 && s.mind?.folded === true) drawFolded(g, layout, id, s, m, pal, patchOf(s), zoom, dpr);
   };
   for (const id of list) {
@@ -1264,6 +1288,10 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const alpha = (quiet ? hushAlpha : 1) * (faded ? focused.alpha : 1);
     if (alpha < 1) { g.save(); g.globalAlpha = alpha; }
     paintOne(id, p, s, alpha);
+    if (scene.aim?.frame === id && isBox(s)) {
+      const m = p ? p.m : layout.transform(id);
+      if (m) { g.save(); g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); drawAim(g, s, { x: 0, y: 0, w: s.w, h: s.h }, scene.aim, pal); g.restore(); }
+    }
     // The lines round named groups lie on the frame, under its cards. While something in it is in hand they follow the cards.
     if (s.kind === "frame") { const kids = tree.children.get(id) ?? []; for (const r of hasMoved && kids.some((k) => moved.has(k)) ? ringsOf(doc, kids, boundsOf, lineOf) : layout.rings(id)) drawRing(g, r, pal); }
     if (alpha < 1) g.restore();
@@ -1416,6 +1444,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.fillStyle = pal.sel; g.fillRect(m.x, m.y, m.w, m.h);
     g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.strokeRect(m.x, m.y, m.w, m.h);
   }
+  if (scene.aim) drawAimWords(g, scene.aim, vp, size, pal);
   if (scene.readout) drawReadout(g, scene.readout, vp, size, pal);
   px = null;
   return list.length;

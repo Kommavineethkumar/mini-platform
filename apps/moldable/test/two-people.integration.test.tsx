@@ -9,7 +9,9 @@ import { newSnippet, type SnippetKind } from "../src/core/notebook";
 import { openTeamBook, PAGES_ROOM, type TeamBook } from "../src/teamBook";
 import { runKey } from "../src/core/pageRuns";
 import { PINS_ROOM } from "../src/teamPins";
-import { VIEWS_ROOM } from "../src/teamViews";
+import { TOGETHER_TEMPLATES } from "../src/core/samples";
+import { openTeamValue, valueRoom } from "../src/teamValue";
+import { openTeamViews, VIEWS_ROOM } from "../src/teamViews";
 import { team, until } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.moldable";
@@ -419,4 +421,67 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     raw.close();
     for (const p of [asha, ben, vic]) p.close();
   }, 120_000);
+
+  it("Asha and Ben use one view together, Vic looks on, what waited offline arrives, and she clears it", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const source = TOGETHER_TEMPLATES.find((x) => x.id === "bring")?.source ?? "";
+    // Asha shares it from another of her windows; sharing from the page itself is in the test before.
+    const views = await openTeamViews(minis[0].collab);
+    const key = await views.share("abcdef12", { title: "Picnic", about: "", source, together: true });
+    const raw = await minis[2].collab.room<{ value: unknown }>(valueRoom(key), { presenceMs: 0 });
+    const pages = { asha: await openPage(minis[0], "Tools", "Picnic"), ben: await openPage(minis[1], "Tools", "Picnic"), vic: await openPage(minis[2], "Tools", "Picnic") };
+    const rows = (page: typeof pages.asha) => [...page.root.querySelectorAll<HTMLElement>(".sf-pick")].map((p) => [".sf-pick-label", ".sf-pick-detail"].map((c) => p.querySelector(c)?.textContent).join(": "));
+    const shows = (who: keyof typeof pages, ...want: string[]) => until(`${who}: ${want}`, () => same(rows(pages[who]).sort(), [...want].sort()), 60_000).catch((e) => { throw new Error(`${e.message}\n${pages[who].root.textContent}`); });
+    const pick = async (who: keyof typeof pages, label: string) => { (await until(label, () => [...pages[who].root.querySelectorAll<HTMLButtonElement>("button.sf-pick")].find((b) => b.querySelector(".sf-pick-label")?.textContent === label))).click(); };
+    const add = async (who: keyof typeof pages, what: string) => {
+      const f = await until("the field", () => pages[who].root.querySelector<HTMLInputElement>(".sf-pick-ask input"));
+      f.value = what; f.dispatchEvent(new Event("input", { bubbles: true }));
+      await until("a button to press", () => pages[who].find("Add"));
+      f.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await until("the field to be empty", () => !f.value);
+    };
+    for (const page of Object.values(pages)) {
+      page.link(key);
+      await page.says("Add a copy and turn it on to use it with them.");
+      expect(page.find("Open together")).toBeUndefined();
+      await page.press("Add a copy");
+      (await until("the switch", () => page.root.querySelector<HTMLButtonElement>('[role="switch"][aria-label^="Picnic"]'))).click();
+      await page.press("Open together");
+      await page.says("Nothing here yet.");
+      expect(page.named()).toEqual({ key, title: "Picnic" });
+    }
+    expect(raw.entries()).toEqual([]);
+
+    // Both add at once and both stay; each sees who took what, and Vic can press nothing.
+    await Promise.all([add("asha", "Cake"), add("ben", "Plates")]);
+    for (const who of ["asha", "ben", "vic"] as const) await shows(who, "Cake: Nobody yet", "Plates: Nobody yet");
+    await pick("ben", "Cake");
+    await shows("asha", "Cake: Ben brings it", "Plates: Nobody yet"); await shows("vic", "Cake: Ben brings it", "Plates: Nobody yet"); await shows("ben", "Cake: You bring it", "Plates: Nobody yet");
+    expect(pages.vic.root.querySelectorAll("button.sf-pick, .sf-pick-ask")).toHaveLength(0);
+    expect(pages.vic.root.textContent).toContain("You can see this, but not change it.");
+    const look = await openTeamValue(minis[2].collab, key);
+    await expect(look.change(new Map([["k/forged", 1]]))).rejects.toThrow("Your access is view only");
+    look.close();
+
+    // Without the Portal it waits, and says so; back again, it is there for everyone.
+    await stopPortal();
+    await pick("ben", "Plates");
+    await pages.ben.says("You are offline. Your changes wait for a connection.", 60_000);
+    await startPortal();
+    for (const who of ["asha", "vic"] as const) await shows(who, "Cake: Ben brings it", "Plates: Ben brings it");
+    await until("nothing to wait", () => !pages.ben.root.textContent?.includes("offline"), 60_000);
+
+    // Only she may clear it. The view stays, and stopping leaves nothing behind either.
+    expect(pages.ben.find("Clear what the team put in…")).toBeUndefined();
+    await until("Asha to be back", () => !pages.asha.root.textContent?.includes("offline"), 60_000);
+    await pages.asha.press("Clear what the team put in…"); await pages.asha.inDialog("Clear for everyone");
+    await until("an empty room", () => raw.entries().length === 0, 30_000);
+    await pages.ben.says("Nothing here yet.", 30_000);
+    await add("ben", "Forks"); await shows("asha", "Forks: Nobody yet");
+    await pages.asha.press("Stop sharing…"); await pages.asha.inDialog("Stop sharing");
+    await pages.ben.says("That view is no longer shared", 30_000);
+    await until("an empty room again", () => raw.entries().length === 0, 30_000);
+    raw.close(); views.close();
+    for (const p of Object.values(pages)) p.close();
+  }, 300_000);
 });

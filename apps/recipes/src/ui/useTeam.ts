@@ -2,8 +2,9 @@
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { type Recipe, KEY } from "../core";
+import { type Recipe, type RecipeInput, KEY } from "../core";
 import { type Offer, type Suggestion, personName } from "../suggestions";
+import { type TeamAsk, askedFor } from "../teamAsks";
 import type { NewResult, TeamResult } from "../teamResults";
 import type { TeamRunner } from "../teamRuns";
 import { type DealtWith, keepDealt, readDealt } from "../teamReady";
@@ -28,6 +29,8 @@ export interface Team {
   results: TeamResult[];
   /** Who runs what, whoever said so last first. */
   runners: TeamRunner[];
+  /** What people ask the team, newest first, each with its answers. */
+  asks: TeamAsk[];
   /** This person's name, as teammates see it. */
   me: string;
   /** The keys of the shared recipes this person said on this computer that they run. */
@@ -54,6 +57,11 @@ export interface Team {
   /** Say that this person runs `item`, and `when` in words. */
   tellRuns(item: TeamRecipe, when: string): Promise<void>;
   stopRuns(item: TeamRecipe): Promise<void>;
+  /** Ask the team for what goes in one input of a recipe, in place of the person's own `instead`. */
+  ask(recipe: Recipe, input: RecipeInput, text: string, instead: readonly TeamAsk[]): Promise<void>;
+  stopAsking(a: TeamAsk): Promise<void>;
+  reply(a: TeamAsk, text: string): Promise<void>;
+  takeBack(a: TeamAsk): Promise<void>;
   /** Remember that `copy` holds what `item` shares now. */
   added(item: TeamRecipe, copy: Recipe): Promise<void>;
   /** Put a link back as it was, after an update is undone. */
@@ -98,6 +106,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const results = useMemo(() => room?.results() ?? [], [room, version]);
 
   const runners = useMemo(() => room?.runners() ?? [], [room, version]);
+  const asks = useMemo(() => room?.asks() ?? [], [room, version]);
 
   // Read together: what was told is only out of date for someone whose copies are known.
   const [read, setRead] = useState<{ id: string; links: TeamLinks; told: ReadonlySet<string>; dealt: DealtWith }>({ id: "", links: {}, told: NONE, dealt: NOTHING });
@@ -123,7 +132,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const status = room?.status();
   const phase = (here && !room) || status === "access-removed" || status === "closed" ? "failed" : !room || status === "loading" ? "opening" : "open";
   return {
-    id, phase, items, links, suggestions, results, runners,
+    id, phase, items, links, suggestions, results, runners, asks,
     me: personName(scope.self?.name) || "A teammate",
     linked: read.id === id,
     told: read.id === id ? read.told : NONE,
@@ -147,6 +156,10 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     stopResult: async (r) => ready().stopResult(r.key),
     tellRuns: async (item, when) => { await ready().tellRuns(item.key, when); await mark(item, true); },
     stopRuns: async (item) => { await ready().stopRuns(item.key); await mark(item, false); },
+    ask: async (recipe, input, text, instead) => ready().ask(text, askedFor(recipe, input), instead.map((a) => a.key)),
+    stopAsking: async (a) => ready().stopAsking(a.key),
+    reply: async (a, text) => ready().reply(a.key, text),
+    takeBack: async (a) => ready().takeBack(a.key),
     added: (item, copy) => keep(copy, { key: item.key, digest: item.digest, copy: recipeDigest(copy) }),
     relink: (recipe, { key, digest, copy }) => keep(recipe, { key, digest, copy }),
   };

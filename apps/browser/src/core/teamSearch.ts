@@ -21,7 +21,7 @@ export function searchTeam(l: TeamLists, words: readonly string[]): TeamHits {
   const only = new Map<string, ReadonlySet<string>>();
   const groups = l.groups.filter((g) => {
     if (has(g.name, g.by.name)) return true;
-    const own = g.pages.filter((p) => has(g.name, g.by.name, teamPageName(p), p.url, p.by.name));
+    const own = g.pages.filter((p) => has(g.name, g.by.name, teamPageName(p), p.url, p.quote, p.by.name));
     if (own.length) only.set(g.id, new Set(own.map((p) => p.id)));
     return own.length > 0;
   });
