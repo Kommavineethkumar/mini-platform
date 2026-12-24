@@ -171,6 +171,23 @@ describe("in the review panel", () => {
     expect(field()).toBeNull();
   });
 
+  it("shows the words again when the round is closed while they are being written", async () => {
+    const asha = await open(reviewMini(space, portal, "Asha")), copied: string[] = [];
+    askFor(["Ben"]);
+    const ben = await open(reviewMini(space, portal, "Ben"));
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => { copied.push(t); });
+    await ben.press("Needs changes…");
+    await ben.type(ben.root.querySelector("#look-line"), "Shorter title please");
+    await asha.press("Close this round");
+    await ben.says("Your answer was not sent, because this round was closed:");
+    expect(part(ben)).toContain("Shorter title please");
+    expect(part(asha)).not.toContain("Shorter title please");
+    await ben.press("Copy");
+    expect(copied).toEqual(["Shorter title please"]);
+    await ben.press("Put away");
+    expect(part(ben)).not.toContain("Shorter title please");
+  });
+
   it("keeps the words when a second press comes while the first is on its way and is refused", async () => {
     askFor(["Ben"]);
     const mini = reviewMini(space, portal, "Ben"), ben = await open(mini);

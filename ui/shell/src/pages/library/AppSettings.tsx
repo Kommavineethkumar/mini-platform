@@ -37,6 +37,7 @@ import { recentUpdate, updateNote, withUpdateMarks } from "./trialTouch";
 import { UpdateTrialNote } from "./UpdateTrialNote";
 import { UNDRAWN_RESTORE_BUTTON, restorableUndrawn, restoreStopStays, undrawnAreas, undrawnLedgerText, undrawnRestoreStopped, undrawnRestoredText, undrawnText } from "./areasNote";
 import type { RestoreStop } from "./areasNote";
+import { AgentUseSection } from "../settings/AgentApps";
 import { restoreRefusal, type LedgerAreas } from "../settings/trustLogic";
 import { humanError } from "../common/errors";
 import { tellAccess, withTold } from "../../frame/touchTold";
@@ -480,7 +481,7 @@ export function AppSettings(props: {
 
         {props.openLabs && labCount > 0 && (
           <div data-app-section="labs"><Section title="Experiments" sub={`New ideas for ${m.name}, each with its own switch.`}>
-            <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+            <div class="card app-labs" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
               <SettingRow first title={labCount === 1 ? "1 experiment in Labs" : `${labCount} experiments in Labs`} control={<Button onClick={() => props.openLabs?.(a.id)}>See experiments</Button>} />
             </div>
           </Section></div>
@@ -498,6 +499,7 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
+        <AgentUseSection app={{ id: a.id, name: m.name, actions: m.actions }} />
         {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
         </>}
       </Body>

@@ -13,7 +13,7 @@
 // What a card draws has been through the shared redaction function as on the sidebar; while Mini is locked there is none.
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, widgetThemeAttrs, type WgActions, type WgData } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, widgetThemeAttrs, type WgActions, type WgData, useExit } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } from "@mini/types";
 import { WidgetIcon } from "./widgetIcon";
 import { announce } from "../state/announce";
@@ -52,7 +52,7 @@ const TRAFFIC: Box = { x: 0, y: 0, w: 80, h: 40 };
 
 const rectOf = (el: Element): Box => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
 /** Those that can be seen: a view that is open and not in front keeps its frame, unseen, in its place. */
-const seen = (sel: string): Box[] => [...document.querySelectorAll(sel)].filter((el) => getComputedStyle(el).visibility !== "hidden").map(rectOf).filter((b) => b.w > 0 && b.h > 0);
+const seen = (sel: string): Box[] => [...document.querySelectorAll(sel)].filter((el) => !el.hasAttribute("data-exit") && getComputedStyle(el).visibility !== "hidden").map(rectOf).filter((b) => b.w > 0 && b.h > 0);
 const nativePages = (): Box[] => seen("iframe[data-native]");
 function standing(): Box[] {
   const notices = restingToasts();
@@ -252,6 +252,7 @@ function useMover(w: KeptWidget, desk: Desk, card: { current: HTMLElement | null
 
 function KeptCard({ w, desk, behind, tight }: { w: KeptWidget; desk: Desk; behind: boolean; tight: boolean }) {
   const ref = useRef<HTMLElement>(null);
+  useExit(ref);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const { said, say, clear } = useSaid();
   const mover = useMover(w, desk, ref);

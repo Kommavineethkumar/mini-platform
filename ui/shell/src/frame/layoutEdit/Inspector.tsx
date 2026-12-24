@@ -3,7 +3,7 @@
 // with the draft's values on top so an edit shows at once. Numbers are typed or scrubbed (drag the letter: 1 px per 2 px, ⇧ ×10).
 import { Fragment } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-import { formatShortcut } from "@mini/kit";
+import { formatShortcut, useLeaving } from "@mini/kit";
 import { LIMITS, patchOverride, type RegionInfo, type RegionOverride } from "@mini/types/layoutEdit";
 import {
   TOPBAR_ACTION_PREFIX, lockedKeys, canHideShell, draft, hooks, overrideOf, pageEditing, scope, sendPatch, targetOf, inspectorDock, patchRegion, preview, resetRegion, selection, setInspectorDock, toggleHidden,
@@ -134,6 +134,7 @@ function Empty() {
 }
 
 export function Inspector() {
+  const leaving = useLeaving<HTMLElement>();
   const dock = inspectorDock.value;
   const sel = selection.value;
   const d = draft.value;
@@ -159,7 +160,7 @@ export function Inspector() {
     apply(sel, { order: cur + delta });
   };
   return (
-    <aside class={`ed-ui ed-mat ed-insp ${pageEditing.value ? "floating beside" : dock}`} data-mle-ui="" aria-label="Inspector"
+    <aside ref={leaving} class={`ed-ui ed-mat ed-insp ${pageEditing.value ? "floating beside" : dock}`} data-mle-ui="" aria-label="Inspector"
       style={pageEditing.value && scope.value.kind === "pane" ? besidePane(scope.value.itemId) ?? undefined : undefined}>
       <div class="hd">
         <div style={{ flex: 1, minWidth: 0 }}>
