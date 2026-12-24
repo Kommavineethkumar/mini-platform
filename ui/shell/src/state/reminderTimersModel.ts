@@ -59,8 +59,9 @@ export const NOTICE_MS = 60_000;
 /** What a reminder that has just come says, when a notice from `appId` is one; anything else is null. */
 export const remindedOf = (appId: string | undefined, text: string): string | null => (appId === REMINDERS_APP && text.startsWith("Reminder: ") && text.length > 10 ? text.slice(10) : null);
 
-/** What "Again in 10 min" sets. An unnamed timer is called after its length, so it takes the new one. */
-export const againInput = (text: string, now: number, about?: ReminderAbout) => ({ ...(about ? { about } : {}), text: text.replace(/^\d+-(?:minute|hour) timer is up$/, "10-minute timer is up"), at: new Date(now + AGAIN_MS).toISOString() });
+export const HOUR_MS = 60 * 60_000;
+/** What "Again in 10 min" and "In 1 hour" set. An unnamed timer is called after its length, so it takes the new one. */
+export const againInput = (text: string, now: number, about?: ReminderAbout, wait: number = AGAIN_MS) => ({ ...(about ? { about } : {}), text: text.replace(/^\d+-(?:minute|hour) timer is up$/, wait === HOUR_MS ? "1-hour timer is up" : "10-minute timer is up"), at: new Date(now + wait).toISOString() });
 
 /** True for the event that says a reminder was set, taken off or shown, whoever did it. */
 export function remindersChanged(ev: MiniEvent): boolean {
