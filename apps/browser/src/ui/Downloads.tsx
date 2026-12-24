@@ -12,6 +12,7 @@ import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
+import { ProjectOnlyRow, useProjectOnly } from "./ProjectOnly";
 import { fileSize, groupByDay, isFreshDownload } from "../core/downloadDays";
 import { DOWNLOAD_FILTERS, downloadFilterCounts, downloadKind, emptyFilterTitle, filterDownloads, type DownloadFilter } from "../core/downloadKinds";
 
@@ -21,7 +22,19 @@ const KIND_ICON = { documents: "doc", images: "image", media: "play", archives: 
 /** The search and kind chips show once the list is long enough to need them. */
 const FILTERS_FROM = 4;
 
+/** The addresses a download is of: the file's, and the page it started from while that is known. One from a private tab is in no project. */
+const pagesOf = (d: Download): readonly (string | undefined)[] => (d.private ? [] : [d.url, d.pageUrl]);
 const hasLocation = (d: Download) => !!d.path && d.state === "completed";
+
+/** The letters of a long name that always show: its ending, which says what kind of file it is and which of several. */
+const NAME_END = 14;
+/** A file's name on one line. A long one gives way in its middle: "a very long file na…2026 final 2.docx". */
+function FileName({ name }: { name: string }) {
+  const letters = [...name];
+  if (letters.length <= 2 * NAME_END) return <div class="dl-name" dir="auto" title={name}>{name}</div>;
+  // Two parts for the eye; one unbroken name for a screen reader, a search in the page and a copy.
+  return <div class="dl-name dl-name-long" dir="auto" title={name}><span>{letters.slice(0, -NAME_END).join("")}</span><span>{letters.slice(-NAME_END).join("")}</span></div>;
+}
 
 /** What left the list, in words. The files themselves stay where they were saved. */
 export const takenText = (rows: readonly Download[]): string =>
@@ -29,12 +42,14 @@ export const takenText = (rows: readonly Download[]): string =>
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
+  // Labs, Projects: only what was downloaded in the project the person is in. The search and the kinds then work inside it.
+  const project = useProjectOnly(list, pagesOf);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<DownloadFilter>("all");
   const searchBox = useRef<HTMLInputElement>(null);
   const filtering = list.length >= FILTERS_FROM;
-  const counts = downloadFilterCounts(list, filtering ? query : "");
-  const shown = filtering ? filterDownloads(list, kind, query) : list;
+  const counts = downloadFilterCounts(project.list, filtering ? query : "");
+  const shown = filtering ? filterDownloads(project.list, kind, query) : project.list;
   const chips = DOWNLOAD_FILTERS.filter(f => f.id === "all" || f.id === kind || counts[f.id] > 0);
   // Rows close up when one is removed; another kind is another list. Every match is named, not only those drawn so far.
   const rowsBox = useRef<HTMLDivElement>(null);
@@ -58,7 +73,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   // The row whose "More" is open. It opens in the row itself: the list is a menu, and a second menu over it would close it.
   const [more, setMore] = useState<string>();
   const closeMore = (id: string) => { setMore(undefined); rowsBox.current?.querySelector<HTMLElement>(`[data-more-for="${CSS.escape(id)}"] button`)?.focus({ preventScroll: true }); };
-  const finished = list.filter(d => d.state !== "started");
+  // Clear takes the whole list, or, while only the project's downloads show, just the ones that show.
+  const finished = (project.on ? shown : list).filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
   const retrying = retryingDownloads.value;
@@ -103,7 +119,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
-  useListMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}` });
+  useListMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}\u0001${project.on}` });
   const historyError = useRef<HTMLDivElement>(null);
   const retryFocus = useRef<{ from: HTMLElement; atHeading?: boolean }>();
   const retryButton = () => historyError.current?.querySelector("button");
@@ -234,7 +250,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     clearDownloads(finished);
     const after = downloads.peek();
     noteTaken(before);
-    if (focused && after !== before && after.every(d => d.state === "started")) {
+    if (focused && after !== before && (project.on || after.every(d => d.state === "started"))) {
       dismissFocus.current = { trigger, neighbours: [] };
     }
   };
@@ -256,7 +272,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         <h2 ref={heading} tabIndex={-1}
           onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</h2>
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
-        {finished.length > 0 && <Button size="sm" kind="ghost" onClick={clearFrom}>Clear</Button>}
+        {finished.length > 0 && <Button size="sm" kind="ghost" label={project.on ? `Clear these: ${finished.length.toLocaleString()} from ${project.name}` : undefined} onClick={clearFrom}>{project.on ? "Clear these" : "Clear"}</Button>}
       </div>
       {taken && <p class="dl-undo" role="status">
         <span class="dl-undo-t">{takenText(taken.rows)}</span>
@@ -268,6 +284,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
           action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory(retryButton()) }} />
       </div>}
+      <ProjectOnlyRow project={project} noun={["download", "downloads"]} />
       {filtering && <div class="dl-filter">
         <span class="dl-find">
         <input ref={searchBox} type="search" class="dl-search" placeholder="Search downloads" aria-label="Search downloads by file name or site"
@@ -281,7 +298,9 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           </button>)}
         </fieldset>}
       </div>}
-      {filtering && shown.length === 0 && <EmptyPanel size="compact" icon="search" title={emptyFilterTitle(kind, query)}
+      {project.on && shown.length === 0 && <EmptyPanel size="compact" icon="download" title={project.list.length ? emptyFilterTitle(kind, query) : project.emptyTitle}
+        body={project.emptySub(project.list.length > 0)} action={{ label: "Show everything", onClick: project.showAll }} />}
+      {!project.on && filtering && shown.length === 0 && <EmptyPanel size="compact" icon="search" title={emptyFilterTitle(kind, query)}
         action={{ label: "Show all downloads", onClick: () => { setQuery(""); setKind("all"); } }} />}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       <div ref={rowsBox}>
@@ -312,7 +331,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           }}>
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : KIND_ICON[downloadKind(d.name)]} size={16} /></span>
           <div class="dl-main">
-            <div class="dl-name" dir="auto" title={d.name}>{d.name}</div>
+            <FileName name={d.name} />
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{size ?? statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {from && <div class="dl-sub dl-from" data-download-from="" title={from}>{from}</div>}
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}

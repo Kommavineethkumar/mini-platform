@@ -7,6 +7,7 @@ import type { JSX } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { asSteps, type CmdEntry } from "./cmdLog";
 import { copyToClipboard, type LiveSession } from "./live";
+import type { Site } from "./localSite";
 import { LocalSiteButton } from "./localSiteButton";
 import { lineCount } from "./paste";
 import { SNIPPET_MAX_CHARS, SNIPPETS_MAX, type Snippet } from "./profiles";
@@ -62,6 +63,8 @@ export interface CommandLabsDeps {
   broadcasting(): boolean;
   /** Share one with the workspace; absent where that is not possible. */
   share: ((e: CmdEntry) => void) | undefined;
+  /** The bar offers Open for this address already (servers.tsx). */
+  offered(site: Site): boolean;
   /** A list opens, so what else stands at the right goes. */
   opening(): void;
 }
@@ -154,7 +157,7 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
     hide: () => setWhich(null),
     toggleErrors,
     button: d.activeId && (errors || sites) ? <>
-      {sites && <SitesButton key={d.activeId} bus={bus} read={read} short={d.over} onOpen={(url) => now.current.openLink(url)} />}
+      {sites && <SitesButton key={d.activeId} bus={bus} read={read} short={d.over} offered={d.offered} onOpen={(url) => now.current.openLink(url)} />}
       {errors && <ProblemsButton bus={bus} read={read} short={d.over} open={which === "problems"} inLine={() => !!d.session()?.errorsInLine} onPress={toggleErrors} />}
     </> : null,
     panel: !shown || !d.activeId ? null : which === "commands" ? <CommandsPane key={d.activeId} {...frame} onFilter={canFilter ? openFilter : undefined} onShare={d.share} /> : <ProblemsPane key={d.activeId} {...frame} />,
@@ -171,9 +174,9 @@ export function CoverItem({ session, onDone }: { session: LiveSession | undefine
   );
 }
 
-function SitesButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; onOpen(url: string): void }) {
+function SitesButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; offered(site: Site): boolean; onOpen(url: string): void }) {
   useLogs(p.bus);
-  return <LocalSiteButton sites={p.read()?.sites ?? []} short={p.short} onOpen={p.onOpen} />;
+  return <LocalSiteButton sites={(p.read()?.sites ?? []).filter((s) => !p.offered(s))} short={p.short} onOpen={p.onOpen} />;
 }
 
 function ProblemsButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; open: boolean; /** The line at the foot of the pane counts them already (Labs, What to do after a command fails). */ inLine(): boolean; onPress(): void }) {

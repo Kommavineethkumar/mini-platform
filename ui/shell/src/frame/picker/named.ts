@@ -1,11 +1,11 @@
-// Where the person's own things stand in the launcher's list: open tabs, files, notes, chats, events, PDFs and what apps found. The list is grouped by kind,
+// Where the person's own things, and after them the team's, stand in the launcher's list: open tabs, files, notes, chats, events, sessions, PDFs and what apps found. The list is grouped by kind,
 // and theirs are the last kinds, so one that is named by what was typed would stand under every command that matches a little.
 // Pure.
 import { KIND_TITLE, titleMatch, type PaletteItem, type PaletteKind } from "../../state/rank";
 import type { PaletteGroup } from "../palette/bar";
 
 /** The kinds that move up, in this order when they are named equally well, and how many rows of each. */
-const LIFTED: ReadonlyMap<PaletteKind, number> = new Map([["tab", 5], ["recent", 3], ["note", 3], ["file", 3], ["document", 3], ["event", 3], ["notebook", 3], ["chat", 3], ["thing", 3]]);
+const LIFTED: ReadonlyMap<PaletteKind, number> = new Map([["tab", 5], ["recent", 3], ["note", 3], ["file", 3], ["document", 3], ["event", 3], ["live", 3], ["notebook", 3], ["chat", 3], ["thing", 3], ["shared", 4]]);
 const FIRST: ReadonlySet<string> = new Set(["calc", "quicklink"]);
 export const namedGroupKey = (kind: PaletteKind): string => `${kind}:named`;
 

@@ -5,11 +5,13 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
 import { currencyOf } from "./currencies";
 import { CurrencyDialog, DeletedDialog, InsuranceDialog, LendDialog, MorningDialog } from "./dialogs";
+import { ExportDialog } from "./ExportDialog";
+import { ImportDialog } from "./ImportDialog";
 import { dateText, localDay } from "./days";
 import { type Picture, readPictures } from "./image";
 import { type AskRow, booked, type Booking, itemKey, needsMe, type Row as SharedRow, spanText, stateText } from "./equipment";
 import { coming, search, type Filter, type ThingRow } from "./rows";
-import { AskDialog, BookDialog, BrokenDialog, DayDialog, TellDialog } from "./SharedDialogs";
+import { AskDialog, BookDialog, BrokenDialog, CheckDialog, DayDialog, TellDialog } from "./SharedDialogs";
 import { SharedList } from "./SharedList";
 import { SharedPage } from "./SharedPage";
 import { fold, PHOTOS_MAX, type ThingFields } from "./thing";
@@ -34,8 +36,8 @@ const FILTER_WORDS: readonly [Exclude<Filter, "gone">, string][] = [["warranty",
 
 const NONE: readonly string[] = [];
 
-type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" }
-  | { kind: "tell"; thing?: ThingRow } | { kind: "retell" | "day" | "ask" | "book" | "broken"; shared: SharedRow };
+type Open = { kind: "add"; name?: string } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "currency" | "deleted" | "morning" | "import" | "export" }
+  | { kind: "tell"; thing?: ThingRow } | { kind: "check" } | { kind: "retell" | "day" | "ask" | "book" | "broken"; shared: SharedRow };
 
 /** A thing of the team's, from the launcher or the widget. */
 const sharedOf = (params: unknown): string | null => { const key = (params as { shared?: unknown } | null | undefined)?.shared; return typeof key === "string" && key ? key : null; };
@@ -123,7 +125,12 @@ export function App() {
     setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(actions.length ? { actions } : {}) }]);
   }
   const say = (text: string, undo?: Undo | Undo[], show?: string) =>
-    tell(text, undo && (async () => { try { for (const u of [undo].flat()) await mini.call(u.action, u.input); } finally { await reload(); } }), show ? () => openThing(show, true) : undefined);
+    tell(text, undo && (async () => {
+      let left: string | undefined;
+      try { for (const u of [undo].flat()) left = (await mini.call<{ message?: string } | undefined>(u.action, u.input))?.message; } finally { await reload(); }
+      // Taking back an import says what it left in place.
+      if (left) tell(left);
+    }), show ? () => openThing(show, true) : undefined);
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); await reload(); } };
 
@@ -221,6 +228,8 @@ export function App() {
     onUnask: (r: SharedRow) => quick(() => shared.unask(r), `You no longer ask for it: ${named(r)}`),
     onStop: (r: SharedRow) => quick(async () => { const back = await shared.stop(r); setSharedKey(null); focusRow(undefined); return back; }, `No longer shared: ${named(r)}`),
     onWorks: (r: SharedRow) => quick(() => shared.works(r), `It works again: ${named(r)}`), onBroken: (r: SharedRow) => setDialog({ kind: "broken", shared: r }),
+    onLooked: (r: SharedRow, there: boolean) => quick(() => shared.looked(r, there), there ? `Seen today: ${named(r)}` : `The team sees that you did not find it: ${named(r)}`),
+    onCheck: () => setDialog({ kind: "check" }), onEndCheck: () => quick(() => shared.endCheck(), "The check is over. What was not found still says so."),
     onDay: (r: SharedRow) => setDialog({ kind: "day", shared: r }), onAsk: (r: SharedRow) => setDialog({ kind: "ask", shared: r }), onBook: (r: SharedRow) => setDialog({ kind: "book", shared: r }), onEdit: (r: SharedRow) => setDialog({ kind: "retell", shared: r }),
   };
   async function kept(work: Promise<Back>, words: string) { const back = await work; close(); tell(words, back); }
@@ -233,10 +242,13 @@ export function App() {
     onEdit={(row) => setDialog({ kind: "edit", row })} onLend={(row) => setDialog({ kind: "lend", row })} onBack={(row) => void isBack(row)} onGone={(row, gone) => void markGone(row, gone)} onDelete={(row) => void remove(row)}
     onPictures={(row, files) => void addPictures(row, files)} onFirst={(row, photo) => void firstPhoto(row, photo)} onRemovePhoto={(row, photo) => void removePhoto(row, photo)} onSaved={(words) => say(words)} onFail={(m) => failed(new Error(m))} />;
   const form = { places: list?.places ?? [], today, currency, onClose: close };
+  // An import that was taken back takes the older line that offers its Undo along.
   const dialogs = dialog && (
     dialog.kind === "add" ? <ThingForm {...form} name={dialog.name} onSave={add} />
     : dialog.kind === "edit" ? <ThingForm {...form} row={dialog.row} onSave={(f) => edit(dialog.row, f)} />
     : dialog.kind === "lend" ? <LendDialog row={dialog.row} today={today} onSave={(loan) => lend(dialog.row, loan)} onClose={close} />
+    : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} currency={currency} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
+    : dialog.kind === "export" ? <ExportDialog count={rows.length} today={today} currency={currency} onSay={say} onClose={close} />
     : dialog.kind === "tell" ? <TellDialog team={team ?? ""} own={!!dialog.thing} cover={cover} {...(dialog.thing ? { start: dialog.thing } : {})} onClose={close} onSave={async (told) => {
       const { key, back } = await shared.share(told, dialog.thing?.id);
       close(); tell(`${dialog.thing ? "Shared" : "Added"}: ${told.name.trim()}`, back, () => openTeams(key, true));
@@ -246,6 +258,7 @@ export function App() {
     : dialog.kind === "book" ? <BookDialog row={shared.rowOf(dialog.shared.key) ?? dialog.shared} me={me} today={today} onSave={(from, to) => kept(shared.book(dialog.shared, from, to), `Booked ${spanText({ from, to }, today)}: ${named(dialog.shared)}`)} onClose={close} />
     : dialog.kind === "ask" ? <AskDialog row={dialog.shared} onSave={(note) => kept(shared.ask(dialog.shared, note), `You asked for it: ${named(dialog.shared)}`)} onClose={close} />
     : dialog.kind === "broken" ? <BrokenDialog row={dialog.shared} me={me} team={team ?? ""} onSave={(note) => kept(shared.broken(dialog.shared, note), `The team sees that it does not work: ${named(dialog.shared)}`)} onClose={close} />
+    : dialog.kind === "check" ? <CheckDialog team={team ?? ""} count={shared.rows.length} onSave={() => kept(shared.startCheck(), `${team ?? "The team"} is asked to look`)} onClose={close} />
     : dialog.kind === "insurance" ? <InsuranceDialog today={today} onSaved={(words) => say(words)} onClose={close} />
     : dialog.kind === "currency" ? <CurrencyDialog currency={currency} onSave={setCurrency} onClose={close} />
     : dialog.kind === "morning" ? <MorningDialog morning={morning} onSave={remind} onClose={close} />
@@ -266,6 +279,7 @@ export function App() {
           {teamTab ? <SharedList shared={shared} today={today} openKey={wide ? sharedKey : null} {...onShared} /> : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="box" title="What do you own, and where is it?" body="Write a thing down once. Years later you still find its serial number, its warranty and who borrowed it." action={addButton}>
               <div class="bl-first"><ChipGroup label="Start with one of these" class="bl-starters">{STARTERS.map((name) => <Chip key={name} icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", name })}>{name}</Chip>)}</ChipGroup>
+              <Button size="sm" kind="ghost" icon="upload" haspopup="dialog" onClick={() => setDialog({ kind: "import" })}>Import a list</Button>
               {list.deleted > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "deleted" })}>Deleted things</Button>}</div>
             </EmptyPanel>
           ) : <>
@@ -279,6 +293,8 @@ export function App() {
               {list.places.length > 1 && <Select ariaLabel="Place" width={140} value={place} onChange={setPlace} options={[{ value: "", label: "All places" }, ...list.places.map((p) => ({ value: p, label: p }))]} />}
               {chips.length > 0 && <ChipGroup label="Show only">{chips.map(([f, words]) => <Chip key={f} pressed={filter === f} count={list.counts[f]} onClick={() => setFilter(filter === f ? undefined : f)}>{words}</Chip>)}</ChipGroup>}
             </div>}
+            {/* Nothing found is said by the panel below. */}
+            <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
             {shown.length === 0
               ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all things", onClick: () => { setQuery(""); setPlace(""); setFilter(undefined); } }} />
               : <ThingList rows={shown} today={today} narrowed={narrowed} version={version} openId={wide ? openId : null} onOpen={(r, keyboard) => openThing(r.id, keyboard)} onBack={(r) => void isBack(r)} />}
@@ -293,6 +309,8 @@ export function App() {
       {!wide && shownPage && <Sheet title={shownName} width={420} scrim onClose={closePage}>{shownPage}</Sheet>}
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="shield" onClick={() => { setMore(null); setDialog({ kind: "insurance" }); }}>For insurance</MenuItem>
+        <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import</MenuItem>
+        <MenuItem icon="download" onClick={() => { setMore(null); setDialog({ kind: "export" }); }}>Export</MenuItem>
         <MenuItem icon="gear" sub={currency} onClick={() => { setMore(null); setDialog({ kind: "currency" }); }}>Currency</MenuItem>
         <MenuItem icon="bell" sub={morning.on ? clockText(morning.at) : undefined} onClick={() => { setMore(null); setDialog({ kind: "morning" }); }}>Remind me in the morning</MenuItem>
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted things</MenuItem>}

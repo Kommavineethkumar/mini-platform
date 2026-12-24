@@ -62,6 +62,7 @@ export function validateDist(_dist, files, manifest) {
   if (!/^\d+\.\d+\.\d+/.test(manifest.version ?? "")) throw new Error(`bad version ${manifest.version}`);
   if (manifest.entry?.ui && !files.includes(manifest.entry.ui)) throw new Error(`entry.ui ${manifest.entry.ui} is missing from dist`);
   if (manifest.entry?.worker && !files.includes(manifest.entry.worker)) throw new Error(`entry.worker ${manifest.entry.worker} is missing from dist`);
+  if (manifest.entry?.widgetWorker && !files.includes(manifest.entry.widgetWorker)) throw new Error(`entry.widgetWorker ${manifest.entry.widgetWorker} is missing from dist`);
   if (manifest.icon && !files.includes(manifest.icon)) throw new Error(`icon ${manifest.icon} is missing from dist`);
 }
 

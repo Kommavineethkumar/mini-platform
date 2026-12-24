@@ -6,11 +6,12 @@ import "../../frame/AppFrame";
 import type { InstalledApp, WidgetData } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
 import { orgAudience, presenting } from "../../state/audience";
-import { glanceEnv, glanceNow, glancePopoverOpen, glanceUndo, glanceUnfold, wireGlance } from "../../state/glanceBoot";
+import { glanceEnv, glanceNow, glancePopoverOpen, glanceUndo, glanceUnfold, modelForPress, wireGlance } from "../../state/glanceBoot";
 import { performGlanceAct } from "../../state/glanceWire";
 import { protection } from "../../state/lock";
 import { EMPTY_MENUBAR, MENUBAR_KEY, menubarPrefs } from "../../state/menubarPrefs";
 import { apps } from "../../state/store";
+import * as widgets from "../../state/widgets";
 import { widgetStates } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 
@@ -126,4 +127,32 @@ it("keeps the open row when the last thing under it is done, and leaves it out o
   expect(glanceNow.value.unfolded).toMatchObject({ rows: [], actions: [] });
   await press({ kind: "unfold", on: false });
   expect(glanceNow.value.widgets.map((w) => w.appId)).toEqual([OTHER]);
+});
+
+it("opens the thing a row names, at the place the shell holds, also when the window closes first", async () => {
+  wireGlance();
+  const went = vi.spyOn(widgets, "openWidgetTarget").mockImplementation(() => {});
+  const at = { app: APP, view: "main", params: { task: "id-a" } };
+  next = data({ items: [task("a", { open: at }), task("b"), task("c", { title: "Salary letter", private: true, open: at })] });
+  hold(next);
+  const go = (row: string, over = {}) => { const act = { kind: "open", target: { appId: APP, widget: "w", row, ...over } }; return performGlanceAct(modelForPress(act), act, glanceEnv, "menubar"); };
+  // Not in a row that was not opened.
+  expect((await go("a", { appId: OTHER })).ok).toBe(false);
+  await open();
+  expect(glanceNow.value.unfolded?.rows.map((r) => [r.key, r.opens])).toEqual([["a", true], ["b", undefined]]);
+  expect(JSON.stringify(glanceNow.value)).not.toContain("id-a");
+  expect(await go("a")).toEqual({ ok: true });
+  expect(went).toHaveBeenCalledExactlyOnceWith(at);
+  for (const [row, over] of [["b", {}], ["c", {}], ["=Salary letter", {}], ["gone", {}], ["a", { appId: OTHER }]] as const) expect((await go(row, over)).ok).toBe(false);
+  // The desktop closes the window before the press arrives. Nothing is published then, and the press still finds its row.
+  glancePopoverOpen.value = false;
+  expect(glanceNow.value).not.toHaveProperty("unfolded");
+  expect(await go("a")).toEqual({ ok: true });
+  expect(went).toHaveBeenCalledTimes(2);
+  presenting.value = true;
+  expect((await go("a")).ok).toBe(false);
+  presenting.value = false;
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+  expect((await go("a")).ok).toBe(false);
+  expect(went).toHaveBeenCalledTimes(2);
 });

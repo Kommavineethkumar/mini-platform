@@ -1,7 +1,7 @@
 // "Dates from your apps" (Labs, `labsAppDates`, off by default): the days any Mini app offers (`dates.items`,
 // developer/dates-items.md) as quiet items beside the events. The person picks the apps, one by one; an app nobody picked is
 // never asked. Nothing is kept or shared: the dates are read again each time, and only this person sees them. Pure.
-import type { DateItem, DatesList, DatesProvider } from "@mini/sdk/dates";
+import { parseAct, type DateItem, type DatesList, type DatesProvider } from "@mini/sdk/dates";
 import type { OverlayItem } from "./overlays";
 import { MINUTE, addDays, atMinute, dayFromKey, dayKey, startOfDay } from "./model";
 
@@ -22,7 +22,7 @@ export function rangeAround(now: number): { from: string; to: string } {
 }
 
 const TIMED_MINUTES = 30;
-function itemOf(d: DateItem, app: DatesProvider, icon: string): OverlayItem[] {
+function itemOf(d: DateItem, app: DatesProvider, icon: string, acts: ReadonlySet<string>): OverlayItem[] {
   const day = dayFromKey(d.day);
   if (day === null) return [];
   const [h, m] = (d.time ?? "").split(":").map(Number);
@@ -32,9 +32,17 @@ function itemOf(d: DateItem, app: DatesProvider, icon: string): OverlayItem[] {
     ...(start !== undefined ? { start, end: start + (d.minutes ?? TIMED_MINUTES) * MINUTE } : {}), ...(d.detail ? { detail: d.detail } : {}),
     // Always the app that was asked: an answer cannot send a press somewhere else.
     open: { app: app.appId, view: d.open.view, ...(d.open.params ? { params: d.open.params } : {}) },
+    // Only what that app itself does to its own things: an answer cannot have Schedule run anything else.
+    ...(d.done && acts.has(d.done.action) ? { done: d.done } : {}),
   }];
 }
-export const dateItems = (list: DatesList, app: DatesProvider): OverlayItem[] => list.dates.flatMap((d) => itemOf(d, app, list.icon ?? "cal"));
+export const dateItems = (list: DatesList, app: DatesProvider, acts: ReadonlySet<string> = new Set()): OverlayItem[] => list.dates.flatMap((d) => itemOf(d, app, list.icon ?? "cal", acts));
+
+/** The way back in what ticking a date off answered: one more of the same app's own actions, or nothing. */
+export function undoOf(answer: unknown, acts: ReadonlySet<string>): { action: string; input: Record<string, unknown> } | null {
+  const undo = parseAct(typeof answer === "object" && answer !== null ? (answer as { undo?: unknown }).undo : null);
+  return undo && acts.has(undo.action) ? { action: undo.action, input: undo.input ?? {} } : null;
+}
 
 /** How many days of one app stand on a day of the week or the month before the rest are one line. */
 export const PER_DAY = 2;

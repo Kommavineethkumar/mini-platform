@@ -929,9 +929,9 @@ describe("6 · Inspector", () => {
     const { c } = await openOn();
     await click(tab("Context"));
     const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
-    expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1k of 10k tokens (10%)");
-    expect(body.querySelector(".ag-ctx-bar")!.getAttribute("aria-label")).toBe("Instructions 10%, Tools 20%, Memory 5%, Pinned 5%, Messages 50%, Tool results 10%");
-    expect([...body.querySelectorAll(".ag-ctx-legend li")].map((li) => li.getAttribute("data-part"))).toEqual(["system", "tools", "memory", "pinned", "history", "toolResults"]);
+    expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("10% full. Plenty of room left.1k of 10k tokens");
+    expect(body.querySelector(".mem-bar")!.getAttribute("aria-label")).toBe("Your conversation 50%, What tools brought back 10%, Tools it can use 20%, Mini's instructions 10%, Saved notes 5%, Pinned 5%");
+    expect([...body.querySelectorAll(".mem-parts li")].map((li) => li.getAttribute("data-part"))).toEqual(["history", "toolResults", "tools", "system", "memory", "pinned"]);
     expect(body.querySelector(".ag-pin-list")!.textContent).toContain("Ship date");
     const pin = byLabel<HTMLInputElement>("Context to pin", body)!;
     expect(btn("Pin", body)!.disabled).toBe(true);
@@ -989,7 +989,7 @@ describe("6 · Inspector", () => {
     await act(() => { c.toggleInspector(true, "files"); render(<Inspector c={c} s={c.state} />, root); });
     expect(root.textContent).toContain("This run changed no files.");
     await act(() => { c.toggleInspector(true, "context"); render(<Inspector c={c} s={c.state} />, root); });
-    expect(root.textContent).toContain("Nothing is in the context yet.");
+    expect(root.textContent).toContain("Nothing is in the memory yet.");
     expect(root.textContent).toContain("Send a first message to pin context to this chat.");
     await act(async () => { await c.createBot("Orion"); });
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });

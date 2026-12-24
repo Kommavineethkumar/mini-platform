@@ -8,7 +8,7 @@
 .bd-start-card { --pic: var(--peer-6); }
 .bd-start-card[data-picture="desk"] { --pic: var(--peer-0); }
 .bd-start-card[data-picture="leave"] { --pic: var(--peer-5); }
-.bd-start-card[data-picture="follow"] { --pic: var(--peer-7); }
+.bd-start-card[data-picture="follow"] { --pic: var(--peer-3); }
 .bd-start-card[data-picture="customers"] { --pic: var(--peer-2); }
 .bd-start-card[data-picture="decisions"] { --pic: var(--peer-1); }
 

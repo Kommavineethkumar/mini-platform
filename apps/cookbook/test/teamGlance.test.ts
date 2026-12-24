@@ -56,10 +56,18 @@ it("say under my own shopping how much is left on the shared list", async () => 
   expect(await widget("shopping")).not.toHaveProperty("footer");
   for (const [id, name] of [["a", "Onions"], ["b", "Rice"], ["c", "Salt"]] as const) kept("shopping", `l:${id}`, { name, group: "veg", at: 1, parts: [{ text: `2 ${name.toLowerCase()}`, n: 2, who: { id: "u1", name: "Asha" } }] });
   kept("shopping", "g:c", { name: "Asha" });
-  expect(await widget("shopping")).toMatchObject({ kind: "empty", empty: { text: "Nothing to buy for you." }, footer: { text: "2 to buy in Studio", open: { params: { shared: "shopping" } } } });
+  expect(await widget("shopping")).toMatchObject({ kind: "empty", empty: { text: "Nothing to buy for you." }, footer: { text: "2 to buy in Studio, as of 23 December", open: { params: { shared: "shopping" } } } });
   expect(await ask()).toMatchObject({ toBuy: [{ name: "Onions", amount: "2", for: [expect.stringContaining("Asha")] }, { name: "Rice" }] });
   await run("cookbook.shopping.add.v1", HERE, { text: "milk" });
-  expect(await widget("shopping")).toMatchObject({ kind: "list", glance: { text: "1 to buy" }, footer: { text: "2 to buy in Studio" } });
+  expect(await widget("shopping")).toMatchObject({ kind: "list", glance: { text: "1 to buy" }, footer: { text: "2 to buy in Studio, as of 23 December" } });
+});
+it("say who goes shopping next, until then", async () => {
+  kv.set(`${at("trips")}/meta`, { head: 1 });
+  kept("trips", "t:u1", { name: "Asha", date: TODAY, time: "18:00" }, "u1", TODAY); kept("trips", "t:u2", { name: "Ben", date: "2026-12-25" }, "u2", TODAY); kept("trips", "t:u3", { name: "Vic", date: TODAY, time: "09:00" }, "u3", TODAY);
+  expect((await widget("shopping")).footer?.text).toMatch(/^Nothing to buy in Studio, as of 20 December\. Asha goes shopping today at 6:00\sPM$/);
+  const said = await ask() as { summary: string; goesShopping: { who: string; when: string }[] };
+  expect(said.summary).toMatch(/Asha goes shopping today at 6:00\sPM\./);
+  expect(said.goesShopping).toEqual([{ who: "Asha", when: expect.stringMatching(/^today at 6:00\sPM$/) }, { who: "You", when: "tomorrow" }]);
 });
 it("are told to an agent as words of teammates, with the day they were read", async () => {
   expect(await ask()).toEqual({

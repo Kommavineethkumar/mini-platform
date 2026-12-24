@@ -95,7 +95,7 @@ body { background: transparent; }
   height: 30px;
   border-radius: var(--c-card-r, 15px);
   background: var(--c-card-c, var(--raised));
-  border: 1px solid var(--hair2);
+  border: 1px solid transparent;
   box-shadow: var(--c-card-sh, var(--pill-shadow));
   min-width: 0;
   /* The shell may give the pill less room than it asked for (a narrow window): it then fits that box and its title ends
@@ -156,7 +156,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
   overflow: auto;
   border-radius: var(--c-pop-r, var(--c-card-r, var(--r-xl)));
   background: var(--pop, var(--raised));
-  border: 1px solid var(--hair2);
+  border: 1px solid transparent;
   box-shadow: var(--c-pop-sh, var(--pop-shadow));
   padding: 6px;
   display: flex;
@@ -188,6 +188,11 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .x, .row-more { width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
 .x:hover, .row-more:hover { background: var(--hover); color: var(--ink); }
 .row-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+/* Nothing is running: one line that offers a timer. */
+.card.start { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-2) var(--sp-3); }
+.start-t { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; }
+.act.quiet { background: transparent; box-shadow: none; color: var(--ink2); }
+.act.quiet:hover { background: var(--hover); color: var(--ink); }
 /* At rest a row shows itself and its first two actions. A third, Dismiss (when the row has an action) and the details toggle
    appear on hover or keyboard focus inside the row, and always on touch. Opacity only: the layout and the frame size never move. */
 .dock .row .act-more, .dock .row .x[data-quiet], .dock .row .row-more:not([aria-expanded="true"]) { opacity: 0; transition: opacity var(--t-swap, 0ms); }
@@ -214,7 +219,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ih { box-sizing: border-box; height: 100%; overflow: auto; padding: 24px max(24px, calc((100% - 512px) / 2)); display: flex; flex-direction: column; gap: 14px; background-color: var(--ground); background-image: none; color: var(--ink); }
 .ih h1 { margin: 0; font-size: calc(17px * var(--text-scale)); font-weight: 600; letter-spacing: -.015em; }
 .ih .lead { margin: 0; color: var(--muted); font-size: var(--fs-body); line-height: 1.5; }
-.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
+.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
 .ih .note > span { flex: 1; min-width: 0; }
 .ih .note strong { color: var(--ink); font-weight: 600; }
 .ih .off { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); max-width: 280px; }
@@ -230,3 +235,6 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
   .vi-btn { border: 1px solid ButtonText; }
   .vi-btn[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+/* With more contrast asked for, a floating surface keeps a drawn edge round its shadow. */
+:root[data-contrast="more"] .card { border-color: var(--hair3); }
+@media (prefers-contrast: more) { .card { border-color: var(--hair3); } }
