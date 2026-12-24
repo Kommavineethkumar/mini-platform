@@ -499,6 +499,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sidebar .sb-inbox-open { gap: 9px; height: 100%; border-radius: var(--r-md); }
 .sidebar .sb-inbox-text small { font-size: var(--fs-meta); margin-top: 1px; }
 .sidebar .sb-inbox-later { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border-radius: var(--r-sm); display: grid; place-items: center; opacity: 0; }
+/* At rest it takes no room, so a count stands at the row's end and the title has the space. Beside Done it keeps its place: Done must not
+   slide away from a pointer on its way to it. */
+@media (hover: hover) { .sidebar .sb-inbox-row:not(:hover, :focus-within, :has(> .sb-inbox-done)) .sb-inbox-later { position: absolute; right: var(--sp-15); pointer-events: none; } }
 .sidebar .sb-inbox-row:hover .sb-inbox-later, .sidebar .sb-inbox-row:focus-within .sb-inbox-later { opacity: 1; }
 @media (hover: none) { .sidebar .sb-inbox-later { opacity: 1; } } /* a finger has no hover to bring it out */
 /* Done answers the pointer the way Snooze beside it does. */
