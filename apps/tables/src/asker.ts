@@ -2,7 +2,7 @@
 // person lets it, their model is asked to put the words into a question. A model never sees rows and never gives a figure: what
 // it sends back is a question checked against the table, and code counts. No DOM; the model is behind `Door`.
 import type { Question, Sheet } from "@mini/tables";
-import type { Desk, OpenFile, SheetView } from "./desk";
+import type { Desk, SheetView } from "./desk";
 import { modelAnswer, modelRequest, read } from "./parts";
 import { type ModelWent, unsure, WORKING } from "./words";
 

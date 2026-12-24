@@ -244,6 +244,7 @@
 @container (min-width: 600px) {
   .tb-answer-in:has(> .tb-answer-show) { grid-template-columns: minmax(170px, 1fr) minmax(0, 2.4fr); column-gap: var(--sp-6); }
   .tb-answer-show > :first-child { margin-top: var(--sp-1); }
+  .tb-chart { grid-template-rows: 124px auto; }
 }
 @container (max-width: 380px) {
   /* Too narrow for three columns: the bar goes under its words. */

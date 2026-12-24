@@ -42,10 +42,10 @@ export function AskBox({ sheet, onAsk, starters, onStart, busy = false, wait, on
   useLayoutEffect(() => {
     const ul = list.current;
     if (!ul) return;
-    const fit = (): void => { const all = [...ul.children] as HTMLElement[], top = all[0]?.offsetTop ?? 0; for (const li of all) li.style.visibility = li.offsetTop > top + 4 ? "hidden" : ""; };
-    fit();
+    const trim = (): void => { const all = [...ul.children] as HTMLElement[], top = all[0]?.offsetTop ?? 0; for (const li of all) li.style.visibility = li.offsetTop > top + 4 ? "hidden" : ""; };
+    trim();
     if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(fit);
+    const ro = new ResizeObserver(trim);
     ro.observe(ul);
     return () => ro.disconnect();
   }, [ready]);
