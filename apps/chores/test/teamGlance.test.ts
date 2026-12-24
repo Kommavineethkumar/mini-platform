@@ -52,7 +52,7 @@ it("are told to an agent as words of teammates, with the day they were read", as
   expect(await ask()).toMatchObject({
     summary: "1 due. 1 waits for the person, whose turn it is. This is the list as it was read here on 23 December 2026.", place: "Studio", readOn: "2026-12-23", count: 2, untrusted: { source: "teammates" },
     chores: [
-      { key: "plants", name: "Water the plants", status: "due", when: "due 2 days ago", howOften: "every week", due: "2026-12-22", lastDone: "2026-12-15", lastDoneBy: ["Asha"], turn: "You", takeTurns: ["You", "Asha"], place: "Office", notes: "Not the cactus" },
+      { key: "plants", name: "Water the plants", status: "due", when: "due 2 days ago", howOften: "every week", due: "2026-12-22", lastDone: "2026-12-15", lastDoneBy: ["Asha"], turn: "You", takeTurns: ["You", "Asha"], next: [{ day: "2026-12-24", who: "You" }, { day: "2026-12-31", who: "Asha" }, { day: "2027-01-07", who: "You" }, { day: "2027-01-14", who: "Asha" }], place: "Office", notes: "Not the cactus" },
       { name: "Take out the bins", lastDoneBy: ["You"], turn: "Asha", away: [{ name: "Vic", back: "2027-01-04" }] },
     ],
   });
