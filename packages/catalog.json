@@ -38689,7 +38689,7 @@
       "actions": [
         {
           "id": "focus.session.start.v1",
-          "title": "Session Start",
+          "title": "Session start",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38737,7 +38737,7 @@
         },
         {
           "id": "focus.session.status.v1",
-          "title": "Session Status",
+          "title": "Session status",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38756,7 +38756,7 @@
         },
         {
           "id": "focus.session.pause.v1",
-          "title": "Session Pause",
+          "title": "Session pause",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38783,7 +38783,7 @@
         },
         {
           "id": "focus.session.resume.v1",
-          "title": "Session Resume",
+          "title": "Session resume",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38810,7 +38810,7 @@
         },
         {
           "id": "focus.session.complete.v1",
-          "title": "Session Complete",
+          "title": "Session complete",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38837,7 +38837,7 @@
         },
         {
           "id": "focus.session.cancel.v1",
-          "title": "Session Cancel",
+          "title": "Session cancel",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -38964,7 +38964,7 @@
         },
         {
           "id": "focus.session.alarm.v1",
-          "title": "Session Alarm",
+          "title": "Session alarm",
           "description": "Scheduled wake-up that completes a focus block whose time has run out, or says that a break is over. Safe to run more than once.",
           "input": {
             "type": "object",
@@ -39093,7 +39093,7 @@
         },
         {
           "id": "focus.session.digest.v1",
-          "title": "Session Digest",
+          "title": "Session digest",
           "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
           "input": {
             "type": "object",
@@ -39136,7 +39136,7 @@
         },
         {
           "id": "focus.digest.list.v1",
-          "title": "Digest List",
+          "title": "Digest list",
           "description": "Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. Cancelled sessions are not included.",
           "input": {
             "type": "object",
@@ -39215,7 +39215,7 @@
         },
         {
           "id": "focus.presets.list.v1",
-          "title": "Presets List",
+          "title": "Presets list",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -39234,7 +39234,7 @@
         },
         {
           "id": "focus.presets.save.v1",
-          "title": "Presets Save",
+          "title": "Presets save",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
@@ -39269,7 +39269,7 @@
         },
         {
           "id": "focus.widget.active.v1",
-          "title": "Widget Active",
+          "title": "Widget active",
           "description": "Manage your private focus blocks.",
           "input": {
             "type": "object",
