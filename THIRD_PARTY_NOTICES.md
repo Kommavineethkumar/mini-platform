@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 437 components that ship in Mini's downloads: 393 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 3 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 457 components that ship in Mini's downloads: 393 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 59 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 3 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,7 +11,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native and fonts | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 347 | 38 | 0 | 385 |
+| MIT | 347 | 58 | 0 | 405 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Unlicense | 6 | 0 | 0 | 6 |
 | Apache-2.0 | 4 | 1 | 0 | 5 |
@@ -32,7 +32,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
 | bzip2-1.0.6 | 1 | 0 | 0 | 1 |
-| **Total** | 393 | 39 | 5 | 437 |
+| **Total** | 393 | 59 | 5 | 457 |
 
 ## Components under file-level copyleft
 
@@ -44,7 +44,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-392 components, 8 versions of the text.
+412 components, 8 versions of the text.
 
 #### MIT text 1 of 8
 
@@ -78,27 +78,47 @@ Applies to:
 
 * @codemirror/autocomplete 6.20.4 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/commands 6.11.1 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-cpp 6.0.3 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/lang-css 6.3.1 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-go 6.0.1 - Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/lang-html 6.4.12 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-java 6.0.3 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/lang-javascript 6.2.5 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/lang-json 6.0.2 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-less 6.0.2 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/lang-markdown 6.5.2 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-php 6.0.2 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-python 6.2.1 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/lang-rust 6.0.2 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-sass 6.0.2 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-sql 6.10.0 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-vue 0.1.3 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-xml 6.1.0 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/lang-yaml 6.1.4 - Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/language 6.13.1 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @codemirror/legacy-modes 6.5.5 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/lint 6.9.7 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/search 6.7.2 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/state 6.7.6 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/streamparser 6.0.0 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @codemirror/view 6.43.15 - Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @lezer/common 1.5.5 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @lezer/cpp 1.1.6 - Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @lezer/css 1.3.9 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @lezer/go 1.0.3 - Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @lezer/highlight 1.2.5 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @lezer/html 1.3.13 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @lezer/java 1.2.4 - Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @lezer/javascript 1.5.6 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @lezer/json 1.0.3 - Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>, Arun Srinivasan <rulfzid@gmail.com>, and others
 * @lezer/lr 1.4.12 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @lezer/markdown 1.8.1 - Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @lezer/php 1.0.6 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @lezer/python 1.1.22 - Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 * @lezer/rust 1.0.3 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @lezer/sass 1.1.0 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @lezer/xml 1.0.7 - Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+* @lezer/yaml 1.1.0 - Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others
 * @marijn/find-cluster-break 1.0.4 - Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
 * @preact/signals 2.11.4 - Copyright (c) 2022-present Preact Team
 * @preact/signals-core 1.14.5 - Copyright (c) 2022-present Preact Team
@@ -3268,27 +3288,47 @@ Every component, with the licence it declares. Packages are listed by name and v
 | zvariant_utils | 4.2.0 | Rust crate | MIT | MIT | linux |
 | @codemirror/autocomplete | 6.20.4 | JavaScript | MIT | MIT | all |
 | @codemirror/commands | 6.11.1 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-cpp | 6.0.3 | JavaScript | MIT | MIT | all |
 | @codemirror/lang-css | 6.3.1 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-go | 6.0.1 | JavaScript | MIT | MIT | all |
 | @codemirror/lang-html | 6.4.12 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-java | 6.0.3 | JavaScript | MIT | MIT | all |
 | @codemirror/lang-javascript | 6.2.5 | JavaScript | MIT | MIT | all |
 | @codemirror/lang-json | 6.0.2 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-less | 6.0.2 | JavaScript | MIT | MIT | all |
 | @codemirror/lang-markdown | 6.5.2 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-php | 6.0.2 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-python | 6.2.1 | JavaScript | MIT | MIT | all |
 | @codemirror/lang-rust | 6.0.2 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-sass | 6.0.2 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-sql | 6.10.0 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-vue | 0.1.3 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-xml | 6.1.0 | JavaScript | MIT | MIT | all |
+| @codemirror/lang-yaml | 6.1.4 | JavaScript | MIT | MIT | all |
 | @codemirror/language | 6.13.1 | JavaScript | MIT | MIT | all |
+| @codemirror/legacy-modes | 6.5.5 | JavaScript | MIT | MIT | all |
 | @codemirror/lint | 6.9.7 | JavaScript | MIT | MIT | all |
 | @codemirror/search | 6.7.2 | JavaScript | MIT | MIT | all |
 | @codemirror/state | 6.7.6 | JavaScript | MIT | MIT | all |
 | @codemirror/streamparser | 6.0.0 | JavaScript | MIT | MIT | all |
 | @codemirror/view | 6.43.15 | JavaScript | MIT | MIT | all |
 | @lezer/common | 1.5.5 | JavaScript | MIT | MIT | all |
+| @lezer/cpp | 1.1.6 | JavaScript | MIT | MIT | all |
 | @lezer/css | 1.3.9 | JavaScript | MIT | MIT | all |
+| @lezer/go | 1.0.3 | JavaScript | MIT | MIT | all |
 | @lezer/highlight | 1.2.5 | JavaScript | MIT | MIT | all |
 | @lezer/html | 1.3.13 | JavaScript | MIT | MIT | all |
+| @lezer/java | 1.2.4 | JavaScript | MIT | MIT | all |
 | @lezer/javascript | 1.5.6 | JavaScript | MIT | MIT | all |
 | @lezer/json | 1.0.3 | JavaScript | MIT | MIT | all |
 | @lezer/lr | 1.4.12 | JavaScript | MIT | MIT | all |
 | @lezer/markdown | 1.8.1 | JavaScript | MIT | MIT | all |
+| @lezer/php | 1.0.6 | JavaScript | MIT | MIT | all |
+| @lezer/python | 1.1.22 | JavaScript | MIT | MIT | all |
 | @lezer/rust | 1.0.3 | JavaScript | MIT | MIT | all |
+| @lezer/sass | 1.1.0 | JavaScript | MIT | MIT | all |
+| @lezer/xml | 1.0.7 | JavaScript | MIT | MIT | all |
+| @lezer/yaml | 1.1.0 | JavaScript | MIT | MIT | all |
 | @marijn/find-cluster-break | 1.0.4 | JavaScript | MIT | MIT | all |
 | @preact/signals | 2.11.4 | JavaScript | MIT | MIT | all |
 | @preact/signals-core | 1.14.5 | JavaScript | MIT | MIT | all |

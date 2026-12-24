@@ -23,6 +23,8 @@ export interface ProjectInfo {
   mark?: AppMark;
 }
 const PROJECTS = "builder:projects:v2";
+/** A change an agent wrote for an app that is made already (core/appChange.ts): beside the app, so an open Builder never saves over it. */
+export const changeKey = (projectId: string) => `builder:change:${projectId}`;
 const CURRENT = "builder:current";
 /** How old a project's `updatedAt` may get before a save refreshes it in the list. */
 const PROJECT_TOUCH_MS = 60_000;
@@ -284,6 +286,39 @@ export class Store {
     const raw = await this.readRaw(`project:${id}`);
     if (!raw) throw new Error("This project could not be found.");
     return revive(raw, DEFAULT_BLUEPRINT);
+  }
+  /**
+   * The project as kept, when another Builder view changed it after this one last read or saved it (`mine`); null when it did not.
+   * Two views can hold one app, and saving an old copy would take back what the other did.
+   */
+  async newerThan(mine: Draft): Promise<Draft | null> {
+    if (!mine.projectId || !this.kv) return null;
+    await this.saves;
+    const key = `project:${mine.projectId}`;
+    if (this.dirty.has(key)) return null;
+    const raw = await this.readRaw(key);
+    if (!raw || this.readFailed) return null;
+    const kept = revive(raw, DEFAULT_BLUEPRINT);
+    return JSON.stringify(kept) === JSON.stringify(revive(JSON.parse(JSON.stringify(mine)), DEFAULT_BLUEPRINT)) ? null : kept;
+  }
+  /** The app this Mini knows as `appId`: its project, or null when Builder does not keep it here. */
+  async projectOf(appId: string): Promise<string | null> {
+    for (const { id } of [...(await this.projects())].sort((a, b) => b.updatedAt - a.updatedAt)) {
+      const raw = await this.readRaw(`project:${id}`);
+      if (raw && typeof raw === "object" && (raw as { id?: unknown }).id === appId) return id;
+    }
+    return null;
+  }
+  /** The change an agent left for an app, once: read and taken away. */
+  async takeChange(id: string): Promise<string | null> {
+    if (!this.kv) return null;
+    try {
+      const raw = await this.kv.get(changeKey(id));
+      const text = raw && typeof raw === "object" ? (raw as { text?: unknown }).text : undefined;
+      if (typeof text !== "string" || !text.trim()) return null;
+      await this.kv.set(changeKey(id), null);
+      return text;
+    } catch { return null; }
   }
   /** Give a kept project a new name, in its payload and in the list. Which project Builder opens on does not change. */
   rename(id: string, name: string): Promise<void> {

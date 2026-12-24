@@ -517,7 +517,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   // and the chat's memory-off switch, and a note kept in one Room would read from another.
   const run = runId ? await store.getRun(runId) : undefined;
   const conv = run ? await store.getConversation(run.conversationId) : undefined;
-  const web = run ? webHostsSeen(run.sources.map((s) => hostOf(s.url))) : undefined;
+  const web = run ? webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : []))) : undefined;
   // Notebook (labs): what other tools the run had read when it saves, kept as provenance beside `web`.
   const tools = run ? toolsRead(run.steps, OWN_TOOLS) : undefined;
   const who: Who = {

@@ -1,0 +1,51 @@
+# Sources: the way back to where words came from
+
+Browser, Reader, Notes, Canvas and the Agent all keep words that started somewhere else. A quote that cannot be opened again
+at its passage has to be searched for by hand, so the apps share one shape for the place, `SourceRef` in `sdk/js/src/source.ts`:
+
+| Kind | Fields | Opens |
+|---|---|---|
+| `page` | `url`, `title?`, `quote?` | the Browser at the page; at the passage when `quote` is given (`{ url, quote }`) |
+| `document` | `path` (in the workspace), `page?`, `title?`, `quote?` | the Reader at the page, with the words lit (`{ path, page, quote }`) |
+| `note` | `id`, `title?` | the note |
+| `chat` | `id`, `title?` | the chat |
+
+* **Read it with `parseSource`, always.** It is the boundary between apps: only these fields, cut to size, and an address loses
+  its user name, password, fragment, and the query fields that can carry a session or a campaign.
+* **Open it with `sourceView`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
+* **A private tab has no source.** The Browser refuses before it reads the tab (cross-app-flow.md).
+* **A PDF's path is about this computer.** It never goes onto a board, a session or a page other people can see. A page's
+  address may.
+* **A quote is a hint, not a promise.** The page may have changed. The app that opens it looks for the words, and when they
+  are not there it says so and shows the page anyway.
+
+## In Notes
+
+A note keeps a source as readable Markdown and nothing else, so its text is all there is to read back
+(`apps/notes/src/sources/parse.ts`, pure). A source is one of these lines, with the quotes right above it as its words:
+
+* `> — Source: [Title](https://…) · via Browser`, for a page;
+* `> — Source: Title · papers/a.pdf, page 3 · via Reader`, for a PDF of the workspace. A PDF name with no page, folder or title
+  beside it is the title of a file picked from the computer, which has no path, so it is not a source;
+* `> [Title · site](https://…)` as the last line of a quote, after an empty quoted line (a quote taken from the pane beside it);
+* `## Title` with the page's address under it, for the highlights the Browser gathers from several pages. Highlights carry their
+  colour mark, which is taken off the words that are looked for.
+
+A line that names no place (`Source: Voice`, a chat, a page number without a file) stays plain text. What a person gets:
+
+* **In the preview** the source line has one chip, "Open github.com" or "Open in Reader · p. 3". Quotes that share one source line
+  each have a small button that opens it at their own words. A note in Trash and an earlier version have neither.
+* **In the write view** the same button shows by the quote while the caret is in it or on its source line; Alt+F10 goes to it and
+  Escape puts it away. Cmd- or Ctrl-click on the source line opens it too.
+* **Sources in this note**, in More from two sources on, lists each page and PDF once with its quotes. It can add a "Sources" list at
+  the end of the note, and update it there: lines Notes did not write are kept. The list and "Copy sources" name a PDF by its
+  file, never by its folders.
+* **A quote added to a note** whose last quote is from the same place (the same citation to the letter) joins it above that one
+  line, so the citation stays the last line, where Stream reads it (`apps/notes/src/capture/add.ts`).
+
+## Where each app keeps one
+
+* **Canvas** (`apps/canvas/src/shapeSource.ts`): the optional field `source` on a shape. On a board other people can open only a page
+  is written there; every other kind is taken off each edit before it is written and kept on this device, by board and shape
+  (`mini.canvas.sources.v1`, the newest 500). Reading follows the same rule, so a path another build wrote on a shared board is never
+  offered. A shape whose source does not read stands without one.

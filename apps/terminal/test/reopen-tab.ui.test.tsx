@@ -83,6 +83,19 @@ it("starts every ended shell at once, each in its folder, and leaves the tab in 
   expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("Server");
 });
 
+it("closes every stopped shell from More, and leaves the ones that run", async () => {
+  fixture.sessions = [{ id: "run", status: "running", cwd: "/w/run" }];
+  fixture.stored["layout/v1"] = { tabs: [{ key: "a", name: "Running", layout: { kind: "pane", id: "run" }, focus: "run" }, pair, { key: "c", name: "Docs", layout: { kind: "pane", id: "c1" }, focus: "c1" }], active: "a", schemes: {} };
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(tabs()).toHaveLength(3));
+  await press("More");
+  await press("Close all 3 stopped shells");
+  await vi.waitFor(() => expect(tabs()).toHaveLength(1));
+  expect(tabs()[0]).toContain("Running");
+  expect(fixture.spawn).not.toHaveBeenCalled();
+});
+
 it("gives the tab and its panes new ids, and keeps the folder of each", () => {
   const { tab, places } = reopenTab({ tab: pair, at: 1, places: { b2: { cwd: "/w/web", name: "vite" } } });
   expect(tab.key).not.toBe("b");

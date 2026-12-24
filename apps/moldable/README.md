@@ -32,6 +32,9 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
 - **Tools cannot reach anything.** Every saved view runs in an interpreter of its own with only the standard globals and the
   view builders: no `fs` or `actions()`, and no variables of other tools. A view defined in Play is saved and loaded the
   same way, so it behaves the same now and after a restart. `fs` exists in Play and for the Agent; `actions()` in Play only.
+- **A data file is a value, not a permission.** A CSV, JSON or JSON lines file the person picks or drops on Play is read in the
+  view (`src/core/dataFile.ts`), opens in the inspector and becomes a variable named after the file until Moldable closes. A CSV
+  cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text.
 - **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
   a script cannot change what host code sees.
 - **`git` is off for now.** Moldable does not ask to run programs: the host cannot yet keep a repository's own settings from

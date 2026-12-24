@@ -1,0 +1,81 @@
+// Linked work, the reading and the words: what a sender may hand over, what is refused, and what makes two links one.
+import { describe, expect, it, vi } from "vitest";
+import { ADD_WORK_MAX_AGE_MS, linkOf, linksByTask, openWork, readAddWork, readBack, readLink, readSeen, stored, withSeen, workKey, type Work } from "../src/linkedWork";
+
+const NOW = 1_800_000_000_000;
+const ID = "abcdefgh12345678";
+const NOTE: Work = { from: "notes", title: "Launch notes", back: { noteId: "n1" } };
+const sent = (o: Record<string, unknown> = {}) => ({ addWork: { v: 1, id: ID, at: NOW, ...NOTE, ...o } });
+const read = (o: Record<string, unknown> = {}) => readAddWork(sent(o), NOW);
+
+describe("what arrives", () => {
+  it("reads each app's way back exactly, and nothing when nothing was sent", () => {
+    expect(read()).toEqual({ ok: true, id: ID, work: NOTE });
+    expect(read({ from: "canvas", back: {} })).toMatchObject({ ok: true, work: { from: "canvas", back: {} } });
+    expect(read({ from: "canvas", back: { go: "a1:2,b:3", board: "copy.1" } })).toMatchObject({ ok: true, work: { back: { go: "a1:2,b:3", board: "copy.1" } } });
+    expect(read({ from: "creative", back: { session: "c1", title: "Retro", kind: "review" } })).toMatchObject({ ok: true });
+    for (const none of [undefined, null, "x", {}, { taskId: "t1" }, { addWork: undefined }]) expect(readAddWork(none, NOW)).toBeNull();
+  });
+  it("refuses anything else in words that name the app when it is known", () => {
+    const bad: Record<string, unknown>[] = [
+      { v: 2 }, { id: "short" }, { id: `${ID}x` }, { id: "ABCDEFGH12345678" }, { at: "now" }, { at: Number.NaN },
+      { title: "" }, { title: "  " }, { title: "x".repeat(121) }, { title: "two\nlines" }, { title: 4 },
+      { back: undefined }, { back: [] }, { back: { noteId: "n1", text: "body" } }, { back: { noteId: "../n1" } }, { back: { noteId: `n${"1".repeat(80)}` } },
+      { from: "canvas", back: { go: "a1:2,", board: "b" } }, { from: "canvas", back: { go: Array.from({ length: 25 }, (_, i) => `a:${i}`).join(",") } }, { from: "canvas", back: { board: "a/b" } },
+      { from: "creative", back: { session: "c1", title: "Retro", kind: "party" } }, { from: "creative", back: { session: "c1", kind: "review" } }, { from: "creative", back: { session: "c1", title: "x".repeat(121), kind: "review" } },
+    ];
+    for (const o of bad) {
+      const r = read(o);
+      expect(r, JSON.stringify(o)).toMatchObject({ ok: false });
+      expect(r && !r.ok && r.message, JSON.stringify(o)).toMatch(/could not read what was sent.*Try again from (Notes|Canvas|Creative)\.$/);
+    }
+    expect(read({ from: "toString" })).toMatchObject({ ok: false, message: expect.stringContaining("Try again from the app you came from.") });
+    expect(readAddWork({ addWork: "x" }, NOW)).toMatchObject({ ok: false });
+  });
+  it("refuses what is older than ten minutes, or from a clock that far ahead", () => {
+    expect(read({ at: NOW - ADD_WORK_MAX_AGE_MS })).toMatchObject({ ok: true });
+    for (const at of [NOW - ADD_WORK_MAX_AGE_MS - 1, NOW + ADD_WORK_MAX_AGE_MS + 1]) expect(read({ at })).toMatchObject({ ok: false, id: ID, message: expect.stringContaining("more than 10 minutes ago") });
+  });
+  it("remembers the last twenty that were offered", () => {
+    const ids = Array.from({ length: 25 }, (_, i) => `abcdefgh123456${String(i).padStart(2, "0")}`);
+    const seen = ids.reduce<unknown>((was, id) => withSeen(was, id), "damaged");
+    expect(seen).toEqual(ids.slice(5));
+    expect([readSeen({}), readSeen([1, "no", ID])]).toEqual([[], [ID]]);
+  });
+});
+
+describe("what is kept", () => {
+  it("is one link for one thing: a session under a new name, or the same shapes in another order", () => {
+    const session = (title: string): Work => ({ from: "creative", title, back: { session: "c1", title, kind: "review" } });
+    const shapes = (go: string, board?: string): Work => ({ from: "canvas", title: "Frame", back: { go, ...(board ? { board } : {}) } });
+    expect(workKey("t1", session("Retro"))).toBe(workKey("t1", session("Retro, May")));
+    expect(workKey("t1", shapes("a:1,b:2"))).toBe(workKey("t1", shapes("b:2,a:1")));
+    const all = [NOTE, session("Retro"), shapes("a:1"), shapes("a:1", "copy"), { from: "canvas", title: "Board", back: {} } as Work].flatMap((w) => [workKey("t1", w), workKey("t2", w)]);
+    expect(new Set(all).size).toBe(10);
+    expect(workKey("t1", NOTE)).toMatch(/^w:t1:[0-9a-f]{16}$/);
+  });
+  it("is read back strictly: an entry that is not what its key says is no link", () => {
+    const link = linkOf("t1", NOTE, 5);
+    if (!link) throw new Error("no link");
+    const value = stored(link);
+    expect(value).toEqual({ t: "work", v: 1, task: "t1", at: 5, ...NOTE });
+    expect(readLink(link.key, value)).toEqual(link);
+    for (const v of [null, {}, { ...value, task: "t2" }, { ...value, back: { noteId: "n2" } }, { ...value, v: 2 }, { ...value, from: "mail" }, { ...value, title: "a\nb" }, { ...value, at: "5" }]) expect(readLink(link.key, v)).toBeNull();
+    expect(linkOf("a:b", NOTE, 5)).toBeNull();
+    const other = linkOf("t1", { ...NOTE, back: { noteId: "n0" } }, 4);
+    if (!other) throw new Error("no link");
+    expect([...linksByTask([{ id: link.key, value }, { id: "w:t1:junk", value }, { id: other.key, value: stored(other) }])].map(([t, l]) => [t, l.map((x) => x.at)])).toEqual([["t1", [4, 5]]]);
+  });
+});
+
+it("opens the thing in its app, or says why not", async () => {
+  const openView = vi.fn();
+  const to = (apps: unknown) => openWork(NOTE, { openView, request: async () => { if (apps instanceof Error) throw apps; return apps; } });
+  expect(await to([{ id: "dev.mini.canvas" }])).toBe("Notes is not installed here. Install it from the Library, then try again.");
+  expect(await to([{ id: "dev.mini.notes", enabled: false }])).toBe("Notes is turned off. Turn it on in the Library, then try again.");
+  expect(openView).not.toHaveBeenCalled();
+  expect(await to([{ id: "dev.mini.notes", enabled: true }])).toBeNull();
+  expect(await to(new Error("offline"))).toBeNull();
+  expect(openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } }], [{ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } }]]);
+  expect(readBack("notes", { noteId: "n1" })).toEqual({ noteId: "n1" });
+});

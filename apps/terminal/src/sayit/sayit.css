@@ -1,0 +1,69 @@
+/* Labs: Say what you want done and What went wrong (sayit/). The panel floats at the prompt of its pane, as wide as its words need, so
+   the rest of the terminal stays readable around it. */
+.term .say-place { position: absolute; z-index: 4; /* style-ok: with the pickers, over the find bar (3), under kit menus */ pointer-events: none; }
+.term .say-place[hidden] { display: none; }
+.term .say { position: absolute; left: var(--sp-2); display: flex; box-sizing: border-box; width: min(calc(var(--sp-12) * 12), calc(100% - var(--sp-4))); overflow: hidden; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--sheet); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); pointer-events: auto; }
+.term .say[data-side="right"] { right: var(--sp-2); left: auto; width: min(calc(var(--sp-12) * 9), 50%); }
+.term .say-in { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.term .say :is(p, h2, h3, ul, dl, dd) { margin: 0; }
+.term .say :is(p, dd) { overflow-wrap: anywhere; text-wrap: pretty; }
+.term .say h3 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.term .say code { padding: 0; background: transparent; font-family: var(--mono); font-size: inherit; color: var(--ink); }
+
+.term .say-field { display: flex; flex: none; align-items: center; gap: var(--sp-2); padding: var(--sp-2); color: var(--muted); }
+.term .say-field > svg { flex: none; margin-inline-start: var(--sp-1); }
+.term .say-field > .inp { flex: 1; width: auto; min-width: 0; }
+.term .say-head { display: flex; flex: none; align-items: center; gap: var(--sp-2); min-height: 34px; padding: var(--sp-1) var(--sp-15) 0 var(--sp-3); }
+.term .say-head h2 { flex: none; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.term .say-head h2:focus { outline: none; } /* it holds the keyboard only to be read out */
+.term .say-head > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.term .say-head > .ib { margin-inline-start: auto; }
+
+.term .say-body { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: 0 var(--sp-3) var(--sp-3); overflow: auto; }
+.term .say-body:not(:has(> :not([hidden]))) { display: none; }
+.term .say[data-side="above"] .say-body { order: 1; padding-block: var(--sp-3) var(--sp-1); }
+.term .say[data-side="above"] .say-foot { order: 2; }
+.term .say[data-side="above"] .say-field { order: 3; }
+.term :is(.say-hint, .say-note, .say-from, .say-words) { color: var(--muted); }
+.term .say-note[hidden] { display: none; }
+.term .say-words { overflow-wrap: anywhere; }
+
+.term .say-warn > svg { flex: none; margin-top: var(--sp-05); }
+.term .say-list { display: flex; flex-direction: column; margin-inline: calc(var(--sp-1) * -1); }
+.term .say-list[hidden] { display: none; }
+.term .say-opt { display: flex; flex-direction: column; min-width: 0; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; }
+.term .say-opt[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.term .say-opt[aria-disabled="true"] { color: var(--muted); }
+.term .say-opt > b { font-weight: var(--fw-medium); }
+.term .say-opt > :is(code, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .say-opt > span { color: var(--muted); }
+.term .say-opt[aria-selected="true"] > span { color: var(--ink2); }
+.term .say-opt > span[data-risky] { color: var(--warn-ink); }
+.term .say-opt > span > svg { margin-inline-end: var(--sp-1); vertical-align: -2px; }
+
+.term :is(.say-got, .say-ask, .say-failed) { display: flex; flex-direction: column; gap: var(--sp-2); }
+.term .say-ask { padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill2); }
+.term .say-cmd { display: flex; flex-direction: column; gap: var(--sp-15); }
+.term .say-cmd > code { display: block; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--fill2); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .say-cmd[data-main] > code { padding: var(--sp-2) var(--sp-25); font-size: var(--fs-body); }
+.term .say-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.term .say-warn { display: flex; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--warn-wash); color: var(--warn-ink); }
+.term .say-warn[data-danger] { background: var(--danger-wash); color: var(--danger-ink); }
+.term .say-parts { display: flex; flex-direction: column; gap: var(--sp-1); }
+.term .say-parts > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--sp-3); }
+.term .say-parts dt { overflow-wrap: anywhere; }
+.term .say-parts dd { color: var(--ink2); }
+.term .say-tries { display: flex; flex-direction: column; gap: var(--sp-25); padding: 0; list-style: none; }
+.term .say-tries > li { display: flex; flex-direction: column; gap: var(--sp-1); }
+.term .say-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.term .say-what { width: 100%; }
+.term .say-what > summary { width: fit-content; color: var(--muted); cursor: pointer; }
+.term .say-sent { max-height: calc(var(--sp-12) * 3); margin: 0; padding: var(--sp-2); overflow: auto; border-radius: var(--r-sm); background: var(--term-bg); color: var(--term-ink); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .say-what > .say-sent { margin-top: var(--sp-15); background: var(--fill2); color: var(--ink); }
+.term .say-answer { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.term .say-answer > div > h3:not(:first-child) { margin-top: var(--sp-2); }
+.term .say-wait { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
+.term .say-wait > .btn { margin-inline-start: auto; }
+.term .say-none { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); color: var(--muted); }
+.term .say-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
+@media (forced-colors: active) { .term .say { border: 1px solid CanvasText; } .term .say-opt[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
