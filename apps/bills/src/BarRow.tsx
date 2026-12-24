@@ -10,5 +10,5 @@ export function BarRow({ name, note, value, of, estimated, strong, expanded, con
     <Amount value={value} of={of} estimated={estimated} />
     <span class="bi-track" data-strong={strong ? "" : undefined} aria-hidden="true">{value > 0 && <span style={{ width: `${(value / most) * 100}%` }} />}</span>
   </>;
-  return onClick ? <button type="button" class="bi-bar" aria-expanded={expanded} aria-controls={expanded ? controls : undefined} onClick={onClick}>{body}</button> : <div class="bi-bar">{body}</div>;
+  return onClick ? <button type="button" class="bi-bar" data-col="open" aria-expanded={expanded} aria-controls={expanded ? controls : undefined} onClick={onClick}>{body}</button> : <div class="bi-bar">{body}</div>;
 }

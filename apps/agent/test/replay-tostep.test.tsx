@@ -184,7 +184,7 @@ describe("Replay: rewind files to here", () => {
     files.set("src/a.ts", "v3 and a hand edit");
     await click(inPanel("Rewind files to here"));
     await settleUntil(() => !!panel()?.textContent?.includes("stays as it is"));
-    expect(panel()?.textContent).toContain("src/a.ts: stays as it is. It was changed after the chat left it.");
+    expect(panel()?.textContent).toContain("src/a.ts: stays as it is. It was changed later.");
     expect(panel()?.textContent).toContain("No file a later step changed can go back.");
     expect(inPanel("Rewind 1 file")).toBeFalsy();
     await click(inPanel("Close"));

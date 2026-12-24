@@ -1,0 +1,156 @@
+// @vitest-environment happy-dom
+// Ready-made apps on Start and after (docs/design/builder-ready.md): a starter asks "use it" or "describe my own", the app opens at
+// once as version 1 with no model, and what needs a model says so without being in the way.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HostModel } from "../src/core/app/model";
+import { draftOf } from "../src/core/blueprints";
+import { HOME_STARTERS, WORK_STARTERS } from "../src/core/examples";
+import { Store } from "../src/core/persist";
+import { READY, readyAsk } from "../src/core/ready";
+import { App, type Host } from "../src/ui/App";
+import { StartScreen, type StartScreenProps } from "../src/ui/StartScreen";
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { render(null, root); root.remove(); });
+
+const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+const click = async (name: string) => { const b = button(name); if (!b) throw new Error(`No "${name}" button`); await act(async () => { b.click(); }); };
+const card = (i: number) => root.querySelectorAll<HTMLButtonElement>(".bd-start-card")[i] as HTMLButtonElement;
+const press = (el: HTMLElement) => act(async () => { el.click(); });
+const box = () => root.querySelector('textarea[aria-label="Describe your app"]') as HTMLTextAreaElement;
+const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+async function until(check: () => boolean, what: string) { for (let i = 0; i < 100; i++) { if (check()) return; await wait(20); } throw new Error(`Timed out waiting for ${what}`); }
+
+function start(over: Partial<StartScreenProps> = {}) {
+  const props: StartScreenProps = { model: { access: "ready", model: "Qwen" }, onSend: vi.fn(), onContinue: vi.fn(), onUseReady: vi.fn(async () => {}), ...over };
+  render(h(StartScreen, props), root);
+  return props;
+}
+
+describe("a starter on Start", () => {
+  it("opens the choice in place: one main button, with the keyboard on it", async () => {
+    let props!: StartScreenProps;
+    await act(async () => { props = start(); });
+    expect(card(2).getAttribute("aria-expanded")).toBe("false");
+    await press(card(2));
+    const choice = root.querySelector(".bd-ready") as HTMLElement;
+    expect(choice.querySelector("h3")?.textContent).toBe("Team leave");
+    expect(card(2).getAttribute("aria-expanded")).toBe("true");
+    expect(card(2).getAttribute("aria-controls")).toBe(choice.id);
+    expect([...choice.querySelectorAll("li")].map((l) => l.textContent)).toEqual([...(READY.find((r) => r.id === "leave")?.has ?? [])]);
+    expect(choice.querySelectorAll(".btn.pri, .btn.primary")).toHaveLength(1);
+    expect(document.activeElement).toBe(button("Use this app"));
+    expect(box().value).toBe("");
+    await click("Use this app");
+    expect(props.onUseReady).toHaveBeenCalledWith("leave");
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("Describe my own version puts its words in the box, as before", async () => {
+    let props!: StartScreenProps;
+    await act(async () => { props = start(); });
+    await press(card(0));
+    await click("Describe my own version");
+    expect(box().value).toBe(WORK_STARTERS[0].text);
+    expect(document.activeElement).toBe(box());
+    expect(root.querySelector(".bd-ready")).toBeNull();
+    expect(props.onUseReady).not.toHaveBeenCalled();
+  });
+
+  it("Escape, Close and a second press close it and give the keyboard back", async () => {
+    await act(async () => { start(); });
+    await press(card(1));
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(root.querySelector(".bd-ready")).toBeNull();
+    expect(document.activeElement).toBe(card(1));
+    await press(card(1));
+    await press(card(1));
+    expect(root.querySelector(".bd-ready")).toBeNull();
+    // Another starter takes the place of the one that is open.
+    await press(card(1));
+    await press(card(3));
+    expect(root.querySelectorAll(".bd-ready")).toHaveLength(1);
+    expect(root.querySelector(".bd-ready h3")?.textContent).toBe("Meeting follow-ups");
+  });
+
+  it("a chip that is a finished app asks too; one that is not fills the box", async () => {
+    await act(async () => { start(); });
+    await click("More ideas");
+    await click("Monthly budget");
+    expect(root.querySelector(".bd-ready h3")?.textContent).toBe("Monthly budget");
+    await click("Recipe box");
+    expect(root.querySelector(".bd-ready")).toBeNull();
+    expect(box().value).toBe(HOME_STARTERS.find((s) => s.label === "Recipe box")?.text);
+  });
+
+  it("without a model a press makes the app at once, the ones that have no card too", async () => {
+    let props!: StartScreenProps;
+    await act(async () => { props = start({ model: { access: "none" }, onChooseModel: vi.fn() }); });
+    expect(root.textContent).toContain("Start with one that is ready to use");
+    expect(button("Connect a model")).toBeTruthy();
+    await press(card(0));
+    await click("Equipment log");
+    expect(root.querySelector(".bd-ready")).toBeNull();
+    expect(vi.mocked(props.onUseReady as (id: string) => Promise<void>).mock.calls).toEqual([["tracker"], ["equipment"]]);
+  });
+});
+
+describe("Use this app", () => {
+  const noModel = (): HostModel => ({ complete: vi.fn(() => { throw new Error("no model"); }) as unknown as HostModel["complete"], catalog: async () => ({ access: "none" as const }) });
+  const host = (over: Partial<Host> = {}): Host => ({
+    store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+    smoke: async () => ({ run: { fixture: "Smoke run", passed: true, steps: [] }, problems: [], sample: {} }), ...over,
+  });
+  const srcdoc = () => root.querySelector('iframe[title="Your app"]')?.getAttribute("srcdoc") ?? "";
+  const open = async (i: number) => { await until(() => root.querySelector("#bd-start-ready-h") !== null, "Start to know there is no model"); await press(card(i)); await until(() => srcdoc() !== "", "the app"); };
+
+  it("opens the finished app as version 1 of a new app, with no model asked, kept with its plan", async () => {
+    const model = noModel();
+    const store = new Store(null);
+    const openView = vi.fn();
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model, store, openView }) }), root); });
+    await open(0);
+    expect(srcdoc()).toContain("<h1>Project tracker</h1>");
+    expect(model.complete).not.toHaveBeenCalled();
+    expect(root.querySelector(".bd-work-name")?.textContent).toBe("Project tracker");
+    const kept = (await store.projects()).find((p) => p.name === "Project tracker") as { id: string };
+    const draft = await store.project(kept.id);
+    expect(draft.app?.turns).toHaveLength(1);
+    expect(draft.app?.turns[0]).toMatchObject({ ask: readyAsk("Project tracker"), status: "done" });
+    expect(draft.app?.turns[0].plan).toContain("APP: Project tracker");
+    // Nothing on the screen is held back; one line says what asking needs.
+    expect(root.textContent).toContain("Connect a model to change this app in words.");
+    expect(button("Publish")?.disabled).toBeFalsy();
+  });
+
+  it("an ask with no model keeps the words and offers the setting; the app stays", async () => {
+    const model = noModel();
+    const openView = vi.fn();
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model, openView }) }), root); });
+    await open(5);
+    const area = root.querySelector('textarea[aria-label="Ask for a change"]') as HTMLTextAreaElement;
+    await act(async () => { area.value = "Add who disagreed"; area.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click("Send");
+    await until(() => (root.textContent ?? "").includes("Asking for a change needs an AI model"), "the reason");
+    expect(root.textContent).toContain("Add who disagreed");
+    expect(model.complete).not.toHaveBeenCalled();
+    await click("Connect a model");
+    expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings", params: expect.objectContaining({ section: "models" }) }));
+    expect(srcdoc()).toContain("<h1>Decision log</h1>");
+  });
+
+  it("a second one gets a name of its own, in the list and on its page", async () => {
+    const store = new Store(null);
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model: noModel(), store }) }), root); });
+    await open(4);
+    await act(async () => { render(null, root); });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model: noModel(), store }) }), root); });
+    await until(() => root.querySelectorAll(".bd-app-name").length > 0, "Your apps");
+    await open(4);
+    expect(srcdoc()).toContain("<h1>Customer list 2</h1>");
+    expect((await store.projects()).map((p) => p.name)).toEqual(expect.arrayContaining(["Customer list", "Customer list 2"]));
+  });
+});

@@ -92,5 +92,5 @@ export function withSetup<T extends RunOptions>(opts: T, setup: Setup | undefine
   if (!setup) return opts;
   const mode = setup.mode && !opts.modePicked ? stricterMode(opts.mode, setup.mode) : opts.mode;
   if (setup.maxSteps === undefined && setup.costBudgetUsd === undefined && mode === opts.mode) return opts;
-  return { ...opts, mode, ...(setup.maxSteps !== undefined ? { maxSteps: Math.min(setup.maxSteps, opts.roleSpec?.maxSteps || setup.maxSteps) } : {}), ...(setup.costBudgetUsd !== undefined ? { costBudgetUsd: setup.costBudgetUsd } : {}) };
+  return { ...opts, mode, ...(setup.maxSteps !== undefined ? { goOn: undefined, maxSteps: Math.min(setup.maxSteps, opts.roleSpec?.maxSteps || setup.maxSteps) } : {}), ...(setup.costBudgetUsd !== undefined ? { costBudgetUsd: setup.costBudgetUsd } : {}) };
 }

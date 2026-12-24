@@ -14,6 +14,8 @@ describe("what arrives", () => {
     expect(read({ from: "canvas", back: {} })).toMatchObject({ ok: true, work: { from: "canvas", back: {} } });
     expect(read({ from: "canvas", back: { go: "a1:2,b:3", board: "copy.1" } })).toMatchObject({ ok: true, work: { back: { go: "a1:2,b:3", board: "copy.1" } } });
     expect(read({ from: "creative", back: { session: "c1", title: "Retro", kind: "review" } })).toMatchObject({ ok: true });
+    expect(read({ from: "creative", back: { session: "c1", title: "Retro", kind: "review", card: "0f8fad5b-d9cb-469f-a165-70867728950e" } })).toMatchObject({ ok: true, work: { back: { card: "0f8fad5b-d9cb-469f-a165-70867728950e" } } });
+    expect(read({ from: "creative", back: { session: "c1", title: "Retro", kind: "review", card: "l:n0123456789abcdef" } })).toMatchObject({ ok: true });
     for (const none of [undefined, null, "x", {}, { taskId: "t1" }, { addWork: undefined }]) expect(readAddWork(none, NOW)).toBeNull();
   });
   it("refuses anything else in words that name the app when it is known", () => {
@@ -23,6 +25,9 @@ describe("what arrives", () => {
       { back: undefined }, { back: [] }, { back: { noteId: "n1", text: "body" } }, { back: { noteId: "../n1" } }, { back: { noteId: `n${"1".repeat(80)}` } },
       { from: "canvas", back: { go: "a1:2,", board: "b" } }, { from: "canvas", back: { go: Array.from({ length: 25 }, (_, i) => `a:${i}`).join(",") } }, { from: "canvas", back: { board: "a/b" } },
       { from: "creative", back: { session: "c1", title: "Retro", kind: "party" } }, { from: "creative", back: { session: "c1", kind: "review" } }, { from: "creative", back: { session: "c1", title: "x".repeat(121), kind: "review" } },
+      // Only a card's own id: not a vote's or an answer's, and nothing longer than one is.
+      ...["", "v:c1:me", "a:c1:me", "../c1", "c 1", 7, null, "x".repeat(81)].map((card) => ({ from: "creative", back: { session: "c1", title: "Retro", kind: "review", card } })),
+      { from: "notes", back: { noteId: "n1", card: "c1" } },
     ];
     for (const o of bad) {
       const r = read(o);
@@ -54,6 +59,15 @@ describe("what is kept", () => {
     expect(new Set(all).size).toBe(10);
     expect(workKey("t1", NOTE)).toMatch(/^w:t1:[0-9a-f]{16}$/);
   });
+  it("tells the cards of a session apart from each other and from the session, and leaves the keys kept before as they were", () => {
+    const at = (card?: string): Work => ({ from: "creative", title: "Retro", back: { session: "s1", title: "Retro", kind: "review", ...(card ? { card } : {}) } });
+    expect(new Set([at(), at("c1"), at("c2")].map((w) => workKey("t1", w))).size).toBe(3);
+    // Links in rooms today were kept under these.
+    expect([workKey("t1", at()), workKey("t1", NOTE)]).toEqual(["w:t1:95553ccdc2e48f21", "w:t1:80852e7cc0765dd5"]);
+    const link = linkOf("t1", at("c1"), 5);
+    if (!link) throw new Error("no link");
+    expect(readLink(link.key, stored(link))).toEqual(link);
+  });
   it("is read back strictly: an entry that is not what its key says is no link", () => {
     const link = linkOf("t1", NOTE, 5);
     if (!link) throw new Error("no link");
@@ -77,5 +91,10 @@ it("opens the thing in its app, or says why not", async () => {
   expect(await to([{ id: "dev.mini.notes", enabled: true }])).toBeNull();
   expect(await to(new Error("offline"))).toBeNull();
   expect(openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } }], [{ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } }]]);
+  // One card of a session: Creative gets the card beside the session.
+  openView.mockClear();
+  const back = { session: "s1", title: "Retro", kind: "review", card: "c1" };
+  await openWork({ from: "creative", title: "Book the room", back }, { openView, request: async () => [{ id: "dev.mini.creative", enabled: true }] });
+  expect(openView.mock.calls).toEqual([[{ app: "dev.mini.creative", view: "main", params: back }]]);
   expect(readBack("notes", { noteId: "n1" })).toEqual({ noteId: "n1" });
 });

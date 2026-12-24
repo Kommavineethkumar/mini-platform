@@ -65,7 +65,7 @@ describe("the update icon after an update", () => {
     await act(async () => { render(h(LibraryPage, { params: { tab: "updates" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root); });
     await flush();
     expect(root.querySelectorAll("[data-update-row]").length).toBe(2);
-    act(() => { must(icon("a")).click(); });
+    act(() => { must(root.querySelector<HTMLElement>('[data-update-row="a"] button[aria-label="Update A"]')).click(); });
     await flush();
     expect(root.querySelector('[data-update-row="a"]')).toBeNull();
     expect(root.querySelector('[data-update-row="b"]')).not.toBeNull();

@@ -136,3 +136,20 @@ it("offers the grid only in a folder with pictures, and says which cannot be sho
   await mount();
   expect(button("Pictures")).toBeUndefined();
 });
+
+it("puts a shell block's commands at a prompt in the page's folder, one at a time, and leaves other code as it was", async () => {
+  const sent: unknown[] = [];
+  const { PageView } = await import("../src/previews/PageView");
+  h.send.mockImplementation((async (x: unknown) => { sent.push(x); return { ok: true }; }) as never);
+  const text = "```bash\nnpm ci\nnpm test\n```\n\n```ts\nconst a = 1;\n```\n";
+  await act(() => render(<PageView path="apps/cart/README.md" text={text} size={9} openFile={() => {}} />, root));
+  expect(root.querySelectorAll(".mk-shell")).toHaveLength(1);
+  await press([...root.querySelectorAll(".mk-shell button")].find((b) => b.getAttribute("aria-label")?.startsWith("Put the first of 2 commands in Terminal")));
+  await vi.waitFor(() => expect(root.querySelector(".mk-shell-next")?.textContent).toContain("npm test"));
+  await press(root.querySelector(".mk-shell-next"));
+  const steps = expect.any(String), cwd = `${WORKSPACE}/apps/cart`;
+  expect(sent).toEqual([{ intent: "open.terminal", data: { cwd, command: "npm ci", steps } }, { intent: "open.terminal", data: { cwd, command: "npm test", steps } }]);
+  // A copy from elsewhere has no folder here to run anything in.
+  await act(() => render(<PageView path="" text={text} size={9} />, root));
+  expect(root.querySelector(".mk-shell")).toBeNull();
+});

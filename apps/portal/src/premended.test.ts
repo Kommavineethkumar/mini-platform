@@ -47,7 +47,7 @@ describe("what a failed read says", () => {
     const now = new Date(2026, 11, 10, 15, 0).getTime();
     const at = new Date(2026, 11, 10, 14, 2).getTime();
     const f = portalFailure(err("upstream_error", NOT_REACHED), { read: true, canRetry: true, loadedAt: at, now });
-    const hhmm = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    const hhmm = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     expect(f.safe).toBe(`Showing what Mini last loaded at ${hhmm(at)}, which may be out of date. Nothing in your organisation was changed.`);
     expect(f.tone).toBe("warn");
     const before = new Date(2026, 11, 3, 9, 5).getTime();

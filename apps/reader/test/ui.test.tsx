@@ -114,6 +114,9 @@ describe("chrome", () => {
     expect(["lg-filter", "lg-overlay", "lg-specular"].every((c) => toolbar.querySelector(`.${c}`))).toBe(true);
     for (const b of toolbar.querySelectorAll("button")) expect(b.getAttribute("aria-label")).toBeTruthy();
     expect(toolbar.querySelector("[aria-label='Reading view (reflow)']")?.getAttribute("aria-pressed")).toBe("true");
+    // What opens a menu or a panel says so, and whether it is open; it is no on/off button.
+    expect(["Appearance", "More"].map((l) => toolbar.querySelector(`[aria-label='${l}']`)).map((b) => [b?.getAttribute("aria-haspopup"), b?.getAttribute("aria-expanded"), b?.getAttribute("aria-pressed")]))
+      .toEqual([["dialog", "false", null], ["menu", "false", null]]);
     expect(toolbar.querySelector("[aria-label='Smaller text size']")).toBeTruthy(); // reflow: text size, not zoom
     expect(toolbar.querySelector("input")?.getAttribute("aria-label")).toBe("Page, of 10");
   });

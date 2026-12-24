@@ -114,6 +114,28 @@ pub fn filter_name(accept: &[String]) -> String {
 /// Called once with the chosen paths (empty when the person cancelled).
 pub type Done = Box<dyn FnOnce(Vec<PathBuf>) + 'static>;
 
+/// The dialog by itself, for any files: the window that asked is off the screen (`crate::menubar_files`).
+#[cfg(target_os = "linux")]
+pub fn pick_alone(done: Done) {
+    pick_gtk(None, true, None, done);
+}
+
+/// Mini comes forward first: the menu bar window takes the keyboard without making Mini the active app, and the panel of an app that is
+/// not active opens behind the others.
+#[cfg(target_os = "macos")]
+pub fn pick_alone(done: Done) {
+    if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+        #[allow(deprecated)]
+        objc2_app_kit::NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    }
+    pick_in(None, true, false, &[], done);
+}
+
+#[cfg(windows)]
+pub fn pick_alone(done: Done) {
+    pick_hwnd(0, true, &[], done);
+}
+
 // ------------------------------------------------------------------------------------------------ Linux
 
 #[cfg(target_os = "linux")]
@@ -340,7 +362,7 @@ fn show_dialog(hwnd: isize, multiple: bool, accept: &[String]) -> windows::core:
             dlg.SetFileTypeIndex(1)?;
         }
         // Cancel comes back as an error (HRESULT_FROM_WIN32(ERROR_CANCELLED)): no files.
-        if dlg.Show(Some(HWND(hwnd as *mut core::ffi::c_void))).is_err() {
+        if dlg.Show((hwnd != 0).then_some(HWND(hwnd as *mut core::ffi::c_void))).is_err() {
             return Ok(Vec::new());
         }
         let items = dlg.GetResults()?;

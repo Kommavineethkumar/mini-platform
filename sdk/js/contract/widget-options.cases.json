@@ -1,0 +1,32 @@
+{
+  "about": "widgets[].options (CONTRACT § 3.7): what is refused, in the words both sides use. Run by sdk/js/test/widgetOptions.test.ts and crates/mini-contract/src/widget_options.rs.",
+  "actions": {"thing.list.v1": "none", "thing.write.v1": "local"},
+  "cases": [
+    {"name": "a choice, a number and a switch", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}], "from": "thing.list.v1"}, {"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "min": 1, "max": 60}, {"id": "all", "label": "Whole days", "kind": "switch", "default": true}], "problem": null},
+    {"name": "nothing to choose", "options": [], "problem": null},
+    {"name": "fixed choices with a default", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "a", "label": "A"}, {"value": "b", "label": "B", "hint": "3 open"}], "default": "b"}], "problem": null},
+    {"name": "not a list", "options": {"id": "note"}, "problem": "options must be a list of at most 4"},
+    {"name": "too many", "options": [{"id": "o0", "label": "Whole days", "kind": "switch"}, {"id": "o1", "label": "Whole days", "kind": "switch"}, {"id": "o2", "label": "Whole days", "kind": "switch"}, {"id": "o3", "label": "Whole days", "kind": "switch"}, {"id": "o4", "label": "Whole days", "kind": "switch"}], "problem": "options must be a list of at most 4"},
+    {"name": "not an object", "options": ["note"], "problem": "each option must be an object"},
+    {"name": "a bad id", "options": [{"id": "my note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}]}], "problem": "an option's id must be 1-40 letters, digits or _, starting with a letter"},
+    {"name": "an id that starts with a digit", "options": [{"id": "1", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}]}], "problem": "an option's id must be 1-40 letters, digits or _, starting with a letter"},
+    {"name": "the same id twice", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}]}, {"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}]}], "problem": "option note is listed twice"},
+    {"name": "no label", "options": [{"id": "note", "label": " ", "kind": "choice", "choices": [{"value": "", "label": "Every note"}]}], "problem": "option note needs a label of at most 40 characters"},
+    {"name": "a long label", "options": [{"id": "note", "label": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn", "kind": "choice", "choices": [{"value": "", "label": "Every note"}]}], "problem": "option note needs a label of at most 40 characters"},
+    {"name": "an unknown kind", "options": [{"id": "note", "label": "Note", "kind": "date", "choices": [{"value": "", "label": "Every note"}]}], "problem": "option note: kind must be choice, number or switch"},
+    {"name": "choices on a number", "options": [{"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "choices": [{"value": "", "label": "Every note"}]}], "problem": "option days: choices and from only go with a choice"},
+    {"name": "from on a switch", "options": [{"id": "all", "label": "Whole days", "kind": "switch", "from": "thing.list.v1"}], "problem": "option all: choices and from only go with a choice"},
+    {"name": "a range on a choice", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}], "min": 1}], "problem": "option note: min and max only go with a number"},
+    {"name": "a choice with nothing for when none is chosen", "options": [{"id": "note", "label": "Note", "kind": "choice", "from": "thing.list.v1"}], "problem": "option note needs 1 to 100 choices: the first is what it shows when nothing is chosen"},
+    {"name": "a choice without a label", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "a"}]}], "problem": "option note: each choice needs a value and a label of at most 80 characters"},
+    {"name": "a value that is no text", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": 1, "label": "One"}]}], "problem": "option note: each choice needs a value and a label of at most 80 characters"},
+    {"name": "the same value twice", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "a", "label": "A"}, {"value": "a", "label": "B"}]}], "problem": "option note: two choices have the same value"},
+    {"name": "a default that is no choice", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}], "default": "x"}], "problem": "option note: default must be one of its choices"},
+    {"name": "an action of another app", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}], "from": "other.list.v1"}], "problem": "option note: from other.list.v1 is not one of this app's actions"},
+    {"name": "an action that writes", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}], "from": "thing.write.v1"}], "problem": "option note: from thing.write.v1 must have side effect none"},
+    {"name": "a number without a default", "options": [{"id": "days", "label": "Days ahead", "kind": "number"}], "problem": "option days needs a default number from min to max"},
+    {"name": "a default out of range", "options": [{"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "max": 5}], "problem": "option days needs a default number from min to max"},
+    {"name": "a range the wrong way round", "options": [{"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "min": 9, "max": 2}], "problem": "option days: min and max must be numbers, min not above max"},
+    {"name": "a switch with a word", "options": [{"id": "all", "label": "Whole days", "kind": "switch", "default": "on"}], "problem": "option all: default must be true or false"}
+  ]
+}

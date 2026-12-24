@@ -51,7 +51,7 @@ export function useBills(): State & { reload: () => Promise<void> } {
     const offs = [
       mini.on("storage.changed", (e) => {
         const change = e as { appId?: string; workspace?: string; key?: string };
-        if (change.appId === mini.app.id && change.workspace === mini.context.workspace && (change.key === "book" || change.key?.startsWith("bill:"))) soon();
+        if (change.appId === mini.app.id && change.workspace === mini.context.workspace && /^(book$|bill:|spent:)/.test(change.key ?? "")) soon();
       }),
       mini.on("events.lagged", soon),
       mini.on("context", () => { asked.current++; setState(EMPTY); soon(); }),

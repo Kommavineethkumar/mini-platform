@@ -2,7 +2,7 @@
 // it was saved; also the Locked screen (passphrase, recovery key, retry) and the passphrase setup used when this
 // computer has no keychain. Shared by the onboarding step and Settings, Privacy and data.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Icon, Segmented, Spinner, textPx, Checkbox, platformKind } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, Segmented, Spinner, Checkbox, platformKind } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
@@ -41,7 +41,7 @@ export function RecoveryKeyBox({ doc, onCopied }: { doc: RecoveryDoc; onCopied?:
   };
   return (
     <div>
-      <div class="card" role="group" aria-label="Your recovery key" style={{ padding: "var(--sp-35) var(--sp-4)", fontFamily: 'ui-monospace,"SF Mono",Menlo,monospace', fontSize: "var(--fs-title)", lineHeight: 1.7, letterSpacing: "0.04em", userSelect: "all", background: "var(--raised)" }}>
+      <div class="card" role="group" aria-label="Your recovery key" style={{ padding: "var(--sp-35) var(--sp-4)", fontFamily: "var(--mono)", fontFeatureSettings: "var(--mono-features)", fontSize: "var(--fs-title)", lineHeight: "var(--lh-loose)", letterSpacing: "0.04em", userSelect: "all", background: "var(--raised)" }}>
         {keyLines(doc.key).map((l) => <div>{l}</div>)}
       </div>
       <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-25)", flexWrap: "wrap", alignItems: "center" }}>
@@ -68,7 +68,7 @@ export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?:
   };
   return (
     <div data-own-reveal="" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use ${keyKeeper().a} on this computer: ${why.replace(/[.\s]+$/, "")}. ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>{why ? `Mini cannot use ${keyKeeper().a} on this computer: ${why.replace(/[.\s]+$/, "")}. ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
       <Field label="Passphrase" type={shown ? "text" : "password"} value={p} onInput={setP} autoFocus />
       <Field label="Repeat passphrase" type={shown ? "text" : "password"} value={p2} onInput={setP2} onEnter={() => void go()} error={problem && p2 ? problem : undefined} />
       <Checkbox checked={shown} onChange={setShown} label="Show passphrase" />
@@ -104,7 +104,7 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
   useEffect(() => { if (erase) warning.current?.focus(); }, [erase]);
   return (
     <div class="rk-lock" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-      <div><b style={{ fontSize: "var(--fs-lead)" }}>{t.title}</b><div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: 3, lineHeight: 1.5 }}>{t.sub}</div></div>
+      <div><b style={{ fontSize: "var(--fs-lead)" }}>{t.title}</b><div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: 3, lineHeight: "var(--lh)" }}>{t.sub}</div></div>
       {st.canUsePassphrase && st.canUseRecovery && (
         <div><Segmented label="Unlock with" value={mode} onChange={show} items={[{ value: "pass", label: "Passphrase" }, { value: "key", label: "Recovery key" }]} /></div>
       )}
@@ -131,7 +131,7 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
       {suggest && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Did you mean <b>{suggest}</b>?</div>}
       {erase && (
         <div class="card" style={{ padding: "var(--sp-3)", borderColor: "var(--danger)" }}>
-          <div id={warnId} ref={warning} tabIndex={-1} style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>This deletes your chats, agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</div>
+          <div id={warnId} ref={warning} tabIndex={-1} style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>This deletes your chats, agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</div>
           <div style={{ marginTop: "var(--sp-2)" }}><Button kind="danger" size="sm" describedBy={warnId} disabled={act.busy} onClick={async () => { setTyped(false); const r = await act.run(() => api.dpErase()); if (r) onUnlocked(r); }}>Erase for good</Button></div>
         </div>
       )}
@@ -163,7 +163,7 @@ export function RecoveryBody({ toast, onReady }: { toast: (m: string) => void; o
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       {doc && <RecoveryKeyBox doc={doc} onCopied={toast} />}
-      <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}>Keep it somewhere safe, like a password manager or a printed sheet. Anyone with this key and a copy of your Mini data can read it, and Mini cannot show it again. If {keyKeeper().here} ever stops working, this key is the way back in.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>Keep it somewhere safe, like a password manager or a printed sheet. Anyone with this key and a copy of your Mini data can read it, and Mini cannot show it again. If {keyKeeper().here} ever stops working, this key is the way back in.</div>
       <Checkbox checked={confirmed} onChange={setConfirmed} label={<b>I saved my recovery key</b>} />
       <ErrorNote error={act.error} />
       {st?.protection && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Protection on this computer: {st.protection}.</div>}

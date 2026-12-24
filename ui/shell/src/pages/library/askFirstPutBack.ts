@@ -14,7 +14,7 @@ import { whereNow } from "../common/touchPutBack";
 import { restoreRefusal } from "../settings/trustLogic";
 import type { AppAgentYes } from "./appAgentYeses";
 
-/** One "Ask me first" press whose Undo still stands: whose app, the yeses it struck, until when and where it was made. */
+/** One "Ask me first" press whose Undo still stands: whose app, the permissions it struck, until when and where it was made. */
 export interface AskedPress { appId: string; appName: string; struck: AppAgentYes[]; until: number; where: string; undoing?: boolean }
 
 /** Every press in this window, newest last. Read `.value` in a component so it redraws when one comes or goes. */
@@ -60,7 +60,7 @@ export function askedFor(appId: string, now = Date.now()): AskedPress | undefine
     && (p.undoing === true || p.struck.some((y) => pending.has(lineOf(y)))));
 }
 
-/** What an Undo did: the yeses put back, how many it tried, and why the rest could not come back. */
+/** What an Undo did: the permissions put back, how many it tried, and why the rest could not come back. */
 export interface AskedUndo { back: AppAgentYes[]; of: number; refusal?: string }
 
 const askRefusal = (e: unknown): string => restoreRefusal(e) ?? "Some of them can no longer be put back. The agent will ask next time, and you can allow it again then.";

@@ -299,7 +299,7 @@ describe("whether the reader is in the workspace a link names", () => {
 
   it("finds nothing for a workspace that is not theirs, or one that does not exist: the two look the same", () => {
     expect(linkContext(tree, home, { workspace: "acct_1/ws_other" })).toBeNull();
-    expect(linkContext(tree, home, { workspace: "acct_9/ws_b" })).toBeNull();
+    expect(linkContext(tree, home, { workspace: "acct_9/ws_other" })).toBeNull();
     expect(linkContext(tree, home, { workspace: "local:ws_gone" })).toBeNull();
   });
 
@@ -307,8 +307,13 @@ describe("whether the reader is in the workspace a link names", () => {
     expect(linkContext(tree, home, { workspace: "acct_1/ws_b", project: "prj_secret" })).toBeNull();
   });
 
-  it("takes only the full id a link is written with, not a short one that happens to match", () => {
-    expect(linkContext(tree, home, { workspace: "ws_b" })).toBeNull();
+  // Each Mini makes its own id for an account, so the same workspace has another one in front of it on a teammate's computer.
+  it("finds their own copy of a workspace a teammate's Mini names, with that Mini's account id in front or none", () => {
+    for (const ws of ["acct_9/ws_b", "ws_b"]) expect(linkContext(tree, home, { workspace: ws, project: "prj_1" })).toEqual({ account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" });
+  });
+
+  it("takes the Portal's id only whole, and never for a personal workspace", () => {
+    for (const ws of ["acct_9/ws_", "acct_9/s_b", "acct_9/acct_1/ws_b", "local:x/ws_b", "local:ws_b", "acct_personal/ws_b"]) expect(linkContext(tree, home, { workspace: ws })).toBeNull();
   });
 
   it("with no list of workspaces, knows only the place the reader is in", () => {

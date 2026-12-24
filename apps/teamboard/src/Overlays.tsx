@@ -2,17 +2,17 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd, modKey } from "@mini/kit";
 import type { Board, Task } from "./core";
 import type { BoardApi } from "./portal";
-import { SELECT_SHORTCUTS, SHORTCUTS } from "./keys";
+import { PLAN_SHORTCUTS, SELECT_SHORTCUTS, SHORTCUTS } from "./keys";
 import { TITLE_MAX, buildSnapshot, describeFilter, snapshotError, snapshotTitle } from "./snapshot";
 import type { SnapshotFilter, SnapshotRequest } from "./snapshot";
 import { mini } from "@mini/sdk";
 
 /** The keyboard shortcuts, as a dialog. */
-export function ShortcutsDialog({ canWrite, select = false, onClose }: { canWrite: boolean; select?: boolean; onClose: () => void }) {
+export function ShortcutsDialog({ canWrite, select = false, plan = false, onClose }: { canWrite: boolean; select?: boolean; plan?: boolean; onClose: () => void }) {
   return (
     <Dialog title="Keyboard shortcuts" sub="They work when you are not typing in a field." width={400} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <dl class="tb-keys">
-        {[...SHORTCUTS, ...(select ? SELECT_SHORTCUTS : []), { keys: [modKey(), "Enter"], label: "Save the open task, also while typing", write: true }].filter((s) => canWrite || !s.write).map((s) => (
+        {[...SHORTCUTS, ...(select ? SELECT_SHORTCUTS : []), ...(plan ? PLAN_SHORTCUTS : []), { keys: [modKey(), "Enter"], label: "Save the open task, also while typing", write: true }].filter((s) => canWrite || !s.write).map((s) => (
           <div class="tb-key" key={s.label}>
             <dt>{s.label}</dt>
             <dd>{s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</dd>
@@ -24,9 +24,11 @@ export function ShortcutsDialog({ canWrite, select = false, onClose }: { canWrit
 }
 
 /** Confirms what is shared, then posts the board as filtered to the portal for the members of its workspace or project. */
-export function ShareDialog({ api, board, filter, shown, total, view, scope, onClose }: {
+export function ShareDialog({ api, board, filter, shown, total, view, scope, leftOut, onClose }: {
   api: BoardApi; board: Board; filter: SnapshotFilter; shown: Task[]; total: number; view: "board" | "table";
-  scope: { workspaceId: string; projectId?: string }; onClose: () => void;
+  scope: { workspaceId: string; projectId?: string };
+  /** The person's own project the board is narrowed to on their screen. Said here only: it is not part of what is shared. */
+  leftOut?: string; onClose: () => void;
 }) {
   const [title, setTitle] = useState(() => snapshotTitle(board, filter, shown.length, total));
   const [reviewedView] = useState(() => ({ api, board, filter, shown, total, view, workspaceId: scope.workspaceId, projectId: scope.projectId }));
@@ -88,7 +90,7 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
   return (
     <Dialog title="Share a snapshot" sub={`A read-only copy of this board for members of ${who}.`} width={440}
       canEscape={canDismissPassively} onClose={() => { if (canDismissPassively()) close(); }}
-      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void share()} disabled={busy || isComposing || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" icon="share" onClick={() => void share()} disabled={busy || isComposing || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
       <div class="tb-share">
         <Field label="Title" value={title} onInput={changeTitle} disabled={busy}
           onCompositionStart={() => { if (!sending.current) { composing.current = true; setComposing(true); } }}
@@ -99,6 +101,7 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
             setComposing(false);
           }} />
         <p class="muted tb-share-sum"><span class="num">{reviewedView.shown.length}</span> of <span class="num">{reviewedView.total}</span> {reviewedView.total === 1 ? "task" : "tasks"}{filterWords ? <>, filtered by {filterWords}</> : ", no filters"}. It does not change when the board does.</p>
+        {leftOut && <p class="muted tb-share-sum">The filter “In {leftOut}” is left out. Only you see your projects.</p>}
         <Checkbox checked={notes} onChange={(v) => { if (!sending.current) { draft.current.notes = v; setNotes(v); } }} label="Include task notes" sub="Leave them out if a note holds anything private." disabled={busy} />
         <ErrorNote error={error} />
       </div>

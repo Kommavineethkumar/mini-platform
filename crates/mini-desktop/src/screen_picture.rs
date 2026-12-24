@@ -3,11 +3,17 @@
 //! * **Only on a press.** One `menubar.picture` message takes one picture. Nothing watches the screen, and no app, agent or page can
 //!   ask: the message is taken from the menu bar window alone (`app.rs`).
 //! * **The person sees it first.** The picture goes back to the box, next to the words, and leaves with them or not at all.
-//! * **Nothing is kept.** The system writes the picture to a private folder that is removed as soon as it is read.
+//! * **Nothing is kept.** The system writes the picture to a private folder that is removed as soon as it is read, or it never leaves memory.
 //!
 //! macOS takes it with the system's own `screencapture`: its crosshair for a part of the screen, its highlight for a window, Escape to
-//! give up. macOS asks the person once whether Mini may record the screen, the first time they use this. Linux takes the whole screen
-//! where the display is X11. Windows and Wayland cannot yet, and the box offers nothing there ([`offered`]).
+//! give up. macOS asks the person once whether Mini may record the screen, the first time they use this. Windows copies the screens and
+//! the person chooses on that copy (`win.rs`): nothing is written to a file, and the clipboard is left alone. Linux takes the whole
+//! screen where the display is X11. Wayland cannot yet, and the box offers nothing there ([`offered`]).
+
+#[cfg(any(windows, test))]
+mod pick;
+#[cfg(windows)]
+mod win;
 
 use base64::Engine;
 use serde_json::{json, Value};
@@ -53,16 +59,27 @@ pub type Screen = (f64, f64, f64, f64);
 
 /// The largest picture handed to the box. A 6K screen as a JPEG is a few megabytes; the box makes it smaller before it is sent.
 pub const MAX_BYTES: usize = 24 * 1024 * 1024;
-/// How long the system's crosshair may wait for the person.
+/// How long the crosshair may wait for the person.
 pub const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(180);
 /// The menu bar window has to be gone from the screen before the picture is taken.
 pub const SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// What this computer can take a picture of. Empty: the box does not offer it.
-pub fn offered() -> &'static [Want] {
+/// What this computer can take a picture of. Empty: the box does not offer it. `lab` is the person's switch for Windows, off until
+/// they turn it on (lab `labs.winpicture`): it has not been tried on a Windows computer. Everywhere else it changes nothing.
+pub fn offered(lab: bool) -> &'static [Want] {
+    #[cfg(not(windows))]
+    let _ = lab;
     #[cfg(target_os = "macos")]
     {
         &[Want::Window, Want::Area, Want::Screen]
+    }
+    #[cfg(windows)]
+    {
+        if lab {
+            &[Want::Window, Want::Area, Want::Screen]
+        } else {
+            &[]
+        }
     }
     #[cfg(target_os = "linux")]
     {
@@ -73,7 +90,7 @@ pub fn offered() -> &'static [Want] {
             &[]
         }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         &[]
     }
@@ -137,13 +154,25 @@ pub fn ask_permission() -> bool {
 /// Open the list in System Settings where the person lets Mini record the screen.
 pub fn open_permission_settings() {
     #[cfg(target_os = "macos")]
-    {
-        const PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
-        match std::process::Command::new("/usr/bin/open").arg(PANE).spawn() {
-            // Reaped off the main thread: `open` ends at once.
-            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-            Err(e) => tracing::warn!("could not open System Settings: {e}"),
-        }
+    open_pane("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+}
+
+/// Open the list where the person lets Mini use the microphone. Linux has none: any app may.
+pub fn open_microphone_settings() {
+    #[cfg(target_os = "macos")]
+    open_pane("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
+    #[cfg(windows)]
+    if let Err(e) = crate::win::open_external("ms-settings:privacy-microphone") {
+        tracing::warn!("could not open the microphone settings: {e}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_pane(pane: &str) {
+    match std::process::Command::new("/usr/bin/open").arg(pane).spawn() {
+        // Reaped off the main thread: `open` ends at once.
+        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+        Err(e) => tracing::warn!("could not open System Settings: {e}"),
     }
 }
 
@@ -211,7 +240,19 @@ pub fn take(want: Want, screen: Screen, done: impl FnOnce(Outcome) + Send + 'sta
     });
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+/// Windows: copied and chosen on its own thread, which has its own window.
+#[cfg(windows)]
+pub fn take(want: Want, screen: Screen, done: impl FnOnce(Outcome) + Send + 'static) {
+    std::thread::spawn(move || {
+        std::thread::sleep(SETTLE);
+        done(win::picture(want, screen).unwrap_or_else(|e| {
+            tracing::warn!("could not take a picture of the screen: {e}");
+            Outcome::Failed
+        }));
+    });
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub fn take(_want: Want, _screen: Screen, done: impl FnOnce(Outcome) + Send + 'static) {
     done(Outcome::Failed);
 }
@@ -227,6 +268,19 @@ mod tests {
         }
         assert_eq!(Want::from_id("camera"), None);
         assert_eq!(Want::from_id(""), None);
+    }
+
+    /// Linux has to be asked what display it has, which a test without one cannot.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn only_windows_waits_for_the_switch_in_labs() {
+        #[cfg(windows)]
+        {
+            assert!(offered(false).is_empty(), "off, the box is as it was");
+            assert_eq!(offered(true), [Want::Window, Want::Area, Want::Screen]);
+        }
+        #[cfg(target_os = "macos")]
+        assert_eq!(offered(false), offered(true));
     }
 
     #[test]

@@ -13,7 +13,7 @@
   z-index: 63; /* style-ok: over the veil and first-run hints (62), under menus (70) and toasts (80) */
   display: inline-flex; align-items: flex-start; gap: var(--sp-2); max-width: min(420px, calc(100vw - var(--sp-4)));
   padding: var(--sp-2) var(--sp-1) var(--sp-2) var(--sp-3); border-radius: var(--r-lg);
-  background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); line-height: 1.35;
+  background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); line-height: var(--lh);
   animation: molt-note-in var(--dur-enter) var(--ease);
   -webkit-app-region: no-drag;
 }

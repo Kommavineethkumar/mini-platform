@@ -18,7 +18,7 @@ import { FrameMenuButton } from "../FrameMenu";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { appStatusLabel, entryHint, SplitButton, TabCloseButton } from "../shared";
+import { appStatusLabel, entryHint, SplitButton, TabCloseButton, useScrollFade } from "../shared";
 import { useOptimisticCurrent } from "../useCurrent";
 
 /**
@@ -109,9 +109,13 @@ function Rail() {
   const apps = frameApps.value.filter((a) => a.app.enabled);
   const name = frameUserName.value;
   const tip = useRailTip();
+  const box = useRef<HTMLDivElement>(null);
+  const noMark = useRef<HTMLElement>(null);
+  useIndicator(box, noMark, '.lamp-rb[aria-current="true"]', apps.find((a) => a.current)?.app.id ?? null, { axis: "y", scrollMargin: SCROLL_MARGIN });
+  useScrollFade(box, [apps.length], { observeChildren: true });
   return (
     <nav class="lamp-rail" data-glass="" data-glass-id="lamp-rail" data-window-drag="" {...trafficProps()} aria-label="Apps" data-mini-region="shell.sidebar" data-mini-region-label="Apps" {...tip.handlers}>
-      <div class="lamp-apps">
+      <div ref={box} class="lamp-apps">
         {apps.map((a) => <RailApp key={a.app.id} entry={a} />)}
       </div>
       <button type="button" class="frame-hit lamp-rb lamp-lib" aria-label="Library" data-tip="Library" onClick={() => openCore("library")}>

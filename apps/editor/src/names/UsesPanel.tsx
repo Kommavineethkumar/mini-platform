@@ -85,7 +85,7 @@ export function UsesPanel({ panel, names, front }: { panel: Extract<Panel, { kin
           {busy ? <Spinner size={14} color="var(--muted)" /> : <Icon name={places ? "code" : "list"} size={14} />}
           <h2 class="names-title">{places ? <><b>{panel.name}</b> is defined in more than one place</> : <>Uses of <b>{u.name}</b></>}</h2>
           <span class="names-count" role="status">{!busy && !places ? status : ""}</span>
-          <IconButton icon="x" size={12} label="Close" onClick={() => names.close()} />
+          <IconButton icon="x" size={14} label="Close" onClick={() => names.close()} />
         </div>
         <div class="names-both">
           <div ref={list} class="qo-list" id={id} role="listbox" tabIndex={0} aria-label={places ? "Places" : "Uses"} aria-activedescendant={i >= 0 ? `${id}-${i}` : undefined}>

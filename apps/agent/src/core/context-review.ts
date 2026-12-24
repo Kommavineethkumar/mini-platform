@@ -25,6 +25,7 @@ import { redactSecrets } from "./memory/safety";
 import type { MemoryContext, MemoryItem, Page } from "./memory/types";
 import { joinProjectInstructions, projectInstructionBodies } from "./project-context";
 import { matchesRunSkillRead } from "./skillUse";
+import { GUIDE_NAME } from "./team/guide";
 import { imageAttachment } from "./vision";
 import type { AgentPlatform, ContentBlock, ContextAttachment, PinnedContextItem, ProjectContextInfo, RunContext, SkillBody, SkillInfo } from "./types";
 
@@ -157,7 +158,7 @@ export async function contextItems(src: RunSources): Promise<ContextItem[]> {
   const attachments = src.attachments ?? [];
   attachments.forEach((a, i) => { raw.push({ kind: "attachment", local: attachmentKey(a, i), label: attachmentDisplayName(attachments, i), reason: "Attached to this message", body: attachmentBody(a), sent: `${a.text}\n${a.excerpt ?? ""}`, size: attachmentSize(a) }); });
   for (const x of src.pinned ?? []) raw.push({ kind: "pinned", local: x.id, label: x.label, reason: "Pinned to this chat", body: x.content, sent: x.content });
-  for (const f of projectInstructionBodies(src.project)) raw.push({ kind: "instruction", local: f.path, label: f.path, reason: "Instruction file of this project", body: f.body, sent: f.body });
+  for (const f of projectInstructionBodies(src.project)) raw.push({ kind: "instruction", local: f.path, label: f.path, reason: f.path === GUIDE_NAME ? "Guidelines your team wrote and you turned on" : "Instruction file of this project", body: f.body, sent: f.body });
   for (const m of src.memoryCore ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note always shown in this scope", body: m.text, sent: m.text });
   for (const m of src.memoryRecalled ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note recalled as relevant to this message", body: m.text, sent: m.text });
   for (const m of src.memoryProfile ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note in the memory summary", body: m.text, sent: m.text });

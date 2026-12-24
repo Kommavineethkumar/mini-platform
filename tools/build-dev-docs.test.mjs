@@ -61,3 +61,21 @@ test('a page left out of order.txt is a problem', () => {
   assert.equal(r.status, 1);
   assert.deepEqual(r.problems, ['problem: stray.md is not listed in order.txt']);
 });
+
+test('a block can hold one entry of a JSON list by its id, so lines added above it do not make it stale', () => {
+  const json = JSON.stringify({ actions: [{ id: 'a.v1' }, { id: 'b.v1', title: 'B' }] });
+  const page = (body) => `# One\n\n\`\`\`json file=../app/manifest.json entry=actions:b.v1\n${body}\n\`\`\`\n`;
+  const right = check({ 'one.md': page('{\n  "id": "b.v1",\n  "title": "B"\n}') }, { 'app/manifest.json': json });
+  assert.deepEqual(right.problems, []);
+  const stale = check({ 'one.md': page('{\n  "id": "a.v1"\n}') }, { 'app/manifest.json': json });
+  assert.equal(stale.status, 1);
+});
+
+test("the UI guidelines list the kit's icon names, all of them", async () => {
+  const { readFileSync } = await import("node:fs");
+  const text = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
+  const names = [...text("../ui/kit/src/icons.ts").matchAll(/^\s*"([A-Za-z0-9-]+)": "</gm)].map((m) => m[1]);
+  const listed = [...(text("../developer/ui-guidelines.md").match(/^The icon names[^\n]*?: ([^\n]*)\. An unknown/m)?.[1] ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  assert.ok(names.length > 100);
+  assert.deepEqual(listed, names, "change the list in developer/ui-guidelines.md with ui/kit/src/icons.ts");
+});

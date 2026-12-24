@@ -78,7 +78,8 @@ export function sessionNotes(session: string, entries: Iterable<{ id: string; va
     }
     if (c.t !== "card") continue;
     // What Creative itself wrote about the app ("What changed in …", a question from Builder) is not what people said about it.
-    if (c.fromApp) continue;
+    // An action brought in from last time went home from the session it was written in.
+    if (c.fromApp || c.last) continue;
     const q = answers.get(e.id);
     notes.push({
       id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.about ? { part: c.about.t } : {}),

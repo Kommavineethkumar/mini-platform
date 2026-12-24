@@ -2,6 +2,8 @@
 .qs-app-who { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm, 28px); }
 .qs-app-n { font-weight: var(--fw-semibold); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qs-app-st { margin-left: auto; color: var(--muted); }
+/* Nine swatches, one more than the global row has: without the gaps they stand in one line, not eight and a last one alone. */
+.qs-app .qs-swatches { gap: 0; }
 /* "Use global": the global accent, drawn with a dashed ring so it reads as "whatever Mini uses". */
 .qs-sw.qs-sw-global { outline: 1.5px dashed var(--ink2); outline-offset: 2px; }
 @media (forced-colors: active) { .qs-sw.qs-sw-global { outline-color: CanvasText; } }

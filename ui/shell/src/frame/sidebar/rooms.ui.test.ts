@@ -14,6 +14,7 @@ import type { SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, winW } from "../../state/store";
 import { Miniature } from "./Miniature";
 import { RoomsList } from "./Rooms";
+import { sidebarCommand } from "./commands";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
@@ -38,9 +39,31 @@ afterEach(() => { act(() => render(null, root)); root.remove(); __resetRoomsForT
 const draw = () => act(() => render(h(RoomsList, { onMenu: vi.fn() }), root));
 
 describe("the Rooms sidebar", () => {
-  it("first run: the Loose arrangement, one sentence and one button", () => {
+  it("a tab in a group can be opened from here: the group's line opens in place, and stays open", () => {
+    const group = { id: "g1", title: "Trip" };
+    sidebarEntries.value = [entry("browser", "alone"), entry("browser", "flights", { group }), entry("browser", "hotel", { group })];
     draw();
-    expect(root.querySelector('[role="group"][aria-label="Loose arrangement"]')).not.toBeNull();
+    const line = () => root.querySelector<HTMLButtonElement>('button[aria-label="Trip, 2 items"]')!;
+    expect(line().getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector('[data-entry$="flights"]')).toBeNull();
+    act(() => line().click());
+    expect(line().getAttribute("aria-expanded")).toBe("true");
+    act(() => root.querySelector<HTMLButtonElement>('[data-entry$="flights"] .sb-r')!.click());
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "flights" }), "activate");
+    expect(root.querySelector('button[aria-label="Make a room from Trip"]')).not.toBeNull();
+  });
+
+  it("leaves pinned tabs out of the rows in no room: they stand in the strip above, as in the other layouts", () => {
+    sidebarEntries.value = [entry("browser", "alone"), entry("browser", "mail", { pinned: true })];
+    draw();
+    expect(root.querySelector('[data-entry$="alone"]')).not.toBeNull();
+    expect(root.querySelector('[data-entry$="mail"]')).toBeNull();
+  });
+
+  it("first run: the panes on screen, one sentence and one button", () => {
+    draw();
+    expect(root.querySelector(".rm-here.loose .rm-name")?.textContent).toBe("On screen now");
+    expect(root.querySelector('[role="group"][aria-label="Panes on screen, not saved as a room"]')).not.toBeNull();
     expect(root.textContent).toContain("Rooms remember how you arrange your panes.");
     const save = root.querySelector<HTMLButtonElement>(".rm-here.loose .rm-save")!;
     expect(save.textContent).toBe("Save as room");
@@ -115,12 +138,52 @@ describe("the Rooms sidebar", () => {
     expect(document.activeElement?.classList.contains("rm-add") || document.activeElement?.classList.contains("rm-name")).toBe(true);
   });
 
-  it("puts tabs in no room in the hallway", () => {
+  it("lists tabs in no room under those words, never the spec's names for them", () => {
     sidebarEntries.value = [entry("term", "build log")];
     draw();
     const head = root.querySelector<HTMLButtonElement>(".rm-hall-head .t")!;
-    expect(head.textContent).toContain("Hallway");
+    expect(head.textContent).toContain("Not in a room");
     expect(root.querySelector('[aria-label^="build log"]')).not.toBeNull();
+    const heard = [...root.querySelectorAll("[aria-label], [title]")].map((el) => `${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("title") ?? ""}`).join(" ");
+    expect(`${root.textContent} ${heard}`).not.toMatch(/hallway|loose/i);
+  });
+});
+
+describe("snoozed tabs in Rooms", () => {
+  const titles = (sel: string) => [...root.querySelectorAll(`${sel} .sb-r .t`)].map((x) => x.textContent);
+  const lunch = () => entry("term", "Lunch menu", { snoozedUntil: Date.now() + 3_600_000 });
+
+  it("wait under Later, folded, and are in no other list", () => {
+    sidebarEntries.value = [entry("term", "build log"), lunch()];
+    draw();
+    expect(titles(".rm-hall")).toEqual(["build log"]);
+    expect(root.querySelector(".rm-hall-head .num")?.textContent).toBe("1");
+    const pill = root.querySelector<HTMLButtonElement>('.th-later button[aria-label="Later, 1 snoozed"]');
+    expect(pill?.getAttribute("aria-expanded")).toBe("false");
+    expect(titles(".th-later")).toEqual([]);
+    act(() => pill?.click());
+    expect(titles(".th-later")).toEqual(["Lunch menu"]);
+    expect(root.querySelector(".th-later .sb-item .sb-r")?.getAttribute("aria-label")).toContain("Snoozed until");
+  });
+
+  it("leave the room they were in, and come back to it when their time comes", () => {
+    const inRoom = entry("browser", "Notes on tides", { ownerInstance: "b", state: { active: true } });
+    sidebarEntries.value = [inRoom];
+    act(() => { saveAsRoom({ name: "Writing" }); });
+    draw();
+    expect(titles(".rm-tabs")).toEqual(["Notes on tides"]);
+    act(() => { sidebarEntries.value = [{ ...inRoom, snoozedUntil: Date.now() + 3_600_000 }]; });
+    expect(titles(".rm-tabs")).toEqual([]);
+    expect(root.querySelector('[aria-label="Later, 1 snoozed"]')).not.toBeNull();
+    act(() => { sidebarEntries.value = [{ ...inRoom, snoozedUntil: Date.now() - 1 }]; });
+    expect(titles(".rm-tabs")).toEqual(["Notes on tides"]);
+    expect(root.querySelector(".th-later")).toBeNull();
+  });
+
+  it("draws no Later when nothing is snoozed", () => {
+    sidebarEntries.value = [entry("term", "build log")];
+    draw();
+    expect(root.querySelector(".th-later")).toBeNull();
   });
 });
 

@@ -78,7 +78,7 @@ describe("an admin's floor", () => {
   });
 
   it("draws team bots and the runs going or waiting, not the finished ones", () => {
-    expect(room("ws_platform").agents).toEqual([expect.objectContaining({ kind: "bot", name: "Scout", open: { section: "teambots" }, face: { seed: "b1" } })]);
+    expect(room("ws_platform").agents).toEqual([expect.objectContaining({ kind: "bot", name: "Scout", open: { section: "teambots" }, face: { seed: "b1", icon: "research" } })]);
     const ops = room("ws_ops");
     expect(ops.agents.map((a) => [a.name, a.running, a.waiting])).toEqual([["Nightly sweep", true, false], ["Hold", false, true]]);
     expect(ops.agents[0]).toMatchObject({ open: { section: "controlroom" }, label: "Agent run “Nightly sweep” by Scout: running." });

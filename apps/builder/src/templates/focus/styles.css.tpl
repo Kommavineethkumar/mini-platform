@@ -3,6 +3,8 @@
 .clock, .notes { display: grid; gap: 10px; padding: 12px; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
 .time { font-size: 44px; line-height: 1; font-weight: 650; letter-spacing: -.02em; text-align: center; padding: 8px 0 2px; }
 .lengths, .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row, .row:hover, .row:active { padding: 0; background: none; }
+.clock .row { justify-content: center; }
 .lengths { justify-content: center; }
 .chip { border: 0; cursor: default; }
 .chip.on { background: var(--sel); box-shadow: inset 0 0 0 1px var(--hair3); }

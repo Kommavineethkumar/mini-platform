@@ -2,14 +2,14 @@
 // what it uses, plus Pause, Resume, Run now and Turn off. A third-party service stays off until it is turned on here. The page
 // follows `running.changed` and checks again every few seconds so "next run" stays honest.
 import { useEffect, useState } from "preact/hooks";
-import { Banner, Button, EmptyPanel, ErrorNote, Pill, textPx } from "@mini/kit";
+import { Banner, Button, EmptyPanel, ErrorNote, Pill } from "@mini/kit";
 import type { RunningRow } from "@mini/types";
 import { api } from "../../api/client";
 import { eventTaps, runningTick, scheduleTick } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import type { PageProps } from "../common/shell";
-import { ErrorState } from "../common/ui";
+import { ErrorState, Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { agoText, offNote, pauseBanner, pillText, resultText, rowButtons, rowNext, sortRows, stateKind, summaryLine, usageText } from "./runningModel";
 
@@ -62,10 +62,11 @@ export function Running(props: { toast: PageProps["toast"] }) {
           help="They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini." />
         {/* STA-14: a failed read is never drawn as "Loading…" or as an empty list; the page reads again every few seconds too. */}
         {!list && load.error && <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot list what is running" safe="Nothing was paused, stopped or started. Mini was only reading the list." />}
-        {rows.length === 0 && !(!list && load.error) && <EmptyPanel size="compact" icon={null} title={list ? "Nothing here works in the background yet." : "Loading…"} body={list ? "An app that does shows up here after you install it." : undefined} />}
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-1) 0 var(--sp-35)" }}>
+        {!list && !load.error && <Loading rows={2} />}
+        {list && rows.length === 0 && <EmptyPanel size="compact" icon={null} title="Nothing here works in the background yet." body="An app that does shows up here after you install it." />}
+        {rows.length > 0 && <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {rows.map((r) => <Row key={r.appId} r={r} now={now} paused={paused} busy={act.busy} onPress={(id) => void press(r, id)} />)}
-        </div>
+        </div>}
         <ErrorNote error={act.error} />
       </SettingGroup>
     </>
@@ -82,25 +83,25 @@ function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b>
-          <span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{r.publisher}{r.firstParty ? "" : " (not from Mini)"}</span>
+          <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{r.publisher}{r.firstParty ? "" : " (not from Mini)"}</span>
         </div>
         <Pill kind={stateKind(r.state)}>{pillText(r)}</Pill>
         {buttons.map((b) => <Button key={b.id} size="sm" kind={b.id === "enable" ? "primary" : undefined} disabled={props.busy} onClick={() => props.onPress(b.id)}>{b.label}</Button>)}
       </div>
-      {note && <div class="muted" style={{ fontSize: textPx(12.5) }}>{note}</div>}
-      {r.state === "paused" && r.pausedDetail && <div style={{ fontSize: textPx(12.5) }}>{r.pausedDetail} Press Resume to let it try again.</div>}
-      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "var(--sp-1) var(--sp-35)", margin: 0, fontSize: textPx(12.5) }}>
+      {note && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{note}</div>}
+      {r.state === "paused" && r.pausedDetail && <div style={{ fontSize: "var(--fs-sm)" }}>{r.pausedDetail} Press Resume to let it try again.</div>}
+      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "var(--sp-1) var(--sp-35)", margin: 0, fontSize: "var(--fs-sm)" }}>
         <dt class="muted">Last run</dt><dd data-testid="last-run" style={{ margin: 0 }}>{agoText(r.lastAt, now)}{r.lastAt ? `, ${resultText(r)}` : ""}</dd>
         <dt class="muted">Next run</dt><dd data-testid="next-run" style={{ margin: 0 }}>{rowNext(r, props.paused, now)}</dd>
         <dt class="muted">Runs when</dt>
         <dd style={{ margin: 0 }}>{r.triggers.map((t) => t.describe).join(" · ")}</dd>
       </dl>
-      <details class="muted" style={{ fontSize: textPx(12.5) }}>
+      <details class="muted" style={{ fontSize: "var(--fs-sm)" }}>
         <summary>What it uses</summary>
         <div>Last run: {u.last}.</div>
         <div>{u.limits}</div>
       </details>
-      {r.usage.throttled && r.state !== "paused" && <div style={{ fontSize: textPx(12.5) }}>Slowed down: the last run {r.usage.overrunReason}.</div>}
+      {r.usage.throttled && r.state !== "paused" && <div style={{ fontSize: "var(--fs-sm)" }}>Slowed down: the last run {r.usage.overrunReason}.</div>}
     </div>
   );
 }

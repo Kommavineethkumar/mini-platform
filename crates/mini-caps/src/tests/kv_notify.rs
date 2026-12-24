@@ -360,6 +360,31 @@ async fn notify_activity_emits_island_activity_events_for_the_calling_app() {
     assert_eq!(env.events_of("island").len(), 1);
 }
 
+#[tokio::test]
+async fn a_live_entrys_button_only_runs_an_action_of_the_app_that_shows_it() {
+    let env = FakeEnv::temp();
+    let own = json!({ "ownActions": ["thing.pause.v1"] });
+    let call = |args: serde_json::Value, own: serde_json::Value| {
+        let env = env.clone();
+        async move { call_cap(&env, &NotifyCap, Some("dev.t"), "w", "activity", args, own).await }
+    };
+    let start = |action: &str| json!({"op": "start", "id": "a1", "kind": "timer", "title": "Focus", "actions": [{"id": "pause", "label": "Pause", "action": action, "input": {"n": 1}}]});
+    call(start("thing.pause.v1"), own.clone()).await.unwrap();
+    let sent = env.events_of("island.activity");
+    assert_eq!(sent[0].payload["activity"]["actions"][0], json!({"id": "pause", "label": "Pause", "action": "thing.pause.v1", "input": {"n": 1}}));
+    // Another app's action, or any action when the host named none: the press would run with the person's authority.
+    for (args, own) in [
+        (start("files.wipe.v1"), own.clone()),
+        (json!({"op": "update", "id": "a1", "actions": [{"id": "x", "label": "X", "action": "files.wipe.v1"}]}), own),
+        (start("thing.pause.v1"), json!({})),
+    ] {
+        let e = call(args, own).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert_eq!(e.detail.unwrap()["reason"], "activity_action_not_own");
+    }
+    assert_eq!(env.events_of("island.activity").len(), 1);
+}
+
 #[test]
 fn activity_at_every_field_limit_still_fits_in_4kb() {
     let rows: Vec<serde_json::Value> = (0..4).map(|i| json!({"label": format!("row {i}"), "value": "v".repeat(80)})).collect();

@@ -14,7 +14,7 @@
 import { BROWSER_APP_ID } from "./startPage";
 import { columnSlots, dockOf, type ShellLayout, type ViewItem } from "./layout";
 import {
-  colorOf, foldCutoff, foldLabel, foldsAwayFlat, hourLabel, keyOf, laterOf, needsPerson, nowLabel, pilesOf, present, startOfDay, timeOf,
+  colorOf, foldCutoff, foldLabel, foldsAwayFlat, hourLabel, keyOf, laterOf, needsPerson, nowLabel, pilesOf, present, splitMixed, startOfDay, timeOf,
   type EntryKind, type Pile, type SbEntry,
 } from "./sidebarModel";
 
@@ -316,7 +316,10 @@ const FOLD_LIST: Partial<Record<EntryKind, string>> = { chat: "chat", run: "chat
  * past the first few of each list.
  */
 export function buildLensTabs(entries: readonly SbEntry[], now: number, _appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT): LensTabsModel {
-  const live = listed(entries, now);
+  // Of each app's items the newest few are on the list; the others are in the fold with what is older.
+  const all = listed(entries, now), { shown, more } = splitMixed(all);
+  const on = new Set(shown), past = new Set(more);
+  const live = all.filter((e) => on.has(e) || past.has(e));
   // Resolve tab-group color and title directly from the first tab in each group (matching pilesOf without building piles/thumbs/sites).
   const groupInfo = new Map<string, { color: string; title: string }>();
   const cutoff = foldCutoff(now);
@@ -353,7 +356,7 @@ export function buildLensTabs(entries: readonly SbEntry[], now: number, _appName
   const capped = new Set<LensRow>();
   for (const list of lists.values()) for (const row of foldsAwayFlat(list, (r) => r.entry, now)) capped.add(row);
   for (const { row, time } of recent) {
-    if (FOLD_LIST[row.entry.kind] ? capped.has(row) : time < cutoff && !isActive(row.entry)) {
+    if (FOLD_LIST[row.entry.kind] ? capped.has(row) : past.has(row.entry) || (time < cutoff && !isActive(row.entry))) {
       earlier.push(row);
       if (time < earliest) earliest = time;
     } else rows.push(row);

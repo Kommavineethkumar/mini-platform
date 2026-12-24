@@ -124,14 +124,14 @@ describe("a result the status line says raises a toast that is shown but not sai
     vi.spyOn(api, "previewTrustLine").mockImplementation((async () => ({ sentence: SENTENCE, expiresAt: NOW + 30 * DAY })) as never);
     vi.spyOn(api, "createTrustLine").mockImplementation((async () => ({ line: {} })) as never);
     await mount();
-    await press(buttonIn(root, "Add a line"));
+    await press(buttonIn(root, "Add a permission"));
     type("Action", "notes.*");
     await flush(350);
     type("Type the sentence above to confirm", SENTENCE);
     await press(buttonIn(root, SENTENCE));
-    expect(status().textContent).toBe(`Made: ${SENTENCE}.`);
+    expect(status().textContent).toBe(`Added: ${SENTENCE}.`);
     expect(toast).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenCalledWith("Line made", { quiet: true });
+    expect(toast).toHaveBeenCalledWith("Permission added", { quiet: true });
   });
 
   it("a strike still raises no toast at all, and is said once by the status line", async () => {
@@ -139,7 +139,7 @@ describe("a result the status line says raises a toast that is shown but not sai
     revoke.mockImplementation(async () => { lines = [line("rule:a", { status: "revoked", revokedAt: Date.now() })]; return {}; });
     await mount();
     await press(rowOf("rule_a").querySelector<HTMLElement>(".tl-strike"));
-    expect(status().textContent).toBe(`Struck: ${sentenceOf("rule_a")}. It will ask next time.`);
+    expect(status().textContent).toBe(`Removed: ${sentenceOf("rule_a")}. It will ask next time.`);
     expect(toast).not.toHaveBeenCalled();
   });
 

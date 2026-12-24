@@ -1172,3 +1172,31 @@ describe("Omnibox Shift+Enter and Copy link", () => {
     expect(labels()).toEqual(["Paste and go"]);
   });
 });
+
+describe("The team's pages", () => {
+  it("come after the search, say who added them, and open only when picked", async () => {
+    const { teamPages } = await import("../teamPages");
+    const go = vi.fn(), ben = { id: "u_ben", name: "Ben" };
+    teamPages.value = [{ v: 1, id: "p:1", url: "https://tides.example/tables", title: "Tide tables", why: "For Friday", at: 1, by: ben, mine: false, read: false, readers: [], pending: false }];
+    try {
+      await show("https://fixture.invalid/", go);
+      await act(() => input().focus());
+      await type("tide tables");
+      const rows = [...root.querySelectorAll('[role="option"]')];
+      expect(rows.at(-1)?.textContent).toContain("Tide tables");
+      expect(rows.at(-1)?.textContent).toContain("tides.example · Ben: For Friday");
+      expect(rows.at(-1)?.textContent).toContain("From the team");
+      await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+      expect(go).toHaveBeenCalledOnce();
+      expect(go.mock.calls[0]?.[0]).not.toContain("tides.example/tables");
+      go.mockClear();
+      // A field of its own: this one is on its way to the search.
+      await act(() => { render(null, root); });
+      await show("https://fixture.invalid/", go);
+      await act(() => input().focus());
+      await type("tide tables");
+      await act(async () => { ([...root.querySelectorAll('[role="option"]')].at(-1) as HTMLElement).click(); });
+      expect(go.mock.calls[0]?.[0]).toBe("https://tides.example/tables");
+    } finally { teamPages.value = []; }
+  });
+});

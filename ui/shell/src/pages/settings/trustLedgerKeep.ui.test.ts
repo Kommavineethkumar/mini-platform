@@ -92,7 +92,7 @@ describe("Keep 30 days keeps your place", () => {
     expect(first).toBeDefined();
     expect(document.activeElement).toBe(first);
     expect(document.activeElement).not.toBe(document.body);
-    expect(said()).toBe(`Gave 3 yeses 30 days. They end on ${dayOf(END)}.`);
+    expect(said()).toBe(`Gave 3 permissions 30 days. They end on ${dayOf(END)}.`);
   });
 
   it("a refused row Keep keeps the keyboard on that Keep, with the error line and no status", async () => {
@@ -111,7 +111,7 @@ describe("Keep 30 days keeps your place", () => {
     lines = [legacy("a"), legacy("b")];
     await mount();
     await press(root.querySelector<HTMLElement>("button.tl-keep-all"));
-    expect(root.textContent).toContain("This version of Mini can't give these yeses an end here yet.");
+    expect(root.textContent).toContain("This version of Mini can't give these permissions an end here yet.");
     expect(document.activeElement).toBe(root.querySelector("button.tl-keep-all"));
     expect(said()).toBe("");
   });
@@ -122,7 +122,7 @@ describe("Keep 30 days keeps your place", () => {
     await mount();
     await press(rowOf("a").querySelector<HTMLElement>("button.tl-keep"));
     expect(document.activeElement).toBe(rowOf("a").querySelector("button.tl-keep"));
-    expect(said()).toBe("This yes could not be kept. Strike it if you don't need it.");
+    expect(said()).toBe("This permission could not be kept. Remove it if you don't need it.");
   });
 });
 

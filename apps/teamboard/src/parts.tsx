@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { Avatar, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
@@ -36,7 +37,7 @@ export function RiskPills({ task, personal = false }: { task: Pick<Task, "risk" 
       <Pill kind="danger" icon="warn">High risk</Pill>
       {!personal && a === "pending" && <Pill kind="warn" icon="clock">Approval pending</Pill>}
       {!personal && a === "approved" && <Pill kind="ok" icon="check">Approved</Pill>}
-      {!personal && a === "rejected" && <Pill kind="danger" icon="x">Approval rejected</Pill>}
+      {!personal && a === "rejected" && <Pill kind="danger" icon="x">Sent back</Pill>}
     </>
   );
 }
@@ -50,7 +51,7 @@ export function WorkPill({ work }: { work: TaskWork }) {
 /** The milestone a task belongs to, small and quiet. */
 export function MilestoneBadge({ title }: { title: string | null | undefined }) {
   if (!title) return null;
-  return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={11} /><span class="ell"><span class="sr-only">Milestone </span>{title}</span></span>;
+  return <span class="t-ms" title={`Milestone: ${title}`}><Icon name="flag" size={12} /><span class="ell"><span class="sr-only">Milestone </span>{title}</span></span>;
 }
 
 export function botRunLabel(status: string): string {
@@ -149,9 +150,9 @@ export function ProgressMark({ done, total }: { done: number; total: number }) {
 }
 
 /** A mention's words with each `@{id}` as the person's name, never the raw id. */
-export function MentionText({ text, people }: { text: string; people: readonly { id: string; name: string }[] }) {
+export function MentionText({ text, people, mark }: { text: string; people: readonly { id: string; name: string }[]; /** Draws the words between them (LinkedText.tsx). */ mark?: (words: string) => ComponentChildren }) {
   return <>{text.split(/(@\{[^}]+\})/).map((part, i) => {
     const id = /^@\{(?:user:)?([^}]+)\}$/.exec(part)?.[1];
-    return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : part;
+    return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : mark ? mark(part) : part;
   })}</>;
 }

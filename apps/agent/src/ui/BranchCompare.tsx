@@ -19,7 +19,7 @@ function CompareItem({ it, runs, unavailable }: { it: ConvItem; runs: Record<str
   const status = run ? RUN_STATUS[run.status] : unavailable?.has(it.runId) ? "This saved answer could not be read." : "This answer is no longer kept.";
   return (
     <li class="ag-cmp-item bot">
-      <span class="who"><Icon name="agent" size={11} />Agent</span>
+      <span class="who"><Icon name="agent" size={12} />Agent</span>
       {reply && <p class="ag-cmp-text">{clip(reply, 1200)}</p>}
       {status && <p class="ag-cmp-text muted">{status}</p>}
       {!reply && !status && <p class="ag-cmp-text muted">No text in this answer.</p>}

@@ -123,7 +123,7 @@ describe("the ledger row", () => {
     expect(viewLines([widened2(), ask], "blocks", "", "expiry", NOW).map((l) => l.leash?.level)).toEqual([1]);
   });
 
-  it("keeps a line a rewind took back to asking among the yeses for 30 days, saying it asks every time", () => {
+  it("keeps a line a rewind took back to asking among the permissions for 30 days, saying it asks every time", () => {
     const back = line({ leash: meta({ level: 1, since: NOW - DAY, because: "Because you rewound it on 8 December, it asks every time again." }) });
     expect(wasShortened(back, NOW)).toBe(true);
     expect(isYesLine(back, NOW)).toBe(true);

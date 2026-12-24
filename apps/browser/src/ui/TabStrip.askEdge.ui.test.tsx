@@ -21,7 +21,7 @@ vi.mock("../mini", () => ({
   },
 }));
 vi.mock("../webview", () => ({ wv: {} }));
-vi.mock("../pages", () => ({ audible: signal(new Set()), tabMuteStatus: signal({}), owners: signal({}), setTabMuted: vi.fn(), retryTabMute: vi.fn(), engineOfTab: () => undefined }));
+vi.mock("../pages", () => ({ pages: signal({}), audible: signal(new Set()), tabMuteStatus: signal({}), owners: signal({}), setTabMuted: vi.fn(), retryTabMute: vi.fn(), engineOfTab: () => undefined }));
 vi.mock("../sidebar", () => ({ handleSidebarCommand: vi.fn(async () => {}) }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
@@ -52,7 +52,7 @@ beforeEach(() => {
   scroll = 0;
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     if (this.classList.contains("br-strip")) return box(0, STRIP_W);
-    const id = this.dataset.tabId;
+    const id = this.classList.contains("br-chip") ? this.querySelector<HTMLElement>("[data-tab-id]")?.dataset.tabId : undefined;
     if (id) return box(ids.indexOf(id) * CHIP_W - scroll, CHIP_W);
     return box(0, 0);
   };

@@ -1,13 +1,13 @@
 /* Widgets on the lock screen (AK9). Tokens only. */
 .lw-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
 .lw { width: 136px; padding: var(--sp-25); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
-.lw-h { display: flex; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); min-width: 0; }
+.lw-h { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); min-width: 0; }
 .lw-h > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lw-lines { display: flex; flex-direction: column; gap: 5px; }
-.lw-line { font-size: calc(12.5px * var(--text-scale)); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-line { font-size: var(--fs-sm); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lw-bar { height: 8px; border-radius: var(--r-xs); background: var(--fill2); width: 82%; }
 .lw-bar:nth-child(2n) { width: 62%; }
-.lw-glance { font-size: var(--fs-body); font-weight: 550; color: var(--ink); font-variant-numeric: tabular-nums; }
+.lw-glance { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); font-variant-numeric: tabular-nums; }
 .lw-glance[data-tint="ok"] { color: var(--ok-ink); } .lw-glance[data-tint="warn"] { color: var(--warn-ink); } .lw-glance[data-tint="danger"] { color: var(--danger-ink); }
 .lw-glance[data-tint="accent"] { color: var(--accent-text); } .lw-glance[data-tint="agent"] { color: var(--agent-ink); }
 .lw-note { font-size: var(--fs-meta); color: var(--muted); }

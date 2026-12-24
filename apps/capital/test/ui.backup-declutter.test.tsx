@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// History & backup keeps Export JSON and Import backup in the bar; the CSV export moves into its More menu.
+// History & backup keeps Save a backup and Import backup in the bar; the CSV export moves into its More menu.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,8 @@ import type { Row } from "../src/core";
 
 const host = document.body.appendChild(document.createElement("div"));
 const hour: Row = { id: "h1", date: "2026-12-15", startTime: "09:00", intention: "Draft", output: "", status: "completed" };
-const view = (hours: Row[]) => <BackupView hours={hours} call={async () => { throw new Error("Unexpected read"); }} act={async () => true} setError={vi.fn()} />;
+const onToday = vi.fn();
+const view = (hours: Row[]) => <BackupView onToday={onToday} hours={hours} call={async () => { throw new Error("Unexpected read"); }} act={async () => true} setError={vi.fn()} />;
 const bar = () => [...(host.querySelector(".actions")?.querySelectorAll("button") ?? [])].map(b => b.textContent || b.getAttribute("aria-label"));
 
 afterEach(() => { render(null, host); vi.restoreAllMocks(); });
@@ -18,7 +19,7 @@ afterEach(() => { render(null, host); vi.restoreAllMocks(); });
 describe("Capital History & backup, decluttered", () => {
   it("drops Export CSV from the bar", async () => {
     await act(() => render(view([hour]), host));
-    expect(bar()).toEqual(["Export JSON", "Import backup", "More"]);
+    expect(bar()).toEqual(["Save a backup", "Import backup", "More"]);
     expect(host.textContent).not.toContain("Export CSV");
   });
 
@@ -43,7 +44,9 @@ describe("Capital History & backup, decluttered", () => {
 
   it("says what to do when there are no hours, and draws no empty output line", async () => {
     await act(() => render(view([]), host));
-    expect(host.textContent).toContain("No hours yet. Plan one on Today.");
+    expect(host.textContent).toContain("No hours yet. Once you plan and close hours");
+    await act(() => { [...host.querySelectorAll("button")].find(b => b.textContent === "Go to Today")?.click(); });
+    expect(onToday).toHaveBeenCalledOnce();
     await act(() => render(view([hour]), host));
     expect(host.textContent).not.toContain("No hours yet.");
     expect(host.querySelector("article p")).toBeNull();

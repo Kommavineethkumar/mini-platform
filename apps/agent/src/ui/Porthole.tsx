@@ -133,7 +133,7 @@ function Wake({ run, frames, pinned, onPin }: { run: Run; frames: { src: string;
         const frame = [...frames].reverse().find((f) => st.stepIds.includes(f.stepId));
         const here = i === stops.length - 1;
         const held = !!frame && pinned === frame.stepId;
-        const body = <>{frame ? <img src={frame.src} alt="" /> : <Icon name={st.icon} size={11} />}<span>{st.label}</span></>;
+        const body = <>{frame ? <img src={frame.src} alt="" /> : <Icon name={st.icon} size={12} />}<span>{st.label}</span></>;
         return (
           <li key={st.key} class={`${here ? "here" : ""}${held ? " held" : ""}`}>
             {frame && !here ? (
@@ -235,7 +235,7 @@ function PreviewCard({ c, s, run, lab, scroller, onClose }: { c: Controller; s: 
     <>
       <section ref={card} class={`rp-card ${phase}`} aria-live="off" aria-label={live ? "Where the agent is working" : "Where the agent worked"} data-mini-region="agent/porthole" data-mini-region-label="Live preview">
         <div class="rp-head">
-          <span class="rp-icon"><Icon name={place.icon} size={15} /></span>
+          <span class="rp-icon"><Icon name={place.icon} size={14} /></span>
           <span class="rp-text">
             <span class="rp-title" title={place.url ?? title}>{title}</span>
             <span class="rp-doing" role="status" title={doing}>{doing}</span>
@@ -250,7 +250,7 @@ function PreviewCard({ c, s, run, lab, scroller, onClose }: { c: Controller; s: 
             {src
               ? <img key={src} src={src} alt={pinned ? `An earlier page the agent was on: ${pinnedLabel}` : place.title ? `The page the agent is on: ${place.title}` : "The page the agent is on"} />
               : <span class="rp-wait"><Icon name="globe" size={16} /><span>Getting a picture of this page…</span></span>}
-            {pinned && <button type="button" class="rp-back" onClick={() => setPin(undefined)}><Icon name="left" size={11} />Back to now</button>}
+            {pinned && <button type="button" class="rp-back" onClick={() => setPin(undefined)}><Icon name="left" size={12} />Back to now</button>}
             {pinned && <span class="rp-held">Earlier: {pinnedLabel}</span>}
           </div>
         )}
@@ -262,7 +262,7 @@ function PreviewCard({ c, s, run, lab, scroller, onClose }: { c: Controller; s: 
             <button type="button" class="rp-float-go" onClick={back} aria-label={`Go to where the agent is working: ${title}, ${status}`}>
               {side > 0 && current && <img src={current.src} alt="" />}
               <span class="rp-float-line">
-                <span class="rp-icon"><Icon name={place.icon} size={13} /></span>
+                <span class="rp-icon"><Icon name={place.icon} size={14} /></span>
                 <span class="rp-text"><span class="rp-title">{title}</span><span class="rp-doing">{status}</span></span>
               </span>
             </button>

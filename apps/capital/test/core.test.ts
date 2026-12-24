@@ -23,7 +23,7 @@ describe("weekly patterns", () => {
     expect(stats.averageValue).toBe(2.5);
     expect(stats.modes).toEqual({ human: 1, agent: 1, oversight: 0 });
     expect(stats.timeBands.morning).toBe(2);
-    expect(stats.recommendation).toContain("three closed hours");
+    expect(stats.recommendation).toContain("more hour");
   });
   it("grounds the interruption recommendation in recorded observations", () => {
     const rows = [1, 2, 3].map((n) => ({ id: String(n), date: "2026-11-11", status: "completed", category: "Learning", interruptions: n < 3 ? 1 : 0 }));
@@ -31,11 +31,11 @@ describe("weekly patterns", () => {
   });
   it("does not invent a category when imported rows have unknown categories", () => {
     const rows = [1, 2, 3].map((n) => ({ id: String(n), date: "2026-11-11", status: "completed", category: "__proto__" }));
-    expect(weeklyAnalytics(rows, "2026-11-11").recommendation).toContain("not enough category evidence");
+    expect(weeklyAnalytics(rows, "2026-11-11").recommendation).toContain("one thing you can finish");
   });
   it("recommends producing evidence from learning or repeating the strongest category", () => {
     const rows = [1,2,3].map(n => ({id:String(n),date:"2026-11-11",status:"completed",category:"Learning"}));
-    expect(weeklyAnalytics(rows,"2026-11-11").recommendation).toContain("learning block");
+    expect(weeklyAnalytics(rows,"2026-11-11").recommendation).toContain("hour of learning");
     expect(weeklyAnalytics(rows.map(row => ({...row,category:"Automation & Leverage"})),"2026-11-11").recommendation).toContain("automation & leverage");
   });
   it("escapes CSV values and preserves extra columns", () => {

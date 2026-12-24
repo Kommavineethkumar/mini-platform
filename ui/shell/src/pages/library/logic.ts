@@ -6,6 +6,7 @@ import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
 import { capabilityInfo } from "../common/capabilities";
 import { bytes, clock } from "../common/format";
+import { findIn, type Findable } from "./findApps";
 import { engineBlock } from "@mini/types/kinds";
 import { extensionPointsOf } from "@mini/types/extensionPoints";
 
@@ -128,8 +129,8 @@ export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manif
   const views = m.views ?? [];
   if (views.length) out.push(`${views.length} ${views.length === 1 ? "screen" : "screens"}: ${views.map((v) => v.title).join(", ")}`);
   const actions = m.actions ?? [];
-  if (actions.length) out.push(`${actions.length} ${actions.length === 1 ? "action" : "actions"} that people, agents and the CLI can call`);
-  if (m.entry?.worker) out.push("A background worker");
+  if (actions.length) out.push(`${actions.length} ${actions.length === 1 ? "thing" : "things"} it can do when you or an agent ask`);
+  if (m.entry?.worker) out.push("A part that works in the background");
   if (m.settings?.length) out.push(`${m.settings.length} ${m.settings.length === 1 ? "setting" : "settings"}`);
   const open = extensionPointsOf(m);
   if (open.length) out.push(`${open.length === 1 ? "A place" : `${open.length} places`} for add-ons: ${open.map((p) => p.title).join(", ")}`);
@@ -222,11 +223,7 @@ export function matchesScope(e: CatalogEntry, filter: string, tree: ContextsTree
   return true;
 }
 
-export function matchesQuery(e: { name: string; description?: string; publisher?: string; packageId?: string; id?: string; summary?: string | null; keywords?: string[] }, q: string): boolean {
-  const s = q.trim().toLowerCase();
-  if (!s) return true;
-  return [e.name, e.description, e.publisher, e.packageId, e.id, e.summary, ...(e.keywords ?? [])].some((x) => x?.toLowerCase().includes(s));
-}
+export const matchesQuery = (e: Findable, q: string): boolean => findIn(e, q) !== undefined;
 
 export function filterCatalog(entries: CatalogEntry[], o: { tab: LibTab; scope: string; query: string; tree?: ContextsTree; kind?: KindFilter }): CatalogEntry[] {
   return entries.filter((e) => (o.tab !== "updates" || e.updateAvailable) && matchesKind(e, o.kind ?? "all") && matchesScope(e, o.scope, o.tree) && matchesQuery(e, o.query));

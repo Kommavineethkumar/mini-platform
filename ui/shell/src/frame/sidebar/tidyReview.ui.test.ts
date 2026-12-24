@@ -80,13 +80,13 @@ const openCard = () => { draw(); act(() => q<HTMLButtonElement>(".sb-tidy").clic
 describe("Tidy opens a review card", () => {
   it("proposes stacks by site and shared words, moves nothing and asks no model", () => {
     openCard();
-    expect(q(".sb-tidy").getAttribute("aria-label")).toBe("Tidy: review groups for the loose tabs");
+    expect(q(".sb-tidy").getAttribute("aria-label")).toBe("Tidy: review groups for the ungrouped tabs");
     expect(q("#tidy-review-h").textContent).toBe("Review groups");
     expect(stacks().map((s) => [must(s.querySelector<HTMLInputElement>(".tidy-name")).value, [...s.querySelectorAll(".tidy-tab .t")].map((x) => x.textContent)])).toEqual([
       ["Bengaluru", ["Flights to Bengaluru", "Bengaluru hotels", "Bengaluru trip notes"]],
       ["Github", ["Pull request 12", "Issues · mini"]],
     ]);
-    expect(q(".tidy-review").textContent).toContain("5 tabs into 2 groups; 1 stays loose.");
+    expect(q(".tidy-review").textContent).toContain("5 tabs into 2 groups; 1 stays ungrouped.");
     expect(document.activeElement).toBe(q(".tidy-review"));
     expect(api.invoke).not.toHaveBeenCalled();
     expect(layout.value.items.some((x) => x.appId === AG)).toBe(false);
@@ -137,12 +137,12 @@ describe("editing the proposal", () => {
     const name = must(stacks()[0]?.querySelector<HTMLInputElement>(".tidy-name"));
     act(() => { name.value = "Trip"; name.dispatchEvent(new Event("input", { bubbles: true })); });
     act(() => { must(stacks()[0]?.querySelectorAll<HTMLInputElement>(".tidy-tab input")[1]).click(); });
-    expect(q(".tidy-review").textContent).toContain("4 tabs into 2 groups; 2 stay loose.");
+    expect(q(".tidy-review").textContent).toContain("4 tabs into 2 groups; 2 stay ungrouped.");
     act(() => must(stacks()[1]?.querySelector<HTMLButtonElement>(".tidy-drop")).click());
     expect(must(stacks()[1]).classList.contains("dropped")).toBe(true);
-    expect(q(".tidy-review").textContent).toContain("2 tabs into 1 group; 4 stay loose.");
+    expect(q(".tidy-review").textContent).toContain("2 tabs into 1 group; 4 stay ungrouped.");
     act(() => must(stacks()[1]?.querySelector<HTMLButtonElement>(".tidy-keep")).click());
-    expect(q(".tidy-review").textContent).toContain("4 tabs into 2 groups; 2 stay loose.");
+    expect(q(".tidy-review").textContent).toContain("4 tabs into 2 groups; 2 stay ungrouped.");
     expect(api.invoke).not.toHaveBeenCalled();
   });
 
@@ -186,7 +186,7 @@ describe("Group all, and Undo", () => {
     act(() => t.onAction?.());
     await flush();
     expect(calls().map((r) => r.input)).toEqual([{}, { ungroup: ["b", "a", "c"] }]);
-    expect(toasts.value.some((x) => x.text === "Undone · 3 loose tabs again. 1 moved since stays where it is.")).toBe(true);
+    expect(toasts.value.some((x) => x.text === "Undone · 3 ungrouped tabs again. 1 moved since stays where it is.")).toBe(true);
   });
 
   it("leaves the card open with the Browser's words when it refuses", async () => {
@@ -218,7 +218,7 @@ describe("the agent, as the second way", () => {
     expect(root.querySelector(".tidy-review")).toBeNull();
     const agent = must(layout.value.items.find((x) => x.appId === AG), "agent view");
     const prompt = String((agent.params as { prompt?: unknown } | undefined)?.prompt);
-    expect(prompt).toContain("Tidy my loose browser tabs");
+    expect(prompt).toContain("Tidy my ungrouped browser tabs");
     expect(prompt).toContain("[tab id e]");
     expect(api.invoke).not.toHaveBeenCalled();
   });

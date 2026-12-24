@@ -17,7 +17,7 @@ describe("the list", () => {
   it("puts each file in one word against the last commit, whether or not it is staged", () => {
     const files = changedFiles(st(".M b.ts", "M. a.ts", "A. new.ts", "?? loose.ts", ".D gone.ts", "D. out.ts", "R. now.ts < was.ts", "RM lib/x.ts < x.ts", "RD left.ts < old.ts", "AD never.ts", "UU both.ts", "T. link", "C. copy.ts < a.ts", "?? sub/", "D. kept.ts", "?? kept.ts"));
     expect(files.map((f) => [f.path, kindWords(f)])).toEqual([
-      ["a.ts", "Changed"], ["b.ts", "Changed"], ["both.ts", "Two versions to settle"], ["copy.ts", "New"], ["gone.ts", "Deleted"], ["kept.ts", "Changed"], ["lib/x.ts", "Moved from x.ts"],
+      ["a.ts", "Changed"], ["b.ts", "Changed"], ["both.ts", "Conflict"], ["copy.ts", "New"], ["gone.ts", "Deleted"], ["kept.ts", "Changed"], ["lib/x.ts", "Moved from x.ts"],
       ["link", "Changed"], ["loose.ts", "New"], ["new.ts", "New"], ["now.ts", "Renamed from was.ts"], ["old.ts", "Deleted"], ["out.ts", "Deleted"], ["sub/", "New folder"],
     ]);
   });

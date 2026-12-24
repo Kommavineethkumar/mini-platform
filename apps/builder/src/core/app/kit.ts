@@ -20,7 +20,9 @@
 // tokens.css reaches into a generated app through them.
 // Pure: no DOM, no Preact.
 
+import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS } from "./blocks";
 import { attrsOf, readStyle, styleElements } from "./look";
+import { namesIn } from "./scope";
 
 /** Marks the kit's <style>, so it is told apart from the app's own and from the theme bridge. */
 export const APP_KIT_ATTR = "data-mini-app-kit";
@@ -44,14 +46,24 @@ const VARS_CSS = [
 const BASE_CSS = [
   "*,*::before,*::after{box-sizing:border-box}",
   'body{margin:0;background:var(--page);color:var(--text);font:400 14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}',
-  "h1{margin:0;font-size:28px;font-weight:700;line-height:1.2}",
+  "h1{margin:0;font-size:28px;line-height:1.2}",
   "h2{margin:0;font-size:16px;font-weight:600;line-height:1.3}",
+  // Under other content a third-level heading keeps the space the browser gave it; first in a lane or a row it has none.
+  "h3{margin:0;font-size:14px;font-weight:600;line-height:1.4}",
+  ":where(:not(.toolbar)>*)+h3{margin-top:16px}",
   "p{margin:0}",
+  // A tick box is 18px and answers a press 5px around it (28px in all). `:where` lets any rule of the app's win.
+  ':where(input[type="checkbox"],input[type="radio"]){position:relative;flex:none;width:18px;height:18px;margin:0;accent-color:var(--accent)}',
+  ':where(input[type="checkbox"],input[type="radio"])::before{content:"";position:absolute;inset:-5px}',
   ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
+  // The browser's own placeholder grey is under 3:1 on a card.
+  "::placeholder{color:var(--muted)}",
   "[hidden]{display:none!important}",
   "@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}}",
 ];
 
+/** The fill of the chosen row: neutral, as Mini's own lists have it. */
+const CHOSEN = "color-mix(in srgb,var(--text) 6%,transparent)";
 const NARROW = "@media (max-width:760px)";
 
 /** Each class's rules, under the class that owns them. */
@@ -81,6 +93,7 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
     [
       ".field{width:100%;min-width:0;min-height:var(--field,40px);padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font:inherit;transition:border-color 150ms,box-shadow 150ms}",
       "textarea.field{min-height:88px;padding:10px 12px;resize:vertical}",
+      'textarea.field[rows="1"]{min-height:var(--field,40px);padding-block:calc((var(--field,40px) - 1.5em - 2px)/2)}',
       'input[type="file"].field{padding:5px 12px 5px 5px;color:var(--muted)}',
       '.field::file-selector-button{height:28px;margin-right:10px;padding:0 12px;border:0;border-radius:6px;background:var(--accent-soft);color:var(--text);font:inherit}',
       ".field:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}",
@@ -93,11 +106,22 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
     [
       ".item{display:flex;align-items:center;gap:12px;padding:var(--row-pad,12px) 0;border-top:1px solid var(--border)}",
       ".item:first-child{border-top:0}",
-      '.item[aria-current="true"],.item[aria-selected="true"]{box-shadow:inset 3px 0 var(--accent);padding-inline-start:12px}',
+      // The name starts at the left edge of its row and wraps. The button's own padding hangs outside the row, as the fill
+      // of the chosen row does (its shadows), so choosing a row moves nothing.
+      ".item>:where(.button.grow){justify-content:start;text-align:start;white-space:normal;overflow-wrap:anywhere}",
+      ".item>:where(.button.quiet.grow:first-child){margin-inline-start:-8px;padding-inline:8px}",
+      `.item[aria-current="true"],.item[aria-selected="true"]{background:${CHOSEN};box-shadow:-8px 0 ${CHOSEN},8px 0 ${CHOSEN}}`,
     ],
   ],
   ["sub", [".sub{color:var(--muted);font-size:12px}"]],
-  ["tag", [".tag{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:600}"]],
+  [
+    "tag",
+    [
+      ".tag{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:600}",
+      // On the fill of a chosen row its own tint would read below 4.5:1.
+      ':where(.item[aria-current="true"],.item[aria-selected="true"]) .tag{background:var(--card)}',
+    ],
+  ],
   [
     "empty",
     [
@@ -112,19 +136,28 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
     [
       ".dialog{width:min(440px,calc(100vw - 32px));padding:24px;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--text);box-shadow:0 12px 40px rgba(0,0,0,.2)}",
       ".dialog::backdrop{background:rgba(0,0,0,.4)}",
+      // Two columns of fields fit, and a table gets more room. `:where` keeps an app's own .dialog rule the stronger one.
+      ".dialog:where(:has(.form-grid)){width:min(520px,calc(100vw - 32px))}",
+      ".dialog:where(:has(.data-table)){width:min(760px,calc(100vw - 32px))}",
+      // Heading, fields and buttons apart, also in a form; minmax(0,…) lets a wide table scroll in its .table-wrap.
+      ":where(.dialog[open],.dialog>form){display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;gap:16px}",
+      ":where(.dialog,.dialog>form)>.button{justify-self:start}",
     ],
   ],
   [
     "toast",
     [
       ".toast{position:fixed;left:50%;bottom:24px;z-index:50;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:12px;background:var(--text);color:var(--page);box-shadow:0 12px 40px rgba(0,0,0,.2);opacity:0;pointer-events:none;transform:translate(-50%,16px);transition:opacity 150ms,transform 150ms}",
-      ".toast[data-open]{opacity:1;pointer-events:auto;transform:translate(-50%,0)}",
+      // `data-open` is the mark apps made before were told to set.
+      ".toast[data-shown],.toast[data-open]{opacity:1;pointer-events:auto;transform:translate(-50%)}",
       ".toast button{min-height:32px;padding:0 6px;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}",
+      // Only the buttons go out of Tab's way: the words stay, so a screen reader hears them change.
+      ".toast:not([data-shown],[data-open]) :is(button,a){visibility:hidden}",
     ],
   ],
   // ---- the five page structures (look.ts `frameFor` shows each one's markup) ----
   ["digits", [".digits{font-variant-numeric:tabular-nums lining-nums;letter-spacing:-.01em}"]],
-  ["result", [".result{display:grid;gap:2px}", ".result>strong{font-size:28px;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}"]],
+  ["result", [".result{display:grid;gap:2px}", ".result>strong{font-size:28px;line-height:1.15;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}"]],
   ["big", [".result.big>strong{font-size:clamp(44px,10vw,72px);line-height:1}"]],
   ["center", [".center{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}"]],
   ["fit", [".fit{width:min(100%,calc(100vh - 240px));min-width:min(100%,240px);aspect-ratio:1;margin-inline:auto}"]],
@@ -145,7 +178,8 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
       `${NARROW}{.lanes{grid-auto-columns:minmax(78%,1fr)}}`,
     ],
   ],
-  ["lane", [".lane{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:160px;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--card);scroll-snap-align:start}", ".lane>.list{display:grid;gap:8px}", ".lane[data-over]{outline:2px dashed var(--accent);outline-offset:2px}"]],
+  // Every lane is as tall as the longest, so a card can be dropped beside any other card.
+  ["lane", [".lane{align-self:stretch;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:160px;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--card);scroll-snap-align:start}", ".lane>.list{display:grid;gap:8px}", ".lane[data-over]{outline:2px dashed var(--accent);outline-offset:2px}"]],
   ["tile", [".tile{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--page);overflow-wrap:anywhere;cursor:grab}", '.tile[aria-current="true"],.tile[aria-selected="true"]{border-color:var(--accent)}']],
   ["dash", [".dash{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr);gap:var(--gap,20px);align-items:start}", ".dash>*{min-width:0}", `${NARROW}{.dash{grid-template-columns:minmax(0,1fr)}}`]],
   ["history", [".dash>.history{grid-column:1/-1}"]],
@@ -174,6 +208,8 @@ const APP_CSS: ReadonlyArray<readonly [name: string, rules: readonly string[]]> 
     "data-table",
     [
       ".table-wrap{overflow-x:auto}",
+      // In a dialog the rows scroll under the heading, and the buttons stay in sight.
+      ":where(.dialog) .table-wrap{max-height:50vh}",
       ".data-table{width:100%;border-collapse:collapse}",
       ".data-table th{padding:8px 12px;border-bottom:1px solid var(--border);color:var(--muted);font-size:12px;font-weight:500;text-align:start;white-space:nowrap}",
       ".data-table td{padding:var(--row-pad,12px) 12px;border-bottom:1px solid var(--border);vertical-align:middle}",
@@ -216,7 +252,7 @@ export const APP_KIT_CLASSES: ReadonlyArray<readonly [name: string, use: string]
   ["tag", "a small pill"],
   ["empty", "the empty state: the .art picture, an <h2>, a help line, the main action"],
   ["dialog", "on a <dialog>"],
-  ["toast", "a bottom message with an Undo button; data-open shows it"],
+  ["toast", "a bottom message with an Undo button; data-shown shows it"],
   ["view-tabs", "a <nav role=\"tablist\"> with one button per view"],
   ["data-table", "a <table> with several columns, inside a .table-wrap; .cell-number on a cell with a number"],
   ["form-grid", "the fields of a form in columns; .whole on one that takes the full width"],
@@ -395,93 +431,32 @@ const HELPER_NEEDS: Readonly<Record<string, readonly string[]>> = { demo: ["uid"
 /**
  * The helper source to add to `script` (at its end, so the model's line numbers stay as they were; function
  * declarations are hoisted): each helper the script calls and does not declare itself, with what that one needs. A
- * script that declares a name of its own (`const uid = …`, `function save() {…}`) keeps it and gets no second one.
+ * script that declares a name of its own (`const uid = …`, `function save() {…}`) keeps it and gets no second one; a
+ * name it only uses inside one function, as an object key or as a method is no clash (scope.ts).
  */
 export function helpersFor(script: string): string {
-  // A plain declaration, a destructured one (`const { save } = store`), one later in a list (`let items = [], uid = …`)
-  // or an import: adding a second would not parse, and then none of the script would run.
-  let listed: Set<string> | undefined;
-  const listedOnce = () => {
-    listed ??= listedNames(script);
-    return listed;
-  };
-  const declares = (name: string) =>
-    new RegExp(`\\b(?:function\\*?|const|let|var|class)\\s+${name}\\b`).test(script) ||
-    new RegExp(`\\b(?:const|let|var)\\s*[{[][^=;]*(?<![\\w$.])${name}\\b[^=;]*[}\\]]\\s*=`).test(script) ||
-    new RegExp(`\\bimport\\b[^;]*(?<![\\w$.])${name}\\b[^;]*\\bfrom\\b`).test(script) ||
-    listedOnce().has(name);
-  const wanted = new Set<string>();
-  const want = (name: string) => {
-    if (wanted.has(name) || declares(name)) return;
-    wanted.add(name);
-    for (const need of HELPER_NEEDS[name] ?? []) want(need);
-  };
-  for (const name of Object.keys(APP_HELPERS)) if (new RegExp(`(?<![\\w$.])${name}\\s*\\(`).test(script)) want(name);
-  return Object.keys(APP_HELPERS)
-    .filter((name) => wanted.has(name))
-    .map((name) => APP_HELPERS[name])
+  return sources(script, APP_HELPERS, APP_HELPERS, HELPER_NEEDS).join("\n");
+}
+
+/** The blocks (blocks.ts) `script` calls and does not declare itself, with the pieces they share: what preview.ts `appPage` adds to the page. */
+export function blocksFor(script: string): string {
+  return sources(script, BLOCKS, { ...BLOCK_PARTS, ...BLOCKS }, BLOCK_NEEDS)
+    .map((source) => source.replace(/\n +/g, "\n"))
     .join("\n");
 }
 
-/**
- * The names declared after a comma in a `const`, `let` or `var` list (`let items = [], uid = () => …`). Each list is read
- * from its keyword to its end at bracket depth 0: a `;`, a closing bracket, or a line break with no comma or operator
- * beside it. Strings, template text and comments are skipped. When unsure it errs towards "declared": a missing helper
- * fails one call, a second declaration stops the whole script.
- */
-function listedNames(script: string): Set<string> {
-  const names = new Set<string>();
-  const after = /\s*([A-Za-z_$][\w$]*)[ \t]*(?:=(?![=>])|,|;|\r?\n|$)/y;
-  for (const k of script.matchAll(/(?<![\w$.])(?:const|let|var)\s/g)) {
-    let depth = 0;
-    let last = "";
-    for (let i = k.index + k[0].length; i < script.length; i++) {
-      const c = script[i] ?? "";
-      if (c === '"' || c === "'" || c === "`") {
-        i = closingQuote(script, i);
-        last = c;
-      } else if (c === "/" && script[i + 1] === "/") {
-        const end = script.indexOf("\n", i);
-        if (end < 0) break;
-        i = end - 1;
-      } else if (c === "/" && script[i + 1] === "*") {
-        const end = script.indexOf("*/", i + 2);
-        if (end < 0) break;
-        i = end + 1;
-      } else if (c === "(" || c === "[" || c === "{") {
-        depth += 1;
-        last = c;
-      } else if (c === ")" || c === "]" || c === "}") {
-        depth -= 1;
-        if (depth < 0) break;
-        last = c;
-      } else if (depth === 0 && c === ";") {
-        break;
-      } else if (depth === 0 && c === "\n") {
-        // A list goes on over a line break only beside a comma or an operator that needs more.
-        const next = /\S/.exec(script.slice(i, i + 200))?.[0] ?? "";
-        if (!",=+-*/%?:|&<>.".includes(last) && !",.?:".includes(next)) break;
-      } else if (depth === 0 && c === ",") {
-        after.lastIndex = i + 1;
-        const m = after.exec(script);
-        if (m?.[1]) names.add(m[1]);
-        last = c;
-      } else if (!/\s/.test(c)) {
-        last = c;
-      }
-    }
-  }
-  return names;
-}
+/** Every function an app may call without writing it. */
+export const HELPER_NAMES: readonly string[] = [...Object.keys(APP_HELPERS), ...Object.keys(BLOCKS)];
 
-/** The index of the quote that closes the string or template text opened at `start` (the last index when it never closes). */
-function closingQuote(text: string, start: number): number {
-  const quote = text[start];
-  for (let i = start + 1; i < text.length; i++) {
-    const c = text[i];
-    if (c === "\\") i += 1;
-    else if (c === quote) return i;
-    else if (c === "\n" && quote !== "`") return i - 1;
-  }
-  return text.length - 1;
+type Sources = Readonly<Record<string, string>>;
+function sources(script: string, offered: Sources, all: Sources, needs: Readonly<Record<string, readonly string[]>>): string[] {
+  const names = namesIn(script);
+  const wanted = new Set<string>();
+  const want = (name: string) => {
+    if (wanted.has(name) || names.takes(name)) return;
+    wanted.add(name);
+    for (const need of needs[name] ?? []) want(need);
+  };
+  for (const name of Object.keys(offered)) if (names.calls(name)) want(name);
+  return Object.keys(all).flatMap((name) => (wanted.has(name) ? [all[name] ?? ""] : []));
 }

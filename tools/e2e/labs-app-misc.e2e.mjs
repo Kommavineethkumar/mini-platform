@@ -86,7 +86,7 @@ async function session(browser, host, { quickStart = true } = {}) {
   await page.goto(host.url);
   if (quickStart) {
     await page.getByRole("button", { name: "Quick start" }).click();
-    await page.getByRole("button", { name: "Open Dashboard" }).click({ timeout: 90000 });
+    await page.getByRole("button", { name: "Just look around" }).click({ timeout: 90000 });
   }
   const row = (id) => page.locator(`[data-setting="lab-${id}"]`);
   const sw = (id) => row(id).getByRole("switch");
@@ -299,7 +299,7 @@ async function appLabs(s) {
     f = await openApp("dev.mini.sysmon", "System Monitor", "diagnostics");
     await f.locator(".pond .creature").first().waitFor({ timeout: 20000 });
     const names = await f.getByRole("tab").allInnerTexts();
-    assert.deepEqual(names.map((n) => n.trim()), ["Pond", "List", "Numbers"]);
+    assert.deepEqual(names.map((n) => n.trim()), ["Picture", "List", "Numbers"]);
     const first = f.locator(".pond .creature").first();
     assert.match((await first.getAttribute("aria-label")) ?? "", /^.+\. .+/, "a creature has no name and sentence");
     await snap("pond-on");
@@ -431,14 +431,14 @@ async function appLabs(s) {
     let f = await openApp("dev.mini.schedule", "Schedule");
     const views = f.getByRole("radiogroup", { name: "View" }).or(f.getByRole("group", { name: "View" })).or(f.getByRole("tablist", { name: "View" })).first();
     await views.waitFor();
-    assert.equal(await views.getByText("River", { exact: true }).count(), 0, "River is offered with the lab off");
+    assert.equal(await views.getByText("At a glance", { exact: true }).count(), 0, "River is offered with the lab off");
     await f.getByRole("button", { name: "New event" }).click();
     await f.getByLabel("Title").fill("Design review");
     await f.getByRole("button", { name: "Create event" }).click();
     await f.getByText("Design review").first().waitFor();
     await flip("river", true);
     f = await openApp("dev.mini.schedule", "Schedule");
-    await f.getByText("River", { exact: true }).first().click();
+    await f.getByText("At a glance", { exact: true }).first().click();
     const river = f.locator("section.river-view");
     await river.waitFor();
     assert.equal(await river.getAttribute("aria-label"), "The day as a river");
@@ -479,7 +479,7 @@ async function appLabs(s) {
     f = await openApp("dev.mini.schedule", "Schedule");
     await f.getByRole("button", { name: "New event" }).waitFor();
     assert.equal(await f.locator(".river-view").count(), 0, "the River stayed after the lab was turned off");
-    assert.equal(await f.getByText("River", { exact: true }).count(), 0, "River is still offered after the lab was turned off");
+    assert.equal(await f.getByText("At a glance", { exact: true }).count(), 0, "River is still offered after the lab was turned off");
   });
 }
 
@@ -607,7 +607,7 @@ async function portalLabs(browser) {
       assert.equal(made.status, "ok", `Team board did not take the task: ${JSON.stringify(made).slice(0, 300)}`);
       await flip("river", true);
       const f = await openApp("dev.mini.schedule", "Schedule");
-      await f.getByText("River", { exact: true }).first().click();
+      await f.getByText("At a glance", { exact: true }).first().click();
       const river = f.locator("section.river-view");
       await river.waitFor();
       await f.getByRole("button", { name: /^Next/ }).first().click();

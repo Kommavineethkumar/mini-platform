@@ -85,7 +85,7 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
     if (!pendingCounter) return;
     if (result && typeof result === "object") {
       setNotice(sameCounter(result, pendingCounter)
-        ? (result.state === "pending" ? "Counteroffer recorded. No terms have been accepted." : "The sender already decided on this revision.")
+        ? (result.state === "pending" ? "Counteroffer recorded. No terms have been accepted." : "The sender already decided on this version.")
         : "A different counteroffer is already recorded. Review it before continuing.");
       setPendingCounter(undefined); setEditing(undefined); setCounterPreview(undefined);
     } else if (result === null) {
@@ -210,7 +210,7 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
         return;
       }
       setCounter(row); setPendingCounter(undefined); setEditing(undefined); setCounterPreview(undefined);
-      setNotice(row.state === "pending" ? "Counteroffer recorded. No terms have been accepted." : "The sender already decided on this revision.");
+      setNotice(row.state === "pending" ? "Counteroffer recorded. No terms have been accepted." : "The sender already decided on this version.");
     } catch (error) {
       if (!current()) return;
       const e = toPortalError(error);
@@ -241,7 +241,7 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
       <Button size="sm" icon="eye" disabled={busy} onClick={() => void review()}>{busy ? "Checking proposal…" : pendingDigest ? "Check recorded decision" : pendingCounter ? "Check recorded counteroffer" : "Check for partner proposal"}</Button>
     </span>
     {notice && <p role="status">{notice}</p>}
-    {proposal && <Section title="Verified partner proposal" sub={closed ? "The sender withdrew this proposal. It cannot be accepted or revised." : proposal.accepted ? "Read-only. The recipient accepted these terms. Mini did not start any work." : counter && typeof counter === "object" ? "Original terms · revision 1. These terms were not accepted." : "Read-only. This work has not been accepted or started."}>
+    {proposal && <Section title="Verified partner proposal" sub={closed ? "The sender withdrew this proposal. It cannot be accepted or revised." : proposal.accepted ? "Read-only. The recipient accepted these terms. Mini did not start any work." : counter && typeof counter === "object" ? "Original terms · version 1. These terms were not accepted." : "Read-only. This work has not been accepted or started."}>
       <KV rows={[
         ["From Portal", proposal.origin],
         ["Objective", <span style={{whiteSpace:"pre-wrap"}}>{proposal.objective}</span>],
@@ -270,7 +270,7 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
           <Button kind="primary" size="sm" disabled={busy} onClick={() => void proposeCounter()}>Confirm counteroffer</Button>
         </Section>}
       </Section>}
-      {counter && typeof counter === "object" && <Section title={`Counteroffer ${counter.state} · revision 2`} sub={
+      {counter && typeof counter === "object" && <Section title={`Counteroffer ${counter.state} · version 2`} sub={
         counter.state === "accepted" ? "The sender accepted the revised terms. Mini did not start any work."
           : counter.state === "declined" ? "The sender declined the revised terms. The original proposal is still closed."
           : counter.state === "withdrawn" ? "The sender withdrew the revised terms. Mini did not start any work."

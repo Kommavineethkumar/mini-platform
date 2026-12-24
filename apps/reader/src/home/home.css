@@ -1,0 +1,20 @@
+/* A PDF's home (home/): where it came from in Properties, and "Find it". */
+.from-web { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.from-url { overflow: hidden; color: var(--muted); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
+.from-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
+
+.find-pdf-wait { display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--muted); }
+.find-pdf-same { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-md); }
+.find-pdf-same > .mini-icon, .find-pdf-same > svg { flex: none; }
+.find-pdf-same .btn { flex: none; }
+.find-pdf-name { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.find-pdf-name > b { font-weight: var(--fw-semibold); }
+.find-pdf-name > small { color: var(--muted); font-size: var(--fs-meta); }
+.find-pdf-ask { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.find-pdf-same + .find-pdf-more { margin-top: var(--sp-2); }
+.find-pdf-list { max-height: 260px; margin: var(--sp-1) 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.find-pdf-list .labs-row { flex-direction: row; align-items: flex-start; gap: var(--sp-15); }
+.find-pdf-list .labs-row > svg { flex: none; margin-top: var(--sp-05); }
+.find-pdf-list .labs-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.find-pdf-note { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
+.find-pdf-note:empty { display: none; }

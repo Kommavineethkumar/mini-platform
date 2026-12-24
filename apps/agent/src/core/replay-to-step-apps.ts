@@ -64,7 +64,9 @@ export interface AppTakeBackRun {
   /** In the order they ran (newest step first). */
   done: AppTakeBackDone[];
   stopped?: AppStop;
-  /** Steps not reached because the run stopped first. */
+  /** With `goOn`: steps their app refused, each with why; the ones that did not hang on them went ahead. */
+  refused?: AppStop[];
+  /** Steps not reached because the run stopped first, or (with `goOn`) because they hang on a refused one. */
   left: { id: string; title: string; turn: number }[];
 }
 
@@ -77,6 +79,28 @@ export interface AppUndoRun {
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The ids, names and paths a way back names: what it touches. Times, versions and yes or no are left out. */
+function touches(hint: Pick<UndoHint, "input">): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown, key = "") => {
+    if (typeof v === "string") { if (v.trim() && !/^expected|hash|revision/i.test(key)) out.push(v); }
+    else if (Array.isArray(v)) for (const x of v) walk(x, key);
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  walk(hint.input);
+  return out;
+}
+
+/**
+ * Whether two ways back may touch the same thing: the same id or path, one inside the other's folder, or one's bare name
+ * at the end of the other's path (a rename). In doubt it says yes, and the older step is left alone.
+ */
+export function mayTouchSame(a: Pick<UndoHint, "input">, b: Pick<UndoHint, "input">): boolean {
+  const near = (x: string, y: string) => x === y || y.startsWith(`${x}/`) || y.endsWith(`/${x}`);
+  const theirs = touches(b);
+  return touches(a).some((x) => theirs.some((y) => near(x, y) || near(y, x)));
+}
 
 /**
  * Check every later step of `scope` whose app named its own way back: the kept answer read again and the way back looked
@@ -114,24 +138,31 @@ export async function checkAppTakeBacks(
 /**
  * Take back the picked steps (`items`, newest first, from `checkAppTakeBacks`), each once through its app's own action.
  * `stop` is asked before each one and may give a reason to stop (a run started, the lab went off, the chat closed).
- * Stops at the first step that is not done; the steps after it in `items` are left as they are.
+ * Stops at the first step that is not done; the steps after it in `items` are left as they are. With `goOn`, a step its app
+ * refused (it changed since, say) stops only the older steps that may touch the same thing (`mayTouchSame`); one waiting
+ * for an OK still stops them all.
  */
 export async function runAppTakeBacks(
   p: Pick<AgentPlatform, "invoke">,
   conv: Conversation,
   items: readonly AppTakeBack[],
   stop: () => string | undefined = () => undefined,
+  goOn = false,
 ): Promise<AppTakeBackRun> {
   const out: AppTakeBackRun = { done: [], left: [] };
+  const no: AppTakeBack[] = [];
   for (const [i, it] of items.entries()) {
+    if (no.some((r) => mayTouchSame(r.scope.hint, it.scope.hint))) { no.push(it); out.left.push({ id: it.id, title: it.title, turn: it.turn }); continue; }
     const halt = stop();
     const o = halt ? { status: "refused" as const, reason: halt } : await runInverse(p, conv, it.scope, it.scope.hint, "take-back");
     if (o.status === "done") {
       out.done.push({ id: it.id, title: it.title, turn: it.turn, scope: it.scope, again: o.again, unchanged: o.unchanged });
       continue;
     }
-    out.stopped = { id: it.id, title: it.title, turn: it.turn, why: o.status, reason: o.status === "pending" ? "Waiting for your OK in Requests." : o.reason };
-    out.left = items.slice(i + 1).map((x) => ({ id: x.id, title: x.title, turn: x.turn }));
+    const at: AppStop = { id: it.id, title: it.title, turn: it.turn, why: o.status, reason: o.status === "pending" ? "Waiting for your OK in Requests." : o.reason };
+    if (goOn && !halt && o.status === "refused") { no.push(it); (out.refused ??= []).push(at); continue; }
+    out.stopped = at;
+    out.left.push(...items.slice(i + 1).map((x) => ({ id: x.id, title: x.title, turn: x.turn })));
     break;
   }
   return out;

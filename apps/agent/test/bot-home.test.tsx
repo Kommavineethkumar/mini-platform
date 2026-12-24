@@ -65,6 +65,8 @@ const button = (name: string) => all<HTMLButtonElement>(".bots-home button").fin
 const names = () => all(".bots-card .bots-card-name").map((n) => n.textContent?.trim());
 
 const TEMPLATES = templateChoices().filter((t) => t.kind !== "blank");
+/** The button under the first few templates that shows the rest, or puts them away again. */
+const moreTemplates = () => all<HTMLButtonElement>(".bots-templates button[aria-expanded]")[0];
 const DAILY: BotTrigger = { id: "t1", kind: "schedule", label: "Morning", enabled: true, scheduleHint: "Weekdays at 09:00" } as BotTrigger;
 
 /** A controller with the whole chat drawn, and no bot yet. */
@@ -103,6 +105,9 @@ describe("the Bots page with no bot yet", () => {
     expect(says).toMatch(/^A bot is /);
     expect(says.split(". ")).toHaveLength(1);
     expect(button("New bot")).toBeDefined();
+    // The ones anyone could use lead; the rest are one press away.
+    expect(all(".bots-template b").map((b) => b.textContent)).toEqual(["Morning briefing", "Research digest", "Board triage", "Standup and check-in prep"]);
+    await click(moreTemplates());
     expect(all(".bots-template b").map((b) => b.textContent)).toEqual(TEMPLATES.map((t) => t.title));
     // A blueprint and an archetype share the name Morning briefing: it is listed once.
     const names = all(".bots-template b").map((b) => b.textContent?.trim().toLowerCase());
@@ -117,6 +122,7 @@ describe("the Bots page with no bot yet", () => {
     await start();
     await pickMore("Bots");
     await settle();
+    await click(moreTemplates());
     const rows = all(".bots-template");
     expect(rows).toHaveLength(TEMPLATES.length);
     rows.forEach((row, i) => {
@@ -129,6 +135,19 @@ describe("the Bots page with no bot yet", () => {
       expect(face?.textContent ?? "").toBe("");
       expect(row.querySelector("b")?.textContent).toBe(t?.title);
     });
+  });
+
+  it("shows the rest of the templates on one press, moves the keyboard to the first of them, and puts them away again", async () => {
+    await start();
+    await pickMore("Bots");
+    await settle();
+    const more = moreTemplates();
+    expect([more?.textContent?.trim(), more?.getAttribute("aria-expanded")]).toEqual([`Show ${TEMPLATES.length - 4} more templates`, "false"]);
+    await click(more);
+    expect(document.activeElement).toBe(all(".bots-template")[4]);
+    expect([moreTemplates()?.textContent?.trim(), moreTemplates()?.getAttribute("aria-expanded")]).toEqual(["Show fewer templates", "true"]);
+    await click(moreTemplates());
+    expect(all(".bots-template")).toHaveLength(4);
   });
 
   it("opens the create flow blank from New bot", async () => {
@@ -195,7 +214,7 @@ describe("the Bots page with bots", () => {
     expect(card?.querySelector(".mini-bot")?.hasAttribute("data-plain")).toBe(false);
     expect(card?.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h")).toBe(String(botLook(scout).hue));
     expect(card?.querySelector(".bots-card-byline")?.textContent).toBe("Finds things out");
-    expect(card?.querySelector(".bots-card-status")?.textContent).toBe("No runs yet");
+    expect(card?.querySelector(".bots-card-status")?.textContent).toBe("New");
     expect(card?.querySelector(".bots-card-said")?.textContent).toBe("Two releases shipped today.");
     const relay = all(".bots-card").find((x) => x.querySelector(".bots-card-name")?.textContent === "Relay");
     expect(relay?.querySelector(".bots-card-byline")?.textContent).toBe("Escalations");
@@ -210,7 +229,7 @@ describe("the Bots page with bots", () => {
     await settle(60);
     expect(one(".bots-home .mini-empty")).toBeNull();
     expect(button("New bot")).toBeDefined();
-    expect(all(".bots-template")).toHaveLength(TEMPLATES.length);
+    expect(all(".bots-template")).toHaveLength(4);
     const order = all(".bots-home > *").map((x) => x.className.split(" ")[0]);
     expect(order.indexOf("bots-roster")).toBeLessThan(order.indexOf("bots-templates"));
   });

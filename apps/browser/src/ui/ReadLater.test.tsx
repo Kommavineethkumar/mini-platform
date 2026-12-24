@@ -7,7 +7,7 @@ import { ready as init, mini } from "../mini";
 import { boot, history } from "../state";
 import { KV } from "../core/types";
 import type { LaterItem, LaterList } from "../core/readLater";
-import { laterPrefs, loadReadLater, readLater, setLaterPrefs } from "../readLater";
+import { laterPrefs, laterReading, loadReadLater, readLater, setLaterPrefs } from "../readLater";
 import { ReadLaterPage } from "./ReadLater";
 import { StartPage } from "./Pages";
 
@@ -18,8 +18,8 @@ const item = (n: number, extra: Partial<LaterItem> = {}): LaterItem => ({ id: `l
 const seed = async (...items: LaterItem[]) => { await mini.kv.set(KV.readLater, { v: 1, items }); await act(async () => { await loadReadLater(); }); };
 const stored = async () => need(await mini.kv.get<LaterList>(KV.readLater), "the stored list").items;
 let root: HTMLElement;
-const onOpen = vi.fn(), onOpenBackground = vi.fn(), onOpenBeside = vi.fn();
-const show = () => act(async () => { render(h(ReadLaterPage, { viewerId: "v", onOpen, onOpenBackground, onOpenBeside }), root); await wait(20); });
+const onOpen = vi.fn(), onOpenBackground = vi.fn(), onOpenBeside = vi.fn(), onOpenTeam = vi.fn();
+const show = () => act(async () => { render(h(ReadLaterPage, { viewerId: "v", onOpen, onOpenBackground, onOpenBeside, onOpenTeam }), root); await wait(20); });
 const titles = () => [...root.querySelectorAll(".rl-row .ti")].map((el) => el.textContent);
 const button = (label: string) => need([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label), label);
 const press = async (label: string) => { await act(async () => { const b = button(label); b.focus(); b.click(); await wait(); }); };
@@ -40,7 +40,7 @@ describe("the page", () => {
     await show();
     expect(root.textContent).toContain("Nothing to read later yet");
     expect(root.textContent).toContain("Shift+B");
-    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
     expect(root.querySelector("select")).toBeNull();
     expect(search()).toBeNull();
   });
@@ -53,7 +53,7 @@ describe("the page", () => {
     expect(lines.slice(0, 2)).toEqual(["harbour.example · 4 min read · Saved today", "harbour.example · Saved yesterday"]);
     expect(lines[2]).toContain("Saved 5 days ago");
     // Nothing has been read, so there is nothing to choose between.
-    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
   });
 
   it("names a link that was saved without a title once the person has been there", async () => {
@@ -80,13 +80,13 @@ describe("the page", () => {
     expect(need(root.querySelector('.rl-said[role="status"]')).textContent).toContain("Marked “Story 0” as read.");
     expect((await stored())[0]?.readAt).toBeGreaterThan(0);
     // Both kinds now, so the choice is there.
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Unread", "All"]);
+    expect([...root.querySelectorAll('[role="radiogroup"][aria-label="Show"] [role="radio"]')].map((t) => t.textContent)).toEqual(["Unread", "All"]);
     await press("All");
     expect(titles()).toEqual(["Story 0", "Story 1", "Story 2"]);
     expect(root.textContent).toContain("Read today");
     await press("Undo");
     expect((await stored())[0]).not.toHaveProperty("readAt");
-    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
   });
 
   it("says when nothing waits, and still shows what was read", async () => {
@@ -174,6 +174,18 @@ describe("on the new tab page", () => {
     expect(onOpen).toHaveBeenCalledWith("mini://readlater");
     act(() => setLaterPrefs({ order: "oldest" }));
     expect(names()).toEqual(["Story 4", "Story 3", "Story 2"]);
+  });
+  it("opens a saved copy in the same tab, and a page without one on the web", async () => {
+    laterReading.value = {};
+    await seed(item(1, { copyAt: 5, minutes: 8, place: { block: 2, into: 0, done: 0.5 } }), item(2));
+    await start({ viewer: { id: "w", private: false, agent: false } as never });
+    expect(root.querySelector(".start-later-row .d")?.textContent).toBe("harbour.example · 4 min left");
+    const rows = root.querySelectorAll<HTMLElement>(".start-later-row");
+    act(() => need(rows[0]).click());
+    expect(onOpen).toHaveBeenLastCalledWith("mini://readlater");
+    expect(laterReading.value).toEqual({ w: "l1" });
+    act(() => need(rows[1]).click());
+    expect(onOpen).toHaveBeenLastCalledWith("https://harbour.example/2");
   });
   it("shows none in a private or an agent's tab, nor one saved from another profile", async () => {
     await seed(item(1), item(2, { profile: "project-harbour-1" }));

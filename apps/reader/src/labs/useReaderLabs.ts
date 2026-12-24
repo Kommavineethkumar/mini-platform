@@ -7,6 +7,7 @@ import type { PageScrollerHandle, ScrollerFind } from "../view/PageScroller";
 import type { CompareMemory } from "./ComparePanel";
 import type { RenderQueue } from "../view/renderQueue";
 import { useBeside, type BesideApi } from "./useBeside";
+import { useBlanks, type BlanksApi } from "./useBlanks";
 import { nthOnPage } from "./passage";
 import { useTables, type TablesApi } from "./useTables";
 import type { TermIndex } from "./terms";
@@ -36,6 +37,8 @@ export interface LabDeps {
   problem(text: string): void;
   /** Find and a lit passage both mark the page, so going to one puts the other away. */
   closeFind(): void;
+  /** Leave the reading view for the pages. */
+  showPages(): void;
   /** Put focus on the page, where a panel that closes hands it back to. */
   focusPage(): void;
 }
@@ -61,8 +64,8 @@ export interface LabsApi {
   terms: TermsState;
   /** What rests, focus and presses explain on the page: those terms, what references point to, or both. */
   cards: TermIndex | null;
-  /** `go`, keeping the way back to where the person is now. */
-  visit(at: Target, fromBlock?: string): void;
+  /** `go` for a term or what a reference points to, keeping the way back to where the person is now. */
+  visit(at: Target, of: CardTool, fromBlock?: string): void;
   back: { label: string } | null;
   goBack(): void;
   forgetBack(): void;
@@ -70,16 +73,21 @@ export interface LabsApi {
   beside: BesideApi;
   /** Copy a table as cells: the one being looked over. */
   tables: TablesApi;
+  /** Blanks in a form: the field that was gone to. */
+  blanks: BlanksApi;
   /** The last comparison, kept in memory while this PDF is open so that closing the panel does not lose it. */
   compared: { current: CompareMemory | null };
 }
+
+/** The two tools that share the card and the way back: turning one off puts out what it lit, and nothing of the other's. */
+export type CardTool = "terms" | "references";
 
 const NO_OPTIONS = { matchCase: false, wholeWord: false };
 
 export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolean; close(): void }): LabsApi {
   const on = useLabSwitches();
   const [opened, setOpened] = useState<{ kind: LabKind; generation: number } | null>(null);
-  const [lit, setLit] = useState<{ generation: number; page: number; block: string; brief: boolean; passage: NonNullable<ScrollerFind["passage"]> } | null>(null);
+  const [lit, setLit] = useState<{ generation: number; page: number; block: string; brief: boolean; of?: CardTool; passage: NonNullable<ScrollerFind["passage"]> } | null>(null);
   const compared = useRef<CompareMemory | null>(null);
   const depsRef = useRef(deps);
   depsRef.current = deps;
@@ -92,7 +100,8 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
   const beside = useBeside(depsRef);
   const { keep } = beside;
   const tables = useTables(depsRef, on.tables && ready, generation);
-  const unlight = useCallback(() => setLit(null), []);
+  const blanks = useBlanks(depsRef, panel === "blanks", generation, () => setLit(null));
+  const unlight = useCallback(() => { setLit(null); blanks.clear(); }, []);
   const putAway = useCallback(() => { setOpened(null); setLit(null); }, []);
   const close = useCallback(() => { putAway(); depsRef.current.focusPage(); }, []);
   const open = useCallback((kind: LabKind) => {
@@ -103,15 +112,17 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
   }, [keep]);
   // Opening Study or a review, turning the switch off, or another PDF puts the panel and its light away for good.
   const gone = opened !== null && (others.open || shown === null);
-  useEffect(() => { if (gone) putAway(); }, [gone]);
+  // A definition or a reference gone to from the page while a panel stood open is not the panel's to put out.
+  useEffect(() => { if (gone) { setOpened(null); setLit((l) => (l?.of && l.of !== opened?.kind && on[l.of] && !others.open ? l : null)); } }, [gone]);
   useEffect(() => { compared.current = null; setLit(null); }, [generation, on.compare]);
 
-  const go = useCallback((at: Target) => {
+  const go = useCallback((at: Target, of?: CardTool) => {
     const { state } = depsRef.current.session;
     if (state.status !== "ready") return;
     depsRef.current.closeFind();
+    blanks.clear();
     const blocks = state.model?.pages[at.page - 1]?.blocks ?? [];
-    setLit({ generation: state.generation, page: at.page, block: at.blockId, brief: at.brief === true, passage: { page: at.page, text: at.text, marks: at.marks, nth: at.blockId ? nthOnPage(blocks, at.blockId, at.text) : 0, ...(at.tail ? { tail: at.tail } : {}) } });
+    setLit({ generation: state.generation, page: at.page, block: at.blockId, brief: at.brief === true, of, passage: { page: at.page, text: at.text, marks: at.marks, nth: at.blockId ? nthOnPage(blocks, at.blockId, at.text) : 0, ...(at.tail ? { tail: at.tail } : {}) } });
   }, []);
   // After the light is drawn, so the page view can bring the lit words themselves to the middle.
   useEffect(() => {
@@ -126,19 +137,21 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
   // Terms explained, and what references point to: the way back after going to a definition. Going on from one definition to another keeps the first place.
   const terms = useTerms(on.terms, ready ? s.model : null);
   const cards = useCardIndex(terms, useReferences(on.references, ready ? s.model : null));
-  const [back, setBack] = useState<{ generation: number; label: string; page: number; block?: string; at?: { x?: number; y: number } } | null>(null);
-  useEffect(() => { setBack(null); }, [generation, on.terms, on.references]);
-  const visit = useCallback((at: Target, fromBlock?: string) => {
+  const [back, setBack] = useState<{ generation: number; of: CardTool; label: string; page: number; block?: string; at?: { x?: number; y: number } } | null>(null);
+  useEffect(() => { setBack(null); }, [generation]);
+  const visit = useCallback((at: Target, of: CardTool, fromBlock?: string) => {
     const d = depsRef.current, st = d.session.state;
     if (st.status !== "ready") return;
     const spot = d.view() === "page" ? d.pages.current?.where?.() : null, page = spot?.page ?? st.page;
-    setBack((b) => b ?? { generation: st.generation, page, label: st.model?.pages[page - 1]?.label ?? String(page), ...(fromBlock ? { block: fromBlock } : {}), ...(spot ? { at: { x: spot.x, y: spot.y } } : {}) });
-    go(at);
+    setBack((b) => (b ? { ...b, of } : { generation: st.generation, of, page, label: st.model?.pages[page - 1]?.label ?? String(page), ...(fromBlock ? { block: fromBlock } : {}), ...(spot ? { at: { x: spot.x, y: spot.y } } : {}) }));
+    go(at, of);
   }, [go]);
   const backRef = useRef(back);
   backRef.current = back;
-  // Turned off after going to what a reference points to, nothing is left that could put its light out.
-  useEffect(() => { if (backRef.current) setLit(null); }, [on.references]);
+  // Turned off after going to a definition, or to what a reference points to, nothing is left that could put its light out.
+  const dark = (of: CardTool) => { setBack((b) => (b?.of === of ? null : b)); setLit((l) => (l?.of === of ? null : l)); };
+  useEffect(() => { if (!on.terms) dark("terms"); }, [on.terms]);
+  useEffect(() => { if (!on.references) dark("references"); }, [on.references]);
   const forgetBack = useCallback(() => { setBack(null); setLit(null); }, []);
   const goBack = useCallback(() => {
     const b = backRef.current, d = depsRef.current;
@@ -151,5 +164,5 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
 
   const showing = lit && lit.generation === generation ? lit : null;
   const find = useMemo<ScrollerFind | null>(() => (showing ? { query: "", opts: NO_OPTIONS, hit: null, passage: showing.passage } : null), [showing]);
-  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block || null, brief: !!showing?.brief, terms, cards, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, beside, tables, compared };
+  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block || null, brief: !!showing?.brief, terms, cards, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, beside, tables, blanks, compared };
 }

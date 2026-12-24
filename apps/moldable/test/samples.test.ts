@@ -30,14 +30,15 @@ describe("first run", () => {
 });
 
 describe("templates", () => {
-  it("has the six kinds, each with a hint", () => {
-    expect(TOOL_TEMPLATES.map((t) => t.id)).toEqual(["list", "table", "bars", "tree", "graph", "treemap"]);
+  it("has the seven kinds, each with a hint", () => {
+    expect(TOOL_TEMPLATES.map((t) => t.id)).toEqual(["list", "table", "bars", "line", "tree", "graph", "treemap"]);
     expect(TOOL_TEMPLATES.every((t) => t.title && t.hint)).toBe(true);
   });
   const data = {
     list: [{ name: "a" }, { name: "b" }],
     table: [{ name: "a", x: 1 }],
     bars: [{ name: "a", total: 3 }, { name: "b", total: 5 }],
+    line: [{ date: "2026-01-01", total: 3 }, { date: "2026-01-02", total: 5 }, { date: "2026-01-03", total: 4 }],
     tree: { name: "root", children: [{ name: "kid", children: [] }] },
     graph: (() => { const a = { name: "a", links: [] as unknown[] }; const b = { name: "b", links: [a] }; a.links.push(b); return [a, b]; })(),
     treemap: [{ name: "a", size: 3 }, { name: "b", size: 9 }],

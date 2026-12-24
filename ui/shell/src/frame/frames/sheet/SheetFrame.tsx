@@ -23,7 +23,7 @@ import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { appStatusLabel, entryHint, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists, useHostedBand, useScrollFade } from "../shared";
+import { appStatusLabel, entryHint, entrySub, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists, useHostedBand, useScrollFade } from "../shared";
 import { reduceMotion } from "../../../state/glassBridge";
 import { DOCK_SLOP, dockAfterDrag, dockOption, otherDock, type Dock } from "./dock";
 import { canPin, NARROW_MAX, PEEK_DELAY, pinTitle, sheetPull, UNPEEK_DELAY } from "./pull";
@@ -105,14 +105,14 @@ function AppKey({ entry }: { entry: ChromeApp }) {
 /** A row: a tile (or, for a chat, its state), the title over a quiet subtitle, and for a tab a close control. */
 function ListItem({ e, current, onPick }: { e: SbEntry; current: boolean; onPick: (e: SbEntry) => void }) {
   const state = rowState(e);
-  const hint = entryHint(e);
+  const hint = entryHint(e), sub = entrySub(e);
   return (
     <li class="mt-rw">
       <button type="button" class="mt-row" data-pick="" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         {e.kind === "chat"
           ? <span class="mt-st" data-s={state ?? "done"} aria-hidden="true"><i /></span>
           : <i class="mt-tile" aria-hidden="true">{e.title.trim().slice(0, 2).toUpperCase()}</i>}
-        <span class="mt-tx"><b>{e.title}</b>{e.subtitle && <small>{e.subtitle}</small>}</span>
+        <span class="mt-tx"><b>{e.title}</b>{sub && <small>{sub}</small>}</span>
       </button>
       <TabCloseButton entry={e} class="mt-x" size={15} stroke={2} />
     </li>

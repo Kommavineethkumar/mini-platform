@@ -84,6 +84,16 @@ it("renders an empty container when there is nothing to say", async () => {
   expect(details()).toBeUndefined();
 });
 
+it("does not call a stop at the person's own spending or token limit a problem, unless something else went wrong too", async () => {
+  const at = (limit: string, more: { id: "repeated_tool_error" }[] = []) => fake({ state: "notice", notice: notice({ bad: [{ id: "stopped_by_limit" }, ...more], limit, also: [], errorsByTool: [] }) });
+  for (const limit of ["cost_budget", "budget"]) {
+    await show(run({ status: "stopped", reason: limit as never }), at(limit));
+    expect(marker(), limit).toBeNull();
+  }
+  await show(run({ status: "stopped", reason: "cost_budget" }), at("cost_budget", [{ id: "repeated_tool_error" }]));
+  expect(marker()?.textContent).toContain("Noticed: it reached its spending limit (and 1 more).");
+});
+
 it("is not asked when it should not be", async () => {
   const cases: Array<[Partial<Run>, boolean]> = [
     [{ status: "running", endedAt: undefined }, true], [{ status: "waiting" }, true], [{ status: "interrupted" }, true],
@@ -209,4 +219,25 @@ it("shows on the run page after the halted card, and beside the error note of a 
   await vi.waitFor(() => expect(marker()).toBeTruthy());
   expect(root.textContent).toContain("Boom");
   d.dispose();
+});
+
+const why = () => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "What went wrong?");
+
+it("offers What went wrong? beside Details, and opens it on this run", async () => {
+  const c = { ...fake(), openDiagnose: vi.fn(async () => {}) };
+  await show(run(), c);
+  expect(c.openDiagnose).not.toHaveBeenCalled();
+  await click(why());
+  expect(c.openDiagnose).toHaveBeenCalledExactlyOnceWith("r1");
+});
+
+it("keeps What went wrong? on a failed run with nothing noticed, and not on a finished one or while run health is off", async () => {
+  const none = { ...fake({ state: "none" }), openDiagnose: vi.fn(async () => {}) };
+  await show(run({ status: "error", error: "x" }), none);
+  expect(why()).toBeDefined();
+  expect(details()).toBeUndefined();
+  await show(run(), none);
+  expect(why()).toBeUndefined();
+  await show(run({ status: "error", error: "x" }), { ...fake({ state: "none" }, false), openDiagnose: vi.fn() });
+  expect(why()).toBeUndefined();
 });

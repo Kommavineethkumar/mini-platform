@@ -51,6 +51,16 @@ describe("a link the host hands over", () => {
     expect(w.held).toBeNull();
   });
 
+  it("may name a shared item, which is read by the same rules", async () => {
+    const { w, click } = setup();
+    await click("mini://open?app=dev.mini.canvas&item=launch&ws=ws_1");
+    expect(w.opened).toEqual([{ appId: CANVAS, viewId: "main", params: {} }]);
+    await click("mini://open?app=dev.mini.canvas&view=history&item=launch");
+    await click("mini://open?app=dev.mini.canvas&item=launch&go=s1:2");
+    expect(w.opened).toHaveLength(1);
+    expect(w.said).toHaveLength(2);
+  });
+
   it("opens nothing for a view that did not opt in to links from outside, and says why", async () => {
     const { w, click } = setup();
     await click("mini://open?app=dev.mini.canvas&view=history");

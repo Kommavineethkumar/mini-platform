@@ -63,7 +63,8 @@ export function cleanRotation(v: unknown): Rotation {
 export const effectiveMode = (mode: ReadingMode, miniTheme: "light" | "dark"): "light" | "dark" | "sepia" => (mode === "auto" ? miniTheme : mode);
 /** `auto` view: reflow below this width (a phone, or a thin Mini pane). */
 export const NARROW_PX = 640;
-export const effectiveView = (view: ViewMode, width: number): "page" | "reflow" => (view === "auto" ? (width > 0 && width < NARROW_PX ? "reflow" : "page") : view);
+/** `scan`: a PDF with no text of its own. It has only its pages to show, so `auto` shows them at any width. */
+export const effectiveView = (view: ViewMode, width: number, scan = false): "page" | "reflow" => (view === "auto" ? (!scan && width > 0 && width < NARROW_PX ? "reflow" : "page") : view);
 
 /** The next preset above `current`, wrapping to the tightest after the airiest. */
 export const nextLineHeight = (current: number): number => LINE_STEPS.find((s) => s > current + 0.02) ?? LINE_STEPS[0];
@@ -86,3 +87,10 @@ export const DOC_PREFIX = "reader:doc:";
 export const RECENT_KEY = "reader:recent";
 export const MAX_RECENT = 30;
 export const MAX_PDF_BYTES = 10_000_000; // host.fs read limit (CONTRACT § 3.12)
+
+/** Keys are derived from the path so they stay short and safe whatever the file name holds. */
+export function docKey(path: string): string {
+  let a = 0x811c9dc5, b = 0x9e3779b9;
+  for (let i = 0; i < path.length; i++) { const c = path.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); }
+  return DOC_PREFIX + (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
+}

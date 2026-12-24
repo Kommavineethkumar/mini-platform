@@ -1,0 +1,17 @@
+/* "Take to another project" (TakeDialog.tsx), on the chooser's parts (intents.css). Kit tokens only. */
+.tk-list { position: relative; outline: none; }
+/* One mark for the row in hand. It slides to the next row, so the rows themselves have no hover colour of their own. */
+.tk-mark { position: absolute; top: 0; left: var(--sp-2); right: var(--sp-2); border-radius: var(--r-md); background: var(--sel); pointer-events: none; transition: transform var(--dur-layout) var(--ease); }
+.tk-list:focus-visible .tk-mark { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tk-row { position: relative; } /* over the mark */
+.ic-row.tk-row:hover { background: transparent; }
+.ic-row.tk-row:active { background: var(--press); }
+.tk-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; color: var(--ink2); }
+.tk-who { flex: 0 1 auto; max-width: 45%; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.tk-none, .tk-stays { flex: none; margin: 0; }
+.tk-stays { color: var(--muted); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .tk-mark { outline: 2px solid Highlight; outline-offset: -2px; } }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): the mark is simply on the next row. */
+:root[data-motion="reduced"] .tk-mark { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tk-mark { transition: none; } }

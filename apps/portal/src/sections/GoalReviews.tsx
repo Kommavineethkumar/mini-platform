@@ -241,7 +241,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
       {refreshFailed && page.reviews.length > 0 && <p role="status">Showing the last loaded reviews.</p>}
       {!busy && !refreshFailed && page.reviews.length === 0 && <p>No goal reviews are shared with this workspace.</p>}
       <ul ref={list} tabIndex={-1} class="portal-list gap" aria-label="Received goal reviews">{page.reviews.map(entry => <li key={entry.shareId}>
-        <Button disabled={busy} onClick={() => void preview(entry)}>Review {entry.portfolioName} · revision {entry.proposalRevision} · {entry.requesterName}</Button>
+        <Button disabled={busy} onClick={() => void preview(entry)}>Review {entry.portfolioName} · version {entry.proposalRevision} · {entry.requesterName}</Button>
         <span>{entry.decision ? words[entry.decision] : entry.currentProposal ? " Awaiting review" : " Older proposal"}</span>
       </li>)}</ul>
       {page.next && <Button disabled={busy} onClick={() => void load(page.next ?? undefined)}>{page.next === retryCursor ? "Retry more reviews" : "More reviews"}</Button>}
@@ -269,7 +269,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
           backToList(open, backPrompt.restoreFocus || (event.detail === 0 && document.activeElement === event.currentTarget));
         }}>Discard feedback and go back</Button>
       </div>}
-      <h3>{open.detail.proposal.portfolio.name} · revision {open.entry.proposalRevision}</h3>
+      <h3>{open.detail.proposal.portfolio.name} · version {open.entry.proposalRevision}</h3>
       <p>{open.detail.proposal.proposedGoal}</p>
       <ul>{open.detail.proposal.impact.map(item => {
         const control = open.detail.acceptanceControls?.find(c => c.workOrderId === item.workOrderId);
@@ -289,7 +289,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
       {open.detail.decision ? <p role="status">{words[open.detail.decision.choice]}{open.detail.decision.reason && `: ${open.detail.decision.reason}`}</p>
         : !open.detail.decisionBinding ? <p>{open.detail.currentProposal ? "The work has changed. A new share is needed before deciding." : "This proposal was superseded. It is available as history only."}</p>
         : review ? <>
-          <p>Record your team’s response for revision {open.entry.proposalRevision} only.</p>
+          <p>Record your team’s response for version {open.entry.proposalRevision} only.</p>
           {review.choice === "changes_requested" && <div
             onCompositionStart={() => { if (activeReview.current === review) composingReason.current = true; }}
             onCompositionEnd={event => {

@@ -35,6 +35,8 @@ mini/
 | --- | --- | --- |
 | `ui/kit` (`@mini/kit`) | Design tokens (`tokens.css`), icons and Preact components shared by the shell and apps | shell-frame |
 | `ui/deck` (`@mini/deck`) | Writes slides as a PowerPoint file: shapes, text, tables, pictures and notes, with a team's colour and logo. No dependencies and no UI | shell-frame |
+| `ui/filetext` (`@mini/filetext`) | The words of a file a person added to a message: PDF (the Reader's pdf.js, loaded when needed), Word, Excel, PowerPoint and plain text. No UI. Used by the menu bar's box and the Agent's composer | shell-frame |
+| `ui/tables` (`@mini/tables`) | Tables as data and on screen: reading and saving CSV and .xlsx (`file/`), questions and their answers (`ask/`), the grid and the sentence (`view/`). Used by the Tables app | unassigned |
 | `ui/shell` (`@mini/shell`) | The core interface (Preact + Vite): frame, panes, sidebar, island, palette, bridge to app iframes. Embedded in the binary | shell-frame; `src/pages/` is shell-pages |
 | `sdk/js` (`@mini/sdk`) | The app-side library: bridge handshake, typed host client, view helpers, worker typings, `./vite` preset | sdk-apps |
 | `sdk/types` (`@mini/types`) | TypeScript mirror of `mini-contract` | integrator |
@@ -46,6 +48,7 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | App | Id | What it is | Owner area |
 | --- | --- | --- | --- |
 | `agent` | `dev.mini.agent` | Mini's built-in agent | agent-app |
+| `articles` | `dev.mini.articles` | New posts from the sites a person follows, and pages saved to read later, with their pictures ([design](../design/articles.md)) | unassigned |
 | `browser` | `dev.mini.browser` | Tabs in the sidebar, groups, private browsing, reader, find | browser-app |
 | `browser-chromium` | `dev.mini.engine.chromium` | The Chromium engine pack (downloads Chrome for Testing on demand) | browser-app |
 | `dashboard` | `dev.mini.dashboard` | The start page with widgets from apps | unassigned |
@@ -53,6 +56,7 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | `notes` | `dev.mini.notes` | Plain-text notes; the reference app for the developer docs | sdk-apps |
 | `platform` | `dev.mini.platform` | Platform tools: worker-only app that offers the platform capabilities to agents as `platform.*` actions (fetch, run a program, git, notify, kept values, models, activity log, reminders, the launcher) and `platform.guide.v1`, the guide from `sdk/types/capabilityGuide.ts` | unassigned |
 | `reader` | `dev.mini.reader` | PDF Reader: page view and a reflow reading view for narrow panes and phones, Light, Dark, Sepia and HDR modes, a Liquid Glass toolbar; the Agent reads, searches and cites the open PDF (pdf.js vendored, see `apps/reader/README.md`) | sdk-apps |
+| `tables` | `dev.mini.tables` | Tables: opens the CSV and Excel files of the workspace as tables to find, sort, change and save; the parts that read, ask and draw are `ui/tables` | unassigned |
 | `portal` | `dev.mini.portal` | Organisations, people, requests and admin on a portal | portal-app |
 | `recipes` | `dev.mini.recipes` | Reusable tasks across apps | unassigned |
 | `teamboard` | `dev.mini.teamboard` | Shared task board per workspace or project | unassigned |

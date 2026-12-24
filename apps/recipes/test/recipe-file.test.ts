@@ -1,7 +1,7 @@
 // "Share a recipe as a file": what goes into a file and what never does, a file that can't be trusted, and what a review says.
 import { describe, expect, it } from "vitest";
 import { type Recipe, BUILTIN, BOT_TRIGGER, validateRecipe } from "../src/core";
-import { MAX_FILE_BYTES, fileDefaults, makeRecipeFile, newRecipeId, readRecipeFile, recipeFileName, recipeToAdd, reviewRecipe, stepRows } from "../src/recipeFile";
+import { FILE_VERSION, MAX_FILE_BYTES, fileDefaults, makeRecipeFile, newRecipeId, readRecipeFile, recipeFileName, recipeToAdd, reviewRecipe, stepRows } from "../src/recipeFile";
 
 const RECIPE: Recipe = {
   id: "digest", title: "Digest", description: "Sums up", icon: "note", category: "notes",
@@ -94,7 +94,7 @@ describe("reading", () => {
     for (const t of ["", "{", "null", "[]", "{}", file({ format: "other" }), file({ version: "1" }), file({ version: 0 }), JSON.stringify(RECIPE), JSON.stringify({ format: "mini.recipe", version: 1, recipe: [] })]) {
       expect(() => readRecipeFile(t)).toThrow("This file isn’t a recipe saved from Mini.");
     }
-    expect(() => readRecipeFile(file({ version: 3 }))).toThrow("newer Mini");
+    expect(() => readRecipeFile(file({ version: FILE_VERSION + 1 }))).toThrow("newer Mini");
     expect(() => readRecipeFile(file({}, { title: "" }))).toThrow("title");
     expect(() => readRecipeFile(file({}, { steps: [{ action: "mail.send.v1" }] }))).toThrow("not in the recipe's list");
     expect(() => readRecipeFile(file({}, { steps: Array.from({ length: 11 }, () => ({ action: "notes.list.v1" })) }))).toThrow("at most 10 steps");

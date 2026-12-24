@@ -34,6 +34,12 @@ function here(): Context | undefined {
   try { return mini.context; } catch { return undefined; }
 }
 
+/**
+ * The person changed the open project, for "What changed": said once the Portal has taken it. Mini hears nothing when no project is
+ * named (`sharedProject`). What a check-in or milestone says stays out of it.
+ */
+export const projectDid = (words: string): void => { mini.shared?.did?.(words); };
+
 /** Tell Mini which project is open, for as long as it is. */
 export function useSharedProject(row: ProjectRow, s: Pick<Session, "account" | "org">): void {
   useEffect(() => {

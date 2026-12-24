@@ -5,7 +5,7 @@ import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 
 const STOPS = "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary";
-const ROW = "article, .signoff";
+const ROW = "article, .signoff, .way-row";
 interface Was { el: HTMLElement; name: string; row: string | null; at: number; kind: string; around: Element[] }
 
 const nameOf = (el: Element): string => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";

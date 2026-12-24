@@ -57,10 +57,10 @@ describe("spend line and prices", () => {
       key: "anthropic::claude-haiku-4",
       label: "anthropic · claude-haiku-4",
       rates: "$1 in / $5 out per million tokens",
-      judge: "about $0.005 a call",
+      call: "about $0.01 a question",
       free: false,
     });
-    expect(modelView(FREE)).toMatchObject({ rates: "free: runs on this device", judge: "$0 a call", free: true });
+    expect(modelView(FREE)).toMatchObject({ rates: "free: runs on this device", call: "$0 a question", free: true });
   });
 });
 
@@ -74,17 +74,18 @@ describe("the words", () => {
       expect(s).not.toMatch(/FALLBACK|undefined|\[object|!/);
     }
   });
-  it("consent names the model, the price, the limit and that nothing is sent yet", () => {
+  it("consent names the model, the price, the limit, when it is used and that turning it on sends nothing", () => {
     const t = consentText(modelView(HAIKU), 0.25);
     expect(t).toContain("anthropic · claude-haiku-4");
-    expect(t).toContain("about $0.005 a call");
+    expect(t).toContain("about $0.01 a question");
     expect(t).toContain("$0.25 a day");
-    expect(t).toContain("nothing is sent today");
+    expect(t).toContain("only when you press What went wrong?");
+    expect(t).toContain("Turning it on sends nothing");
   });
-  it("the switch says it is coming with judged signals", () => {
+  it("the switch says it is used only when the person asks", () => {
     expect(SWITCH_TITLE).toBe("Let Mini read finished runs with a cheaper model");
-    expect(SWITCH_NOTE.startsWith("Coming with judged signals")).toBe(true);
-    expect(SWITCH_NOTE).toContain("nothing is read or sent today");
+    expect(SWITCH_NOTE).toContain("only when you press What went wrong?");
+    expect(SWITCH_NOTE).toContain("Nothing is read or sent on its own");
   });
   it("says what was left out of a digest, with singular forms", () => {
     expect(dropText({ instructionLike: 2, copiedFromTools: 1, secrets: 0 })).toBe("Left out: 2 instruction-like sentences, 1 sentence copied from a tool result.");

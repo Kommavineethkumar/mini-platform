@@ -15,11 +15,11 @@
 .creative-app .helper-head strong { color: var(--agent-ink); }
 .creative-app .helper-tag {
   padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink);
-  font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .02em;
+  font-size: var(--fs-meta); font-weight: var(--fw-semibold);
 }
 .creative-app .helper-idle, .creative-app .helper-text { margin: 0; }
 .creative-app .helper-text { color: var(--ink); line-height: var(--lh); text-wrap: pretty; }
-.creative-app .helper-note.prompt .helper-text { font-size: var(--fs-md, var(--fs-sm)); font-weight: var(--fw-medium); }
+.creative-app .helper-note.prompt .helper-text { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .creative-app .helper-actions { display: inline-flex; align-items: center; gap: var(--sp-05); }
 
 /* Earlier notes lie as a stack of thin sheets under the line, one or two edges showing; "Earlier" fans them out below,

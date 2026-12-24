@@ -45,7 +45,7 @@ const S = {
   appLooks: { section: "appearance", row: "app-looks", title: "Per-app looks", sub: "An app's own accent on its pane." },
   sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: LAYOUT_NAMES },
   sidebar: { section: "appearance", row: "sidebar", title: "Sidebar", sub: "Collapse the sidebar for more room." },
-  sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe." },
+  sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or hiding details from others." },
   sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar colour", sub: "Tint the sidebar's glass." },
   sidebarTransparency: { section: "appearance", row: "sidebar-transparency", title: "Sidebar transparency", sub: "How much shows through the sidebar." },
   island: { section: "appearance", row: "island", title: "Live activity in the top bar", sub: "What the island in the top bar shows." },
@@ -53,8 +53,8 @@ const S = {
   layoutMode: { section: "general", row: "layout-mode", title: "Layout mode", sub: "The full workspace, or one surface." },
   myLayout: { section: "general", row: "my-layout", title: "My layout", sub: "Your spacing, sizes, order and what shows." },
   // What shows in the top bar (the hub's "a band that is too busy"): each changes in place only with Change it in place (labs.pointlive).
-  topbarSearch: { section: "appearance", row: "topbar-search", title: "Search entry", sub: "Shows Search in the top bar. It opens the same bar as the shortcut." },
-  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Relay chip", sub: `Devices connected to this Mini at a glance. Hidden, ${REMOTE_LABEL} stays in Controls.` },
+  topbarSearch: { section: "appearance", row: "topbar-search", title: "Search button", sub: "Shows Search button. It opens the same bar as the shortcut." },
+  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Remote access button", sub: `Devices connected to this Mini at a glance. Hidden, ${REMOTE_LABEL} stays in Controls.` },
   topbarVoice: { section: "appearance", row: "topbar-voice", title: "Voice button", sub: "Starts Voice from the top bar. Hidden, the talk shortcut still works." },
   topbarAlerts: { section: "notifications", row: "topbar-alerts", title: "Alerts in the top bar", sub: "Short alerts from apps you allowed." },
 } satisfies Record<string, PartSetting>;

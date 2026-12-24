@@ -45,6 +45,22 @@ describe("the / and @ lists near the top of the pane", () => {
     expect(root.querySelector<HTMLElement>(".slash")?.style.maxHeight).toBe("120px");
   });
 
+  it("counts the room from the top of the part that scrolls, not from under the pane's header", async () => {
+    const pane = document.createElement("div");
+    pane.style.overflowY = "auto";
+    root.append(pane);
+    // The pane begins under a 44px header; the box is 256px down the window: 212px of room, less the margin.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const top = this === pane ? 44 : 256;
+      return { top, bottom: top + 10, left: 0, right: 100, width: 100, height: 10, x: 0, y: top, toJSON: () => ({}) };
+    });
+    await act(async () => { render(<Composer c={c as never} s={state as never} hero={{ tagline: "t", starters: [] }} />, pane); });
+    await type("/");
+    expect(root.querySelector<HTMLElement>(".slash")?.style.maxHeight).toBe("198px");
+    render(null, pane);
+    pane.remove();
+  });
+
   it("measures again when the box moves while the list is open", async () => {
     roomAbove(200);
     await act(async () => { render(<Composer c={c as never} s={state as never} hero={{ tagline: "t", starters: [] }} />, root); });

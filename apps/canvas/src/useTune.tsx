@@ -10,7 +10,9 @@ import { ownKeys } from "./BoardDock";
 import type { LiveFilm } from "./film";
 import type { Rect, ShapeId } from "./model";
 import { AT_ONCE, keptEdit, keptRows, MARK, type KeptRow, type RunHelper, type RunNow } from "./run";
+import type { ConnectorPath } from "./connector";
 import type { Viewport } from "./tools";
+import { useStops, type StopAsk } from "./useStops";
 import "./tune.css";
 
 export const TUNE = "agent.run.tune.v1";
@@ -26,6 +28,12 @@ export interface TuneHost {
   bounds(id: ShapeId): Rect | undefined;
   title(id: ShapeId): string | undefined;
   cardAt(at: { clientX: number; clientY: number }): string | null;
+  stage: { current: HTMLElement | null };
+  path(id: ShapeId): ConnectorPath | undefined;
+  /** Unfolds the question that is open. */
+  see(helper?: string): void;
+  /** Something was set for a run that has ended: the board asks for its word again. */
+  refresh(): void;
   /** The card a helper is held over. */
   over(card: string | null): void;
   call?: (action: string, input: unknown) => Promise<unknown>;
@@ -43,6 +51,8 @@ export interface TuneView {
   folded(): void;
   /** A helper waits for its card: Escape and a press beside every card put it back. */
   aiming: boolean;
+  /** The face of a helper that asks something, in its own colour. */
+  face(id: string): string;
 }
 
 /** The agent's own helpers are of plain paper; the coloured ones are the person's. */
@@ -50,24 +60,24 @@ const OWN = "#e8e2cf"; // style-ok: the kit's paper, in both themes
 const NAMES = ["Violet", "Sky", "Mint", "Peach"];
 const url = (mood: Mood, shell: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(faceSvg(mood, shell))}`;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const busy = (h: RunHelper): boolean => h.state === "waiting" || h.state === "working";
-const MOOD: Record<RunHelper["state"], Mood> = { waiting: "stop", working: "work", done: "done", failed: "stop", stopped: "stop" };
+const busy = (h: RunHelper): boolean => h.state === "waiting" || h.state === "working" || h.state === "asking";
+const MOOD: Record<RunHelper["state"], Mood> = { waiting: "stop", working: "work", asking: "ask", done: "done", failed: "stop", stopped: "stop" };
 /** What a helper says in its bubble. */
 export const helperSays = (h: Pick<RunHelper, "state" | "line">, paused: boolean): string =>
-  h.state === "waiting" ? (paused ? "Waits until the agent goes on" : "Waits for its turn") : h.state === "working" ? h.line ?? "Reading" : h.state === "done" ? h.line ?? "Done. I told the agent what I found." : h.state === "failed" ? h.line ?? "I could not do it." : "I was stopped before I was done.";
+  h.state === "waiting" ? (paused ? "Waits until the agent goes on" : "Waits for its turn") : h.state === "working" ? h.line ?? "Reading" : h.state === "asking" ? "I need an answer from you" : h.state === "done" ? h.line ?? "Done. I told the agent what I found." : h.state === "failed" ? h.line ?? "I could not do it." : "I was stopped before I was done.";
 /** The pointer moves this far before a press becomes a drag. */
 const DRAG = 6;
 /** A mark set with the arrow keys is sent once they rest. */
 export const KEYS_REST_MS = 600;
 const inRange = (n: number): number => Math.max(MARK.min, Math.min(MARK.max, Math.round(n)));
 
-type Asked = { compactAt: number | null } | { atOnce: number } | { compact: true } | { keep: { of: string } & NonNullable<ReturnType<typeof keptEdit>> } | { helper: { card: string; title: string; text?: string } } | { away: string };
+type Asked = { compactAt: number | null } | { atOnce: number } | { compact: true } | { keep: { of: string } & NonNullable<ReturnType<typeof keptEdit>> } | { helper: { card: string; title: string; text?: string } } | { away: string } | StopAsk;
 
 export function useTune(host: TuneHost): TuneView {
   const live = useRef(host);
   live.current = host;
   const { film, now, going } = host, task = film?.task;
-  const [tray, setTray] = useState<"" | "memory" | "helpers">("");
+  const [tray, setTray] = useState<"" | "memory" | "helpers" | "stops">("");
   /** What was asked for and not heard of yet, by id. */
   const [sent, setSent] = useState<{ id: string; what: Asked; hue?: number }[]>([]);
   const [mark, setMark] = useState<number | null>(null);
@@ -78,7 +88,7 @@ export function useTune(host: TuneHost): TuneView {
   const [open, setOpen] = useState<string | null>(null);
   const [gone, setGone] = useState<readonly string[]>([]);
   const hues = useRef(new Map<string, number>()), n = useRef(0), bar = useRef<HTMLDivElement>(null), knob = useRef<HTMLSpanElement>(null), list = useRef<HTMLFormElement>(null), rest = useRef<ReturnType<typeof setTimeout>>(), aim = useRef<HTMLDivElement>(null);
-  const buttons = { memory: useRef<HTMLSpanElement>(null), helpers: useRef<HTMLSpanElement>(null) };
+  const buttons = { memory: useRef<HTMLSpanElement>(null), helpers: useRef<HTMLSpanElement>(null), stops: useRef<HTMLSpanElement>(null) };
 
   useEffect(() => { clearTimeout(rest.current); setTray(""); setSent([]); setMark(null); setEdit(null); setArm(null); setGone([]); setErrand(""); hues.current.clear(); }, [task]);
   useEffect(() => { if (!going) { clearTimeout(rest.current); drop.current(); setTray(""); setArm(null); setSent([]); setMark(null); } }, [going]);
@@ -109,7 +119,8 @@ export function useTune(host: TuneHost): TuneView {
     const back = (text: string) => { setSent((was) => was.filter((s) => s.id !== id)); if ("compactAt" in what) setMark(null); tell(text); };
     try {
       const out = await call(TUNE, { task, id, ...what });
-      if (!(isObj(out) && out.taken === true)) back("I'm not working on this any more. Tell me in the chat how to go on.");
+      if (isObj(out) && out.taken === true && out.next === true) { live.current.refresh(); setSent((was) => was.filter((s) => s.id !== id)); }
+      else if (!(isObj(out) && out.taken === true)) back("I'm not working on this any more. Tell me in the chat how to go on.");
     } catch { back("I couldn't reach the agent from here. Use the chat instead."); }
   };
 
@@ -213,7 +224,7 @@ export function useTune(host: TuneHost): TuneView {
   putNow.current = put;
   const away = (h: RunHelper) => { setOpen(null); if (busy(h) && going) void ask({ away: h.id }); setGone((g) => [...g, h.id]); live.current.leave(); };
 
-  const swap = (t: "memory" | "helpers") => { setArm(null); setTray((was) => (was === t ? "" : t)); };
+  const swap = (t: "memory" | "helpers" | "stops") => { setArm(null); setTray((was) => (was === t ? "" : t)); };
   const shut = (e: KeyboardEvent) => {
     ownKeys(e);
     if (e.key !== "Escape" || e.isComposing || !tray) return;
@@ -223,9 +234,11 @@ export function useTune(host: TuneHost): TuneView {
   };
   const loose = all.filter((h) => !onBoard(h.card));
 
-  const tools = !going || !(memory || atOnce !== undefined) ? null : <>
+  const stops = useStops({ ...host, open: tray === "stops", ask: (what) => void ask(what), sent: sent.map((s) => s.what) });
+  const tools = !((going && (memory || atOnce !== undefined)) || stops.can) ? null : <>
     {memory && <span ref={buttons.memory}><IconButton icon="layers" label={`Memory, ${Math.round(memory.full)}% in use`} expanded={tray === "memory"} onClick={() => swap("memory")} /></span>}
     {atOnce !== undefined && <span ref={buttons.helpers}><IconButton icon="users" label="Helpers" expanded={tray === "helpers"} onClick={() => swap("helpers")} /></span>}
+    {stops.can && <span ref={buttons.stops}><IconButton icon="flag" label="Where it stops and asks you" expanded={tray === "stops"} onClick={() => swap("stops")} /></span>}
   </>;
   const body = tray === "memory" && memory ? <section class="tune-tray" aria-label="Memory" onKeyDown={shut}>
     <div class="tune-row"><b>Memory</b><span>{Math.round(memory.full)}% in use</span>
@@ -259,13 +272,14 @@ export function useTune(host: TuneHost): TuneView {
     <input class="tune-errand" value={errand} maxLength={1000} aria-label="What the helper should find out" placeholder="What should it find out? It checks the card if you leave this empty." autocomplete="off" onInput={(e) => setErrand(e.currentTarget.value)} />
     {loose.length > 0 && <ul class="tune-loose">{loose.map((h) => <li key={h.id}><img src={url(MOOD[h.state], shellOf(h))} alt="" width={22} height={22} /><p><b>{h.title}</b> {helperSays(h, host.paused)}</p>
       <IconButton icon="x" label={busy(h) ? `Send away the helper on ${h.title}` : `Clear the helper on ${h.title}`} onClick={() => away(h)} /></li>)}</ul>}
-  </section> : null;
+  </section> : tray === "stops" && stops.can ? <section class="tune-tray" aria-label="Where it stops and asks you" onKeyDown={shut}>{stops.body}</section> : null;
 
   const place = (r: { x: number; y: number }): JSX.CSSProperties => ({ left: `${(r.x - host.vp.x) * host.vp.zoom}px`, top: `${(r.y - host.vp.y) * host.vp.zoom}px` });
   /** A robot grows with its card, and stays big enough to press on a board that is seen whole. Its words are always at reading size. */
   const z = Math.max(0.65, Math.min(1.25, host.vp.zoom));
   const stack = new Map<string, number>();
   const layer = <>
+    {stops.layer}
     {all.map((h) => {
       if (!onBoard(h.card)) return null;
       const b = host.bounds(cards[h.card]) as Rect, k = stack.get(h.card) ?? 0, says = helperSays(h, host.paused);
@@ -273,7 +287,7 @@ export function useTune(host: TuneHost): TuneView {
       return (
         <div key={h.id} class="tune-helper" data-state={h.state} {...(open === h.id ? { "data-open": "" } : {})} style={{ ...place({ x: b.x + b.w, y: b.y }), translate: `${(-34 - k * 46) * z}px ${-30 * z}px`, scale: String(z) }}
           onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape") { e.preventDefault(); setOpen(null); live.current.leave(); } }} onFocusOut={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen((o) => (o === h.id ? null : o)); }}>
-          <button type="button" aria-label={`Helper on ${h.title}: ${says}`} aria-expanded={open === h.id} onClick={() => setOpen((o) => (o === h.id ? null : h.id))}><img src={url(MOOD[h.state], shellOf(h))} alt="" width={48} height={48} draggable={false} /></button>
+          <button type="button" aria-label={`Helper on ${h.title}: ${says}`} aria-expanded={open === h.id} onClick={() => { if (h.state === "asking") live.current.see(h.id); setOpen((o) => (o === h.id ? null : h.id)); }}><img src={url(MOOD[h.state], shellOf(h))} alt="" width={48} height={48} draggable={false} /></button>
           {/* A new word shows by itself for a while (tune.css); after that it is there when you reach for the robot. */}
           <div key={`${h.state}:${h.state === "working" ? "" : says}`} class="tune-says" style={{ scale: String(1 / z) }}><p>{says}</p><button type="button" onClick={() => away(h)}>{busy(h) ? "Send it away" : "Clear"}</button></div>
         </div>
@@ -285,5 +299,5 @@ export function useTune(host: TuneHost): TuneView {
     </div>}
     {drag && <img class="tune-held" src={url("work", HELPERS[drag.hue])} alt="" width={48} height={48} style={{ left: `${drag.x}px`, top: `${drag.y}px` }} />}
   </>;
-  return { memory: memory ? { full: memory.full, mark: at } : null, tools, tray: body, layer, folded: () => { if (!drag) setTray(""); }, aiming: arm !== null };
+  return { memory: memory ? { full: memory.full, mark: at } : null, tools, tray: body, layer, folded: () => { if (!drag) setTray(""); }, aiming: arm !== null, face: (id) => { const h = all.find((x) => x.id === id); return url("ask", h ? shellOf(h) : OWN); } };
 }

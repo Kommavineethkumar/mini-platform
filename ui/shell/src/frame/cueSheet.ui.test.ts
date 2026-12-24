@@ -155,10 +155,10 @@ describe("with the lab on", () => {
     expect(addCueFromDesk()).toBeNull();
     currentRoomId.value = ROOM.id;
     act(() => render(h(CueSheetChip, { rail: false }), root));
-    expect(root.querySelector("[data-cuesheet-chip]")?.textContent).toContain("Cue sheet");
+    expect(root.querySelector("[data-cuesheet-chip]")?.textContent).toContain("Meeting plan");
   });
 
-  it("adds a cue from the desk: its panes and the sticky the canvas shows", () => {
+  it("adds a step from the desk: its panes and the sticky the canvas shows", () => {
     layout.value = vote;
     const c = must(addCueFromDesk("Vote on plan names"));
     expect(c.title).toBe("Vote on plan names");
@@ -169,13 +169,13 @@ describe("with the lab on", () => {
     expect(parseBook(localStorage.getItem(bookKey("")))[ROOM.id]?.cues).toHaveLength(1);
   });
 
-  it("refuses a cue from an empty desk", () => {
+  it("refuses a step from an empty desk", () => {
     layout.value = { mode: 1, items: [] };
     expect(addCueFromDesk()).toBeNull();
-    expect(toasts.value.at(-1)?.text).toMatch(/Open the panes this cue needs first/);
+    expect(toasts.value.at(-1)?.text).toMatch(/Open the panes this step needs first/);
   });
 
-  it("Next cue sets the desk to each cue in one undo step; Previous goes back; Close offers the desk from before", () => {
+  it("Next step sets the desk to each step in one undo step; Previous goes back; Close offers the desk from before", () => {
     makeTwoCues();
     expect(nextCue()).toBe(true);
     expect(apps3(layout.value)).toEqual([CHECKIN_APP, NOTES_APP]);
@@ -201,7 +201,7 @@ describe("with the lab on", () => {
     expect(putDeskBack()).toBe(false);
   });
 
-  it("hands a cue's card to the board on the desk when the board does not show it yet", () => {
+  it("hands a step's card to the board on the desk when the board does not show it yet", () => {
     makeTwoCues();
     const s = must(cueSheet.value);
     cueBook.value = { ...cueBook.value, [ROOM.id]: { ...s, cues: s.cues.map((c, i) => (i === 1 ? { ...c, objects: [...c.objects, { kind: "card" as const, app: TEAMBOARD_APP, ref: "t_42", label: "Pricing copy" }] } : c)) } };
@@ -211,7 +211,7 @@ describe("with the lab on", () => {
     expect(apps3(layout.value)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
   });
 
-  it("the scrub shows an earlier cue's desk and brief, and never moves the live desk", () => {
+  it("the scrub shows an earlier step's desk and brief, and never moves the live desk", () => {
     makeTwoCues();
     setCueBrief(must(cueSheet.value?.cues[0]).id, "Read the three check-ins. Read-only everywhere else.");
     nextCue();
@@ -229,7 +229,7 @@ describe("with the lab on", () => {
     expect(layout.value).toBe(live);
     expect(layoutHistory.value).toBe(history);
     const replay = must(document.querySelector(".cs-detail[data-replay]"));
-    expect(replay.textContent).toContain("Replay of cue 1");
+    expect(replay.textContent).toContain("Replay of step 1");
     expect(replay.textContent).toContain("As briefed then: Read the three check-ins. Read-only everywhere else.");
     expect(replay.textContent).not.toContain("A later brief");
     // Next and Previous wait while a replay shows.
@@ -318,14 +318,14 @@ describe("with the lab on", () => {
   it("runs from the group in the sidebar and the palette", () => {
     makeTwoCues();
     act(() => render(h(CueSheetChip, { rail: false }), root));
-    expect(liveWords(cueSheet.value)).toBe("Cue sheet, 2 cues");
-    click(document.querySelector("[aria-label='Start at cue 1']"));
+    expect(liveWords(cueSheet.value)).toBe("Meeting plan, 2 steps");
+    click(document.querySelector("[aria-label='Start at step 1']"));
     expect(cueSheet.value?.live).toBe(0);
-    expect(root.querySelector("[data-cuesheet-chip]")?.textContent).toContain("Cue 1/2");
+    expect(root.querySelector("[data-cuesheet-chip]")?.textContent).toContain("Step 1/2");
     expect(CUESHEET_PALETTE_COMMANDS.find((x) => x.name === CUE_NEXT)?.available()).toBe(true);
     act(() => { expect(runCommand(CUE_NEXT)).toBe(true); });
     expect(cueSheet.value?.live).toBe(1);
-    click(document.querySelector("[aria-label='Previous cue']"));
+    click(document.querySelector("[aria-label='Previous step']"));
     expect(cueSheet.value?.live).toBe(0);
     click(root.querySelector("[data-cuesheet-chip]"));
     expect(cueOpen.value).toBe(true);
@@ -365,7 +365,7 @@ describe("with the lab on", () => {
     expect(document.querySelector("[data-replay]")).toBeNull();
   });
 
-  it("says what the Agent came to under the cue it was asked for, and not under the others", async () => {
+  it("says what the Agent came to under the step it was asked for, and not under the others", async () => {
     makeTwoCues();
     const [first, second] = must(cueSheet.value).cues;
     setCueDepsForTest({ invoke: vi.fn().mockResolvedValue({ status: "pending" }), now: () => now });
@@ -385,7 +385,7 @@ describe("with the lab on", () => {
     expect(toasts.value.filter((t) => /could not be saved on this device/.test(JSON.stringify(t)))).toHaveLength(1);
   });
 
-  it.each(["expanded", "rail", "two chips", "pointer", "outside focus"] as const)("Close cue sheet focus from %s", (kind) => {
+  it.each(["expanded", "rail", "two chips", "pointer", "outside focus"] as const)("Close meeting plan focus from %s", (kind) => {
     makeTwoCues();
     act(() => render(h("div", {},
       kind === "two chips" && h(CueSheetChip, { rail: true }),
@@ -411,16 +411,16 @@ describe("with the lab on", () => {
   it("the sheet opens empty with one way in, and closes on Escape", () => {
     cueOpen.value = true;
     act(() => render(h(CueSheetMount, {}), root));
-    expect(document.querySelector(".cs-empty")?.textContent).toContain("Add a cue from this desk");
+    expect(document.querySelector(".cs-empty")?.textContent).toContain("Add a step from this desk");
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(cueOpen.value).toBe(false);
   });
 });
 
-describe("the cue sheet's own key", () => {
+describe("the plan's own key", () => {
   beforeEach(() => { labCueSheet.value = true; resetAnnouncements(); });
 
-  it("opens the sheet on the first press, then steps to the next cue on each press, then closes after the last", () => {
+  it("opens the sheet on the first press, then steps to the next step on each press, then closes after the last", () => {
     makeTwoCues();
     expect(CUESHEET_PALETTE_COMMANDS.find((c) => c.name === CUE_GO)?.shortcut).toBe(CUE_SHORTCUT);
     runCommand(CUE_GO);
@@ -433,11 +433,11 @@ describe("the cue sheet's own key", () => {
     expect(cueSheet.value?.live).toBe(1);
     expect(apps3(layout.value)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
     runCommand(CUE_GO);
-    expect(cueSheet.value?.live).toBeNull(); // after the last cue it closes, as Next cue does
+    expect(cueSheet.value?.live).toBeNull(); // after the last step it closes, as Next step does
     expect(layoutHistory.value.past.length).toBe(2); // each step one undo step
   });
 
-  it("says a cue sheet needs a Room, and waits while a replay shows", async () => {
+  it("says a meeting plan needs a Room, and waits while a replay shows", async () => {
     currentRoomId.value = null;
     runCommand(CUE_GO);
     expect(cueOpen.value).toBe(false);
@@ -468,23 +468,23 @@ describe("the cue sheet's own key", () => {
 describe("looking ahead", () => {
   beforeEach(() => { labCueSheet.value = true; });
 
-  it("shows which panes each cue would open, keep and park before you go to it, and the desk does not move", () => {
+  it("shows which panes each step would open, keep and park before you go to it, and the desk does not move", () => {
     makeTwoCues();
     const history = layoutHistory.value;
     cueOpen.value = true;
     act(() => render(h("div", {}, h(CueSheetChip, { rail: false }), h(CueSheetMount, {})), root));
     const slider = must(document.querySelector<HTMLInputElement>("#cs-ahead"));
     expect(slider.max).toBe("1");
-    expect(slider.value).toBe("0"); // the cue Next goes to
+    expect(slider.value).toBe("0"); // the step Next goes to
     act(() => { slider.value = "1"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(cueAhead.value).toBe(1);
     expect(layout.value).toBe(before);
     expect(layoutHistory.value).toBe(history);
-    expect(document.querySelector("#cs-ahead-v")?.textContent).toBe("Cue 2, Vote on plan names: Opens Canvas and Team board, parks Browser. Your desk did not move.");
+    expect(document.querySelector("#cs-ahead-v")?.textContent).toBe("Step 2, Vote on plan names: Opens Canvas and Team board, parks Browser. Your desk did not move.");
     const panes = [...document.querySelectorAll<HTMLElement>(".cs-detail[data-ahead] .cs-panes li")].map((li) => [li.dataset.fate, li.querySelector("b")?.textContent]);
     expect(panes).toEqual([["opens", "Canvas"], ["opens", "Team board"], ["parks", "Browser"]]);
     // Go to it from there: the look ends and the desk is the cue's.
-    click(byText("Go to this cue"));
+    click(byText("Go to this step"));
     expect(cueSheet.value?.live).toBe(1);
     expect(cueAhead.value).toBeNull();
     expect(apps3(layout.value)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
@@ -497,9 +497,9 @@ describe("looking ahead", () => {
     expect(previewCue(0)).toEqual({ panes: [{ where: 0, appId: CHECKIN_APP, name: CHECKIN_APP.split(".").pop(), fate: "missing" }, { where: 1, appId: NOTES_APP, name: "Notes", fate: "stays" }], parks: [] });
     cueOpen.value = true;
     act(() => render(h(CueSheetMount, {}), root));
-    click(byText("Show cue 1"));
+    click(byText("Show step 1"));
     expect(cueAhead.value).toBe(0);
-    expect(document.querySelector("#cs-ahead-v")?.textContent).toBe("Cue 1, Round: where is everyone?: Keeps Notes. Not installed here: checkin. Your desk did not move.");
+    expect(document.querySelector("#cs-ahead-v")?.textContent).toBe("Step 1, Round: where is everyone?: Keeps Notes. Not installed here: checkin. Your desk did not move.");
     click(must(document.querySelectorAll<HTMLButtonElement>(".cs-detail[data-ahead] .cs-quiet")[0]));
     expect(cueAhead.value).toBeNull();
     lookAhead(1);

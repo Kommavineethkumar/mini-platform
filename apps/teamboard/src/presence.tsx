@@ -4,7 +4,7 @@
 import { createContext } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CollabPeer, CollabRoom } from "@mini/sdk";
-import { Avatar, CollabAvatarStack, CollabFieldLock, useCollabRoom } from "@mini/kit";
+import { Avatar, CollabFieldLock, useCollabRoom } from "@mini/kit";
 
 type Room = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe">;
 type Talk = Pick<CollabRoom<unknown, unknown>, "setPresence">;
@@ -82,6 +82,13 @@ export function useOpenTasksBy(room: Room | null, meId: string): OpenTasksBy {
   return openBy;
 }
 
+function Faces({ who }: { who: readonly Opener[] }) {
+  return <>
+    {who.slice(0, FACES).map((p) => <span class="t-face" key={p.id} aria-hidden="true"><Avatar name={p.name} size={18} /></span>)}
+    {who.length > FACES && <span class="t-face t-more num" aria-hidden="true">+{who.length - FACES}</span>}
+  </>;
+}
+
 /** The faces on one card's lower edge. They lie over the card, so nothing in it moves when somebody comes or goes. */
 export function CardFaces({ taskId }: { taskId: string }) {
   const openBy = useContext(OpenBy);
@@ -101,25 +108,24 @@ export function CardFaces({ taskId }: { taskId: string }) {
   const here = now.length > 0;
   const who = here ? now : drawn;
   if (!who.length) return null;
-  const faces = <>
-    {who.slice(0, FACES).map((p) => <span class="t-face" key={p.id} aria-hidden="true"><Avatar name={p.name} size={18} /></span>)}
-    {who.length > FACES && <span class="t-face t-more num" aria-hidden="true">+{who.length - FACES}</span>}
-  </>;
+  const faces = <Faces who={who} />;
   if (!here) return <span class="t-here" data-gone="" aria-hidden="true">{faces}</span>;
   return <span class="t-here" role="img" aria-label={openWords(who)} title={openWords(who)}>{faces}</span>;
 }
 
 // ---------------------------------------------------------------- in the task sheet
 
-/** The teammates who have this task open, and the one who is in its notes. */
+/** The teammates who have this task open, as on its card. They are in the sheet's head, so the fields under it stay where they are. */
 export function TaskPeople({ room, taskId, meId }: { room: Room | null; taskId: string; meId: string }) {
   const { peers } = useCollabRoom(room);
-  if (!room) return null;
-  const others = notMe(peers, room, meId);
-  return <>
-    <CollabAvatarStack peers={people(others.filter((p) => p.selection?.includes(taskId)))} />
-    <CollabFieldLock peers={others} field={`${taskId}:ts-notes`} />
-  </>;
+  const who = room ? people(notMe(peers, room, meId).filter((p) => p.selection?.includes(taskId))) : NOBODY;
+  return who.length ? <span class="t-with" role="img" aria-label={openWords(who)} title={openWords(who)}><Faces who={who} /></span> : null;
+}
+
+/** Who is in this task's notes. */
+export function NotesTaken({ room, taskId, meId }: { room: Room | null; taskId: string; meId: string }) {
+  const { peers } = useCollabRoom(room);
+  return room ? <CollabFieldLock peers={notMe(peers, room, meId)} field={`${taskId}:ts-notes`} /> : null;
 }
 
 const commentField = (taskId: string) => `${taskId}:Write a comment`;

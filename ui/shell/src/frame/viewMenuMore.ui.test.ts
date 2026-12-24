@@ -42,7 +42,7 @@ const row = (text: string) => [...menu().querySelectorAll<HTMLElement>('[role="m
 const open = (item: ViewItem) => act(() => render(h(PaneMenu, { item, x: 0, y: 0, onClose }), root));
 
 /** The rows that wait behind More… with every lab on, in the order they show. */
-const REST = ["Move left", "Move right", "Move to Studio", "Pass this pane…", "What crossed", "Band steps aside…", "What Notes can touch", "Trust ledger for Notes", "Move to workspace…"];
+const REST = ["Move left", "Move right", "Move to Studio", "Lend or copy this pane…", "Lent and copied panes", "Hide the top bar…", "What Notes can touch", "What you've allowed in Notes", "Move to workspace…"];
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
@@ -98,7 +98,7 @@ describe("the View options menu keeps inside its budget", () => {
     labTouch.value = true; labPaper.value = true; labChromeOnDemand.value = true;
     open(pane("v1"));
     act(() => must(row(VIEW_MENU_MORE)).click());
-    act(() => must(row("Trust ledger for Notes")).click());
+    act(() => must(row("What you've allowed in Notes")).click());
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(paneTrustFor.value).toEqual({ appId: APP });
     expect(paneTouchFor.value).toBeNull();
@@ -110,7 +110,7 @@ describe("the View options menu keeps inside its budget", () => {
     layout.value = { mode: 1, items: [pane("v1")] } as never;
     open(pane("v1"));
     act(() => must(row(VIEW_MENU_MORE)).click());
-    expect(document.activeElement).toBe(row("Pass this pane…"));
+    expect(document.activeElement).toBe(row("Lend or copy this pane…"));
   });
 
   it("folds two rows when only the default lab adds one, for a view with every place to go", () => {
@@ -141,7 +141,7 @@ describe("the View options menu keeps inside its budget", () => {
     layout.value = { mode: 1, items: [pane("v1")] } as never;
     open(pane("v1"));
     expect(row(VIEW_MENU_MORE)).toBeUndefined();
-    expect(rows()).toEqual(["Open beside", "Dock at the bottom", "Open in new window", "Pass this pane…", "What crossed", "Band steps aside…", "What Notes can touch", "Move to workspace…", "Close view", "Close and stop the app"]);
+    expect(rows()).toEqual(["Open beside", "Dock at the bottom", "Open in new window", "Lend or copy this pane…", "Lent and copied panes", "Hide the top bar…", "What Notes can touch", "Move to workspace…", "Close view", "Close and stop the app"]);
   });
 
   it("puts Discuss and Hand to a teammate… first for an item the team can open, inside the budget, and what does not fit behind More…", () => {

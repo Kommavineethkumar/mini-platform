@@ -191,17 +191,17 @@ describe("AGT-65: a failed routine's row", () => {
 describe("AGT-67: the event trigger picker", () => {
   it("groups the known events by app, in words, and the search narrows by words, name or app", () => {
     const all = eventGroups(KNOWN_EVENTS);
-    expect(all.map((g) => g.app)).toEqual(["Board", "Notes", "Portal"]);
-    expect(all.find((g) => g.app === "Board")?.items.map((i) => i.event)).toEqual(["teamboard.task.assigned", "teamboard.task.moved"]);
+    expect(all.map((g) => g.app)).toEqual(["Board", "Browser", "Focus", "Mini", "Schedule"]);
+    expect(all.find((g) => g.app === "Board")?.items.map((i) => i.event)).toEqual(["teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
     expect(eventGroups(KNOWN_EVENTS, "moves").flatMap((g) => g.items.map((i) => i.event))).toEqual(["teamboard.task.moved"]);
-    expect(eventGroups(KNOWN_EVENTS, "portal").map((g) => g.app)).toEqual(["Portal"]);
+    expect(eventGroups(KNOWN_EVENTS, "portal")).toEqual([]); // no app sends one, so none is offered
     expect(eventGroups(["a.b", "a.b", " ", "files.pdf.added"]).flatMap((g) => g.items.map((i) => i.label))).toEqual(["a.b", "files.pdf.added"]);
   });
 
-  async function picker(value: string) {
+  async function picker(value: string, events?: readonly string[]) {
     const onChange = vi.fn();
     const root = document.createElement("div"); document.body.append(root);
-    const draw = (v: string) => act(() => render(<EventTrigger value={v} onChange={(x) => { onChange(x); void draw(x); }} />, root));
+    const draw = (v: string) => act(() => render(<EventTrigger value={v} events={events} onChange={(x) => { onChange(x); void draw(x); }} />, root));
     await draw(value);
     return { root, onChange, close: async () => { await act(() => render(null, root)); root.remove(); } };
   }
@@ -215,9 +215,9 @@ describe("AGT-67: the event trigger picker", () => {
     const p = await picker("");
     expect(p.root.textContent).toContain("No event");
     await click(byText("Choose an event", p.root));
-    const team = must([...p.root.querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent === "Board"));
-    expect([...team.querySelectorAll(".rc-evt-opt span")].map((s) => s.textContent)).toEqual(["A task is assigned", "A task moves to another column"]);
-    await click(buttons(team).find((b) => b.textContent?.includes("teamboard.task.moved")));
+    const team = must(p.root.querySelector<HTMLElement>('[role="group"][aria-label="Board"]'));
+    expect([...team.querySelectorAll(".rc-evt-opt span")].map((s) => s.textContent)).toEqual(["A task is given to a bot", "A task is done", "A task moves to another column"]);
+    await click(buttons(team).find((b) => b.textContent?.includes("A task moves")));
     expect(p.onChange).toHaveBeenLastCalledWith("teamboard.task.moved");
     expect(p.root.textContent).toContain("Board · A task moves to another column");
     expect(p.root.querySelector(".rc-evt-pick")).toBeNull();
@@ -225,7 +225,7 @@ describe("AGT-67: the event trigger picker", () => {
   });
 
   it("searches, and keeps an event that is not listed as free text", async () => {
-    const p = await picker("");
+    const p = await picker("", [...KNOWN_EVENTS, "acme.one", "acme.two", "acme.three"]); // enough of them for a search
     await click(byText("Choose an event", p.root));
     await typeIn(must(p.root.querySelector<HTMLInputElement>('input[aria-label="Search events"]')), "invoice");
     expect(p.root.textContent).toContain("No listed event matches “invoice”.");
@@ -459,4 +459,33 @@ it("uses the narrowed recipe-action permission when Run now follows the checkbox
   } finally {
     await act(() => render(null, root)); root.remove();
   }
+});
+
+describe("a routine's row in words", () => {
+  it("says a failure once, and offers Edit rather than Edit inputs when there are none", async () => {
+    const none = must(BUILTIN.find((r) => r.inputs.length === 0)).id;
+    const v = await open([row("rt_a", "Weekly numbers", [rec({ status: "error", summary: "Failed: numbers.csv no longer exists.", steps: [{ action: "files.read.v1", label: "Read numbers", status: "error", error: "numbers.csv no longer exists.", ms: 1 }] })], { recipeId: none })]);
+    try {
+      await click(byLabel("Show history of Weekly numbers", v.root));
+      expect(v.root.querySelector(".rc-hist .sum")?.textContent).toBe("numbers.csv no longer exists.");
+      expect(byText("Edit", must(v.root.querySelector<HTMLElement>(".rc-fail")))).toBeDefined();
+      expect(byText("Edit inputs", v.root)).toBeUndefined();
+    } finally { await v.close(); }
+  });
+});
+it("a closed row says why its last run stopped and offers the one step that puts it right", async () => {
+  const closed = rec({ id: "run2", status: "error", summary: "Failed", steps: [{ action: "browser.navigate.v1", label: "Open page", status: "denied", error: "Browser did not answer within 30 s. Is its view open?", ms: 4 }] });
+  const v = await open([row("rt_a", "Plant shop page", [closed]), row("rt_b", "Vendors", [failedRun]), row("rt_c", "Fine", [rec()])]);
+  const openView = vi.fn();
+  (mini.ui as unknown as { openView: unknown }).openView = openView;
+  const lines = () => [...v.root.querySelectorAll(".rc-row-fix")];
+  expect(lines().map((l) => l.querySelector("span")?.textContent)).toEqual(["Browser was not open, so it could not do this.", "Folder not found: ~/Finance/2026-12"]);
+  await click(byText("Open Browser", v.root));
+  expect(openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main" });
+  expect(byLabel("Run Vendors again", v.root)).toBeTruthy();
+  // The open row says it in full, once.
+  await click(byLabel("Show history of Plant shop page", v.root));
+  expect(lines()).toHaveLength(1);
+  expect(v.root.querySelector(".rc-fail-why")?.textContent).toBe("Browser was not open, so it could not do this.");
+  await v.close();
 });

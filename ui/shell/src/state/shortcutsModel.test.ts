@@ -62,7 +62,7 @@ describe("bindings and dispatch", () => {
     expect(on.find((b) => b.cmd === "pane.focus.3")).toMatchObject({ chord: "Hyper+3", builtin: false });
   });
 
-  it("leaves default keys to the shell, runs moved keys and Hyper chords, and passes a key whose action moved away", () => {
+  it("leaves default keys to the shell, runs moved keys and Hyper shortcuts, and passes a key whose action moved away", () => {
     const moved = assign({}, "togglePalette", "key", "Mod+J", mac);
     const list = bindings(moved, macH);
     expect(dispatchFor("Mod+J", list, "mac")).toEqual({ kind: "run", cmd: "togglePalette" });
@@ -131,7 +131,7 @@ describe("the Browser's fixed chords", () => {
   it("reserves reopen window, back to the pinned page and copy as Markdown on every system", () => {
     for (const os of ["mac", "windows", "linux"] as const) {
       const map = owned(os);
-      for (const c of ["Mod+Alt+Shift+T", "Mod+Enter", "Mod+Alt+Shift+C", "Mod+Shift+B"]) expect(map.get(String(canonical(c, os))), `${os} ${c}`).toMatch(/Browser/);
+      for (const c of ["Mod+Alt+Shift+T", "Mod+Enter", "Mod+Alt+Shift+C", "Mod+Alt+Shift+S", "Mod+Shift+B"]) expect(map.get(String(canonical(c, os))), `${os} ${c}`).toMatch(/Browser/);
     }
   });
   it("reserves New Tab in Group (Mod+Alt+T) for the Browser on a Mac only; Linux keeps it for the terminal", () => {
@@ -175,7 +175,7 @@ describe("recording", () => {
     expect(checkChord("J", "closeView", "key", {}, mac).kind).toBe("invalid");
     expect(checkChord("Shift+J", "closeView", "key", {}, mac).kind).toBe("invalid");
     const alt = checkChord("Alt+J", "closeView", "key", {}, mac);
-    expect(alt.kind === "invalid" && alt.reason).toContain("Copy as call");
+    expect(alt.kind === "invalid" && alt.reason).toContain("shows the command behind an action");
     expect(checkChord("Alt+Shift+J", "closeView", "key", {}, win).kind).toBe("invalid");
     expect(checkChord("Escape", "closeView", "key", {}, mac).kind).toBe("invalid");
     expect(checkChord("F6", "closeView", "key", {}, mac).kind).toBe("ok");
@@ -199,7 +199,7 @@ describe("recording", () => {
     expect(DEFAULT_KEYS["commons.toggle"]).toBe("Mod+Shift+H");
     expect(formatChord("Mod+Shift+H", "mac")).toBe("⇧⌘H");
     expect(formatChord("Mod+Shift+H", "windows")).toBe("Ctrl+Shift+H");
-    expect(buildCatalog([], () => true, []).find((e) => e.cmd === "commons.toggle")).toMatchObject({ group: "Layout", title: "Stand in the Commons, or go back to the panes" });
+    expect(buildCatalog([], () => true, []).find((e) => e.cmd === "commons.toggle")).toMatchObject({ group: "Layout", title: "Show panes standing around you, or go back" });
   });
 
   it("names the action that holds a taken chord, so it can be moved", () => {
@@ -241,7 +241,7 @@ describe("catalog and map", () => {
     expect(findActions(cat, "zzz")).toEqual([]);
   });
 
-  it("lights each Hyper chord on what it acts on, and pane chords only on panes the window has", () => {
+  it("lights each Hyper shortcut on what it acts on, and pane chords only on panes the window has", () => {
     const labels = mapLabels(bindings({}, macH), cat, 3);
     const chords = labels.map((l) => l.chord);
     expect(chords).toContain("Hyper+3");

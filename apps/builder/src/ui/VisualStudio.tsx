@@ -284,7 +284,7 @@ export function VisualStudio({
                   }}
                   onClick={() => select(b.id)}
                 >
-                  {i + 1}. {b.kind} · {b.text.slice(0, 24)}
+                  {i + 1}. {b.kind}{b.text.trim() && b.text.trim() !== b.kind ? ` · ${b.text.slice(0, 24)}` : ""}
                 </button>
               </li>
             ))}
@@ -314,23 +314,27 @@ export function VisualStudio({
             <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
               Code
             </ToolbarButton>
-            <ToolbarButton
-              kind="plain"
-              label="Zoom out"
-              onClick={() => setZoom(Math.max(25, zoom - 10))}
-            >
-              −
-            </ToolbarButton>
-            <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
-              {zoom}%
-            </ToolbarButton>
-            <ToolbarButton
-              kind="plain"
-              label="Zoom in"
-              onClick={() => setZoom(Math.min(200, zoom + 10))}
-            >
-              +
-            </ToolbarButton>
+            <span class="canvas-zoom">
+              <ToolbarButton
+                kind="plain"
+                label="Zoom out"
+                title="Zoom out"
+                onClick={() => setZoom(Math.max(25, zoom - 10))}
+              >
+                <Icon name="minus" size={12} />
+              </ToolbarButton>
+              <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
+                {zoom}%
+              </ToolbarButton>
+              <ToolbarButton
+                kind="plain"
+                label="Zoom in"
+                title="Zoom in"
+                onClick={() => setZoom(Math.min(200, zoom + 10))}
+              >
+                <Icon name="plus" size={12} />
+              </ToolbarButton>
+            </span>
             <ToolbarButton
               kind="primary"
               onClick={() => {
@@ -497,21 +501,23 @@ export function VisualStudio({
                       <div class="selection-tools">
                         <button type="button"
                           aria-label="Move block up"
+                          title="Move block up"
                           onClick={(e) => {
                             e.stopPropagation();
                             move(b.id, i - 1);
                           }}
                         >
-                          ↑
+                          <Icon name="up" size={14} />
                         </button>
                         <button type="button"
                           aria-label="Move block down"
+                          title="Move block down"
                           onClick={(e) => {
                             e.stopPropagation();
                             move(b.id, i + 1);
                           }}
                         >
-                          ↓
+                          <Icon name="down" size={14} />
                         </button>
                       </div>
                     )}

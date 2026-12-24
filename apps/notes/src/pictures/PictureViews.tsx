@@ -118,7 +118,9 @@ export function LargePicture({ picture, among, onMove, onClose }: { picture: Not
   const press = useRef<{ x: number; y: number } | null>(null);
   const name = nameOf(picture), n = among.findIndex((p) => p.path === picture.path);
   const before = among[n - 1], after = n < 0 ? undefined : among[n + 1];
-  const move = (to: NotePicture | undefined) => { if (to) { setFull(false); onMove(to); } };
+  // The keyboard stays on the button (or the picture) it pressed, so the picture that came is said.
+  const [said, setSaid] = useState("");
+  const move = (to: NotePicture | undefined) => { if (to) { setFull(false); setSaid(`${nameOf(to)}, ${among.indexOf(to) + 1} of ${among.length}`); onMove(to); } };
 
   const natural = shown.kind === "ready" ? shown.w : 0;
   useLayoutEffect(() => {
@@ -152,6 +154,7 @@ export function LargePicture({ picture, among, onMove, onClose }: { picture: Not
         {larger && <Button onClick={() => setFull(!full)}>{full ? "Fit" : "Actual size"}</Button>}
         {among.length > 1 && <><IconButton icon="left" label="Previous picture" disabled={!before} onClick={() => move(before)} /><IconButton icon="right" label="Next picture" disabled={!after} onClick={() => move(after)} /></>}
       </>}>
+      <div class="sr-only" role="status">{said}</div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a shortcut for the two buttons under the picture */}
       <div ref={stage} class={`pic-stage${full ? " full" : ""}${larger ? " larger" : ""}`} onKeyDown={onKeyDown} {...(full ? { tabIndex: 0, role: "group", "aria-label": `${name} at actual size` } : {})}>
         {shown.kind === "ready" ? (

@@ -25,6 +25,7 @@ import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
 import { signedInThrough } from "../signIns";
 import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
+import { useFocusBack } from "./focusFell";
 
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
@@ -317,7 +318,7 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, profile, eval
             {at.held && <div class="ask-held muted" data-held="">{ASK_HELD_LINE}</div>}
           </dd></div>
           <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{askCostCell(prompt, asker)}</dd></div>
-          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{askUndoCell(taskSite, !!(prompt.waiting || taskTab.agent))}</span></dd></div>
+          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="undo" size={12} /><span>{askUndoCell(taskSite, !!(prompt.waiting || taskTab.agent))}</span></dd></div>
         </dl>
         {macNote && <div class="ask-os muted" data-os-note=""><span class="ask-os-ic"><Icon name="laptop" size={12} /></span><span>{macNote}</span></div>}
         {(prompt.waiting || extra > 0) && <div class="ask-sub muted">
@@ -465,6 +466,7 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const [logins, setLogins] = useState<Login[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [vaultWait, setVaultWait] = useState(false);
   const [vaultLooking, setVaultLooking] = useState(false);
   const host = bareHost(prompt.host);
@@ -650,7 +652,7 @@ function AskFile({ prompt, host, tab, evalPage, anchorPage }: { prompt: FileProm
             {at.held && <div class="ask-held muted" data-held="">{ASK_HELD_LINE}</div>}
           </dd></div>
           <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{fileCostCell(prompt.multiple, host)}</dd></div>
-          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{FILE_UNDO_CELL}</span></dd></div>
+          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="undo" size={12} /><span>{FILE_UNDO_CELL}</span></dd></div>
         </dl>
         {prompt.waiting && <div class="ask-sub muted">{prompt.waiting.label} is waiting for your answer.</div>}
       </div>

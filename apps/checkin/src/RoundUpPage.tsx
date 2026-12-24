@@ -2,7 +2,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { Button, Dialog, Disclosure, Segmented } from "@mini/kit";
 import type { Update } from "./core";
-import { asText, caveats, counts, lineNote, roundUp, SECTIONS, usedLabel, weekWords, type Grouping, type Lines, type RoundUp } from "./roundup";
+import { asText, caveats, counts, lineNote, roundUp, SECTIONS, usedLabel, weekWords, type Asked, type Grouping, type Lines, type RoundUp } from "./roundup";
 
 const WEEKS = [{ value: "0", label: "This week" }, { value: "1", label: "Last week" }] as const;
 const GROUPS = [{ value: "person", label: "By person" }, { value: "section", label: "By section" }] as const;
@@ -38,8 +38,8 @@ function Page({ feed, shared, onClose }: { feed: Update[]; shared: boolean; onCl
     {!empty && <><Button onClick={() => void copy("markdown")}>Copy as Markdown</Button><Button kind="primary" onClick={() => void copy("text")}>Copy as text</Button></>}
   </>}>
     <div class="actions">
-      <Segmented label="Week" value={back} onChange={v => { setBack(v); setSaid(""); }} items={[...WEEKS]} />
-      {several && <Segmented label="Group by" value={by} onChange={v => { setBy(v); setSaid(""); }} items={[...GROUPS]} />}
+      <Segmented kind="choice" label="Week" value={back} onChange={v => { setBack(v); setSaid(""); }} items={[...WEEKS]} />
+      {several && <Segmented kind="choice" label="Group by" value={by} onChange={v => { setBy(v); setSaid(""); }} items={[...GROUPS]} />}
     </div>
     {empty ? <p class="muted roundup-p">No check-ins {back === "0" ? "this week yet" : "last week"}.</p> : <Body page={page} by={group} now={now} />}
   </Dialog>;
@@ -52,10 +52,10 @@ function Body({ page, by, now }: { page: RoundUp; by: Grouping; now: number }) {
     {by === "person" ? page.people.map(p => <section key={p.key} class="roundup-group">
       {names && <h3>{p.name}</h3>}
       {p.health && <p class="muted roundup-p">{p.health}</p>}
-      <Sections lines={p.lines} names={false} now={now} top={!names} />
+      <Sections lines={p.lines} asked={p.asked} names={false} now={now} top={!names} />
     </section>) : <>
       <section class="roundup-group"><h3>Health</h3><ul class="roundup-list">{page.people.filter(p => p.health).map(p => <li key={p.key}>{p.name}: {p.health}</li>)}</ul></section>
-      <section class="roundup-group"><Sections lines={page.sections} names={names} now={now} top /></section>
+      <section class="roundup-group"><Sections lines={page.sections} asked={page.asked} names={names} now={now} top /></section>
     </>}
     {page.others.length > 0 && <section class="roundup-group"><h3>Other updates</h3>{page.others.map(u => <article key={u.id}>
       <p class="muted lab-small roundup-p">{usedLabel(u, names, now)}</p><p class="body">{u.body}</p>
@@ -65,10 +65,10 @@ function Body({ page, by, now }: { page: RoundUp; by: Grouping; now: number }) {
   </div>;
 }
 
-function Sections({ lines, names, now, top }: { lines: Lines; names: boolean; now: number; top?: boolean }) {
-  return <>{SECTIONS.filter(s => lines[s.id].length).map(({ id, title }) => <div key={id}>
-    {top ? <h3>{title}</h3> : <h4>{title}</h4>}
-    <ul class="roundup-list">{lines[id].map((line, i) => {
+function Sections({ lines, asked, names, now, top }: { lines: Lines; asked: readonly Asked[]; names: boolean; now: number; top?: boolean }) {
+  return <>{[...SECTIONS.map(s => ({ title: s.title, list: lines[s.id] })), ...asked.map(a => ({ title: a.question, list: a.lines }))].filter(s => s.list.length).map(({ title, list }, k) => <div key={k}>
+    {top ? <h3 dir="auto">{title}</h3> : <h4 dir="auto">{title}</h4>}
+    <ul class="roundup-list">{list.map((line, i) => {
       const note = lineNote(line, names, now);
       return <li key={i}>{line.text}{note && <span class="muted lab-small"> ({note})</span>}{line.more.length > 0 && <ul class="roundup-list">{line.more.map((m, k) => <li key={k}>{m}</li>)}</ul>}</li>;
     })}</ul>

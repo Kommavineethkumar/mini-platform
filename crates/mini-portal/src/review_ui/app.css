@@ -45,7 +45,7 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 button.quiet { border-color: transparent; background: transparent; text-decoration: underline; }
 button[aria-disabled="true"] { opacity: .6; cursor: progress; }
 label { display: block; font-weight: 600; margin: 12px 0 4px; }
-input, textarea { width: 100%; font-size: 16px; /* 16px stops iOS zooming into the field */ padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
+input, textarea { width: 100%; font-weight: 400; font-size: 16px; /* 16px stops iOS zooming into the field */ padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
 textarea { min-height: 9rem; resize: vertical; }
 .org-logo { display: block; width: 48px; height: 48px; object-fit: contain; border-radius: 12px; margin: 16px 0 4px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
@@ -62,6 +62,10 @@ a.row strong { display: block; }
 .comment.changes { border-left-color: var(--danger); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .actions button { flex: 1 1 10rem; }
+/* An invitation: the two ways in keep their words on one line, one above the other on a phone, and a focused field leaves
+   its name readable. */
+#enroll .actions button { flex-basis: 13rem; }
+#enroll label input { margin-top: 6px; }
 .notice { border: 1px solid var(--line); border-left-width: 5px; border-radius: 8px; padding: 10px 12px; margin: 12px 0; background: var(--card); }
 .notice.warn { border-left-color: var(--warn-ink); }
 .notice.error { border-left-color: var(--danger); }

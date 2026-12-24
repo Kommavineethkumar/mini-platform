@@ -2,7 +2,8 @@
 // "show" toggles (Settings › Appearance › Sidebar › Row details) are a flat record of booleans, and `rowView` / `rowLabel` are pure
 // functions of the two: what a row draws and what it says. The toggles are an argument to the view, never part of the facts, and
 // no transient UI state (drag, fold, hover) lives here. Pure: no signals, no DOM. The preference itself is in state/sidebar.ts.
-import { domainOf, keyOf, type SbEntry } from "./sidebarModel";
+import { domainOf, keyOf, pinnedRow, type SbEntry } from "./sidebarModel";
+import { rowSubtitle } from "./rowTime";
 import type { PaneName } from "./threadModel";
 
 const BROWSER = "dev.mini.browser";
@@ -17,7 +18,7 @@ export interface RowFacts {
   appId: string;
   kind: SbEntry["kind"];
   title: string;
-  /** A tab's site (`domainOf(url)`), else the subtitle; "" when neither, and always "" for a redacted row. */
+  /** A tab's site (`domainOf(url)`), else the subtitle, after when it takes place (`rowSubtitle`); "" when neither, and always "" for a redacted row. */
   detail: string;
   /** The engine that draws a Browser tab, when it is not the one new tabs open in (`SbEntry.badge`); else null. */
   engine: string | null;
@@ -29,6 +30,8 @@ export interface RowFacts {
   /** The page shares the screen (`state.sharing`). A safety signal: no Row details toggle hides it. */
   sharing: boolean;
   unread: boolean;
+  /** The person pinned it in its app (`pinnedRow`); a pinned tab has its tile instead. */
+  pinned: boolean;
   /** `state.badge`; null when there is none to draw (absent, 0 or ""). */
   badge: string | number | null;
   /** The sentence of a waiting permission card (`askPulse.askingOf`), passed in by the caller; null when none. */
@@ -96,8 +99,11 @@ export function usesTwoEngines(rows: readonly SbEntry[]): boolean {
 /** The tooltip's line on a tab's engine ("Opened in Chromium"), there whenever it is not the usual one, dot or no dot; else "". */
 export const engineLine = (e: SbEntry): string => { const engine = engineOf(e); return engine ? `Opened in ${engine}` : ""; };
 
-/** The facts of one entry. `asking`, `children` and `enginesMixed` come from the caller: they need askPulse, the row's node and the whole list. */
-export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: number; enginesMixed?: boolean } = {}): RowFacts {
+/**
+ * The facts of one entry. `asking`, `children` and `enginesMixed` come from the caller: they need askPulse, the row's node and the
+ * whole list. So does `clock` (the sidebar's `now`), read only for a row with a `time`; without it the detail leaves the time out.
+ */
+export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: number; enginesMixed?: boolean; clock?: { readonly value: number } } = {}): RowFacts {
   const s = e.state ?? {};
   const badge = s.badge;
   return {
@@ -105,7 +111,7 @@ export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: n
     appId: e.appId,
     kind: e.kind,
     title: e.title,
-    detail: e.redacted ? "" : ((e.kind === "tab" ? domainOf(e.url) : e.subtitle) ?? ""),
+    detail: e.redacted ? "" : ((e.kind === "tab" ? domainOf(e.url) : ctx.clock ? rowSubtitle(e, ctx.clock) : e.subtitle) ?? ""),
     engine: engineOf(e),
     enginesMixed: !!ctx.enginesMixed,
     agent: !!s.agent,
@@ -113,6 +119,7 @@ export function rowFacts(e: SbEntry, ctx: { asking?: string | null; children?: n
     audible: !!s.audible,
     sharing: !!s.sharing,
     unread: !!s.unread,
+    pinned: pinnedRow(e),
     badge: badge === undefined || badge === null || badge === 0 || badge === "" ? null : badge,
     asking: ctx.asking ?? null,
     spark: e.spark ?? null,
@@ -139,6 +146,8 @@ export interface RowView {
   ask: string | null;
   badge: string | number | null;
   unreadDot: boolean;
+  /** No Row details toggle hides it: it says why the row is in sight. */
+  pin: boolean;
   spark: NonNullable<SbEntry["spark"]> | null;
   pane: PaneName | null;
 }
@@ -159,21 +168,22 @@ export function rowView(f: RowFacts, show: RowShow, pane?: PaneName | null): Row
     badge: show.badge && f.asking === null ? f.badge : null,
     // The dot yields to a badge. With Badge off, an unread row that has a badge shows the dot instead of nothing.
     unreadDot: show.unread && f.unread && (f.badge === null || (!show.badge && f.asking === null)),
+    pin: f.pinned,
     spark: show.spark ? f.spark : null,
     pane: show.pane ? (pane ?? null) : null,
   };
 }
 
 /** The marks a row can carry on its right, from the one that matters most. */
-export type RowMark = "needs" | "activity" | "unread" | "audio" | "badge" | "engine";
-const MARKS: readonly RowMark[] = ["needs", "activity", "unread", "audio", "badge", "engine"];
+export type RowMark = "needs" | "activity" | "unread" | "audio" | "badge" | "engine" | "pin";
+const MARKS: readonly RowMark[] = ["needs", "activity", "unread", "audio", "badge", "engine", "pin"];
 
 const hasMark = (v: RowView, m: RowMark): boolean =>
-  m === "needs" ? v.ask !== null : m === "activity" ? v.spinner : m === "unread" ? v.unreadDot : m === "audio" ? v.audible : m === "badge" ? v.badge !== null : v.engine !== null;
+  m === "needs" ? v.ask !== null : m === "activity" ? v.spinner : m === "unread" ? v.unreadDot : m === "audio" ? v.audible : m === "badge" ? v.badge !== null : m === "pin" ? v.pin : v.engine !== null;
 
 /**
  * The one mark a row draws at rest (docs/dev/SIMPLE_FIRST.md): a waiting permission, then work under way, then something new
- * (the dot), then sound, then the app's badge, then the engine's dot. Null when the view has none of them.
+ * (the dot), then sound, then the app's badge, then the engine's dot, then the pin. Null when the view has none of them.
  */
 export function primaryMark(v: RowView): RowMark | null {
   return MARKS.find((m) => hasMark(v, m)) ?? null;
@@ -182,7 +192,7 @@ export function primaryMark(v: RowView): RowMark | null {
 /** The words of the marks the view has but does not draw at rest, most important first, for the row's tooltip. The engine is not among them: the tooltip has a line for it either way (`engineLine`). */
 export function otherMarks(v: RowView): string[] {
   const first = primaryMark(v);
-  const words = (m: RowMark) => (m === "needs" ? v.ask ?? "" : m === "activity" ? "Working" : m === "unread" ? "Unread" : m === "audio" ? "Playing audio" : `Badge ${v.badge}`);
+  const words = (m: RowMark) => (m === "needs" ? v.ask ?? "" : m === "activity" ? "Working" : m === "unread" ? "Unread" : m === "audio" ? "Playing audio" : m === "pin" ? "Pinned" : `Badge ${v.badge}`);
   return MARKS.filter((m) => m !== "engine" && m !== first && hasMark(v, m)).map(words);
 }
 
@@ -195,6 +205,7 @@ export function rowLabel(f: RowFacts, show: RowShow, extra: { pane?: string; met
     f.title,
     f.detail,
     show.engineDot && f.enginesMixed && f.engine ? `opened in ${f.engine}` : "",
+    f.pinned ? "pinned" : "",
     f.selected ? "" : f.asking,
     show.agent && f.agent ? "agent" : "",
     f.sharing ? "sharing your screen" : "",

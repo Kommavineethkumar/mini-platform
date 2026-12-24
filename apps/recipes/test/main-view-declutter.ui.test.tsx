@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
-// The main view at rest: a header with one primary and one More menu, category filters only for categories that hold a
-// recipe, calm cards that open on their own, and routine rows whose words open the history. Everything that moved is
-// still reachable: the chat routine from header More, Edit from the row's More, the failed action id under Technical details.
+// The main view at rest: a header with one primary and one More menu, calm cards that open on
+// their own, and routine rows whose words open the history. Everything that moved is still reachable: the chat routine from header More, Edit from the row's More, the failed action id under Technical details.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,7 +18,6 @@ vi.mock("../src/ui/parts", async (load) => {
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("Missing"); return x; };
 const base = must(BUILTIN[0]);
 const recipeId = base.id;
-const own = (o: Partial<Recipe>): Recipe => ({ ...base, id: "own-1", title: "My own recipe", builtin: false, ...o });
 const rec = (o: Partial<RunRecord> = {}): RunRecord => ({ id: "run1", recipeId, routineId: "rt_a", at: 1_700_000_000_000, durationMs: 900, via: "schedule", status: "ok", summary: "2/2 steps done", steps: [], ...o });
 const row = (id: string, label: string, history: RunRecord[] = [], o: Partial<RoutineRow> = {}): RoutineRow => ({
   id, recipeId, label, inputs: {}, schedule: { kind: "daily", at: "09:00" }, tzOffsetMinutes: 0, notify: "toast", allow: [], enabled: true, createdAt: 1, updatedAt: 1, history, ...o,
@@ -47,7 +45,6 @@ async function open(tab: "recipes" | "routines", recipes: Recipe[] = BUILTIN, ro
 const byLabel = (label: string, scope: ParentNode = document) => scope.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 const click = async (b: HTMLElement | null | undefined) => { if (!b) throw new Error("Nothing to click"); await act(async () => { b.click(); await new Promise((r) => setTimeout(r, 0)); }); };
 const menuItem = (menu: string, text: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="menu"][aria-label="${menu}"] [role="menuitem"]`)].find((b) => b.textContent?.trim() === text);
-const segments = (root: ParentNode) => [...root.querySelectorAll('[role="tablist"][aria-label="Category"] button')].map((b) => b.firstChild?.textContent?.trim());
 
 describe("header", () => {
   it("has the tabs, one primary and More; More opens the chat routine sheet", async () => {
@@ -67,32 +64,11 @@ describe("header", () => {
 });
 
 describe("recipes tab", () => {
-  it("offers only the categories that hold a recipe, Yours and Other only when used", async () => {
-    const v = await open("recipes");
-    try {
-      expect(segments(v.root)).toEqual(["All", "Notes", "Browser", "Developer", "Team"]);
-      data.recipes = [...BUILTIN, own({ category: "notes" }), own({ id: "own-2", title: "Odd one", category: "other" })];
-      await v.rerender();
-      expect(segments(v.root)).toEqual(["All", "Notes", "Browser", "Developer", "Team", "Other", "Yours"]);
-    } finally { await v.close(); }
-  });
-
-  it("keeps the selected category after it empties, and hides a choice with one category", async () => {
-    const v = await open("recipes", [...BUILTIN, own({ category: "other" })]);
-    try {
-      await click([...v.root.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Category"] button')].find((b) => b.firstChild?.textContent?.trim() === "Other"));
-      data.recipes = [...BUILTIN];
-      await v.rerender();
-      expect(segments(v.root)).toContain("Other");
-    } finally { await v.close(); }
-    const one = await open("recipes", BUILTIN.filter((r) => r.category === "browser"));
-    try { expect(one.root.querySelector('[role="tablist"][aria-label="Category"]')).toBeNull(); expect(segments(one.root)).toEqual([]); }
-    finally { await one.close(); }
-  });
-
   it("cards hold no buttons and open on Enter", async () => {
     const v = await open("recipes");
     try {
+      // A long group shows its first few; each has one button for the rest.
+      for (const all of v.root.querySelectorAll<HTMLElement>('.rc-foldb[aria-expanded="false"]')) await click(all);
       const cards = [...v.root.querySelectorAll<HTMLElement>(".rc-card")];
       expect(cards.length).toBe(BUILTIN.length);
       expect(cards.some((c) => c.querySelector("button"))).toBe(false);
@@ -164,20 +140,8 @@ describe("routines tab", () => {
     const v = await open("routines", BUILTIN, []);
     try {
       const page = must(v.root.querySelector(".rc-page"));
-      const empty = [...page.querySelectorAll("button")].filter((b) => !b.closest('[role="tablist"]') && b.getAttribute("aria-label") !== "More" && b.textContent?.trim() !== "New");
+      const empty = [...page.querySelectorAll("button")].filter((b) => !b.closest('[role="tablist"]') && b.getAttribute("aria-label") !== "More" && b.textContent?.trim() !== "New routine");
       expect(empty.map((b) => b.textContent?.trim())).toEqual(["Browse recipes"]);
-    } finally { await v.close(); }
-  });
-});
-
-describe("category counts", () => {
-  it("shows how many recipes each category chip holds", async () => {
-    const v = await open("recipes", [...BUILTIN, own({ category: "notes" })]);
-    try {
-      const chip = (name: string) => [...v.root.querySelectorAll('[role="tablist"][aria-label="Category"] button')].find((b) => b.firstChild?.textContent?.trim() === name);
-      expect(chip("All")?.querySelector(".rc-n")?.textContent?.trim()).toBe(String(BUILTIN.length + 1));
-      expect(chip("Yours")?.querySelector(".rc-n")?.textContent?.trim()).toBe("1");
-      expect(chip("Notes")?.querySelector(".rc-n")?.textContent?.trim()).toBe(String(BUILTIN.filter((r) => r.category === "notes").length + 1));
     } finally { await v.close(); }
   });
 });

@@ -134,7 +134,8 @@ it("does not ask Agent directly about an old workspace when its hand-off fails l
   let finish = () => {};
   const held = new Promise<typeof refused>(resolve => { finish = () => resolve(refused); });
   vi.mocked(mini.intents.send).mockReset().mockReturnValueOnce(held).mockResolvedValueOnce(refused);
-  vi.mocked(mini.call).mockReset().mockResolvedValue({ text: "Fixture response for the current selection" });
+  let answer = () => {};
+  vi.mocked(mini.call).mockReset().mockImplementation(() => new Promise(resolve => { answer = () => resolve({ text: "Fixture response for the current selection" }); }));
   const ask = async () => {
     await act(() => editor().dispatch({ selection: { anchor: 0, head: editor().state.doc.length } }));
     const openMenu = root.querySelector<HTMLButtonElement>('[aria-label="Ask Agent about the selection"]');
@@ -159,5 +160,11 @@ it("does not ask Agent directly about an old workspace when its hand-off fails l
     await vi.waitFor(() => expect(mini.call).toHaveBeenCalledExactlyOnceWith("agent.ask.v1", {
       prompt: expect.stringContaining("const current = 2;"),
     }));
+    // The wait and the end of it are said by one line.
+    const line = document.querySelector('[role="dialog"] [role="status"]');
+    expect(line?.textContent).toBe("Asking the agent…");
+    await act(async () => { answer(); await new Promise(done => setTimeout(done, 0)); });
+    expect(line?.isConnected).toBe(true);
+    expect(line?.textContent).toBe("The agent has answered.");
   } finally { finish(); }
 });

@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, Popover } from "@mini/kit";
 
-const WIDTH = 220;
+const WIDTH = 248;
 
 export function MoreMenu({ label, up = false, children }: {
   /** What it is more of, for a screen reader: "More for this excerpt". */

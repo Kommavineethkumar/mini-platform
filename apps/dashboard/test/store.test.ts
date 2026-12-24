@@ -308,6 +308,30 @@ describe("Store", () => {
     s.dispose();
   });
 
+  it("offers Undo when the action answers with one of the same app, and only then", async () => {
+    const ran: [string, unknown][] = [];
+    let output: unknown = { id: "n1", undo: { action: "notes.delete.v1", input: { id: "n1" }, title: "Move it to Trash" } };
+    const def = (id: string, appId: string, sideEffect: "local" | "external") => ({ id, appId, title: id, sideEffect });
+    const host = fakeHost({
+      async actions() { return [def("notes.create.v1", "dev.mini.notes", "local"), def("notes.delete.v1", "dev.mini.notes", "local"), def("notes.send.v1", "dev.mini.notes", "external"), def("board.delete.v1", "dev.mini.teamboard", "local")]; },
+      async invokePerson(a, i) { ran.push([a, i]); return output; },
+    });
+    const s = new Store({ host, kv: memoryKv(), saveDelayMs: 0, clock: manual() });
+    await s.load();
+    const inst = s.doc.value?.items.find((i) => i.ref.t === "app") ?? s.doc.value?.items[0];
+    const add = { id: "notes.create.v1", label: "Write a note", input: { title: "Milk" }, done: "Note added" };
+    await s.runAction(inst?.id ?? "", add);
+    expect(s.toastText.value).toBe("Note added");
+    s.toastUndo.value?.(); await tick();
+    expect(ran.at(-1)).toEqual(["notes.delete.v1", { id: "n1" }]);
+    for (const undo of [{ action: "board.delete.v1", input: {} }, { action: "notes.send.v1" }, { action: "notes.delete.v1", input: "n1" }]) {
+      output = { undo };
+      await s.runAction(inst?.id ?? "", add);
+      expect(s.toastUndo.value).toBeUndefined();
+    }
+    s.dispose();
+  });
+
   it("an unreadable stored dashboard falls back to the default instead of failing", async () => {
     const s = new Store({ host: fakeHost(), kv: memoryKv({ [DOC_KEY]: "garbage" }), saveDelayMs: 0, clock: manual() });
     await s.load();

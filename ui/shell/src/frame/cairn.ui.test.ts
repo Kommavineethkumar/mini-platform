@@ -89,7 +89,7 @@ describe("Cairn", () => {
     expect(stones.value).toHaveLength(1);
     expect(stones.value[0]).toMatchObject({ state: "draft", paneId: "b1", app: "Browser", title: "Release notes", where: { url: "https://example.com/notes" }, about: "Finish reading Release notes.", how: "left" });
     // The chip counts it.
-    expect($(".cn-chip")?.getAttribute("aria-label")).toBe("Stones: 1 stone, 1 draft");
+    expect($(".cn-chip")?.getAttribute("aria-label")).toBe("1 pane note, 1 draft");
   });
 
   it("never drafts for a private row", () => {
@@ -117,7 +117,7 @@ describe("Cairn", () => {
     expect(localStorage.getItem(cairnKey(""))).toContain("Venue shortlist");
   });
 
-  it("follows Keep my stones from the core settings, and keeps at once with it on", async () => {
+  it("follows Keep my pane notes from the core settings, and keeps at once with it on", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({ cairn: { keepStones: true } });
     act(() => { labCairn.value = true; });
     wireCairn();
@@ -139,7 +139,7 @@ describe("Cairn", () => {
     const dlg = $('[role="dialog"][aria-labelledby="cn-t"]')!;
     expect(dlg).not.toBeNull();
     expect(dlg.textContent).toContain(STAY_LINE);
-    expect(dlg.textContent).toContain("Private windows never draft a stone.");
+    expect(dlg.textContent).toContain("It never drafts one for a private window.");
     const row = () => $(".cn-stone")!;
     expect(row().dataset.state).toBe("draft");
     expect(row().textContent).toContain("Browser: Release notes · example.com/notes");
@@ -168,11 +168,11 @@ describe("Cairn", () => {
     expect(focusedId.value).toBe("b1");
     expect(stones.value).toHaveLength(0);
     expect(cairnState.value.stones[0]!.state).toBe("dissolved");
-    expect(toasts.value.at(-1)?.action).toBe("Put the stone back");
+    expect(toasts.value.at(-1)?.action).toBe("Put the note back");
 
     // Put it back from the list.
     act(() => { stonesOpen.value = true; });
-    click(byText(".sl-ft button", "Put the stone back"));
+    click(byText(".sl-ft button", "Put the note back"));
     expect(stones.value).toHaveLength(1);
     expect(stones.value[0]!.state).toBe("kept");
   });

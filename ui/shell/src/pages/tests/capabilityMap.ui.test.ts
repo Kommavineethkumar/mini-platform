@@ -73,7 +73,7 @@ describe("CapabilityMap", () => {
 
   it("is a list of areas, and every tile reads as a sentence", () => {
     mount({ lines: LINES });
-    const groups = [...root.querySelectorAll('[role="group"]')];
+    const groups = [...root.querySelectorAll('.cmap-area[role="group"]')];
     expect(groups.map((g) => document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(TOUCH_AREAS.map((a) => a.name));
     expect(root.querySelectorAll('ul.cmap-tiles[role="list"] > li').length).toBe(TOUCH_AREAS.reduce((n, a) => n + a.tiles.length, 0));
     expect(tile("host.pty").textContent).toBe(hereWords("TerminalOpen terminal sessions on this computer. Sensitive. Why: Run your build."));

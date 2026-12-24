@@ -14,8 +14,8 @@ const few = (names: readonly string[], max = 6): string => { const all = [...new
 export const leftOutText = (names: readonly string[]): string => (names.length ? `Left out, because you always have ${new Set(names).size === 1 ? "it" : "them"}: ${few(names)}.` : "");
 
 /** After typing something onto the list. */
-export function typedText(p: Put): string {
-  const [one] = p.lines, already = p.already.length ? `${p.lines.length ? "Already there: " : ""}${few(p.already.map((l) => l.name))}${p.lines.length ? "." : ` ${p.already.length === 1 ? "is" : "are"} already on your list.`}` : "";
+export function typedText(p: Put, list = "your list"): string {
+  const [one] = p.lines, already = p.already.length ? `${p.lines.length ? "Already there: " : ""}${few(p.already.map((l) => l.name))}${p.lines.length ? "." : ` ${p.already.length === 1 ? "is" : "are"} already on ${list}.`}` : "";
   const added = p.lines.length === 1 && one ? oneText(one, p.fresh === 1) : p.lines.length ? `Added ${counted(p.lines.length, "thing")}.` : "";
   return [added, already].filter(Boolean).join(" ");
 }

@@ -241,3 +241,9 @@ mod windows_path_tests {
         assert_eq!(program_file_names("node", None)[1], "node.EXE");
     }
 }
+
+/// A loopback port that is free now.
+pub(crate) fn free_port() -> MiniResult<u16> {
+    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| MiniError::internal(format!("no free port: {e}")))?;
+    Ok(l.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port())
+}

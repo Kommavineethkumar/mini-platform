@@ -155,7 +155,7 @@ describe("files of records", () => {
       if (op === "deleteMany") gone.push(...(args.keys as string[]));
       return {};
     };
-    await fileKeeper({ cap } as never, "fl:", FILE_LIMITS, () => "x", () => {}).sweep(tables, () => rows as never, Date.now());
+    await fileKeeper({ cap } as never, "fl:", FILE_LIMITS, () => "x", {} as never).sweep(tables, () => rows as never, Date.now());
     return gone;
   };
   const tables = (fields: Record<string, string>) => readTables(page({ company: "text!", ...fields })).tables;

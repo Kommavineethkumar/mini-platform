@@ -5,7 +5,7 @@ import { insuranceList } from "../src/insurance";
 import { fromDecimal, plainMoney, readPrice, toDecimal, toKept } from "../src/money";
 import { isPhoto, PHOTO_BYTES, THUMB_MAX, URL_MAX } from "../src/photos";
 import { coming, countsOf, placesOf, rowOf, search, summaryText } from "../src/rows";
-import { findByName, giveBack, lend, newThing, readThing, returnDay, THINGS_MAX, warrantyDay, withFields, type Thing, type ThingFields } from "../src/thing";
+import { compareNames, findByName, giveBack, lend, newThing, readThing, returnDay, THINGS_MAX, warrantyDay, withFields, type Thing, type ThingFields } from "../src/thing";
 import { sayMoney } from "../src/viewMoney";
 
 const TODAY = "2026-12-24";
@@ -154,6 +154,9 @@ describe("the one line of a row", () => {
 });
 
 describe("finding", () => {
+  it("puts names in order, with their numbers counted", () => {
+    expect(["Box 10", "box 2", "Àrea rug", "Box 1", "Drill"].map((name) => thing(name)).sort(compareNames).map((t) => t.name)).toEqual(["Àrea rug", "Box 1", "box 2", "Box 10", "Drill"]);
+  });
   const list = [
     thing("Kühlschrank", { place: "Küche", maker: "Bosch", serial: "FD 9907-200431" }), thing("Drill", { place: "Garage", notes: "Bits are in the red box" }), thing("Old drill", { place: "garage" }),
     lend(thing("Tent", { place: "Loft", warrantyUntil: "2027-01-10" }), { to: "Marek" }, false, TODAY), { ...thing("Drill press"), gone: TODAY },

@@ -125,6 +125,14 @@ describe("plain words for the pane's verbs", () => {
     expect(invoke).toHaveBeenCalledWith({ action: "notes.search.v1", input: { query: "ring buffers" } });
   });
 
+  it("follows a row whose whole title is what was typed, in place of taking its last word as something to act on", async () => {
+    twoPanes();
+    await open();
+    await type("search files");
+    expect(selected()?.querySelector(".a")?.textContent).toBe("Search files");
+    expect(wordsGroup()?.querySelector(".a")?.textContent).toBe("Search notes: “files”");
+  });
+
   it("keeps what the pane filled while the words change, and Return then moves into the form", async () => {
     const { notesWin } = twoPanes();
     await open();

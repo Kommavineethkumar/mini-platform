@@ -67,6 +67,8 @@ else
   done
   if [ -e "$2" ]; then
     sleep 0.5
+    # Press the app frame once for each of its links (the window is at the corner of the virtual screen).
+    if command -v xdotool >/dev/null; then for _ in 1 2 3 4 5 6 7 8; do xdotool mousemove 100 784 click 1; sleep 0.2; done; else echo "xdotool not found: the links of an app frame are not pressed"; fi
     if command -v import >/dev/null; then import -window root "$3" && echo "screenshot: $3"; else echo "ImageMagick (import) not found: no screenshot"; fi
   fi
   wait $pid
@@ -83,6 +85,9 @@ grep -q "SMOKE RESULT OK" "$log" || ok=0
 # cookie export and import against the real WebKitGTK store: set in the page, export, clear, import, seen again
 grep -q "SMOKE cookies: page sees the imported cookie again -> ok" "$log" || { echo "cookie round trip check missing"; ok=0; }
 if grep "SMOKE cookies:" "$log" | grep -q FAILED; then echo "cookie round trip failed"; ok=0; fi
-[ -f "$XDG_LOG" ] && [ "$(cat "$XDG_LOG")" = "https://example.com/?from=shell" ] || { echo "IPC check failed: expected exactly the https link"; ok=0; }
+# The shell's own message and, where a real press could be made, the web, mail, phone and message links of an app frame. Nothing else.
+want='https://example.com/?from=shell'
+if [ "$mode" = xvfb ] && command -v xdotool >/dev/null; then want="$(printf '%s\n' 'https://example.com/?from=app' "$want" 'mailto:asha@example.com' 'sms:+15555550132' 'tel:+15555550132')"; fi
+[ -f "$XDG_LOG" ] && [ "$(LC_ALL=C sort "$XDG_LOG")" = "$want" ] || { echo "links check failed: expected exactly these:"; echo "$want"; ok=0; }
 if [ "$ok" = 1 ]; then echo "SMOKE PASSED"; else echo "SMOKE FAILED"; exit 1; fi
 echo "artifacts in: $out"

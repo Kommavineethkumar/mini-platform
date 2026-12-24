@@ -2,6 +2,7 @@
 // Reader's own storage while the panel is open, with the open PDF's excerpts as they are on screen; what is searched and picked
 // is kept while the Reader is open, so pressing an excerpt, which opens its PDF, comes back to the same list. The rules are in
 // library.ts.
+import { SAMPLE_PATH } from "../sample/start";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { hostPath } from "../policy";
@@ -15,6 +16,7 @@ export interface AllDeps {
   tell(text: string): void;
   /** Open the PDF at `path` here, at this excerpt. */
   open(path: string, e: Excerpt): void;
+  find(path: string): void;
 }
 
 export type Scope = "this" | "all";
@@ -36,6 +38,10 @@ export interface AllApi {
   /** The picked excerpts, by PDF. */
   chosen: PdfExcerpts[];
   go(path: string, e: Excerpt): Promise<void>;
+  /** How many excerpts of the PDF at `path` are known here. */
+  countOf(path: string): number;
+  /** Look for a PDF that is missing, to put its excerpts with it again. */
+  find(path: string): void;
 }
 
 /** Files looked for at a time, and at most in one opening of the list. */
@@ -44,11 +50,12 @@ const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** Whether the file is there: "gone" only when the host says so, since a refusal or a slow disk says nothing about the file. */
 async function look(path: string): Promise<"there" | "gone" | "unknown"> {
+  if (path === SAMPLE_PATH) return "there"; // it comes with the Reader
   try { return (await mini.fs.stat(hostPath(path))).exists === false ? "gone" : "there"; }
   catch (e) { return (e as { code?: unknown } | null)?.code === "not_found" ? "gone" : "unknown"; }
 }
 
-export function useAllStudies(study: StudyApi, s: { path: string; title: string; name: string }, workspace: string | undefined, deps: AllDeps): AllApi {
+export function useAllStudies(study: StudyApi, s: { path: string; title: string; name: string }, workspace: string | undefined, deps: AllDeps, moves = 0): AllApi {
   const [read, setRead] = useState<{ workspace: string; list: PdfExcerpts[] } | null>(null);
   const [chosenScope, setChosenScope] = useState<Scope>("this");
   const [query, setQuery] = useState("");
@@ -69,7 +76,7 @@ export function useAllStudies(study: StudyApi, s: { path: string; title: string;
       if (live && showing) now.current.tell("Couldn't read the excerpts of your other PDFs. Try again.");
     });
     return () => { live = false; };
-  }, [study.on, study.open, workspace, s.path, showing]);
+  }, [study.on, study.open, workspace, s.path, showing, moves]);
   useEffect(() => { setPicked(NO_KEYS); setMissing(NO_KEYS); setQuery(""); setChosenScope("this"); }, [workspace]);
 
   const { excerpts } = study.study;
@@ -107,7 +114,9 @@ export function useAllStudies(study: StudyApi, s: { path: string; title: string;
     open(path, e);
   }, []);
 
-  return { offered, scope, setScope: setChosenScope, query, setQuery, found, missing, at: { path: s.path, id: study.focus }, picked, pick, chosen, go };
+  const countOf = (path: string) => list.find((d) => d.path === path)?.excerpts.length ?? 0;
+  const find = useCallback((path: string) => now.current.find(path), []);
+  return { offered, scope, setScope: setChosenScope, query, setQuery, found, missing, at: { path: s.path, id: study.focus }, picked, pick, chosen, go, countOf, find };
 }
 
 /** The set with `key` in it or not, as a new set only when that changes it. */

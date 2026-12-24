@@ -68,6 +68,26 @@ describe("copy as a table", () => {
   });
 });
 
+describe("a chart as a picture", () => {
+  it("is offered while the chart is on screen, and not for its table", async () => {
+    const { services } = fakeServices();
+    const t = showPane(services, [12, 18, 9]);
+    await settle();
+    click(t.byText('[role="tab"]', "Line")!);
+    await settle();
+    const more = must(t.q('button[aria-label="More"]'));
+    click(more);
+    expect(document.body.textContent).toContain("Copy as a picture");
+    expect(document.body.textContent).toContain("Save as a picture");
+    click(more);
+    click(t.qa(".mo-charted button, .mo-charted [role=radio], .mo-charted [role=tab]").find((x) => x.textContent?.trim() === "Table")!);
+    await settle();
+    click(more);
+    expect(document.body.textContent).not.toContain("Save as a picture");
+    expect(document.body.textContent).toContain("Copy as a table");
+  });
+});
+
 describe("default tab", () => {
   it("is the first view a person wrote, else Raw", () => {
     const session = new Session();

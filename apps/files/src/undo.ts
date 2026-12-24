@@ -12,8 +12,14 @@
 // - A move to Trash: put it back from Trash (a name taken since then keeps both).
 // - A move to another folder: move it back, only when it kept its name there.
 // - A tidy: every file it moved goes back where its old name is still free, from the list Files kept (tidyActions.ts).
-// A new file, a write with no file before it or with `checkpoint: false`, a copy and a checkpoint kept offer none: the
-// only action that deletes is "empty Trash", which the bar never runs as an undo, and a kept checkpoint changes no file. Pure.
+// - A new file (created, or written where there was none): to Trash, only while it still holds what was written. Folders
+//   the write made on the way stay, empty.
+// - A copy: to Trash, only while nothing in it changed since (the names, sizes and times of all it holds).
+// - Several files written at once: those that still hold what was written go to Trash as one item (writeMany.ts).
+// - Files put back from a kept folder: what they replaced comes out of Trash again, each file only while it is as it was put
+//   back (keepfolder/putBack.ts).
+// A write over a file with `checkpoint: false` and a checkpoint kept offer none: the first keeps nothing to go back to, and
+// the second changes no file. No undo deletes: the only action that does is "empty Trash", which the bar never runs as one. Pure.
 import { contentHash, type TrashItem } from "./core";
 import { parentPath } from "./policy";
 
@@ -89,4 +95,25 @@ export function undoMove(from: string, to: string): FilesUndo | undefined {
 /** Put back what one tidy moved. The list of moves stays in Files' own storage; the hint carries only its id. */
 export function undoTidy(id: string, path: string, moved: number): FilesUndo {
   return { action: "files.tidy.undo.v1", input: { id }, title: `Put ${moved === 1 ? "1 file" : `${moved} files`} back in ${quoted(path, 28)}` };
+}
+
+/** A file that was not there before, to Trash while it still holds `written`. */
+export function undoNewFile(path: string, written: string): FilesUndo {
+  return { action: "files.trash.v1", input: { path, expectedRevision: contentHash(written) }, title: `Move ${quoted(path)} to Trash` };
+}
+
+/** A copy, to Trash while it is as the copy left it. */
+export function undoCopy(path: string, state: string): FilesUndo {
+  return { action: "files.trash.v1", input: { path, expectedState: state }, title: `Move ${quoted(path)} to Trash` };
+}
+
+/** What one putting back from a kept folder did. What it replaced waits in Trash; the hint carries only an id. */
+export function undoPutBack(id: string, path: string, items: number): FilesUndo {
+  return { action: "files.folder.checkpoint.undo.v1", input: { id }, title: `Undo putting back ${items === 1 ? "1 item" : `${items} items`} in ${quoted(path, 28)}` };
+}
+
+/** The files one call wrote, to Trash. Their names stay in Files' own storage; the hint carries only its id. */
+export function undoWriteMany(id: string, folder: string, names: readonly string[]): FilesUndo {
+  const [one] = names;
+  return { action: "files.write.many.undo.v1", input: { id }, title: names.length === 1 && one ? `Move ${quoted(one)} to Trash` : `Move ${names.length} files in ${quoted(folder, 28)} to Trash` };
 }

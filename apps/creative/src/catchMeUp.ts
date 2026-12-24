@@ -12,7 +12,7 @@
 // The "Catch up on a session" lab (catchUp.ts) keeps return visits; this one covers arriving late and looking away
 // inside one visit. Once the live activity stream's log lands it can feed the same story.
 import { namesText } from "./catchUp";
-import type { Board, Entry, Item } from "./model";
+import { wroteHere, type Board, type Entry, type Item } from "./model";
 import type { Round } from "./round";
 
 /** Creative's own Labs switch, in its manifest (default off). */
@@ -132,8 +132,12 @@ export function stretchStart(times: readonly number[], now: number, gap = STRETC
   return start;
 }
 
-/** When the session this person just walked into got going, or null when it is not under way (or only just started). */
+/**
+ * When the session this person just walked into got going, or null when it is not under way (or only just started). Whoever
+ * runs it, or has a card or a vote in it already, was here before, from another device or before this one remembered it.
+ */
 export function lateSince(entries: readonly Entry<Item>[], me: string, live: LiveFacts | null, now: number): number | null {
+  if (live?.hostIsMe || entries.some(({ value: v }) => (v.t === "card" || v.t === "vote" || v.t === "react") && v.by?.id === me)) return null;
   if (live) return now - live.startedAt >= LATE_MS ? live.startedAt : null;
   const times: number[] = [];
   for (const e of entries) {
@@ -165,7 +169,7 @@ export function storyOf(input: StoryInput): Story | null {
     const v = e.value;
     if (v.t === "card") {
       if (v.at > since && v.at <= now && v.by?.id !== me && onBoard.has(e.id)) {
-        const by = v.by?.name.trim() ?? "";
+        const by = wroteHere(v)?.name.trim() ?? "";
         newCards.push({ id: e.id, at: v.at, lane: onBoard.get(e.id)?.lane ?? v.lane, by });
         moments.push({ at: v.at, by, card: e.id });
         if (by) who.push({ name: by, at: v.at });

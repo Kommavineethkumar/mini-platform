@@ -14,6 +14,12 @@ const item = (id: string, d: ToolbarItem["default"] = "menu", extra: Partial<Too
 const ITEMS = [item("bookmark", "band"), item("reader", "menu"), item("zoom", "band", { live: false, text: "125%" }), item("downloads", "menu")];
 
 describe("parseToolbarState", () => {
+  it("keeps a menu row's tick, and only a plain true", () => {
+    const row = (check: unknown) => parseToolbarState({ v: 1, url: "https://a.test/", text: "a.test", security: "secure", web: true, items: [], menu: [{ id: "menu:darkPage", label: "Dark page", check }] })?.menu[0];
+    expect(row(true)).toMatchObject({ label: "Dark page", check: true });
+    for (const v of [false, "true", 1, undefined]) expect(row(v)).not.toHaveProperty("check");
+  });
+
   it("keeps a capped title and a plain colour; drops anything else", () => {
     const base = { v: 1, url: "https://a.test/", text: "a.test", security: "secure", items: [], menu: [] };
     const s = must(parseToolbarState({ ...base, title: `  ${"t".repeat(500)}`, color: "#1a2b3c" }));

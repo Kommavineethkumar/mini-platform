@@ -45,8 +45,10 @@ function WelcomeTourCard({ at }: { at: number }) {
   useLayoutEffect(() => {
     const place = () => setRing(anchorBox(step.anchors));
     place();
+    // The command bar the tour was started from has the first card's name too, and is still closing: look again once it has gone.
+    const again = setTimeout(place, 400);
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    return () => { clearTimeout(again); window.removeEventListener("resize", place); };
   }, [step]);
   // Each step puts focus on its own primary button, so Return walks on.
   useEffect(() => { primary.current?.querySelector<HTMLElement>(".btn.primary")?.focus({ preventScroll: true }); }, [at]);

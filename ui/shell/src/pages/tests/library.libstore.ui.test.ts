@@ -62,7 +62,9 @@ describe("Install: Confirm, Installing, installed (LIB-03)", () => {
     await flush();
     expect(toast).toHaveBeenCalledWith("Terminal Buddy installed");
     expect(document.body.textContent).toContain("Terminal Buddy is ready");
-    expect(document.body.querySelector('[data-testid="install-added"]')?.textContent).toContain("1 screen: Terminal");
+    const added = document.body.querySelector<HTMLDetailsElement>('[data-testid="install-added"]');
+    expect(added?.textContent).toContain("1 screen: Terminal");
+    expect(added?.open).toBe(false); // counts are for whoever asks
     expect(button("Open Terminal Buddy")).toBeDefined();
   });
 
@@ -159,6 +161,16 @@ describe("Updates tab (LIB-07)", () => {
     expect(document.body.querySelector('[data-testid="update-all-note"]')?.textContent).toContain("Meeting Notes asks for more access");
   });
 
+  it("one update has one button, its own; two bring Update all", () => {
+    const names = () => [...document.body.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    mount([safe]);
+    expect(names()).toEqual(["Terminal Buddy", "Update Terminal Buddy"]);
+    expect(document.body.querySelector('[aria-label="Update Terminal Buddy"]')?.className).toContain("primary");
+    mount([safe, more]);
+    expect(names()).toContain("Update all");
+    expect(document.body.querySelector('[aria-label="Update Terminal Buddy"]')?.className).not.toContain("primary");
+  });
+
   it("Update all updates only what adds no access, one at a time, and says so", async () => {
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     const update = vi.spyOn(api, "updateApp").mockResolvedValue({ status: "updated", app: installed() });
@@ -208,7 +220,7 @@ describe("Updates tab (LIB-07)", () => {
   it("does not report an update the Host did not confirm", async () => {
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     vi.spyOn(api, "updateApp").mockResolvedValue({ status: "unknown" } as unknown as Awaited<ReturnType<typeof api.updateApp>>);
-    const toast = mount([safe]);
+    const toast = mount([safe, more]);
     await press("Update all");
     expect(toast).toHaveBeenCalledExactlyOnceWith("Couldn’t confirm whether Terminal Buddy updated.", undefined, "error");
   });

@@ -22,6 +22,7 @@ import { Appearance } from "./Appearance";
 import { General } from "./General";
 import { VoiceSettings } from "./Voice";
 import { MenuBarSettings } from "./MenuBar";
+import { RowChanges } from "./RowChanges";
 import { TitledByLayout, focusSettingSoon } from "./SettingsUi";
 import { SECTIONS, SETTINGS_NAV, firstSection, navItemById, navItemOf, sectionEntries, sectionPath, visibleTabs, type Section } from "./nav";
 import { McpServers } from "./McpServers";
@@ -30,7 +31,7 @@ import { Shortcuts } from "./Shortcuts";
 import { TabsSettings } from "./Tabs";
 import { Handoff } from "./Handoff";
 import { appById } from "../../state/store";
-import { labCairn } from "../../state/labs";
+import { LABS, labCairn } from "../../state/labs";
 import { Notifications } from "./Notifications";
 import { Privacy } from "./Privacy";
 import { Running } from "./Running";
@@ -39,7 +40,9 @@ import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
 import { ChannelsPanel } from "../channels";
-import { markRange, nearSettings, searchSettings, stepIndex, type SearchableSection, type SettingsHit } from "./search";
+import { markRange, nearSettings, noSettingFor, searchSettings, stepIndex, type SearchableSection, type SettingsHit } from "./search";
+import { hitName } from "./rowNames";
+import { labRowId } from "./labsGroups";
 import { forgetRecent, readRecent, recentHits, rememberPick } from "./settingsRecent";
 import { isTyping } from "./slashFind";
 import { recordingChord } from "../../state/shortcuts";
@@ -60,6 +63,8 @@ function marked(text: string, q: string): ComponentChildren {
   return at ? <>{text.slice(0, at[0])}<mark>{text.slice(at[0], at[1])}</mark>{text.slice(at[1])}</> : text;
 }
 
+const labName = (row: string): string | undefined => LABS.find((l) => labRowId(l.id) === row)?.name;
+
 /** Sections with a search of their own: "/" goes to that one, so the hint in Search settings would not be true there. */
 const OWN_FIND: ReadonlySet<string> = new Set(["about", "shortcuts", "vault"]);
 
@@ -69,10 +74,12 @@ const optId = (h: SettingsHit) => `set-hit-${(h.row ? `${h.value}-${h.row}` : h.
  * The filter above the section list: type to narrow, ↑↓ to pick, Return to open, Escape to clear. Empty and with the keyboard in it,
  * it lists the settings opened from it lately, over the section list, which does not move: a press on a section still lands on it.
  */
-function SettingsSearch({ q, setQ, hits, near, slash, sections, onPick: open, inputRef }: {
+function SettingsSearch({ q, setQ, hits, near, none, slash, sections, onPick: open, inputRef }: {
   q: string; setQ: (v: string) => void; hits: SettingsHit[];
   /** Nothing matched: `hits` are the settings closest to what was typed. */
   near: boolean;
+  /** Mini has no setting for what was typed: the line that says so. `hits`, if any, come closest. */
+  none?: string;
   /** Show the "/" that jumps here. */
   slash: boolean;
   /** The sections that can be opened now: a recent one that is gone is not offered. */
@@ -115,12 +122,12 @@ function SettingsSearch({ q, setQ, hits, near, slash, sections, onPick: open, in
     } else if (e.key === "Enter" && cur) { e.preventDefault(); onPick(cur); }
     else if (e.key === "Escape" && (q || recents.length)) { e.preventDefault(); e.stopPropagation(); if (q) setQ(""); else setHere(false); }
   };
-  const option = (h: SettingsHit) => (
+  const option = (h: SettingsHit) => { const name = hitName(h, labName); return (
     <button type="button" key={optId(h)} id={optId(h)} role="option" aria-selected={h === cur} tabIndex={-1} class="set-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)}>
       {parsePageValue(h.value) ? <PageIcon appId={parsePageValue(h.value)?.appId ?? ""} size={16} /> : <Icon name={h.icon} size={14} />}
-      <span class="tl"><span class="a">{marked(h.label, h.match ? "" : q)}</span>{h.match && <span class="b">{marked(h.match, q)}</span>}</span>
+      <span class="tl"><span class="a">{marked(h.label, name ? "" : q)}</span>{name && <span class="b">{marked(name, q)}</span>}</span>
     </button>
-  );
+  ); };
   return (
     <div class="set-search" onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setHere(false); }}>
       <div class="set-search-f">
@@ -133,9 +140,10 @@ function SettingsSearch({ q, setQ, hits, near, slash, sections, onPick: open, in
       </div>
       {/* Only options live in the listbox. With no match, a plain panel takes its place (same box, so the side list stays
           hidden while searching) and says what to try next. */}
+      {none && <div class={hits.length ? "set-near" : "set-hits set-near"}>{none}</div>}
       {q.trim() && hits.length > 0 && near && <div class="set-near">No setting is called “{q.trim()}”. Did you mean:</div>}
       {q.trim() && hits.length > 0 && (
-        <div ref={list} id="set-hits" class="set-hits" role="listbox" aria-label={near ? "Closest settings" : "Matching settings"}>
+        <div ref={list} id="set-hits" class="set-hits" role="listbox" aria-label={near || none ? "Closest settings" : "Matching settings"}>
           {hits.map(option)}
         </div>
       )}
@@ -146,12 +154,12 @@ function SettingsSearch({ q, setQ, hits, near, slash, sections, onPick: open, in
           <div ref={list} id="set-recents" class="set-recent-l" role="listbox" aria-label="Settings opened lately">{recents.map(option)}</div>
         </div>
       )}
-      {q.trim() && !hits.length && (
+      {q.trim() && !hits.length && !none && (
         <div class="set-hits">
           <EmptyPanel size="compact" icon={null} title={<>No settings match "{q.trim()}".</>} body={`Try a shorter word, or search all of Mini with ${formatShortcut("Mod+K")}.`} />
         </div>
       )}
-      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{!q.trim() ? "" : near && hits.length ? `Nothing matches exactly. ${hits.length} close ${hits.length === 1 ? "setting" : "settings"}.` : `${hits.length} ${hits.length === 1 ? "section matches" : "sections match"}`}</span>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{!q.trim() ? "" : none ? none : near && hits.length ? `Nothing matches exactly. ${hits.length} close ${hits.length === 1 ? "setting" : "settings"}.` : `${hits.length} ${hits.length === 1 ? "section matches" : "sections match"}`}</span>
     </div>
   );
 }
@@ -288,9 +296,10 @@ export function SettingsPage(props: PageProps) {
     ...sectionEntries(flags).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon })),
     ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" })),
   ];
-  const exact = searchSettings(searchable, q);
+  const missing = noSettingFor(searchable, q);
+  const exact = missing ? missing.hits : searchSettings(searchable, q);
   // A typing slip or a word a setting does not use: offer the closest ones instead of an empty list.
-  const near = !exact.length && !!q.trim();
+  const near = !missing && !exact.length && !!q.trim();
   const hits = near ? nearSettings(searchable, q) : exact;
   // While searching, the results list (with the setting that matched) takes the place of the section list.
   const nav = q.trim() || partF ? [] : sideNav;
@@ -310,10 +319,10 @@ export function SettingsPage(props: PageProps) {
       <div class="set-responsive" data-drill={drill}>
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={item?.id ?? section} onChange={pick} roving
-            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} near={near} sections={searchable} slash={!OWN_FIND.has(section)} inputRef={search} onPick={(h) => { go(h.value, h.row, { focus: true }); setQ(""); }} />
+            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} near={near} none={missing?.say} sections={searchable} slash={!OWN_FIND.has(section)} inputRef={search} onPick={(h) => { go(h.value, h.row, { focus: true }); setQ(""); }} />
               {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">
-            <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>
+            <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}><Icon name="left" size={14} />Settings</button></div>
             <Body max={920} gap={20}>
               {warnings.map((w) => (
                 <Banner role="status" icon="org">{w.message}</Banner>
@@ -334,7 +343,7 @@ export function SettingsPage(props: PageProps) {
               {/* Another section picked (side list, tab, search, link) replaces the body under the page head: it settles into place while
                   the side list and the head stay still (useSettleSm; never on the page's first paint). */}
               <div ref={sectionBox} class="set-section">
-                {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><View key={section} {...props} /></TitledByLayout.Provider>}
+                {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><RowChanges key={section} section={section} toast={props.toast}>{(turn) => <View key={turn} {...props} />}</RowChanges></TitledByLayout.Provider>}
               </div>
             </Body>
           </div>

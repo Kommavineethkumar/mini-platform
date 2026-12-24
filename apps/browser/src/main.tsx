@@ -1,6 +1,7 @@
 import { render } from "preact";
 import "@mini/kit";
 import "./ui/styles.css";
+import "./ui/touch.css";
 import { registerAgentActions } from "./agent";
 import { MiniApiError } from "@mini/sdk";
 import { mini, onViewParams, ready, viewInstance } from "./mini";
@@ -12,6 +13,7 @@ import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
 import { Button, ErrorNote, watchProjectHere } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
+import { laterPageOf } from "./readLater";
 import { loadAlways, loadEngines, loadRules } from "./engines/registry";
 import { KV } from "./core/types";
 import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
@@ -31,18 +33,26 @@ import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startWindowMemory } from "./windowMemory";
+import { startRefreshOnSave } from "./refreshOnSave";
 import { startPdfLinks } from "./pdfLinks";
+import { startOpenPdf } from "./openPdf";
+import { startTellingRecipes } from "./tellRecipes";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
+import { startArticles } from "./articles";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
+import { watchProjectTabs } from "./projectTabs";
 import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
+import { watchSitesWait } from "./sitesWait";
 import { createLinkNotice } from "./linkNotice";
 import { watchKinPage } from "./kinPage";
+import { registerPageChecks } from "./pagecheck/actions";
+import { watchNotices } from "./noticesLab";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
@@ -50,6 +60,8 @@ watchPremended(mini);
 watchClosedTabs(mini);
 // And for Live cards for websites (siteCards.ts): until the shell says it is on, no page is read for a card.
 watchSiteCards(mini);
+// Sites that wait while you focus (sitesWait.ts): the switch, and the word that Focus's block changed.
+watchSitesWait();
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
 watchGravity(mini);
 // Pins as places (placeMarks.ts): with Gravity on, tell the shell roughly how far down its page each kept spot is, for Places.
@@ -59,8 +71,10 @@ watchPagePlaceUndo(mini);
 const linkNotice = createLinkNotice({ toast: (text, action) => mini.ui.toast(text, action), on: (fn) => mini.on("command", fn) });
 // Kin (kinPage.ts): which Agent chat found the page in front and which note cites it, for the Highlights rail; in memory only.
 watchKinPage(mini);
-// Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page.
+// Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page and in the Browser's lists.
 watchProjectHere(mini);
+// And which tabs are in any project, so what is kept of one that closes outlasts recently closed tabs (projectTabs.ts).
+watchProjectTabs(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
@@ -121,10 +135,11 @@ async function start() {
       Promise.race([Promise.all([loadEngines(), loadRules(), loadAlways(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {}),
     ]);
     registerAgentActions();
+    registerPageChecks();
     render(<Main />, root);
     watchSeams();
     placeSeams();
-    watchReaderSelection(mini);
+    watchReaderSelection(mini, laterPageOf);
     watchPointParts();
     startOrgPolicy();
     startSiteLayout();
@@ -139,9 +154,15 @@ async function start() {
     startHighlightsLive();
     startDuplicate();
     startWindowMemory();
+    startRefreshOnSave();
     startPdfLinks();
+    startOpenPdf();
+    startTellingRecipes();
     startLoginOffer();
     startLoginSave();
+    startArticles();
+    // Labs, Say no to cookie notices: loads and watches the page in front only while its switch is on.
+    watchNotices();
   } catch (e) {
     startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);

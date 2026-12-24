@@ -58,7 +58,7 @@ export const wrapsLines = (path: string): boolean => /\.(md|markdown|mdx|txt|tex
 export { kindLabel, LANG_EXT, LANG_LABEL, type Lang, langNamed, langOf } from "./langs/names";
 
 export const MAX_OPEN_BYTES = 2 * 1024 * 1024;
-export const looksBinary = (text: string): boolean => text.includes("\0");
+export const looksBinary = (text: string): boolean => text.includes("\0") || text.startsWith("%PDF-");
 
 // ---------------------------------------------------------------- open.url (CONTRACT § 3.8)
 

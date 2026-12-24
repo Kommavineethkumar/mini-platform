@@ -92,7 +92,7 @@ function PhoneHome() {
         <h2 id="ph-home-title">Rooms</h2>
         {onScreen > 0 && (
           <button type="button" class="ph-home-btn" onClick={() => leavePhoneHome()}>
-            {room ? `Back to ${room.name}` : "Back to the panes"}
+            <span>{room ? `Back to ${room.name}` : "Back to the panes"}</span>
           </button>
         )}
       </header>

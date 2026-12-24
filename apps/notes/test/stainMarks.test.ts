@@ -52,7 +52,7 @@ describe("stainParts", () => {
 describe("the words", () => {
   it("say where a mark came from and how many values a note holds", () => {
     expect(stainWords(SITE)).toBe("From harbourferries.example: the Agent wrote this here from a web page.");
-    expect(stainPressWords(SITE)).toBe("From harbourferries.example: the Agent wrote this here from a web page. Press to see what Stain kept.");
+    expect(stainPressWords(SITE)).toBe("From harbourferries.example: the Agent wrote this here from a web page. Press to see what Mini kept from web pages.");
     const text = `Pay ${ADDR.value} at ${LINK.value}, fare €22.`;
     expect(stainsIn(text, [ADDR, LINK, { value: "gone@else.example", origin: SITE }])).toEqual([ADDR, LINK]);
     expect(stainLine(stainsIn(text, [ADDR, LINK]))).toBe("2 values here came from web pages: harbourferries.example");

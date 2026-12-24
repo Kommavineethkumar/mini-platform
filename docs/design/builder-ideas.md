@@ -18,7 +18,7 @@ Each idea carries one short sentence about this app ("1 button shows only an ico
 are changed. A press only fills the box; nothing is sent until the person sends it. Ideas step aside while a
 part of the app is selected, which has quick changes of its own. At most three are shown. An idea the
 person already asked for in this app is not offered again, and when fewer than three are found the plain follow-ups fill
-the rest (leaving out "Add a search box" when the app can already search).
+the rest, leaving out one the app already does (it can search, edit, save a file, or has an overview).
 
 ## References and how it goes further
 

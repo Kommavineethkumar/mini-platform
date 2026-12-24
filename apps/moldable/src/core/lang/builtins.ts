@@ -16,7 +16,11 @@ function constructor<C extends Function>(real: C, statics: string[] = []): C {
   return Object.freeze(stand) as unknown as C;
 }
 
-const ObjectFacade = namespace(Object, ["keys", "values", "entries", "assign", "fromEntries", "freeze", "isFrozen", "is", "hasOwn"]);
+const ObjectFacade = Object.freeze({
+  ...namespace(Object, ["keys", "values", "entries", "fromEntries", "freeze", "isFrozen", "is", "hasOwn"]),
+  // A function is not a target: most that a script can name are shared with the app (interp.ts `notOwn`).
+  assign(target: object, ...from: unknown[]) { if (typeof target === "function") throw new TypeError("Object.assign cannot change a function"); return Object.assign(target, ...from); },
+});
 
 const P = globalThis.Promise;
 const PromiseFacade = Object.freeze(Object.assign(function Promise(executor: (res: (v: unknown) => void, rej: (e: unknown) => void) => void) {

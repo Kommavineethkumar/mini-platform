@@ -97,7 +97,9 @@ describe("the Browser's App menu", () => {
     expect(items).toContainEqual({ id: "browser.newTabInGroup", label: "New Tab in Group", shortcut: "Alt+t" });
     expect(ids.indexOf("browser.copyMarkdownLink")).toBe(ids.indexOf("browser.bookmark") + 1);
     expect(items).toContainEqual({ id: "browser.copyMarkdownLink", label: "Copy Page Link as Markdown", shortcut: "Alt+Shift+c" });
-    for (const id of ["browser.newTabInGroup", "browser.copyMarkdownLink"]) expect(id).toMatch(DESKTOP_MENU_ID);
+    expect(ids.indexOf("browser.sendPage")).toBe(ids.indexOf("browser.copyMarkdownLink") + 1);
+    expect(items).toContainEqual({ id: "browser.sendPage", label: "Send Page to…", shortcut: "Alt+Shift+s" });
+    for (const id of ["browser.newTabInGroup", "browser.copyMarkdownLink", "browser.sendPage"]) expect(id).toMatch(DESKTOP_MENU_ID);
   });
   it("lists Find in All Tabs under Find in Page (⌥⌘F)", () => {
     const id = "dev.mini.browser";

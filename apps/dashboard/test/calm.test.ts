@@ -33,8 +33,8 @@ describe("what counts as the same", () => {
     const b = (id: string, d: unknown) => digestOf({ t: "builtin", id }, d);
     for (const id of ["greeting", "links", "clock"]) expect(b(id, {})).toBeNull();
     expect(digestOf({ t: "action", app: "a", action: "b", label: "c" }, {})).toBeNull();
-    expect(b("activity", [{ id: "1", at: 1 }])).toBe(b("activity", [{ id: "1", at: 1 }]));
-    expect(b("activity", [{ id: "2" }, { id: "1" }])).not.toBe(b("activity", [{ id: "1" }]));
+    expect(b("activity", { rows: [{ id: "1", at: 1 }] })).toBe(b("activity", { rows: [{ id: "1", at: 2 }] }));
+    expect(b("activity", { rows: [{ id: "2" }, { id: "1" }] })).not.toBe(b("activity", { rows: [{ id: "1" }] }));
     expect(b("needs-you", { ok: false, runs: [] })).toBeNull();
     expect(b("needs-you", { ok: true, requests: [], runs: [{ id: "r", status: "running" }] })).not.toBe(b("needs-you", { ok: true, requests: [], runs: [{ id: "r", status: "done" }] }));
     const src = (error?: string) => ({ requests: { ok: true, requests: [] }, runs: [], bots: { installed: true, ...(error ? { error } : {}) }, now: at(9) });

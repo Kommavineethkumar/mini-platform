@@ -1,6 +1,6 @@
 // Everyone in the organisation, as a list, as an org chart (who reports to whom) or as the network of people and their
 // bots (who hands work to whom), and a sheet per person.
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Segmented, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
@@ -10,6 +10,8 @@ import type { NetFilter, NetworkData, Selection } from "../network";
 import { buildChart } from "../orgchart";
 import { ORG_ROLES, ROLE_LABEL } from "../perms";
 import { useLive, useSession } from "../session";
+import { statusLine } from "../statuses";
+import { useStatuses } from "../useStatuses";
 import { bare, fmtDate, plural } from "../util";
 import { NetworkCanvas, NetworkToolbar } from "./Network";
 import { NetworkPanel } from "./NetworkPanel";
@@ -82,7 +84,10 @@ export function People() {
   };
   // The directory carries titles, managers and teams (`null` from a portal without it); a guest gets names only.
   const dir = useResource(() => (guest ? Promise.resolve(null) : api.people(org)), [org, guest], false, ["members", "tree"]);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Mini's search opens one person here (launcherOpen.ts). A guest sees names only, so there is no sheet to open for them.
+  const asked = guest ? undefined : s.nav.params.person;
+  const [openId, setOpenId] = useState<string | null>(asked ?? null);
+  useEffect(() => { if (asked) setOpenId(asked); }, [asked, s.nav.params.at]);
   const people = useMemo(() => dir.data ?? [], [dir.data]);
   const chart = useMemo(() => buildChart(people), [people]);
   // The directory says who is in which team, so picking one asks the portal nothing.
@@ -101,7 +106,12 @@ export function People() {
     toast(ok ? `Copied ${plural(emails.length, "email address", "email addresses")}` : "Could not copy. Select the addresses and copy them by hand.", ok ? "ok" : "error");
   };
   const open = people.find((p) => p.userId === openId) ?? null;
+  // Someone who left since the search: say so once, instead of a list that seems to ignore the press.
+  const gone = !!asked && openId === asked && !open && dir.data !== undefined && !!res.data && !dir.loading && !res.loading && !res.data.some((m) => m.userId === asked);
+  useEffect(() => { if (gone) { setOpenId(null); toast("That person is not in the organisation any more.", "error"); } }, [gone]);
   const reload = async () => { await Promise.all([dir.reload(), res.reload(), s.reloadPeople(), view === "network" ? netReload() : undefined]); };
+  // What each says of themselves, under their name: an extra that the list never waits for.
+  const { said, now } = useStatuses(s, visible.map((m) => m.userId), view === "list" || !hasChart);
   // In a narrow pane the list keeps the person (with their title) and the role, so nothing scrolls sideways.
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 600;
@@ -209,7 +219,8 @@ export function People() {
                 const sub = addresses?.has(m.email) && addresses.size > 1
                   ? <>{m.title}<span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{m.email}</span></>
                   : narrow ? m.title || m.email : m.email;
-                return <Who name={m.name || m.email} sub={sub} />;
+                const status = said.get(bare(m.userId));
+                return <Who name={m.name || m.email} sub={status ? <>{sub}<span class="ell" title={statusLine(status, now)} style={{ display: "block", maxWidth: "32ch" }}>{statusLine(status, now)}</span></> : sub} />;
               } },
               ...(hasChart && !narrow ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell">{m.title}</span> : <span class="faint">—</span> },
                 { key: "manager", title: "Reports to", width: 150, render: (m: Member) => m.managerUserId ? <span class="ell">{s.nameOf(m.managerUserId)}</span> : <span class="faint">—</span> }] : []),

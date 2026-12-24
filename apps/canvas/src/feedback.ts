@@ -44,6 +44,21 @@ export interface Thread {
   shape?: ShapeId;
   /** Closing the loop (Trail, Labs): marked "Changed in Builder"; absent or null when it is not. One per thread. */
   changed?: ChangedMark | null;
+  /** Whom this thread asks to look (asks.ts). Optional: a Canvas from before it shows the thread as any other. */
+  ask?: Ask | null;
+}
+/**
+ * One teammate asked to look, one per thread; asking someone else takes its place. Answered is not kept here: it is a reply of
+ * theirs after `after` (or any, when there was none yet), so a Canvas from before asks answers by an ordinary reply.
+ */
+export interface Ask {
+  to: Author; by: Author; at: number;
+  /** The id their notice in the board's chat was sent under, so its line there can open this thread. */
+  note: string;
+  /** The last reply there was when they were asked. */
+  after?: ReplyId;
+  /** When they said they are on it. */
+  on?: number;
 }
 export type VersionId = `v:${string}`;
 export const isVersionId = (id: unknown): id is VersionId => typeof id === "string" && /^v:[a-z0-9]{8,32}$/.test(id);
@@ -103,7 +118,14 @@ export function validNote(id: string, value: unknown): string | null {
   if (r !== null && (!isRecord(r) || authorProblem(r.by) || !isTime(r.at))) return "the resolution is malformed";
   const c = value.changed;
   if (c !== undefined && c !== null && !isChangedMark(c)) return "the Builder mark is malformed";
+  if (value.ask !== undefined && value.ask !== null && !isAsk(value.ask)) return "the ask is malformed";
   return null;
+}
+
+/** What a later Canvas adds to an ask is let through: refusing it would hide the whole thread here. */
+export function isAsk(a: unknown): a is Ask {
+  return isRecord(a) && !authorProblem(a.to) && !authorProblem(a.by) && isTime(a.at) && typeof a.note === "string" && /^[A-Za-z0-9-]{8,64}$/.test(a.note) &&
+    (a.after === undefined || (typeof a.after === "string" && NOTE_ID.test(a.after) && a.after[0] === "r")) && (a.on === undefined || isTime(a.on));
 }
 
 /** An app's mark on a question: exactly Builder, a time and `ask: true`; nothing else, so no person can ride along in it. */

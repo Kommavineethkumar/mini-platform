@@ -2,13 +2,14 @@
 // it, Escape leaves it as it was. The words are never selected for the person: Mini offers what it can do with selected text.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { cardOf } from "./cards";
+import { thingOf } from "./things";
 import { FRAME_NAME_MAX } from "./frameLabel";
 import { kindName } from "./kinds";
 import { isConnector, isKnown, MAX_TEXT, textOf, type Shape } from "./model";
 import { ToolIcon } from "./toolIcons";
 
 /** Whether a shape's words fit the one line of a row. A card's fields and words over several lines are typed on the board. */
-export const inOneLine = (s: Shape | undefined): boolean => isKnown(s) && !cardOf(s) && !(textOf(s) ?? "").includes("\n");
+export const inOneLine = (s: Shape | undefined): boolean => isKnown(s) && !cardOf(s) && !thingOf(s, false) && !(textOf(s) ?? "").includes("\n");
 
 export function LayerRename({ shape, onDone }: { shape: Shape; /** What was there and what is now, null to leave it; `back`: the keyboard ended it, so the row takes the focus. */ onDone: (was: string, text: string | null, back: boolean) => void }) {
   const [was] = useState(() => textOf(shape) ?? "");

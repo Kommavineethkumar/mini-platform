@@ -73,6 +73,10 @@ impl axum::extract::FromRequestParts<PortalState> for SessionOwner {
     }
 }
 pub const MAX_SESSION_ASSET_BYTES: usize = 4 * 1024 * 1024;
+/// The largest request that opens a session: the assets as base64, which is a third larger, and the first snapshot.
+pub const MAX_CREATE_SESSION_BODY_BYTES: usize = 8 * 1024 * 1024;
+/// The largest snapshot a host may push while the session is open.
+pub const MAX_STATE_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub const DEFAULT_SESSION_TTL_MS: i64 = 4 * 3600 * 1000;
 pub const MAX_SESSION_TTL_MS: i64 = 24 * 3600 * 1000;
 pub const MAX_PENDING_COMMANDS: usize = 32;
@@ -1229,7 +1233,7 @@ pub fn api_routes() -> Router<PortalState> {
     Router::new()
         .route(
             "/relay/sessions",
-            post(create_session).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
+            post(create_session).layer(DefaultBodyLimit::max(MAX_CREATE_SESSION_BODY_BYTES)),
         )
         .route(
             "/relay/sessions/{id}",
@@ -1239,7 +1243,7 @@ pub fn api_routes() -> Router<PortalState> {
             "/relay/sessions/{id}/state",
             get(client_state)
                 .put(put_state)
-                .layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+                .layer(DefaultBodyLimit::max(MAX_STATE_BODY_BYTES)),
         )
         .route("/relay/sessions/{id}/pair-code", put(put_pair_code))
         .route("/relay/sessions/{id}/devices/{device_id}", delete(revoke_paired_device))

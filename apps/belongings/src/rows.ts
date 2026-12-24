@@ -22,7 +22,7 @@ export interface ThingRow {
 const daysLeft = (day: string | undefined, today: string): number => (day ? daysBetween(today, day) : -1);
 const isNear = (day: string | undefined, today: string, within: number): boolean => { const n = daysLeft(day, today); return n >= 0 && n <= within; };
 
-const warrantyText = (day: string, today: string): string => `Warranty until ${isNear(day, today, WARRANTY_DAYS) ? dateText(day, today) : monthText(day)}`;
+export const warrantyText = (day: string, today: string): string => `Warranty until ${isNear(day, today, WARRANTY_DAYS) ? dateText(day, today) : monthText(day)}`;
 
 export function rowOf(t: Thing, today: string): ThingRow {
   const { v: _v, returns, warranty, photos, past: _past, loan, price, ...plain } = t;

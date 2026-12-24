@@ -107,7 +107,7 @@ export function tagMessage(content: string | ContentBlock[], room: RoomTag | und
 }
 
 /** What the model is told in the hallway, where nothing is brought: the person may ask in that Room instead. */
-export const HALLWAY_ASK = "The hallway reads only what belongs to no room, so if you need it, suggest the person ask in that room.";
+export const HALLWAY_ASK = "A run outside their rooms reads only what belongs to no room, so if you need it, suggest the person ask in that room.";
 
 /** What the model reads instead of the person's message typed in another Room. Names the Room, never the words. */
 export function customsMessageNote(roomName: string | undefined, hallway = false): string {

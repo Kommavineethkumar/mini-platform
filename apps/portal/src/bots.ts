@@ -1,5 +1,5 @@
 // Team bots: validation and the hand-off to the member's own agent, and whether colleagues share their bots. Pure (unit-tested).
-import { BOT_IDENTITY_LIMITS, isOneGrapheme } from "@mini/types";
+import { BOT_IDENTITY_LIMITS, botIconFor, isOneGrapheme } from "@mini/types";
 import type { BotInput, BotMode, Org, TeamBot } from "./types";
 import { parseList } from "./gateway";
 
@@ -55,6 +55,8 @@ const sameLook = (a: FormLook, b: FormLook): boolean => (a && b ? JSON.stringify
 /** What a team bot's avatar is drawn from: its stored look, or its id when it has none. */
 export const botFace = (bot: TeamBot): { seed: string; hue?: number; glyph?: string } =>
   bot.look ? { seed: bot.look.seed, ...(bot.look.hue !== undefined ? { hue: bot.look.hue } : {}), ...(bot.look.glyph ? { glyph: bot.look.glyph } : {}) } : { seed: botSeed(bot) };
+/** The same face with the icon Mini draws for the bot's job, as the member's own Agent will draw it once they add it. */
+export const botDrawn = (bot: TeamBot): ReturnType<typeof botFace> & { icon?: string } => { const face = botFace(bot), icon = botIconFor({ ...bot, title: bot.name, seed: face.seed }); return { ...face, ...(icon ? { icon } : {}) }; };
 /** A tagline is one line: control characters (a pasted line break) are dropped. */
 export const oneLine = (s: string): string => [...s].filter((c) => c.charCodeAt(0) > 31 && c.charCodeAt(0) !== 127).join("");
 export const formFromBot = (b: TeamBot): BotForm => ({

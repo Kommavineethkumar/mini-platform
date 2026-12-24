@@ -11,10 +11,10 @@
   background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); animation: ink-prompt-in var(--dur-enter) var(--ease) both; }
 .ink-prompt[data-state="ask"], .ink-prompt[data-state="working"] { border-style: dashed; border-color: var(--sys-accent); }
 .ink-prompt:focus-within { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 2px; }
-.ink-prompt-kicker { margin: 0; font-size: var(--fs-micro); color: var(--muted); letter-spacing: 0.02em; }
-.ink-prompt-title { margin: var(--sp-05) 0 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; overflow-wrap: anywhere; }
-.ink-prompt-detail { margin: var(--sp-1) 0 0; font-size: var(--fs-body); color: var(--ink2); line-height: 1.4; overflow-wrap: anywhere; }
-.ink-prompt-twin { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); color: var(--muted); line-height: 1.4; }
+.ink-prompt-kicker { margin: 0; font-size: var(--fs-meta); color: var(--muted); }
+.ink-prompt-title { margin: var(--sp-05) 0 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.ink-prompt-detail { margin: var(--sp-1) 0 0; font-size: var(--fs-body); color: var(--ink2); line-height: var(--lh); overflow-wrap: anywhere; }
+.ink-prompt-twin { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); color: var(--muted); line-height: var(--lh); }
 .ink-prompt-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: var(--sp-25); }
 .ink-prompt-busy { font-size: var(--fs-meta); color: var(--muted); }
 /* A closed result's Undo, kept for a short while where the prompt was: small, and it never takes the keyboard. */

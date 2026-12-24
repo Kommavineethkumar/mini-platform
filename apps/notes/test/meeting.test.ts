@@ -57,7 +57,7 @@ describe("one note for one meeting", () => {
     // Without the reader's own words the worker writes the day in English.
     expect(textOf(store, first.noteId)).toMatch(/^Lunch with Ana, 24 December 2026\n\n10:00 – 11:00\n\n## To bring up\n\n- Gift for Tom\n/);
     const said = await worker[find](q, ctx);
-    expect(said).toEqual({ note: { noteId: first.noteId, openTodos: 0 } });
+    expect(said).toEqual({ note: { noteId: first.noteId, openTodos: 0, decisions: 0 }, bring: 1 });
     expect(JSON.stringify(said)).not.toContain("Ana");
     expect(JSON.stringify(store.get(MEETING_KEY))).not.toContain("Ana");
     expect(calls.some((c) => c.capability === "shell.sidebar" && c.op === "set")).toBe(true);
@@ -95,9 +95,20 @@ describe("one note for one meeting", () => {
     expect(await worker[start](weekly("2026-12-24"), ctx)).toEqual({ noteId: once.noteId, created: false, moved: 0 });
     expect(await worker[find]({ key: "ev1@2026-12-31", series: "ev1", before: at("2026-12-31") }, ctx)).toMatchObject({ last: { noteId: once.noteId, day: "2026-12-24" } });
     const other = fakeCtx(), one = await worker[start](weekly("2026-12-31"), other.ctx);
-    expect(await worker[find]({ key: "ev1", before: at("2026-12-31") }, other.ctx)).toEqual({ note: { noteId: one.noteId, openTodos: 0 } });
+    expect(await worker[find]({ key: "ev1", before: at("2026-12-31") }, other.ctx)).toEqual({ note: { noteId: one.noteId, openTodos: 0, decisions: 0 } });
     // Moved to another day, an event that happens once is still that event.
     expect(await worker[start](weekly("2027-01-05", { key: "ev1", series: undefined }), ctx)).toMatchObject({ noteId: once.noteId, created: false });
+  });
+});
+
+describe("what a meeting left in its note", () => {
+  it("counts open to-dos and decisions, and says none of their words", async () => {
+    const f = fakeCtx(), q = { key: "ev1@2026-12-24", series: "ev1", before: at("2026-12-24") };
+    const { noteId } = await worker[start](weekly("2026-12-24"), f.ctx);
+    await setText(f.ctx, noteId, textOf(f.store, noteId).replace("## Decisions\n", "## Decisions\n\n- Blue it is\n- Ship on 12 January\n").replace("## To-dos\n", "## To-dos\n\n- [ ] Book the room\n- [x] Order lunch\n"));
+    const said = await worker[find](q, f.ctx);
+    expect(said).toEqual({ note: { noteId, openTodos: 1, decisions: 2 } });
+    for (const word of ["Blue", "January", "room"]) expect(JSON.stringify(said)).not.toContain(word);
   });
 });
 
@@ -120,7 +131,7 @@ describe("what last time left open", () => {
     // Asked again it moves nothing, whatever was added to the old note since.
     await setText(f.ctx, old, `${textOf(f.store, old)}\n- [ ] One more`);
     expect(await worker[start](weekly("2026-12-24"), f.ctx)).toEqual({ noteId: made.noteId, created: false, moved: 0 });
-    expect(await worker[find](q, f.ctx)).toEqual({ note: { noteId: made.noteId, openTodos: 2 }, last: { noteId: old, day: "2026-12-17", openTodos: 1 } });
+    expect(await worker[find](q, f.ctx)).toEqual({ note: { noteId: made.noteId, openTodos: 2, decisions: 0 }, last: { noteId: old, day: "2026-12-17", openTodos: 1 } });
   });
   it("comes from the newest earlier note, not from a later one or one in Trash", async () => {
     const f = fakeCtx(), old = await lastWeek(f);

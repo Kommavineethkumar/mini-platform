@@ -7,7 +7,7 @@
 // already asked for in this app is not offered again.
 import { readStyle } from "./app/look";
 import { surfacesOf } from "./app/surfaces";
-import { FOLLOW_UPS } from "./examples";
+import { alreadyThere, FOLLOW_UPS } from "./examples";
 
 export const IDEAS_SETTING = "labsIdeas";
 
@@ -237,6 +237,7 @@ export function ideasFor(html: string | undefined, asked: readonly string[] = []
     if (done.has(w) || taken.has(w)) continue;
     // "Add a search box" is the same idea as the search rule's ask, and no idea at all for an app that can already search.
     if (/search/.test(w) && (out.some((i) => i.id === "search") || (r && hasSearch(r)))) continue;
+    if (r && alreadyThere(ask, r.text, r.script)) continue;
     out.push({ id: "follow-up", ask, why: "" });
   }
   return out;

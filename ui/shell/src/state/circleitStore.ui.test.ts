@@ -126,7 +126,7 @@ describe("an arrow into another pane", () => {
     await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
     expect(calls).toEqual([{ item: "n1", name: "ink.at", args: { x: 300, y: 120 } }]);
     expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Plug “Line 14: review the Dusk contrast” into Agent?" });
-    expect(inkPrompt.value?.detail).toMatch(/from this list item in Notes into Agent \(a draft in the message box, never sent\)/);
+    expect(inkPrompt.value?.detail).toMatch(/from this list item in Notes to Agent \(a draft in the message box, never sent\)/);
     expect(inkPrompt.value?.detail).toMatch(/again each time you change it, in place of what crossed before/);
     expect(cables.value).toEqual([]);
     expect(names()).toEqual(["ink.at"]);
@@ -187,7 +187,7 @@ describe("an arrow into another pane", () => {
 
   it("is still an arrow however flat or short, but a pane that takes no cable is told so and nothing is plugged", async () => {
     await draw(line({ x: 100, y: 380 }, { x: 110, y: 430 }));
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Browser takes no cable" });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Browser can't be connected" });
     await inkDo();
     expect(cables.value).toEqual([]);
   });
@@ -195,14 +195,14 @@ describe("an arrow into another pane", () => {
   it("with Patch cables off, says arrows need it and asks nothing", async () => {
     labCables.value = false;
     await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Arrows need Patch cables" });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Arrows need “Connect two panes”" });
     expect(cables.value).toEqual([]);
   });
 
   it("refuses in the cable's own words, and never starts from a pane that is not Notes", async () => {
     lockedPanes.value = new Set(["a1"]);
     await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Cannot plug into Agent", detail: "That pane is lent to you view only, so nothing can be plugged into it. Nothing changed." });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Cannot connect to Agent", detail: "That pane is lent to you view only, so nothing can be connected to it. Nothing changed." });
     expect(names()).toEqual(["ink.at"]);
     calls = [];
     await draw(line({ x: 700, y: 150 }, { x: 300, y: 152 }));
@@ -215,22 +215,22 @@ describe("a scribble across the seam", () => {
   it("asks to unplug the cable there, unplugs on Do it, and Undo plugs it back", async () => {
     plugCable({ app: NOTES_APP, item: "n1", port: "selection" }, { app: AGENT_APP, item: "a1", port: "agent-draft" });
     await draw(scribble());
-    expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Unplug this cable?" });
+    expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Disconnect these panes?" });
     expect(cables.value).toHaveLength(1);
     await inkDo(); await flush();
     expect(cables.value).toEqual([]);
     expect(inkPrompt.value).toMatchObject({ state: "done", undo: true });
     await inkUndo(); await flush();
     expect(cables.value).toHaveLength(1);
-    expect(inkPrompt.value).toMatchObject({ title: "Plugged back in" });
+    expect(inkPrompt.value).toMatchObject({ title: "Connected again" });
   });
 
   it("says no cable runs there when none does, and needs Patch cables on", async () => {
     await draw(scribble());
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "No cable runs across this seam" });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Nothing is connected across this line" });
     labCables.value = false;
     await draw(scribble());
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Scribbles need Patch cables" });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Scribbles need “Connect two panes”" });
   });
 });
 

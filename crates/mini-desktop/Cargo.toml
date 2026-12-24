@@ -157,11 +157,20 @@ windows = { version = "0.62", features = [
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
   "Win32_Storage_EnhancedStorage",
+  # A picture of the screen for the menu bar window's box (screen_picture/win.rs)
+  "Win32_Graphics_Dwm",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
 ] }
+# The same version tray-icon and muda already bring: a picture of the screen as a PNG.
+png = "0.18.1"
 webview2-com = "0.39"
 window-vibrancy = "0.8"
 
 [dev-dependencies]
+# the sums behind a picture on Windows are tested everywhere
+png = "0.18.1"
 mini-assets = { workspace = true }
 tempfile = { workspace = true }
 # only for examples/smoke.rs, which installs a tiny app through the host API

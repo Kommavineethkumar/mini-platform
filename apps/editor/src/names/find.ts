@@ -233,7 +233,8 @@ export class Finder {
       }
       case "VariableName": case "VariableDefinition": {
         const from = up?.name === "ExportGroup" ? siblingString(up) : null;
-        if (from) { const file = await jsFile(text.slice(from.from + 1, from.to - 1), path, this.env, this.pkgs); const hit = file && await this.within(file, name); return hit ? this.one(name, spot, hit.path, hit.text, hit.def) : { kind: "none", name }; }
+        if (from) { const file = await jsFile(text.slice(from.from + 1, from.to - 1), path, this.env, this.pkgs); // `export { a as b } from "./x"`: b is what others say, and a is that file's word for both.
+          const said = /([\w$]+)\s+(?:as\s+)$/.exec(text.slice(Math.max(0, node.from - 200), node.from))?.[1] ?? name, hit = file && await this.within(file, said); return hit ? this.one(said, spot, hit.path, hit.text, hit.def) : { kind: "none", name }; }
         // `import { a as b }`: a is the other file's word.
         if (up?.name === "ImportGroup") {
           const b = scopes.bindings.find((x) => x.kind === "import" && x.source && (x.from === node.from || (x.source.name === name && between(x, node, text))));

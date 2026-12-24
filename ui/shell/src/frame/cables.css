@@ -3,12 +3,12 @@
    hangs between its two ports; each landing runs a bead along it (under reduced motion the cable glows once instead). */
 .cable-ports { display: inline-flex; align-items: center; gap: var(--sp-05); margin-left: var(--sp-1); }
 .cable-port { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--hit-sm); min-width: var(--hit-sm); padding: 0 var(--sp-1); border: var(--bw) solid transparent;
-  border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: 1; cursor: default; white-space: nowrap; touch-action: none; }
+  border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: var(--lh-flat); cursor: default; white-space: nowrap; touch-action: none; }
 .cable-port .dot { width: 8px; height: 8px; border-radius: var(--r-round); box-sizing: border-box; flex: none; }
 .cable-port.out .dot { background: var(--sys-accent); }
 .cable-port.in .dot { border: var(--bw-strong) solid var(--sys-accent); background: transparent; }
 .cable-port .lbl { display: none; }
-.cable-port:hover .lbl, .cable-port:focus-visible .lbl, .cable-port[data-picked] .lbl, .cable-port[data-ready] .lbl { display: inline; }
+.cable-port:hover .lbl, .cable-port:focus-visible .lbl, .cable-port[data-picked] .lbl, .cable-port[data-ready] .lbl { display: block; max-width: 14ch; margin: 0; font: inherit; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; }
 .cable-port:hover, .cable-port:focus-visible { color: var(--ink); border-color: var(--hair); background: var(--raised); }
 .cable-port:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .cable-port[data-picked] { color: var(--ink); border-color: var(--sys-accent); background: var(--raised); }
@@ -30,12 +30,13 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .cable-bead { display: none; } }
 .cable-fo { overflow: visible; }
 .cable-count { pointer-events: auto; display: block; margin: 0 auto; min-width: var(--hit-sm); height: var(--hit-sm); padding: 0 var(--sp-15); border-radius: var(--r-pill); border: var(--bw) solid var(--sys-accent);
-  background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-micro); font-variant-numeric: tabular-nums; line-height: 1; cursor: default; }
+  background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-micro); font-variant-numeric: tabular-nums; line-height: var(--lh-flat); cursor: default; }
+.cable-count:hover { background: color-mix(in srgb, var(--sys-accent) 14%, var(--raised)); }
 .cable-count:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .cable[data-held] .cable-count { border-color: var(--hair); color: var(--ink2); }
 
 .cable-menu-head { padding: var(--sp-1) var(--sp-2); }
 .cable-menu-head .t { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-.cable-menu-head .s { color: var(--muted); font-size: var(--fs-micro); margin-top: var(--sp-05); }
+.cable-menu-head .s { color: var(--muted); font-size: var(--fs-meta); margin-top: var(--sp-05); }
 
 @media (forced-colors: active) { .cable-line { stroke: Highlight; } .cable-port .dot, .cable-bead { background: Highlight; fill: Highlight; } }

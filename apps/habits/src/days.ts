@@ -44,6 +44,9 @@ export function longDate(day: number, today: number): string {
   return `${weekdayName(weekdayOf(day))} ${dateOfMonth(day)} ${MONTHS[utc(day).getUTCMonth()]}${year}`;
 }
 
+/** "5 January", with the year only when it is so far off that it could be another. */
+export const shortDate = (day: number, today: number): string => `${dateOfMonth(day)} ${MONTHS[utc(day).getUTCMonth()]}${Math.abs(day - today) > 300 ? ` ${yearOf(day)}` : ""}`;
+
 /** "Mon, Wed and Fri" for a list of words. */
 export function wordList(words: readonly string[]): string {
   return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;

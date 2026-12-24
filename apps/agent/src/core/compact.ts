@@ -4,9 +4,11 @@
 // A compaction never splits a tool call from its result: the history is cut at the start of the last user message
 // that is not tool output, everything before it is replaced by a summary that is merged into that message, and the
 // roles keep alternating. Thinking blocks go with the part that is summarised.
+import { CostLimit } from "./pricing";
 import { addUsage } from "./stream";
 import { PRUNED_IMAGE } from "./vision";
 import { keptRooms, tagMessage, walledHistory } from "./customs-results";
+import { withoutOneQuestion } from "./one-question";
 import type { RoomTag } from "./memory/rooms";
 import type { AgentHooks, AgentPlatform, ContentBlock, ContextBreakdown, ContextUse, Conversation, ModelMessage, ToolSpec, Usage } from "./types";
 
@@ -143,8 +145,14 @@ function startsTurn(m: ModelMessage): boolean {
   return m.role === "user" && !blocksOf(m).some((b) => b.type === "tool_result");
 }
 
-/** Index to cut at: the last turn start with something before it. `undefined` when there is nothing older to summarise. */
-export function cutIndex(history: ModelMessage[]): number | undefined {
+/**
+ * Index to cut at: the last turn start with something before it. `undefined` when there is nothing older to summarise.
+ * `turn` is the message that started the turn under way, when a run is at work: Mini's own notes to it look like turn
+ * starts, and what the person asked for must not be summarised away because of one.
+ */
+export function cutIndex(history: ModelMessage[], turn?: ModelMessage): number | undefined {
+  const at = turn ? history.indexOf(turn) : -1;
+  if (at >= 0) return at || undefined;
   for (let i = history.length - 1; i > 0; i--) if (startsTurn(history[i])) return i;
   return undefined;
 }
@@ -153,17 +161,29 @@ export function cutIndex(history: ModelMessage[]): number | undefined {
  * Index to cut at inside the turn under way: right before one of the agent's own messages, so that no call loses its
  * result, with the newest few messages kept. `undefined` when too little of the turn is over.
  */
-export function cutWithin(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): number | undefined {
-  const start = cutIndex(history) ?? 0;
+export function cutWithin(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES, turn?: ModelMessage): number | undefined {
+  const start = cutIndex(history, turn) ?? 0;
   for (let i = history.length - keepRecent; i >= start + 3; i--) if (history[i].role === "assistant") return i;
   return undefined;
 }
 
+/**
+ * Whether a compaction has to reach into the turn under way: the older turns alone would not make enough room. `room` is
+ * how many tokens the history may take afterwards; without it (the window is not known) the larger part goes.
+ */
+export function foldInside(history: ModelMessage[], room?: number, turn?: ModelMessage): boolean {
+  if (cutWithin(history, undefined, turn) === undefined) return false;
+  const start = cutIndex(history, turn);
+  if (start === undefined) return true;
+  const size = estimateTokens(history.slice(start));
+  return room === undefined ? size > estimateTokens(history.slice(0, start)) : size > room;
+}
+
 /** Whether compacting could change anything: older messages to summarise, or old tool output to shorten. */
-export function compactable(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES, within = false): boolean {
-  if (cutIndex(history) !== undefined || (within && cutWithin(history, keepRecent) !== undefined)) return true;
+export function compactable(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES, within = false, turn?: ModelMessage): boolean {
+  if (cutIndex(history, turn) !== undefined || (within && cutWithin(history, keepRecent, turn) !== undefined)) return true;
   const end = Math.max(0, history.length - keepRecent);
-  return history.slice(0, end).some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "image" || (b.type === "tool_result" && (toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2 || (Array.isArray(b.content) && b.content.some((part) => part.type === "image"))))));
+  return history.slice(0, end).some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "image" || (b.type === "tool_result" && (!isStub(toolContentText(b.content)) || (Array.isArray(b.content) && b.content.some((part) => part.type === "image"))))));
 }
 
 /** Plain-text rendering of messages for the summariser. Tool output is clipped; reasoning is left out. */
@@ -185,10 +205,48 @@ export function transcript(messages: ModelMessage[], maxChars: number): string {
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
 /**
- * Replace old images and large tool results older than the last few messages by short stubs. Returns how many changed.
- * (Used when the current turn alone is large, so there is nothing older to summarise.)
+ * Keeps the whole text of an old result out of the history and answers with the reference it is read back by, or with
+ * nothing when it is not kept (./old-results.ts).
  */
-export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): number {
+export type KeepResult = (toolUseId: string, text: string) => string | undefined;
+
+const REF = "(out:[A-Za-z0-9_.-]{1,120}:[A-Za-z0-9_.-]{1,120})";
+/**
+ * The reference in Mini's own words around a result: ahead of a shortened one (./output-spill.ts), or at the end of a
+ * stub. Never one from the result itself: a page that says "Check-out:11:00" names no kept output.
+ */
+const SHORTENED = new RegExp(`^(?:\\[Shortened: this output is|Same output as the last time|The run that gave you this task)[^\\n]*?read_output\\(\\{ ref: "${REF}"`);
+const STUB_END = new RegExp(`\\n…\\[\\d+ characters of older tool output removed to save context(?:\\. They are kept: call read_output\\(\\{ ref: "${REF}", grep: "a word to look for" \\}\\) to see them)?\\]$`);
+/** Where to look for a stub's end: its text is short, a result may be very long. */
+const STUB_END_CHARS = 500;
+const refOf = (text: string): string | undefined => SHORTENED.exec(text)?.[1] ?? STUB_END.exec(text.slice(-STUB_END_CHARS))?.[1];
+/** A result that is short enough to stay, or only its own shortened form by now. */
+const isStub = (text: string): boolean => text.length <= SHRUNK_RESULT_CHARS * 2 || STUB_END.test(text.slice(-STUB_END_CHARS));
+
+/** What came from outside stands in a fence with its first words, after a note of Mini's own at most. */
+const FENCE = /^[^<]{0,400}(<(untrusted|subagent_report|fanout_report|bot_response|project_answer)\b[^>\n]*>\n)/;
+
+/** An old result cut to its start. What stood in a fence still does, so what is left of it is marked as data. */
+function stubOf(text: string, ref: string | undefined): string {
+  const fence = FENCE.exec(text);
+  let head = text.slice(0, SHRUNK_RESULT_CHARS), shown = head.length;
+  if (fence) {
+    const from = fence[0].length - fence[1]!.length;
+    const rule = text.indexOf("\n---\n", from);
+    const start = rule >= 0 && rule - from < 1_000 ? rule + 5 : fence[0].length;
+    const close = `</${fence[2]}>`;
+    head = `${text.slice(from, start)}${text.slice(start, start + SHRUNK_RESULT_CHARS / 2).split(close)[0]}\n${close}`;
+    shown = start + SHRUNK_RESULT_CHARS / 2;
+  }
+  return `${head}\n…[${Math.max(0, text.length - shown)} characters of older tool output removed to save context${ref ? `. They are kept: call read_output({ ref: "${ref}", grep: "a word to look for" }) to see them` : ""}]`;
+}
+
+/**
+ * Replace old images and large tool results older than the last few messages by short stubs. Returns how many changed.
+ * (Used when the current turn alone is large, so there is nothing older to summarise.) With `keep`, a stub says how the
+ * model reads the rest back.
+ */
+export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES, keep?: KeepResult): number {
   let n = 0;
   const end = Math.max(0, history.length - keepRecent);
   for (let i = 0; i < end; i++) {
@@ -209,9 +267,9 @@ export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_REC
           n++;
         }
       }
-      if (b.type === "tool_result" && toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2) {
+      if (b.type === "tool_result" && !isStub(toolContentText(b.content))) {
         const content = toolContentText(b.content);
-        b.content = `${content.slice(0, SHRUNK_RESULT_CHARS)}\n…[${content.length - SHRUNK_RESULT_CHARS} characters of older tool output removed to save context]`;
+        b.content = stubOf(content, keep?.(b.toolUseId, content) ?? refOf(content));
         n++;
       }
     }
@@ -229,10 +287,17 @@ export interface CompactOptions {
   focus?: string;
   auto?: boolean;
   /**
-   * Also summarise what is over of the turn under way, keeping the message that started it. Only when the person asked
-   * for it or chose when: left out, a long turn keeps its messages and only its old tool output is shortened.
+   * Also summarise what is over of the turn under way, keeping the message that started it: when the person asked for it
+   * or chose when, or when a long turn alone fills the window (`foldInside`). Left out, a long turn keeps its messages
+   * and only its old tool output is shortened.
    */
   within?: boolean;
+  /** The message that started the turn under way, when a run is at work. */
+  turn?: ModelMessage;
+  /** With `within`: false when it was Mini that found the window nearly full, not the mark the person set. */
+  byMark?: boolean;
+  /** Keeps what the summarised messages' tools returned, so that the model can look a result up again. */
+  keep?: KeepResult;
   /** With `within`: what the person said while the turn ran. It stays whole and in order after the message that started it. */
   said?: readonly string[];
   /** Lines the person wrote into what is kept. They come after the summary as they are. */
@@ -247,9 +312,13 @@ export interface CompactOptions {
   signal?: AbortSignal;
   now: number;
   newId: (prefix: string) => string;
+  /** A cheaper model to write the summary. When it fails, says nothing or cannot read as much, `model` writes it. */
+  writer?: { provider?: string; model: string; contextWindow?: number };
 }
 
 export interface CompactResult {
+  /** The model that wrote the summary, when it was `writer`. */
+  writer?: string;
   summarized: boolean;
   replaced: number;
   shrunk: number;
@@ -285,9 +354,12 @@ export function preservationHint(conv: Pick<Conversation, "todo" | "activePlan">
   return `Keep this state in the summary, exactly and completely:\n${lines.join("\n").replace(/<\/?(?:preserve|transcript)>/gi, "")}`;
 }
 
+/** How much of the transcript a model with this window is shown for the summary. */
+const summaryChars = (window: number | undefined) => Math.min(Math.floor((window ?? 128_000) * 0.6 * CHARS_PER_TOKEN), 400_000);
+
 /** Ask the model for a summary of `messages`. Throws when the call fails or is cut off; returns "" when it says nothing. */
 async function summarize(p: AgentPlatform, messages: ModelMessage[], o: CompactOptions, preserve = ""): Promise<{ text: string; usage: Usage }> {
-  const budgetChars = Math.min(Math.floor((o.window ?? 128_000) * 0.6 * CHARS_PER_TOKEN), 400_000);
+  const budgetChars = summaryChars(o.window);
   const focus = o.focus ? `\n\nThe person asked you to concentrate on: ${o.focus.replace(/\s+/g, " ").slice(0, 300)}` : "";
   const keep = preserve ? `\n\n<preserve>\n${preserve}\n</preserve>` : "";
   const req = {
@@ -357,7 +429,7 @@ export function pinnedFacts(messages: readonly ModelMessage[]): string {
       else if (b.type === "tool_result") scan(toolContentText(b.content));
       else if (b.type === "text" && m.role === "user") {
         if (b.text.startsWith(FACTS_NOTE)) for (const l of b.text.split("\n").slice(2, -1)) add(l);
-        else if (!b.text.startsWith(SUMMARY_HEAD) && !b.text.startsWith(STATE_HEAD) && b.text.trim()) add(`user: ${clip(b.text.replace(/\s+/g, " ").trim(), FACTS_USER_CHARS)}`);
+        else if (!b.text.startsWith(RESULTS_HEAD) && !b.text.startsWith(SUMMARY_HEAD) && !b.text.startsWith(STATE_HEAD) && b.text.trim()) add(`user: ${clip(b.text.replace(/\s+/g, " ").trim(), FACTS_USER_CHARS)}`);
       }
     }
   }
@@ -375,12 +447,42 @@ export function pinnedFacts(messages: readonly ModelMessage[]): string {
 const SUMMARY_HEAD = summaryMessage("").split("\n")[0] ?? "";
 const STATE_HEAD = "[Structured conversation state at compaction";
 
+/** Ahead of the list of what can be read back: its references are known to a later run too (loop.ts `outputRefsIn`). */
+export const RESULTS_HEAD = "[What earlier steps returned is still kept in full. To look something up again, call read_output with the ref; do not repeat the step.]";
+const RESULTS_MAX_CHARS = 3_000;
+
+/** The steps among these messages whose result can be read back, newest last, with what an earlier compaction listed. */
+function keptResults(messages: readonly ModelMessage[], keep: KeepResult | undefined): string {
+  const calls = new Map<string, string>();
+  const lines = new Map<string, true>();
+  const add = (line: string) => { lines.delete(line); lines.set(line, true); };
+  for (const m of messages) {
+    for (const b of blocksOf(m)) {
+      if (b.type === "tool_use") calls.set(b.id, `${b.name} ${clip(JSON.stringify(b.input ?? {}), 100)}`);
+      else if (b.type === "text" && b.text.startsWith(RESULTS_HEAD)) for (const l of b.text.split("\n").slice(1)) add(l);
+      else if (b.type === "tool_result") {
+        const text = toolContentText(b.content);
+        const ref = (isStub(text) ? undefined : keep?.(b.toolUseId, text)) ?? refOf(text);
+        if (ref) add(`- ${(calls.get(b.toolUseId) ?? "a step").replace(/\s+/g, " ")} is at ${ref}`);
+      }
+    }
+  }
+  const kept: string[] = [];
+  let size = 0;
+  for (const line of [...lines.keys()].reverse()) {
+    if (size + line.length + 1 > RESULTS_MAX_CHARS) break;
+    kept.push(line);
+    size += line.length + 1;
+  }
+  return kept.length ? `${RESULTS_HEAD}\n${kept.reverse().join("\n")}` : "";
+}
+
 /** The person's own words among these messages: a steer stands in the same message as the results it came with. */
 const saidIn = (messages: readonly ModelMessage[], said: readonly string[] = []): ContentBlock[] =>
   said.length ? messages.flatMap((m) => (m.role === "user" ? blocksOf(m).filter((b) => b.type === "text" && said.some((t) => t && b.text.startsWith(t))) : [])) : [];
 
 /** One of the blocks a compaction puts in front of a message: the summary, the exact values, the state. */
-const isMemoryBlock = (b: ContentBlock): boolean => b.type === "text" && [SUMMARY_HEAD, FACTS_NOTE, STATE_HEAD].some((h) => b.text.startsWith(h));
+const isMemoryBlock = (b: ContentBlock): boolean => b.type === "text" && [SUMMARY_HEAD, FACTS_NOTE, STATE_HEAD, RESULTS_HEAD].some((h) => b.text.startsWith(h));
 
 // ---- what the summary keeps, as lines a person can read and change
 
@@ -401,7 +503,8 @@ export function keptLines(history: readonly ModelMessage[]): string[] | undefine
 /** What the person changed in the kept lines, by their place in `keptLines`: a line nobody touched keeps every character. */
 export interface KeptEdit { drop?: number[]; change?: { line: number; text: string }[]; add?: string[] }
 /** Writes the person's changes into the stored summary. Their own lines say so. False: there was nothing to change. */
-const BY_PERSON = " (written by the person)";
+/** After a line that the person wrote themselves: the model takes it as their word. */
+export const BY_PERSON = " (written by the person)";
 const plain = (line: string): string => line.replace(BULLET, "").replace(/\s+/g, " ").replaceAll(BY_PERSON, "").replaceAll(BY_PERSON.trim(), "").trim();
 const ownLine = (text: string): string => `- ${plain(text)}${BY_PERSON}`;
 /** Answers with the person's own lines as they are now, or nothing when there was nothing to change. */
@@ -444,10 +547,11 @@ function summaryRoom(history: readonly ModelMessage[], cut: number): RoomTag | u
 
 /**
  * The older messages a summary is written from. Kept in one Room only: as that Room reads them (the summary is then kept
- * there too). Otherwise every block kept in a Room (tool results, replies, the person's messages) is held back.
+ * there too). Otherwise every block kept in a Room (tool results, replies, the person's messages) is held back. What was
+ * looked up for one question is held back always: a summary outlives the question.
  */
 function summarySource(history: readonly ModelMessage[], cut: number, room: RoomTag | undefined): ModelMessage[] {
-  const older = history.slice(0, cut);
+  const older = withoutOneQuestion(history.slice(0, cut));
   return room ? walledHistory(older, room.id).messages : walledHistory(older, undefined, { hideAllTagged: true }).messages;
 }
 
@@ -464,17 +568,35 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
     if (h?.skip) return undefined;
     if (h?.focus?.trim()) o = { ...o, focus: [o.focus?.trim(), h.focus.trim()].filter(Boolean).join("; ") };
   }
-  const inside = o.within ? cutWithin(conv.history) : undefined;
-  const cut = inside ?? cutIndex(conv.history);
+  const inside = o.within ? cutWithin(conv.history, undefined, o.turn) : undefined;
+  const cut = inside ?? cutIndex(conv.history, o.turn);
   let summary = "";
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
   let replaced = 0;
+  let writer: string | undefined;
   let failure: unknown;
   const room = cut !== undefined ? summaryRoom(conv.history, cut) : undefined;
   if (cut !== undefined) {
     try {
       // Customs (labs): a summary of a history kept in one Room is kept in it; one of several Rooms is written without any.
-      const r = await summarize(p, summarySource(conv.history, cut, room), o, preservationHint(conv, o.files));
+      const source = summarySource(conv.history, cut, room), hint = preservationHint(conv, o.files);
+      let r: { text: string; usage: Usage } | undefined;
+      const w = o.writer;
+      if (w && summaryChars(w.contextWindow) >= summaryChars(o.window)) {
+        try {
+          r = await summarize(p, source, { ...o, provider: w.provider, model: w.model, window: w.contextWindow }, hint);
+          if (r.text) writer = w.model;
+        } catch (e) {
+          // No money is left for either model. Any other failure is the cheaper model's own: the chat's writes it.
+          if (e instanceof CostLimit) throw e;
+        }
+      }
+      if (o.signal?.aborted) return undefined;
+      if (!r?.text) {
+        const tried = r?.usage;
+        r = await summarize(p, source, o, hint);
+        if (tried) r.usage = addUsage(tried, r.usage);
+      }
       summary = o.own?.length && r.text ? withOwn(r.text, o.own) : r.text;
       usage = r.usage;
     } catch (e) {
@@ -482,16 +604,20 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
     }
     if (o.signal?.aborted) return undefined;
     if (summary) {
-      // Cut inside a turn, the message that started it stays, less the summary an earlier compaction put into it.
-      const start = inside === undefined ? cut : cutIndex(conv.history) ?? 0;
-      const head = inside === undefined ? conv.history[cut] : { ...conv.history[start], content: [...blocksOf(conv.history[start]).filter((b) => !isMemoryBlock(b)), ...saidIn(conv.history.slice(start + 1, inside), o.said)] };
-      const state = structuredState(conv, o.files ?? []);
       // Pinned facts live in the stored summary message, which only changes when compaction happens (prompt cache stays valid).
-      const facts = pinnedFacts(summarySource(conv.history, cut, room));
-      head.content = [...keptIn([{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : [])], room), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];
+      const source = summarySource(conv.history, cut, room);
+      const facts = pinnedFacts(source);
+      const results = keptResults(source, o.keep);
+      // Cut inside a turn, the message that started it stays, less the summary an earlier compaction put into it.
+      // It stays the same object: the run finds the message it answers by it (loop.ts `withRecalled`).
+      const start = inside === undefined ? cut : cutIndex(conv.history, o.turn) ?? 0;
+      const head = conv.history[start]!;
+      if (inside !== undefined) head.content = [...blocksOf(head).filter((b) => !isMemoryBlock(b)), ...saidIn(conv.history.slice(start + 1, inside), o.said)];
+      const state = structuredState(conv, o.files ?? []);
+      head.content = [...keptIn([{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : []), ...(results ? [{ type: "text" as const, text: results }] : [])], room), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];
       replaced = cut;
       conv.history = inside === undefined ? conv.history.slice(cut) : [head, ...conv.history.slice(inside)];
-      const note = { kind: "note" as const, id: o.newId("note"), at: o.now, text: `${!o.auto || o.reason === "manual" ? "" : o.within ? "Context reached your mark: " : "Context was nearly full: "}${replaced} earlier message${replaced === 1 ? "" : "s"} summarized` };
+      const note = { kind: "note" as const, id: o.newId("note"), at: o.now, text: `${!o.auto || o.reason === "manual" ? "" : o.within && o.byMark !== false ? "Context reached your mark: " : "Context was nearly full: "}${replaced} earlier message${replaced === 1 ? "" : "s"} summarized` };
       // Automatic compaction happens inside a run: show the note above the message that started it.
       const lastUser = o.auto ? conv.items.map((i) => i.kind).lastIndexOf("user") : -1;
       if (lastUser >= 0) conv.items.splice(lastUser, 0, note);
@@ -499,12 +625,12 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
       conv.compactions = (conv.compactions ?? 0) + 1;
     }
   }
-  const shrunk = shrinkToolResults(conv.history);
+  const shrunk = shrinkToolResults(conv.history, undefined, o.keep);
   if (!replaced && !shrunk) {
     if (failure) throw failure;
     return undefined;
   }
   const tokens = estimateTokens(conv.history) + (o.overhead ?? 0);
   conv.context = contextUse(tokens, { window: o.window, estimated: true, at: o.now, parts: { ...o.parts, history: conv.history } });
-  return { summarized: replaced > 0, replaced, shrunk, usage, tokens };
+  return { summarized: replaced > 0, replaced, shrunk, usage, tokens, ...(writer ? { writer } : {}) };
 }

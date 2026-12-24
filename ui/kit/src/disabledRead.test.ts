@@ -48,3 +48,12 @@ describe("the setup list's tick", () => {
     }
   });
 });
+
+describe("states drawn in the kit's own sheets", () => {
+  it("a finished setup list is not faded: its done steps are already in the muted ink", () => {
+    expect(read("tactile.css")).not.toMatch(/\.mk-setup\.complete[^{]*\{[^}]*opacity/);
+  });
+  it("the white tick of a done widget row sits on the green made for white", () => {
+    expect(read("widgets.css")).toMatch(/\.wv-bullet\[data-tint="ok"\] \{[^}]*var\(--ok-fill\)/);
+  });
+});

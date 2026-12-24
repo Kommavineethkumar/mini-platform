@@ -58,7 +58,7 @@ describe("the leash proposal card", () => {
 
   it("says each leash level in words, not only in beads", () => {
     const beads = [...root.querySelectorAll('.lp-beads[role="img"]')].map((b) => b.getAttribute("aria-label"));
-    expect(beads).toEqual(["Leash: Asks once per task", "Leash: Runs without asking"]);
+    expect(beads).toEqual(["How much the Agent may do: Asks once per task", "How much the Agent may do: Runs without asking"]);
   });
 
   it("waits on both buttons while busy", () => {

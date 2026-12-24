@@ -9,6 +9,7 @@ import { watchPremended } from "./premended";
 import { watchGravity } from "./placeLight";
 import { watchStain } from "./stainMarks";
 import { watchKinMoves } from "./kinMoves";
+import { provideSaved } from "./saved";
 import "./styles.css";
 import "./grid/grid.css";
 
@@ -24,6 +25,6 @@ watchKinMoves(mini);
 // Projects (labs): the project the person is in, for its files first on the welcome screen (@mini/kit projectHere.ts).
 watchProjectHere(mini);
 mini.ready().then(
-  () => { render(<App />, root); watchSeams(); watchPointParts(); },
+  () => { render(<App />, root); watchSeams(); watchPointParts(); provideSaved(); },
   (e) => { const p = document.createElement("p"); p.className = "boot-error"; p.textContent = (e as Error).message; root.append(p); },
 );

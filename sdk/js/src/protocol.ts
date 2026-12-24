@@ -42,10 +42,11 @@ export interface InitBundle {
   motion?: "system" | "full" | "reduced";
   /** The `motion` message's `off`: with `motion: "reduced"`, nothing animates at all. */
   off?: boolean;
-  /** The `appearance` message's `textScale`, `density` and `transparency`. */
+  /** The `appearance` message's `textScale`, `density`, `transparency` and `iconPack`. */
   textScale?: number | null;
   density?: "compact" | null;
   transparency?: "reduced" | "full" | null;
+  iconPack?: "classic" | null;
   /** The `layoutEdit.apply` message's `overrides`. */
   layoutOverrides?: unknown;
 }
@@ -120,6 +121,11 @@ export function parseDensity(v: unknown): "compact" | null | undefined {
  */
 export function parseTransparency(v: unknown): "reduced" | "full" | null | undefined {
   return v === "reduced" || v === "full" ? v : v === null ? null : undefined;
+}
+
+/** The `appearance` message's `iconPack`: `"classic"`, or `null` for Mini's own icons. Anything else is undefined (ignored). */
+export function parseIconPack(v: unknown): "classic" | null | undefined {
+  return v === "classic" ? "classic" : v === null ? null : undefined;
 }
 
 /**
@@ -235,6 +241,15 @@ export function parseLook(raw: unknown): WireLook | null {
 }
 
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+
+/** The same data, whatever order its fields come in. */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameData(x, b[i]));
+  if (!isRecord(a) || !isRecord(b) || Array.isArray(a) || Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => sameData(a[k], b[k]));
+}
 
 /** True for a well-formed bridge envelope. Everything else on the message channel is ignored. */
 export function isEnvelope(x: unknown): x is Envelope {

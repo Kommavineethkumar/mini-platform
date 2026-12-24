@@ -199,7 +199,7 @@ function DeskTabGhost() {
     const undone = deskTabUndone.value;
     return (
       <div class={cls} style={style} data-done={done ? "" : undefined} data-stopped={done ? undefined : ""} ref={ref as never}>
-        <p class="desktab-label">Tab for the desk</p>
+        <p class="desktab-label">Repeat with Tab</p>
         {done ? <p class="desktab-done">{undone ? "Undone" : "Done"}: {done}</p> : <p class="desktab-problem">{problem}</p>}
         {done && !undone && undo?.ok && (
           <div class="desktab-acts">
@@ -214,7 +214,7 @@ function DeskTabGhost() {
   const sg = next.suggestion;
   return (
     <section class={cls} style={style} aria-labelledby="desktab-t" aria-describedby="desktab-hint" data-busy={busy ? "" : undefined} ref={ref}>
-      <p class="desktab-label" id="desktab-t">Tab for the desk{sg.size > 1 ? `, ${sg.size} steps` : ""}</p>
+      <p class="desktab-label" id="desktab-t">Repeat with Tab{sg.size > 1 ? `, ${sg.size} steps` : ""}</p>
       <ol class="desktab-steps">
         {sg.steps.map((s, i) => (
           <li key={`${s.kind}${i}`} class="desktab-ghost">{stepWords(s, sg.changes, i)}</li>

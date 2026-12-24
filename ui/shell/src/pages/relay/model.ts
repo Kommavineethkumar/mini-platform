@@ -109,19 +109,20 @@ export const TUNNEL_OPTIONS: { value: RelayConfig["tunnelProtocol"]; label: stri
  * it is not offered.
  */
 export const CONNECTION_KINDS: readonly { value: RelayConfig["mode"]; title: string; sub: string }[] = [
-  { value: "quick", title: "Quick tunnel", sub: "A temporary address, with no Cloudflare account. It changes when Relay restarts." },
-  { value: "named", title: "Named tunnel", sub: "Your own hostname on Cloudflare. It stays the same and supports live streaming." },
-  { value: "direct", title: "Your own address", sub: "Use your HTTPS reverse proxy and a connected account. No Cloudflare tunnel is needed." },
+  { value: "quick", title: "Temporary address (easiest)", sub: "No account needed. The address changes each time you turn this on." },
+  { value: "named", title: "Your own Cloudflare address", sub: "The address stays the same. Needs a Cloudflare account and a domain." },
+  { value: "direct", title: "Your own server", sub: "For an https address you already run. Cloudflare is not used." },
 ];
 
-/** Said once, under the cards, while the quick tunnel is the one chosen: the card itself stays as short as the others. */
-export const QUICK_TUNNEL_LIMIT = "Live updates may not work over a quick tunnel, because it does not carry Server-Sent Events (SSE).";
+/** Said once, under the cards, while the temporary address is the one chosen: the card itself stays as short as the others. (A quick
+ *  tunnel does not carry Server-Sent Events.) */
+export const QUICK_TUNNEL_LIMIT = "With a temporary address, some things may not update by themselves on the other device.";
 
-/** How many devices are paired now, and what stopping does to them; with none there is nothing to sign out. */
+/** How many devices are connected now, and what turning off does to them; with none there is nothing to sign out. */
 export const pairedSessionsText = (n: number): string =>
-  n === 0 ? "No device is paired now." : `${n} paired remote ${n === 1 ? "session" : "sessions"}. Stopping Relay signs ${n === 1 ? "it" : "them"} out.`;
+  n === 0 ? "No device is connected now." : `${n} ${n === 1 ? "device is" : "devices are"} connected. Turning remote access off signs ${n === 1 ? "it" : "them"} out.`;
 
-export const NAMED_UNSUPPORTED = "Named tunnels need macOS for now. A quick tunnel works here.";
+export const NAMED_UNSUPPORTED = "Your own domain works only on a Mac for now. A temporary address works here.";
 
 /** Empty means keep the stored token. Never copy a token from a read response into a draft. */
 export function relayBody(config: RelayConfig, tunnelToken: string): RelayConfig & { tunnelToken?: string } {
@@ -142,8 +143,8 @@ export function tunnelGates(config: Pick<RelayConfig, "mode" | "dnsEnabled" | "d
   if (config.mode === "direct") return { cloudflared: null, transport: null };
   const unsupported = (config.dnsEnabled && !capabilities.dnsProtocols.includes(config.dnsProtocol)) || !capabilities.tunnelProtocols.includes(config.tunnelProtocol);
   return {
-    cloudflared: capabilities.cloudflaredAvailable ? null : capabilities.reason || "cloudflared is not available. Install Cloudflare Tunnel on this computer, then refresh.",
-    transport: unsupported ? "The selected transport is unavailable on this host. Choose a supported transport before saving or starting." : null,
+    cloudflared: capabilities.cloudflaredAvailable ? null : capabilities.reason || "Install Cloudflare's connection program (cloudflared) on this computer, then press Check again.",
+    transport: unsupported ? "This computer cannot use the connection chosen under More options. Choose Automatic there." : null,
   };
 }
 
@@ -174,7 +175,24 @@ export function validateRelay(config: RelayConfig, token: string, tokenConfigure
   if (!host || host.length > 253 || !host.includes(".") || !host.split(".").every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label))) {
     return "Enter a public hostname, such as mini.example.com, without https:// or a path.";
   }
-  if (!token.trim() && !tokenConfigured) return "Enter the Cloudflare tunnel token for this named tunnel.";
+  if (!token.trim() && !tokenConfigured) return "Enter the tunnel token from Cloudflare.";
+}
+
+/** Settings whose change restarts remote access, which signs the paired devices out; the others are kept without that. */
+export const restartsRelay = (draft: Partial<RelayConfig>, token: string): boolean =>
+  !!token || Object.keys(draft).some((key) => key !== "autoStart" && key !== "preventSleep");
+
+/** What is still missing before remote access can be turned on, in the order to do it; nothing when it can. */
+export function needsFirst(config: RelayConfig, capabilities: RelaySnapshot["capabilities"], hasToken: boolean): string[] {
+  if (config.mode === "direct") return (config.publicUrl ?? "").trim() ? [] : ["Enter the address of your server below."];
+  const out: string[] = [];
+  if (config.mode === "named" && capabilities.namedSupported === false) return [NAMED_UNSUPPORTED];
+  const gates = tunnelGates(config, capabilities);
+  if (gates.cloudflared) out.push(gates.cloudflared);
+  if (gates.transport) out.push(gates.transport);
+  if (config.mode === "named" && !config.publicHostname.trim()) out.push("Enter your public hostname below.");
+  if (config.mode === "named" && !hasToken) out.push("Paste the tunnel token from Cloudflare below.");
+  return out;
 }
 
 /** The persistent link: one bookmark that finds this computer after a Quick Tunnel changes address. */
@@ -191,7 +209,7 @@ export function linkStatus(link: Pick<RelayLink, "state">, relayRunning: boolean
     case "published": return { label: "Live", kind: "ok" };
     case "publishing": return { label: "Updating…", kind: "neutral" };
     case "error": return { label: "Not reachable", kind: "danger" };
-    case "idle": return { label: relayRunning ? "Waiting for the tunnel" : "Starts with Relay", kind: "neutral" };
+    case "idle": return { label: relayRunning ? "Waiting for an address" : "Works while remote access is on", kind: "neutral" };
     default: return { label: "Off", kind: "neutral" };
   }
 }

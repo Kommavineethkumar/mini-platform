@@ -69,12 +69,12 @@ describe("each area is its own put-back, in words", () => {
     expect(dontAllowUndoText(true, 2)).toBe("You can undo this for 10 minutes, or press an area on the map again to put just that one back.");
   });
 
-  it("the Undo cell counts the press's agent yeses, alone or beside the tiles", () => {
+  it("the Undo cell counts the press's agent permissions, alone or beside the tiles", () => {
     const base = { lines: [{ id: "host.pty", on: true }], grants: [grant("g1", "host.pty")], where: "Just me", scopeKind: "user" };
-    expect(installedCells({ ...base, heldAgents: 1 }).undo).toEqual({ state: "undoable", text: "Undo for 10 minutes", sub: "1 agent yes can still come back, from Undo under the map" });
+    expect(installedCells({ ...base, heldAgents: 1 }).undo).toEqual({ state: "undoable", text: "Undo for 10 minutes", sub: "1 agent permission can still come back, from Undo under the map" });
     expect(installedCells({ ...base, lines: [], grants: [], pending: ["net.fetch"], held: ["net.fetch"], heldAgents: 2 }).undo).toEqual({
       state: "undoable", text: "Undo for 10 minutes",
-      sub: "Network can still come back: press its tile again. 2 agent yeses can still come back, from Undo under the map",
+      sub: "Network can still come back: press its tile again. 2 agent permissions can still come back, from Undo under the map",
     });
     // Unchanged with no agent yes in the press.
     expect(installedCells({ ...base, lines: [], grants: [], pending: ["net.fetch"] }).undo.sub).toBe("Network can still come back: press its tile again");

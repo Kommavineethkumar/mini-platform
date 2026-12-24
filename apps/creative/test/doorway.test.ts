@@ -12,7 +12,7 @@ describe("Doorway switch", () => {
   });
   it("is named in plain words, and a search for the old name still finds it", () => {
     const s = manifest.settings?.find((x) => x.key === "labsDoorway");
-    expect(s?.title).toBe("Labs: Show people arriving and leaving");
+    expect(s?.title).toBe("Labs: People arriving and leaving in Creative");
     expect(s?.title).not.toContain("Doorway");
     expect(s?.description).toContain("Doorway");
   });

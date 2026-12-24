@@ -50,7 +50,8 @@ export interface PdfPage {
   getTextContent(): Promise<PdfTextContent>;
   /** The page's annotations; untrusted, so read only through `linksOf`. */
   getAnnotations(): Promise<PdfAnnotation[]>;
-  render(o: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[] }): PdfRenderTask;
+  /** `annotationMode` 2 leaves out the form fields pdf.js would have a person type in. */
+  render(o: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[]; annotationMode?: number }): PdfRenderTask;
   /** Parses the page's drawing operators without drawing; this is what loads its fonts into `commonObjs`. */
   getOperatorList(): Promise<unknown>;
   /** Document-wide objects (fonts) by id. `get(id, callback)` waits for the object and calls back once it is resolved. */
@@ -75,7 +76,8 @@ export interface PdfDocument {
   getOutline(): Promise<PdfOutlineEntry[] | null>;
   getDestination(id: string): Promise<unknown[] | null>;
   getPageIndex(ref: unknown): Promise<number>;
-  getMetadata(): Promise<{ info?: Record<string, unknown> }>;
+  /** `metadata`: the file's XMP, by the name of each field in lower case ("dc:creator"); untrusted. */
+  getMetadata(): Promise<{ info?: Record<string, unknown>; metadata?: { get(name: string): unknown } | null }>;
   destroy(): Promise<void>;
 }
 /** `textDivs`: one span per text item whose `str` is not undefined, in item order (a span for "" is never shown). */

@@ -4,6 +4,7 @@
 // note's text:
 //   > — Source: [Title](https://…) · via Browser            (core.ts provenanceLine)
 //   > — Source: Title · papers/a.pdf, page 3 · via Reader    (capture/capture.ts docCitation, about/match.ts jotInput)
+//   > — Source: Title · https://… · papers/a.pdf, page 3 · via Reader    (a PDF that came from the web: the file is the source)
 //   > words / > / > [Title · site](https://…)                (seams.ts quoteBlock: the quote and its link in one block)
 //   ## Title / https://… / > (colour mark) words             (the Browser's highlights from several pages)
 // The words a source belongs to are the quotes right above its line. A line that names no place (`Source: Voice`, a chat, a PDF
@@ -33,6 +34,7 @@ const QUOTED = /^\s{0,3}>\s?(.*)$/;
 /** A plain hyphen is not read: "> - Source: x" is a list in a quote. */
 const SOURCE_LINE = /^\s*(?:—|–|--)\s*Source:\s*(\S.*?)\s*$/;
 const LINK = /^\[((?:\\.|[^\\\]])*)\]\((https?:\/\/\S+)\)$/i;
+const WEB = /^https?:\/\/\S+$/i;
 const PDF = /^(.*?\S\.pdf)(?:, page (\d{1,6}))?$/i;
 const PAGE_HEAD = /^\s{0,3}##\s+(.+?)\s*#*\s*$/;
 /** The colours the Browser marks a highlight with, at the start of its quote (apps/browser/src/core/highlights.ts NOTE_MARKS). */
@@ -57,11 +59,13 @@ export function readSource(what: string): Pick<Cite, "place" | "words" | "via"> 
   // Only a PDF opens again (in the Reader). A chat may well be called "Read a.pdf".
   if (via === "Agent") return null;
   const file = PDF.exec(parts[parts.length - 1]?.trim() ?? "");
-  const path = file?.[1] ?? "", title = parts.slice(0, -1).join(" · ").trim();
+  const path = file?.[1] ?? "";
+  // The address a PDF came from stands between its title and its file. It is for reading, not part of the title.
+  const title = parts.slice(0, -1).filter((p, i, all) => i < all.length - 1 || !WEB.test(p.trim())).join(" · ").trim();
   // A file name with no page, folder or title beside it is the title of a PDF picked from the computer, which has no path.
-  if (!path || !(file?.[2] || title || /[\\/]/.test(path))) return null;
+  if (!path || !(file?.[2] || title || parts.length > 1 || /[\\/]/.test(path))) return null;
   const place = parseSource({ kind: "document", path, title, ...(file?.[2] ? { page: Number(file[2]) } : {}) });
-  return place && { place, words, ...said };
+  return place && { place, words: [title, file?.[0]].filter(Boolean).join(" · "), ...said };
 }
 
 /** A page with its title, unless that only repeats its site (what is written for a page with no title). */
@@ -154,8 +158,8 @@ export function citesOf(text: string): Cite[] {
 /** A page's site: "github.com". */
 export const siteOf = (url: string): string => url.replace(/^https?:\/\/(www\.)?/i, "").split(/[/?#]/)[0] ?? "";
 
-/** The place a source is, at the words of one of its quotes. */
-export const atQuote = (c: Cite, q: Quote): SourceRef => parseSource({ ...c.place, quote: q.text }) ?? c.place;
+/** The place a source is, at the words of one of its quotes. A quote cut with "…" is looked for by the words before it. */
+export const atQuote = (c: Cite, q: Quote): SourceRef => parseSource({ ...c.place, quote: q.text.replace(/\s*…$/, "") }) ?? c.place;
 
 /** What a press on the source line itself opens: at its quote when it has one, the page or PDF page when it has several. */
 export const openOf = (c: Cite): SourceRef => (c.quotes.length === 1 && c.quotes[0] ? atQuote(c, c.quotes[0]) : c.place);

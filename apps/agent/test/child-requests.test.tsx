@@ -16,6 +16,8 @@ import { READ_ONLY_NOTE, RunBody, StepRow, childLine, fanoutChildState } from ".
 import type { FamilyView } from "../src/ui/agents/family";
 
 const NOW = Date.now();
+/** Holds the clock at NOW, so a time counted from it reads the same on a slow machine. */
+const atNow = () => { vi.useFakeTimers({ toFake: ["Date"], now: NOW }); };
 
 function must<T>(v: T | null | undefined, what = "value"): T {
   if (v === null || v === undefined) throw new Error(`Expected a ${what}, found none`);
@@ -195,6 +197,7 @@ let root: HTMLElement;
 const controllers: Controller[] = [];
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(async () => {
+  vi.useRealTimers();
   await act(() => render(null, root));
   root.remove();
   for (const c of controllers.splice(0)) c.dispose();
@@ -212,7 +215,7 @@ const one = <T extends Element = HTMLElement>(sel: string, within: ParentNode = 
 const maybe = (sel: string, within: ParentNode = root) => within.querySelector(sel);
 const all = (sel: string, within: ParentNode = root) => [...within.querySelectorAll(sel)];
 const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const reviewOf = (within: ParentNode) => must(all("button", within).find((b) => b.textContent?.trim() === "Review"), "Review button");
+const reviewOf = (within: ParentNode) => must(all("button", within).find((b) => b.textContent?.trim() === "Review to allow or deny"), "Review button");
 
 describe("a step whose sub-agent is held on the person", () => {
   it("stepHeldOnPerson: a going delegate whose child waits on a request, a parallel step with a child that asks", () => {
@@ -263,6 +266,7 @@ describe("a step whose sub-agent is held on the person", () => {
   });
 
   it("a delegate whose child works keeps its spinner and its time", async () => {
+    atNow();
     const { c } = await setup();
     const p = parent();
     await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child({ status: "running", startedAt: NOW - 4000, steps: [step("x", { status: "running", endedAt: undefined })] }) } }));
@@ -336,6 +340,7 @@ describe("a sub-agent's request in the full chat", () => {
   });
 
   it("names a sub-agent's state and time in the Agents list's words", async () => {
+    atNow();
     const { c } = await setup();
     const p = parent();
     await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child({ startedAt: NOW - 9000 }) } }));

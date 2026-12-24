@@ -76,6 +76,9 @@ type ReplySlot = Arc<Mutex<Option<Reply>>>;
 pub enum NativeNote {
     /// A snapshot for occlusion in window `win`: base64 JPEG ([`crate::occlusion::SNAPSHOT_FORMAT`]), or why it failed.
     Shot { win: String, gen: u64, id: String, data: Result<String, String> },
+    /// Files are held over the menu bar window, or were let go on it: what its page is told ([`crate::menubar_files::drops`]).
+    #[cfg(target_os = "linux")]
+    MenubarDrop(Value),
     /// The shell page of window `win` started loading (a reload): whatever it held is gone.
     ShellLoading { win: String },
     /// The web content process behind window `win`'s shell page ended (macOS took its memory back, or it crashed): the
@@ -793,8 +796,11 @@ pub struct Native {
     menubar_state: auxiliary::Menubar,
     /// Whether that window unfolds from its icon (lab `labs.unfold`).
     unfold: crate::unfold_dock::Pref,
-    /// A picture of the screen is being taken for the popover: one at a time, and its page (the words in the box) is kept meanwhile.
-    picturing: bool,
+    /// The popover is off the screen while the system takes a picture for it or shows the file dialog: one at a time, and its page (the
+    /// words in the box) is kept meanwhile.
+    aside: bool,
+    /// Pictures of the screen are turned on in Labs (`labs.winpicture`); only Windows asks (crate::screen_picture::offered).
+    picture_lab: bool,
     /// The notch island window (`island`): exists only while the setting is on.
     island: Option<AuxWin>,
     /// The live card's own window (`livecard`): exists only while it is on screen.
@@ -1128,7 +1134,8 @@ impl Native {
             menubar_h: MENUBAR_H,
             menubar_state: auxiliary::Menubar::default(),
             unfold: crate::unfold_dock::Pref::load(profile),
-            picturing: false,
+            aside: false,
+            picture_lab: false,
             island: None,
             island_on: false,
             island_expanded: false,

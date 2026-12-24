@@ -1,6 +1,7 @@
 // A chat as a graph of sessions: branches inside one chat (edit a message and branch, or continue from a run), forks into
 // a new chat, and plans to restore what a run changed from its checkpoint. Nothing here ever deletes a turn: branching
 // keeps the thread it leaves in `conv.branches`, and a fork copies. Pure apart from the store `forkConversation` uses.
+import type { StopPoint } from "./liveboard/gates";
 import { summaryMessage } from "./compact";
 import { PATH_WRITERS } from "./files";
 import { isUnsafeSnapshot } from "./snapshots";
@@ -71,6 +72,12 @@ function cutThread(conv: Conversation, end: number): Cut {
     if (summary) history.push({ role: "user", content: [{ type: "text", text: summary.text }] });
   }
   return { ok: true, items: clone(items), history };
+}
+
+/** Whether the chat can be cut to just before the person's message `itemId`: not once a summary has taken that part's place. */
+export function canCutBefore(conv: Conversation, itemId: string): boolean {
+  const idx = conv.items.findIndex((it) => it.id === itemId);
+  return idx >= 0 && conv.items[idx]?.kind === "user" && turnStarts(conv.items, conv.history).get(idx) !== undefined;
 }
 
 const lastRunId = (items: readonly ConvItem[]) => [...items].reverse().find((it): it is Extract<ConvItem, { kind: "run" }> => it.kind === "run")?.runId;
@@ -271,7 +278,7 @@ export type ForkResult = { ok: true; conversation: Conversation; forkOf: ChatFor
  * or whole. The fork is an ordinary chat in the same project, with the same pinned context and mode; the source is
  * left as it is. The fork's thread lists the source's runs: they stay the source's (see `AgentStore.ownedRuns`).
  */
-export async function forkConversation(store: AgentStore, convId: string, opts: { itemId?: string; title?: string; now?: number; newId?: NewId } = {}): Promise<ForkResult> {
+export async function forkConversation(store: AgentStore, convId: string, opts: { itemId?: string; title?: string; now?: number; newId?: NewId; /** Cut at a moment of its board instead (liveboard/moments.ts). */ cut?: Pick<Conversation, "items" | "history" | "boardSeed"> & { /** The stop points that were down then. */ gates?: StopPoint[] } } = {}): Promise<ForkResult> {
   const src = await store.getConversation(convId);
   if (!src) return { ok: false, reason: "not_found" };
   let end = src.items.length;
@@ -280,7 +287,7 @@ export async function forkConversation(store: AgentStore, convId: string, opts: 
     if (idx < 0) return { ok: false, reason: "item_not_found" };
     end = cutEnd(src, idx, true);
   }
-  const cut = cutThread(src, end);
+  const cut = opts.cut ? { ok: true as const, items: clone(opts.cut.items), history: clone(opts.cut.history) } : cutThread(src, end);
   if (!cut.ok) return cut;
   const now = opts.now ?? Date.now();
   const forkOf: ChatForkOutput["forkOf"] = { conversationId: src.id, title: src.title, ...(opts.itemId ? { itemId: opts.itemId } : {}), at: now };
@@ -303,9 +310,12 @@ export async function forkConversation(store: AgentStore, convId: string, opts: 
     ...(src.worktree ? { worktree: { ...src.worktree } } : {}),
     ...(src.memoryOff ? { memoryOff: true } : {}),
     ...(src.canvas !== undefined ? { canvas: src.canvas } : {}),
+    ...(src.planFirst !== undefined ? { planFirst: src.planFirst } : {}),
     ...(src.pinnedContext?.length ? { pinnedContext: clone(src.pinnedContext) } : {}),
     ...(src.interactionMode ? { interactionMode: src.interactionMode } : {}),
     ...(src.setup ? { setup: src.setup } : {}),
+    // Another way on a board starts with that board, and keeps what the person set on it.
+    ...(opts.cut?.boardSeed ? { boardSeed: opts.cut.boardSeed, canvas: true, ...(src.tune || opts.cut.gates?.length ? { tune: { ...src.tune, floor: undefined, gates: opts.cut.gates?.length ? clone(opts.cut.gates) : undefined } } : {}) } : {}),
   };
   const saved = await store.saveConversation(conversation);
   return { ok: true, conversation: saved, forkOf };

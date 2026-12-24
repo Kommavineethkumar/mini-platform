@@ -6,7 +6,7 @@
 //! inside this process and never leave it.
 //!
 //! `complete` (CONTRACT § 3) takes `{provider?, model?, task?, system?, messages, tools?, maxTokens?, temperature?,
-//! stream?, thinking?, cache?, promptCacheKey?, tail?}` and streams chunks `text`, `tool_use`, `thinking`,
+//! stream?, thinking?, cache?, promptCacheKey?, tail?, laterTools?}` and streams chunks `text`, `tool_use`, `thinking`,
 //! `thinking_block`, `redacted_thinking`, `done` (with `usage.cachedInputTokens` when the provider reports a cache
 //! read) and `error`.
 //!
@@ -22,8 +22,12 @@
 //!   `prompt_cache_key`. Cache reads are reported as `usage.cachedInputTokens`, cache writes as
 //!   `usage.cacheWriteInputTokens`; `usage.inputTokens` is the whole prompt either way.
 //! * `tail?: string`: text that changes every turn (goal state, a correction). It is sent after the whole
-//!   conversation and after the cache breakpoint (a text block at the end of the last user message, or a user
-//!   message of its own), so it never changes the system prompt or the cached prefix.
+//!   conversation and after the cache breakpoint: at the end of the last message when the person wrote it, else (after
+//!   tool results) as a text of its own. So it never changes the system prompt or the cached prefix.
+//! * `laterTools?`: every tool the caller may load during the conversation, defined like `tools`, always the same list. A
+//!   tool result says which it loaded with `tools: [name]`, and `tools` holds what is loaded by now. Anthropic's own API
+//!   (Claude 4.5 and later) gets them with `defer_loading` and a `tool_reference` in that result, so loading one does not
+//!   change the start of the request and the cache holds. Every other provider gets `tools` alone.
 //! * Retries (PAR8): a request that gets 408, 429, 5xx (529 `overloaded` included), a dropped connection or an
 //!   `overloaded` / rate-limit error before any output is tried again after 2, 6 and 15 s, or the provider's
 //!   `Retry-After` when longer (not beyond 60 s). The wait ends at once when the caller goes away.
@@ -48,6 +52,7 @@ use tokio::sync::mpsc;
 use wire::*;
 
 const KV_NS: &str = "core:models";
+const ANTHROPIC_URL: &str = "https://api.anthropic.com";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const MAX_ERROR_BODY: u64 = 64 * 1024;
 /// Where an Ollama provider without a `baseUrl` is reached.
@@ -390,7 +395,7 @@ struct Plan {
     fallback: FallbackPlan,
 }
 
-fn plan_for(p: &Provider, model: &str, req: Request, env: &dyn HostEnv, allow_fallbacks: bool) -> MiniResult<Plan> {
+fn plan_for(p: &Provider, model: &str, mut req: Request, env: &dyn HostEnv, allow_fallbacks: bool) -> MiniResult<Plan> {
     let key = p.credential(env)?;
     let mut headers: Vec<(String, String)> = vec![("content-type".into(), "application/json".into())];
     let mut push = |k: &str, v: String| headers.push((k.to_string(), v));
@@ -406,6 +411,8 @@ fn plan_for(p: &Provider, model: &str, req: Request, env: &dyn HostEnv, allow_fa
             }
             push("anthropic-version", ANTHROPIC_VERSION.into());
             push("accept", "text/event-stream".into());
+            // Only Anthropic's own address: a gateway or another server may not know these fields.
+            req.defer = !p.gateway && !req.later_tools.is_empty() && p.base_url.as_deref().is_none_or(|u| u.trim_end_matches('/') == ANTHROPIC_URL) && wire::anthropic_takes_later_tools(model);
             let body = anthropic_body(&req, model);
             if allow_fallbacks {
                 fallback = FallbackPlan::Anthropic { req: Box::new(req), model: model.to_string() };
@@ -413,7 +420,7 @@ fn plan_for(p: &Provider, model: &str, req: Request, env: &dyn HostEnv, allow_fa
             (
                 format!(
                     "{}/v1/messages",
-                    p.base_url.as_deref().unwrap_or("https://api.anthropic.com")
+                    p.base_url.as_deref().unwrap_or(ANTHROPIC_URL)
                 ),
                 body,
             )
@@ -549,10 +556,22 @@ impl Drop for Hangup {
     }
 }
 
-/// Does a 400 look like it is about an optional field we added (thinking, caching)? Then another body is tried.
+fn about_later_tools(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    ["defer_loading", "tool_reference", "tool reference"].iter().any(|k| m.contains(k))
+}
+
+/// What to try after a 400: always without the tools that load on the way, and first with nothing else changed when the
+/// refusal names them.
+pub fn anthropic_retries(mut req: Request, model: &str, msg: &str) -> Vec<Value> {
+    let deferred = std::mem::take(&mut req.defer) && about_later_tools(msg);
+    deferred.then(|| anthropic_body(&req, model)).into_iter().chain(anthropic_fallbacks(&req, model)).collect()
+}
+
+/// Does a 400 look like it is about an optional field we added (thinking, caching, tools that load on the way)? Then another body is tried.
 fn about_optional_fields(msg: &str) -> bool {
     let m = msg.to_ascii_lowercase();
-    ["thinking", "think", "budget_tokens", "adaptive", "effort", "reasoning", "prompt_cache_key", "cache_control", "signature"].iter().any(|k| m.contains(k))
+    about_later_tools(msg) || ["thinking", "think", "budget_tokens", "adaptive", "effort", "reasoning", "prompt_cache_key", "cache_control", "signature"].iter().any(|k| m.contains(k))
 }
 
 enum StreamEnd {
@@ -736,7 +755,7 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
             if status == 400 && about_optional_fields(&msg) {
                 let queue = fallbacks.get_or_insert_with(|| match std::mem::replace(&mut plan.fallback, FallbackPlan::None) {
                     FallbackPlan::None => std::collections::VecDeque::new(),
-                    FallbackPlan::Anthropic { req, model } => anthropic_fallbacks(&req, &model).into(),
+                    FallbackPlan::Anthropic { req, model } => anthropic_retries(*req, &model, &msg).into(),
                     FallbackPlan::OpenAi => openai_fallback(&plan.body).into_iter().collect(),
                     FallbackPlan::Ollama => {
                         let mut b = plan.body.clone();
@@ -747,7 +766,7 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
                     }
                 });
                 if let Some(next_body) = queue.pop_front() {
-                    tracing::info!(provider = %plan.provider_id, "provider refused the thinking or caching settings; trying without them");
+                    tracing::info!(provider = %plan.provider_id, "provider refused an optional setting (thinking, caching, tools loaded on the way); trying without them");
                     plan.body = next_body;
                     continue;
                 }
@@ -817,7 +836,7 @@ pub fn collect(chunks: Vec<Value>) -> MiniResult<Value> {
 
 /// The request as a turn for a local agent: the whole conversation as one prompt, and the same
 /// conversation message by message under the request's cache key, which names the conversation.
-fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
+pub(crate) fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
     let mut prompt = Vec::new();
     if let Some(system) = &request.system {
         prompt.push(json!({"role": "system", "content": system}));
@@ -838,8 +857,16 @@ fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
         messages.push((message.role.clone(), said.join("\n\n")));
     }
     if let Some(tail) = &request.tail {
-        prompt.push(json!({"role": "user", "content": tail}));
-        messages.push(("user".to_string(), tail.clone()));
+        // Beside the person's own words, not as a message after them: an agent answers the final message, and a kept one
+        // finds its place by how many messages it was sent (`Place` in mini-host's acp_session.rs).
+        match prompt.last_mut().filter(|m| m["role"] == "user") {
+            Some(last) => last["content"] = json!(wire::with_tail(last["content"].as_str().unwrap_or_default(), tail)),
+            None => prompt.push(json!({"role": "user", "content": tail})),
+        }
+        match messages.last_mut().filter(|(role, _)| role == "user") {
+            Some((_, said)) => *said = wire::with_tail(said, tail),
+            None => messages.push(("user".to_string(), tail.clone())),
+        }
     }
     Ok(LocalTurn {
         prompt: format!(

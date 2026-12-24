@@ -14,6 +14,12 @@ const isMissing = (e: unknown): boolean => (e as { code?: unknown } | null)?.cod
 const LIST_MAX = 500, SEARCH_MAX = 200;
 
 type Ask = (id: string, input: Record<string, unknown>) => Promise<unknown>;
+/** Listed by Files in the folder it was in. */
+const listed = async (h: CrossHit, ask: Ask): Promise<boolean> => {
+  const path = h.ref ?? "", cut = path.lastIndexOf("/");
+  try { return rows(await ask("files.list.v1", { path: cut > 0 ? path.slice(0, cut) : "", includeHidden: true }), "entries").some((f) => f.path === path); }
+  catch (e) { if (isMissing(e)) return false; throw e; }
+};
 const HAS: Partial<Record<CrossHit["kind"], { noun: string; there: (h: CrossHit, ask: Ask) => Promise<boolean> }>> = {
   note: {
     noun: "note",
@@ -26,14 +32,8 @@ const HAS: Partial<Record<CrossHit["kind"], { noun: string; there: (h: CrossHit,
       return false;
     },
   },
-  file: {
-    noun: "file",
-    there: async (h, ask) => {
-      const path = h.ref ?? "", cut = path.lastIndexOf("/");
-      try { return rows(await ask("files.list.v1", { path: cut > 0 ? path.slice(0, cut) : "", includeHidden: true }), "entries").some((f) => f.path === path); }
-      catch (e) { if (isMissing(e)) return false; throw e; }
-    },
-  },
+  file: { noun: "file", there: listed },
+  folder: { noun: "folder", there: listed },
   task: {
     noun: "task",
     there: async (h, ask) => {

@@ -1,0 +1,85 @@
+// Shared chats: the questions the team is asked, as rows over the chats, and the one that is open, with the form that answers it.
+// docs/design/agent-shared-chats.md
+import { ago, Avatar, Banner, Button, Checkbox, Dialog, IconButton, Radio, TextArea } from "@mini/kit";
+import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { ANSWER_CHARS, replyWords, type TeamAsk } from "../../core/team/asks";
+import { shareWords } from "../../core/team/jobs";
+import type { Controller } from "../controller";
+import { type AskDesk, answers, askTitle } from "./askDesk";
+import type { Door } from "./door";
+
+const own = (desk: AskDesk, ask: TeamAsk) => ask.replies.find((r) => r.by.id === desk.me?.id);
+
+export function AskRow({ desk, ask, now, picked, onPick }: { desk: AskDesk; ask: TeamAsk; now: number; picked: boolean; onPick: () => void }) {
+  const mine = ask.by.id === desk.me?.id, open = ask.closed === undefined;
+  const needs = mine ? open && ask.replies.length > 0 && answers(ask.replies.length) : open && !desk.readOnly && !own(desk, ask) && "Needs an answer";
+  const else_ = !open ? "Closed" : !mine && own(desk, ask) ? "You answered" : undefined;
+  return <li data-flip-key={ask.id}><button type="button" class={`tc-row${picked ? " picked" : ""}`} aria-current={picked ? "true" : undefined} onClick={onPick}>
+    <Avatar name={ask.by.name} size={28} />
+    <span class="tc-row-text">
+      <strong>{askTitle(ask)}</strong>
+      <small>{mine ? "You" : ask.by.name} · {ago(ask.at, now)}{needs ? <> · <span class="tc-mark"><i aria-hidden="true" />{needs}</span></> : else_ && ` · ${else_}`}</small>
+    </span>
+  </button></li>;
+}
+
+export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Controller; door: Door; desk: AskDesk; ask: TeamAsk; when: (at: number) => string; back?: (() => void) | undefined; onOpenChat: (id?: string) => void }) {
+  const mine = ask.by.id === desk.me?.id, open = ask.closed === undefined, said = own(desk, ask), live = desk.state === "live";
+  const [picks, setPicks] = useState<readonly number[]>(said?.picks ?? []);
+  const [text, setText] = useState(said?.text ?? "");
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState("");
+  const [talk, setTalk] = useState<SharedInfo>(NO_SHARED_INFO);
+  useEffect(() => c.mini.shared?.onInfo?.(setTalk), [c]);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const act = async (work: () => Promise<void>, done: string) => {
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    try { await work(); try { c.mini.ui.toast(done); } catch { /* outside the shell */ } }
+    catch (e) { if (alive.current) setError(shareWords(e)); }
+    finally { if (alive.current) setBusy(false); }
+  };
+  const same = !!said && text.trim() === (said.text ?? "") && [...picks].sort().join() === [...(said.picks ?? [])].sort().join();
+  const pick = (i: number) => setPicks((now) => !ask.many ? [i] : now.includes(i) ? now.filter((x) => x !== i) : [...now, i].sort((a, b) => a - b));
+  const answers = !mine && open && !desk.readOnly, chat = mine ? door.asks[ask.id]?.chat : undefined;
+  return <>
+    <header class="tc-title">
+      {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
+      <div>
+        <h2>{mine ? "Your question" : `Question from ${ask.by.name}`}</h2>
+        <p>{mine ? "Your agent asked you this. You put it to" : "Their agent asked this. Shared with"} {door.team} {when(ask.at)}{ask.closed !== undefined ? ` · closed ${when(ask.closed)}` : ""}</p>
+      </div>
+    </header>
+    <p class="tc-why tc-plain">{ask.text}</p>
+    {ask.choices && !answers && <div class="tc-offer"><p class="tc-says">Choices</p><ul>{ask.choices.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
+    <div class="tc-acts">
+      {chat !== undefined && <Button size="sm" kind={ask.replies.length ? "primary" : undefined} onClick={() => onOpenChat(chat)}>Open my chat</Button>}
+      {mine && open && talk.available && <Button size="sm" kind={ask.replies.length ? undefined : "primary"} haspopup="dialog" disabled={!live} onClick={() => c.mini.shared?.handOver?.()}>Ask one person…</Button>}
+      {talk.available && <Button size="sm" icon="chat" onClick={() => c.mini.shared?.discuss?.()}>{talk.comments ? `Discuss (${talk.comments.toLocaleString("en-US")})` : "Discuss"}</Button>}
+      {mine && open && !desk.readOnly && <Button size="sm" disabled={busy || !live} title="No one can answer it after that." onClick={() => void act(async () => { await desk.close(ask); door.noted(); }, "Closed your question")}>Close question</Button>}
+      {!desk.readOnly && desk.mayRemove(ask) && <Button size="sm" haspopup="dialog" disabled={busy || !live} onClick={() => setRemoving(true)}>Remove…</Button>}
+    </div>
+    {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
+    {answers && <form class="tc-share" onSubmit={(e) => { e.preventDefault(); void act(() => desk.answer(ask, { picks, text }), `${ask.by.name} can see your answer`); }}>
+      {ask.choices && <fieldset class="tc-options" disabled={busy}><legend>{ask.many ? "Pick any that fit" : "Pick one"}</legend>{ask.choices.map((x, i) => ask.many
+        ? <Checkbox key={i} checked={picks.includes(i)} label={x} onChange={() => pick(i)} /> : <Radio key={i} name={`ask-${ask.id}`} checked={picks.includes(i)} label={x} onChange={() => pick(i)} />)}</fieldset>}
+      <TextArea label={ask.choices ? "Anything to add" : "Your answer"} rows={3} value={text} disabled={busy} onInput={(v) => setText(v.slice(0, ANSWER_CHARS))} />
+      <div class="tc-send"><Button type="submit" kind="primary" disabled={busy || !live || same || (!text.trim() && !picks.length)}>{busy ? "Sending…" : said ? "Change answer" : "Send answer"}</Button>
+        <p class="tc-says">{ask.by.name} decides what to tell their agent. Everyone in {door.team} can read your answer.</p></div>
+    </form>}
+    {ask.replies.length > 0 ? <section class="tc-stood" aria-label="Answers"><h3>{ask.replies.length === 1 ? "Answer" : "Answers"}</h3>
+      <ul class="tc-tips">{ask.replies.map((r) => <li key={r.id} class="tc-tip">
+        <Avatar name={r.by.name} size={24} />
+        <div><p class="tc-who"><strong>{r.by.id === desk.me?.id ? "You" : r.by.name}</strong><small>{when(r.at)}</small></p><p class="tc-plain">{replyWords(ask, r)}</p></div>
+      </li>)}</ul></section>
+      : mine && open && <p class="tc-says">No one has answered yet. Answers show here and on the question in your chat.</p>}
+    {removing && <Dialog title="Remove this question?" width={440} onClose={() => setRemoving(false)}
+      footer={<><Button onClick={() => setRemoving(false)}>Cancel</Button><Button kind="danger" disabled={busy || !live} onClick={() => { setRemoving(false); void act(async () => { await desk.remove(ask); door.noted(); }, "Removed the question"); }}>Remove</Button></>}>
+      <p class="tc-says">It goes for everyone in {door.team}, with {ask.replies.length ? "every answer to it" : "nothing kept of it"}.</p>
+    </Dialog>}
+  </>;
+}

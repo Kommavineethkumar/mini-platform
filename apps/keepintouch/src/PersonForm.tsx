@@ -1,5 +1,5 @@
 // Adding someone, and changing what is kept about them. Only the name is needed; what few people fill in waits under "More details".
-import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, NumberField, Select, TextArea, useKeepFocus } from "@mini/kit";
+import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, NumberField, Select, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { CIRCLE_MAX, dateOfParts, fold, leapText, STARTER_CIRCLES, type OtherDate } from "./core";
 import { MONTHS, monthDayOf, RHYTHMS, yearOf } from "./days";
@@ -30,8 +30,7 @@ function DateParts({ legend, hidden, value, onInput }: { legend: string; hidden?
   );
 }
 
-function CirclePicker({ value, known, onChange }: { value: readonly string[]; known: readonly string[]; onChange: (v: string[]) => void }) {
-  const [fresh, setFresh] = useState<string | null>(null);
+function CirclePicker({ value, known, fresh, onFresh: setFresh, onChange }: { value: readonly string[]; known: readonly string[]; /** The name of a new circle while it is being written. */ fresh: string | null; onFresh: (v: string | null) => void; onChange: (v: string[]) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const has = (list: readonly string[], c: string) => list.some((x) => x.toLowerCase() === c.toLowerCase());
   const all = [...value, ...STARTER_CIRCLES, ...known].filter((c, i, list) => list.findIndex((x) => x.toLowerCase() === c.toLowerCase()) === i);
@@ -60,7 +59,7 @@ interface EditDate { key: number; title: string; parts: Parts; yearly: "yearly" 
 
 export function PersonForm({ person, circle, known, names, today, onSave, onClose }: { person?: PersonOut; circle?: string; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(person?.name ?? "");
-  const [circles, setCircles] = useState<string[]>(person?.circles ?? (circle ? [circle] : []));
+  const [circles, setCircles] = useState<string[]>(person?.circles ?? (circle ? [circle] : [])), [fresh, setFresh] = useState<string | null>(null);
   const [birthday, setBirthday] = useState(partsOf(person?.birthday));
   const [every, setEvery] = useState<string>(person?.every ?? "none");
   const [last, setLast] = useState("");
@@ -71,18 +70,21 @@ export function PersonForm({ person, circle, known, names, today, onSave, onClos
   const [address, setAddress] = useState(person?.contact?.address ?? "");
   const nextKey = useRef(dates.length), dateRows = useRef<HTMLDivElement>(null);
   useKeepFocus(dateRows);
+  useListMotion(dateRows, dates.map((d) => String(d.key)));
 
+  // A row nobody filled in is not a date.
+  const filled = dates.filter((d) => d.title.trim() || d.parts.day !== null || d.parts.month || d.parts.year !== null);
   const save = () => onSave({
     name, circles, how, birthday: dateFrom(birthday), every, phone, email, address, ...(!person && every !== "none" && last ? { lastTalked: last } : {}),
-    // A row nobody filled in is not a date.
-    dates: dates.filter((d) => d.title.trim() || d.parts.day !== null || d.parts.month || d.parts.year !== null).map((d) => ({ title: d.title, date: dateFrom(d.parts), yearly: d.yearly === "yearly" })),
+    dates: filled.map((d) => ({ title: d.title, date: dateFrom(d.parts), yearly: d.yearly === "yearly" })),
   });
   const change = (key: number, v: Partial<EditDate>) => setDates((all) => all.map((d) => (d.key === key ? { ...d, ...v } : d)));
   const taken = !!name.trim() && names.some((n) => fold(n) === fold(name.trim()) && n !== person?.name);
   return (
-    <FormDialog title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} onSave={async () => save()} onClose={onClose}>
-      <Field label="Name" value={name} onInput={setName} autoFocus hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
-      <CirclePicker value={circles} known={known} onChange={setCircles} />
+    <FormDialog title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
+      {(wrong) => <>
+      <Field label="Name" {...wrong} invalid={wrong.invalid && !name.trim()} value={name} onInput={setName} autoFocus hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
+      <CirclePicker value={circles} known={known} fresh={fresh} onFresh={setFresh} onChange={setCircles} />
       <DateParts legend="Birthday" value={birthday} onInput={setBirthday} />
       <div class="kt-field">
         <Select label="How often you want to talk" value={every} onChange={setEvery} width={200} options={[{ value: "none", label: "Not set" }, ...RHYTHMS.map((r) => ({ value: r.id as string, label: capital(r.text) }))]} />
@@ -95,7 +97,7 @@ export function PersonForm({ person, circle, known, names, today, onSave, onClos
           <div ref={dateRows} class="kt-field">
             <span class="lbl">Other dates</span>
             {dates.map((d) => (
-              <div key={d.key} class="kt-other">
+              <div key={d.key} data-flip-key={d.key} class="kt-other">
                 <div class="kt-add"><Asked on={d.key >= (person?.dates.length ?? 0)}><Field ariaLabel="What the date is" placeholder="Wedding anniversary" value={d.title} onInput={(title) => change(d.key, { title })} /></Asked><IconButton icon="x" label={`Remove ${d.title || "this date"}`} onClick={() => setDates((all) => all.filter((x) => x.key !== d.key))} /></div>
                 <DateParts legend={d.title || "Date"} hidden value={d.parts} onInput={(parts) => change(d.key, { parts })} />
                 <Select ariaLabel={`How often: ${d.title || "this date"}`} value={d.yearly} onChange={(yearly) => change(d.key, { yearly })} width={128} options={[{ value: "yearly", label: "Every year" }, { value: "once", label: "Only once" }]} />
@@ -108,6 +110,7 @@ export function PersonForm({ person, circle, known, names, today, onSave, onClos
           <TextArea label="Address" value={address} onInput={setAddress} rows={2} />
         </div>
       </Disclosure>
+      </>}
     </FormDialog>
   );
 }

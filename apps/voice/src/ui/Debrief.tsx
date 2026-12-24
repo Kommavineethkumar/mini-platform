@@ -1,14 +1,29 @@
-// The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft → exact preview → share.
-// Everything shown here lives in a DebriefSession, which holds it in memory only.
-import { useEffect, useMemo, useState } from "preact/hooks";
-import type { ComponentChildren } from "preact";
+// The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft, which goes to any app with "Send to…"
+// or, for a person with a team, there: exact preview → share. The draft lives in a DebriefSession, which holds it in memory only.
+// In a team workspace the draft can go to the workspace itself, and what the team shared there is listed under the card (Handoffs.tsx).
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, Disclosure, Field, Pill, SettingRow, Spinner, TextArea, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { emptyVoiceSession } from "@mini/sdk/voice-session";
 import type { AccessChange } from "@mini/types/accessChange";
 import { libraryTarget, micTakenBanner } from "../accessTaken";
-import { leftOut, leftOutNote, type Line, type Project } from "../core/debrief";
-import { DebriefSession, type DebriefPlatform, type DebriefState } from "../session/debrief";
+import { KEEP_MOST, pointOf } from "../core/teamHandoff";
+import { isMessageKey, shortOf } from "../core/teamSay";
+import { leftOut, leftOutNote, taskFor, type Line, type Project } from "../core/debrief";
+import { DebriefSession, teamProject, type DebriefPlatform, type DebriefState } from "../session/debrief";
+import { Group, GrowField } from "./DebriefParts";
+import { HandoffList, HandoffPage } from "./Handoffs";
+import { Listening } from "./Listening";
+import { MessagePage, MessagesHere } from "./Said";
+import { sendTo } from "./sendTo";
+import { tell } from "./tell";
+import type { Speech } from "./useDictation";
+import { useLook, useNamed, type HandoffsView } from "./useHandoffs";
+import type { SaidView } from "./useSaid";
 import "./debrief.css";
+
+/** Where nothing listens: the box to answer in says so, and typing works. */
+const NO_SPEECH: Speech = { state: emptyVoiceSession(), call: async () => undefined };
 
 function useSession(platform: DebriefPlatform): [DebriefSession, DebriefState] {
   const session = useMemo(() => new DebriefSession(platform), [platform]);
@@ -34,18 +49,29 @@ function ElapsedTime({ since }: { since: number | null }) {
   return <span class="rec-time num" role="timer" aria-live="off" aria-label={`Recording time ${clock(elapsed)}`}>{clock(elapsed)}</span>;
 }
 
-function phaseSaid(st: Pick<DebriefState, "phase" | "draft" | "published">): string {
+/** What a finished share did. The banner that says it adds what became of the recording and the draft. `waits`: it has not gone yet. */
+function sharedSaid({ project, items, handoff }: NonNullable<DebriefState["published"]>, waits: boolean): string {
+  if (handoff) return waits ? `You are offline. Your handoff goes to ${project} when you are back online, and waits on this device until then.` : `Shared with everyone in ${project}.`;
+  return `Shared ${items} item${items === 1 ? "" : "s"} to ${project}.`;
+}
+
+/** `went`: "Send to…" already gave it to another app. */
+const discarded = (went: boolean) => (went ? "Draft discarded here. What you sent is in the app you sent it to." : "Draft discarded. Nothing was kept or shared.");
+function phaseSaid(st: Pick<DebriefState, "phase" | "draft" | "published">, waits: boolean, went: boolean): string {
   switch (st.phase) {
     case "capturing": return "Recording. Only this view is recording, and only until you stop.";
     case "transcribing": return "Working on your debrief…";
     case "draft": return st.draft ? "Your draft is ready to check." : "";
-    case "cancelled": return "Draft discarded. Nothing was kept or shared.";
-    case "published": return st.published ? `Shared ${st.published.items} item${st.published.items === 1 ? "" : "s"} to ${st.published.project}.` : "";
+    case "cancelled": return discarded(went);
+    case "published": return st.published ? sharedSaid(st.published, waits) : "";
     default: return "";
   }
 }
 
-export function Debrief({ platform }: { platform: DebriefPlatform }) {
+/** `messages`: what people said to the team, in the same workspace, and its phase as with `handoffs`. `handoffs`: what the team shared in this workspace; left out, or its phase "none", in a person's own. `asked`: the handoff or message Mini wants shown.
+ *  `shown`: whether this page is the one in sight. `onHold`: whether there is work here that leaving this page would lose, so the page is
+ *  kept while the person looks elsewhere in Voice. `sentDraft`: opened to see the draft with this id again, from the app it was sent to. */
+export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked, shown = true, onHold, sentDraft }: { platform: DebriefPlatform; handoffs?: HandoffsView; messages?: SaidView; asked?: string | null; onAsked?: () => void; shown?: boolean; onHold?: (hold: boolean) => void; sentDraft?: string }) {
   const [s, st] = useSession(platform);
   const [pasted, setPasted] = useState("");
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -53,6 +79,19 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
   const [more, setMore] = useState(false);
   const d = st.draft;
   const none = projects?.length === 0;
+  const hold = pasted.trim() !== "" || ["draft", "previewing", "publishing", "publish_failed"].includes(st.phase);
+  useEffect(() => { onHold?.(hold); }, [hold]);
+  const [sending, setSending] = useState(false), [sent, setSent] = useState(""), [went, setWent] = useState(false);
+  useEffect(() => { if (d) setWent(false); }, [d?.id]);
+  useEffect(() => setSent(""), [d]);
+  const send = async () => {
+    const out = s.forSending();
+    if (!out || !d || sending) return;
+    setSending(true);
+    const ok = await sendTo(out.title, out.text, { view: "main", params: { debrief: d.id } }).finally(() => setSending(false));
+    if (ok) setWent(true);
+    if (ok) setSent("Sent. The draft stays here until you discard it.");
+  };
   // Read for each draft, and again when the person comes back to a draft that had no project to go to (they may have just made one in Board).
   useEffect(() => {
     if (!d) return;
@@ -64,6 +103,42 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
   }, [d?.id, none]);
   // The draft's rarer parts are folded; the fold opens by itself when something sensitive is about to be shared.
   useEffect(() => { if (d?.keepTranscript || d?.excerpts.some((x) => x.flagged && !x.removed)) setMore(true); }, [d?.keepTranscript, d?.excerpts]);
+  // The workspace is a place to share to once its handoffs are open and this person may add to them.
+  const team = v?.canWrite && v.team ? v.team : null, hasProjects = !!projects?.length;
+  /** Sharing with a team is the main way only for somebody who has one. "Send to…" always works. */
+  const canShare = !!team || hasProjects;
+  useEffect(() => s.setTeam(team), [s, team]);
+  const resting = ["idle", "cancelled", "failed", "published", "transcribe_failed"].includes(st.phase);
+  /** The handoff or message that is open, and at which question or task, and how the list was left: which one was open, and what was done to it. */
+  const [open, setOpen] = useState<{ key: string; point?: string; answer?: { question: string } } | null>(null);
+  const [left, setLeft] = useState<{ key: string; point?: string; said: string } | null>(null);
+  // What became of what was just shared with the workspace is in the list; once it is not there any more, nothing is said of it.
+  const shared = st.published?.handoff ? v?.list.find((h) => h.key === st.published?.handoff) : undefined;
+  const published = st.published && (!st.published.handoff || shared) ? st.published : null, waits = !!shared?.waiting;
+  const listed = !!v && v.phase !== "none" && resting;
+  // Not while a handoff is open: the person is reading it or writing in it.
+  const [back] = v?.returned ?? [];
+  useEffect(() => { if (back && !open && s.takeBack(back)) v?.returned.shift(); }, [back, st.phase, open]);
+  // Another workspace, or its handoffs opened again: what was open here is not there.
+  useLayoutEffect(() => { setOpen(null); setLeft(null); }, [v?.team]);
+  // The mark on the mode switch goes at the first look; one of them stays marked until it is opened or heard.
+  useLook(v, listed && shown && !open);
+  useLook(said, listed && shown && !open);
+  // A handoff or a message Mini asked for waits for the room, and for a recording to end. It opens over a draft, which stays as it is under it.
+  const drafting = ["draft", "previewing", "publish_failed"].includes(st.phase), free = resting || drafting;
+  const toMessage = !!asked && isMessageKey(asked), room = toMessage ? said : v;
+  // The handoffs come first: when they open, what was open here goes.
+  const ready = !!room?.team && room.status !== "loading" && room.status !== "closed" && v?.phase !== "opening";
+  useEffect(() => { if (asked && shown && ready && free) { setLeft(null); setOpen({ key: asked }); onAsked?.(); } }, [asked, shown, ready, free]);
+  const message = said?.team && open && free && isMessageKey(open.key) ? { key: open.key, message: said.status === "access-removed" ? undefined : said.list.find((m) => m.key === open.key) } : null;
+  const page = v?.team && open && free && !isMessageKey(open.key) ? { ...open, handoff: v.status === "access-removed" ? undefined : v.list.find((h) => h.key === open.key) } : null;
+  const { message: one } = message ?? {};
+  useNamed(!shown ? undefined : one ? { key: one.key, title: shortOf(one.text), waiting: one.waiting } : page?.handoff);
+  // The page went and left the draft it was opened over: the keyboard goes back into it.
+  const draftEl = useRef<HTMLElement>(null);
+  useEffect(() => { if (left && drafting) draftEl.current?.focus(); }, [left]);
+  useEffect(() => setLeft(null), [d?.id]);
+  const own = st.preview?.handoff ? v?.list.filter((h) => h.mine) ?? [] : [], oldest = own.length >= KEEP_MOST ? own[own.length - 1] : undefined;
   const taken = micTakenBanner(st.taken, d ? "draft" : pasted.trim() ? "typed" : null);
   const openLibrary = () => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } };
 
@@ -76,16 +151,50 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
       onInclude={(v) => { if (v && d && leftOut(d, l) && l.from) s.setExcerptRemoved(l.from, false); s.editLine(group, l.id, { included: v }); }} />
   );
 
+  // A question read aloud is answered where it stands, by speaking. The place in what is read is kept.
+  const answer = (key: string, question: string) => { said?.listen.answer(); setLeft(null); setOpen((was) => ({ key, point: was?.key === key ? was.point : pointOf("question", question), answer: { question } })); };
+  // Its own recording must not have the voice in it.
+  const recording = st.phase === "capturing", quiet = said?.listen.pause;
+  useEffect(() => { if (recording) quiet?.(); }, [recording]);
+  const player = (offer: boolean, foot = false) => said && said.phase !== "none" && shown && !recording && <Listening key="listening" v={said} handoffs={v} offer={offer} foot={foot} onAnswer={answer} />;
+
+  if (said && message) {
+    return <div class="vbody debrief"><MessagePage key={message.key} at={message.key} v={said} message={message.message} overDraft={drafting} onBack={(what = "") => { setLeft({ key: message.key, said: what }); setOpen(null); }} />{player(false, true)}</div>;
+  }
+  if (v && page) {
+    return (
+      <div class="vbody debrief">
+        <HandoffPage key={page.key} at={page.key} v={v} listen={said?.listen} speech={said?.speech ?? NO_SPEECH} handoff={page.handoff} point={page.point} answer={page.answer} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, point: page.point, said }); setOpen(null); }} />
+        {player(false, true)}
+      </div>
+    );
+  }
+
+  const share = async () => {
+    const title = st.preview?.handoff?.title;
+    if (await s.publish() && team && title && s.state.published?.handoff) tell(team, "shared a handoff", { key: s.state.published.handoff, title });
+  };
+  // Someone who may only read comes for what is in the list, so it stands first.
+  const listFirst = listed && v?.phase === "open" && !v.canWrite;
+  const cameFrom = left && isMessageKey(left.key) ? left : null;
+  const openOne = (key: string, point?: string) => { setLeft(null); setOpen({ key, point }); };
+  const messages = listed && said && said.phase !== "none" && <MessagesHere key="messages" v={said} said={cameFrom?.said ?? ""} back={cameFrom?.key ?? ""} onOpen={openOne} />;
+  const list = listed && v && <HandoffList key="handoffs" v={v} quiet={!!said && said.status === "offline"} reading={said?.listen.at} said={cameFrom ? "" : left?.said ?? ""} back={cameFrom ? null : left} onOpen={openOne} />;
+
   return (
     <div class="vbody debrief" data-phase={st.phase}>
       {/* One sentence per step, said here only; the clock beside "Recording" is never read out as it ticks. */}
-      <div class="sr-only" role="status">{phaseSaid(st)}</div>
+      <div class="sr-only" role="status">{phaseSaid({ ...st, published }, waits, went)}</div>
       {taken && (
         <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${taken.title}.`}
           attrs={{ "data-access-taken": "microphone" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
           {taken.held ? <>{taken.held} {taken.body}</> : taken.body}
         </Banner>
       )}
+
+      {asked && v?.phase === "none" && <Banner role="status" onDismiss={onAsked}>That {toMessage ? "message" : "handoff"} belongs to a team. Open the team's workspace to read it.</Banner>}
+      {asked && ready && !free && <Banner role="status">{toMessage ? "The message you asked for opens when your draft is ready." : "The handoff you asked for opens when your own is ready."}</Banner>}
+      {drafting && left?.said && <p class="deb-said muted" role="status">{left.said}</p>}
 
       {st.phase === "capturing" && (
         <section class="vcard live">
@@ -104,16 +213,20 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
         </Banner>
       )}
 
-      {["idle", "cancelled", "failed", "published", "transcribe_failed"].includes(st.phase) && (
+      {listFirst && player(true)}
+      {listFirst && messages}
+      {listFirst && list}
+      {resting && (
         <>
-          {st.phase === "published" && st.published && <Banner tone="ok" role="note">Shared {st.published.items} item{st.published.items === 1 ? "" : "s"} to {st.published.project}. The recording and draft are gone.</Banner>}
-          {st.phase === "cancelled" && <p class="deb-said muted">Draft discarded. Nothing was kept or shared.</p>}
+          {st.phase === "published" && published && <Banner tone={waits ? "info" : "ok"} icon={waits ? "clock" : undefined} role="note">{sharedSaid(published, waits)} The recording and draft are gone.</Banner>}
+          {st.phase === "cancelled" && <p class="deb-said muted">{discarded(went)}</p>}
+          {sentDraft && st.phase === "idle" && !pasted && <p class="deb-said muted" role="note">That draft is no longer here. What you sent is in the app you sent it to.</p>}
           <section class="vcard">
             <div>
-              <h2 class="title">Hand off to your team</h2>
-              <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks, and you check every line before it is shared.</p>
+              <h2 class="title">Write a debrief</h2>
+              <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks. You check every line, then {team ? <>share it with <span dir="auto">{team.name}</span> or send it to another app.</> : "send it to another app or a team project."}</p>
             </div>
-            <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder="We finished the export and it is on staging. Who owns the rota over the holidays? Priya will write the runbook." />
+            <TextArea ariaLabel="Debrief text" rows={6} resizable value={pasted} onInput={setPasted} placeholder="For example: We finished the export and it is on staging. Who owns the rota over the holidays? Priya will write the runbook." />
             <div class="btns">
               <Button kind={textFirst || pasted.trim() ? "primary" : ""} disabled={!pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>
               <Button kind={textFirst || pasted.trim() ? "" : "primary"} icon="mic" disabled={!canRecord} onClick={() => void s.start()}>Record a debrief</Button>
@@ -122,9 +235,12 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
           </section>
         </>
       )}
+      {!listFirst && player(!!listed)}
+      {!listFirst && messages}
+      {!listFirst && list}
 
       {d && st.phase === "draft" && (
-        <section class="vcard deb-draft" aria-label="Draft debrief">
+        <section ref={draftEl} tabIndex={-1} class="vcard deb-draft" aria-label="Draft debrief">
           <h2 class="sr-only">Draft debrief</h2>
           <Field label="Title" value={d.title} onInput={(v) => s.setTitle(v)} />
 
@@ -134,7 +250,10 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
             {d.tasks.map((t) => (
               <div key={t.id} class="task-row">
                 {row("tasks", t)}
-                {t.included && !leftOut(d, t) && (d.project || t.assignee.heard) && (
+                {t.included && !leftOut(d, t) && d.project?.team && (
+                  <label class="task-who"><span class="sub">For</span><input class="inp" aria-label={`Who “${t.text}” is for`} placeholder="Anyone" maxLength={80} value={taskFor(t)} onInput={(e) => s.setTaskFor(t.id, (e.target as HTMLInputElement).value)} /></label>
+                )}
+                {t.included && !leftOut(d, t) && !d.project?.team && (d.project || (hasProjects && t.assignee.heard)) && (
                   <div class="task-who">
                     {d.project && <select class="inp" aria-label={`Assignee for ${t.text}`} disabled={st.projectPending} value={t.assignee.member?.id ?? ""} onChange={(e) => s.setAssignee(t.id, (e.target as HTMLSelectElement).value || null)}>
                       <option value="">Unassigned</option>
@@ -150,7 +269,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
           <Disclosure class="deb-fold" title="More options" sub="Transcript lines, name fixes, full transcript" open={more} onToggle={setMore}>
             <div class="deb-more">
               {d.excerpts.length > 0 && (
-                <Group title="Transcript excerpts" sub="Uncheck anything you don't want to reach the project. Lines that look like secrets or contact details start unchecked.">
+                <Group title="Transcript excerpts" sub="Uncheck anything you don't want to send. Lines that look like secrets or contact details start unchecked.">
                   {d.excerpts.map((x) => (
                     <div key={x.id} class={`excerpt ${x.removed ? "removed" : ""}`}>
                       <Checkbox checked={!x.removed} onChange={(v) => s.setExcerptRemoved(x.id, !v)} label={<>{x.flagged && <><Pill kind="warn">Looks sensitive</Pill> </>}{x.text}</>} />
@@ -167,28 +286,38 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
                 </form>
               </Group>
 
-              <SettingRow title="Include the transcript" sub="Adds the checked lines above to what is shared, word for word." control={<Toggle label="Include the transcript in what is shared" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />} />
+              <SettingRow title="Include the transcript" sub="Adds the checked lines above to what is sent, word for word." control={<Toggle label="Include the transcript in what is sent" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />} />
             </div>
           </Disclosure>
 
-          <label class="deb-field"><span class="deb-h">Share to project</span>
-            <select class="inp" aria-label="Project" disabled={none} value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
-              <option value="">{projects ? (projects.length ? "Choose a project…" : "No projects yet") : "Loading projects…"}</option>
-              {(projects ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            {none && <span class="sub">Voice found no team projects in Board. A debrief goes to a project of an organisation you belong to.</span>}
-          </label>
+          {team && !hasProjects ? (
+            <div class="deb-field"><h3 class="deb-h">Share to</h3><p dir="auto">Everyone in {team.name}</p></div>
+          ) : canShare && (
+            <label class="deb-field"><span class="deb-h">{team ? "Share to" : "Team project"}</span>
+              <select class="inp" aria-label={team ? "Share to" : "Project"} value={d.project?.id ?? ""} onChange={(e) => { const id = (e.target as HTMLSelectElement).value; void s.chooseProject(team?.key === id ? teamProject(team) : projects?.find((x) => x.id === id) ?? null); }}>
+                {team ? <option value={team.key}>Everyone in {team.name}</option> : <option value="">Choose a project…</option>}
+                {team ? <optgroup label="Projects in Board">{projects?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup> : projects?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+          )}
+          {team && <p class="sub deb-where">{d.project?.team ? "They read it here in Voice, answer its questions and take its tasks." : "The handoff and each task are added to this project in Board."}</p>}
 
           {st.projectPending && <p class="sub" role="status">Loading project members…</p>}
-          <div class="btns"><Button kind="primary" disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button><Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button></div>
+          <div class="btns">
+            {canShare && <Button kind="primary" disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button>}
+            <Button kind={canShare ? "" : "primary"} icon="send" disabled={sending} onClick={() => void send()}>Send to…</Button>
+            <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
+          </div>
+          <p class="sub" role="status">{sent || (none && !team ? "The ticked lines go to an app you pick. To hand them to a team, add a project in Board." : "")}</p>
         </section>
       )}
 
       {st.preview && ["previewing", "publishing", "publish_failed"].includes(st.phase) && (
-        <section class="vcard" aria-label="Preview">
+        <section ref={draftEl} tabIndex={-1} class="vcard" aria-label="Preview">
           <div>
-            <h2 class="title">Exactly what {st.preview.project.name} will receive</h2>
-            <p class="sub">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.</p>
+            <h2 class="title">{st.preview.handoff ? `Exactly what everyone in ${st.preview.project.name} will see` : `Exactly what ${st.preview.project.name} will receive`}</h2>
+            <p class="sub">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.{st.preview.handoff && " Your name goes with it."}</p>
+            {oldest && <p class="sub">You can share {KEEP_MOST} at a time, so your oldest one, “{oldest.title}”, is taken away when you share this.</p>}
           </div>
           <ol class="deb-items">{st.preview.items.map((i) => (
             <li key={i.key}>
@@ -197,7 +326,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
             </li>
           ))}</ol>
           <div class="btns">
-            <Button kind="primary" busy={st.phase === "publishing"} disabled={st.phase === "publishing"} onClick={() => void s.publish()}>{st.phase === "publishing" ? "Sharing…" : "Share"}</Button>
+            <Button kind="primary" busy={st.phase === "publishing"} disabled={st.phase === "publishing"} onClick={() => void share()}>{st.phase === "publishing" ? "Sharing…" : st.preview.handoff ? `Share with the ${v?.team?.noun ?? "workspace"}` : "Share"}</Button>
             <Button kind="ghost" disabled={st.phase === "publishing"} onClick={() => s.backToDraft()}>Back to the draft</Button>
           </div>
         </section>
@@ -206,20 +335,13 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
   );
 }
 
-function Group({ title, sub, none, children }: { title: string; sub?: string; none?: string | false; children: ComponentChildren }) {
-  return <div class="deb-group"><h3 class="deb-h">{title}</h3>{sub && <p class="sub">{sub}</p>}{none ? <p class="sub">{none}</p> : children}</div>;
-}
-
 /** One line of the draft: a tick to share it and its words, in a box that grows so a long line is read whole. */
 function LineRow({ text, included, note, onText, onInclude }: { text: string; included: boolean; note: string | null; onText: (t: string) => void; onInclude: (v: boolean) => void }) {
   return (
     <div class="line-row" data-out={included ? undefined : ""}>
       <Checkbox checked={included} onChange={onInclude} label={<span class="sr-only">Include “{text}”</span>} />
       <div class="line-body">
-        <div class="line-grow" data-text={`${text} `}>
-          <textarea class="inp" rows={1} aria-label="Line text" value={text} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) e.preventDefault(); }}
-            onInput={(e) => onText((e.target as HTMLTextAreaElement).value.replace(/\n+/g, " "))} />
-        </div>
+        <GrowField label="Line text" value={text} onInput={onText} />
         {note && <p class="sub">{note}</p>}
       </div>
     </div>

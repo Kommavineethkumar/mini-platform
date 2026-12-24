@@ -25,7 +25,7 @@ describe("lead accent tile", () => {
 
   it("the palette leads only the rows of entry points, and never the preview beside the list", () => {
     const src = read("ui/shell/src/frame/Palette.tsx");
-    expect(src).toMatch(/LEAD_KINDS: ReadonlySet<PaletteKind> = new Set<PaletteKind>\(\["launch", "app", "view", "setting", "action", "verb", "agent"\]\)/);
+    expect(src).toMatch(/LEAD_KINDS: ReadonlySet<PaletteKind> = new Set<PaletteKind>\(\["launch", "app", "view", "setting", "action", "typed", "verb", "agent"\]\)/);
     expect(src).toMatch(/<ItemMark it=\{it\} size=\{24\} radius=\{7\} lead \/>/);
     expect(src).toMatch(/<ItemMark it=\{cur\} size=\{34\} radius=\{10\} \/>/);
   });

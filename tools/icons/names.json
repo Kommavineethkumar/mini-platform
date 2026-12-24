@@ -69,6 +69,7 @@
   "mail": "mail",
   "cal": "calendar",
   "speaker": "volume-2",
+  "mute": "volume-x",
   "reader": "book-open-text",
   "pip": "picture-in-picture-2",
   "split": "columns-2",
@@ -104,6 +105,14 @@
   "present": "screen-share",
   "chat": "message-circle",
   "phone": "phone",
+  "mobile": "smartphone",
+  "tablet": "tablet",
   "hangup": "phone-off",
-  "voicemail": "voicemail"
+  "voicemail": "voicemail",
+  "undo": "undo-2",
+  "redo": "redo-2",
+  "share": "share-2",
+  "grip": "grip-vertical",
+  "print": "printer",
+  "fit": "maximize"
 }

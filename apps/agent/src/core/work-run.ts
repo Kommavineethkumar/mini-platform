@@ -201,7 +201,7 @@ function keepClaim(h: WorkHost, taskId: string, host: string, ac: AbortControlle
 }
 
 const LOST = "This device could no longer confirm its claim on the task. No report was posted.";
-const NOT_ACCEPTED = "Your rules for this bot say it never takes work like this (Bot Studio, Work rules).";
+const NOT_ACCEPTED = "Your rules for this bot say it never takes work like this (Bot settings, Work rules).";
 
 /**
  * Run a task this device claimed (`claimed` with `host`). `started`: the owner pressed Start, so work someone else gave the
@@ -264,7 +264,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
   // tries again); over its runs per hour, the claim goes back to the queue, deferred until the bot may run again, so no host
   // takes it again at once.
-  if (bot.botHealth?.circuitOpen && !o.started) return fail("circuit_open", "The bot stopped running by itself after repeated failures. Reset it in Bot Studio, then try again.", move);
+  if (bot.botHealth?.circuitOpen && !o.started) return fail("circuit_open", "The bot stopped running by itself after repeated failures. Reset it in the bot's settings, then try again.", move);
   const rate = await checkBotRateLimit(h.kv, bot, at(), { consume: true });
   if (!rate.allowed) {
     const deferUntil = at() + Math.min(MAX_DEFER_MS, Math.max(MIN_DEFER_MS, rate.retryAfterMs ?? MIN_DEFER_MS));

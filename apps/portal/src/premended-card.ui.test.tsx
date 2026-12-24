@@ -42,9 +42,9 @@ describe("the Portal's failed read", () => {
 
   it("a caller's own sentence stays a line even with the lab on", async () => {
     setPremended(true);
-    await show(h(ErrorState, { error: "Revision 4 expired. No comparison is shown." }));
+    await show(h(ErrorState, { error: "Version 4 expired. No comparison is shown." }));
     expect(root.querySelector(".mini-error-card")).toBeNull();
-    expect(text()).toContain("Revision 4 expired.");
+    expect(text()).toContain("Version 4 expired.");
   });
 
   it("STA-05: data still on the page stays, and the card says when it was loaded", async () => {

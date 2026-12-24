@@ -5,7 +5,7 @@
 // that calls its publisher "Mini" never joins Mini's own built-in lane). A version the portal operator blocked is a boarded-up
 // shop that says so. The portal sends only that it was blocked and when, never who or why, so the shop says to ask an admin.
 //
-// Nothing here approves, installs or asks for anything: a shop's door adds an app only through the Library's own Get (the
+// Nothing here approves, installs or asks for anything: a shop's door adds an app only through the Library's own Install (the
 // install review), and what the catalogue does not list stays out of reach, as it is today.
 import { capabilityInfo, type ContextsTree } from "@mini/types";
 import { hereWords } from "../common/hereWords";

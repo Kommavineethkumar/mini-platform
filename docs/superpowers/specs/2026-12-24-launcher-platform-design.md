@@ -117,10 +117,10 @@ One core setting, `launcher`, holds what a person changed: `aliases`, `hidden`, 
 checks every write and keeps it for all of the person's windows.
 
 A person's own command is one of: ask the agent something (a prompt, with `{input}` for what they type), run an action with fixed
-input, open a view, or open an address.
+input, open a view, open an address, or 2 to 8 of these as steps.
 
 A new capability, `shell.launcher`, reaches the same thing: `get` (no effect), `update` (`local`) and `open` (no effect; it shows
-a command and never runs it). Platform tools wraps the three as actions, so Mini's agent, bots, the command line and outside
+a command and never runs it) and `show` (no effect; a list to pick from, never saved). Platform tools wraps the four as actions, so Mini's agent, bots, the command line and outside
 agents get them under the rules and approvals every action has.
 
 **A command an agent makes is not the person's yet.** The host, not the caller, records who made it. The first time the person
@@ -136,5 +136,5 @@ agent that is asked before it deletes could leave behind a harmless-looking row 
 
 ## 8. Not now
 
-Commands that refresh in the background or live in the menu bar (`background` and `surfaces` cover both), results from apps in the
-first list without stepping in, and a store page for commands. System-wide keys for a single command need the desktop app.
+Commands that refresh in the background or live in the menu bar (`background` and `surfaces` cover both), and a
+store page for commands. (Results from apps in the first list came later: CONTRACT § 2 "Launcher search".) System-wide keys for a single command need the desktop app.

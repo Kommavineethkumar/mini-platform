@@ -153,12 +153,12 @@ describe("bars, treemap and graph", () => {
     const rows = [{ k: "open", n: 3 }, { k: "late", n: 1 }];
     const onInspect = show(bars(rows, (r: { n: number }) => r.n, (r: { k: string }) => r.k, "orders"));
     expect(current!.q('svg[role="img"]')!.getAttribute("aria-label")).toContain("largest open at 3 orders");
-    click(current!.byText('[role="tab"]', "Table"));
+    click(current!.byText('[role="radio"]', "Table"));
     expect(current!.q('svg[role="img"]')).toBeNull();
     expect(current!.qa("tbody tr").map((r) => r.textContent)).toEqual(["open3 orders", "late1 orders"]);
     click(current!.qa("tbody tr")[1]);
     expect(onInspect).toHaveBeenCalledWith(rows[1], "late");
-    click(current!.byText('[role="tab"]', "Chart"));
+    click(current!.byText('[role="radio"]', "Chart"));
     expect(current!.q('svg[role="img"]')).not.toBeNull();
   });
 
@@ -173,7 +173,7 @@ describe("bars, treemap and graph", () => {
     const small = graph(["a", "b"], [["a", "b"]]);
     show(small);
     expect(current!.qa("svg text").map((t) => t.textContent)).toEqual(["a", "b"]);
-    click(current!.byText('[role="tab"]', "Table"));
+    click(current!.byText('[role="radio"]', "Table"));
     expect(current!.qa("thead th").map((t) => t.textContent)).toEqual(["From", "To", "Kind"]);
     expect(current!.qa("tbody tr")[0]!.textContent).toBe("ab");
     current!.unmount();

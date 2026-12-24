@@ -6,7 +6,6 @@
 //! `mini-host`'s own tests and examples enable the `embedded-assets` dev-feature so they get the
 //! bundled assets automatically without explicit registration.
 
-use include_dir::Dir;
 use std::sync::OnceLock;
 
 /// Reference to one file of the embedded shell table, stored gzipped unless gzip would not be smaller.
@@ -29,14 +28,15 @@ pub struct BundledAssets {
     pub shell_len: fn() -> usize,
     pub shell_get: fn(usize) -> Option<ShellFileRef>,
     pub shell_build_id: &'static str,
-    pub local_packages: &'static Dir<'static>,
+    /// The ids of the bundled packages.
+    pub local_package_ids: fn() -> Vec<&'static str>,
+    /// A bundled package's bytes, exactly as it was packed.
+    pub local_package: fn(&str) -> Option<Vec<u8>>,
     pub local_catalog: &'static [u8],
     pub third_party_licenses_gz: &'static [u8],
 }
 
 static REGISTERED: OnceLock<BundledAssets> = OnceLock::new();
-#[cfg(not(feature = "embedded-assets"))]
-static EMPTY_DIR: Dir<'static> = Dir::new("", &[]);
 
 /// Register the compile-time embedded assets before starting the host or reading notices/catalog.
 /// Safe to call multiple times (only the first registration takes effect).
@@ -59,7 +59,8 @@ fn default_assets() -> BundledAssets {
             })
         },
         shell_build_id: mini_assets::SHELL_BUILD_ID,
-        local_packages: &mini_assets::LOCAL_PACKAGES,
+        local_package_ids: || mini_assets::LOCAL_PACKAGES.iter().map(|p| p.id).collect(),
+        local_package: |id| mini_assets::local_package(id).map(|p| p.bytes()),
         local_catalog: mini_assets::LOCAL_CATALOG,
         third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
     }
@@ -71,7 +72,8 @@ fn default_assets() -> BundledAssets {
         shell_len: || 0,
         shell_get: |_| None,
         shell_build_id: "",
-        local_packages: &EMPTY_DIR,
+        local_package_ids: Vec::new,
+        local_package: |_| None,
         local_catalog: &[],
         third_party_licenses_gz: &[],
     }

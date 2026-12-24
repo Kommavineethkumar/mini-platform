@@ -53,8 +53,11 @@ export async function scanChanged(list: (dir: string) => Promise<FsListEntry[]>)
 
 export const iconOf = (name: string) => { const l = langOf(name); return l === "markdown" ? "doc" : l ? "code" : "file"; };
 
-/** The project widget: folder name, how many files changed today (or this week, when none did), and the files changed most recently. */
-export function projectWidget(o: { name?: string | null; files: Changed[]; truncated?: boolean; now?: number; noWorkspace?: boolean }) {
+/**
+ * The project widget: folder name, how many files changed today (or this week, when none did), and the files changed most recently. First of all the
+ * line the person edited last (`last`, from lastWork.ts), which opens there.
+ */
+export function projectWidget(o: { name?: string | null; files: Changed[]; truncated?: boolean; now?: number; noWorkspace?: boolean; last?: { path: string; line: number; at: number } }) {
   const now = o.now ?? Date.now();
   if (o.noWorkspace) {
     return { kind: "empty" as const, title: "Project", updatedAt: now, empty: { text: "No workspace folder yet. Choose one in Settings, under Workspaces, and its files show here." }, glance: { text: "No folder", icon: "folder" } };
@@ -68,18 +71,23 @@ export function projectWidget(o: { name?: string | null; files: Changed[]; trunc
   const since = (ago: number) => { const from = dayStart(now, ago); return recent.filter((f) => f.mtime >= from).length; };
   const today = since(0), week = since(6);
   const more = o.truncated ? "+" : "";
-  const items = recent.slice(0, LIMIT).map((f) => {
-    const dir = dirname(f.path);
+  const { last } = o, row = (path: string, time: number) => {
+    const dir = dirname(path);
     return {
-      id: clip(f.path, 100), title: clip(basename(f.path), 80), ...(dir ? { subtitle: clip(dir, 80) } : {}), icon: iconOf(f.path), time: f.mtime,
-      private: true as const, open: { app: APP_ID, view: "main", params: { path: f.path } },
+      id: clip(path, 100), title: clip(basename(path), 80), ...(dir ? { subtitle: clip(dir, 80) } : {}), icon: iconOf(path), time,
+      private: true as const, open: { app: APP_ID, view: "main", params: { path } as { path: string; line?: number } },
     };
-  });
+  };
+  const items = recent.filter((f) => f.path !== last?.path).slice(0, last ? LIMIT - 1 : LIMIT).map((f) => row(f.path, f.mtime));
+  if (last) {
+    const it = row(last.path, last.at);
+    items.unshift({ ...it, title: `${clip(basename(last.path), 60)}, line ${last.line}`, subtitle: clip(`Your last edit${it.subtitle ? ` · ${it.subtitle}` : ""}`, 80), open: { ...it.open, params: { path: last.path, line: last.line } } });
+  }
   // The figure and its words read as one line: "4 changed today", "9 this week", "182 files".
   const head = today ? { value: today, subtitle: more ? "or more today" : "changed today" } : week ? { value: week, subtitle: more ? "or more this week" : "this week" } : { value: files.length, subtitle: files.length === 1 ? "file" : "files" };
   return {
     kind: "list" as const, title: name, ...head, updatedAt: now, items,
-    footer: { text: o.truncated ? "Large folder, so only part of it was looked at" : `${files.length} ${files.length === 1 ? "file" : "files"}`, open: { app: APP_ID, view: "main" } },
+    footer: { text: o.truncated ? "Large folder, so only part of it was looked at" : "Open the Editor", open: { app: APP_ID, view: "main" } },
     glance: { text: clip(today ? `${today}${more} changed today` : week ? `${week}${more} changed this week` : "No changes this week", 24), icon: "code" },
   };
 }
@@ -100,7 +108,7 @@ export function recentWidget(o: { stored: unknown; now?: number }) {
   });
   const more = files.length - items.length;
   return {
-    kind: "list" as const, title: "Recent files", value: files.length, subtitle: files.length === 1 ? "recent file" : "recent files", updatedAt: now, items,
+    kind: "list" as const, title: "Recent files", value: files.length, subtitle: files.length === 1 ? "file" : "files", updatedAt: now, items,
     footer: { text: more > 0 ? `${more} more in the Editor` : "Open the Editor", open: { app: APP_ID, view: "main" } },
     glance: { text: `${files.length} recent ${files.length === 1 ? "file" : "files"}`, icon: "code" },
   };

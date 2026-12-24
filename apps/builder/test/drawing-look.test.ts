@@ -11,7 +11,7 @@ import { revive } from "../src/core/edit";
 import worker from "../src/worker";
 
 const ICON = { hue: 200, layers: [{ role: "back", shapes: '<rect x="6" y="16" width="38" height="42" rx="12" fill="deep"/>' }, { role: "body", shapes: '<rect x="16" y="6" width="42" height="42" rx="12" fill="lit"/><circle cx="37" cy="27" r="8" fill="deep"/>' }] };
-const mode = (ground: string, raised: string, ink: string, accent: string, on: string) => ({ ground, raised, field: ground, wash: ground, hair: ink, ink, muted: ink, faint: ink, accent, "on-accent": on });
+const mode = (ground: string, raised: string, ink: string, accent: string, on: string) => ({ ground, raised, field: ground, wash: ground, hair: on === "#ffffff" ? "#d9dcc9" : "#333d2c", ink, muted: ink, faint: ink, accent, "on-accent": on });
 const THEME = { name: "Moss", radius: 1, light: mode("#f3f4e8", "#fcfdf4", "#23301c", "#3f6b2a", "#ffffff"), dark: mode("#141a10", "#1f281a", "#e8efdd", "#9cc97f", "#10160c") };
 /** The PNG's own width and height. */
 const sizeOf = (o: DrawingLookOutput) => { const b = Buffer.from((o.image ?? "").replace("data:image/png;base64,", ""), "base64"); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
@@ -23,7 +23,7 @@ describe("builder.drawing.look.v1", () => {
     const icon = await look({ kind: "icon", ...ICON });
     expect([icon.sound, icon.problems, sizeOf(icon)]).toEqual([true, [], [336, 368]]);
     const theme = await look({ kind: "theme", theme: THEME });
-    expect([theme.problems, sizeOf(theme)]).toEqual([[], [864, 288]]);
+    expect([theme.problems, sizeOf(theme)]).toEqual([[], [944, 312]]);
     const picture = await look({ kind: "picture", accent: "#0d7c74", shapes: '<circle cx="120" cy="80" r="50" fill="accent"/>' });
     expect(picture.sound).toBe(false);
     expect(picture.problems.join(" ")).toMatch(/a sign, not a scene/);

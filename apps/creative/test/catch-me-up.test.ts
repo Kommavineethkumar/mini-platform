@@ -48,8 +48,11 @@ describe("catch me up", () => {
     expect(lateSince([], me.id, live({ startedAt: 5 * MIN }), 20 * MIN)).toBe(5 * MIN);
     // Only just started: not late.
     expect(lateSince([], me.id, live({ startedAt: 19 * MIN }), 20 * MIN)).toBeNull();
-    const entries = [card("a", asha, 8 * MIN), card("b", ben, 15 * MIN), card("c", me, 16 * MIN)];
+    const entries = [card("a", asha, 8 * MIN), card("b", ben, 15 * MIN)];
     expect(lateSince(entries, me.id, null, 20 * MIN)).toBe(8 * MIN);
+    // You run it, or have written or voted in it (on another device, or before this one remembered): you were here before.
+    expect(lateSince([], me.id, live({ startedAt: 5 * MIN, hostIsMe: true }), 20 * MIN)).toBeNull();
+    expect(lateSince([...entries, card("c", me, 9 * MIN)], me.id, live({ startedAt: 5 * MIN }), 20 * MIN)).toBeNull();
     // Your own cards do not make a session busy.
     expect(lateSince([card("c", me, 16 * MIN), card("d", me, 17 * MIN)], me.id, null, 20 * MIN)).toBeNull();
   });

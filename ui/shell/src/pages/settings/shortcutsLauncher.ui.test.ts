@@ -42,12 +42,12 @@ describe("the launcher's rows in Shortcuts", () => {
     expect(rows()).toEqual([]);
   });
 
-  it("lists own commands and rows with an alias or a pin, by the launcher's names, and nothing twice", async () => {
+  it("lists own commands and rows with a word or a pin, by the launcher's names, and nothing twice", async () => {
     launcherSettings.value = { ...NO_LAUNCHER_SETTINGS, aliases: { [FIND]: "b" }, pins: ["command:openInbox"], commands: [{ id: "plan", title: "Plan my day", do: "ask", prompt: "x" }] };
     await mount();
     expect(rows().map((r) => r.dataset.cmd)).toEqual(["row:own:plan", `row:${FIND}`]);
     expect(rows()[1]!.textContent).toContain("Search my shelf");
-    expect(rows()[1]!.textContent).toContain("Alias: b");
+    expect(rows()[1]!.textContent).toContain("Your word: b");
   });
 
   it("records a key for the row its Actions menu named", async () => {

@@ -5,7 +5,8 @@ import { boundedHook } from "./hooks";
 import { coerceArguments } from "./tool-repair";
 import type { ActionInfo, AgentHooks, Mode, PermissionRule, RiskClass, Run } from "./types";
 
-export interface PreparedToolCall { cause?: import("./observability").StepCause; action: string; input: unknown; risk: RiskClass; mode: Mode; requiresApproval: boolean }
+/** `mustAsk`: a hook asked for the person's yes, so a permission they gave for good does not answer it. */
+export interface PreparedToolCall { mustAsk?: true; cause?: import("./observability").StepCause; action: string; input: unknown; risk: RiskClass; mode: Mode; requiresApproval: boolean }
 export type GateResult = { kind: "ready"; call: PreparedToolCall } | { kind: "denied"; call: PreparedToolCall; reason: string };
 
 /** Validate the JSON schema subset used by action and virtual-tool contracts. */
@@ -60,9 +61,9 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
     const risk = ctx.action === "agent.bash_background.v1" ? classifyActionRisk("host.process.run", { sideEffect: "external" }, call.input) : call.risk;
     const h = await boundedHook(() => ctx.hooks?.beforeToolCall?.({ mode: call.mode, action: call.action, input: call.input, risk, run: ctx.run }), ctx.signal, ctx.hooks?.callbackTimeoutMs);
     if (ctx.signal?.aborted) return deny("The task was stopped.");
-    if (h && (h.input !== undefined || h.decision === "deny")) call.cause = { kind: "hook", ref: h.hookId, text: h.reason };
-    if (h?.decision === "deny") return deny(h.reason ? `Blocked by a hook: ${h.reason}` : `A hook blocked ${call.action}.`);
-    if (h?.decision === "ask") { call.mode = minMode(call.mode, "ask"); call.requiresApproval = true; }
+    if (h && (h.input !== undefined || h.decision === "deny" || (h.decision === "ask" && h.hookId))) call.cause = { kind: "hook", ref: h.hookId, text: h.reason };
+    if (h?.decision === "deny") return deny(h.reason ? `${h.hookId ? "Stopped by an automatic check" : "Blocked by a hook"}: ${h.reason}` : `A hook blocked ${call.action}.`);
+    if (h?.decision === "ask") { call.mode = minMode(call.mode, "ask"); call.requiresApproval = true; call.mustAsk = true; }
     if (h?.input !== undefined) call.input = h.input;
     call.risk = classifyActionRisk(call.action, ctx.info, call.input);
     if (ctx.hooks?.beforeToolCall && !validateArguments(call.input, ctx.schema)) return deny("Tool arguments do not match the tool schema.");
@@ -82,6 +83,6 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
 
 export function virtualActionId(name: string): string {
   if (BG_NAMES.has(name)) return `agent.${name}.v1`;
-  const ids: Record<string, string> = { agent_status: "agent.status.v1", agent_cancel: "agent.cancel.v1", agent_send: "agent.send.v1", agent_wait: "agent.wait.v1", delegate: "agent.delegate.v1", delegate_parallel: "agent.delegate.v1", handoff_to_bot: "agent.handoff.v1", submit_plan: "agent.plan.submit.v1", submit_task_graph: "agent.task_graph.submit.v1", submit_review: "agent.review.submit.v1" };
+  const ids: Record<string, string> = { agent_status: "agent.status.v1", agent_cancel: "agent.cancel.v1", agent_send: "agent.send.v1", agent_wait: "agent.wait.v1", delegate: "agent.delegate.v1", delegate_parallel: "agent.delegate.v1", handoff_to_bot: "agent.handoff.v1", submit_plan: "agent.plan.submit.v1", start_plan: "agent.plan.start.v1", check_plan: "agent.plan.check.v1", submit_task_graph: "agent.task_graph.submit.v1", submit_review: "agent.review.submit.v1" };
   return ids[name] ?? `agent.${name.replace(/_/g, ".")}.v1`;
 }

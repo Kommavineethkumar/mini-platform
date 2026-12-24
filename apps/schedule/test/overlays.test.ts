@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MiniApiError } from "@mini/sdk";
 import {
-  DEFAULT_SHOWN, boardOverlays, dueMinuteOf, capitalOverlays, focusOverlays, notesOverlays, gatherOverlays, installedApps, isTimed, overlaysOnDay, parseShown,
+  DEFAULT_SHOWN, boardOverlays, dueMinuteOf, capitalOverlays, focusOverlays, notesOverlays, gatherOverlays, installedApps, isTimed, overlaysOnDay, parseShown, withoutPutHere,
   type OverlayClient, type OverlayItem, type Shown,
 } from "../src/overlays";
 
@@ -25,6 +25,17 @@ const board = {
 };
 const digests = { digests: [{ id: "d1", title: "Write spec", startedAt: iso(at(5, 9)), completedAt: iso(at(5, 9, 50)), focusedMin: 45 }] };
 const hours = { hours: [{ id: "h1", date: "2024-02-05", startTime: "09:30", intention: "Plan the week", status: "planned" }] };
+
+describe("a Capital hour that is on the schedule itself", () => {
+  const items = capitalOverlays(hours) ?? [], event = (over: object = {}) => ({ value: { title: "Plan the week", kind: "build" as const, start: at(5, 9, 30), end: at(5, 10, 30), host: { id: "u", name: "U" }, attendees: [], about: { app: "dev.mini.capital", task: "h1", title: "Plan the week" }, ...over } });
+  it("is drawn once, as the event, while both are at the same time", () => {
+    expect(withoutPutHere(items, [event()])).toEqual([]);
+    // Moved in one of them, for another app, or an event of the person's own: both are drawn.
+    expect(withoutPutHere(items, [event({ start: at(5, 8, 30) })])).toHaveLength(1);
+    expect(withoutPutHere(items, [event({ about: { app: "dev.mini.teamboard", task: "h1", title: "x" } })])).toHaveLength(1);
+    expect(withoutPutHere(items, [event({ about: undefined })])).toHaveLength(1);
+  });
+});
 
 describe("parseShown", () => {
   it("takes what was remembered and the default for the rest", () => {

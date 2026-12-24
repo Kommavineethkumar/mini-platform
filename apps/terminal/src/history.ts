@@ -11,7 +11,8 @@ export const HISTORY_LIMIT = 200;
 const MAX_LINE = 2000;
 
 const NAMES = "TOKEN|PASSWORD|PASSWD|SECRET|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL";
-const SECRET_ASSIGN = new RegExp(`[A-Za-z0-9_.-]*(?:${NAMES})[A-Za-z0-9_.-]*\\s*=`, "i");
+// Nothing before the name: a run of name characters there says nothing more, and made a line of such words take seconds to read.
+const SECRET_ASSIGN = new RegExp(`(?:${NAMES})[A-Za-z0-9_.-]*\\s*=`, "i");
 const SECRET_FLAG = /(?:^|\s)--(?:password|passwd|token|secret|api-?key)(?:[=\s]|$)/i;
 const SECRET_HEADER = /\bauthorization\s*:|\bbearer\s/i;
 const URL_CREDS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i;

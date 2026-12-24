@@ -27,7 +27,8 @@ export interface HelperOptions {
 
 export type HelperState =
   | { phase: "idle" }
-  | { phase: "starting" }
+  /** `note` is a plain sentence while Mini first downloads the language the program needs, with how far it is. */
+  | { phase: "starting"; note?: string }
   /** `proxy` is the path on the host that reaches the helper (`/api/v1/service/{app}/{id}`); use `fetch`, `url` or `wsUrl`. */
   | { phase: "ready"; proxy: string; port: number }
   /** `message` is a plain sentence. `logTail` is the last output of the program ("" when it printed nothing). */
@@ -127,6 +128,16 @@ export function createHelper(host: HelperHost, options: HelperOptions): Helper {
 
   async function launch(): Promise<void> {
     set({ phase: "starting" });
+    for (;;) {
+      const wait = await attempt();
+      if (!wait || disposed) return;
+      set({ phase: "starting", note: wait });
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+
+  /** One start. Answers a sentence when Mini is still getting the program's language: ask again. */
+  async function attempt(): Promise<string | undefined> {
     try {
       const args: Record<string, unknown> = { id, command };
       if (options.args) args.args = options.args;
@@ -138,8 +149,10 @@ export function createHelper(host: HelperHost, options: HelperOptions): Helper {
       }
       set({ phase: "ready", proxy: service.proxy, port: service.port });
     } catch (e) {
+      if (e instanceof MiniApiError && isRecord(e.detail) && e.detail.reason === "getting_ready") return e.message;
       set({ phase: "failed", ...describeStartFailure(command, e) });
     }
+    return undefined;
   }
 
   async function halt(): Promise<void> {
@@ -153,6 +166,7 @@ export function createHelper(host: HelperHost, options: HelperOptions): Helper {
   // An exit the app did not ask for. The event carries the exit code; the output comes from `status`.
   const offExit = host.on("service.exited", (e) => {
     if (e.id !== id || e.expected === true || current.phase !== "ready") return;
+    if (typeof e.proxy === "string" && e.proxy !== current.proxy) return; // the same helper in another workspace
     const code = typeof e.code === "number" ? ` (exit code ${e.code})` : "";
     const base = { phase: "failed" as const, message: `${command} stopped unexpectedly${code}.`, logTail: "" };
     set(base);

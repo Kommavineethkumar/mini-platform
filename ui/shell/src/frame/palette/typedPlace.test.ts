@@ -13,6 +13,12 @@ describe("readPlace", () => {
     expect(read("In Files  tax invoice 2025")).toEqual(["files", "tax invoice 2025"]);
     for (const w of ["tabs", "chats", "tasks", "history", "bookmarks", "settings", "apps"]) expect(read(`in ${w} x`), w).toEqual([w, "x"]);
   });
+  it("takes either word for Creative's sessions, while Creative is on", () => {
+    expect([read("in sessions retro"), read("in creative retro")]).toEqual([["sessions", "retro"], ["sessions", "retro"]]);
+    expect(readPlace("in sessions retro", placesNow([]))).toBeNull();
+    expect(readPlace("in sessions retro", placesNow([], (id) => id === "dev.mini.creative"))?.place.kinds).toEqual(["live"]);
+    expect(offeredPlaces("in cr", all).map((p) => p.label)).toEqual(["Creative sessions"]);
+  });
   it("takes it as soon as the word is finished", () => {
     expect(read("in notes ")).toEqual(["notes", ""]);
     expect(read("notes: ")).toEqual(["notes", ""]);
@@ -34,7 +40,7 @@ describe("offeredPlaces", () => {
     expect(offer("in ")).toHaveLength(PLACE_OFFERS);
     expect(offer("in ")[0]).toBe("notes");
     expect(offer("in no")).toEqual(["notes"]);
-    expect(offer("in t")).toEqual(["tabs", "tasks"]);
+    expect(offer("in t")).toEqual(["tabs", "tasks", "team"]);
     expect(offer("in notes")).toEqual(["notes"]);
   });
   it("offers nothing for words that become none", () => {
@@ -56,6 +62,7 @@ it("says what a place has not got, and only once it has looked", () => {
 });
 
 it("has one place for each word, and a name for each", () => {
-  expect(new Set(all.map((p) => p.word)).size).toBe(all.length);
+  const words = all.flatMap((p) => [p.word, ...(p.also ? [p.also] : [])]);
+  expect(new Set(words).size).toBe(words.length);
   for (const p of all) expect(!!p.scope !== !!p.kinds?.length, p.word).toBe(true);
 });

@@ -117,6 +117,41 @@ describe("what a person types", () => {
   });
 });
 
+describe("a bill that comes once", () => {
+  const once = (i: BillInput = {}, today = TODAY) => make({ name: "School fee", amount: 20_000, howOften: "once", next: "2027-01-10", ...i }, today);
+  it("has one payment, and is over after it", () => {
+    const b = once();
+    expect(dates(b, "2026-01-01", "2036-01-01")).toEqual(["2027-01-10"]);
+    expect(row(b)).toMatchObject({ howOften: "once", group: "later", next: "2027-01-10", perYear: 20_000 });
+    expect(row(b, "2027-01-10")).toMatchObject({ group: "soon", when: "today" });
+    expect(row(b, "2027-01-11")).toMatchObject({ group: "over", when: "paid 10 Jan", amount: 20_000 });
+    expect(row(b, "2029-01-11")).toMatchObject({ group: "over", when: "paid 10 Jan 2027", amount: 20_000 });
+    expect(costs([row(b)], INR).total).toBe(20_000);
+    expect(readBill(JSON.parse(JSON.stringify(b)), INR)).toEqual(b);
+  });
+  it("waits when it is paid by hand, also from the past, and says when it was paid", () => {
+    const b = once({ payMyself: true, next: "2026-12-20" });
+    expect(row(b)).toMatchObject({ group: "to-pay", when: "was due 20 Dec" });
+    const paid = payBill(b, {}, INR, TODAY).bill;
+    expect(row(paid)).toMatchObject({ group: "over", when: "paid 24 Dec" });
+    expect(() => payBill(paid, {}, INR, TODAY)).toThrow("has no payment to mark");
+    const early = payBill(once({ payMyself: true }), {}, INR, TODAY).bill;
+    expect(row(early)).toMatchObject({ group: "over", when: "paid 24 Dec" });
+    expect(row(payBill(paid, { date: "2026-12-20", paid: false }, INR, TODAY).bill).group).toBe("to-pay");
+  });
+  it("can become one that comes again and again, and back, and changes its day and amount", () => {
+    expect(dates(edit(once(), { howOften: "1 month" }), TODAY, "2027-03-01")).toEqual(["2027-01-10", "2027-02-10"]);
+    expect(dates(edit(make(), { howOften: "once" }), TODAY, "2027-12-31")).toEqual(["2026-12-27"]);
+    const moved = edit(once(), { next: "2027-01-20", amount: 21_000 });
+    expect([dates(moved, TODAY, "2030-01-01"), amounts(moved, TODAY, "2030-01-01")]).toEqual([["2027-01-20"], [21_000]]);
+    expect(dates(edit(once(), { next: "2027-01-05" }), TODAY, "2030-01-01")).toEqual(["2027-01-05"]);
+  });
+  it("needs its day", () => {
+    expect(parseRhythm("Just once")).toMatchObject({ once: true });
+    expect(() => once({ next: undefined })).toThrow("Say on which day it is due.");
+  });
+});
+
 describe("a price that changes", () => {
   const b = make({ next: "2026-01-05", amount: 499 });
   it("keeps the old one for the payments before", () => {

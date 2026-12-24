@@ -21,19 +21,19 @@
 .cmp-key { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: var(--r-xs); font-family: var(--mono); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .cmp-key.left { background: var(--danger-wash); color: var(--danger-ink); }
 .cmp-key.right { background: var(--ok-wash); color: var(--ok-ink); }
-.cmp-facts { overflow: hidden; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-facts { overflow: hidden; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: var(--lh); text-overflow: ellipsis; white-space: nowrap; }
 .cmp-note { display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--ink2); font-size: var(--fs-sm); }
 .cmp-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .cmp-answer { flex: 1 1 18rem; min-width: 0; }
-.cmp-answer h3 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }
-.cmp-answer p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.cmp-answer h3 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.cmp-answer p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 .cmp-tools { display: flex; flex: none; align-items: center; gap: var(--sp-2); }
 .cmp-steps { display: flex; align-items: center; }
 .cmp-count { min-width: 3.5em; padding-right: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: right; }
 
 .cmp-body { flex: 0 1 auto; min-height: 0; overflow: auto; border-radius: var(--r-md); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: hairline ring */ }
 .cmp-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.cmp-text { padding: var(--sp-15) 0; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; }
+.cmp-text { padding: var(--sp-15) 0; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-loose); }
 .cmp-row { display: grid; grid-template-columns: 4.5ch 3ch minmax(0, 1fr) 4.5ch 3ch minmax(0, 1fr); }
 .cmp-n, .cmp-sign { color: var(--muted); text-align: right; user-select: none; }
 .cmp-n { padding-left: var(--sp-1); font-variant-numeric: tabular-nums; }

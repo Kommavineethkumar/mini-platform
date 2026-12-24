@@ -28,7 +28,7 @@ export interface ModelCheckHost {
 }
 
 export const NO_CHECK: Record<NoCheck, string> = {
-  bot: "Use the Test Bench in Bot Studio to try a bot on another model.",
+  bot: "Use the Test Bench in the bot's settings to try a bot on another model.",
   no_messages: "There is no finished message here to try again. You can still switch.",
   changes_files: "This chat changes files, so running its messages again would not be a fair test. You can still switch.",
   local_agent: "An outside agent works with its own tools, so Mini can't try it without real changes. You can still switch.",

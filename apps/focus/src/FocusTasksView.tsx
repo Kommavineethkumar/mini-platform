@@ -1,9 +1,9 @@
 // Start from your tasks (Labs): the list under the Start button. And the link from a block to the task it came from, picked
 // from that list or handed over by another app, which works whether or not the lab is on.
 import { mini } from "@mini/sdk";
-import { LinkButton } from "@mini/kit";
+import { Disclosure, LinkButton, listStep } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { actionIds, dueWords, FIRST_TASKS, LINK_KEY, linkTo, MORE_TASKS, offeredTasks, parseLink, placeOf, samePlace, personalPlace, TASKS_ACTION, type OfferedTask, type TaskLink, type TaskPlace } from "./focusTasks";
+import { actionIds, dueWords, FIRST_TASKS, LINK_KEY, linkOf, linkTo, MORE_TASKS, offeredTasks, parseLink, placeOf, samePlace, personalPlace, TASKS_ACTION, type OfferedTask, type TaskLink, type TaskPlace } from "./focusTasks";
 import { changeKey, readKey } from "./store";
 
 export const here = (): TaskPlace | undefined => placeOf(mini.context);
@@ -11,11 +11,13 @@ export const here = (): TaskPlace | undefined => placeOf(mini.context);
 type Read = { kind: "none" } | { kind: "failed" } | { kind: "tasks"; tasks: OfferedTask[]; place: TaskPlace };
 
 /** The person's own open tasks. Mounted only while no block runs, so nothing is asked during one. */
-export function FocusTasks(props: { pickedId?: string; disabled: boolean; onPick: (task: OfferedTask, place: TaskPlace) => void }) {
+export function FocusTasks(props: { pickedId?: string; disabled: boolean; /** One row until it is opened: something else speaks under the timer (underTimer.ts). */ folded?: boolean; /** Tasks another card shows already. */ hidden?: (task: OfferedTask) => boolean; /** Another number after Focus changed a task: the list is read again. */ changed?: number; onPick: (task: OfferedTask, place: TaskPlace) => void }) {
   const [read, setRead] = useState<Read>({ kind: "none" });
   const [shown, setShown] = useState(FIRST_TASKS);
   const turn = useRef(0);
   const list = useRef<HTMLUListElement>(null);
+  /** The task Tab comes to: the list is one stop, and the arrow keys go from task to task. */
+  const [at, setAt] = useState<string>();
   // "Show more" may leave with the press, so focus goes to the first task it brought in.
   const focusAt = useRef<number>();
   useLayoutEffect(() => {
@@ -50,26 +52,43 @@ export function FocusTasks(props: { pickedId?: string; disabled: boolean; onPick
     return () => { turn.current++; offContext(); offVisible(); };
   }, []);
 
+  const seen = useRef(props.changed);
+  useEffect(() => { if (seen.current !== props.changed) { seen.current = props.changed; void load(); } }, [props.changed]);
+
   if (read.kind === "none") return null;
   if (read.kind === "failed") return <p class="lab-line">Your Team board tasks could not be read. <LinkButton size="inline" onClick={() => void load()}>Try again</LinkButton></p>;
   if (read.tasks.length === 0) return <p class="lab-line">{personalPlace(read.place) ? "No open tasks on your board." : "No open tasks are assigned to you on the Team board."}</p>;
-  const now = Date.now(), rest = read.tasks.length - shown;
+  const tasks = props.hidden ? read.tasks.filter((t) => !props.hidden?.(t)) : read.tasks;
+  if (tasks.length === 0) return null;
+  const now = Date.now(), rest = tasks.length - shown;
+  const drawn = tasks.slice(0, shown), stop = [at, props.pickedId].find((id) => drawn.some((t) => t.id === id)) ?? drawn[0]?.id;
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>("button") ?? [])], to = listStep(e.key, rows.indexOf(e.target as HTMLElement), rows.length);
+    if (to === null) return;
+    e.preventDefault();
+    rows[to]?.focus();
+  };
   const showMore = () => { focusAt.current = shown; setShown(shown + MORE_TASKS); };
-  return <section class="lab-tasks" aria-labelledby="focus-tasks-h">
-    <h3 id="focus-tasks-h">Your open tasks</h3>
-    <ul ref={list}>
-      {read.tasks.slice(0, shown).map((t) => <li key={t.id}>
-        <button type="button" class="lab-task" disabled={props.disabled} aria-pressed={props.pickedId === t.id} title={t.title} onClick={() => props.onPick(t, read.place)}>
+  const body = <>
+    <ul ref={list} onKeyDown={onKeyDown}>
+      {drawn.map((t) => <li key={t.id}>
+        <button type="button" class="lab-task" tabIndex={t.id === stop ? 0 : -1} onFocus={() => setAt(t.id)} disabled={props.disabled} aria-pressed={props.pickedId === t.id} title={t.title} onClick={() => props.onPick(t, read.place)}>
           <span class="lab-task-t">{t.title}</span>
           <span class="lab-task-m">{[t.due ? dueWords(t.due, now) : "", t.column].filter(Boolean).join(" · ")}</span>
         </button>
       </li>)}
     </ul>
     {rest > 0 && <LinkButton tone="muted" onClick={showMore}>Show more</LinkButton>}
+  </>;
+  if (props.folded) return <Disclosure class="lab-tasks-fold" title={<>Your open tasks <span class="planned-count">{tasks.length}</span></>}><div class="lab-tasks">{body}</div></Disclosure>;
+  return <section class="lab-tasks" aria-labelledby="focus-tasks-h">
+    <h3 id="focus-tasks-h">Your open tasks</h3>
+    {body}
   </section>;
 }
 
-type Block = { startedAt?: string; status: string };
+type Block = { startedAt?: string; status: string; linkedTaskId?: string; linkedPlace?: unknown };
 
 /**
  * The task the current block came from. `pick` notes the task whose title fills the intention; `fromPick` gives it back at the
@@ -115,8 +134,8 @@ export function useTaskLink(workspace: string | undefined, block: Block | undefi
       setHeld({ workspace, link: next });
       changeKey(mini, LINK_KEY, workspace, () => next).catch(() => { /* offered while Focus stays open */ });
     },
-    /** The task of the block that just finished, to open it. */
-    finished: link && state === "yours" && block?.status === "completed" ? link : undefined,
+    /** The task of the block that just finished: the one picked here, else the one the block was started with. */
+    finished: block?.status === "completed" ? (link && state === "yours" ? link : linkOf(block, workspace ? here() : undefined)) : undefined,
   };
 }
 

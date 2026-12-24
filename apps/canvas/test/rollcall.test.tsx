@@ -96,6 +96,19 @@ describe("the Roll call list", () => {
     expect(follow).toHaveBeenCalledTimes(1);
   });
 
+  it("counts a teammate with two windows once, and two people of one name twice; the list has every window", () => {
+    const twice = rollOf([
+      { id: "ben", session: "b1", name: "Ben" }, { id: "ben", session: "b2", name: "Ben" }, { id: "ben-2", session: "b3", name: "Ben" },
+    ], () => null, NOW);
+    act(() => { render(<RollCall rows={twice} go={vi.fn()} />, host); });
+    const open = host.querySelector(".rollcall-open") as HTMLButtonElement;
+    expect(open.getAttribute("aria-label")).toBe("2 people here, show who and where");
+    expect(open.querySelectorAll(".peer-chip")).toHaveLength(2);
+    expect(open.querySelector(".rollcall-count")?.textContent).toBe("2 here");
+    act(() => { open.click(); });
+    expect(host.querySelectorAll(".rollcall-row")).toHaveLength(3);
+  });
+
   it("distinguishes Roll Call actions for the same name by place, then visible order", () => {
     const go = vi.fn(), follow = vi.fn();
     const together = rollOf([

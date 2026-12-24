@@ -1,9 +1,12 @@
-// The column at the right of the terminal that a Labs list opens in (CommandsPanel, ProblemsPanel): a heading, a close button and
+// The column at the right of the terminal that a list opens in (CommandsPanel, ProblemsPanel, SharedPanel): a heading, a close button and
 // a body. In a wide window it takes the place of the Sessions list; in a narrow one it lies over the terminal (sidePanel.css).
-import { IconButton, listStep } from "@mini/kit";
+import { IconButton, ago, listStep } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import "./sidePanel.css";
+
+/** `ago` for the middle of a line: "just now", "yesterday". */
+export const since = (ms: number, now: number) => ago(ms, now).replace(/^(?:Just now|Yesterday)$/, (s) => s.toLowerCase());
 
 /** A folder or file over its rows. A long one gives up its middle: where it starts and its last two names tell it from the others. */
 export function PathHead({ path, tip = path }: { path: string; tip?: string }) {

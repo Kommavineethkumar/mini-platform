@@ -102,7 +102,10 @@ it("the table names each row by its task", async () => {
 it("the timeline names its rows, and says a task is blocked or done", async () => {
   const tasks = [task({ blocked: true, blockedBy: [{ id: "x", title: "Sign", done: false }] } as Partial<Task>), task({ id: "t2", title: "Book room", column: "done", due: "2026-12-04" })];
   await show(<TimelineView tasks={tasks} milestones={[]} columns={columns} doneColumn="done" today="2026-12-03" selected={null} onOpen={() => {}} onOpenMilestone={() => {}} />);
-  await act(async () => { root.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1]?.click(); });
+  const by = () => [...root.querySelectorAll('[role="radiogroup"][aria-label="Group the timeline by"] [role="radio"]')].map((b) => `${words(b)} ${b.getAttribute("aria-checked")}`);
+  expect(by()).toEqual(["Milestone true", "Status false"]);
+  await act(async () => { root.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1]?.click(); });
+  expect(by()).toEqual(["Milestone false", "Status true"]);
   const rows = [...root.querySelectorAll('.tl-row[role="group"]')].map((r) => r.getAttribute("aria-label"));
   expect(rows).toContain("To do");
   const said = [...root.querySelectorAll(".tl-pill")].map((b) => b.getAttribute("aria-label"));

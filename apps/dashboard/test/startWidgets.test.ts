@@ -163,7 +163,7 @@ describe("dashboard.widgets.read.v1 with the Dashboard closed for a while", () =
     expect(card.privacy).toBe("private");
     expect(JSON.stringify(card.data)).not.toContain("OLD COPY");
     expect(card.data.kind).toBe("list");
-    expect(calls).toContainEqual(["activity.read", "list", { limit: 30 }]);
+    expect(calls).toContainEqual(["activity.read", "list", { limit: 200 }]);
   });
 
   it("builds it fresh even when the note's copy is still young, and keeps the Dashboard's order and the card's look", async () => {

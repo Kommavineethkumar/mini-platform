@@ -229,7 +229,7 @@ describe("Start fresh in the bot's menu", () => {
     const { c } = await setup();
     await header(c);
     await openMenu();
-    expect(items().map((b) => b.textContent?.trim())).toEqual(["Start fresh", "Edit profile", "Open Bot Studio", "Duplicate", "Export", "Delete"]);
+    expect(items().map((b) => b.textContent?.trim())).toEqual(["Start fresh", "Edit profile", "Open bot settings", "Duplicate", "Export", "Delete"]);
     expect(item("Start fresh")?.disabled).toBe(true);
   });
 

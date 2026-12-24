@@ -115,9 +115,11 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
   const item: ViewItem = { id: spec.id ?? newId(), appId: spec.appId, viewId: spec.viewId, slot: target, params: spec.params };
 
   if (slot === "full-page") {
-    const closed = l.items.filter((i) => i.slot === "pane");
-    const rest = l.items.filter((i) => i.slot !== "pane");
-    return { layout: { ...l, mode: 1, items: [item, ...rest] }, id: item.id, closed };
+    const panes = l.items.filter((i) => i.slot === "pane"), rest = l.items.filter((i) => i.slot !== "pane");
+    // One that is on screen stays the frame it is, with what is being written in it, and takes the new params.
+    const here = spec.newInstance ? undefined : panes.find((i) => i.id === opts.focusedId && same(i, spec)) ?? panes.find((i) => same(i, spec));
+    const shown = here && (spec.params === undefined ? here : { ...here, params: spec.params });
+    return { layout: { ...l, mode: 1, items: [shown ? stripCol(shown) : item, ...rest] }, id: (here ?? item).id, closed: panes.filter((i) => i !== here) };
   }
   if (target !== "pane") {
     const prev = l.items.find((i) => i.slot === target);

@@ -1,0 +1,22 @@
+/* "Ask people to read this" (labs): the mark on a row, the line over the note, the count in the status bar, the list and the sheet. */
+.notes .item .asked { display: inline-flex; flex: none; color: var(--accent-text); }
+.notes .reads-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.notes .reads-line > svg { flex: none; }
+.notes .reads-words { min-width: 0; color: var(--ink2); overflow-wrap: anywhere; }
+.notes.compact .reads-line { padding-inline: var(--sp-4); }
+.reads-hint { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.reads-why { color: var(--danger-ink); }
+.notes .foot .reads-count { flex: none; border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; }
+.notes .foot .reads-count:hover { color: var(--ink); text-decoration: underline; }
+.notes .foot .reads-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.reads-list { list-style-type: ""; margin: 0 0 var(--sp-3); padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.reads-list li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit); }
+.reads-who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.reads-name { font-size: var(--fs-body); color: var(--ink); overflow-wrap: anywhere; }
+.reads-state { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.reads-list li[data-state="read"] .reads-state svg { color: var(--ok-ink); }
+.reads-ask { display: flex; flex-direction: column; gap: var(--sp-35); }
+.reads-pick { min-inline-size: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.reads-pick legend { padding: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.reads-day { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+@media (forced-colors: active) { .notes .item .asked { color: CanvasText; } }

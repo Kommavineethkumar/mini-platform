@@ -5,7 +5,8 @@
 // What it can do is narrow on purpose: one Only me event, no people, no repeat, no live session, nothing changed or deleted.
 //
 // An app that sets time aside for a task of its own (Board's "Plan time") also says which one (`about`, model.ts), and may take
-// that one event back with schedule.event.undo.v1, only while it is exactly as it was added.
+// that one event back with schedule.event.undo.v1, only while it is exactly as it was added. The person who had an event added here
+// (from Mini's bar, from their phone) may take it back the same way: the answer tells them how.
 import { LIMITS, MINUTE, DAY_MINUTES, atMinute, dayFromKey, eventProblem, isAbout, type EventAbout, type Person, type ScheduleEvent } from "./model";
 import { localStamp } from "./agentEvents";
 import { waitForScreen } from "./joinAction";
@@ -14,6 +15,7 @@ import { clean } from "./reminders";
 import { TypedLine, eventFromLine } from "./typedAsk";
 import type { Asker } from "./about";
 import { CollabConflictError, type CollabRoom } from "@mini/sdk";
+import { undoIs, undoOffered } from "./whoseUndo";
 
 export const CREATE_ACTION = "schedule.event.create.v1";
 export const UNDO_ACTION = "schedule.event.undo.v1";
@@ -30,6 +32,8 @@ export interface CreateAnswer {
   reminders?: "off";
   /** Only for an event with `about`: what schedule.event.undo.v1 needs to tell that it is still as it was added. */
   version?: number;
+  /** For the person who asked: how to take it back (docs/CONTRACT.md "Undo from the bar"). */
+  undo?: { action: string; input: { id: string; version: number }; title: string };
   message?: string;
 }
 
@@ -154,13 +158,16 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
 
 const writing = new Set<string>();
 
-/** The last event written here, for the notice that says so and its Undo. An undo removes only the version this wrote. */
-let last: { id: string; value: ScheduleEvent; takeBack: () => Promise<void> } | null = null;
+/** The last event written here, for the notice that says so. An undo removes only the version this wrote. */
+interface Added { id: string; value: ScheduleEvent; version?: number; takeBack: () => Promise<void> }
+let last: Added | null = null;
+/** The one the typed line's notice is about. Events other apps add are never taken back by that Undo. */
+let typed: Added | null = null;
 
 async function write(room: AskRoom, value: ScheduleEvent, d: AskDeps): Promise<CreateAnswer> {
   const id = d.newId();
   const saved = await room.update(id, value, { ifSeq: 0 });
-  last = { id, value, takeBack: async () => { await room.remove?.(id, { ifSeq: saved.seq }); } };
+  last = { id, value, ...(saved.pending ? {} : { version: saved.seq }), takeBack: async () => { await room.remove?.(id, { ifSeq: saved.seq }); } };
   const said = [saved.pending ? QUEUED : "", d.remindersOn ? "" : REMINDERS_OFF].filter(Boolean);
   return {
     created: true, id, title: value.title, start: localStamp(value.start), end: localStamp(value.end), where: "Only me",
@@ -172,6 +179,15 @@ async function write(room: AskRoom, value: ScheduleEvent, d: AskDeps): Promise<C
 
 // ------------------------------------------------------------------ taking it back
 
+/** Whether it is the person asking: not an app, and not an assistant at work for them. */
+export const isPerson = (actor: Asker | undefined, task?: string): boolean => actor?.kind === "user" && !task;
+
+/** The answer with what the person needs to take the event back: how to, or for a typed line, whose notice has its own Undo, only the version. */
+export function withWayBack(answer: CreateAnswer, typed = false): CreateAnswer {
+  if (!answer.created || !last || last.id !== answer.id || last.version === undefined) return answer;
+  return { ...answer, version: last.version, ...(typed ? {} : { undo: { action: UNDO_ACTION, input: { id: last.id, version: last.version }, title: "Take it off your schedule" } }) };
+}
+
 export interface UndoAnswer { removed: boolean; message?: string }
 /** The part of a collab room it needs. */
 export type UndoRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "remove">;
@@ -182,12 +198,13 @@ const NOT_UNDONE = "Could not take that event off your schedule. Try again.";
 
 /**
  * Takes back the event an app added for one of its own tasks, only while it is as it was added (`version`). `app` is who the
- * host says is asking. An event of any other kind reads as not there, so nothing is said about it.
+ * host says is asking, null for the person, who takes back one that is for nobody's task. An event of any other kind reads as not
+ * there, so nothing is said about it.
  */
-export async function undoAsked(input: unknown, app: string, room: UndoRoom | null): Promise<UndoAnswer> {
+export async function undoAsked(input: unknown, app: string | null, room: UndoRoom | null): Promise<UndoAnswer> {
   if (!room) return { removed: false, message: NO_ROOM_UNDO };
   const { id, version } = isRecord(input) ? input : { id: undefined, version: undefined };
-  const entry = room.entries().find((e) => e.id === id && e.value.about?.app === app);
+  const entry = room.entries().find((e) => e.id === id && (e.value.about?.app ?? null) === app);
   if (!entry) return { removed: false, message: GONE };
   if (entry.seq !== version || entry.pending) return { removed: false, message: CHANGED_SINCE };
   try { await room.remove(entry.id, { ifSeq: entry.seq }); }
@@ -195,14 +212,14 @@ export async function undoAsked(input: unknown, app: string, room: UndoRoom | nu
   return { removed: true };
 }
 
-export type Undoer = (input: unknown, app: string) => Promise<UndoAnswer | null>;
+export type Undoer = (input: unknown, app: string | null) => Promise<UndoAnswer | null>;
 let undoer: Undoer | null = null;
 export const bindUndoer = (fn: Undoer | null): void => { undoer = fn; };
 
-/** Answers the action, waiting for the screen like `runCreate`. Only an app may ask, and only about its own events. */
-export async function runUndo(input: unknown, actor: Asker | undefined, waitMs = 4000, pollMs = 50): Promise<UndoAnswer> {
-  const app = actor?.kind === "app" ? actor.appId : undefined;
-  if (!app) return { removed: false, message: "Only the app that added an event can take it back." };
+/** Answers the action, waiting for the screen like `runCreate`. An app asks about its own events, the person about those added for them. */
+export async function runUndo(input: unknown, actor: Asker | undefined, waitMs = 4000, pollMs = 50, task?: string): Promise<UndoAnswer> {
+  const app = isPerson(actor, task) ? null : actor?.kind === "app" && !task ? actor.appId : undefined;
+  if (app === undefined) return { removed: false, message: "Only you, or the app that added an event, can take it back." };
   const waited = await waitForScreen(() => (undoer ? undoer(input, app) : Promise.resolve(null)), waitMs, pollMs);
   if ("answer" in waited) return waited.answer;
   return { removed: false, message: "failed" in waited ? NOT_UNDONE : "Schedule is still opening. Try again in a moment." };
@@ -241,14 +258,15 @@ export type Say = (text: string, undo?: boolean) => void;
 export async function addTyped(line: TypedLine, words: (e: ScheduleEvent) => string, say: Say, waitMs?: number, pollMs?: number): Promise<CreateAnswer> {
   const answer = await runCreate(line, waitMs, pollMs);
   if (!answer.created) throw Object.assign(new Error(answer.message ?? "Could not add that event. Try again."), { code: "invalid_input" });
-  if (last && last.id === answer.id) say(words(last.value), true);
+  if (last && last.id === answer.id) { typed = last; undoOffered("typed"); say(words(last.value), true); }
   return answer;
 }
 
 /** The Undo of the last typed event. Once: a second press finds nothing to take back. */
 export async function takeBackTyped(say: Say): Promise<void> {
-  const it = last;
-  last = null;
+  if (!undoIs("typed")) return;
+  const it = typed;
+  typed = null;
   if (!it) return;
   try { await it.takeBack(); say("Taken off your schedule"); }
   catch { say("That event was changed since, so it was left on your schedule."); }

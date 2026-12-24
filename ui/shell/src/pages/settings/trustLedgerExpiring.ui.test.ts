@@ -55,7 +55,7 @@ const said = () => root.querySelector('[role="status"].tl-said')?.textContent;
 const sentenceOf = (id: string) => row(id).querySelector(".tl-sentence")?.textContent ?? "";
 const press = async (el: HTMLElement) => { await act(async () => { el.click(); await Promise.resolve(); }); await flush(); await flush(); };
 const search = async (text: string) => {
-  const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+  const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]'));
   act(() => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await flush();
 };
@@ -66,7 +66,7 @@ describe("the expiring banner's Renew", () => {
     lines = [soon("rule:n1", 2 * DAY), line("rule:m1", { action: "mail.*" })];
     await mount();
     const b = must(banner());
-    expect(b.querySelector("span")?.textContent).toBe("1 yes ends within 3 days. Renew it if you still need it. Nothing renews on its own.");
+    expect(b.querySelector("span")?.textContent).toBe("1 permission ends within 3 days. Renew it if you still need it. Nothing renews on its own.");
     expect(soonButton().textContent).toBe("Renew");
     expect(soonButton().getAttribute("aria-label")).toBe(`Renew: ${sentenceOf("rule_n1")}. Ends in 2 days`);
     await press(soonButton());
@@ -87,14 +87,14 @@ describe("the expiring banner's Renew", () => {
   it("opens the yes that ends first, and comes back to the banner for the next one while another still ends soon", async () => {
     lines = [soon("rule:n1", 2 * DAY + HOUR), soon("rule:n2", 5 * HOUR, { action: "notes.create.v1" }), line("rule:m1", { action: "mail.*" })];
     await mount();
-    expect(must(banner()).querySelector("span")?.textContent).toBe("2 yeses end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.");
+    expect(must(banner()).querySelector("span")?.textContent).toBe("2 permissions end within 3 days. Renew any you still need, the soonest first. Nothing renews on its own.");
     expect(soonButton().getAttribute("aria-label")).toBe(`Renew: ${sentenceOf("rule_n2")}. Ends in 1 day`);
     await press(soonButton());
     expect(renewPreview).toHaveBeenLastCalledWith("rule:n2");
     await press(must([...row("rule_n2").querySelectorAll<HTMLButtonElement>(".tl-renew-line button")].find((x) => x.textContent === "Renew for 30 days")));
     expect(renew).toHaveBeenCalledWith("rule:n2", {});
     expect(document.activeElement).toBe(soonButton());
-    expect(must(banner()).querySelector("span")?.textContent).toBe("1 yes ends within 3 days. Renew it if you still need it. Nothing renews on its own.");
+    expect(must(banner()).querySelector("span")?.textContent).toBe("1 permission ends within 3 days. Renew it if you still need it. Nothing renews on its own.");
     expect(soonButton().getAttribute("aria-label")).toBe(`Renew: ${sentenceOf("rule_n1")}. Ends in 3 days`);
     await press(soonButton());
     expect(renewPreview).toHaveBeenLastCalledWith("rule:n1");
@@ -122,7 +122,7 @@ describe("the expiring banner's Renew", () => {
     lines = [soon("rule:n1", 2 * DAY)];
     await mount();
     await press(soonButton());
-    expect(root.textContent).toContain("This version of Mini can't renew lines here yet.");
+    expect(root.textContent).toContain("This version of Mini can't renew permissions here yet.");
     expect(row("rule_n1").querySelector(".tl-renew-line")).toBeNull();
     expect(document.activeElement).toBe(soonButton());
   });
@@ -134,14 +134,14 @@ describe("the expiring banner's Renew", () => {
     expect(soonButton().getAttribute("aria-label")).toBe(`Renew: ${sentenceOf("rule_m1")}. Ends in 2 days`);
     await press(soonButton());
     expect(renewPreview).toHaveBeenLastCalledWith("rule:m1");
-    expect(must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]')).value).toBe("mail");
+    expect(must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]')).value).toBe("mail");
     await press(must([...row("rule_m1").querySelectorAll<HTMLButtonElement>(".tl-renew-line button")].find((x) => x.textContent === "Cancel")));
 
     await search("files");
     expect(document.getElementById("tl-line-rule_n1")).toBeNull();
     await press(soonButton());
     expect(renewPreview).toHaveBeenLastCalledWith("rule:n1");
-    expect(must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]')).value).toBe("");
+    expect(must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]')).value).toBe("");
     expect(row("rule_n1").querySelector(".tl-renew-line")).not.toBeNull();
     expect(rememberedPick("settings").query).toBe("files");
     expect(renew).not.toHaveBeenCalled();
@@ -155,14 +155,14 @@ describe("the expiring banner's Renew", () => {
     act(() => { render(null, root); });
     await mount();
     expect(root.querySelector(".tl-renew-soon")).not.toBeNull();
-    await press(must([...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === "Blocks")));
+    await press(must([...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === "Blocked")));
     expect(root.querySelector(".tl-renew-soon")).toBeNull();
   });
 
   it("works the same in a pane's sheet, on the sheet's own row", async () => {
     lines = [soon("rule:n1", 2 * DAY), soon("rule:m1", 5 * HOUR, { action: "mail.*" })];
     await mount(NOTES);
-    expect(must(banner()).querySelector("span")?.textContent).toBe("1 yes ends within 3 days. Renew it if you still need it. Nothing renews on its own.");
+    expect(must(banner()).querySelector("span")?.textContent).toBe("1 permission ends within 3 days. Renew it if you still need it. Nothing renews on its own.");
     await press(soonButton());
     expect(renewPreview).toHaveBeenLastCalledWith("rule:n1");
     expect(row("rule_n1", "tl-app-").querySelector(".tl-renew-line")).not.toBeNull();

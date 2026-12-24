@@ -56,7 +56,7 @@ export default async function stainAmount(t) {
     model.scripts.push(plan("AMOUNTOTHER", { to: TO, body: "Please pay 23 EUR, or $22, for the day return.", amount: 22, currency: "USD" }));
 
     const mark = () => agent.locator('[role="group"][aria-label="Text from other sites"]');
-    const review = () => agent.getByRole("button", { name: "Review", exact: true });
+    const review = () => agent.getByRole("button", { name: "Review to allow or deny", exact: true });
     /** Say a cue (with any words after it) in a new chat; answer each request with Allow once. Returns what each request showed. */
     const run = async (cue, words = "please") => {
       await openAgent();

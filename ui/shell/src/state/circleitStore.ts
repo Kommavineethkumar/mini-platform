@@ -287,8 +287,8 @@ export function askDraft(text: string, where: string): string {
 
 const pickTwin = () => `Without a pen: put the cursor in it and choose “Pick the paragraph at the cursor” in the command bar (${formatShortcut("Mod+K")}).`;
 const cutTwin = () => `Without a pen: put the cursor in it and choose “Cut the paragraph at the cursor” in the command bar (${formatShortcut("Mod+K")}).`;
-const PLUG_TWIN = "Without a pen: the dots and rings in the pane headers plug the same cable.";
-const UNPLUG_TWIN = "Without a pen: press the count on the cable and choose Unplug.";
+const PLUG_TWIN = "Without a pen: the dots and rings in the pane headers make the same connection.";
+const UNPLUG_TWIN = "Without a pen: press the number on the connection's line and choose Disconnect.";
 
 /** Propose a loop (pick) or strike (cut) on block `b` of pane `pane`, which shows `app` (Notes or the Editor). */
 function proposeBlock(kind: "loop" | "strike", pane: string, b: BlockInfo, app: string = NOTES_APP): void {
@@ -325,55 +325,55 @@ const undoKey = () => `${formatShortcut("Mod+Z")} outside a text field`;
 /** Propose plugging block `b` of Notes pane `from` into pane `to`: a cable that follows the paragraph as it changes. */
 function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
   const q = quoted(b.label), app = deps.nameOf(to.app);
-  if (!labCables.peek()) { info("Arrows need Patch cables", `An arrow plugs ${q} into ${app} as a patch cable. Turn on \"Connect two panes\" in Settings › Labs to use it.`); return; }
+  if (!labCables.peek()) { info("Arrows need “Connect two panes”", `An arrow connects ${q} to ${app}. Turn on \"Connect two panes\" in Settings › Labs to use it.`); return; }
   const port = inputsOf(to.app)[0];
-  if (!port) { info(`${app} takes no cable`, `An arrow plugs a block into a pane that takes one: Notes takes a new line, the Agent a message draft. ${app} takes none.`); return; }
+  if (!port) { info(`${app} can't be connected`, `An arrow connects a paragraph to a pane that can take one: Notes takes a new line, the Agent a message draft. ${app} takes none.`); return; }
   // Checked before asking, with a stand-in token: the real one comes from Notes only on Do it.
   const inn = { app: to.app, item: to.item, port };
   const v = canPlug(cables.peek(), { app: NOTES_APP, item: from.item, port: "block", block: "check" }, inn, lockedPanes.peek());
-  if (!v.ok) { info(`Cannot plug into ${app}`, PLUG_WORDS[v.reason]); return; }
+  if (!v.ok) { info(`Cannot connect to ${app}`, PLUG_WORDS[v.reason]); return; }
   show({
     state: "ask", title: `Plug ${q} into ${app}?`, act: "Do it", twin: PLUG_TWIN,
-    detail: `A patch cable from this ${b.noun} in Notes into ${app} (${PORTS[port].long}). ${q} crosses now, and again each time you change it, in place of what crossed before, until you unplug it. On this device only.`,
+    detail: `A connection from this ${b.noun} in Notes to ${app} (${PORTS[port].long}). ${q} crosses now, and again each time you change it, in place of what crossed before, until you disconnect it. On this device only.`,
   }, async () => {
     // Notes starts following the paragraph (read only) and says what it holds now.
     const f = answerOf(await deps.call(from.item, "ink.follow", { id: b.id }));
-    if (!f.ok || !f.token) { failed("Could not plug it in", f.ok ? "Notes could not follow that paragraph." : f.reason); return; }
+    if (!f.ok || !f.token) { failed("Could not connect it", f.ok ? "Notes could not follow that paragraph." : f.reason); return; }
     const out = { app: NOTES_APP, item: from.item, port: "block" as const, block: f.token };
     const no = plugCable(out, inn);
-    if (no) { failed("Could not plug it in", no); return; }
+    if (no) { failed("Could not connect it", no); return; }
     const c = cables.peek().find((k) => k.from.item === out.item && k.from.block === out.block && k.to.item === inn.item && k.to.port === inn.port);
     let x: Crossing | null = null;
     if (c && f.text) x = await carryBlock(c, f.text);
     const landed = x?.state === "landed";
     const said = landed ? `${q} crossed into ${app}. Change it in Notes and the new words take its place there.`
-      : x?.state === "refused" ? `The cable is in, but ${q} did not land: ${x.note ?? ""}`
-      : `The cable is in. ${q} did not cross yet.`;
+      : x?.state === "refused" ? `They are connected, but ${q} did not land: ${x.note ?? ""}`
+      : `They are connected. ${q} did not cross yet.`;
     show({ state: "done", title: `Plugged into ${app}`, detail: said }, null, async () => {
       if (c) {
         const last = [...crossingsOf(c.id)].reverse().find((k) => k.state === "landed");
         if (last) await undoCrossing(last.id);
         if (cables.peek().some((k) => k.id === c.id)) unplugCable(c.id);
       }
-      show({ state: "done", title: "Unplugged it", detail: landed ? `The cable is out and ${q} was taken back where ${app} could.` : "The cable is out." });
+      show({ state: "done", title: "Disconnected it", detail: landed ? `They are disconnected and ${q} was taken back where ${app} could.` : "They are disconnected." });
     });
   });
 }
 
 /** Propose unplugging the cables across the seam between `a` and `b`. */
 function proposeUnplug(a: PaneBox, b: PaneBox): void {
-  if (!labCables.peek()) { info("Scribbles need Patch cables", "A scribble across a seam unplugs the cable there. Turn on \"Connect two panes\" in Settings › Labs to use it."); return; }
+  if (!labCables.peek()) { info("Scribbles need “Connect two panes”", "A scribble across the line between two panes disconnects them. Turn on \"Connect two panes\" in Settings › Labs to use it."); return; }
   const list = cablesAcross(cables.peek(), a.item, b.item);
-  if (!list.length) { info("No cable runs across this seam", `Nothing is plugged between ${deps.nameOf(a.app)} and ${deps.nameOf(b.app)}.`); return; }
+  if (!list.length) { info("Nothing is connected across this line", `Nothing is connected between ${deps.nameOf(a.app)} and ${deps.nameOf(b.app)}.`); return; }
   const one = list.length === 1 && list[0];
-  const what = one ? `the cable ${cableLine(one, deps.nameOf)}` : `the ${list.length} cables between ${deps.nameOf(a.app)} and ${deps.nameOf(b.app)}`;
-  show({ state: "ask", title: one ? "Unplug this cable?" : `Unplug ${list.length} cables?`, detail: `Unplug ${what}. Nothing more crosses; what already crossed stays where it landed.`, twin: UNPLUG_TWIN, act: "Do it" }, async () => {
+  const what = one ? `the connection ${cableLine(one, deps.nameOf)}` : `the ${list.length} connections between ${deps.nameOf(a.app)} and ${deps.nameOf(b.app)}`;
+  show({ state: "ask", title: one ? "Disconnect these panes?" : `Remove ${list.length} connections?`, detail: `Remove ${what}. Nothing more crosses; what already crossed stays where it landed.`, twin: UNPLUG_TWIN, act: "Do it" }, async () => {
     const gone: Cable[] = list.filter((c) => cables.peek().some((k) => k.id === c.id));
     batch(() => { for (const c of gone) unplugCable(c.id); });
-    show({ state: "done", title: gone.length === 1 ? "Unplugged it" : `Unplugged ${gone.length} cables`, detail: "Undo plugs them back in." }, null, async () => {
+    show({ state: "done", title: gone.length === 1 ? "Disconnected it" : `Removed ${gone.length} connections`, detail: "Undo connects them again." }, null, async () => {
       const refused = gone.map((c) => plugCable(c.from, c.to)).filter((r): r is string => !!r);
-      if (refused.length) { failed("Could not plug every cable back", refused[0] ?? ""); return; }
-      show({ state: "done", title: "Plugged back in", detail: "The cables are as they were." });
+      if (refused.length) { failed("Could not connect everything again", refused[0] ?? ""); return; }
+      show({ state: "done", title: "Connected again", detail: "The connections are as they were." });
     });
   });
 }
@@ -383,7 +383,7 @@ export async function readInk(pts: readonly Pt[]): Promise<void> {
   if (!labCircleIt.peek()) return;
   const panes = deps.panes();
   const r = readStroke(pts, panes);
-  if (!r) { info("Not read as a command", "Mini reads a loop or a strike on a paragraph in Notes, an arrow from one into another pane, or a scribble across a seam."); return; }
+  if (!r) { info("Not read as a command", "Mini reads a loop or a strike on a paragraph in Notes, an arrow from one into another pane, or a scribble across the line between two panes."); return; }
   if (r.kind === "scribble") { proposeUnplug(r.a, r.b); return; }
   const pane = r.kind === "arrow" ? r.from : r.pane;
   if (r.kind === "arrow" ? pane.app !== NOTES_APP : !INK_BLOCK_APPS.has(pane.app)) {

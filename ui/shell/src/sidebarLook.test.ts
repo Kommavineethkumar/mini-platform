@@ -121,6 +121,10 @@ describe("sidebar section labels and header icons stay legible", () => {
     expect(ratio(mix("#f5f5f7", "#111112", pct(dark)), "#111112")).toBeGreaterThanOrEqual(4.5);
   });
 
+  it("under a theme pack they take the pack's muted ink, which every pack is checked for on the sidebar", () => {
+    expect(sidebar).toMatch(/:root\[data-theme-pack\] \.sidebar \{ --sb-dim: var\(--muted\); \}/);
+  });
+
   it("header icons and section labels read one muted ink, not their own mix", () => {
     expect(rule(sidebar, ".sb-ib")).toContain("color: var(--muted");
     expect(rule(sidebar, ".sb-sechead")).toContain("color: var(--sb-dim)");

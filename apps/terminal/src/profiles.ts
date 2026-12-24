@@ -128,23 +128,26 @@ export function readSnippets(raw: unknown): Snippet[] {
   return out;
 }
 
+/** A part of a snippet to fill in: `{{name}}`. */
+export const PLACE = /\{\{\s*([A-Za-z_][\w-]{0,31})\s*\}\}/g;
+
 /** Placeholder names in a snippet, in order of first use. */
 export function placeholders(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(/\{\{\s*([A-Za-z_][\w-]{0,31})\s*\}\}/g)) if (!out.includes(m[1]!)) out.push(m[1]!);
+  for (const m of text.matchAll(PLACE)) if (!out.includes(m[1]!)) out.push(m[1]!);
   return out;
 }
 
 /** Fill the placeholders. Values are inserted as typed: the person sees the whole line before it runs. */
 export function expandSnippet(text: string, values: Record<string, string>): string {
-  return text.replace(/\{\{\s*([A-Za-z_][\w-]{0,31})\s*\}\}/g, (_, k: string) => values[k] ?? "");
+  return text.replace(PLACE, (_, k: string) => values[k] ?? "");
 }
 
 /** The filled-in text in pieces, for the preview: a part still empty comes back as its name, marked `empty`. */
 export function snippetParts(text: string, values: Record<string, string>): { text: string; empty: boolean }[] {
   const out: { text: string; empty: boolean }[] = [];
   let at = 0;
-  for (const m of text.matchAll(/\{\{\s*([A-Za-z_][\w-]{0,31})\s*\}\}/g)) {
+  for (const m of text.matchAll(PLACE)) {
     if (m.index > at) out.push({ text: text.slice(at, m.index), empty: false });
     const name = m[1] ?? "";
     const value = values[name] ?? "";
@@ -161,9 +164,19 @@ export function snippetInput(text: string, run: boolean): string {
   return run ? body + "\r" : body;
 }
 
-export function searchSnippets(list: Snippet[], q: string): Snippet[] {
+export function searchSnippets<T extends Pick<Snippet, "name" | "text">>(list: readonly T[], q: string): T[] {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
   return list.filter((s) => { const x = `${s.name}\n${s.text}`.toLowerCase(); return terms.every((t) => x.includes(t)); });
+}
+
+/** Moving about and looking: typed again faster than it is found in a list. */
+const LOOKING = /^(?:cd|ls|ll|la|cat|less|head|tail|echo|man|open|clear|exit|which|pwd|rm|mv|cp|mkdir|touch|history|vim?|nano|code)\b/;
+/** Long enough to be worth keeping, and not one of those. */
+const SAVE_FROM = 12;
+/** Up to `max` commands from the history (newest first) that would be worth a snippet and are not one yet. */
+export function worthSaving(history: readonly string[], snippets: readonly Snippet[], max = 4): string[] {
+  const kept = new Set(snippets.flatMap((s) => s.text.split("\n").map((l) => l.trim())));
+  return history.filter((c) => c.length >= SAVE_FROM && c.includes(" ") && !LOOKING.test(c) && !kept.has(c)).slice(0, max);
 }
 
 // ------------------------------------------------------------------ export

@@ -206,4 +206,37 @@ describe("speech on the phone", () => {
     await press(button("ferry research: book the venue"));
     expect(q(".sl-why")?.textContent).toBe("Will land in Ferry research › Notes, because you said “ferry research”.");
   });
+
+  it("a pasted link is offered to open on the computer, whole, and says when it opened", async () => {
+    const LINK = `https://ferry.example/times?ask=today&${"a".repeat(600)}`;
+    await show({ d: digest({ can: ["open"] }), online: true });
+    expect(q("#sl-hint")?.textContent).toBe("Your keyboard's mic works too. Paste a link to open it on your computer.");
+    await type(LINK);
+    expect(q<HTMLTextAreaElement>("textarea")?.value).toBe(LINK);
+    expect(q(".sl-why")?.textContent).toBe("Opens ferry.example in the Browser on your computer.");
+    await press(button("Open on your computer"));
+    expect(sent).toEqual([expect.objectContaining({ kind: "capture", to: "browser", line: LINK, room: null })]);
+    const id = sent[0]?.id ?? "";
+    await show({ d: digest({ can: ["open"], results: [{ id, state: "landed", roomName: "", to: "browser" }] }), online: true });
+    expect(q(".sl-state")?.textContent).toBe("Opened in the Browser on your computer.");
+    // There is nothing to take back once a page is open.
+    expect(button("Undo")).toBeNull();
+    // The person can keep it as a line instead.
+    await type(LINK);
+    await press(q(".sl-chip"));
+    await press(button("A line in Notes"));
+    expect(button("Send to your computer")).not.toBeNull();
+  });
+
+  it("a computer that does not say it can open a link is offered none; a link too long to send is refused, not cut", async () => {
+    await show({ d: digest(), online: true });
+    await type("https://ferry.example/times");
+    expect(button("Open on your computer")).toBeNull();
+    expect(button("Send to your computer")).not.toBeNull();
+    await type(`https://ferry.example/${"a".repeat(2100)}`);
+    expect(q<HTMLTextAreaElement>("textarea")?.value).toBe("");
+    expect(say).toHaveBeenCalledWith("That link is too long to send.", "info");
+    await type("x".repeat(900));
+    expect(q<HTMLTextAreaElement>("textarea")?.value).toHaveLength(400);
+  });
 });

@@ -5,9 +5,10 @@ import { useEffect, useRef, type MutableRef } from "preact/hooks";
 
 /**
  * `view` names what the app shows. `recover` gets the region (`data-mini-region`) the lost control was in ("" for a dialog
- * or anything outside one) and whether the view is another one than when that control got the keyboard.
+ * or anything outside one), whether the view is another one than when that control got the keyboard, and the control itself
+ * (detached, so `closest` still finds what left with it).
  */
-export function useKeepFocus(scope: MutableRef<HTMLElement | null>, view: string, recover: (region: string, moved: boolean) => void): void {
+export function useKeepFocus(scope: MutableRef<HTMLElement | null>, view: string, recover: (region: string, moved: boolean, lost: Element) => void): void {
   const last = useRef<{ el: Element; region: string; view: string } | null>(null);
   const now = useRef(view);
   now.current = view;
@@ -23,6 +24,6 @@ export function useKeepFocus(scope: MutableRef<HTMLElement | null>, view: string
     const was = last.current, at = document.activeElement;
     if (!was || was.el.isConnected || (at && at !== document.body) || !document.hasFocus()) return;
     last.current = null;
-    recover(was.region, was.view !== view);
+    recover(was.region, was.view !== view, was.el);
   });
 }

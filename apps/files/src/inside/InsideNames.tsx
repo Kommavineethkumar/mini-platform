@@ -20,7 +20,7 @@ function Thumb({ thumb }: { thumb: NonNullable<Found["thumb"]> }) {
     return () => URL.revokeObjectURL(made);
   }, [thumb]);
   const [bad, setBad] = useState(false);
-  return <span class="inside-pic">{url && !bad ? <img src={url} alt="" data-turn={thumb.turn || undefined} onError={() => setBad(true)} /> : <Icon name="image" size={15} />}</span>;
+  return <span class="inside-pic">{url && !bad ? <img src={url} alt="" data-turn={thumb.turn || undefined} onError={() => setBad(true)} /> : <Icon name="image" size={14} />}</span>;
 }
 
 export function InsideNames({ inside, plans }: { inside: Inside; plans: readonly NamePlan[] }) {
@@ -38,7 +38,7 @@ export function InsideNames({ inside, plans }: { inside: Inside; plans: readonly
     const plan = planOf.get(one.path), out = inside.out(one.path), page = linked.get(one.path), problem = !out ? plan?.problem : undefined;
     return <li key={one.path} class={out ? "left" : undefined}>
       <Checkbox checked={!out} onChange={(take) => inside.leave([one.path], !take)} label={<span class="sr-only">Rename {one.name}</span>} />
-      {one.thumb ? <Thumb thumb={one.thumb} /> : <span class="inside-pic"><Icon name={fileIcon({ kind: "file", name: one.name })} size={15} /></span>}
+      {one.thumb ? <Thumb thumb={one.thumb} /> : <span class="inside-pic"><Icon name={fileIcon({ kind: "file", name: one.name })} size={14} /></span>}
       <span class="inside-old" title={one.name}>{one.name}</span>
       <Icon name="right" size={12} />
       <span class="inside-new">

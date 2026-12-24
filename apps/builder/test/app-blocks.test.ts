@@ -1,0 +1,489 @@
+// @vitest-environment happy-dom
+// The blocks Mini supplies to a made app's script (core/app/blocks.ts), run as they are put in the page: their source text, in a
+// function that has `mini` and `localStorage`, over a real DOM. What a person does with each one, redraws that keep their place,
+// and text from a record that looks like markup.
+import source from "./fixtures/blocks-app.html?raw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BLOCKS } from "../src/core/app/blocks";
+import { checkApp } from "../src/core/app/check";
+import { blocksFor } from "../src/core/app/kit";
+import { applyStyle, DEFAULT_STYLE } from "../src/core/app/look";
+import { reviewSystemPrompt } from "../src/core/app/plan";
+import { EDIT_INSTRUCTION } from "../src/core/app/prompt";
+import { sanitize } from "../src/core/app/sanitize";
+import { draftOf } from "../src/core/blueprints";
+import { installPackage } from "../src/core/package";
+import { buildAppDoc } from "../src/core/preview";
+import type { Draft } from "../src/core/types";
+import { unzipStored } from "../src/core/zip";
+
+type Block = (el: Element, options: Record<string, unknown>) => void;
+interface Form { read(): Record<string, unknown>; focus(): void; error(message: string): void; dirty(): boolean }
+interface Blocks { fields(el: Element, table: string, values?: unknown): Form; board: Block; month: Block; chart: Block; picker: Block; undoToast(text: string, undo?: () => void): void }
+
+const HOSTILE = '<img src=x onerror="window.hit=1">';
+const TABLES = {
+  clients: { one: "client", title: "name", fields: { name: "text!" } },
+  Leads: {
+    one: "lead",
+    title: "company",
+    fields: { company: "text!", stage: "choice: New | Talking | Won", value: "number", followUp: "date", at: "datetime", hot: "yesno", client: "link!: clients", mail: "email", site: "url", tags: "list", scan: "file", notes: "long" },
+  },
+};
+const CLIENTS = [{ id: "c2", name: "Birch" }, { id: "c1", name: "Alder" }];
+
+let mini: { table(name: string): { all(): unknown[] }; keepFile?: (f: unknown) => Promise<unknown> } | undefined;
+const load = () =>
+  new Function("mini", `${blocksFor(Object.keys(BLOCKS).map((n) => `${n}();`).join(""))}\nreturn { ${Object.keys(BLOCKS).join(", ")} };`)(mini) as Blocks;
+
+const $ = <E extends HTMLElement = HTMLElement>(css: string) => document.querySelector(css) as E;
+const $$ = (css: string) => [...document.querySelectorAll<HTMLElement>(css)];
+const texts = (css: string) => $$(css).map((n) => n.textContent);
+const key = (el: Element, k: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+const set = (css: string, value: string) => {
+  const el = $<HTMLInputElement>(css);
+  el.value = value;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+};
+let host: HTMLElement;
+let b: Blocks;
+
+beforeEach(() => {
+  document.head.innerHTML = "";
+  document.body.innerHTML = `<script type="application/json" data-mini-tables>${JSON.stringify(TABLES)}</script><form id="form"><div id="host"></div><button id="save">Save</button></form>`;
+  mini = { table: () => ({ all: () => CLIENTS }), keepFile: async () => ({ id: "abcdefgh1", name: "scan.pdf", type: "application/pdf", size: 3 }) };
+  host = $("#host");
+  b = load();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  expect((window as unknown as { hit?: number }).hit).toBeUndefined();
+  expect(document.querySelector("img")).toBeNull();
+});
+
+describe("fields", () => {
+  it("draws a labelled control of the right kind for every field, and says which are needed", () => {
+    b.fields($("#form"), "leads", {});
+    expect($$("[data-mini-fields] label").map((l) => l.textContent)).toEqual(["Company (required)", "Stage", "Value", "Follow up", "At", "Hot", "Client (required)", "Mail", "Site", "Tags", "Scan", "Notes"]);
+    expect($$("[data-mini-fields] [name]").map((n) => (n as HTMLInputElement).type)).toEqual(["text", "select-one", "number", "date", "datetime-local", "checkbox", "select-one", "email", "url", "text", "file", "textarea"]);
+    for (const n of $$("[data-mini-fields] [name]")) expect((n as HTMLInputElement).labels?.length, n.getAttribute("name") ?? "").toBe(1);
+    expect($("[name=company]").getAttribute("aria-required")).toBe("true");
+    expect($("[name=value]").hasAttribute("aria-required")).toBe(false);
+    // The form's own controls are left where they were.
+    expect($("#save").parentElement).toBe($("#form"));
+    expect($<HTMLFormElement>("#form").noValidate).toBe(true);
+  });
+
+  it("reads values the table takes: the first choice, null for blank, numbers, lists and true or false", () => {
+    const form = b.fields(host, "leads", {});
+    expect(form.read()).toEqual({ company: null, stage: "New", value: null, followUp: null, at: null, hot: false, client: null, mail: null, site: null, tags: [], scan: null, notes: null });
+    expect(form.dirty()).toBe(false);
+    set("[name=company]", "Acme");
+    set("[name=value]", "12.5");
+    set("[name=tags]", "red, , blue");
+    set("[name=client]", "c1");
+    $<HTMLInputElement>("[name=hot]").checked = true;
+    expect(form.dirty()).toBe(true);
+    expect(form.read()).toMatchObject({ company: "Acme", value: 12.5, tags: ["red", "blue"], client: "c1", hot: true });
+  });
+
+  it("fills a record in, and gives back untouched values as they were", () => {
+    const tags = ["a, b", "c"];
+    const form = b.fields(host, "LEADS", { id: "1", company: HOSTILE, stage: "Lost", value: 0, client: "gone", tags, at: "2026-12-24T10:30", hot: true });
+    expect($<HTMLInputElement>("[name=company]").value).toBe(HOSTILE);
+    expect(texts("[name=stage] option")).toEqual(["New", "Talking", "Won", "Lost"]);
+    expect($<HTMLSelectElement>("[name=client]").selectedOptions[0]?.textContent).toBe("Not there any more");
+    expect(form.read()).toMatchObject({ stage: "Lost", value: 0, client: "gone", tags, at: "2026-12-24T10:30", hot: true });
+    expect(form.dirty()).toBe(false);
+  });
+
+  it("offers a linked table's records by name, in order", () => {
+    b.fields(host, "leads", {});
+    expect(texts("[name=client] option")).toEqual(["Choose one", "Alder", "Birch"]);
+  });
+
+  it("puts an error beside the field it names, else under the form, and clears it when the person types", () => {
+    const form = b.fields(host, "leads", {});
+    form.error("Give the follow up of the lead.");
+    const input = $("[name=followUp]");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Give the follow up of the lead.");
+    expect(document.activeElement).toBe(input);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    form.error('"company" is not a stage. Use New, Talking or Won.');
+    expect(document.activeElement).toBe($("[name=stage]"));
+    form.error("Something else went wrong.");
+    expect($("[role=alert]").textContent).toBe("Something else went wrong.");
+    form.error("");
+    expect($("[role=alert]").hidden).toBe(true);
+    expect($$("[aria-invalid]")).toEqual([]);
+  });
+
+  it("keeps a chosen file, says so, and takes it away again", async () => {
+    const form = b.fields(host, "leads", {});
+    const input = $<HTMLInputElement>("[name=scan]");
+    Object.defineProperty(input, "files", { value: [new Blob(["x"])] });
+    input.dispatchEvent(new Event("change"));
+    expect(() => form.read()).toThrow("Wait a moment: the scan is still being added.");
+    await vi.waitFor(() => expect(form.read().scan).toMatchObject({ name: "scan.pdf" }));
+    expect($(".mk-file").textContent).toContain("scan.pdf");
+    $(".mk-file button").click();
+    expect(form.read().scan).toBeNull();
+  });
+
+  it("leaves a file field out where files cannot be kept, and names a table that is not there", () => {
+    mini = { table: () => ({ all: () => [] }) };
+    const plain = load();
+    plain.fields(host, "leads", {});
+    expect($("[name=scan]")).toBeNull();
+    expect(texts("[name=client] option")).toEqual(["None yet"]);
+    expect(() => plain.fields(host, "nope", {})).toThrow('This app has no table called "nope".');
+  });
+
+  it("starts again in place when called again, with the focus where it was", () => {
+    b.fields(host, "leads", {});
+    set("[name=company]", "typed");
+    $("[name=value]").focus();
+    const again = b.fields(host, "leads", { company: "Acme" });
+    expect($$("[data-mini-fields]")).toHaveLength(1);
+    expect($<HTMLInputElement>("[name=company]").value).toBe("Acme");
+    expect(document.activeElement).toBe($("[name=value]"));
+    expect(again.dirty()).toBe(false);
+    again.focus();
+    expect(document.activeElement).toBe($("[name=company]"));
+  });
+});
+
+describe("board", () => {
+  let records: Array<{ id: string; name: string; stage: string }>;
+  let opened: unknown[];
+  const draw = (more: Record<string, unknown> = {}) =>
+    b.board(host, {
+      columns: ["New", "Talking", "Won"], records, by: "stage", title: (r: { name: string }) => r.name, sub: () => HOSTILE, onOpen: (id: string) => opened.push(id),
+      onMove: (id: string, column: string) => {
+        records = records.map((r) => (r.id === id ? { ...r, stage: column } : r));
+        draw(more);
+      },
+      ...more,
+    });
+  const lanes = () => $$(".lane").map((l) => [l.dataset.lane, ...[...l.querySelectorAll(".mk-open")].map((n) => n.textContent)]);
+  beforeEach(() => {
+    opened = [];
+    records = [{ id: "1", name: HOSTILE, stage: "New" }, { id: "2", name: "Two", stage: "Won" }];
+  });
+
+  it("draws every column with its count, its cards and words for an empty one", () => {
+    draw({ empty: "No leads" });
+    expect(lanes()).toEqual([["New", HOSTILE], ["Talking"], ["Won", "Two"]]);
+    expect(texts(".lane .tag")).toEqual(["1", "0", "1"]);
+    expect($('[data-lane="Talking"] > .sub').textContent).toBe("No leads");
+    $(".mk-open").click();
+    expect(opened).toEqual(["1"]);
+  });
+
+  it("moves a card with [ and ], keeps the focus on it, says so, and stops at the ends", () => {
+    draw();
+    $('[data-id="2"] .mk-open').focus();
+    key(document.activeElement as Element, "]");
+    expect(lanes()[2]).toEqual(["Won", "Two"]);
+    key(document.activeElement as Element, "[");
+    expect(lanes()[1]).toEqual(["Talking", "Two"]);
+    expect(document.activeElement).toBe($('[data-id="2"] .mk-open'));
+    expect($("[role=status]").textContent).toBe("Two moved to Talking");
+  });
+
+  it("moves a card with its Move menu, which names the card and offers the other columns", () => {
+    draw();
+    const menu = $<HTMLSelectElement>('[data-id="2"] select');
+    expect(menu.getAttribute("aria-label")).toBe("Move Two to");
+    expect([...menu.options].map((o) => o.textContent)).toEqual(["Move", "New", "Talking"]);
+    menu.focus();
+    set('[data-id="2"] select', "New");
+    expect(lanes()[0]).toEqual(["New", HOSTILE, "Two"]);
+    expect(document.activeElement).toBe($('[data-id="2"] select'));
+  });
+
+  const pointer = (type: string, x: number, more: Record<string, unknown> = {}, target: Element = host) =>
+    target.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { clientX: x, clientY: 10, pointerId: 1, pointerType: "mouse", button: 0, ...more }));
+  const layOut = () => {
+    host.getBoundingClientRect = () => ({ left: 0, right: 900 }) as DOMRect;
+    $$(".lane").forEach((l, i) => { l.getBoundingClientRect = () => ({ left: i * 300, right: i * 300 + 299 }) as DOMRect; });
+  };
+
+  it("drags a card to another lane, and a drag never opens it", () => {
+    draw();
+    layOut();
+    pointer("pointerdown", 40, {}, $('[data-id="1"] .mk-open'));
+    pointer("pointermove", 42);
+    expect($(".mk-ghost")).toBeNull();
+    pointer("pointermove", 420);
+    expect($(".mk-ghost").getAttribute("aria-hidden")).toBe("true");
+    expect($("[data-over]").dataset.lane).toBe("Talking");
+    pointer("pointerup", 420);
+    $('[data-id="1"] .mk-open').click();
+    expect(opened).toEqual([]);
+    expect(lanes()[1]).toEqual(["Talking", HOSTILE]);
+    expect($(".mk-ghost")).toBeNull();
+  });
+
+  it("Escape puts a dragged card back, and a finger scrolls instead of dragging", () => {
+    draw();
+    layOut();
+    pointer("pointerdown", 40, {}, $('[data-id="1"]'));
+    pointer("pointermove", 420);
+    key(document.body, "Escape");
+    pointer("pointerup", 420);
+    expect(lanes()[0]).toEqual(["New", HOSTILE]);
+    pointer("pointerdown", 40, { pointerType: "touch" }, $('[data-id="1"]'));
+    pointer("pointermove", 420, { pointerType: "touch" });
+    expect($(".mk-ghost")).toBeNull();
+  });
+
+  it("shows a record whose value is no column in a lane of its own, never as moved", () => {
+    records.push({ id: "3", name: "Odd", stage: "Lost" }, { id: "4", name: "Bare", stage: "" });
+    draw();
+    expect(texts(".lane h2")).toEqual(["New", "Talking", "Won", "Lost", "Not set"]);
+    expect([...$<HTMLSelectElement>('[data-id="3"] select').options].map((o) => o.value)).toEqual(["", "New", "Talking", "Won"]);
+  });
+
+  it("has nothing to move with when the app takes no moves, and keeps its scroll on a redraw", () => {
+    draw({ onMove: undefined });
+    expect($("select")).toBeNull();
+    host.scrollLeft = 120;
+    draw({ onMove: undefined });
+    expect(host.scrollLeft).toBe(120);
+  });
+});
+
+describe("month", () => {
+  const records = [
+    { id: "a", name: HOSTILE, due: "2026-12-24" },
+    ...["b", "c", "d", "e"].map((id) => ({ id, name: `Job ${id}`, due: "2026-12-24T09:00" })),
+    { id: "f", name: "Trip", due: "2026-12-30", until: "2027-01-02" },
+    { id: "g", name: "No day", due: null },
+  ];
+  const draw = (more: Record<string, unknown> = {}) => b.month(host, { records, date: "due", title: (r: { name: string }) => r.name, at: "2026-12", ...more });
+  const cell = (n: string) => $$(".mk-month td").find((td) => !td.classList.contains("mk-out") && td.querySelector(".mk-num")?.firstChild?.textContent === n) as HTMLElement;
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 24, 9) });
+  });
+
+  it("draws whole weeks from the locale's first day, with today said in words", () => {
+    draw();
+    expect($("h2").textContent).toBe("December 2026");
+    expect($$(".mk-month tbody tr")).toHaveLength(5);
+    expect(texts("th")[0]).toBe("Sun");
+    expect(cell("24").querySelector(".mk-now")?.textContent).toBe("24, today");
+    draw({ onDay: () => undefined });
+    expect(cell("24").querySelector("button")?.getAttribute("aria-label")).toBe("Thursday, December 24, today, 5");
+  });
+
+  it("shows three on a full day and the rest behind a button that opens the day", () => {
+    draw({ onOpen: () => undefined });
+    expect([...cell("24").querySelectorAll(".mk-item")].map((n) => n.textContent)).toEqual([HOSTILE, "Job b", "Job c", "2 more"]);
+    cell("24").querySelector<HTMLElement>(".mk-more")?.focus();
+    cell("24").querySelector<HTMLElement>(".mk-more")?.click();
+    expect(cell("24").querySelectorAll(".mk-item")).toHaveLength(6);
+    expect(document.activeElement?.textContent).toBe("Show fewer");
+    draw({ onOpen: () => undefined });
+    expect(cell("24").querySelectorAll(".mk-item")).toHaveLength(6);
+  });
+
+  it("spans the days up to an end field, across the month's edge", () => {
+    draw({ end: "until" });
+    expect($$(".mk-item").filter((n) => n.textContent === "Trip")).toHaveLength(4);
+    draw({ end: "until", at: "2027-01" });
+    expect($$(".mk-item").filter((n) => n.textContent === "Trip")).toHaveLength(4);
+  });
+
+  it("goes to other months by itself and tells the app, and an app that keeps saying the same month does not pull it back", () => {
+    const months: string[] = [];
+    draw({ onMonth: (m: string) => months.push(m) });
+    $('[aria-label="Next month"]').focus();
+    $('[aria-label="Next month"]').click();
+    expect($("h2").textContent).toBe("January 2027");
+    expect(document.activeElement).toBe($('[aria-label="Next month"]'));
+    draw({ onMonth: (m: string) => months.push(m) });
+    expect($("h2").textContent).toBe("January 2027");
+    $('[aria-label="Previous month"]').click();
+    $('[aria-label="Previous month"]').click();
+    $('[data-k="today"]').click();
+    expect(months).toEqual(["2027-01", "2026-12", "2026-11", "2026-12"]);
+    draw({ at: new Date(2026, 5, 3) });
+    expect($("h2").textContent).toBe("June 2026");
+  });
+
+  it("walks the days with arrow keys, into the next month, and opens one", () => {
+    const days: string[] = [];
+    draw({ onDay: (d: string) => days.push(d) });
+    expect($$('button.mk-num[tabindex="0"]')).toHaveLength(1);
+    const now = cell("24").querySelector("button") as HTMLElement;
+    now.focus();
+    key(now, "ArrowDown");
+    expect(document.activeElement?.textContent).toBe("31");
+    key(document.activeElement as Element, "ArrowRight");
+    expect($("h2").textContent).toBe("January 2027");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Friday, January 1");
+    (document.activeElement as HTMLElement).click();
+    expect(days).toEqual(["2027-01-01"]);
+  });
+
+  it("is a list of the days with something on them where there is little room", () => {
+    Object.defineProperty(host, "clientWidth", { value: 400, configurable: true });
+    draw({ end: "until" });
+    expect($("table")).toBeNull();
+    expect(texts(".mk-agenda .mk-num").map((t) => t?.replace(", today", ""))).toEqual(["Thu, Dec 24", "Wed, Dec 30", "Thu, Dec 31"]);
+    draw({ at: "2025-01" });
+    expect(host.textContent).toContain("Nothing this month");
+  });
+});
+
+describe("chart", () => {
+  const rows = [{ label: "Mon", value: 12 }, { label: "Tue", value: 0 }, { label: "Wed", value: 87 }];
+  const format = (v: number) => `$${v}`;
+
+  it("draws bars on a round axis, with every value in words", () => {
+    b.chart(host, { rows, kind: "bars", format, label: "Spending" });
+    const svg = $("svg");
+    expect(svg.getAttribute("aria-label")).toBe("Spending: Mon $12, Tue $0, Wed $87");
+    expect([...svg.querySelectorAll("text")].map((t) => t.textContent)).toEqual(["$0", "$25", "$50", "$75", "$100", "Mon", "Tue", "Wed"]);
+    expect($$(".mk-bar1")).toHaveLength(3);
+    expect(svg.outerHTML).not.toMatch(/NaN|Infinity|undefined/);
+  });
+
+  it("shows a value for the point under the arrow keys, and hides it when left", () => {
+    b.chart(host, { rows, kind: "line", format, label: "Spending" });
+    const svg = $("svg");
+    svg.focus();
+    svg.dispatchEvent(new Event("focus"));
+    expect($(".mk-tip").textContent).toBe("Wed$87");
+    key(svg, "Home");
+    key(svg, "ArrowLeft");
+    expect($(".mk-tip").textContent).toBe("Mon$12");
+    svg.dispatchEvent(new Event("blur"));
+    expect($(".mk-tip").hidden).toBe(true);
+  });
+
+  it("copes with gaps, one point, losses and small whole numbers", () => {
+    const labels = () => $$("svg text").map((t) => t.textContent);
+    b.chart(host, { rows: [{ label: "a", value: 70 }, { label: "b", value: null }, { label: "c", value: 72 }], kind: "line" });
+    expect($$(".mk-dot")).toHaveLength(2);
+    // A line far from zero is read by its change; bars always stand on zero.
+    expect(labels()[0]).toBe("70");
+    b.chart(host, { rows: [{ label: "a", value: -30 }, { label: "b", value: 50 }], kind: "bars" });
+    expect(labels().slice(0, 5)).toEqual(["-40", "-20", "0", "20", "40"]);
+    b.chart(host, { rows: [{ label: "a", value: 1 }, { label: "b", value: 2 }], kind: "bars" });
+    expect(labels().slice(0, 3)).toEqual(["0", "1", "2"]);
+    expect(host.innerHTML).not.toMatch(/NaN|Infinity|undefined/);
+  });
+
+  it("writes long names out beside their bars", () => {
+    b.chart(host, { rows: [{ label: HOSTILE, value: 5 }, { label: "Groceries and household things we need", value: 10 }, ...rows, ...rows, ...rows], kind: "bars", format });
+    expect($("svg")).toBeNull();
+    expect(texts(".mk-rows .mk-name")[0]).toBe(HOSTILE);
+    expect($$(".mk-track i").map((n) => n.style.width)[1]).toMatch(/%$/);
+  });
+
+  it("splits a total into labelled shares, the smallest of many as Other", () => {
+    b.chart(host, { rows: [40, 30, 10, 8, 6, 4, 2, 0].map((value, i) => ({ label: `P${i}`, value })), kind: "split", format });
+    expect(texts(".mk-parts li")).toEqual(["P0$4040%", "P1$3030%", "P2$1010%", "P3$88%", "P4$66%", "Other$66%"]);
+    expect($$(".mk-split i")).toHaveLength(6);
+  });
+
+  it("says so when there is nothing, and stays one chart however often it is drawn", () => {
+    host.append(Object.assign(document.createElement("h2"), { textContent: "Spending" }));
+    b.chart(host, { rows: [], kind: "bars" });
+    expect(host.textContent).toBe("SpendingNothing to show yet");
+    b.chart(host, { rows, kind: "bars" });
+    b.chart(host, { rows, kind: "bars" });
+    expect($$("#host svg")).toHaveLength(1);
+    expect($("#host h2").textContent).toBe("Spending");
+  });
+});
+
+describe("picker", () => {
+  it("is one tab stop whose arrow keys choose, and keeps the focus when the app redraws", () => {
+    const picked: string[] = [];
+    let value = "All";
+    const draw = () => b.picker(host, { options: ["All", "Open", HOSTILE], value, label: "Show", onPick: (v: string) => { picked.push(v); value = v; draw(); } });
+    draw();
+    expect([host.getAttribute("role"), host.getAttribute("aria-label")]).toEqual(["radiogroup", "Show"]);
+    expect($$('#host [tabindex="0"]').map((n) => n.textContent)).toEqual(["All"]);
+    $("#host button").focus();
+    key(document.activeElement as Element, "ArrowRight");
+    expect(document.activeElement?.textContent).toBe("Open");
+    expect($$("#host [aria-checked=true]").map((n) => n.textContent)).toEqual(["Open"]);
+    key(document.activeElement as Element, "End");
+    key(document.activeElement as Element, "ArrowRight");
+    expect(picked).toEqual(["Open", HOSTILE, "All"]);
+    $("#host button").click();
+    expect(picked).toHaveLength(3);
+  });
+});
+
+describe("undoToast", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it("says what happened, undoes once, and goes by itself", () => {
+    const undo = vi.fn();
+    b.undoToast(HOSTILE, undo);
+    expect($("[data-mini-toast]").getAttribute("role")).toBe("status");
+    vi.advanceTimersByTime(50);
+    expect($("[data-mini-toast] span").textContent).toBe(HOSTILE);
+    $("[data-mini-toast] button").click();
+    vi.advanceTimersByTime(300);
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect($("[data-mini-toast]")).toBeNull();
+    b.undoToast("Removed", undo);
+    vi.advanceTimersByTime(8300);
+    expect($("[data-mini-toast]")).toBeNull();
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits while it is pointed at or focused, gives the focus back, and a second one replaces the first", () => {
+    b.undoToast("One", vi.fn());
+    vi.advanceTimersByTime(50);
+    b.undoToast("Two", vi.fn());
+    vi.advanceTimersByTime(50);
+    expect(texts("[data-mini-toast] span")).toEqual(["Two"]);
+    const toast = $("[data-mini-toast]");
+    toast.dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(20_000);
+    expect(toast.hasAttribute("data-open")).toBe(true);
+    toast.dispatchEvent(new Event("pointerleave"));
+    $("#save").focus();
+    $("[data-mini-toast] button").focus();
+    key(document.activeElement as Element, "Escape");
+    expect(document.activeElement).toBe($("#save"));
+  });
+});
+
+describe("in the page", () => {
+  const APP = sanitize(applyStyle(source, DEFAULT_STYLE)).html;
+
+  it("an app that uses all six passes the checks, and keeps none of them in its own html", () => {
+    expect(checkApp(APP, { icon: "list" })).toEqual([]);
+    expect(APP).not.toContain("function board(");
+    expect(APP).toContain("function days("); // a small helper, as before
+  });
+
+  it("the prompts that carry an app's file say these functions are Mini's, so nobody writes them again", () => {
+    for (const name of Object.keys(BLOCKS)) {
+      expect(EDIT_INSTRUCTION, name).toContain(`${name}(`);
+      expect(reviewSystemPrompt(), name).toContain(`${name}()`);
+    }
+  });
+
+  it("the preview and the installed page both get them, once, after the app's own lines", () => {
+    const draft: Draft = { ...draftOf("focus"), app: { html: APP, header: { name: "Jobs", description: "Jobs.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} } };
+    for (const doc of [buildAppDoc(APP, { theme: "light" }), unzipStored(installPackage(draft))["ui/index.html"] ?? ""]) {
+      for (const name of [...Object.keys(BLOCKS), "miniEl", "miniKeep"]) expect(doc.split(`function ${name}(`), name).toHaveLength(2);
+      expect(doc.indexOf("function board(")).toBeGreaterThan(doc.indexOf("jobs.onChange(draw)"));
+    }
+    expect(buildAppDoc(sanitize("<main></main><script>document.title = 'x';</script>").html, { theme: "light" })).not.toContain("function miniEl(");
+  });
+});

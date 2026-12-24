@@ -145,7 +145,7 @@ try {
     watch();
     await setStain(true);
     await health.waitFor();
-    assert.equal((await health.textContent()).trim(), "No stained sends yet.");
+    assert.equal((await health.textContent()).trim(), "No request has tried to send web text yet.");
     assert.equal(await page.locator("[data-stain-theatre]").count(), 0);
     assert.equal(await health.getAttribute("role"), "note");
     assert.equal(await health.getAttribute("aria-label"), "Stain health");
@@ -170,7 +170,7 @@ try {
     assert.equal(s.theatre, false);
     await openLabs();
     await health.waitFor();
-    assert.equal((await health.textContent()).trim(), "Last 30 days: 1 stained send, 0 vouched for.");
+    assert.equal((await health.textContent()).trim(), "Last 30 days: 1 request to send web text, 0 you said were fine.");
     assert.equal(await page.locator("[data-stain-theatre]").count(), 0);
     quiet("stain, one denied send");
   });
@@ -189,8 +189,8 @@ try {
     for (const [k, v] of Object.entries(s)) assert.ok(v === null || typeof v === "number" || typeof v === "boolean", `${k} is a count, a duration or a yes/no`);
     await openLabs();
     await health.waitFor();
-    assert.equal((await health.locator("div").first().textContent()).trim(), "Last 30 days: 6 stained sends, 5 vouched for. Median vouch took under a second.");
-    assert.equal((await page.locator("[data-stain-theatre]").textContent()).trim(), "Vouches are coming fast or often, so the check may have become a habit.");
+    assert.equal((await health.locator("div").first().textContent()).trim(), "Last 30 days: 6 requests to send web text, 5 you said were fine. A typical answer took under a second.");
+    assert.equal((await page.locator("[data-stain-theatre]").textContent()).trim(), "Your answers are coming fast or often, so the check may have become a habit.");
     // The line belongs to the Stain row and to no other lab.
     assert.equal(await health.count(), 1);
     assert.equal(await row.locator("[data-stain-health]").count() + await row.locator("xpath=following-sibling::*[1][@data-stain-health]").count(), 1, "the line sits with the Stain row");

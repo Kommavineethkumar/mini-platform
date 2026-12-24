@@ -14,6 +14,8 @@ import { entries } from "../../state/sidebar";
 import { splitRoom } from "../../state/splitAdd";
 import { openOnStage } from "../../state/stageMode";
 import { viewRows } from "../../state/viewRows";
+import { activeTeamScope } from "../../state/itemDiscussions";
+import { sharedViews } from "../../state/sharedItems";
 import { BROWSER_APP } from "../../state/intentTile";
 import type { PaletteItem } from "../../state/rank";
 import { focusFrontView } from "../focusReturn";
@@ -47,6 +49,8 @@ function titleFor(id: string, appId: string, app: string, ...said: (string | und
 }
 
 const PLACE = ["on the left", "in the middle", "on the right"] as const;
+/** The key of the team's item a view shows, for one of the workspace or project on screen. */
+const sharedKey = (id: string): { shared?: string } => { const v = sharedViews.value.get(id); return v && v.scope.key === activeTeamScope.value?.key ? { shared: v.key } : {}; };
 /** Everything open, unsorted. */
 export const openViews = computed<OpenView[]>(() => {
   const l = layout.value, ctx = activeContext.value, here = focused.value, used = seen.value;
@@ -61,7 +65,7 @@ export const openViews = computed<OpenView[]>(() => {
       : k < 0 ? behind : shown.length > 1 ? `On screen, ${l.mode === 2 && k === 1 ? PLACE[2] : PLACE[k]}` : "On screen";
     out.push({
       at: "view", id: i.id, appId: i.appId, viewId: i.viewId, app: t.app, title: titleFor(i.id, i.appId, t.app, t.title, titles.value[i.id]?.subtitle), where,
-      used: used.get(i.id) ?? at.get(i.appId) ?? 0, front: i.id === here?.id, row: viewRows.value.get(i.id), ...(i.appId === CORE ? { icon: t.icon } : {}),
+      used: used.get(i.id) ?? at.get(i.appId) ?? 0, front: i.id === here?.id, row: viewRows.value.get(i.id), ...sharedKey(i.id), ...(i.appId === CORE ? { icon: t.icon } : {}),
     });
   }
   for (const p of parked.value) {
@@ -70,7 +74,7 @@ export const openViews = computed<OpenView[]>(() => {
     const said = parkedTitle(p.item.id), named = itemTitle(p.item).title;
     out.push({
       at: "hidden", id: p.item.id, appId: p.item.appId, viewId: p.item.viewId, app, title: titleFor(p.item.id, p.item.appId, app, said?.title, said?.subtitle, named), where: behind,
-      used: used.get(p.item.id) ?? p.lastActive, row: viewRows.value.get(p.item.id),
+      used: used.get(p.item.id) ?? p.lastActive, row: viewRows.value.get(p.item.id), ...sharedKey(p.item.id),
     });
   }
   const live = new Set(out.map((v) => v.appId));

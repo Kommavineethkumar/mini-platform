@@ -3,6 +3,7 @@
 import { Fragment, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Empty, Field } from "@mini/kit";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import { countLine, foldRows, FIND_FROM, matchWords, narrow, type ListFilter } from "./longListModel";
 import "./longList.css";
 
@@ -21,11 +22,15 @@ export interface LongListProps<T> {
   filters?: readonly ListFilter<T>[];
   /** What can be done to all the rows a search or a chip keeps (those behind "Show all" too), while there is more than one. */
   bulk?: (kept: readonly T[]) => ComponentChildren;
+  /** Offer `bulk` for the whole list too, also a short one, not only for what a search or a chip keeps. */
+  bulkAll?: boolean;
+  /** False where the page has a find field of its own: a long list is then only folded, with no second field. */
+  find?: boolean;
   /** One row: exactly one element, so the rows sit in the card as they would without the list. */
   children: (row: T) => ComponentChildren;
 }
 
-export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = [], bulk, children }: LongListProps<T>) {
+export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = [], bulk, bulkAll, find: finds = true, children }: LongListProps<T>) {
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
   const [only, setOnly] = useState<string | undefined>();
@@ -37,7 +42,7 @@ export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = []
   first.current ??= new Set(rows.map(idOf));
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const many = rows.length >= FIND_FROM;
+  const many = finds && rows.length >= FIND_FROM;
   const find = many ? query : "";
   const pick = many ? filters.find((f) => f.id === only) : undefined;
   const worked = useRef<Set<string>>();
@@ -46,6 +51,8 @@ export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = []
   const isWorked = (r: T) => worked.current?.has(idOf(r)) === true;
   const kept = narrow(rows, (r) => !pick || pick.keep(r) || held.has(idOf(r)) || isWorked(r), (r) => matchWords(words(r), find) || isWorked(r));
   const shown = all ? kept : foldRows(kept, (r) => stays?.(r) === true || isWorked(r) || first.current?.has(idOf(r)) === false);
+  // Six rows are quicker to go through with Tab than to find the arrow keys for; all of them are not.
+  useRowStops(() => list.current, ".set-long-rows > *", shown.length > STOPS_FROM);
   const narrowed = find.trim() !== "" || pick !== undefined;
 
   // "Show all" puts the keyboard on the first row it brought, since the button itself moves to the end of the list.
@@ -81,9 +88,10 @@ export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = []
             </ChipGroup>
           )}
           <span class="muted set-long-n" role="status">{find.trim() ? countLine(kept.length, rows.length, noun) : ""}</span>
-          {bulk && narrowed && kept.length > 1 && <div class="set-long-bulk">{bulk(kept)}</div>}
+          {bulk && (narrowed || bulkAll) && kept.length > 1 && <div class="set-long-bulk">{bulk(kept)}</div>}
         </div>
       )}
+      {!many && bulkAll && bulk && rows.length > 1 && <div class="set-long"><div class="set-long-bulk">{bulk(rows)}</div></div>}
       <div ref={list} class="set-long-rows">
         {shown.map((r) => <Fragment key={idOf(r)}>{children(r)}</Fragment>)}
       </div>

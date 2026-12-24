@@ -28,6 +28,7 @@ import {
   appStatusLabel,
   BROWSER_APP,
   entryHint,
+  entrySub,
   paneKind,
   SplitButton,
   TabCloseButton,
@@ -116,13 +117,14 @@ function useRoving(box: RefObject<HTMLElement>) {
 
 /** A row of the card: its dot (current, working, new), its title and hint, and for a tab a close control. */
 function CardRow({ e, current, onPick, onClose }: { e: SbEntry; current: boolean; onPick: (e: SbEntry) => void; onClose: (e: SbEntry) => void }) {
+  const sub = entrySub(e);
   return (
     <li data-on={current ? "" : undefined} data-st={rowState(e)}>
       <button type="button" class="dl-row" data-pick="" data-key={keyOf(e)} title={entryHint(e)}
         aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="dl-pd" aria-hidden="true" />
         <span class="dl-rt">{e.title}</span>
-        {e.subtitle && <em>{e.subtitle}</em>}
+        {sub && <em>{sub}</em>}
       </button>
       <TabCloseButton entry={e} class="dl-x" size={14} onClose={onClose} />
     </li>
@@ -287,7 +289,7 @@ function Dial() {
 
 /** The workspace menu's button, the same 18px layers glyph in the pane head and in the dial. */
 function DialMenu({ class: cls }: { class: string }) {
-  return <FrameMenuButton class={cls}><Icon name="layers" size={18} stroke={1.6} /></FrameMenuButton>;
+  return <FrameMenuButton class={cls}><Icon name="layers" size={18} /></FrameMenuButton>;
 }
 
 export function DialChrome() {
@@ -315,10 +317,10 @@ export function DialPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
       <FrameField item={item} class="dl-well" variant="bare" nav="dl-nav" fallback={<span class="dl-well dl-ttl window-drag-space" title={title}>{title}</span>} />
       <div class="dl-tools">
         {focusedPane && <WorkingStatusPill item={item} class="dl-status" marker={<i aria-hidden="true" />} />}
-        <SplitButton split={split} class="frame-hit dl-ib" size={18} stroke={1.6} />
+        <SplitButton split={split} class="frame-hit dl-ib" size={18} />
         {(focusedPane || !multi) && <DialMenu class="frame-hit dl-ib" />}
         <MoreActionsButton class="frame-hit dl-ib">
-          <Icon name="more" size={18} stroke={1.6} />
+          <Icon name="more" size={18} />
         </MoreActionsButton>
       </div>
     </div>

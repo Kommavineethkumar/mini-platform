@@ -175,7 +175,7 @@ export function Gallery() {
         <aside class="gal-pv" aria-label="Preview" data-mini-region="gallery/preview" data-mini-region-label="Gallery preview">
           {sel ? (
             <>
-              <div class="pv-head"><b>{sel.title}</b><span class="muted">{sel.appName}</span><span style={{ flex: 1 }} /><button type="button" class="ib" aria-label="Reload preview" onClick={() => setNonce((n) => n + 1)}><Icon name="refresh" size={13} /></button></div>
+              <div class="pv-head"><b>{sel.title}</b><span class="muted">{sel.appName}</span><span style={{ flex: 1 }} /><button type="button" class="ib" aria-label="Reload preview" title="Reload preview" onClick={() => setNonce((n) => n + 1)}><Icon name="refresh" size={13} /></button></div>
               <div class="pv-stage"><ChosenPreview key={sel.key} entry={sel} size={size} input={input} liveInput={liveInput} nonce={nonce} /></div>
               {fields.length > 0 && <div class="pv-set"><div class="cap">Settings</div><SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} /></div>}
             </>

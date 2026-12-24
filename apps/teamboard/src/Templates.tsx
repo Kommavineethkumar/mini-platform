@@ -57,7 +57,7 @@ function Tile({ t, selected, onPick, busy, disabled }: { t: Template; selected: 
         {source && <span class="tpl-own">{source}</span>}
       </div>
       {t.description && <div class="tpl-desc">{t.description}</div>}
-      <div class="tpl-cols" aria-label="Columns">{t.columns.map((c, i) => <span key={c.id}>{c.name}{i < t.columns.length - 1 && <Icon name="right" size={10} />}</span>)}</div>
+      <div class="tpl-cols" aria-label="Columns">{t.columns.map((c, i) => <span key={c.id}>{c.name}{i < t.columns.length - 1 && <Icon name="right" size={12} />}</span>)}</div>
       <div class="tpl-fields" aria-label="Fields">
         {t.fields.length === 0 ? <span class="muted">No custom fields</span> : t.fields.map((f) => <Chip key={f.id}>{f.name}</Chip>)}
       </div>

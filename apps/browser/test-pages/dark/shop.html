@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fjord home</title><style>
+body{margin:0;font:15px/1.45 system-ui;background:#f4f4f5;color:#18181b}
+header{background:#131921;color:#fff;padding:12px 28px;display:flex;gap:18px;align-items:center}
+header input{flex:1;padding:9px 12px;border-radius:6px;border:0;background:#fff;color:#111;font:inherit}
+header .go{background:#febd69;color:#111;border:0;border-radius:6px;padding:9px 14px;font:600 14px system-ui}
+.bar{background:#232f3e;color:#fff;padding:7px 28px;font-size:13.5px}
+.bar a{color:#fff;margin-right:16px;text-decoration:none}
+main{max-width:1140px;margin:20px auto;padding:0 20px}
+h1{font-size:22px;margin:6px 0 14px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.card{background:#fff;border:1px solid #e4e4e7;border-radius:10px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.card:hover{border-color:#a1a1aa;box-shadow:0 6px 18px rgba(0,0,0,.14)}
+.card img{width:100%;height:190px;object-fit:cover;display:block}
+.card div{padding:12px 14px 14px}
+.price{font-weight:700;font-size:19px}.was{color:#71717a;text-decoration:line-through;font-size:13px;margin-left:6px}
+.stars{color:#c45500;letter-spacing:1px}
+.buy{margin-top:10px;width:100%;background:#ffd814;border:1px solid #fcd200;border-radius:18px;padding:8px;font:500 14px system-ui;color:#0f1111}
+.buy.dark{background:#0a66c2;border-color:#0a66c2;color:#fff}
+.tag{display:inline-block;background:#cc0c39;color:#fff;font:600 12px system-ui;padding:3px 7px;border-radius:3px}
+.ok{color:#007600;font-size:13px}
+.note{margin-top:18px;background:#e7f4ff;border:1px solid #b6dcff;color:#0b3d66;border-radius:8px;padding:12px 16px}
+select{padding:6px 10px;border-radius:6px;border:1px solid #d4d4d8;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23333' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 10px center;appearance:none;padding-right:30px;color:#18181b}
+</style></head><body><header><img src="logo.png" alt="Fjord home logo" height="34" style="background:#fff;border-radius:4px"><input value="reading lamp"><button type="button" class="go">Search</button></header>
+<div class="bar"><a href="#here">Living room</a><a href="#here">Kitchen</a><a href="#here">Garden</a><a href="#here">Gifts</a></div>
+<main><h1>Made for long evenings</h1><p>Sort by <select><option>Most loved</option></select></p><div class="grid">
+<div class="card"><img src="lamp.jpg" alt="Lamp"><div><span class="tag">20% off</span><p>Reading lamp, brass</p><span class="price">€48</span><span class="was">€60</span><br><span class="stars">★★★★☆</span> <span class="ok">In stock</span><button type="button" class="buy">Add to basket</button></div></div>
+<div class="card"><img src="mug.jpg" alt="Mug"><div><p>Clay mug, large</p><span class="price">€14</span><br><span class="stars">★★★★★</span> <span class="ok">In stock</span><button type="button" class="buy">Add to basket</button></div></div>
+<div class="card"><img src="chair.jpg" alt="Chair"><div><p>Low chair, blue wool</p><span class="price">€220</span><br><span class="stars">★★★★☆</span> <span class="ok">In stock</span><button type="button" class="buy dark">Reserve</button></div></div>
+<div class="card"><img src="plant.jpg" alt="Plant"><div><p>Olive tree in a pot</p><span class="price">€36</span><br><span class="stars">★★★☆☆</span> <span class="ok">In stock</span><button type="button" class="buy">Add to basket</button></div></div></div>
+<div class="note">Free delivery before Saturday on orders over €40.</div></main></body></html>

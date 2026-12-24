@@ -31,7 +31,7 @@ const STEPS = new Map([
 
 const STATES = new Map([
   ["succeeded", "Succeeded"], ["failed", "Failed"], ["accepted", "Accepted"],
-  ["rejected", "Rejected"], ["revision_requested", "Revision requested"],
+  ["rejected", "Rejected"], ["revision_requested", "Changes requested"],
   ["clarifying", "Clarifying"], ["declined", "Declined"], ["submitted", "Submitted"],
   ["withdrawn", "Withdrawn"], ["delivered", "Delivered"],
   ["approval_current", "Matches current terms"], ["approval_stale", "Earlier terms; fresh approval needed"],
@@ -154,14 +154,14 @@ function CompareOrders({ account, orders }: { account: string; orders: WorkOrder
     <h3>Compare recommendations</h3>
     <p>Choose reports from two different teams. Portal checks that you are the named reviewer for both.</p>
     {choice("First", b, left, id => { setLeft(id); setLrev(undefined); invalidate(); })}
-    {a && <RevisionPicker key={`l-${a.id}`} account={account} order={a} label="First revision" value={lrev}
+    {a && <RevisionPicker key={`l-${a.id}`} account={account} order={a} label="First version" value={lrev}
       change={value => { setLrev(value); invalidate(); }} />}
     {choice("Second", a, right, id => { setRight(id); setRrev(undefined); invalidate(); })}
-    {b && <RevisionPicker key={`r-${b.id}`} account={account} order={b} label="Second revision" value={rrev}
+    {b && <RevisionPicker key={`r-${b.id}`} account={account} order={b} label="Second version" value={rrev}
       change={value => { setRrev(value); invalidate(); }} />}
     <Button size="sm" disabled={!a || !b || !lrev || !rrev} onClick={() => {
       if (reviewedChange === changeCount.current && a && b && lrev && rrev) submit({ left: { order: a, revision: lrev }, right: { order: b, revision: rrev } });
-    }}>Compare selected revisions</Button>
+    }}>Compare selected versions</Button>
     {submitted && <ComparisonView account={account} {...submitted} />}
   </section>;
 }
@@ -189,7 +189,7 @@ function submittedRevisions(events: readonly WorkOrderTimelineEvent[]): number[]
 function milestoneVersion(event: WorkOrderTimelineEvent): string | undefined {
   const revision = revisionNumber(event);
   if (revision === undefined) return;
-  if (deliveryRevision(event) !== undefined) return `Delivery revision ${revision}`;
+  if (deliveryRevision(event) !== undefined) return `Delivery version ${revision}`;
   if (event.source === "deliverable" && ["contract_proposed", "contract_agreed"].includes(event.step)) return `Delivery terms version ${revision}`;
   if (event.source === "boundaryRelease" && event.step === "release_published") return `Release version ${revision}`;
 }
@@ -197,15 +197,15 @@ function milestoneVersion(event: WorkOrderTimelineEvent): string | undefined {
 function RevisionPicker({ account, order, label, value, change }: {
   account: string; order: WorkOrderSummary; label: string; value: number | undefined; change: (value?: number) => void;
 }) {
-  const { result, reload } = useScopedRead(account, order.id, () => workOrderHistory.open(account, order.id), "Report revisions are unavailable.");
+  const { result, reload } = useScopedRead(account, order.id, () => workOrderHistory.open(account, order.id), "Report versions are unavailable.");
   if (!result) return <p role="status">Loading {label.toLowerCase()} options…</p>;
   if (result.error) return <p role="alert">{result.error} <Button size="sm" onClick={reload}>Retry {label.toLowerCase()}</Button></p>;
   const revisions = submittedRevisions(result.data?.events ?? []);
-  if (!revisions.length) return <p>No submitted revisions appear in the retained timeline.</p>;
+  if (!revisions.length) return <p>No submitted versions appear in the retained timeline.</p>;
   return <label style={{ display: "block", margin: "var(--sp-2) 0" }}>{label}{" "}
     <select aria-label={label} value={value ?? ""} onChange={event => change(Number(event.currentTarget.value) || undefined)}>
-      <option value="">Select revision</option>
-      {revisions.map(revision => <option key={revision} value={revision}>Revision {revision}</option>)}
+      <option value="">Select version</option>
+      {revisions.map(revision => <option key={revision} value={revision}>Version {revision}</option>)}
     </select>
   </label>;
 }
@@ -220,14 +220,14 @@ function ComparisonView({ account, left, right }: { account: string; left: Recom
   if (!comparison) return null;
   const labels = { same_text: "Same wording", different_text: "Different wording", left_only: "First report only", right_only: "Second report only" };
   const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" };
-  return <section aria-label="Selected report revisions">
+  return <section aria-label="Selected report versions">
     <p>Matching wording does not verify a claim.</p>
     {comparison.binding ? <ComparisonEvidence key={JSON.stringify([account, key, comparison.binding])}
       account={account} left={left} right={right} binding={comparison.binding} />
       : <p>Evidence was not rechecked.</p>}
     <div style={grid}>{[comparison.left, comparison.right].map((source, i) => <div key={source.workOrderId}>
       <strong>{i === 0 ? "First" : "Second"}: {source.provider.name}</strong>
-      <p>{source.title} · Revision {source.revision}{source.isCurrent ? "" : " · Historical revision"}</p>
+      <p>{source.title} · Version {source.revision}{source.isCurrent ? "" : " · Historical version"}</p>
     </div>)}</div>
     {comparison.sections.map(section => <section key={section.heading}>
       <h4>{section.heading} <Pill kind="neutral">{labels[section.relation]}</Pill></h4>
@@ -316,7 +316,7 @@ function ComparisonDecision({ initial, account, left, right }: {
       if (fresh.binding !== binding) throw new Error("Portal could not confirm the same report pair.");
       if (active()) {
         setReport(fresh); setNeedsCheck(false);
-        if (!fresh.comparisonDecision) setMessage("No decision was saved for these revisions.");
+        if (!fresh.comparisonDecision) setMessage("No decision was saved for these versions.");
       }
     } catch (e) {
       if (active()) setMessage(toPortalError(e).message);
@@ -342,8 +342,8 @@ function ComparisonDecision({ initial, account, left, right }: {
   if (!binding) return <p>This Portal supports comparison but cannot save a decision here.</p>;
   return <section aria-label="Record comparison decision">
     <h4>Record a decision</h4>
-    <p>Saving records your choice against these revisions. It does not accept or share either delivery.</p>
-    {!current && <p role="status">Choose current revisions to save a new decision.</p>}
+    <p>Saving records your choice against these versions. It does not accept or share either delivery.</p>
+    {!current && <p role="status">Choose current versions to save a new decision.</p>}
     {(current || reason) && <>
       <label>Decision{" "}
         <select aria-label="Recommendation decision" value={choice} disabled={!current || pending || needsCheck}
@@ -380,7 +380,7 @@ function ProviderSummaryChooser({ account, left, right, decision }: {
       <select aria-label="Provider to preview" value={chosen} onChange={e => { choose(e.currentTarget.value); open(""); }}>
         <option value="">Select provider</option>
         {[left, right].map(ref => <option key={ref.order.id} value={ref.order.id}>
-          {ref.order.to.name} · Revision {ref.revision}
+          {ref.order.to.name} · Version {ref.revision}
         </option>)}
       </select>
     </label>
@@ -444,11 +444,11 @@ function ProviderSummary({ account, target, other, decision }: {
     } finally { busy.current = false; }
   };
   return <section aria-label="Provider summary preview">
-    <h4>{target.order.to.name} · Revision {target.revision}</h4>
+    <h4>{target.order.to.name} · Version {target.revision}</h4>
     {!result && <p role="status">Loading provider summary…</p>}
     {result?.error && <p role="alert">{result.error} <Button size="sm" onClick={reload}>Retry preview</Button></p>}
     {preview?.kind === "published" ? <p role="status">Published to {target.order.to.name} · {fmtTime(preview.publishedAt)}</p>
-      : preview?.kind === "different_review" ? <p role="status">A different comparison already has a published summary for this revision.</p>
+      : preview?.kind === "different_review" ? <p role="status">A different comparison already has a published summary for this version.</p>
       : preview && stage !== "needs_check" && stage !== "checking" && stage !== "saving" && <p class="muted">Not shared</p>}
     {preview && preview.kind !== "different_review" && <p>{SUMMARY_OUTCOME_TEXT[preview.outcome]}</p>}
     {preview?.kind === "ready" && stage === "view" &&
@@ -577,15 +577,15 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
       account={account} lead={viewer} order={order.id} workspace={recoveryWorkspace} />}
     {listing && <section aria-label="Service listing and assignment">
       <h4>Service listing and assignment</h4>
-      <p>This work order was opened from service listing revision {listing.pinnedRevision}.</p>
+      <p>This work order was opened from service listing version {listing.pinnedRevision}.</p>
       {currentListing && currentListing.revision > listing.pinnedRevision && <>
-        <p>The current service listing is revision {currentListing.revision}{currentListing.stewardChanged ? " and has a different steward" : ""}.</p>
+        <p>The current service listing is version {currentListing.revision}{currentListing.stewardChanged ? " and has a different steward" : ""}.</p>
         <p>The listing update did not reassign this work order.
           {currentListing.stewardChanged && order.status === "accepted" && " If the work needs a new owner, ask the receiving team to review its assignment."}</p>
       </>}
       {assignment && <section aria-label="Existing assignment review">
         <h5>Review existing assignment</h5>
-        <p>Service stewardship moved to listing revision {assignment.stewardRevision}. The accepted order kept its existing assignment.</p>
+        <p>Service stewardship moved to listing version {assignment.stewardRevision}. The accepted order kept its existing assignment.</p>
         <p>{assignment.assigneeAccess === "can_write_tasks" ? "The assigned person still has task access in this workspace."
           : assignment.assigneeAccess === "needs_review" ? "The assigned person no longer has task access in this workspace."
           : "Portal has no recorded assignee for this order."}</p>
@@ -619,16 +619,16 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
 
       {timeline.earlierEventsOmitted > 0 && <p role="note">{timeline.earlierEventsOmitted} earlier milestones are not shown.</p>}
       {revisions.length > 1 && <>
-        <label>Focus shared timeline on delivery revision{" "}
-          <select aria-label="Focus shared timeline on delivery revision" value={focusedRevision ?? ""} onChange={event => {
+        <label>Focus shared timeline on delivery version{" "}
+          <select aria-label="Focus shared timeline on delivery version" value={focusedRevision ?? ""} onChange={event => {
             const chosen = Number(event.currentTarget.value);
             setFocus(revisions.includes(chosen) ? chosen : undefined);
           }}>
-            <option value="">All delivery revisions</option>
-            {revisions.map(revision => <option key={revision} value={revision}>Delivery revision {revision}</option>)}
+            <option value="">All delivery versions</option>
+            {revisions.map(revision => <option key={revision} value={revision}>Delivery version {revision}</option>)}
           </select>
         </label>
-        {focusedRevision !== undefined && <p class="muted">Order-wide milestones are still shown. Other delivery revisions are hidden.</p>}
+        {focusedRevision !== undefined && <p class="muted">Order-wide milestones are still shown. Other delivery versions are hidden.</p>}
       </>}
       {milestones.length ? <ol aria-label="Shared milestones" style={{ paddingInlineStart: "var(--sp-5)" }}>
         {milestones.map(event => <Milestone key={event.id} event={event} />)}
@@ -646,12 +646,12 @@ function DeliveryRevisionChooser({ account, orderId, revisions, chosen, choose }
   const active = chosen !== undefined && revisions.includes(chosen);
   return <section aria-label="Shared delivery reports">
     <h4>Shared delivery reports</h4>
-    <label>Report revision{" "}
+    <label>Report version{" "}
       <select value={active ? String(chosen) : ""} onChange={e => {
         choose(Number(e.currentTarget.value) || undefined); open(undefined);
       }}>
-        <option value="">Choose an exact revision</option>
-        {revisions.map(r => <option key={r} value={r}>Revision {r}</option>)}
+        <option value="">Choose an exact version</option>
+        {revisions.map(r => <option key={r} value={r}>Version {r}</option>)}
       </select>
     </label>{" "}
     <Button size="sm" disabled={!active || chosen === opened} onClick={() => open(chosen)}>Open exact report</Button>
@@ -659,7 +659,7 @@ function DeliveryRevisionChooser({ account, orderId, revisions, chosen, choose }
       key={JSON.stringify([account,orderId,opened])} account={account} orderId={orderId} number={opened} />}
   </section>;
 }
-const DELIVERY_VERDICTS = {accepted:"Accepted", rejected:"Rejected", revision_requested:"Revision requested"} as const;
+const DELIVERY_VERDICTS = {accepted:"Accepted", rejected:"Rejected", revision_requested:"Changes requested"} as const;
 function SavedDelivery({ account, orderId }: { account: string; orderId: string }) {
   const { result, reload } = useScopedRead(account, orderId, () => workOrderHistory.savedDelivery(account, orderId),
     "The saved delivery is unavailable. Check the work order and your access.");
@@ -669,7 +669,7 @@ function SavedDelivery({ account, orderId }: { account: string; orderId: string 
     {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={reload}>Retry saved delivery</Button></>}
     {report === null && <p>No delivery report has been saved for this work order.</p>}
     {report && <>
-      <h4>{report.title} · revision {report.number}</h4>
+      <h4>{report.title} · version {report.number}</h4>
       <p>Saved delivery, read only. {report.verdict ? DELIVERY_VERDICTS[report.verdict] : "No review decision recorded."}</p>
       {report.sections.map((section, i) => <section key={i}>
         <h5>{section.heading}</h5><p style={{ whiteSpace: "pre-wrap" }}>{section.body || "No text supplied."}</p>
@@ -679,7 +679,7 @@ function SavedDelivery({ account, orderId }: { account: string; orderId: string 
 }
 function ExactDeliveryRevision({ account, orderId, number }: { account: string; orderId: string; number: number }) {
   const {result, reload} = useScopedRead(account, JSON.stringify([orderId, number]), () => withFreshPortalReads(() => workOrderHistory.deliveryRevision(account, orderId, number)),
-    "This delivery revision is unavailable. Check the selected work order and your access.");
+    "This delivery version is unavailable. Check the selected work order and your access.");
   const data = result?.data;
   const r = data?.revision;
   const [confirmation, setConfirmation] = useState<"unconfirmed" | "recorded">();
@@ -694,23 +694,23 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
     setChecking(false);
     if (!data) return;
     setNotice(data.revision.verdict
-      ? "Portal shows the recorded decision for this exact revision."
-      : "Portal has not recorded a decision for this exact revision. Nothing was sent again.");
+      ? "Portal shows the recorded decision for this exact version."
+      : "Portal has not recorded a decision for this exact version. Nothing was sent again.");
   }, [checking, result, data]);
   return <section aria-label="Opened delivery report">
-    {!result && <p role="status">Opening delivery revision…</p>}
+    {!result && <p role="status">Opening delivery version…</p>}
     {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={refresh}>Retry report</Button></>}
-    {data === null && <p>This Portal version does not open individual delivery revisions.</p>}
+    {data === null && <p>This Portal version does not open individual delivery versions.</p>}
     {r && data && <>
-      <h4>{r.artifact.title} · revision {r.number}</h4>
+      <h4>{r.artifact.title} · version {r.number}</h4>
       <p>{r.number === data.currentRevision ? "Latest submitted report" : `Historical report. Latest submitted revision: ${data.currentRevision}.`}</p>
-      <p class="muted">Submitted by {r.submittedBy.name} · {fmtTime(r.submittedAt)} · Contract revision {r.contractVersion}</p>
+      <p class="muted">Submitted by {r.submittedBy.name} · {fmtTime(r.submittedAt)} · Contract version {r.contractVersion}</p>
       <dl>
         <dt>Agent result</dt><dd>{r.run ? `${r.run.reported === "succeeded" ? "Success" : "Failure"} reported by the providing team; not verified by Portal.` : "No Agent result reported."}</dd>
         <dt>Contract checks</dt><dd>{r.checks.passed ? "Checks passed" : "Checks failed"}{r.checks.superseded && " when submitted; superseded for current review."}</dd>
-        <dt>Reviewer decision</dt><dd>{r.verdict ? `${DELIVERY_VERDICTS[r.verdict.decision]} by ${r.verdict.by.name} · ${fmtTime(r.verdict.at)}` : "No decision on this revision."}</dd>
+        <dt>Reviewer decision</dt><dd>{r.verdict ? `${DELIVERY_VERDICTS[r.verdict.decision]} by ${r.verdict.by.name} · ${fmtTime(r.verdict.at)}` : "No decision on this version."}</dd>
       </dl>
-      {data.fixtureEvidence && <p role="note" aria-label="Checked test evidence on this revision">
+      {data.fixtureEvidence && <p role="note" aria-label="Checked test evidence on this version">
         Checked local test result: sum {data.fixtureEvidence.sum} · {fmtTime(data.fixtureEvidence.observedAt)}.
       </p>}
       {!!r.verdict?.reasons.length && <ul aria-label="Reviewer reasons">{r.verdict.reasons.map((reason,i) => <li key={i}>{reason}</li>)}</ul>}
@@ -743,8 +743,8 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
       {data.canReview === true && r.number === data.currentRevision && !r.verdict && !r.checks.superseded && !blocked &&
         <ExactDeliveryDecision key={r.binding} account={account} opened={data} onBlocked={message => {
           setConfirmation("unconfirmed"); setNotice(message);
-        }} onSaved={() => { setConfirmation("recorded"); setNotice("Decision recorded. Loading this exact revision."); reload(); }} />}
-      <Button size="sm" onClick={refresh}>Refresh this revision</Button>
+        }} onSaved={() => { setConfirmation("recorded"); setNotice("Decision recorded. Loading this exact version."); reload(); }} />}
+      <Button size="sm" onClick={refresh}>Refresh this version</Button>
     </>}
   </section>;
 }
@@ -794,7 +794,7 @@ function ExactDeliveryDecision({ account, opened, onBlocked, onSaved }: {
       if (current()) {
         const error = toPortalError(e);
         if (error.code === "conflict") onBlocked(`${error.message} No decision was recorded by this request.`);
-        else onBlocked("Portal did not confirm the decision. Check this exact revision without sending it again.");
+        else onBlocked("Portal did not confirm the decision. Check this exact version without sending it again.");
       }
     } finally { lock.current = false; if (current()) setBusy(false); }
   };
@@ -802,11 +802,11 @@ function ExactDeliveryDecision({ account, opened, onBlocked, onSaved }: {
     {!decision ? <>
       <Button size="sm" disabled={!opened.revision.checks.passed} onClick={() => choose("accepted")}>Accept delivery</Button>{" "}
       <Button size="sm" onClick={() => choose("rejected")}>Reject delivery</Button>{" "}
-      <Button size="sm" onClick={() => choose("revision_requested")}>Request delivery revision</Button>
+      <Button size="sm" onClick={() => choose("revision_requested")}>Request changes</Button>
       {!opened.revision.checks.passed && <p>A failed contract check prevents acceptance.</p>}
     </> : <fieldset class="portal-fieldset" aria-label="Confirm delivery decision">
       <p>{decision === "accepted" ? "Accept and close the work order for" : decision === "rejected"
-        ? "Reject" : "Request changes to"} {opened.revision.artifact.title} · revision {opened.revision.number}?</p>
+        ? "Reject" : "Request changes to"} {opened.revision.artifact.title} · version {opened.revision.number}?</p>
       {decision !== "accepted" && <label>Reason <textarea maxLength={500} disabled={busy} value={reason}
         onInput={e => { if (!lock.current && review === exactReview.current) setReason(e.currentTarget.value); }} /></label>}
       <Button size="sm" kind="primary" disabled={busy || !ready} onClick={confirm}>Confirm delivery decision</Button>{" "}
@@ -855,13 +855,13 @@ function ReceivedSummaryChooser({ account, orderId, revisions }: { account: stri
   const ready = selected !== undefined && revisions.includes(selected);
   return <section aria-label="Published recommendation summary">
     <h4>Published recommendation summary</h4>
-    <label>Revision{" "}
-      <select aria-label="Published summary revision" value={ready ? selected : ""} onChange={e => {
+    <label>Version{" "}
+      <select aria-label="Published summary version" value={ready ? selected : ""} onChange={e => {
         select(Number(e.currentTarget.value) || undefined);
         open(undefined);
       }}>
-        <option value="">Select a revision</option>
-        {revisions.map(revision => <option key={revision} value={revision}>Revision {revision}</option>)}
+        <option value="">Select a version</option>
+        {revisions.map(revision => <option key={revision} value={revision}>Version {revision}</option>)}
       </select>
     </label>{" "}
     <Button size="sm" disabled={!ready || selected === opened} onClick={() => open(selected)}>View published summary</Button>
@@ -879,10 +879,10 @@ function ReceivedSummary({ account, orderId, revision }: { account: string; orde
   const summary = result.data;
   return <>
     {summary ? <>
-      <p class="muted">Revision {revision} · Published {fmtTime(summary.publishedAt)}</p>
+      <p class="muted">Version {revision} · Published {fmtTime(summary.publishedAt)}</p>
       <p>{SUMMARY_OUTCOME_TEXT[summary.outcome]}</p>
       <p class="muted">This summary does not accept or reject the delivery.</p>
-    </> : <p>No summary has been published for revision {revision}.</p>}
+    </> : <p>No summary has been published for version {revision}.</p>}
     <Button size="sm" onClick={reload}>Check for published summary</Button>
   </>;
 }
@@ -912,7 +912,7 @@ function Milestone({ event }: { event: WorkOrderTimelineEvent }) {
     {event.step === "fixture_result_shared" && <p>This is a shared test result, not a record of an Agent run.</p>}
     {event.source === "recommendationSummary" && event.step === "recommendation_summary_published" &&
       <p>{milestoneRecommendation.get(event.state ?? "")} This does not accept or reject the delivery.</p>}
-    {unknown && <p>No run outcome was reported for this revision.</p>}
+    {unknown && <p>No run outcome was reported for this version.</p>}
     {status && !reported && !unknown && <p>{status}</p>}
     {!event.actor && event.step === "first_evidence_read" && <p>The first read was recorded, but the reader’s identity is no longer retained.</p>}
   </li>;

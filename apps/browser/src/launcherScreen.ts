@@ -3,12 +3,15 @@
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
 import { historySearchText } from "./core/history";
 import { identityOf, profileField } from "./core/identity";
+import type { WaitingPage } from "./core/kept";
 import type { Bookmark, HistoryEntry, Tab, TabsState } from "./core/types";
 import { hostOf, isWebUrl, urlKey } from "./core/url";
 
 /** Rows on a screen. With the address limit below, a screen of them stays under Mini's limit. */
 export const LAUNCHER_TABS = 100;
 export const LAUNCHER_PAGES = 25;
+/** Pages waiting on Read later: a few, above the bookmarks. */
+export const LAUNCHER_LATER = 5;
 /** A longer address (one that carries its page's data) is not listed among pages, and not copied from a tab's row. */
 const URL_MAX = 1_500;
 
@@ -37,15 +40,15 @@ export function tabsScreen(state: Pick<TabsState, "tabs" | "activeId" | "groups"
   return { screen: "list", placeholder: "Search tabs", items: tabs.slice(0, LAUNCHER_TABS).map(item), empty: { title: "No tabs open", text: "Open the Browser to start." } };
 }
 
-/** Bookmarks, then pages visited (`history` newest first, as `searchHistory` answers), each address once. */
-export function pagesScreen(bookmarks: readonly Bookmark[], history: readonly HistoryEntry[], query: string): LauncherAnswer {
+/** Pages waiting on Read later (`later`), then bookmarks, then pages visited (`history` newest first, as `searchHistory` answers), each address once. */
+export function pagesScreen(bookmarks: readonly Bookmark[], history: readonly HistoryEntry[], query: string, later: readonly WaitingPage[] = []): LauncherAnswer {
   const words = historySearchText(query).split(/\s+/).filter(Boolean);
   const seen = new Set<string>();
   /** The first pages of a list that can be opened from here and are not on the screen yet. */
-  const take = <T extends { url: string }>(list: readonly T[]): T[] => {
+  const take = <T extends { url: string }>(list: readonly T[], max = LAUNCHER_PAGES): T[] => {
     const out: T[] = [];
     for (const p of list) {
-      if (out.length >= LAUNCHER_PAGES) break;
+      if (out.length >= max) break;
       if (!usable(p?.url) || seen.has(urlKey(p.url))) continue;
       seen.add(urlKey(p.url));
       out.push(p);
@@ -56,6 +59,8 @@ export function pagesScreen(bookmarks: readonly Bookmark[], history: readonly Hi
     id, title: nameOf(title, url), subtitle: oneLine(url.replace(/^https?:\/\/(www\.)?/i, ""), 200), icon,
     actions: [{ do: "open", title: "Open page", icon: "globe", view: "main", params: { url, ...params } }, ...linkActions(url), ...more],
   });
+  const waiting = take(later.filter((x) => words.every((w) => historySearchText(`${x.title} ${x.url}`).includes(w))), LAUNCHER_LATER)
+    .map((x, i) => row(`l${i}`, x.title, x.url, "book", { historyProfile: x.profile ?? null }));
   const marks = take([...bookmarks].filter((b) => words.every((w) => historySearchText(`${b.title} ${b.url}`).includes(w))).sort((a, b) => b.addedAt - a.addedAt))
     .map((b, i) => row(`b${i}`, b.title, b.url, "bookmark", {}));
   const visits = take(history).map((h, i) => row(`h${i}`, h.title, h.url, h.by === "agent" ? "agent" : "history",
@@ -64,7 +69,7 @@ export function pagesScreen(bookmarks: readonly Bookmark[], history: readonly Hi
     [{ do: "run", title: "Bookmark page", icon: "bookmark", key: "Mod+Shift+B", action: "browser.bookmark.add.v1", input: { url: h.url, title: nameOf(h.title, h.url) }, after: "refresh" }]));
   return {
     screen: "list", placeholder: "Search bookmarks and history", search: "app",
-    sections: [{ title: "Bookmarks", items: marks }, { title: "Visited", items: visits }],
+    sections: [...(waiting.length ? [{ title: "Read later", items: waiting }] : []), { title: "Bookmarks", items: marks }, { title: "Visited", items: visits }],
     empty: words.length ? { title: "No pages match", text: "Try fewer words." } : { title: "No pages yet", text: "Pages you open or bookmark show up here." },
   };
 }

@@ -1,8 +1,8 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges } from "@mini/kit";
-import type { Kv } from "@mini/sdk";
+import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges, useTeamWords } from "@mini/kit";
+import { mini, type Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
 
 /** Someone on the canvas now (a room peer). */
@@ -23,11 +23,12 @@ export const continuesRun = (before: Item | undefined, m: Item) => !!before && !
   !!m.from && before.from === m.from && m.at - before.at < RUN_MS && new Date(m.at).toDateString() === new Date(before.at).toDateString();
 
 function Body({ text, names, me }: { text: string; names: CanvasChat["names"]; me: Address | null }) {
+  const mark = useTeamWords(mini.words), seen = new Set<string>();
   return (
     <p class="chat-body">
       {segments(text).map((s, i) => ("mention" in s
         ? <span key={i} class="mention" data-me={s.mention === me ? "" : undefined}>@{names[s.mention] ?? "someone"}</span>
-        : s.text))}
+        : mark(s.text, seen)))}
     </p>
   );
 }
@@ -39,10 +40,12 @@ const validDraft = (value: SavedDraft) => value.v === 1 && typeof value.id === "
   value.picked.every(p => p && typeof p.name === "string" && addressParts(p.address)?.kind === "user");
 type DraftStorage = { kv: Kv; workspace: string; key: string };
 
-export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible = true, closeRequest }: {
+export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible = true, closeRequest, opens }: {
   chat: CanvasChat; peers: readonly Peer[]; onClose: () => void; draftStorage?: DraftStorage;
   /** Presentation and History leave Chat mounted but keep its messages out of view. */
   readingVisible?: boolean;
+  /** What a line opens: the comment it told someone of (useAsks.ts). */
+  opens?: ((clientId: string | undefined) => (() => void) | null) | undefined;
   /** Toolbar dismissal goes through the same draft review as the header. */
   closeRequest?: { current?: (() => void) | undefined };
 }) {
@@ -482,6 +485,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
                 // The portal's own line ("not delivered"): not something anyone here wrote.
                 if (m.notice) return <li key={rowKey(m)} class="chat-note" role="note"><Icon name="warn" size={12} /> {noticeText(m.notice)}</li>;
                 const run = continuesRun(rows[i - 1], m);
+                const comment = m.pending ? null : opens?.(m.clientId);
                 const mine = m.from === chat.me, failed = m.pending ? chat.failed[m.clientId] : undefined;
                 return (
                   <li key={rowKey(m)} class="chat-msg" data-pending={m.pending ? "" : undefined} data-mine={mine ? "" : undefined} data-run={run ? "" : undefined}>
@@ -492,6 +496,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
                         : <time class="num">{chatTime(m.at)}</time>}
                     </div>
                     <Body text={m.body} names={chat.names} me={chat.me} />
+                    {comment && <Button size="sm" kind="ghost" class="flush" icon="chat" onClick={comment}>Open the comment</Button>}
                   </li>
                 );
               })}

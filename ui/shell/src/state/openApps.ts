@@ -3,12 +3,13 @@
 // leaves only when the person closes it. Switching goes through `openApp`, which brings the app's own running frame back.
 import { batch, computed, effect, signal } from "@preact/signals";
 import { CORE, columnSlots, type ViewItem } from "./layout";
-import { busyViews, closeParked, discarding, mountedFrames, parked, parkedTitle } from "./frames";
+import { busyViews, closeParked, discarding, mountedFrames, parked, parkedTitle, unsavedViews } from "./frames";
 import { openApp } from "./launcher";
 import { lastApp, parseOpen, stepApp, touched, withOpen, withoutOpen, type OpenApp } from "./openAppsModel";
 import { PREVIEW } from "./packPreview";
 import { sameContext } from "./contextSwitch";
-import { endedViews, sidebarEntries } from "./sidebar";
+import { endedViews, onlyOpenRow, putAway, sidebarEntries } from "./sidebar";
+import { keyOf } from "./sidebarModel";
 import { activeContext, activeWorkspaceId, appById, badges, boot, closeView, closedTaps, focused, islands, isRuntimeWindow, layout, openView, titles, toast } from "./store";
 import { announce } from "./announce";
 
@@ -31,6 +32,30 @@ function keep(next: readonly OpenApp[]): void {
   if (next === openList.peek()) return;
   openList.value = next;
   write(listWs, next);
+}
+
+const AWAY_KEY = "mini.openApps.away.";
+/** More than any app keeps open; the rows put away longest ago go first, and are only listed again. */
+const AWAY_MAX = 400;
+function readAway(ws: string): ReadonlySet<string> {
+  if (isRuntimeWindow || !ws) return new Set();
+  try { const v: unknown = JSON.parse(ls?.getItem(AWAY_KEY + ws) ?? "null"); return new Set(Array.isArray(v) ? v.filter((k): k is string => typeof k === "string").slice(-AWAY_MAX) : []); } catch { return new Set(); }
+}
+function keepAway(next: readonly string[]): void {
+  putAway.value = new Set(next.slice(-AWAY_MAX));
+  if (isRuntimeWindow || PREVIEW || !listWs) return;
+  try { if (next.length) ls?.setItem(AWAY_KEY + listWs, JSON.stringify([...putAway.peek()])); else ls?.removeItem(AWAY_KEY + listWs); } catch { /* private mode */ }
+}
+const ofApps = (key: string, appIds: ReadonlySet<string>): boolean => appIds.has(key.slice(0, key.indexOf("\u001f")));
+/** The person closed these apps: what was only open in them goes from the sidebar too, until the app is open again. */
+function putRowsAway(appIds: readonly string[]): void {
+  const gone = new Set(appIds);
+  const keys = sidebarEntries.peek().filter((e) => gone.has(e.appId) && onlyOpenRow(e)).map(keyOf);
+  if (keys.length) keepAway([...new Set([...putAway.peek(), ...keys])]);
+}
+function bringRowsBack(appIds: Iterable<string>): void {
+  const back = new Set(appIds), was = [...putAway.peek()], next = was.filter((k) => !ofApps(k, back));
+  if (next.length < was.length) keepAway(next);
 }
 
 /** A view that makes its app open: one in a pane or the dock. A side panel is part of the window, not a place to switch to. */
@@ -118,6 +143,8 @@ export function stepOpenApp(step: 1 | -1): boolean {
 }
 
 const UNDO_MS = 10_000;
+/** How many times the person closed an app from its row, or several at once, this session (state/moments.ts: they know how). */
+export const appsClosedByRow = signal(0);
 /**
  * Close an app from its row: every view of it here, shown or hidden. What the app is still doing in the background goes on (Close
  * and stop, in the pane's menu, ends that). When it was in front the app before it comes back, so closing never leaves a blank
@@ -134,6 +161,10 @@ export function closeOpenApp(appId: string): void {
     keep(withoutOpen(openList.peek(), [appId]));
   });
   if (back) showApp(back);
+  // Something in it is not saved: it stays in the list, and the frame's own notice says so (frames.ts).
+  if (parked.peek().some((p) => p.item.appId === appId && unsavedViews.peek().has(p.item.id))) { keep(before); return; }
+  putRowsAway([appId]);
+  appsClosedByRow.value++;
   const name = row?.name ?? appId;
   const said = `Closed ${name}.`;
   announce(said);
@@ -151,6 +182,33 @@ export function closeOpenApp(appId: string): void {
       keep([...rest.slice(0, at), mine, ...rest.slice(at)]);
     },
   });
+}
+
+/**
+ * Close several apps nobody is looking at, as closing each from its row does, with one Undo for all of them: their rows come back
+ * where they were, and a press opens the app again.
+ */
+export function closeOpenApps(appIds: readonly string[]): number {
+  const before = openList.peek();
+  const gone = openRows.peek().filter((r) => appIds.includes(r.appId) && !r.shown && !r.calls && !r.working).map((r) => r.appId);
+  if (!gone.length) return 0;
+  batch(() => {
+    for (const i of layout.peek().items.filter((x) => counts(x) && gone.includes(x.appId))) closeView(i.id); // a pane kept out of sight
+    for (const id of gone) ended(closeParked(id));
+    keep(withoutOpen(before, gone));
+  });
+  appsClosedByRow.value++;
+  const said = `Closed ${gone.length} ${gone.length === 1 ? "app" : "apps"}.`;
+  announce(said);
+  toast(said, {
+    icon: "history", action: "Undo", undo: true, ttl: UNDO_MS,
+    onAction: () => {
+      // As they were, and any app opened since stays, after them.
+      const now = openList.peek();
+      keep([...before.map((o) => now.find((n) => n.appId === o.appId) ?? o).filter((o) => gone.includes(o.appId) || now.includes(o)), ...now.filter((n) => !before.some((o) => o.appId === n.appId))]);
+    },
+  });
+  return gone.length;
 }
 
 /** Only the ones closed last matter: a row is soon published again, or belongs to a view that is long gone. */
@@ -173,11 +231,13 @@ export function wireOpenApps(): void {
       if (ws === listWs) return;
       listWs = ws;
       openList.value = read(ws);
+      putAway.value = readAway(ws);
     }),
     effect(() => {
       if (activeWorkspaceId.value !== listWs || boot.value.state === "error") return;
       const ids = layout.value.items.filter(counts).map((i) => i.appId);
       keep(withOpen(openList.peek(), ids, Date.now()));
+      bringRowsBack(ids);
     }),
     effect(() => {
       const id = frontId();
@@ -192,6 +252,7 @@ export function wireOpenApps(): void {
     const left = (appId: string) => layout.peek().items.some((i) => i.appId === appId && counts(i) && !gone.has(i.id))
       || parked.peek().some((p) => p.item.appId === appId && !gone.has(p.item.id) && !discarding.peek().has(p.item.id) && (!p.context || sameContext(p.context, ctx)));
     const ids = [...new Set(items.filter(counts).map((i) => i.appId))].filter((id) => id !== stopped && !left(id));
+    putRowsAway(ids.filter((id) => !items.some((i) => i.appId === id && unsavedViews.peek().has(i.id))));
     if (stopped) ids.push(stopped);
     keep(withoutOpen(openList.peek(), ids));
   };
@@ -203,5 +264,6 @@ export function wireOpenApps(): void {
 export function resetOpenAppsForTest(): void {
   stop?.();
   openList.value = [];
+  putAway.value = new Set();
   listWs = "";
 }

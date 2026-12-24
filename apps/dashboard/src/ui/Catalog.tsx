@@ -6,14 +6,16 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, RadioGroup, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
-import { BUILTINS, builtinsFor } from "../core/builtins";
+import { BUILTINS, builtinSpec, builtinsFor } from "../core/builtins";
 import { refKey } from "../core/doc";
 import { cellsFor } from "../core/grid";
 import { newKeys, noteSeen, readSeen, writeSeen } from "../core/newWidgets";
 import { SIZES, type Instance, type Size, type WidgetData, type WidgetDecl } from "../core/types";
 import type { Store } from "../store";
+import { Capture } from "./Capture";
+import { Countdown } from "./Countdown";
 import { catalogDrag, gridRef, modal, useStore } from "./ctx";
 import { GAP, ROW_H } from "./gridctl";
 
@@ -43,6 +45,9 @@ export function tileOf(e: CatEntry, items: readonly Instance[]): Instance | unde
   return items.find((i) => refKey(i.ref) === key);
 }
 
+/** The entries that are not on the dashboard, then those that are; each part keeps its order. */
+export const missingFirst = (list: CatEntry[], had: ReadonlySet<string>): CatEntry[] => [...list.filter((e) => !had.has(e.key)), ...list.filter((e) => had.has(e.key))];
+
 /** Search and app filter. `app` is an app id or "*" for all. */
 export function filterCatalog(list: CatEntry[], q: string, app: string): CatEntry[] {
   const t = q.trim().toLowerCase();
@@ -57,8 +62,11 @@ export function addEntry(store: Store, e: CatEntry, size: Size, at?: { cell: { c
   if (e.kind === "library") { store.say(`Install ${e.appName} first to use ${e.title}.`); return false; }
   if (!e.placements.includes("dashboard")) { store.say(`${e.title} is not available on the Dashboard.`); return false; }
   if (e.kind === "builtin") {
-    store.add({ ref: { t: "builtin", id: e.builtinId! }, size: e.sizes.includes(size) ? size : e.defaultSize });
+    const id = store.add({ ref: { t: "builtin", id: e.builtinId! }, size: e.sizes.includes(size) ? size : e.defaultSize });
     store.did(`${e.title} added to your dashboard.`);
+    // One that says nothing until it is filled in opens its settings at once.
+    const instance = builtinSpec(e.builtinId ?? "")?.own ? store.doc.value?.items.find((i) => i.id === id) : undefined;
+    if (instance) modal.value = { t: "settings", instance };
     return true;
   }
   return store.place({ app: e.appId, widget: e.decl!.id, size, ...(at ?? {}) }).ok;
@@ -99,7 +107,10 @@ export function Catalog() {
   // Only what is offered here counts as new: a team's widget is noted in a personal workspace, not counted there.
   const fresh = useMemo(() => { const keys = newKeys(seen.next, Date.now()); return new Set(all.flatMap((e) => (keys.has(e.key) ? [e.key] : []))); }, [seen, all]);
   const [onlyNew, setOnlyNew] = useState(false);
-  const shown = filterCatalog(all, q, app).filter((e) => !onlyNew || fresh.has(e.key));
+  // What is on the dashboard already comes last: the catalog is opened for what is missing. Read once, as it opens, so a card
+  // stays where it is when it is added.
+  const [had] = useState(() => new Set(all.flatMap((e) => (tileOf(e, store.doc.peek()?.items ?? []) ? [e.key] : []))));
+  const shown = missingFirst(filterCatalog(all, q, app), had).filter((e) => !onlyNew || fresh.has(e.key));
   // A New chip only while something is new (or it is the one selected), next to the app chips when there are some.
   const newChip = (fresh.size > 0 || onlyNew) && <Chip pressed={onlyNew} count={fresh.size} onClick={() => setOnlyNew(!onlyNew)}>New</Chip>;
   const zone = useRef<HTMLDivElement>(null);
@@ -171,12 +182,12 @@ export function CatalogPreview({ e, size, width }: { e: CatEntry; size: Size; wi
   const { w: cw, h: ch } = cellsFor(size, 4);
   const W = cw * CELL + (cw - 1) * GAP, H = ch * ROW_H + (ch - 1) * GAP;
   const k = Math.min(1, width / W);
-  const data = e.preview as WgData | undefined;
+  const data = e.preview && sampleNow(e.preview as WgData);
   return (
     <div class="cat-pv" style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="cat-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
         <WidgetCard size={size} title={e.title} icon={iconOf(store, e)} preset={widgetPreset("glass")} data={data}
-          body={data ? undefined : <div class="cat-desc"><span class="cat-desc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={22} /> : <Icon name="layers" size={22} />}</span><p>{e.description || (e.kind === "builtin" ? "Shows live information from Mini." : "No preview.")}</p></div>} />
+          body={data ? undefined : e.builtinId === "capture" ? <Capture inst={{ id: "preview", ref: { t: "builtin", id: "capture" }, size }} preview /> : e.builtinId === "countdown" ? <Countdown inst={{ id: "preview", ref: { t: "builtin", id: "countdown" }, size }} preview /> : <div class="cat-desc"><span class="cat-desc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={22} /> : <Icon name="layers" size={22} />}</span><p>{e.description || (e.kind === "builtin" ? "Shows live information from Mini." : "No preview.")}</p></div>} />
       </div>
     </div>
   );
@@ -206,26 +217,29 @@ function CatalogCard({ e, isNew, here, zone }: { e: CatEntry; isNew?: boolean; /
       onCancel: () => store.say("Drag cancelled."),
     });
   };
+  const name = <div class="cat-meta">
+    <span class="cat-ic">{iconOf(store, e, 14)}</span>
+    <span class="cat-tx"><span class="cat-name">{e.title}</span><span class="cat-app">{e.appName}</span></span>
+    {isNew && <span class="cat-new" title="Added to the catalog this week"><Pill kind="ink">New</Pill></span>}
+  </div>;
+  // With no sample to draw, a picture would only say the name and the description a second time: the card is dragged by its name.
+  const drawn = !!e.preview || e.builtinId === "countdown";
   return (
     <article class="cat-card" role="listitem" tabIndex={0} aria-label={`${e.title}, ${e.appName}${isNew ? ", new" : ""}${here ? ", on your dashboard" : ""}${ok ? "" : e.kind === "library" ? ", not installed" : ", not available on the Dashboard"}. Press Enter to add it.`}
       data-entry={e.key} data-ok={ok ? "1" : "no"}
       onKeyDown={(ev) => { if (ev.key === "Enter" && ev.target === ev.currentTarget) { ev.preventDefault(); add(); } }}>
-      <div class="cat-grab" onPointerDown={start} title={ok ? "Drag onto your dashboard" : undefined}>
-        <CatalogPreview e={e} size={size} width={232} />
+      <div class={drawn ? "cat-grab" : "cat-grab cat-plain"} onPointerDown={start} title={ok ? "Drag onto your dashboard" : undefined}>
+        {drawn ? <CatalogPreview e={e} size={size} width={232} /> : name}
         {!ok && <span class="cat-na">{e.kind === "library" ? "Not installed" : "Not available on the Dashboard"}</span>}
       </div>
-      <div class="cat-meta">
-        <span class="cat-ic">{iconOf(store, e, 14)}</span>
-        <span class="cat-tx"><span class="cat-name">{e.title}</span><span class="cat-app">{e.appName}</span></span>
-        {isNew && <span class="cat-new" title="Added to the catalog this week"><Pill kind="ink">New</Pill></span>}
-      </div>
+      {drawn && name}
       {e.description && <p class="cat-d">{e.description}</p>}
       {here && <LinkButton tone="muted" label={`Show ${e.title} on your dashboard`} onClick={() => gridRef.current?.reveal(here)}><span class="cat-here"><Icon name="check" size={12} />On your dashboard</span></LinkButton>}
       <div class="cat-row">
         {e.sizes.length > 1 && (
-          <span class="cat-sizes cat-more" role="radiogroup" aria-label={`Size of ${e.title}`}>
+          <RadioGroup class="cat-sizes cat-more" label={`Size of ${e.title}`}>
             {SIZES.filter((s) => e.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
-          </span>
+          </RadioGroup>
         )}
         <span style={{ flex: 1 }} />
         {side && <Button size="sm" kind="ghost" class="cat-more" onClick={() => store.addToSidebar(e.decl!, size)} label={`Add ${e.title} to the sidebar`}>Sidebar</Button>}

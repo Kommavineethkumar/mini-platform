@@ -1,0 +1,78 @@
+/* Keep the room calm (Labs, calm.ts and CalmRoom.tsx). Cool and quiet on purpose: nothing here is red, nothing shakes.
+   Durations come from the kit's motion tokens, so Mini's own Reduce Motion setting and the system's both reach them. */
+
+/* ---------------------------------------------------------------- the paused board, for everyone */
+
+.creative-app .calm-band { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3) var(--sp-25); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 9%, var(--raised)); font-size: var(--fs-sm); overflow: hidden; animation: calm-band-in var(--dur-slow) var(--ease) both; }
+/* The pause mark breathes: slow in, slow out, about the pace of a calm breath. */
+.creative-app .calm-breath { display: inline-grid; place-items: center; width: var(--sp-6); height: var(--sp-6); border-radius: var(--r-round); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); animation: calm-breathe calc(var(--dur-loop-slow) * 2) var(--ease-in-out) infinite; }
+.creative-app .calm-words { min-width: 0; }
+/* A thin line along the foot of the band glows from the middle outwards and back, in time with the mark. */
+.creative-app .calm-band-line { position: absolute; inset: auto 0 0 0; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); transform-origin: center; animation: calm-line calc(var(--dur-loop-slow) * 2) var(--ease-in-out) infinite; }
+.creative-app.calm-paused .lanes { filter: saturate(.82); transition: filter var(--dur-slow) var(--ease); }
+@keyframes calm-band-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes calm-breathe { 0%, 100% { transform: scale(.92); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); } 50% { transform: scale(1.06); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent); } } /* style-ok: the breathing halo grows from nothing, a size and not a surface shadow */
+@keyframes calm-line { 0%, 100% { transform: scaleX(.25); opacity: .35; } 50% { transform: scaleX(1); opacity: .9; } }
+
+/* ---------------------------------------------------------------- notes for one person */
+
+.creative-app .calm-note { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); color: var(--ink2); font-size: var(--fs-sm); animation: calm-band-in var(--dur-slow) var(--ease) both; }
+.creative-app .calm-note > span { flex: 1; min-width: 0; }
+
+/* ---------------------------------------------------------------- a locked lane */
+
+.creative-app .lane[data-calm-lock] > h2::after { content: ""; display: inline-block; inline-size: var(--sp-3); block-size: var(--sp-3); margin-inline-start: var(--sp-1); vertical-align: -1px; background: currentColor; opacity: .55; mask: var(--calm-lock-mask) center / contain no-repeat; animation: calm-lock-shut var(--dur-slow) var(--ease-pop) both; }
+.creative-app .lane[data-calm-lock] { --calm-lock-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='11' x='3' y='11' rx='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 10 0v4'/%3E%3C/svg%3E"); }
+.creative-app .calm-lane-lock { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--r-md); font-size: var(--fs-sm); animation: calm-band-in var(--dur-slow) var(--ease) both; }
+.creative-app .calm-lock-ic { display: inline-grid; place-items: center; animation: calm-lock-shut var(--dur-slow) var(--ease-pop) both; }
+/* The lock drops shut: a small fall and a settle, like a padlock clicking closed. */
+@keyframes calm-lock-shut { 0% { transform: translateY(-5px); opacity: 0; } 60% { transform: translateY(1px); opacity: 1; } 100% { transform: none; } }
+
+/* ---------------------------------------------------------------- the host's chip */
+
+.creative-app .calm-chip { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sp-8); padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 8%, var(--raised)); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.creative-app .calm-chip:hover { background: color-mix(in srgb, var(--accent) 14%, var(--raised)); }
+.creative-app .calm-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .calm-chip-shield { position: relative; display: inline-grid; place-items: center; color: var(--accent-text); }
+.creative-app .calm-chip-shield.ring::after { content: ""; position: absolute; inset: -4px; border-radius: var(--r-round); border: 2px solid var(--accent); animation: calm-ring var(--dur-loop) var(--ease-exit) both; }
+@keyframes calm-ring { from { transform: scale(.6); opacity: .9; } to { transform: scale(1.8); opacity: 0; } }
+
+/* ---------------------------------------------------------------- the host's panel */
+
+.calm-panel { display: grid; gap: var(--sp-4); font-size: var(--fs-sm); }
+.calm-panel h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.calm-panel .calm-now { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 7%, var(--raised)); }
+.calm-panel .calm-failed { margin: 0; color: var(--danger-ink); }
+.calm-panel .calm-row { display: flex; align-items: center; gap: var(--sp-3); }
+.calm-panel .calm-row-words { flex: 1; display: grid; gap: var(--sp-05); }
+.calm-panel .calm-lanes { min-inline-size: 0; border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
+.calm-panel .calm-lane { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; cursor: pointer; transition: background var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease); }
+.calm-panel .calm-lane .calm-lock-ic { animation: none; opacity: .5; }
+.calm-panel .calm-lane.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--raised)); color: var(--ink); }
+.calm-panel .calm-lane.on .calm-lock-ic { opacity: 1; animation: calm-lock-shut var(--dur-slow) var(--ease-pop) both; }
+.calm-panel .calm-lane:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.calm-panel .calm-people, .calm-panel .calm-cards { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.calm-panel .calm-person, .calm-panel .calm-cards > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
+.calm-panel .calm-dot { inline-size: var(--sp-2); block-size: var(--sp-2); border-radius: var(--r-round); background: var(--peer, var(--hair)); }
+.calm-panel .calm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calm-panel .calm-acts { display: inline-flex; align-items: center; gap: var(--sp-05); }
+/* Asking to leave opens in place, as a held breath: the row tints and the question slides in beside the name. */
+.calm-panel .calm-person.asking { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 9%, var(--raised)); }
+.calm-panel .calm-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); flex-basis: 100%; animation: calm-band-in var(--dur-slow) var(--ease) both; }
+.calm-panel .calm-out .calm-dot { background: var(--hair); }
+.calm-panel .calm-empty, .calm-panel .calm-hint { margin: var(--sp-1) 0 0; }
+
+/* ---------------------------------------------------------------- not in the session */
+
+.creative-app.calm-away { display: grid; place-items: center; min-height: 100%; padding: var(--sp-6); }
+.creative-app .calm-away-card { display: grid; justify-items: center; gap: var(--sp-2); max-width: 26rem; text-align: center; animation: calm-band-in var(--dur-slow) var(--ease) both; }
+.creative-app .calm-away-card h1 { margin: var(--sp-1) 0 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.creative-app .calm-away-card h1:focus { outline: none; }
+.creative-app .calm-away-card p { margin: 0; }
+.creative-app .calm-away-session { font-size: var(--fs-sm); }
+.creative-app .calm-away-mark { display: inline-grid; place-items: center; width: var(--sp-12); height: var(--sp-12); border-radius: var(--r-round); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--raised)); animation: calm-breathe calc(var(--dur-loop-slow) * 2) var(--ease-in-out) infinite; }
+.creative-app .calm-away-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-3); }
+
+:root[data-motion="reduced"] .creative-app .calm-breath, :root[data-motion="reduced"] .creative-app .calm-band-line, :root[data-motion="reduced"] .creative-app .calm-away-mark, :root[data-motion="reduced"] .creative-app .calm-chip-shield.ring::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .calm-breath, :root:not([data-motion="full"]) .creative-app .calm-band-line, :root:not([data-motion="full"]) .creative-app .calm-away-mark, :root:not([data-motion="full"]) .creative-app .calm-chip-shield.ring::after { animation: none; } }
+@media (forced-colors: active) { .creative-app .calm-band, .creative-app .calm-note, .creative-app .calm-chip { border: 1px solid CanvasText; } .creative-app .calm-band-line { background: Highlight; } .creative-app .lane[data-calm-lock] > h2::after { background: CanvasText; } }

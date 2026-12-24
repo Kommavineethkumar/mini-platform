@@ -227,7 +227,7 @@ it("does not say the member has no assignments while refreshing an old empty res
     expect(retry).toBeDefined();
     await act(() => retry?.click());
     await vi.waitFor(() => expect(work()?.textContent).toContain("Nothing is assigned to you"));
-    expect(work()?.textContent).toContain("0 open");
+    expect(work()?.textContent).not.toContain("0 open");
     expect(fx.tasks.mock.calls).toEqual(Array.from({ length: 3 }, () => ["fixture-org", { assignee: "me" }]));
     expect(fx.go).not.toHaveBeenCalled();
   } finally { fail(new Error("Finished fixture")); }

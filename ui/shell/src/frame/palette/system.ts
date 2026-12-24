@@ -32,7 +32,7 @@ export interface SystemCommand {
 export const SYSTEM_COMMANDS: readonly SystemCommand[] = [
   { id: "lockMini", title: "Lock Mini", sub: "Hides everything until you unlock it", keywords: ["system", "lock", "screen", "privacy", "seal"], icon: "lock" },
   { id: "clipboardClear", title: "Clear clipboard history", sub: "Forgets everything you copied, the last copy too", keywords: ["system", "clear", "clipboard", "history", "pasteboard", "wipe"], icon: "trash" },
-  { id: "toggleTheme", title: "Toggle light or dark theme", sub: "Switches how Mini looks now", keywords: ["system", "theme", "dark", "light", "appearance"], icon: "wand" },
+  { id: "toggleTheme", title: "Toggle light or dark theme", sub: "Switches how Mini looks now", keywords: ["system", "theme", "dark", "light", "appearance"], icon: "sunmoon" },
   { id: "quitMini", title: "Quit Mini", sub: "Closes Mini on this computer", keywords: ["system", "quit", "exit", "close", "app"], icon: "logout" },
 ];
 

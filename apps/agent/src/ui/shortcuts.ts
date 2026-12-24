@@ -15,8 +15,9 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey"
   // ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt elsewhere) walk the chat list; no other chord uses Alt, so typing with AltGr is never taken.
   if (e.altKey) return !e.shiftKey && k === "arrowup" ? "chat-prev" : !e.shiftKey && k === "arrowdown" ? "chat-next" : undefined;
   if (e.shiftKey) {
+    // ⌘⇧W stays free: it closes the window, and on a Mac the menu takes it before the page hears it.
     return k === "b" ? "studio" : k === "m" ? "memory" : k === "y" ? "mode" : k === "e" ? "export" : k === "[" || k === "{" ? "branch-prev" : k === "]" || k === "}" ? "branch-next"
-      : k === "o" ? "chat-new" : k === "w" ? "worktree" : k === "d" ? "changes" : k === "l" ? "timeline" : k === "enter" ? "review" : k === "j" ? "dictate" : undefined;
+      : k === "o" ? "chat-new" : k === "x" ? "worktree" : k === "d" ? "changes" : k === "l" ? "timeline" : k === "enter" ? "review" : k === "j" ? "dictate" : undefined;
   }
   return k === "k" ? "palette" : k === "/" ? "shortcuts" : k === "i" ? "inspector" : k === "." ? "stop" : undefined;
 }

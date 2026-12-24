@@ -1,0 +1,41 @@
+// The send that waits for the person's choice of app: what the chooser (IntentDialog.tsx) shows, one at a time, later ones in turn.
+import { signal } from "@preact/signals";
+import type { IntentHandler } from "@mini/types";
+import type { Offered } from "../state/intents";
+
+/** The app picked, or the two or three ("Pick several"), in the order they were picked. */
+export interface Choice { handlers: IntentHandler[]; always: boolean }
+export interface Ask {
+  sequence: number;
+  intent: string;
+  data: Record<string, unknown>;
+  /** Where it comes from, as the chooser says it ("From Notes"). */
+  from: string;
+  /** In the order they are offered (`ranked`). */
+  handlers: Offered[];
+  /** How many of them lead for having been used here before. */
+  known: number;
+  /** The handler used last for this kind of thing, when it is still here: it leads, and says so. */
+  last?: string;
+  /** The person pressed "Send to…": Mini asks every time, so there is nothing to remember. */
+  choose: boolean;
+  /** What "Always use this for …" names (`choiceDoing`). */
+  doing: string;
+  /** Mini asks every time for this one, so there is no "Always use this" to turn on. */
+  everyTime?: boolean;
+  done: (choice: Choice | null) => void;
+}
+
+/** The chooser on screen. */
+export const intentAsk = signal<Ask | null>(null);
+const queue: Ask[] = [];
+const MAX_QUEUED = 4;
+let askSequence = 0;
+
+export const queueFull = (): boolean => queue.length >= MAX_QUEUED;
+export function showAsk(a: Omit<Ask, "sequence">): void {
+  const request = { ...a, sequence: ++askSequence };
+  if (!intentAsk.value) intentAsk.value = request;
+  else queue.push(request);
+}
+export function nextAsk(): void { intentAsk.value = queue.shift() ?? null; }

@@ -3,7 +3,8 @@
 // `portal.api` capability. Both reach the same portal as the signed-in person.
 import { MiniApiError } from "@mini/sdk";
 import { bare, scopeBase } from "./core";
-import type { DeletedTask } from "./personal";
+import type { DeletedTask, ProjectMade } from "./personal";
+import type { ProjectPlan } from "./projectPlan";
 import type { SnapshotRequest } from "./snapshot";
 import type { DecisionLinkKind, DecisionRecord, DecisionVersionIn, WorkDecision } from "./decisions";
 import type { AssigneeIn, BoardData, BotMember, Comment, Ctx, Milestone, MyTask, Risk, SettingsLevel, Task, Template } from "./core";
@@ -412,10 +413,10 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     /** Makes `dependsOnTaskId` a blocker of `id`. A loop is refused with `400 invalid_input` (`detail.reason: "dependency_cycle"`). */
     addDependency: (id: string, dependsOnTaskId: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/dependencies`, { dependsOnTaskId }).then((r) => r.task),
     removeDependency: (id: string, depId: string) => c.request<{ task: Task }>("DELETE", `/tasks/${enc(id)}/dependencies/${enc(depId)}`).then((r) => r.task),
-    /** Approval before an agent runs a high risk task. The portal answers with the task when it supports approvals. */
-    requestApproval: (id: string) => c.request("POST", `/tasks/${enc(id)}/request-approval`, {}).then(taskIn),
+    /** Approval before an agent runs a high risk task. A note stays in the activity log. The portal answers with the task when it supports approvals. */
+    requestApproval: (id: string, note?: string) => c.request("POST", `/tasks/${enc(id)}/request-approval`, { ...(note ? { note } : {}) }).then(taskIn),
     approveTask: (id: string, expectedUpdatedAt?: number) => c.request("POST", `/tasks/${enc(id)}/approve`, { expectedUpdatedAt }).then(taskIn),
-    rejectTask: (id: string, expectedUpdatedAt?: number) => c.request("POST", `/tasks/${enc(id)}/reject`, { expectedUpdatedAt }).then(taskIn),
+    rejectTask: (id: string, expectedUpdatedAt?: number, note?: string) => c.request("POST", `/tasks/${enc(id)}/reject`, { expectedUpdatedAt, ...(note ? { note } : {}) }).then(taskIn),
     deleteTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}`),
     previewDeletion: async (id: string): Promise<TaskDeletionReview> => {
       const preview = await c.request<TaskDeletionReview>("GET", `/tasks/${enc(id)}/deletion-review`);
@@ -474,4 +475,8 @@ type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | 
 export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>> & {
   /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A portal cannot. */
   restoreTask?: (deleted: DeletedTask) => Promise<Task>;
+  /** The personal board only: adds a whole plan in one change, in the place of the samples nobody touched (projectPlan.ts). */
+  setUpProject?: (plan: ProjectPlan) => Promise<ProjectMade>;
+  /** Takes that change back: the plan's tasks as long as they are as it made them, and the samples return. `kept` changed since. */
+  undoProject?: (made: ProjectMade) => Promise<{ kept: number }>;
 };

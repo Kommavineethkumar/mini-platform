@@ -1,17 +1,23 @@
 // The colour bar: a small row of colours just above the selection, so recolouring is one press away without opening
-// Inspect. It shows only when something that has a colour is selected, and steps aside while the board is moving
+// Inspect. It shows only when something that has a colour is selected (not for cards of other apps' things alone), and steps aside while the board is moving
 // (a drag, a resize, a pan, a zoom, or shapes gliding to where Align, Distribute or Tidy put them), while text is being typed, while presenting and for people who can only read.
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import type { Doc, DocOp, Rect, ShapeId } from "./model";
+import { isBox, isConnector, type Doc, type DocOp, type Rect, type ShapeId } from "./model";
+import { isLocked } from "./layerFlags";
 import type { Viewport } from "./tools";
 import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
 import { onGlide } from "./glideSignal";
 import { FRAME_LABEL } from "./textLayout";
+import { thingOf } from "./things";
 import { rememberStickyColour } from "./stickyColour";
 import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+
+/** How tall a frame's name is above the frame, with the space round it, and about how wide its words are, in screen pixels at any zoom. */
+const TITLE = FRAME_LABEL.size + 2 * FRAME_LABEL.gap;
+const nameWidth = (text: string | undefined): number => (text?.trim() || FRAME_LABEL.fallback).length * FRAME_LABEL.size * 0.6;
 
 /** How long after the last wheel tick the bar waits before it comes back. */
 const WHEEL_REST_MS = 250;
@@ -75,40 +81,50 @@ export function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport
 }
 
 /**
- * Whether a place for the bar (stage pixels) leaves the shapes beside the selection uncovered: no shape that is not
- * selected meets it, leaving out a frame the selection sits in (the bar is over its empty inside, not its content).
+ * How much a place for the bar (stage pixels) hides of the shapes beside the selection, 0 when no shape that is not
+ * selected meets it, leaving out a frame the selection sits in (the bar is over its empty inside, not its content). No
+ * frame's name is covered either, that one's included: it stands just above the frame's top left corner.
  */
-function clearOf(p: ColourBarProps, picked: readonly Rect[]): (r: ScreenRect) => boolean {
+function coveredBy(p: ColourBarProps, picked: readonly Rect[]): (r: ScreenRect) => number {
   const mine = new Set(p.selection);
   const within = (o: Rect) => picked.every((r) => r.x >= o.x && r.y >= o.y && r.x + r.w <= o.x + o.w && r.y + r.h <= o.y + o.h);
   return (r) => {
     const z = p.vp.zoom || 1;
     const b: Rect = { x: p.vp.x + r.x / z, y: p.vp.y + r.y / z, w: r.w / z, h: r.h / z };
-    for (const id of p.near?.(b) ?? []) {
+    const high = TITLE / z;
+    let sum = 0;
+    // One that only touches the bar counts a little too: a place that touches nothing is better still.
+    const hide = (o: Rect) => { sum += Math.max(1, (Math.min(o.x + o.w, b.x + b.w) - Math.max(o.x, b.x)) * z * (Math.min(o.y + o.h, b.y + b.h) - Math.max(o.y, b.y)) * z); };
+    for (const id of p.near?.({ ...b, h: b.h + high }) ?? []) {
       if (mine.has(id)) continue;
       const o = p.bounds(id);
+      const at = p.doc.get(id);
+      if (o && isBox(at) && at.kind === "frame" && o.x <= b.x + b.w && o.x + Math.min(o.w, nameWidth(at.text) / z) >= b.x && o.y - high <= b.y + b.h && o.y >= b.y) hide({ x: o.x, y: o.y - high, w: Math.min(o.w, nameWidth(at.text) / z), h: high });
       if (!o || o.x > b.x + b.w || o.x + o.w < b.x || o.y > b.y + b.h || o.y + o.h < b.y) continue;
       if (p.doc.get(id)?.kind === "frame" && within(o)) continue;
-      return false;
+      // A line is thin: its box is mostly empty ground.
+      if (isConnector(at)) sum += 1; else hide(o);
     }
-    return true;
+    return sum;
   };
 }
 
 export function ColourBar(p: ColourBarProps) {
   const moving = useBoardMoving(p.stageRef, p.vp);
-  const ids = p.selection.filter((id) => colourable(p.doc.get(id)));
-  if (p.off || moving || !ids.length) return null;
+  // A locked shape keeps its colour, so with nothing else selected there is no bar.
+  const ids = p.selection.filter((id) => colourable(p.doc.get(id)) && !isLocked(p.doc.get(id)));
+  // Cards of other apps' things have a button of their own under them; their colour is in Inspect.
+  if (p.off || moving || !ids.length || p.selection.every((id) => thingOf(p.doc.get(id), false))) return null;
   // The bar sits off the whole selection, not only the shapes it colours: a text shape selected with them stays in sight.
   const rects = p.selection.map((id) => p.bounds(id)).filter((r): r is Rect => !!r);
   const box = screenBounds(rects, p.vp);
   // A frame's title sits just above it (the same size at any zoom): the bar keeps clear of it rather than covering it.
-  const title = p.selection.some((id) => p.doc.get(id)?.kind === "frame") ? FRAME_LABEL.size + 2 * FRAME_LABEL.gap : 0;
+  const title = p.selection.some((id) => p.doc.get(id)?.kind === "frame") ? TITLE : 0;
   const sel = box && title ? { ...box, y: box.y - title, h: box.h + title } : box;
   const stage = p.stageRef.current;
   if (!sel || !stage) return null;
   const size = fingerSized() ? BAR_TOUCH_SIZE : BAR_SIZE;
-  const at = placeBar(sel, size, { w: stage.clientWidth, h: stage.clientHeight }, p.near && clearOf(p, rects));
+  const at = placeBar(sel, size, { w: stage.clientWidth, h: stage.clientHeight }, p.near && coveredBy(p, rects));
   const now = currentColour(p.doc, ids);
   const pick = (fill: BarFill) => {
     // The next sticky placed takes this colour too, so a run of stickies looks alike.

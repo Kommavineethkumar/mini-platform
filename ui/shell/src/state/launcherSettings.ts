@@ -82,6 +82,9 @@ export const changeLauncherSettings = (...changes: LauncherChange[]): Promise<st
 /** Everything the person changed about the launcher, gone (Settings › General). Answers why not, or null once it is saved. */
 export const resetLauncherSettings = (): Promise<string | null> => put(() => NO_LAUNCHER_SETTINGS);
 
+/** A row as it comes: neither hidden nor chosen to show. Answers why not, or null once it is saved. */
+export const forgetLauncherRow = (row: string): Promise<string | null> => put((s) => ({ ...s, hidden: s.hidden.filter((r) => r !== row), shown: s.shown.filter((r) => r !== row) }));
+
 let wired = false;
 /** Once per window. */
 export function wireLauncherSettings(): void {

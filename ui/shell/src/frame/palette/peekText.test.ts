@@ -24,6 +24,11 @@ describe("a note's Markdown as blocks", () => {
     expect(blockWords(must(pasted[0]))).toBe("before Picture: shot after");
   });
 
+  it("says a link's address after its words when asked to, in every kind of block, unless they are the same", () => {
+    const b = readable("See [the **plan**](https://x.test/a_(b) \"Plan\") and [https://y.test](https://y.test)\n\n# [Head](h)\n- [Item](i)\n- [ ] [Task](t)\n\n> [Quote](q)\n\n| [A](a) |\n| --- |\n| [B](b) |", (a) => a.toUpperCase());
+    expect(b.map(blockWords)).toEqual(["See the plan (HTTPS://X.TEST/A_(B)) and https://y.test", "Head (H)", "Item (I)", "Task (T)", "Quote (Q)", "A (A) B (B)"]);
+  });
+
   it("leaves names with underscores, sums and escaped marks as they are written", () => {
     expect(wordsOf("a_file_name and __init__.py, 2 * 3 * 4, \\*kept\\*")).toBe("a_file_name and init.py, 2 * 3 * 4, *kept*".replace("init.py", "__init__.py"));
   });

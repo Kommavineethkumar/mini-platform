@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, TextArea } from "@mini/kit";
 import { builtinSpec, type QuickLink } from "../core/builtins";
+import { isPin } from "../core/pins";
 import { exportDoc, parseImport, uid, type Imported } from "../core/doc";
 import { finishLinks, newLink } from "../core/links";
 import { PRESETS } from "../core/presets";
@@ -59,7 +60,7 @@ export function SettingsDialog({ instance, add }: { instance: Instance; /** Quic
 export function ResetDialog() {
   const store = useStore();
   return (
-    <Dialog title="Start over with the default dashboard?" sub="Your arrangement goes back to how it was at first. Widgets you built are removed from the dashboard." width={460} onClose={() => (modal.value = null)}
+    <Dialog title="Start over with the default dashboard?" sub="Your arrangement goes back to how it was at first. Widgets you built and things you pinned are removed from the dashboard." width={460} onClose={() => (modal.value = null)}
       footer={<><Button onClick={() => (modal.value = null)}>Keep my dashboard</Button><Button kind="danger" onClick={() => { store.resetToDefault(); store.did("Back to the default dashboard."); modal.value = null; }}>Use the default</Button></>}>
       <p class="muted">Undo puts your arrangement back while the Dashboard stays open. To keep it for longer, export it first.</p>
     </Dialog>
@@ -71,7 +72,7 @@ export function PresetsDialog() {
   const store = useStore();
   const close = () => (modal.value = null);
   return (
-    <Dialog title="Choose a layout" sub="Switching replaces your arrangement, and widgets you built are removed from the dashboard. Undo puts it back while the Dashboard stays open." width={520} onClose={close}
+    <Dialog title="Choose a layout" sub="Switching replaces your arrangement, and widgets you built and things you pinned are removed from the dashboard. Undo puts it back while the Dashboard stays open." width={520} onClose={close}
       footer={<Button onClick={close}>Close</Button>}>
       <ul class="list presets" role="list">
         {PRESETS.map((p) => (
@@ -96,6 +97,7 @@ export function IODialog() {
   const [text, setText] = useState("");
   const [tab, setTab] = useState<"export" | "import">("export");
   const json = useMemo(() => (store.doc.value ? exportDoc(store.doc.value) : ""), []);
+  const pinned = store.doc.value?.items.filter((i) => isPin(i.ref)).length ?? 0;
   const parsed: Imported | null = useMemo(() => (tab === "import" && text.trim() ? parseImport(text) : null), [text, tab]);
   const download = () => {
     const a = document.createElement("a");
@@ -114,7 +116,8 @@ export function IODialog() {
         {(["export", "import"] as const).map((t) => <button type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t === "export" ? "Export" : "Import"}</button>)}
       </div>
       {tab === "export"
-        ? <textarea class="inp io-ta mono" readOnly value={json} aria-label="Dashboard JSON" onFocus={(e) => (e.target as HTMLTextAreaElement).select()} />
+        ? <>{pinned > 0 && <p class="muted">{`${pinned === 1 ? "One thing you pinned is" : `${pinned} things you pinned are`} in it, with ${pinned === 1 ? "its" : "their"} words. Look before you give this to someone else.`}</p>}
+          <textarea class="inp io-ta mono" readOnly value={json} aria-label="Dashboard JSON" onFocus={(e) => (e.target as HTMLTextAreaElement).select()} /></>
         : <>
             <label class="btn io-file"><Icon name="upload" size={14} />Choose a file…<input type="file" accept="application/json,.json" onChange={pickFile} /></label>
             <TextArea label="Or paste it here" rows={8} mono value={text} onInput={setText} placeholder='{ "format": "mini.dashboard/v1", … }' />

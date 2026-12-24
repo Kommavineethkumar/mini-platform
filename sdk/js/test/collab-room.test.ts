@@ -163,6 +163,18 @@ describe("merge", () => {
     await expect(room.update("c1", { title: "won" }, { ifSeq: 9 })).resolves.toMatchObject({ value: { title: "won" } });
   });
 
+  it("#10 what won a conflict is checked like every other value, and one the app can not read is not handed to it", async () => {
+    const { d, room } = await open("member", { validate: (_id: string, v: any) => (typeof v?.title === "string" ? null : "no title") }, { c1: { title: "theirs" } });
+    const conflicts: any[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e));
+    d.state.reject = (op) => (op.op === "set" ? { code: "conflict", current: { value: { title: 7 }, seq: 9, by: "u2", at: 5 } } : null);
+    expect(await caught(room.update("c1", { title: "mine" }, { ifSeq: 1 }))).toBeInstanceOf(CollabConflictError);
+    expect(room.get("c1")).toBeUndefined();
+    expect(room.entries()).toEqual([]);
+    expect(conflicts).toMatchObject([{ id: "c1", mine: { title: "mine" } }]);
+    expect(conflicts[0].theirs.value).toBeUndefined();
+  });
+
   it("#11 the optimistic entry is replaced by the server echo; an own-session echo emits no second change", async () => {
     const { d, room } = await open();
     const changes: any[] = [];

@@ -111,7 +111,7 @@ describe("Labs: Crew", () => {
     expect(summary.querySelector(".crew-sbody")!.textContent).toContain("We charge more than Notewise for a smaller package.");
     const stats = Object.fromEntries([...summary.querySelectorAll(".crew-stats div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
     expect(stats.Tokens).toBe("77k");
-    expect(stats["Wall time"]).toBe("8s");
+    expect(stats["Time taken"]).toBe("8s");
     expect(stats["One after another"]).toBe("23s");
     expect(summary.querySelector(".crew-speed")!.textContent).toBe("2.8× faster than one after another");
     expect([...summary.querySelectorAll("button")].some((b) => b.textContent === "Copy summary")).toBe(true);

@@ -58,7 +58,7 @@ function Lightbox({ shots, index, onIndex, onClose }: { shots: Screenshot[]; ind
       }}>
       <figure onClick={(e) => e.stopPropagation()}>
         <LightboxImage key={JSON.stringify([url, s.alt])} url={url} alt={s.alt} more={shots.length > 1} />
-        <figcaption>{s.alt}<span class="muted num"> · {index + 1} of {shots.length}</span></figcaption>
+        <figcaption>{s.alt}{shots.length > 1 && <span class="muted num"> · {index + 1} of {shots.length}</span>}</figcaption>
       </figure>
       <button type="button" class="lb-x" aria-label="Close" title="Close (Esc)" onClick={(e) => { e.stopPropagation(); onClose(); }}><Icon name="x" size={16} /></button>
       {shots.length > 1 && <>

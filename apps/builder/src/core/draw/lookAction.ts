@@ -3,10 +3,8 @@
 // Pure: no DOM, no I/O. It runs in Mini's worker.
 import { fitAccent, isHex } from "../app/look";
 import { paintedOf, readTheme, THEME_TOKENS, themeFaults, themeProblems } from "../themeMake";
-import { iconFaults, iconSheet, readIcon } from "./iconArt";
+import { base64Of, iconFaults, iconSheet, type Pixels, png, readIcon } from "@mini/draw";
 import { artFaults, artSheet, readArt } from "./pictureArt";
-import { base64Of, png } from "./png";
-import type { Pixels } from "./raster";
 import { themeSheet } from "./themeArt";
 
 export const DRAWING_LOOK = "builder.drawing.look.v1";
@@ -54,7 +52,7 @@ export function lookAtDrawing(raw: unknown): DrawingLookOutput {
   if (input.kind === "theme") {
     const theme = readTheme(input.theme);
     if (!theme) return answer([`A theme is { name, radius, light, dark }, and light and dark each hold ${THEME_TOKENS.join(", ")} as "#rrggbb".`]);
-    return answer([...themeProblems(theme), ...themeFaults(theme)], themeSheet(paintedOf(theme.light), paintedOf(theme.dark), theme.radius));
+    return answer([...themeProblems(theme), ...themeFaults(theme)], themeSheet(paintedOf(theme, "light"), paintedOf(theme, "dark"), theme));
   }
   throw invalid(`kind must be one of ${LOOK_KINDS.join(", ")}.`);
 }

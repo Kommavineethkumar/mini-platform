@@ -66,6 +66,7 @@ export function createEventClient(o: EventClientOpts) {
   let ws: WebSocket | null = null;
   let attempt = 0;
   let closed = false;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
   let everOpen = false;
   const queuedEvents: MiniEvent[] = [];
   let flushScheduled = false;
@@ -82,6 +83,7 @@ export function createEventClient(o: EventClientOpts) {
   };
 
   const connect = () => {
+    waiting = undefined;
     if (closed) return;
     let sock: WebSocket;
     try { sock = new WS(o.onBinary ? withBinaryFrames(o.url()) : o.url()); } catch { schedule(); return; }
@@ -124,7 +126,7 @@ export function createEventClient(o: EventClientOpts) {
   };
   const schedule = () => {
     if (closed) return;
-    timer(connect, backoffDelay(attempt++));
+    waiting = timer(connect, backoffDelay(attempt++));
   };
 
   const unwatch = o.topics?.watch(() => {
@@ -133,6 +135,13 @@ export function createEventClient(o: EventClientOpts) {
 
   connect();
   return {
+    /** Try now in place of waiting out the delay, and count the tries from the start again. Does nothing while connected or connecting. */
+    retryNow() {
+      if (waiting === undefined || closed) return;
+      clearTimeout(waiting);
+      attempt = 0;
+      connect();
+    },
     close() {
       closed = true;
       unwatch?.();

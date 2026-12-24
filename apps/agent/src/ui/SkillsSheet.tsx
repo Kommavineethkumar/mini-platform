@@ -2,14 +2,16 @@
 // opens a new chat and sends `/name`, with the page being viewed attached when the box is ticked (`Controller.trySkill`).
 // The list is the same one "/" shows. Edit opens a skill's description and steps in two boxes; on a starter skill Save makes the
 // person's own copy and Reset to original removes it (`Controller.openSkillEdit`, `controllerSkillEdit.ts`). Add a skill (or a
-// drop anywhere on the list) reads a skill file and shows it to review before it is saved (`controllerSkillAdd.ts`).
-import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, textPx, useFieldId, useListMotion } from "@mini/kit";
+// drop anywhere on the list) reads a skill file or package and shows it to review before it is saved (`controllerSkillAdd.ts`).
+import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, useFieldId, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { editOrigin, sourceLabel, usable } from "../core/skills";
 import { runbookWords } from "../core/skillSteps";
 import type { Controller, UiState } from "./controller";
 import { dragHasFiles } from "./images";
+import { firstControl, keepFocus } from "./keyFocus";
 import { SKILL_ACCEPT, takeSkillDrop } from "./skillDrop";
+import type { PackedSkill } from "../core/skillPackage";
 import type { SkillAddState, SkillEditState } from "./uiState";
 
 /** Skills shown before "Show all"; a filter appears only when there are more than this. */
@@ -23,7 +25,7 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 function RunbookHint({ body }: { body: string }) {
   const words = runbookWords(body);
   return (
-    <div class="muted" style={{ fontSize: textPx(11.5) }}>
+    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
       {words && <div role="status">{words}</div>}
       <details class="ag-fold">
         <summary>Track steps, check with me, ask for details</summary>
@@ -45,6 +47,12 @@ function SkillEditor({ c, edit }: { c: Controller; edit: SkillEditState }) {
   const [body, setBody] = useState(edit.steps);
   useEffect(() => { setBody(edit.steps); }, [edit.steps]);
   const busy = edit.phase !== "editing";
+  // Edit goes as this opens, so the keyboard comes in with it once the boxes are there; not from where the person has moved on to.
+  const ready = edit.phase !== "loading";
+  useEffect(() => {
+    const at = document.activeElement;
+    if (ready && (!at || at === document.body || at.closest("li")?.contains(description.current))) description.current?.focus();
+  }, [ready]);
   const save = () => {
     if (!busy && !composing.current && description.current && steps.current) void c.saveSkillEdit(description.current.value, steps.current.value);
   };
@@ -59,7 +67,7 @@ function SkillEditor({ c, edit }: { c: Controller; edit: SkillEditState }) {
   const compose = { onCompositionStart: () => { composing.current = true; }, onCompositionEnd: () => { composing.current = false; } };
   return (
     <fieldset aria-label={`Change /${edit.name}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", margin: "var(--sp-2) 0 0", padding: 0, border: 0, minWidth: 0 }}>
-      {edit.origin === "starter" && <div class="muted" style={{ fontSize: textPx(11.5) }}>This is one of Mini's starter skills. Saving makes your own copy. The original stays.</div>}
+      {edit.origin === "starter" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This is one of Mini's starter skills. Saving makes your own copy. The original stays.</div>}
       {edit.phase === "loading" ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-3)" }}><Spinner size={16} /></div>
       ) : (
@@ -83,6 +91,40 @@ function SkillEditor({ c, edit }: { c: Controller; edit: SkillEditState }) {
 /** Names as a sentence lists them: "a", "a and b", "a, b and c". */
 const listed = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
+/** The skills of a package, to pick the one to read. One that cannot be added says why and has no button. */
+function SkillChoices({ c, choices }: { c: Controller; choices: readonly PackedSkill[] }) {
+  const [all, setAll] = useState(false);
+  const box = useRef<HTMLFieldSetElement>(null);
+  // Onto the first skill that can be read, and after Show all onto the first of the new ones (the button just pressed is gone).
+  useEffect(() => {
+    const rows = [...(box.current?.querySelectorAll("li") ?? [])].slice(all ? FIRST_ROWS : 0);
+    rows.map((row) => row.querySelector("button")).find(Boolean)?.focus();
+  }, [all]);
+  const shown = all ? choices : choices.slice(0, FIRST_ROWS);
+  return (
+    <fieldset ref={box} aria-label="Skills in this package" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", margin: 0, padding: "0 0 var(--sp-3)", border: 0, borderBottom: "1px solid var(--line)", minWidth: 0 }}>
+      <div style={{ fontWeight: "var(--fw-semibold)" }} role="status">This package has {choices.length} skills. Pick one to read.</div>
+      <ul class="skill-list">
+        {shown.map(({ name, read }, i) => (
+          <li key={i}>
+            <div class="skill-row">
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div class="skill-name">/{name}</div>
+                <div class="muted skill-says">{read.ok ? oneLine(read.draft.description, 200) : read.message}</div>
+              </div>
+              {read.ok && <Button size="sm" label={`Read /${name}`} onClick={() => c.pickSkillAdd(i)}>Read</Button>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+        <Button size="sm" onClick={() => c.cancelSkillAdd()}>Cancel</Button>
+        {shown.length < choices.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show all {choices.length}</Button>}
+      </div>
+    </fieldset>
+  );
+}
+
 /** A skill read from a file, to read and change before it is saved. The boxes are uncontrolled, like the editor's. */
 function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
   const id = useFieldId("skill-add");
@@ -100,22 +142,22 @@ function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
   if (!draft) return <div role="status" class="muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={14} />Reading the skill…</div>;
   return (
     <fieldset aria-label="Add this skill" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", margin: 0, padding: "0 0 var(--sp-3)", border: 0, borderBottom: "1px solid var(--line)", minWidth: 0 }}>
-      <div style={{ fontWeight: 600 }} role="status">Add this skill?</div>
-      <div class="muted" style={{ fontSize: textPx(12.5) }}>{draft.description}</div>
+      <div style={{ fontWeight: "var(--fw-semibold)" }} role="status">Add this skill?</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{draft.description}</div>
       <label class="lbl" for={id}>Name</label>
       <input ref={name} id={id} class="inp" defaultValue={draft.name} disabled={saving} {...compose} aria-invalid={add.error ? true : undefined} />
       <label class="lbl" for={`${id}-steps`}>What it tells the Agent</label>
       <textarea ref={steps} id={`${id}-steps`} class="inp skill-steps" rows={10} defaultValue={draft.body} disabled={saving} {...compose} onInput={(e) => setBody(e.currentTarget.value)} />
       <RunbookHint body={body} />
-      <div class="muted" style={{ fontSize: textPx(11.5) }}>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
         Read it first. A skill guides the Agent; it never gives it more access.
-        {add.others ? " Other files in its folder are not added." : ""}
+        {add.others ? ` Other files in ${add.packed ? "the package" : "its folder"} are not added.` : ""}
         {add.ignored?.length ? ` Mini does not use these lines from the file: ${listed(add.ignored)}.` : ""}
       </div>
       {add.error && <ErrorNote error={add.error} />}
-      {add.clash && <div role="alert" style={{ fontSize: textPx(12.5) }}>You already have a skill called /{add.clash}. Replace it, or change the name above.</div>}
+      {add.clash && <div role="alert" style={{ fontSize: "var(--fs-sm)" }}>You already have a skill called /{add.clash}. Replace it, or change the name above.</div>}
       <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-1)" }}>
-        <Button size="sm" disabled={saving} onClick={() => c.cancelSkillAdd()}>Cancel</Button>
+        <Button size="sm" disabled={saving} onClick={() => c.cancelSkillAdd()}>{add.choices ? "Back" : "Cancel"}</Button>
         {add.clash
           ? <><Button size="sm" disabled={saving} onClick={() => save(false)}>Save with this name</Button><Button size="sm" kind="danger" disabled={saving} onClick={() => save(true)}>Replace /{add.clash}</Button></>
           : <Button size="sm" kind="primary" disabled={saving} onClick={() => save(false)}>{saving ? "Saving…" : "Save skill"}</Button>}
@@ -153,6 +195,25 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
     return () => { for (const [name, fn] of on) el.removeEventListener(name, fn as EventListener); };
   }, [c]);
+  // Cancel, Save, Reset to original, Keep my changes, Show all: each takes itself away. The keyboard stays on its skill (on the
+  // button that brings the same thing back, when there is one), and goes to Add a skill when the file under review is let go.
+  const adding = useRef(false);
+  adding.current = !!sheet.add;
+  useEffect(() => {
+    const el = area.current?.closest<HTMLElement>(".mini-sheet") ?? area.current?.parentElement;
+    if (!el) return;
+    return keepFocus(el, ({ gone, row, at }) => {
+      if (adding.current) return null; // the name box takes the keyboard when the file has been read
+      const said = gone.textContent?.trim() ?? "";
+      const named = (l: string) => [...(row ?? el).querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith(l));
+      if (row && said.startsWith("Reset to")) return firstControl([row.querySelector("fieldset"), row]);
+      if (row) return (/^Keep/.test(said) ? named("Reset /") : named("Edit /")) ?? firstControl([row]);
+      const rows = [...el.querySelectorAll<HTMLElement>(".skill-list > li")];
+      if (said.startsWith("Show all")) return firstControl([rows[FIRST_ROWS]]);
+      const add = [...el.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Add a skill");
+      return at < 0 && add ? add : firstControl([rows[Math.min(Math.max(0, at), rows.length - 1)], el]);
+    }, { rows: ".skill-list > li" });
+  }, [c]);
   const q = filter.trim().replace(/^\//, "").toLowerCase();
   const found = q ? skills.filter((k) => k.name.toLowerCase().includes(q) || (k.description ?? "").toLowerCase().includes(q)) : skills;
   const shown = all || q || skills.length <= FIRST_ROWS ? found : found.slice(0, FIRST_ROWS);
@@ -176,20 +237,21 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
         e.currentTarget.value = "";
         if (file) void c.addSkillFile({ file, path: file.name });
       }} />
-      <span class="muted" style={{ flex: 1, fontSize: textPx(11.5) }}>Got a skill file? Drop it here.</span>
+      <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Got a skill file or package? Drop it here.</span>
       <Button size="sm" icon="plus" disabled={busy} onClick={() => picker.current?.click()}>Add a skill</Button>
     </>
   ) : undefined;
   return (
     <Sheet title="Skills" sub="Pick one to try. It starts a new chat." width={520} onClose={close} label="Agent skills" footer={footer}>
       <div ref={area} hidden />
-      {over && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>Drop a skill file, or its folder, to read it before you add it.</div>}
+      {over && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Drop a skill file, its folder or a package, to read it before you add it.</div>}
       {sheet.page && (
         <Checkbox checked={sheet.usePage} onChange={(v) => c.setSkillsPage(v)} disabled={busy} label={`Use the page I'm viewing: “${cut(oneLine(sheet.page.title, 200), TITLE_CUT)}”`} />
       )}
       {sheet.error && <ErrorNote error={sheet.error} />}
-      {sheet.add && <SkillAdd key={sheet.add.draft?.description ?? "reading"} c={c} add={sheet.add} />}
-      {sheet.notice && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{sheet.notice}</div>}
+      {sheet.add?.phase === "choose" && sheet.add.choices && <SkillChoices c={c} choices={sheet.add.choices} />}
+      {sheet.add && sheet.add.phase !== "choose" && <SkillAdd key={sheet.add.draft?.description ?? "reading"} c={c} add={sheet.add} />}
+      {sheet.notice && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{sheet.notice}</div>}
       {skills.length > FIRST_ROWS && <Field label="Filter skills" value={filter} onInput={(v: string) => setFilter(v)} placeholder="Type a name or a word" />}
       {sheet.loading && !skills.length ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
@@ -222,7 +284,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
                 )}
                 {resetting && (
                   <fieldset aria-label={`Reset /${k.name}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", margin: "var(--sp-1) 0 0", padding: 0, border: 0, minWidth: 0 }}>
-                    <div class="muted" style={{ fontSize: textPx(12.5) }}>Go back to Mini's version of /{k.name}? Your changes will be removed.</div>
+                    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Go back to Mini's version of /{k.name}? Your changes will be removed.</div>
                     <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                       <Button size="sm" disabled={resetting.phase === "working"} onClick={() => c.cancelResetSkill()}>Keep my changes</Button>
                       <Button size="sm" kind="primary" disabled={resetting.phase === "working"} onClick={() => void c.confirmResetSkill()}>{resetting.phase === "working" ? "Going back…" : "Go back to Mini's version"}</Button>

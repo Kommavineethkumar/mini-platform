@@ -19,6 +19,8 @@ type Peer = { id?: string; session?: string; name?: string; hue?: number; live?:
 
 export type RollRow = {
   key: string;
+  /** The person, the same in every window of theirs; left out when nobody says who it is. */
+  person?: string;
   name: string;
   hue: number;
   /** What they are doing, in a few plain words. */
@@ -71,6 +73,7 @@ export function rollOf(peers: readonly Peer[], placeOf: (p: { x: number; y: numb
     const { text, leading } = doingOf(peer, now);
     return {
       key: peer.session ?? peer.id ?? `peer-${i}`,
+      ...(peer.id?.trim() ? { person: peer.id } : {}),
       name: peer.name?.trim() || "Someone",
       hue: finite(peer.hue) ? peer.hue : 0,
       doing: text,
@@ -81,6 +84,12 @@ export function rollOf(peers: readonly Peer[], placeOf: (p: { x: number; y: numb
   });
   return rows.sort((a, b) => Number(b.leading) - Number(a.leading) || a.name.localeCompare(b.name));
 }
+
+/** One row a person, for the faces and the count: two windows of one teammate are still one person here. Never by name alone. */
+export const peopleOf = (rows: readonly RollRow[]): RollRow[] => {
+  const seen = new Set<string>();
+  return rows.filter((r) => { const id = r.person ?? r.key; return !seen.has(id) && seen.add(id); });
+};
 
 /** The line under a name: "Typing a note in Q3 plan", "Looking around the board", or just what they do. */
 export function lineOf(row: Pick<RollRow, "doing" | "where">): string {

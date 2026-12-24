@@ -16,7 +16,7 @@ import { openCore } from "../state/store";
 import { useBackdrop } from "./useBackdrop";
 
 /** The line the list and the Hand-off page carry while nothing is sent. */
-export const STAY_LINE = "Stones stay on this computer for now. Mini never sends a stone you did not keep.";
+export const STAY_LINE = "Pane notes stay on this computer for now. Mini never sends a note you did not keep.";
 
 /** Mounted with the other overlays (frame/FrameOverlays.tsx). */
 export function CairnMount() {
@@ -30,9 +30,9 @@ export function CairnChip({ rail }: { rail?: boolean }) {
   const list = stones.value;
   if (!list.length) return null;
   const draftCount = list.filter((s) => s.state === "draft").length;
-  const label = `${list.length} ${list.length === 1 ? "stone" : "stones"}${draftCount ? `, ${draftCount} ${draftCount === 1 ? "draft" : "drafts"}` : ""}`;
+  const label = `${list.length} ${list.length === 1 ? "pane note" : "pane notes"}${draftCount ? `, ${draftCount} ${draftCount === 1 ? "draft" : "drafts"}` : ""}`;
   return (
-    <button type="button" class="sb-scope cn-chip" aria-haspopup="dialog" aria-expanded={stonesOpen.value} aria-label={`Stones: ${label}`} title="Stones"
+    <button type="button" class="sb-scope cn-chip" aria-haspopup="dialog" aria-expanded={stonesOpen.value} aria-label={label} title="Pane notes"
       onClick={() => { stonesOpen.value = true; }}>
       <Icon name="bookmark" size={12} />{!rail && <span class="t">{label}</span>}
     </button>
@@ -70,17 +70,17 @@ function StonesPanel() {
   return (
     <div ref={backdrop} class="sl-modal" data-mle-ui="">
       <div ref={box} class="sl-dialog cn-dialog" role="dialog" aria-modal="true" aria-labelledby="cn-t" aria-describedby="cn-sub">
-        <h2 id="cn-t">Stones</h2>
-        <div id="cn-sub" class="sl-sub">When you leave a pane, Mini drafts a stone: where you were and what you were about to do. Private windows never draft a stone. {STAY_LINE}</div>
+        <h2 id="cn-t">Pane notes</h2>
+        <div id="cn-sub" class="sl-sub">When you leave a pane, Mini drafts a note: where you were and what you were about to do. It never drafts one for a private window. {STAY_LINE}</div>
         {list.length ? (
-          <ol class="cn-list" aria-label="Stones">
+          <ol class="cn-list" aria-label="Pane notes">
             {list.map((s) => <StoneRow key={s.id} s={s} now={now} />)}
           </ol>
         ) : (
-          <div class="lp-empty">No stones yet. Leave a pane you were working in and Mini drafts one here.</div>
+          <div class="lp-empty">No pane notes yet. Leave a pane you were working in and Mini drafts one here.</div>
         )}
         <div class="sl-ft">
-          {undo && <button type="button" class="sl-btn" onClick={() => { const b = putStoneBack(); if (b) cairnNow.value = Date.now(); }}>Put the stone back</button>}
+          {undo && <button type="button" class="sl-btn" onClick={() => { const b = putStoneBack(); if (b) cairnNow.value = Date.now(); }}>Put the note back</button>}
           <button type="button" class="sl-btn" onClick={() => { close(); openCore("settings", "handoff"); }}>Hand-off settings</button>
           <span class="grow" />
           <button type="button" class="sl-btn primary" onClick={close}>Done</button>
@@ -98,7 +98,7 @@ function StoneRow({ s, now }: { s: Stone; now: number }) {
   const save = () => { editStone(s.id, text); setEditing(false); };
   const where = whereLine(s);
   return (
-    <li class="cn-stone" data-state={s.state} aria-label={`${s.state === "draft" ? "Draft stone" : "Kept stone"}: ${where}`}>
+    <li class="cn-stone" data-state={s.state} aria-label={`${s.state === "draft" ? "Draft note" : "Kept note"}: ${where}`}>
       <div class="cn-where" title={where}>{where}</div>
       {editing ? (
         <input ref={input} class="lp-input cn-edit" aria-label="What you were about to do" value={text} maxLength={200}
@@ -127,7 +127,7 @@ function StoneRow({ s, now }: { s: Stone; now: number }) {
         </select>
         {s.state === "draft"
           ? <button type="button" class="sl-btn" onClick={() => notWhatIWasDoing(s.id)}>Not what I was doing</button>
-          : <button type="button" class="sl-btn" onClick={() => takeDown(s.id)}>Take this stone down</button>}
+          : <button type="button" class="sl-btn" onClick={() => takeDown(s.id)}>Remove this note</button>}
       </div>
     </li>
   );

@@ -7,7 +7,7 @@ export const TOOLBAR_ITEMS_PREFIX = "toolbar.items.";
 /** Core setting: keep the address bar in the band while several panes are open (follows the focused Browser). */
 export const TOOLBAR_MULTIPANE_KEY = "toolbar.multipane";
 
-export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 60, suggestions: 12, id: 80, color: 64 } as const;
+export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 64, suggestions: 12, id: 80, color: 64 } as const;
 
 /** A page colour the app may hand over: hex or rgb()/hsl() only, no names, no `var()`, no `url()`. Anything else is dropped. */
 const TOOLBAR_COLOR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([0-9a-z.,%\s/+-]{1,48}\))$/i;
@@ -45,6 +45,8 @@ export interface ToolbarMenuEntry {
   sub?: string;
   disabled?: boolean;
   danger?: boolean;
+  /** A row that is on or off, and is on: drawn with a tick. */
+  check?: boolean;
   /** `sep`: a separator; `title`: a small heading; `zoom`: the zoom row (value in `sub`, presses `zoom:out`, `zoom:reset`, `zoom:in`). */
   kind?: "sep" | "title" | "zoom";
 }
@@ -136,6 +138,13 @@ export interface ToolbarSuggestion {
   note?: { text: string; title: string };
   /** The row a plain Enter opens while the highlight has not been moved (otherwise Enter goes with the typed words). */
   enter?: boolean;
+  /**
+   * Picking this row opens nothing: the field stays open and searches one site (the Browser's "Search Wikipedia"). From then on the band
+   * sends `scope: id` with `toolbar.suggest` and `toolbar.commit`, shows `name` in the field, and Backspace at the start ends it.
+   * `text`: words to start with. `tab`: Tab starts it while the highlight has not been moved. A shell that does not know the field
+   * commits the row, which opens the site's front page.
+   */
+  scope?: { id: string; name: string; text?: string; tab?: boolean };
 }
 
 // ---------------------------------------------------------------- validation
@@ -200,6 +209,7 @@ function parseEntry(raw: unknown): ToolbarMenuEntry | null {
   const sub = str(r.sub, TOOLBAR_LIMITS.text); if (sub) e.sub = sub;
   if (r.disabled === true) e.disabled = true;
   if (r.danger === true) e.danger = true;
+  if (r.check === true) e.check = true;
   if (!e.kind && !e.label) return null;
   return e;
 }
@@ -254,6 +264,12 @@ export function parseSuggestions(raw: unknown): ToolbarSuggestion[] {
     const n = r.note && typeof r.note === "object" ? (r.note as Record<string, unknown>) : null;
     const noteText = n ? str(n.text, 40) : undefined;
     if (noteText) row.note = { text: noteText, title: str(n?.title, TOOLBAR_LIMITS.text) || noteText };
+    const s = r.scope && typeof r.scope === "object" ? (r.scope as Record<string, unknown>) : null;
+    const scopeId = s ? str(s.id, TOOLBAR_LIMITS.id) : undefined, scopeName = s ? str(s.name, 40) : undefined;
+    if (scopeId && ID.test(scopeId) && scopeName?.trim()) {
+      const words = str(s?.text, TOOLBAR_LIMITS.text);
+      row.scope = { id: scopeId, name: scopeName, ...(words ? { text: words } : {}), ...(s?.tab === true ? { tab: true } : {}) };
+    }
     if (r.enter === true && !out.some((o) => o.enter)) row.enter = true;
     out.push(row);
   }

@@ -205,7 +205,7 @@ export function placeActions(place: PlaceState): { id: string; label: string }[]
 /** A pinned board as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). Structural type: no imports from the sdk. */
 export interface BoardEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[] }
 
-const WHERE: Record<BoardKind, string> = { personal: "Board on this device", workspace: "Shared board", project: "Shared board" };
+const WHERE: Record<BoardKind, string> = { personal: "Board on this device", workspace: "Team board", project: "Team board" };
 
 /**
  * Pinned boards, newest pin first, for the sidebar's "Canvas" section. The title is the board's name; the subtitle says

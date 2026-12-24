@@ -1,8 +1,11 @@
 // What a messages screen works out, shared by the Portal's Messages and the Board (docs/design/collaboration-framework.md, docs/design/company-and-federation.md § 3): what to
 // call an address, a conversation's title and preview, the list's filter, @mentions in the composer, recipients typed by
 // hand (remote ones only when the org exchanges mail outside), and paging a thread back. Pure (unit-tested).
+import { viaName } from "@mini/types/appNames";
 import { addressParts, noticeText, parseAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem } from "@mini/types";
 import { conversationWords } from "@mini/types/itemDiscussion";
+import { itemLink, parseItemLink, withoutItemLinks } from "@mini/types/itemLink";
+import { SHARED_TITLE_MAX, parseSharedItem } from "@mini/types/sharedItem";
 
 export type Names = Partial<Record<Address, string>>;
 /** Someone to mention, message or mail: a person of the org (or a member of the conversation) by name. */
@@ -80,11 +83,73 @@ export function conversationTitle(c: MailItem, names: Names, me: Address): strin
 
 export const KIND_LABEL: Record<ConversationKind, string> = { channel: "Channel", dm: "Direct message", mail: "Mail" };
 
-/** A body as one line, with each `@{address}` as `@Name`. */
-export function previewText(body: string, names: Names, max = 140): string {
-  const flat = body.replace(TOKEN, (_, a: string) => `@${addressLabel(a, names).name}`).replace(/\s+/g, " ").trim();
+// ---------------------------------------------------------------- items put in a message
+
+/** A task on the board, or a project, that a message carries. Only ids travel: each reader sees what their own access shows. */
+export interface MessageItem { kind: "task" | "project"; id: string; /** Where it is, as the Portal's own ids, so that the link also opens there when it is copied out. */ workspace?: string; project?: string }
+
+/** Items one message can carry. */
+export const MAX_ITEMS = 5;
+const ITEM_APP: Record<MessageItem["kind"], string> = { task: "dev.mini.teamboard", project: "dev.mini.portal" };
+const ITEM_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+/** The line an item is sent as: the same link "Copy link" gives for a shared item, so a screen without cards still names it and opens it. */
+export const itemLine = (i: MessageItem): string => (ITEM_ID.test(i.id) && itemLink({ app: ITEM_APP[i.kind], key: `${i.kind}:${i.id}`, ...(i.workspace ? { workspace: i.workspace, ...(i.project ? { project: i.project } : {}) } : {}) })) || "";
+/** The item a whole line names, or null. */
+function itemOfLine(line: string): MessageItem | null {
+  const link = parseItemLink(line.trim()), [, kind, id] = /^(task|project):(.+)$/s.exec(link?.key ?? "") ?? [];
+  if (!link || !id || !ITEM_ID.test(id) || link.app !== ITEM_APP[kind as MessageItem["kind"]]) return null;
+  return { kind: kind as MessageItem["kind"], id, ...(link.workspace ? { workspace: link.workspace } : {}), ...(link.project ? { project: link.project } : {}) };
+}
+
+/** What is written with its items under it. An id no link can hold is left out. */
+export function withItems(text: string, items: readonly MessageItem[]): string {
+  const lines = items.map(itemLine).filter(Boolean).slice(0, MAX_ITEMS);
+  return [text.trim(), ...lines].filter(Boolean).join("\n");
+}
+
+/** A body as what was written and the items under it. Only whole lines at its end count, so a link quoted in a sentence stays text. */
+export function splitItems(body: string): { text: string; items: MessageItem[] } {
+  const lines = body.split("\n"), items: MessageItem[] = [];
+  let end = lines.length;
+  while (end > 0 && items.length < MAX_ITEMS) {
+    const item = itemOfLine(lines[end - 1] ?? "");
+    if (!item) break;
+    items.unshift(item);
+    end--;
+  }
+  if (!items.length) return { text: body, items };
+  return { text: lines.slice(0, end).join("\n").trimEnd(), items: items.filter((i, n) => items.findIndex((x) => x.kind === i.kind && x.id === i.id) === n) };
+}
+
+/** Items in words, for a preview: "Shared a task". What they are called is for those who can open them. */
+export function itemsWords(items: readonly MessageItem[]): string {
+  const kind = items[0]?.kind;
+  if (!kind) return "";
+  return items.length === 1 ? `Shared a ${kind}` : items.every((i) => i.kind === kind) ? `Shared ${items.length} ${kind}s` : `Shared ${items.length} items`;
+}
+
+const ITEM_STARTS = Object.entries(ITEM_APP).map(([kind, app]) => `mini://open?app=${app}&item=${kind}%3A`);
+/** The portal's own preview of a mail is cut to a length: a link cut off in it is not words anyone wrote. */
+const cutItem = (line: string): boolean => line.startsWith("mini://") && !parseItemLink(line) && ITEM_STARTS.some((p) => p.startsWith(line) || line.startsWith(p));
+
+/** A body as one line, with each `@{address}` as `@Name` and each link to a shared item in words; a message of items alone says so in words. */
+export function previewText(message: string, names: Names, max = 140): string {
+  const nl = message.lastIndexOf("\n");
+  const { text: written, items } = splitItems(nl >= 0 && cutItem(message.slice(nl + 1)) ? message.slice(0, nl) : message);
+  const body = written.trim() || !items.length ? written : itemsWords(items);
+  const flat = withoutItemLinks(body).replace(TOKEN, (_, a: string) => `@${addressLabel(a, names).name}`).replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
+
+/** A message as the one line a decision is noted by: names for mentions, an item's link in words, cut at a length. Empty when nothing in it can be seen. */
+export function noteLine(body: string, names: Names): string {
+  const all = [...previewText(body, names, 4 * SHARED_TITLE_MAX)];
+  const cut = all.length > SHARED_TITLE_MAX ? `${all.slice(0, SHARED_TITLE_MAX - 1).join("").trimEnd()}…` : all.join("");
+  return parseSharedItem({ key: "n", title: cut })?.title ?? "";
+}
+/** For a message with nothing in it that can be seen. */
+export const NO_WORDS = "A comment";
 
 /** The list's preview of the last message: who and what, or the portal's own line. */
 export function lastLine(m: ChatMessage | undefined, names: Names, me: Address): string {
@@ -116,6 +181,17 @@ export type Segment = { text: string } | { mention: Address };
 
 const TOKEN = /@\{(user:[A-Za-z0-9_.-]{1,128}|bot:[A-Za-z0-9_.-]{1,128}\/[A-Za-z0-9_.-]{1,128})\}/g;
 export const mentionToken = (a: Address): string => `@{${a}}`;
+
+/** The subject of the message that hands an item over, and what it says: it mentions the person, so the Portal tells them. */
+export const HANDOVER_SUBJECT = "handover";
+export const handoverBody = (to: string, note: string): string => `${mentionToken(`user:${to}`)} over to you${note.trim() ? `: ${note.trim()}` : "."}`;
+
+/** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
+ *  so it is not named; an app goes by its name ("Check-ins"), never by its id. */
+export function viaWords(via: string | undefined): string | undefined {
+  if (!via || via === "dev.mini.portal") return undefined;
+  return viaName(via);
+}
 
 /** A body as text and the explicit mentions in it (`@{user:<id>}`, `@{bot:<owner>/<bot>}`), as the portal reads them. */
 export function segments(body: string): Segment[] {

@@ -42,7 +42,7 @@ export function EntryForm({ desk, entry, onClose }: { desk: Desk; entry: EntryOu
   const typed = amount === written ? null : readMoney(amount, money.cash);
   const categories = setup.categories.filter((c) => !c.hidden || c.name === entry.category);
   return (
-    <Dialog title="Edit entry" width={420} onClose={onClose} footer={
+    <Dialog title="Edit entry" width={420} typed={[amount, what, category, date, back, note]} onClose={onClose} footer={
       <>
         <Button kind="ghost" class="to-start" icon="trash" onClick={() => { onClose(); desk.remove(entry); }}>Delete</Button>
         <Button onClick={onClose}>Cancel</Button>
@@ -63,6 +63,7 @@ export function EntryForm({ desk, entry, onClose }: { desk: Desk; entry: EntryOu
             <TextArea label="Note" value={note} onInput={setNote} rows={2} maxLength={NOTE_MAX} />
           </div>
         </Disclosure>
+        {entry.addedBy && <p class="written-by muted">{`Written here by ${entry.addedBy}. Once you change the amount, the day or the words, it is yours: ${entry.addedBy === "another app" ? "the app" : entry.addedBy} leaves it alone.`}</p>}
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>

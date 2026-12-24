@@ -23,7 +23,7 @@ function Shell(props: ShellProps & { id: string; children: (a: { describedby: st
   const note = props.error ?? props.hint;
   const describedby = [note ? `${props.id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined;
   return (
-    <div style={{ width: props.width }}>
+    <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={props.id}>{props.label}</label>}
       {props.children({ describedby, invalid: props.error || props.invalid ? true : undefined })}
       {props.error

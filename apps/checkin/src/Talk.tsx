@@ -1,7 +1,8 @@
 // Under one shared check-in: its blockers' tasks, a quiet row to reply or make a task, and the replies once opened. See useTalk.ts.
+import type { ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, RollingTally, TextArea, useListMotion } from "@mini/kit";
+import { Button, ErrorNote, formatShortcut, IconButton, Kbd, LinkButton, MenuItem, Popover, RollingTally, TextArea, useListMotion, useTeamWords } from "@mini/kit";
 import { explain, type Update } from "./core";
 import { useFocusNext } from "./keepFocus";
 import { timeAgo } from "./recent";
@@ -10,8 +11,8 @@ import { FULL, readTo, type Talk } from "./useTalk";
 
 const MENU_WIDTH = 280;
 
-/** `visible`: this app's view is on screen, so what is open here is being read. */
-export function EntryTalk({ u, talk, visible, onNotice }: { u: Update; talk: Talk; visible: boolean; onNotice(text: string): void }) {
+/** `visible`: this app's view is on screen, so what is open here is being read. `stands`: where a blocker's task is now. */
+export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; talk: Talk; visible: boolean; onNotice(text: string): void; stands?(task: string, blocker: string): ComponentChildren }) {
   const { replies, tasks } = talk.thread(u.id), who = u.author?.name.trim() || "";
   const [open, setOpen] = useState(false), [writing, setWriting] = useState(false);
   /** Replies later than this stay marked while the thread is open, though they now count as read. */
@@ -19,6 +20,7 @@ export function EntryTalk({ u, talk, visible, onNotice }: { u: Update; talk: Tal
   const [problem, setProblem] = useState<string | null>(null), [undo, setUndo] = useState<{ id: string; value: ReplyValue } | null>(null);
   const [making, setMaking] = useState<string | null>(null), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [heard, setHeard] = useState("");
+  const mark = useTeamWords(mini.words);
   const root = useRef<HTMLDivElement>(null), list = useRef<HTMLOListElement>(null), busy = useRef(false), id = useId();
   useListMotion(list, replies.map(r => r.id));
 
@@ -97,7 +99,7 @@ export function EntryTalk({ u, talk, visible, onNotice }: { u: Update; talk: Tal
 
   return <div class="talk" ref={root}>
     {rows.length > 0 && <ul class="talk-tasks" aria-label="Tasks from its blockers">{rows.map(t => <li key={t.key} data-task={t.key}>
-      {t.state === "made" ? <LinkButton icon="check" tone="muted" title="Open this task on the Board" onClick={() => openTask(t.task)}>{`Task: ${t.title}`}</LinkButton>
+      {t.state === "made" ? <><LinkButton icon="kanban" tone="muted" title="Open this task on the Board" onClick={() => openTask(t.task)}>{`Task: ${t.title}`}</LinkButton>{stands?.(t.task, t.key)}</>
         : <span class="muted">{t.mine ? "You are" : `${t.name} is`} making a task for “{blockers.find(b => b.key === t.key)?.text ?? t.words}”</span>}
     </li>)}</ul>}
     <div class="talk-row">
@@ -126,7 +128,7 @@ export function EntryTalk({ u, talk, visible, onNotice }: { u: Update; talk: Tal
           {r.waiting && talk.offline && <span class="muted">Not sent yet</span>}
           {r.mine && talk.canWrite && <span class="talk-delete"><IconButton icon="trash" label="Delete your reply" size={14} onClick={() => void remove(r.id)} /></span>}
         </div>
-        <p dir="auto">{r.text}</p>
+        <p dir="auto">{mark(r.text)}</p>
       </li>)}</ol>}
       {undo && talk.canWrite && <p class="talk-undo muted" role="status">Reply deleted. <LinkButton onClick={() => void putBack()}>Undo</LinkButton></p>}
       {!talk.canWrite && <p class="muted">You can read replies here. Your access to this project is view only, so you cannot add one.</p>}

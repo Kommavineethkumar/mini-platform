@@ -33,7 +33,7 @@ export function PresetList(props: { presets: readonly Preset[]; disabled: boolea
     <ul role="list" aria-label="Saved lengths">
       {presets.map((p, i) => <li key={`${p.title} ${p.minutes} ${i}`}>
         <span class="preset-t">{p.title}</span><span class="preset-m">{p.minutes} min</span>
-        {presets.length > 1 && <IconButton icon="x" size={13} label={`Remove ${p.title}, ${p.minutes} minutes`} disabled={disabled} onClick={() => void remove(i)} />}
+        {presets.length > 1 && <IconButton icon="x" size={14} label={`Remove ${p.title}, ${p.minutes} minutes`} disabled={disabled} onClick={() => void remove(i)} />}
       </li>)}
     </ul>
     {removed && <p class="preset-undo">{removed.preset.title} removed. <LinkButton onClick={() => void undo()}>Undo</LinkButton></p>}

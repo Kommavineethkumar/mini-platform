@@ -1,0 +1,101 @@
+// "From your team" on the paired phone: what a teammate handed to the person, who asks them to join, and what they wrote to the person
+// (the inbox's rows that can be answered), each with the answers it takes. Only on a paired phone. It names the button that was
+// pressed, and sends the reply that was written. The pure part is ../teamcard.ts.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, TextArea, ago } from "@mini/kit";
+import type { RemoteCommandResult } from "../protocol";
+import { newCmdId } from "../runcard";
+import { TEAM_REPLY_MAX, entrySays, entryWhere, lockedSays, type TeamDigest, type TeamEntry, type TeamPress, type TeamWire } from "../teamcard";
+
+export interface TeamCardsProps {
+  /** What the computer publishes; null while nothing waits. */
+  digest: TeamDigest | null;
+  /** The link to the computer is up now. */
+  online: boolean;
+  send(params: TeamWire): Promise<RemoteCommandResult>;
+  haptic?(): void;
+  /** Test hook: a press's id. */
+  newId?: () => string;
+}
+
+const NOT_TAKEN = "Your computer did not take that. Try again.";
+/** It was paired with less than full access. */
+const MAY_NOT = "This phone may not do that. Pair it again with full access to answer from it.";
+
+export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: TeamCardsProps) {
+  /** The last press and what the link said of it. What the computer did comes in the digest. */
+  const [mine, setMine] = useState<{ cmd: string; item: string; say: string } | null>(null);
+  const latest = useRef("");
+  /** The reply being written. The entry is kept with it: it may leave the list meanwhile, and the words must not go with it. */
+  const [draft, setDraft] = useState<{ entry: TeamEntry; text: string } | null>(null);
+  const last = digest?.last && digest.last.cmd === mine?.cmd ? digest.last : null;
+  /** The press the computer answered. It stays answered when its words go from the digest: another phone was pressed, or the person is somewhere else. */
+  const answered = useRef("");
+  if (last) answered.current = last.cmd;
+  const said = online ? mine?.say || last?.say || "" : "Waiting for your computer.";
+  // The reply is on its way to the teammate: the box has done its work.
+  const done = last?.ok && draft && mine?.item === draft.entry.id ? last.cmd : "";
+  useEffect(() => { if (done) setDraft(null); }, [done]);
+  const writing = digest && !digest.locked ? draft : null;
+  if (!digest || (!digest.count && !said && !writing)) return null;
+  const press = (e: TeamEntry, what: TeamPress, text?: string) => {
+    if (!online) return;
+    haptic?.();
+    const cmd = newId();
+    latest.current = cmd;
+    // Asking who reads a reply is not an answer to wait for: what comes of it is in the entry.
+    setMine({ cmd, item: what === "look" ? "" : e.id, say: "" });
+    const failed = (say: string) => { if (latest.current === cmd) setMine({ cmd, item: "", say }); };
+    void send({ team: 1, item: e.id, press: what, ...(text ? { text } : {}), cmd }).then((r) => { if (!r.ok) failed(r.error?.code === "forbidden" ? MAY_NOT : r.error?.message ?? NOT_TAKEN); }, () => failed(NOT_TAKEN));
+  };
+  const items = writing && !digest.items.some((e) => e.id === writing.entry.id) ? [writing.entry, ...digest.items] : digest.items;
+  return (
+    <section class="deck-sec tm" aria-labelledby="team-h">
+      <h2 id="team-h" class="m-h">From your team</h2>
+      {digest.locked && digest.count > 0 && <p>{lockedSays(digest.count)}</p>}
+      {items.map((e) => {
+        // Sent, and not answered yet by the computer.
+        const busy = mine?.item === e.id && answered.current !== mine.cmd;
+        return (
+          <article key={e.id} class="tm-one" aria-label={`${entrySays(e)}: ${entryWhere(e)}`} aria-busy={busy || undefined}>
+            <span class="tm-who"><span>{entrySays(e)}</span>{e.kind !== "join" && e.at > 0 && <span class="num">{ago(e.at)}</span>}</span>
+            <strong class="tm-what">{entryWhere(e)}</strong>
+            {e.words && <p class="tm-words">{e.words}</p>}
+            {writing?.entry.id === e.id ? (
+              <Reply entry={e} text={writing.text} off={!online || busy} busy={busy} type={(text) => setDraft({ entry: e, text })} cancel={() => setDraft(null)} send={() => press(e, "answer", writing.text.trim())} />
+            ) : (
+              <div class="pp-acts">
+                {(e.kind === "said" ? [
+                  e.take && ["take", "I have this"], e.reply && ["look", "Reply"], e.read && ["later", "Mark read"],
+                ] : [
+                  e.reply && ["reply", "On it"], ["open", e.kind === "join" ? "Join on computer" : "Open on computer"], ["later", "Not now"],
+                ]).map((b) => b && (
+                  <button key={b[0]} type="button" class="tb-btn" disabled={!online || busy} onClick={() => { if (b[0] === "look") setDraft({ entry: e, text: "" }); press(e, b[0] as TeamPress); }}>{b[1]}</button>
+                ))}
+              </div>
+            )}
+          </article>
+        );
+      })}
+      {!digest.locked && digest.count > digest.items.length && <p>{digest.count - digest.items.length} more on your computer.</p>}
+      <p class="pp-said" role="status">{said}</p>
+    </section>
+  );
+}
+
+/** The box a reply is written in, with who will read it. */
+function Reply({ entry, text, off, busy, type, cancel, send }: { entry: TeamEntry; text: string; off: boolean; busy: boolean; type(text: string): void; cancel(): void; send(): void }) {
+  const box = useRef<HTMLFormElement>(null);
+  useEffect(() => { box.current?.querySelector("textarea")?.focus(); }, []);
+  const ready = !off && !entry.closed && !!text.trim();
+  return (
+    <form ref={box} class="tm-reply" onSubmit={(e) => { e.preventDefault(); if (ready) send(); }} onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); cancel(); } }}>
+      <TextArea label={`Reply to ${entry.who}`} rows={3} value={text} maxLength={TEAM_REPLY_MAX} disabled={busy || !!entry.closed} onInput={type} />
+      <p>{entry.closed ?? entry.reads ?? "Checking who can read it"}</p>
+      <div class="ms-do">
+        <Button kind="ghost" onClick={cancel} disabled={busy}>Cancel</Button>
+        <Button type="submit" kind="primary" busy={busy} disabled={!ready}>Send</Button>
+      </div>
+    </form>
+  );
+}

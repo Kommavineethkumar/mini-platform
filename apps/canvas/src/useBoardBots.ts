@@ -47,10 +47,14 @@ const OFF: BoardBotsView = { on: false, bots: [], status: new Map(), mine: null,
 export function useBoardBots(o: {
   on: boolean; mini: MiniLike | undefined; room: FeedbackRoom | null; entries: readonly NoteEntry[]; me: Author;
   kv: Kv | undefined; frameName(id: ShapeId): string;
+  /** The board these comments are about, by its room: each has bots of its own. The first board when left out. */
+  canvas?: string;
   /** What is in a thread's frame when a bot fires, so the bot sees what it is asked about. */
   board?(frame: ShapeId, pinned?: ShapeId): BoardView | null;
+  /** The names teammates are asked under in a comment (asks.ts). */
+  people?(): readonly string[];
 }): BoardBotsView {
-  const { on, mini: m, room, kv } = o;
+  const { on, mini: m, room, kv, canvas = "canvas" } = o;
   const [, bump] = useState(0);
   const [listing, setListing] = useState<{ engine: BoardBotsEngine; bots: MyBot[] | null; error: string | null }>();
   const listRequest = useRef(0);
@@ -65,8 +69,8 @@ export function useBoardBots(o: {
       now: () => Date.now(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     };
-    return new BoardBotsEngine(deps, { bots: boardBotsKey(scopeKey, "canvas"), fired: firedKey(scopeKey, "canvas") }, o.me, Date.now());
-  }, [on, room, m, kv, o.me.id]);
+    return new BoardBotsEngine(deps, { bots: boardBotsKey(scopeKey, canvas), fired: firedKey(scopeKey, canvas) }, o.me, Date.now());
+  }, [on, room, m, kv, o.me.id, canvas]);
 
   const activeEngine = useRef(engine);
   activeEngine.current = engine;
@@ -80,7 +84,7 @@ export function useBoardBots(o: {
     return () => { off(); offReplies(); offReplaced(); engine.close(); };
   }, [engine, room]);
 
-  useEffect(() => { engine?.observe(o.entries, o.frameName, o.board); }, [engine, o.entries, engine?.bots]);
+  useEffect(() => { if (engine) engine.people = o.people?.() ?? []; engine?.observe(o.entries, o.frameName, o.board); }, [engine, o.entries, engine?.bots]);
 
   if (!engine || !m) return OFF;
   return {

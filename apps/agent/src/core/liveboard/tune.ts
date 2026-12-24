@@ -4,12 +4,15 @@
 import type { KeptEdit } from "../compact";
 import { numbersMasked } from "../stain-number";
 import { K, updateKv } from "../store";
-import type { KvStore, Run, Step } from "../types";
+import type { Conversation, HeldOnPerson, KvStore, Run, Step } from "../types";
+import { MAX_GATES, parseGate, sameGate, type RunStopPoint, type StopPoint } from "./gates";
 import { KEY_ID } from "./types";
 
 /** The mark goes from a half-empty head to just before the end: there must be room for the next reply. */
 export const MARK = { min: 30, max: 90, usual: 75 } as const;
 export const AT_ONCE = { min: 1, max: 4 } as const;
+/** USD that one task may cost before it asks. */
+export const SPEND = { min: 0.05, max: 1000 } as const;
 const MAX_ASKS = 40, MAX_TEXT = 2000, MAX_LINES = 40, LINE = 240, SHOWN = 12;
 
 /** One thing asked. Exactly one of the fields after `at`. */
@@ -26,6 +29,10 @@ export interface TuneAsk {
   helper?: { card: string; title: string; text?: string };
   /** A helper to send away. */
   away?: string;
+  /** A stop point put on a cable, or taken off it. It stays with the chat until the run is let past it. */
+  gate?: StopPoint & { on: boolean };
+  /** USD that one task may cost before it asks, or null for no limit. It stays with the chat. */
+  spendAt?: number | null;
 }
 
 /** A helper the person put on a card. How it does is read from its step in the run. */
@@ -55,6 +62,19 @@ export interface RunTune {
   atOnce?: number;
   kept?: { of: string; lines: string[] };
   helpers?: PutHelper[];
+  /** Absent: this run cannot hold at one. */
+  gates?: RunStopPoint[];
+  /** Steps that cannot be undone which the person allowed with a stop point still shut: the very same call, by its hash. */
+  allowed?: string[];
+  /** What it has cost so far, as last told. `about`: from an estimated price. */
+  spend?: { usd: number; about?: true };
+  /** USD at which it asks next, and the amount the person set that it comes from. */
+  spendNext?: number;
+  /** This model cannot look at pictures. */
+  noPictures?: true;
+  /** The messages whose picture the model did not get to see, newest last. */
+  unseen?: string[];
+  spendSet?: number;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -64,13 +84,18 @@ const ID = /^[A-Za-z0-9._:-]{1,100}$/;
 
 /** What `agent.run.tune.v1` was given, or what is wrong with it. */
 export function parseTune(raw: unknown, id: string, at: number): TuneAsk | { error: string } {
-  const i = isRecord(raw) ? raw : {}, asked = (["compactAt", "atOnce", "compact", "keep", "helper", "away"] as const).filter((k) => i[k] !== undefined);
-  if (asked.length !== 1) return { error: "give exactly one of compactAt, atOnce, compact, keep, helper or away" };
+  const i = isRecord(raw) ? raw : {}, asked = (["compactAt", "atOnce", "compact", "keep", "helper", "away", "gate", "spendAt"] as const).filter((k) => i[k] !== undefined);
+  if (asked.length !== 1) return { error: "give exactly one of compactAt, atOnce, compact, keep, helper, away, gate or spendAt" };
   switch (asked[0]) {
     case "compactAt": return i.compactAt === null || whole(i.compactAt, MARK.min, MARK.max) ? { id, at, compactAt: i.compactAt as number | null } : { error: `compactAt is a whole percent from ${MARK.min} to ${MARK.max}, or null for Mini's own` };
     case "atOnce": return whole(i.atOnce, AT_ONCE.min, AT_ONCE.max) ? { id, at, atOnce: i.atOnce } : { error: `atOnce is a whole number from ${AT_ONCE.min} to ${AT_ONCE.max}` };
     case "compact": return i.compact === true ? { id, at, compact: true } : { error: "compact is true" };
     case "away": return typeof i.away === "string" && ID.test(i.away) ? { id, at, away: i.away } : { error: "away is a helper's id" };
+    case "gate": { const gate = parseGate(i.gate); return gate ? { id, at, gate } : { error: "gate is {from, to, title?, on}: two different card ids, and whether it is put there or taken off" }; }
+    case "spendAt": {
+      const usd = typeof i.spendAt === "number" ? Math.round(i.spendAt * 100) / 100 : i.spendAt;
+      return usd === null || (typeof usd === "number" && usd >= SPEND.min && usd <= SPEND.max) ? { id, at, spendAt: usd } : { error: `spendAt is an amount in USD from ${SPEND.min} to ${SPEND.max}, or null for no limit` };
+    }
     case "helper": {
       const h = i.helper;
       if (!isRecord(h) || typeof h.card !== "string" || !KEY_ID.test(h.card) || !said(h.title) || h.title.length > 200 || (h.text !== undefined && !said(h.text))) return { error: `helper is {card, title, text?} (${MAX_TEXT} characters at most)` };
@@ -86,6 +111,14 @@ export function parseTune(raw: unknown, id: string, at: number): TuneAsk | { err
       return { id, at, keep: { of: k.of, ...(drop ? { drop: drop as number[] } : {}), ...(change ? { change: (change as { line: number; text: string }[]).map(({ line, text }) => ({ line, text })) } : {}), ...(add ? { add: add as string[] } : {}) } };
     }
   }
+}
+
+type ChatTune = NonNullable<Conversation["tune"]>;
+/** What a stop point or a spending limit changes in what stays with the chat. */
+export function tuneChat(was: ChatTune | undefined, a: Pick<TuneAsk, "gate" | "spendAt">): ChatTune {
+  const { gates = [], spendAt, ...rest } = was ?? {}, { gate } = a, next = !gate ? gates : [...gates.filter((g) => !sameGate(g, gate)), ...(gate.on ? [{ from: gate.from, to: gate.to, title: gate.title }] : [])].slice(-MAX_GATES);
+  const limit = a.spendAt === undefined ? spendAt : a.spendAt ?? undefined;
+  return { ...rest, ...(next.length ? { gates: next } : {}), ...(limit === undefined ? {} : { spendAt: limit }) };
 }
 
 const read = (v: unknown): TuneAsk[] => (isRecord(v) && Array.isArray(v.asks) ? (v.asks as TuneAsk[]).filter((a) => isRecord(a) && typeof a.id === "string") : []);
@@ -114,7 +147,7 @@ export interface NowHelper {
   title: string;
   /** The agent's own, not one the person put there. */
   own?: true;
-  state: "waiting" | "working" | "done" | "failed" | "stopped";
+  state: "waiting" | "working" | "asking" | "done" | "failed" | "stopped";
   /** What it does now, or what it found. */
   line?: string;
 }
@@ -141,11 +174,37 @@ export function helperEnd(run: Run, s: Step): NonNullable<PutHelper["ended"]> {
   return { state, ...lineOf(s, state) };
 }
 
+const taskOf = (s: Step): string => (isRecord(s.input) && typeof s.input.task === "string" ? s.input.task : s.title);
+/** A helper of the agent's own stands on a card when its task names one card and no other. */
+function cardNamed(run: Run): (task: string) => { card?: string } {
+  const cards = run.liveBoard?.doc.board?.picture.parts ?? [];
+  return (task) => {
+    const t = task.toLowerCase(), named = cards.filter((c) => typeof c.title === "string" && c.title.length > 3 && t.includes(c.title.toLowerCase()));
+    return named.length === 1 ? { card: named[0].id } : {};
+  };
+}
+
+/** Who of this run's helpers asks the person something: the one at `NowHelper.id`, or a bot the work was handed to. */
+export interface AskedBy { id: string; title: string; card?: string; bot?: true }
+/** What the helpers of this run wait on the person for, in the order of the run's steps. A helper passes on what its own helpers ask. */
+export function askedBelow(run: Run): { held: HeldOnPerson; by: AskedBy }[] {
+  const ended = new Set((run.childJobs ?? []).flatMap((j) => (j.state !== "running" && j.runId ? [j.runId] : []))), about = cardNamed(run);
+  return run.steps.flatMap((s): { held: HeldOnPerson; by: AskedBy }[] => {
+    if (s.status !== "running" || (s.subRunId && ended.has(s.subRunId))) return [];
+    const children = (s.children ?? []).flatMap((c) => (c.status === "running" && c.held ? [{ held: c.held, by: { id: `${s.id}:${c.id}`, title: cut(c.task, 100), ...about(c.task) } }] : []));
+    if (children.length || !s.held) return children;
+    const put = run.tune?.helpers?.find((h) => h.id === s.toolUseId);
+    if (put) return [{ held: s.held, by: { id: put.id, title: cut(put.title, 100), card: put.card } }];
+    if (s.subBotTitle || s.virtual === "handoff") return [{ held: s.held, by: { id: s.id, title: cut(s.subBotTitle || "Another bot", 100), bot: true } }];
+    return [{ held: s.held, by: { id: s.id, title: cut(taskOf(s), 100), ...about(taskOf(s)) } }];
+  });
+}
+
 /** Everyone who helps this run: the ones the person put on cards, and the agent's own. The newest few. */
 export function helpersOf(run: Run): NowHelper[] {
   const over = run.status !== "running" && run.status !== "waiting", put = run.tune?.helpers ?? [], byCall = new Map(run.steps.flatMap((s) => (s.toolUseId ? [[s.toolUseId, s] as const] : [])));
   const ended = new Set((run.childJobs ?? []).flatMap((j) => (j.state !== "running" && j.runId ? [j.runId] : [])));
-  const how = (s: Step): HelperState => stepState(run, s, over || (!!s.subRunId && ended.has(s.subRunId) && s.status === "running"));
+  const how = (s: Step): HelperState => { const state = stepState(run, s, over || (!!s.subRunId && ended.has(s.subRunId) && s.status === "running")); return state === "working" && s.held ? "asking" : state; };
   const placed = put.filter((h) => !h.away).map((h): NowHelper => {
     const s = byCall.get(h.id);
     if (h.ended) return { id: h.id, card: h.card, title: cut(h.title, 100), ...h.ended };
@@ -153,19 +212,14 @@ export function helpersOf(run: Run): NowHelper[] {
     const state = how(s);
     return { id: h.id, card: h.card, title: cut(h.title, 100), state, ...lineOf(s, state) };
   });
-  const mine = new Set(put.map((h) => h.id)), cards = run.liveBoard?.doc.board?.picture.parts ?? [];
-  /** A helper of the agent's own stands on a card when its task names one card and no other. */
-  const about = (task: string): { card?: string } => {
-    const t = task.toLowerCase(), named = cards.filter((c) => typeof c.title === "string" && c.title.length > 3 && t.includes(c.title.toLowerCase()));
-    return named.length === 1 ? { card: named[0].id } : {};
-  };
+  const mine = new Set(put.map((h) => h.id)), about = cardNamed(run);
   const own = run.steps.flatMap((s): NowHelper[] => {
-    if (s.children) return s.children.map((c) => { const state = c.status === "waiting" ? (over ? "stopped" : "waiting") : stateOf(c.status, over), l = c.endedAt ? c.summary : c.lastAction; return { id: `${s.id}:${c.id}`, title: cut(c.task, 100), ...about(c.task), own: true, state, ...(l ? { line: cut(l, LINE) } : {}) }; });
+    if (s.children) return s.children.map((c) => { const now = c.status === "waiting" ? (over ? "stopped" : "waiting") : stateOf(c.status, over), state = now === "working" && c.held ? "asking" as const : now, l = c.endedAt ? c.summary : c.lastAction; return { id: `${s.id}:${c.id}`, title: cut(c.task, 100), ...about(c.task), own: true, state, ...(l ? { line: cut(l, LINE) } : {}) }; });
     if (s.virtual !== "delegate" || (s.toolUseId && mine.has(s.toolUseId))) return [];
-    const state = how(s), task = isRecord(s.input) && typeof s.input.task === "string" ? s.input.task : s.title;
+    const state = how(s), task = taskOf(s);
     return [{ id: s.id, title: cut(task, 100), ...about(task), own: true, state, ...lineOf(s, state) }];
   });
-  const all = [...own, ...placed], busy = (h: NowHelper) => h.state === "working" || h.state === "waiting";
+  const all = [...own, ...placed], busy = (h: NowHelper) => h.state === "working" || h.state === "asking" || h.state === "waiting";
   return all.length <= SHOWN ? all : [...all.filter(busy), ...all.filter((h) => !busy(h)).slice(-SHOWN)].slice(0, SHOWN);
 }
 /** The run of a helper that is at work, to stop it. */

@@ -33,6 +33,7 @@ const search = async (text: string) => {
   await act(() => { box.value = text; box.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 
+// These two draw up to 900 real rows, and again after a press: seconds on a busy machine.
 it("brings in older pages until there are none, and moves the keyboard to the first of them", async () => {
   await show(900);
   expect(links()).toHaveLength(400);
@@ -44,7 +45,7 @@ it("brings in older pages until there are none, and moves the keyboard to the fi
   await act(() => { more()?.click(); });
   expect(links()).toHaveLength(900);
   expect(more()).toBeUndefined();
-});
+}, 20_000);
 
 it("offers nothing more when all of history fits", async () => {
   await show(400);
@@ -60,4 +61,4 @@ it("says a search shows only its first pages, and starts over for new words", as
   expect(root.querySelector(".hist-found")?.textContent).toBe("First 800 shown");
   await search("page");
   expect(links()).toHaveLength(400);
-});
+}, 20_000);

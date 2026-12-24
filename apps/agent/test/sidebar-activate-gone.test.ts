@@ -56,6 +56,20 @@ describe("sidebar.activate says whether the chat is there (round two hundred and
     h.stop();
   });
 
+  it("brings the open chat back from behind another page, and leaves that page alone when the chat did not open", async () => {
+    const kv = new FlakyKv();
+    await new AgentStore(kv).saveConversation(conv("c1"));
+    const h = harness(kv, ["c1"]);
+    let left = 0;
+    Object.assign(h.c, { leavePage: () => { left++; } });
+    await h.activate("c1");
+    expect(left).toBe(0);
+    Object.assign(h.c.state, { conv: { id: "c1" } });
+    await h.activate("c1");
+    expect(left).toBe(1);
+    h.stop();
+  });
+
   it("answers opened: false for a chat that never was, and opens nothing", async () => {
     const h = harness(new FlakyKv(), ["c1"]);
     expect(await h.activate("c_gone")).toEqual({ opened: false });

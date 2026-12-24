@@ -2,18 +2,18 @@
 // before and after it and the to-dos left open from the last one. With the switch off it draws nothing and reads nothing.
 //
 // Only for the notes on this device. In a team room two people pressing Today at once would each make a note for the same day,
-// and moving a to-do writes two shared notes with no way to do both or neither, so there it is not offered.
+// and moving a to-do writes two shared notes with no way to do both or neither: a team has its own, useTeamToday.tsx.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button } from "@mini/kit";
 import { api, explain } from "../api";
 import { CHANGED_SINCE, LISTED, extractActionItemLines, titleOf, type NoteView } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import { showSpot } from "../placeView";
 import type { NotesRefs, Sel } from "../ui/types";
-import { DAY_KEY, addTodos, dateOf, dayBook, dayName, dayNotes, dayOf, dayTitle, giveBack, markMoved, takeOut, takeTodos, type DayBook, type Moved } from "./model";
-import "./today.css";
+import { DayRow, DayStrip } from "./DayParts";
+import { DAY_KEY, addTodos, dayBook, dayName, dayNotes, dayOf, dayTitle, dayWord, giveBack, markMoved, takeOut, takeTodos, type DayBook, type Moved } from "./model";
 
 export const TODAY_LAB = "labsToday";
 
@@ -107,11 +107,6 @@ export function useToday(
 
   const at = mine ? days.indexOf(mine) : -1;
   const before = at > 0 ? days[at - 1] : undefined, after = at >= 0 ? days[at + 1] : undefined;
-  const walk = async (to: { id: string } | undefined) => {
-    if (!to || !await openNote(to.id, true)) return;
-    // The first or the last day: the arrow just pressed is off now, so the keyboard goes to the other one.
-    setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) strip.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus(); }, 0);
-  };
 
   // What the last day's note before today left open. Only looked at while today's note is the one shown.
   const left = useMemo(() => {
@@ -189,32 +184,14 @@ export function useToday(
   const moved = brought && brought.noteId === selId ? brought : null;
   const words = notice && notice.noteId === selId ? notice.text : null;
   const things = (n: number) => `${n} ${n === 1 ? "to-do" : "to-dos"}`;
-  const capital = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
   return {
-    row: notes && (
-      <div class="day-way" data-mini-region="note-list/today" data-mini-region-label="Today">
-        <button type="button" class="rail-row" aria-current={mine?.day === today ? "page" : undefined} title="Open the note for today" onClick={() => void openToday()}>
-          <Icon name="cal" size={14} /><span class="rail-label">Today</span>
-          <span class="rail-count">{dateOf(today).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</span>
-        </button>
-      </div>
-    ),
+    row: notes && <DayRow today={today} current={mine?.day === today} title="Open the note for today" onPress={() => void openToday()} />,
     strip: mine && (before || after || left || moved || words) && (
-      <section ref={strip} class="day-strip" aria-label="Daily notes" data-mini-region="editor/day" data-mini-region-label="Daily notes">
-        <span class="day-arrows">
-          <IconButton icon="left" label="Previous day" title={before ? `Previous day: ${dayTitle(before.day)}` : undefined} disabled={!before || busy} onClick={() => void walk(before)} />
-          <IconButton icon="right" label="Next day" title={after ? `Next day: ${dayTitle(after.day)}` : undefined} disabled={!after || busy} onClick={() => void walk(after)} />
-        </span>
-        <span class="day-words" role="status">
-          {words ?? (moved ? `Brought ${things(moved.moved.length)} here from ${moved.name}.` : left ? `${things(left.count)} left from ${dayName(left.day, today)}` : mine.day === today ? "Today" : mine.day < today ? capital(dayName(mine.day, today)) : "")}
-        </span>
-        {(moved || left) && (
-          <span class="day-acts">
-            {moved ? <Button size="sm" class="day-act" disabled={busy} onClick={() => void undo()}>Undo</Button>
-              : <><Button size="sm" class="day-act" busy={busy} disabled={busy} onClick={() => void bring()}>{left?.count === 1 ? "Bring it here" : "Bring them here"}</Button><Button size="sm" kind="ghost" disabled={busy} onClick={notNow}>Not now</Button></>}
-          </span>
-        )}
-      </section>
+      <DayStrip box={strip} before={before} after={after} busy={busy} open={(id) => openNote(id, true)}
+        words={words ?? (moved ? `Brought ${things(moved.moved.length)} here from ${moved.name}.` : left ? `${things(left.count)} left from ${dayName(left.day, today)}` : dayWord(mine.day, today))}>
+        {moved ? <Button size="sm" class="day-act" disabled={busy} onClick={() => void undo()}>Undo</Button>
+          : left && <><Button size="sm" class="day-act" busy={busy} disabled={busy} onClick={() => void bring()}>{left.count === 1 ? "Bring it here" : "Bring them here"}</Button><Button size="sm" kind="ghost" disabled={busy} onClick={notNow}>Not now</Button></>}
+      </DayStrip>
     ),
   };
 }

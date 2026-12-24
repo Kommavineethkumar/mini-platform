@@ -14,7 +14,7 @@ import { Controller, type UiState } from "../src/ui/controller";
 import { Inspector } from "../src/ui/Inspector";
 import { NumbersMasked, linesMasked, shownMasked, valueMasked } from "../src/ui/numbersShown";
 import { StepRow } from "../src/ui/parts";
-import { ReplayPanel } from "../src/ui/Replay";
+import { GoBackDialog } from "../src/ui/GoBack";
 import { ReplayWorld } from "../src/ui/ReplayWorld";
 import { RunView } from "../src/ui/RunView";
 
@@ -304,31 +304,33 @@ describe("the Changes pane's file row", () => {
 
 // ---------------------------------------------------------------- Replay
 
-describe("Replay's rewind check", () => {
+describe("the Go back window", () => {
   it("names the files and what stays masked, and keeps an unticked file by its real path", async () => {
     const path = "pay/4242424242424242.txt";
-    const rewindToMessage = vi.fn(async () => ({ ok: false as const, error: "Could not rewind card 5555 5555 5555 4444." }));
+    const goBack = vi.fn(async () => ({ ok: false as const, error: "Could not change card 5555 5555 5555 4444." }));
     const c = {
       previewRewind: async () => ({
-        scope: { itemId: "m2", hiddenItems: 2, laterMessages: 0, runIds: ["r2"], files: [], untracked: 0, outside: ["Sent card 4242 4242 4242 4242 to Sam"] },
+        scope: { itemId: "m2", hiddenItems: 2, laterMessages: 0, runIds: ["r2"], files: [], untracked: 0, outside: [], kept: [] },
+        stays: [{ kind: "sent", titles: ["Sent card 4242 4242 4242 4242 to Sam"] }],
         plan: { checkpointId: "ck", restored: 0, deleted: 0, skipped: 1, conflicts: [], errors: [], changed: [], plan: [
           { path, action: "files.write.v1", op: "restore" },
           { path: "routing 021000021.md", action: "files.write.v1", op: "skip", reason: "Changed since: routing 021000021" },
         ] },
       }),
-      rewindToMessage,
+      goBack, replayEnabled: () => false,
     } as unknown as Controller;
-    await act(() => render(<ReplayPanel c={c} itemId="m2" locked={false} current={() => true} onDone={() => {}} />, root));
+    await act(() => render(<GoBackDialog c={c} itemId="m2" locked={false} onClose={() => {}} />, root));
     await settle();
-    expect(root.textContent).toContain("pay/•••• 4242.txt");
-    expect(root.textContent).toContain("Sent card •••• 4242 to Sam");
-    noneShown(root);
-    await act(() => must(root.querySelector<HTMLInputElement>("input[type=checkbox]"), "box").click());
-    await act(async () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith("Rewind")), "Rewind").click());
+    const box = must(document.querySelector<HTMLElement>(".ag-back"), "window");
+    expect(box.textContent).toContain("pay/•••• 4242.txt");
+    expect(box.textContent).toContain("Sent card •••• 4242 to Sam");
+    noneShown(document.body);
+    await act(() => must(box.querySelector<HTMLInputElement>("input[type=checkbox]"), "box").click());
+    await act(async () => must([...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Go back"), "Go back").click());
     await settle();
-    expect(rewindToMessage).toHaveBeenCalledWith("m2", { keep: [path], apps: [] });
-    expect([...root.querySelectorAll("[role=alert]")].map((e) => e.textContent)).toContain("Could not rewind card •••• 4444.");
-    noneShown(root);
+    expect(goBack).toHaveBeenCalledWith("m2", { keep: [path], apps: [] });
+    expect([...document.querySelectorAll("[role=alert]")].map((e) => e.textContent)).toContain("Could not change card •••• 4444.");
+    noneShown(document.body);
   });
 });
 

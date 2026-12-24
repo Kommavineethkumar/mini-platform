@@ -78,11 +78,15 @@ export function useLooked(scope: string | undefined, session: string): void {
 export function useLanding(o: {
   to: Landing | null; ready: boolean; board: Board; narrow: boolean; showLane: (i: number) => void;
   lanesRef: RefObject<HTMLElement>; light: (card: string) => void;
+  /** Runs first, and once it was looked for, found or not. */
+  before?: () => void; onDone?: () => void;
 }): void {
-  const done = useRef(false);
+  const done = useRef<Landing | null>(null);
   useEffect(() => {
-    if (!o.to || !o.ready || done.current) return;
-    done.current = true;
+    if (!o.to || !o.ready || done.current === o.to) return;
+    done.current = o.to;
+    o.before?.();
+    o.onDone?.();
     const at = landingPlace(o.to), card = at.card;
     const lane = o.board.lanes.findIndex((l) => (card ? l.cards.some((c) => c.id === card) : l.lane.id === at.lane));
     if (lane < 0) return;
@@ -93,8 +97,8 @@ export function useLanding(o: {
     setTimeout(() => {
       const el = o.lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`);
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
-      const has = document.activeElement;
-      if (keys && el && (!has || has === document.body)) el.focus({ preventScroll: true });
+      const has = document.activeElement; // the session's title only holds the keyboard until there is a better place
+      if (keys && el && (!has || has === document.body || has.matches(".heading h1"))) el.focus({ preventScroll: true });
     }, 0);
-  }, [o.ready]);
+  }, [o.ready, o.to]);
 }

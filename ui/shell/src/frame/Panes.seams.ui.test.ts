@@ -78,7 +78,7 @@ describe("a Browser tab dropped on another pane", () => {
     labSeams.value = true;
     show({ mode: 1, items: [{ id: "a", appId: B, viewId: "main", slot: "pane" }] });
     act(() => setTabDrag(tab));
-    dropOn("Right Split");
+    dropOn("Right split");
     expect(layout.value.mode).toBe(2);
     expect(seamLog.value).toEqual([]);
   });
@@ -99,7 +99,7 @@ describe("the drawn seam", () => {
     act(crossings);
     const b = must(badge(), "badge");
     expect(b.textContent).toBe("3");
-    expect(b.getAttribute("aria-label")).toBe("Seam between Browser and Notes: 3 crossed this session");
+    expect(b.getAttribute("aria-label")).toBe("Between Browser and Notes: 3 moved this session");
     expect(b.closest(".grip")).toBeNull(); // beside the grip, not inside it
     expect(b.getAttribute("aria-describedby")).toBe(must(must(ledger(), "ledger").querySelector(".lg-line"), ".lg-line").id);
     expect(b.getAttribute("aria-controls")).toBe(must(ledger(), "ledger").id);

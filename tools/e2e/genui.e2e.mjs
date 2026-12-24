@@ -510,7 +510,7 @@ try {
     // The counters are written through the host's own route, the one the shell calls on a press; no press is driven here.
     const steps = [["dev.mini.focus", "focus.session.start.v1"], ["dev.mini.notes", "notes.create.v1"], ["dev.mini.notes", "notes.search.v1"]];
     for (const [app, action] of steps) for (let i = 0; i < 5; i++) assert.equal((await api("POST", "usage/record", { app, action })).recorded, true, "the host counted the press");
-    const sentence = "A small app with a button for each of these: Session Start (Focus), Create a note (Notes) and Search notes (Notes)";
+    const sentence = "A small app with a button for each of these: Session start (Focus), Create a note (Notes) and Search notes (Notes)";
     const draftsBefore = await builderDrafts();
     const before = await savedDraft();
     await page.reload();

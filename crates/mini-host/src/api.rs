@@ -26,6 +26,8 @@ type Q = Query<HashMap<String, String>>;
 /// Largest JSON body of `POST /api/v1/cap/{capability}/{op}`: `model/transcribe` accepts 25 MB of audio, which is
 /// about 33.4 MB of base64, plus the rest of the JSON.
 pub const CAP_BODY_LIMIT: usize = 36 * 1024 * 1024;
+/// An action's input: room for a whole address book (People, 5,000 cards) in one import, so that one Undo takes all of it back.
+const ACTION_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Largest JSON body of `POST /api/v1/apps/install` and `POST /api/v1/packages/publish`: the shell sends a dropped
 /// package of up to `apps::MAX_PACKAGE_BYTES` as base64, which is a third larger, plus the rest of the JSON.
@@ -138,10 +140,11 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/fs/blob", get(crate::blob::get).head(crate::blob::get))
         .route("/actions", get(list_actions))
-        .route("/actions/invoke", post(invoke))
+        .route("/actions/invoke", post(invoke).layer(axum::extract::DefaultBodyLimit::max(ACTION_BODY_LIMIT)))
         .route("/actions/ui-result", post(ui_result))
         .route("/grants", get(list_grants))
         .route("/grants/{id}", delete(delete_grant))
+        .route("/apps/{id}/grants", post(allow_grant))
         .route("/rules", get(list_rules).post(create_rule))
         .route("/rules/{id}", patch(update_rule).delete(delete_rule))
         .route("/trust", get(list_trust))
@@ -985,6 +988,9 @@ fn app_detail_json(s: &S, id: String) -> Result<Value, ApiError> {
     let (keys, bytes) = s.store.kv_usage(&format!("app:{id}:"))?;
     let mut v = apps::app_json(&app);
     v["grants"] = to_value(&s.store.grant_list(Some(&id))?);
+    if let Some(names) = app.manifest.declares("actions.invoke").and_then(apps::action_names) {
+        v["actionNames"] = names;
+    }
     v["settings"] = apps::app_settings(s, &app)?;
     v["storage"] = json!({ "keys": keys, "bytes": bytes });
     v["installs"] = Value::Array(installs);
@@ -1389,6 +1395,21 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
+/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas and its settings'
+/// `description` words. Together they are most of the list's bytes and grow with every app; an installed app's are in `GET /apps`
+/// (its schemas in `GET /actions` too). The settings themselves stay, since a listing says how many there are.
+fn without_installed_only(entry: &mut Value) {
+    let Some(manifest) = entry.get_mut("manifest") else { return };
+    let mut strip = |list: &str, keys: &[&str]| {
+        let rows = manifest.get_mut(list).and_then(Value::as_array_mut);
+        for row in rows.into_iter().flatten().filter_map(Value::as_object_mut) {
+            keys.iter().for_each(|k| drop(row.remove(*k)));
+        }
+    };
+    strip("actions", &["input", "output"]);
+    strip("settings", &["description"]);
+}
+
 async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, Query(q): Q) -> ApiResult<Response> {
     c.need_sc()?;
     let ctx = ctx_from_query(&s, &q)?;
@@ -1450,6 +1471,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
+    out.iter_mut().for_each(without_installed_only);
     let payload = match unchecked {
         Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
         None => Value::Array(out),
@@ -2081,7 +2103,7 @@ async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<
 }
 
 async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
-    let mode = body.get("mode").and_then(|m| m.as_str()).map(String::from);
+    let mode = dispatch::call_mode(&body);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
     let pinned = match view_authority(&c)? {
         Some(view) => {
@@ -2100,6 +2122,7 @@ async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) 
     let claim = crate::surfaces::claim_for_invoke(&s, &c, &req.action)?; // a surface token's worker calls are narrowed too (AK7)
     let invoke = async {
         match pinned.as_ref() {
+            Some(app) if c.surface.is_none() => dispatch::invoke_from_view(&s, c.actor.clone(), req, mode, app).await,
             Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, mode, app).await,
             None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await,
         }
@@ -2143,10 +2166,33 @@ async fn list_grants(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Js
     ok(off_worker(move || Ok(to_value(&s.store.grant_list(app.as_deref())?))).await?)
 }
 
+/// The capability's name and nothing else: a body that brings limits, a scope or a decision is refused, not ignored.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AllowBody {
+    capability: String,
+}
+
+/// The person allows an access they had declined or revoked (`apps::allow_capability`). S only: never the CLI, an app, an
+/// agent run or an external agent, whatever they were granted.
+async fn allow_grant(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<AllowBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || {
+        let (g, changed) = apps::allow_capability(&s, &id, &b.capability)?;
+        if changed {
+            s.log(&Actor::User, Some(&g.app_id), "grant.allowed", None, format!("Allowed {} for {}", g.capability, g.app_id), "ok", json!({ "grant": g.id, "capability": g.capability }), None, None);
+        }
+        Ok(json!({ "grant": g }))
+    })
+    .await?)
+}
+
 async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let g = s.store.grant_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such grant."))?;
     s.store.grant_delete(&id)?;
+    // A folder the app may no longer read is no longer watched for it.
+    s.watching.changed();
     s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability }), None, None);
     // A grant made from a request is a Trust line (`grant:<id>`): an open ledger and the pane's beads read it again.
     if g.granted_by == dispatch::GRANTED_BY_REQUEST {
@@ -3688,6 +3734,20 @@ async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_catalogue_entry_leaves_out_what_only_an_installed_app_needs() {
+        let mut entry = json!({ "packageId": "dev.test.one", "manifest": {
+            "actions": [{ "id": "a.one.v1", "title": "One", "description": "Does one thing", "input": {}, "output": {} }],
+            "settings": [{ "key": "k", "title": "K", "type": "boolean", "description": "What K does" }],
+        } });
+        without_installed_only(&mut entry);
+        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One", "description": "Does one thing" }]));
+        assert_eq!(entry["manifest"]["settings"], json!([{ "key": "k", "title": "K", "type": "boolean" }]));
+        let mut bare = json!({ "packageId": "dev.test.two" });
+        without_installed_only(&mut bare);
+        assert_eq!(bare, json!({ "packageId": "dev.test.two" }));
+    }
 
     /// `GET /models/acp` reads the namespace in one query and answers exactly what the `kv_list` + per-key `kv_get`
     /// loop answered: same rows, same (key) order, nothing outside the `acp_` prefix, for 0, 1 and many rows.

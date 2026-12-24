@@ -155,6 +155,25 @@ describe("LinkBroker", () => {
     }
   });
 
+  it("connects both again when they are heard after a long silence, as after sleep, and not once they left", async () => {
+    const { fk, b, vf, bar } = setup();
+    provide(b, vf); consume(b, bar); await tick();
+    // The computer slept: everybody was silent, and the first thing to run is the sweep.
+    fk.t += 3_600_000; b.tick(); await tick();
+    expect(b.provider("voice.session")).toBeNull();
+    b.ping("v1", "voice.session", "provider"); b.ping("i1", "voice.session", "consumer"); await tick();
+    expect(statusOf(bar).at(-1)).toBe("up");
+    b.publish("v1", { type: "link.publish", link: "voice.session", kind: "state", data: { phase: "off" } });
+    expect(bar.posted.at(-1)).toMatchObject({ type: "link.data", data: { phase: "off" } });
+    fk.t += 20_000; b.tick();
+    b.bye("v1", "voice.session", "provider"); b.frameGone("i1");
+    b.ping("v1", "voice.session", "provider"); b.ping("i1", "voice.session", "consumer"); await tick();
+    expect(b.provider("voice.session")).toBeNull();
+    // Another app's frame cannot use what one said before it.
+    b.ping("x1", "voice.session", "provider");
+    expect(b.provider("voice.session")).toBeNull();
+  });
+
   it("answers calls by relaying them to the provider, with an error when the link is down", async () => {
     const { b, vf, bar } = setup({ voiceAnswer: async (name, args) => (name === "link.open" ? { output: { accept: true, version: "1.2.0" } } : { output: { echoed: (args as any).name } }) });
     await b.call("i1", { type: "link.call", id: "c0", link: "voice.session", name: "end", args: null });

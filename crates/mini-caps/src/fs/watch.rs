@@ -18,6 +18,9 @@
 //! `modified`, `removed`. A folder reports the entry `name`; a file reports a change of itself (no `name`). Changes
 //! within one [`DEBOUNCE_MS`] window arrive as one event. Watches end on `unwatch` or when the host process ends; each
 //! app may hold [`MAX_WATCHES`].
+//!
+//! The host itself watches folders through the same hub ([`FolderWatch`], for "when a file arrives"). Such a watch only says
+//! "look again": the host reads [`folder_files`] and decides. It belongs to no app, so it takes none of an app's watches.
 use crate::util::*;
 use mini_contract::*;
 use serde_json::{json, Value};
@@ -33,14 +36,35 @@ pub const POLL_MS: u64 = 250;
 pub const DEBOUNCE_MS: u64 = 50;
 pub const MAX_WATCHES: usize = 16;
 const MAX_ENTRIES: usize = 5000;
+/// The host is told a little later than an app: it waits for files to settle anyway, and a file being copied in changes
+/// many times a second.
+const HOST_DEBOUNCE_MS: u64 = 200;
+/// The most entries a folder the host watches may hold. A listing is never cut short: a name left out of one look and seen
+/// in the next would pass for a new file.
+pub const MAX_FOLDER_ENTRIES: usize = 20_000;
 
 type Snap = BTreeMap<String, (u64, Option<i64>, bool)>;
 
+/// Who hears of a change.
+enum Sink {
+    /// An app's `watch`: the owning app gets `fs.changed`.
+    App { owner: String, shown: String, env: Arc<dyn HostEnv> },
+    /// The host's own [`FolderWatch`].
+    Host(Arc<dyn Fn() + Send + Sync>),
+}
+
+impl Sink {
+    fn is_host(&self) -> bool {
+        matches!(self, Sink::Host(_))
+    }
+    fn owned_by(&self, app: &str) -> bool {
+        matches!(self, Sink::App { owner, .. } if owner == app)
+    }
+}
+
 struct Watch {
-    owner: String,
+    sink: Sink,
     path: PathBuf,
-    shown: String,
-    env: Arc<dyn HostEnv>,
     last: Snap,
     /// Rescan at this time (set by a notification or the poll timer, cleared when the rescan starts).
     due: Option<Instant>,
@@ -77,7 +101,8 @@ fn mark_dirty(id: u64) {
     let mut st = lock(&h.state);
     if let Some(w) = st.watches.get_mut(&id) {
         if w.due.is_none() {
-            w.due = Some(Instant::now() + Duration::from_millis(DEBOUNCE_MS));
+            let wait = if w.sink.is_host() { HOST_DEBOUNCE_MS } else { DEBOUNCE_MS };
+            w.due = Some(Instant::now() + Duration::from_millis(wait));
             h.wake.notify_one();
         }
     }
@@ -117,13 +142,13 @@ fn worker() {
         } else {
             st.next_poll = None;
         }
-        let due: Vec<(u64, PathBuf)> = st
+        let due: Vec<(u64, PathBuf, bool)> = st
             .watches
             .iter_mut()
             .filter(|(_, w)| w.due.is_some_and(|t| t <= now))
             .map(|(id, w)| {
                 w.due = None;
-                (*id, w.path.clone())
+                (*id, w.path.clone(), w.sink.is_host())
             })
             .collect();
         if due.is_empty() {
@@ -141,40 +166,52 @@ fn worker() {
         }
         drop(st);
         // Reading up to MAX_ENTRIES entries is slow next to a notification, so it happens without the lock.
-        let snaps: Vec<(u64, Snap)> = due.into_iter().map(|(id, p)| (id, snapshot(&p))).collect();
-        let mut out = Vec::new();
+        let snaps: Vec<(u64, Snap)> = due.into_iter().map(|(id, p, host)| (id, snapshot(&p, host))).collect();
+        let (mut out, mut told) = (Vec::new(), Vec::new());
         st = lock(&h.state);
         for (id, now_snap) in snaps {
             let Some(w) = st.watches.get_mut(&id) else { continue };
             let changes = diff(&w.last, &now_snap);
             if !changes.is_empty() {
                 w.last = now_snap;
-                let ev = Event::new(
-                    "fs.changed",
-                    json!({ "watchId": watch_id(id), "path": w.shown, "changes": changes }),
-                )
-                .for_app(&w.owner);
-                out.push((w.env.clone(), ev));
+                match &w.sink {
+                    Sink::App { owner, shown, env } => {
+                        let ev = Event::new(
+                            "fs.changed",
+                            json!({ "watchId": watch_id(id), "path": shown, "changes": changes }),
+                        )
+                        .for_app(owner);
+                        out.push((env.clone(), ev));
+                    }
+                    Sink::Host(tell) => told.push(tell.clone()),
+                }
             }
         }
-        if !out.is_empty() {
+        if !out.is_empty() || !told.is_empty() {
             drop(st);
             for (env, ev) in out {
                 env.emit(ev);
+            }
+            for tell in told {
+                tell();
             }
             st = lock(&h.state);
         }
     }
 }
 
-fn snapshot(path: &Path) -> Snap {
+fn snapshot(path: &Path, host: bool) -> Snap {
     let mut out = Snap::new();
     let Ok(md) = std::fs::symlink_metadata(path) else {
         return out;
     };
     if md.is_dir() {
+        if host {
+            // An empty folder is not a missing one: the host hears of a folder that goes or comes back.
+            out.insert(".".into(), (0, None, true));
+        }
         if let Ok(rd) = std::fs::read_dir(path) {
-            for ent in rd.flatten().take(MAX_ENTRIES) {
+            for ent in rd.flatten().take(if host { MAX_FOLDER_ENTRIES + 1 } else { MAX_ENTRIES }) {
                 if let Ok(m) = ent.metadata() {
                     out.insert(
                         ent.file_name().to_string_lossy().into_owned(),
@@ -216,18 +253,25 @@ pub(super) fn start(
     path: PathBuf,
     shown: &str,
 ) -> MiniResult<Value> {
+    let id = add(Sink::App { owner: owner.to_string(), shown: shown.to_string(), env }, path)?;
+    Ok(json!({ "watchId": watch_id(id), "pollMs": POLL_MS }))
+}
+
+fn add(sink: Sink, path: PathBuf) -> MiniResult<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let first = snapshot(&path);
+    let first = snapshot(&path, sink.is_host());
     let h = hub();
     {
         let mut st = lock(&h.state);
-        if st.watches.values().filter(|w| w.owner == owner).count() >= MAX_WATCHES {
-            return Err(MiniError::new(
-                ErrorCode::Conflict,
-                format!("this app already watches {MAX_WATCHES} paths; unwatch one first"),
-            )
-            .with_detail(json!({ "reason": "too_many_watches" })));
+        if let Sink::App { owner, .. } = &sink {
+            if st.watches.values().filter(|w| w.sink.owned_by(owner)).count() >= MAX_WATCHES {
+                return Err(MiniError::new(
+                    ErrorCode::Conflict,
+                    format!("this app already watches {MAX_WATCHES} paths; unwatch one first"),
+                )
+                .with_detail(json!({ "reason": "too_many_watches" })));
+            }
         }
         if !st.worker {
             std::thread::Builder::new()
@@ -236,19 +280,7 @@ pub(super) fn start(
                 .map_err(|e| MiniError::internal(format!("could not start a helper thread: {e}")))?;
             st.worker = true;
         }
-        st.watches.insert(
-            id,
-            Watch {
-                owner: owner.to_string(),
-                path: path.clone(),
-                shown: shown.to_string(),
-                env,
-                last: first,
-                due: None,
-                polled: false,
-                sub: None,
-            },
-        );
+        st.watches.insert(id, Watch { sink, path: path.clone(), last: first, due: None, polled: false, sub: None });
     }
     // Subscribe outside the hub lock: a backend callback takes that lock.
     let sub = native::subscribe(id, &path);
@@ -270,7 +302,7 @@ pub(super) fn start(
     };
     drop(st);
     drop(orphan);
-    Ok(json!({ "watchId": watch_id(id), "pollMs": POLL_MS }))
+    Ok(id)
 }
 
 /// Stop one of `owner`'s watches. Another app's id is treated as unknown.
@@ -281,12 +313,69 @@ pub(super) fn stop(owner: &str, id: &str) -> bool {
     let removed = {
         let mut st = lock(&hub().state);
         match st.watches.get(&n) {
-            Some(w) if w.owner == owner => st.watches.remove(&n),
+            Some(w) if w.sink.owned_by(owner) => st.watches.remove(&n),
             _ => None,
         }
     };
     // Unsubscribing waits for an in-flight backend callback, which takes the hub lock: drop it after releasing.
     removed.is_some()
+}
+
+// ------------------------------------------------------------------ the host's own watches
+
+/// A folder the host itself watches; dropping it stops the watch. `on_change` runs on the hub's thread, so it only leaves a
+/// note and returns. A folder that is missing, or is deleted and made again, is still watched (by polling).
+pub struct FolderWatch(u64);
+
+impl FolderWatch {
+    pub fn start(path: &Path, on_change: impl Fn() + Send + Sync + 'static) -> MiniResult<FolderWatch> {
+        add(Sink::Host(Arc::new(on_change)), path.to_path_buf()).map(FolderWatch)
+    }
+}
+
+impl Drop for FolderWatch {
+    fn drop(&mut self) {
+        // As in `stop`: what is removed is dropped after the hub lock is released.
+        let removed = lock(&hub().state).watches.remove(&self.0);
+        drop(removed);
+    }
+}
+
+/// A file directly inside a watched folder: never its content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderFile {
+    pub name: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listing {
+    /// The folder is not there, cannot be read, or its path now leads somewhere else.
+    Missing,
+    /// More than [`MAX_FOLDER_ENTRIES`] entries.
+    TooMany,
+    Files(Vec<FolderFile>),
+}
+
+/// The files directly inside `folder`, a canonical path. Folders and links are left out.
+pub fn folder_files(folder: &Path) -> Listing {
+    // A link put in the place of the folder (or of one above it) after it was checked must not show what is behind it.
+    if folder.canonicalize().ok().as_deref() != Some(folder) {
+        return Listing::Missing;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else { return Listing::Missing };
+    let mut out = Vec::new();
+    for (n, entry) in entries.enumerate() {
+        if n >= MAX_FOLDER_ENTRIES {
+            return Listing::TooMany;
+        }
+        let Ok(entry) = entry else { return Listing::Missing };
+        let Ok(md) = entry.metadata() else { continue };
+        if md.is_file() {
+            out.push(FolderFile { name: entry.file_name().to_string_lossy().into_owned(), size: md.len() });
+        }
+    }
+    Listing::Files(out)
 }
 
 // ------------------------------------------------------------------ macOS: FSEvents

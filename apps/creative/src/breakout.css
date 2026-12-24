@@ -1,0 +1,99 @@
+/* Breakout groups (Labs, breakout.ts). Each table has a colour from the people palette and a name. While the tables are
+   on, your board wears your table's colour: its new cards carry a coloured edge and a small name tag, and cards from
+   before the tables step back a little. When everyone comes back, the tables' cards land on the shared board one table
+   after another, each with a short ring in its colour, and the strip above the board says what each table brought. */
+
+/* ---- setup sheet ---- */
+.bo-setup .bo-setup-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-block: var(--sp-2); }
+.bo-setup .bo-setup-row .lbl { min-width: 5.5em; font-weight: var(--fw-semibold); font-size: var(--fs-sm); }
+.bo-deal { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sp-2); margin: var(--sp-2) 0 var(--sp-3); padding: 0; list-style: none; }
+.bo-seat { display: flex; flex-direction: column; gap: var(--sp-15); min-height: 88px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--bo) 12%, var(--raised)); border: 1px solid color-mix(in srgb, var(--bo) 35%, var(--hair)); }
+.bo-seat-name { display: inline-flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); }
+.bo-seat-empty { font-size: var(--fs-meta); }
+.bo-seat-topic { font-size: var(--fs-meta); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bo-hint { margin: 0 0 var(--sp-2); font-size: var(--fs-meta); }
+.bo-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--bo, var(--accent)); outline: 3px solid color-mix(in srgb, var(--bo, var(--accent)) 25%, transparent); }
+
+/* Faces: dealt like cards, each one sliding onto its table a beat after the one before. */
+.bo-faces { display: inline-flex; align-items: center; }
+.bo-face { width: 24px; height: 24px; font-size: var(--fs-micro); margin-inline-start: calc(var(--sp-15) * -1); outline: 2px solid var(--raised); }
+.bo-face:first-child { margin-inline-start: 0; }
+.bo-deal .bo-face { animation: bo-deal var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--bo-i, 0) * var(--t-stagger)); }
+.bo-more { margin-inline-start: var(--sp-1); font-size: var(--fs-meta); }
+@keyframes bo-deal { from { opacity: 0; transform: translate(-14px, -10px) rotate(-12deg) scale(.7); } to { opacity: 1; transform: none; } }
+
+/* ---- the tables' bar ---- */
+.creative-app .bo-bar, .creative-app .bo-back { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3) var(--sp-25); border-radius: var(--r-md); background: color-mix(in srgb, var(--bo, var(--accent)) 10%, var(--raised)); border: 1px solid color-mix(in srgb, var(--bo, var(--accent)) 25%, var(--hair)); font-size: var(--fs-sm); overflow: hidden; transition: background-color var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease); }
+.creative-app .bo-back { background: var(--raised); }
+.creative-app .bo-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.creative-app .bo-badge { display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--bo, var(--accent)) 22%, var(--raised)); font-weight: var(--fw-semibold); }
+.creative-app .bo-clock { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: color-mix(in srgb, var(--bo, var(--accent)) 60%, var(--ink)); }
+.creative-app .bo-bar.last .bo-clock { animation: bo-breathe calc(var(--dur-slow) * 4) var(--ease) infinite; }
+.creative-app .bo-topic { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: 0; color: var(--ink-2); }
+.creative-app .bo-topic q { font-style: italic; }
+.creative-app .bo-note { margin: 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: color-mix(in srgb, var(--bo, var(--accent)) 16%, var(--raised)); animation: bo-note var(--dur-slow) var(--ease-pop) both; }
+.creative-app .bo-note-form { display: flex; gap: var(--sp-2); }
+.creative-app .bo-note-form .inp { flex: 1; min-width: 0; }
+.creative-app .bo-tables { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.creative-app .bo-table { flex: 1 1 120px; max-width: 240px; }
+.creative-app .bo-tile { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); width: 100%; height: 100%; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--bo, var(--accent)) 30%, var(--hair)); background: color-mix(in srgb, var(--bo, var(--accent)) 8%, var(--raised)); color: inherit; font: inherit; text-align: start; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease); }
+.creative-app button.bo-tile { cursor: pointer; }
+.creative-app button.bo-tile:hover:not(:disabled) { background: color-mix(in srgb, var(--bo, var(--accent)) 18%, var(--raised)); transform: translateY(-1px); }
+.creative-app button.bo-tile:active:not(:disabled) { transform: scale(.98); }
+.creative-app button.bo-tile:disabled { opacity: .6; cursor: default; }
+.creative-app .bo-table[data-here] .bo-tile, .creative-app .bo-table[data-viewed] .bo-tile { border-color: var(--bo, var(--accent)); background: color-mix(in srgb, var(--bo, var(--accent)) 22%, var(--raised)); }
+.creative-app .bo-name { display: inline-flex; align-items: center; gap: var(--sp-1); font-weight: var(--fw-semibold); }
+.creative-app .bo-open, .creative-app .bo-fill { font-size: var(--fs-meta); }
+.creative-app .bo-fill { flex-basis: 100%; }
+.creative-app .bo-join { margin-inline-start: auto; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: color-mix(in srgb, var(--bo, var(--accent)) 60%, var(--ink)); }
+.creative-app .bo-best { flex-basis: 100%; font-size: var(--fs-meta); color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Pips: one for each card the table has written, the newest popping in. */
+.creative-app .bo-pips { display: inline-flex; flex-wrap: wrap; gap: var(--sp-05); }
+.creative-app .bo-pip { width: 6px; height: 6px; border-radius: var(--r-xs); background: var(--bo, var(--accent)); opacity: .75; }
+.creative-app .bo-pip.new { opacity: 1; animation: bo-pop var(--dur-slow) var(--ease-pop) both; }
+
+/* The line under the bar drains in the table's colour. */
+.creative-app .bo-line { position: absolute; inset: auto 0 0 0; height: 3px; background: var(--bo, var(--accent)); transform: scaleX(var(--bo-left, 1)); transform-origin: left center; transition: transform 1s linear; /* style-ok: follows the one-second clock */ }
+
+/* ---- the board while the tables are on ---- */
+.creative-app[data-bo-table="one"] .card:not([data-bo]) { opacity: .7; transition: opacity var(--dur-slow) var(--ease); }
+.creative-app[data-bo-table="one"] .card:not([data-bo]):hover, .creative-app[data-bo-table="one"] .card:not([data-bo]):focus-within { opacity: 1; }
+
+/* A card written at a table keeps its colour and a small tag with the table's name. */
+.creative-app .card[data-bo] { position: relative; border-inline-start: 3px solid var(--bo); }
+.creative-app .card[data-bo]::after { content: attr(data-bo-name); position: absolute; inset-block-start: calc(var(--sp-2) * -1); inset-inline-end: var(--sp-2); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--bo); color: var(--on-peer, var(--ground)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; pointer-events: none; }
+
+/* Coming back: each table's cards land in turn, a ring in the table's colour widening off them. */
+.creative-app .card[data-bo-in] { animation: bo-arrive calc(var(--dur-slow) * 3) var(--ease-pop) both; animation-delay: var(--bo-delay, 0ms); }
+.creative-app .card[data-bo-lit] { animation: bo-lit calc(var(--dur-slow) * 4) var(--ease) both; }
+.creative-app .bo-back.fresh .bo-table { animation: bo-tile-in var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--bo-t, 0) * 520ms); /* style-ok: matches each table's landing on the board */ }
+
+@keyframes bo-arrive {
+  0% { opacity: 0; transform: translateY(18px) scale(.94); outline: 2px solid var(--bo); outline-offset: 0; }
+  45% { opacity: 1; transform: translateY(-2px) scale(1.02); outline: 2px solid var(--bo); outline-offset: 4px; }
+  100% { opacity: 1; transform: none; outline: 2px solid transparent; outline-offset: 10px; }
+}
+@keyframes bo-lit {
+  0%, 60% { outline: 3px solid var(--bo); outline-offset: 2px; }
+  100% { outline: 3px solid transparent; outline-offset: 8px; }
+}
+@keyframes bo-tile-in { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes bo-pop { from { transform: scale(0); } 60% { transform: scale(1.5); } to { transform: none; } }
+@keyframes bo-note { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes bo-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+:root[data-motion="reduced"] .bo-deal .bo-face, :root[data-motion="reduced"] .creative-app .card[data-bo-in], :root[data-motion="reduced"] .creative-app .bo-pip.new, :root[data-motion="reduced"] .creative-app .bo-note, :root[data-motion="reduced"] .creative-app .bo-bar.last .bo-clock, :root[data-motion="reduced"] .creative-app .bo-back.fresh .bo-table,
+:root[data-frame-hidden] .creative-app .card[data-bo-in], :root[data-frame-hidden] .creative-app .bo-bar.last .bo-clock { animation: none; }
+:root[data-motion="reduced"] .creative-app .bo-line { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .bo-deal .bo-face, :root:not([data-motion="full"]) .creative-app .card[data-bo-in], :root:not([data-motion="full"]) .creative-app .bo-pip.new, :root:not([data-motion="full"]) .creative-app .bo-note, :root:not([data-motion="full"]) .creative-app .bo-bar.last .bo-clock, :root:not([data-motion="full"]) .creative-app .bo-back.fresh .bo-table { animation: none; }
+  :root:not([data-motion="full"]) .creative-app .bo-line { transition: none; }
+}
+@media (forced-colors: active) {
+  .creative-app .bo-bar, .creative-app .bo-back, .creative-app .bo-tile, .bo-seat { border: 1px solid CanvasText; }
+  .creative-app .bo-line, .creative-app .bo-pip, .bo-dot { background: Highlight; }
+  .creative-app .card[data-bo] { border-inline-start: 3px solid Highlight; }
+  .creative-app .card[data-bo]::after { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .creative-app[data-bo-table="one"] .card:not([data-bo]) { opacity: 1; }
+}

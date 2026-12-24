@@ -2,7 +2,7 @@
 // "Open in Reader" at the exact revision and passage. If no reader can open it here, draw the available page text instead.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Pill, Section, textPx } from "@mini/kit";
+import { Button, Pill, Section } from "@mini/kit";
 import * as api from "../portal";
 import { Async, useResource } from "../kitx";
 import { fallbackFor, handOffReview, noteWhere, type ReviewNote, type ReviewRef } from "../docReview";
@@ -141,7 +141,7 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen }: { open: OpenRe
           <Button size="sm" kind="ghost" disabled={!!opening} onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
           {d.comments.length === 0 && <div class="muted">No notes yet.</div>}
           {d.comments.map((n, index) => (
-            <div key={n.id} style={{ fontSize: textPx(12.5) }}>
+            <div key={n.id} style={{ fontSize: "var(--pt-fs-sm)" }}>
               <div><b>{n.cites.text}</b></div>
               <div class="muted">{noteWhere(n)}</div>
               <div>{n.author.name}: {n.body}</div>

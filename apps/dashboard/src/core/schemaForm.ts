@@ -1,8 +1,9 @@
 // A form from an action's JSON schema: descriptors for the fields, the raw text the person types, and the input to send.
 // Only top-level properties become fields; anything nested (objects, arrays of objects) is a small JSON box.
+import { dayNumber } from "./dates";
 import type { JsonSchema } from "./types";
 
-export type FieldKind = "string" | "text" | "number" | "integer" | "boolean" | "enum" | "stringList" | "json";
+export type FieldKind = "string" | "text" | "number" | "integer" | "boolean" | "enum" | "date" | "stringList" | "json";
 export interface Field {
   key: string; label: string; hint?: string; required: boolean; kind: FieldKind;
   options?: string[]; min?: number; max?: number; maxLength?: number; placeholder?: string; defaultValue?: unknown;
@@ -29,6 +30,7 @@ export function fieldsOf(schema: JsonSchema | undefined | null): Field[] {
     if (opts) { f.kind = "enum"; f.options = opts; }
     else if (t[0] === "boolean") f.kind = "boolean";
     else if (t[0] === "integer" || t[0] === "number") { f.kind = t[0]; f.min = s.minimum; f.max = s.maximum; }
+    else if (t[0] === "string" && s.format === "date") f.kind = "date";
     else if (t[0] === "string") { f.kind = s.format === "textarea" || (s.maxLength ?? 0) > 300 || /^(text|body|content|prompt|markdown)$/i.test(key) ? "text" : "string"; f.maxLength = s.maxLength; }
     else if (t[0] === "array" && s.items && types(s.items)[0] === "string" && !(s.items.enum)) { f.kind = "stringList"; f.placeholder = "One per line"; }
     else f.kind = "json";
@@ -69,6 +71,7 @@ export function buildInput(fields: Field[], raw: Raw): Built {
     switch (f.kind) {
       case "string": case "text": value[f.key] = text; if (f.maxLength && text.length > f.maxLength) errors[f.key] = `${f.label} can be at most ${f.maxLength} characters.`; break;
       case "enum": value[f.key] = text; break;
+      case "date": value[f.key] = text; if (dayNumber(text) === null) errors[f.key] = `${f.label} should be a day, like 2026-12-31.`; break;
       case "number": case "integer": {
         const n = Number(text);
         if (!Number.isFinite(n)) { errors[f.key] = `${f.label} should be a number.`; break; }

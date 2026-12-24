@@ -1,0 +1,4 @@
+/* When a set of sidebar widgets shows by itself (WidgetSetDialogs.tsx). Tokens only. */
+.mset-when { display: flex; flex-direction: column; gap: var(--sp-3); }
+.mset-times { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
+.mset-said { margin: 0; font-size: var(--fs-sm); color: var(--muted); }

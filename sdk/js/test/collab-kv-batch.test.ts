@@ -19,9 +19,9 @@ const id = (i: number) => `c${String(i).padStart(5, "0")}`;
  */
 function capKv(seed: Record<string, unknown> = {}) {
   const store = new Map(Object.entries(seed));
-  type Args = { key: string; value?: unknown; prefix?: string; limit?: number; keys: string[]; expectedWorkspace?: string; expected: unknown; replacement: { present: boolean; value?: unknown } };
+  type Args = { entries?: Record<string, unknown>; key: string; value?: unknown; prefix?: string; limit?: number; keys: string[]; expectedWorkspace?: string; expected: unknown; replacement: { present: boolean; value?: unknown } };
   const calls: { op: string; args: Args }[] = [];
-  const state = { current: WS };
+  const state = { current: WS, setMany: true };
   const copy = (v: unknown) => (v === undefined ? undefined : structuredClone(v));
   const under = (prefix: string) => [...store.keys()].filter((k) => k.startsWith(prefix)).sort();
   const caller = {
@@ -37,6 +37,12 @@ function capKv(seed: Record<string, unknown> = {}) {
         case "getMany": {
           if (args.keys.length > 500) throw new MiniApiError("invalid_input", "`keys` may contain at most 500 items", 400);
           return { values: Object.fromEntries(args.keys.filter((k) => store.has(k)).map((k) => [k, copy(store.get(k))])) };
+        }
+        case "setMany": {
+          if (!state.setMany) break;
+          if (Object.keys(args.entries ?? {}).length > 500) throw new MiniApiError("invalid_input", "`entries` may contain at most 500 items", 400);
+          for (const [k, v] of Object.entries(args.entries ?? {})) store.set(k, copy(v));
+          return { ok: true };
         }
         case "getPrefix": {
           const limit = Math.min(Math.max(args.limit ?? 500, 1), 2000);
@@ -160,5 +166,47 @@ describe("nextFieldVersions", () => {
 
   it("takes the server's versions as sent", () => {
     expect(nextFieldVersions(undefined, { a: 1 }, 3, { a: 2, b: "x" })).toEqual({ fieldVersions: { a: 2 } });
+  });
+});
+
+describe("many changes to a personal room at once", () => {
+  const move = (n: number) => Array.from({ length: n }, (_, i) => ({ op: "set" as const, id: id(i), value: { title: `Moved ${i}` } }));
+  const stored = (kv: ReturnType<typeof capKv>, i: number) => kv.store.get(`${ROOM}/e/${id(i)}`) as { value: { title: string }; seq: number };
+
+  it("go to storage 50 to a write, each with its own number, and are there on the next open", async () => {
+    const kv = capKv(seedRoom(120)), room = await openWith(kv);
+    kv.calls.length = 0;
+    await room.batch(move(120));
+    expect(tally(kv.calls)).toEqual({ setMany: 3 });
+    expect(kv.calls.every((c) => c.args.expectedWorkspace === WS)).toBe(true);
+    expect(new Set(Array.from({ length: 120 }, (_, i) => stored(kv, i).seq)).size).toBe(120);
+    expect(kv.store.get(`${ROOM}/meta`)).toMatchObject({ head: 240 });
+    const again = await openWith(kv);
+    expect(again.entries().map((e) => e.value.title)).toEqual(room.entries().map((e) => e.value.title));
+    expect(again.get(id(119))).toMatchObject({ value: { title: "Moved 119" }, seq: 240 });
+  });
+
+  it("keep their order when one entry changes twice, and a removal beside them", async () => {
+    const kv = capKv(seedRoom(3)), room = await openWith(kv);
+    await room.batch([{ op: "set", id: id(0), value: { title: "first" } }, { op: "set", id: id(1), value: { title: "other" } }, { op: "set", id: id(0), value: { title: "second" } }, { op: "del", id: id(2) }]);
+    expect(stored(kv, 0).value.title).toBe("second");
+    expect(stored(kv, 2)).toMatchObject({ tomb: true });
+    expect((await openWith(kv)).entries().map((e) => e.value.title).sort()).toEqual(["other", "second"]);
+  });
+
+  it("are written one by one on a host without setMany, which is asked once", async () => {
+    const kv = capKv(seedRoom(60)), room = await openWith(kv);
+    kv.state.setMany = false; kv.calls.length = 0;
+    await room.batch(move(60));
+    expect(tally(kv.calls)).toEqual({ setMany: 1, setGuarded: 62 });
+    expect(stored(kv, 59).value.title).toBe("Moved 59");
+  });
+
+  it("leave nothing half stored when the workspace changed: the room shows what is there", async () => {
+    const kv = capKv(seedRoom(30)), room = await openWith(kv);
+    kv.state.current = "local:other";
+    await expect(room.batch(move(30))).rejects.toThrow(/workspace changed/);
+    expect(stored(kv, 0).value.title).toBe("Card 0");
+    expect(room.get(id(0))?.value.title).toBe("Card 0");
   });
 });

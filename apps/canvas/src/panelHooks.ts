@@ -6,6 +6,7 @@ import { userAddress, type Address, type ChatMessage, type CollabScope, type Con
 import { isChatReadOnly, openCanvasChannel, upsert } from "./chat";
 import type { CanvasRoom } from "./collab";
 import { FEEDBACK_ROOM, validNote, type Note } from "./feedback";
+import { besideBoard } from "./teamBoards";
 import { WORKSHOP_ROOM, validEntry, type WorkshopEntry } from "./workshop";
 
 type Peer = { id: string; name: string };
@@ -221,7 +222,7 @@ export function useFeedbackRoom(collab: MiniCollab | undefined, canvas: CanvasRo
     if (!collab || !canvas) return;
     let live = true, opened: FeedbackRoom | null = null;
     const current = () => live && active.current === request;
-    collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0, notifySetConfirmation: true }).then(
+    collab.room<Note, never>(besideBoard(FEEDBACK_ROOM, canvas.name), { validate: validNote, presenceMs: 0, notifySetConfirmation: true }).then(
       (r) => { if (current()) { opened = r; setResult({ request, room: r, error: null }); } else r.close(); },
       (e) => { if (current()) setResult({ request, room: null, error: `Comments could not be opened: ${explain(e)}` }); },
     );
@@ -258,7 +259,7 @@ export function useWorkshopRoom(collab: MiniCollab | undefined, canvas: CanvasRo
   useEffect(() => {
     if (!source || !current()) return;
     let live = true, opened: WorkshopRoom | null = null;
-    source.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true }).then(
+    source.collab.room<WorkshopEntry, never>(besideBoard(WORKSHOP_ROOM, source.canvas.name), { validate: validEntry, presenceMs: 0, notifySetConfirmation: true }).then(
       (r) => { if (live && current()) { opened = r; setResult({ source, room: r, error: null }); } else r.close(); },
       (e) => { if (live && current()) setResult({ source, room: null, error: `The workshop could not be opened: ${explain(e)}` }); },
     );

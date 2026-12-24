@@ -5,6 +5,8 @@
 import { ChildControl } from "./child-control";
 import { isolatedChildPlatform } from "./child-worktree";
 import { boundedHook } from "./hooks";
+import { addCost } from "./pricing";
+import { addUsage } from "./stream";
 import type { RunGuard } from "./guard";
 import type { TurnInput, TurnResult } from "./loop";
 import { SNAPSHOT_SINKS, type SnapshotRecorder } from "./snapshots";
@@ -125,8 +127,10 @@ export interface SubAgentSpec {
   triggerSource?: string;
   botId?: string;
   botTitle?: string;
+  /** `model` is a cheaper one for an easy look-up: how much it can take, and the chat's model, which does it if that one fails. */
+  easy?: { contextWindow?: number; back: { provider?: string; model?: string } };
   /** Tag the report is fenced in, and how it is introduced. */
-  tag: "subagent_report" | "bot_response";
+  tag: "subagent_report" | "bot_response" | "project_answer";
   intro: string;
   failure: string;
 }
@@ -235,6 +239,16 @@ export function resultsDigest(run: Pick<Run, "status" | "steps">): string {
  * recorder, no memory, a budget that is a hard stop (a child never asks the person to go on) and the parent's rules.
  */
 export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, parentStepId: string, hooks: ChildRunHooks = {}): Promise<TurnResult> {
+  const first = await oneChildTurn(host, spec, parentStepId, hooks);
+  // A look-up on the cheaper model that failed is done once more on the chat's: it only reads, so nothing happens twice.
+  if (!spec.easy || spec.mode !== "read" || first.run.status !== "error" || host.signal?.aborted) return first;
+  const again = await oneChildTurn(host, { ...spec, model: spec.easy.back, easy: undefined }, parentStepId, hooks);
+  again.run.cost = addCost(first.run.cost, again.run.cost);
+  again.run.tokens = addUsage(first.run.tokens, again.run.tokens);
+  return again;
+}
+
+async function oneChildTurn(host: ChildRunHost, spec: SubAgentSpec, parentStepId: string, hooks: ChildRunHooks): Promise<TurnResult> {
   const isolation = await isolatedChildPlatform(host.platform, spec);
   const childGuard = host.guard.fork(spec.mode);
   if (host.recorder) SNAPSHOT_SINKS.set(childGuard, host.recorder);
@@ -262,6 +276,8 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
       options: {
         ...host.options,
         ...spec.model,
+        // Its own window, and no step down from a step down.
+        ...(spec.easy ? { contextWindow: spec.easy.contextWindow, easySteps: undefined } : {}),
         mode: spec.mode,
         research: spec.research,
         maxSteps: spec.maxSteps,

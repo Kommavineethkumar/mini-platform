@@ -103,7 +103,7 @@ describe("teamboard.report.v1", () => {
     const some = personal(seedState("local:ws_1", day(1)));
     const r = await report({ assignee: "me" }, some.ctx);
     expect(new Set(some.ops)).toEqual(new Set(["get"]));
-    expect(r.counts.open).toBe(0);
+    expect(r.counts.open).toBe(3); // one person's board: every task is theirs, whether or not it names them
     expect((await report(undefined, some.ctx)).counts).toMatchObject({ open: 3, stuck: 1 });
     const broken = personal({ v: 9 });
     await expect(report({}, broken.ctx)).rejects.toThrow("Your board can't be read right now.");

@@ -129,7 +129,7 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
 }
 
 /** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed.
- *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends `{}`).
+ *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends what it keeps).
  *  `collab`: the scope its shared rooms are in, for an app that opens some. */
 export function shellPage(context, workspaceId, settings, collab) {
   let html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
@@ -139,7 +139,7 @@ export function shellPage(context, workspaceId, settings, collab) {
     if (n !== 1) throw new Error(`tools/dev-host/shell.html: expected the marker ${JSON.stringify(marker)} once, found it ${n} times`);
     html = html.replace(marker, value);
   };
-  if (settings || collab) swap("settings: {} })", `settings: ${JSON.stringify(settings ?? {})}${collab ? `, collab: ${JSON.stringify(collab)}` : ""} })`);
+  if (settings || collab) swap("settings: saved })", `settings: ${JSON.stringify(settings ?? {})}${collab ? `, collab: ${JSON.stringify(collab)}` : ""} })`);
   if (context) swap('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
   else swap('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
   return html;
@@ -187,13 +187,14 @@ async function openInShell(page, url, app, name, view) {
   }
 }
 
-export async function setup({ packageDir } = {}) {
+/** `chrome`: more switches for the browser, such as a microphone that plays a file. */
+export async function setup({ packageDir, chrome = [] } = {}) {
   const binary = argBinary();
   const host = binary ? await startRealHost(binary, packageDir) : await startDevHost({ port: 0 });
   host.workspaceId ??= "local:dev";
-  // The borrowed shell page (real host) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
+  // The borrowed shell page (real host, or `settings`) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
   const dsf = Number(process.env.MINI_DSF ?? 1);
-  const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), ...(binary ? ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] : [])] });
+  const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...chrome, ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] });
   let browser;
   try {
     browser = await launch();

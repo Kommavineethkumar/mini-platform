@@ -10,6 +10,7 @@ import { inboxItems, openInboxItem } from "../state/inbox";
 import { workKey } from "../state/inboxLogic";
 import { activeTeamScope, openDiscussion } from "../state/itemDiscussions";
 import { goToPerson } from "../state/peopleHere";
+import { activityNews, openActivity } from "../state/teamActivity";
 import { focusFrontView } from "./focusReturn";
 import { HomeSection } from "./HomeSection";
 import { LayoutPicker } from "./LayoutPicker";
@@ -20,6 +21,8 @@ export interface TeamNews {
   setAll(all: boolean): void;
   /** What the rows in sight are about. */
   things: readonly Thing[];
+  /** One line about what else teammates changed since the person looked at "What changed", or null. */
+  changed: string | null;
   /** The person pressed a row: it is no news any more. */
   pressed(row: TeamRow): void;
 }
@@ -71,15 +74,19 @@ export function useTeamNews(on: boolean, covered: (t: Thing) => boolean, now: nu
       leave();
     };
   }, [place]);
+  // An item with a row here is not counted a second time, also while "Show more" holds its row back.
+  const listed = new Set(rows.flatMap((r) => (r.thing ? [thingRef(r.thing.appId, r.thing.key)] : [])));
   const inFront = all ? rows : rows.slice(0, TEAM_SHOWN);
   return {
-    rows, all, setAll, things: inFront.flatMap((r) => (r.thing ? [r.thing] : [])),
+    rows, all, setAll, changed: place ? activityNews((appId, key) => listed.has(thingRef(appId, key))) : null, things: inFront.flatMap((r) => (r.thing ? [r.thing] : [])),
     pressed: (row) => {
       if (row.kind === "here" || row.kind === "talk") pressedHere(row);
       if (row.kind !== "here" && place) { saveSeen(place, [row]); setLook(markSeen(mark.current.look, [row], Date.now())); }
     },
   };
 }
+
+const thingRef = (appId: string, key: string): string => JSON.stringify([appId, key]);
 
 function TeamIcon({ row }: { row: TeamRow }) {
   if (row.kind === "here") return <Avatar name={row.people[0]?.name ?? ""} size={20} />;
@@ -88,7 +95,7 @@ function TeamIcon({ row }: { row: TeamRow }) {
 }
 
 export function WithTeam({ news }: { news: TeamNews }) {
-  const { rows, all, setAll, pressed } = news;
+  const { rows, all, setAll, changed, pressed } = news;
   const [layouts, setLayouts] = useState<{ x: number; y: number } | null>(null);
   const open = (row: TeamRow, el: HTMLElement) => {
     if (row.kind === "here") { const p = row.people[0]; if (p && goToPerson(p)) focusFrontView(); }
@@ -107,7 +114,7 @@ export function WithTeam({ news }: { news: TeamNews }) {
   const more = rows.length - TEAM_SHOWN;
   return (
     <>
-      {rows.length > 0 && (
+      {(rows.length > 0 || changed) && (
         <HomeSection title="With your team" name="team" more={more > 0 && (
           <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${more} more`}</Button>
         )}>
@@ -124,6 +131,14 @@ export function WithTeam({ news }: { news: TeamNews }) {
                 </button>
               </li>
             ))}
+            {changed && (
+              <li>
+                <button type="button" class="home-row" onClick={() => openActivity()}>
+                  <span class="home-row-icon"><Icon name="history" size={18} /></span>
+                  <span class="home-row-text"><span class="home-row-sub">{changed}</span></span>
+                </button>
+              </li>
+            )}
           </ul>
         </HomeSection>
       )}

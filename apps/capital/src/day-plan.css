@@ -1,0 +1,10 @@
+/* "Plan my day in one go" (DayPlan.tsx): the day as a short timeline, a tick, a time and the words on each line. */
+.day-plan > .quiet { margin: 0 0 var(--sp-3); }
+.day-plan form { display: block; }
+.day-plan ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.day-plan li { display: grid; grid-template-columns: 108px minmax(0, 1fr); /* style-ok: one column for the ticks and their times */ align-items: center; gap: var(--sp-25); }
+.day-plan li .time { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.day-plan li.off .time { color: var(--muted); font-weight: var(--fw-regular); }
+.day-plan li.off input:not([type="checkbox"]):not(:focus) { color: var(--muted); }
+.day-plan-foot > label, .day-plan-foot > :first-child { min-width: 132px; /* style-ok: room for a time with AM or PM */ }
+.day-plan-foot { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--sp-3); margin-top: var(--sp-4); }

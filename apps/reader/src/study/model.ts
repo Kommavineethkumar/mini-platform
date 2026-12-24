@@ -14,7 +14,7 @@ export const STUDY_PREFIX = "mini.reader.study.v1:";
 /** One key per workspace and PDF. A PDF picked from the computer has no path, and so keeps nothing. */
 export const studyKey = (workspace: string, path: string): string => `${STUDY_PREFIX}${encodeURIComponent(workspace)}:${encodeURIComponent(path)}`;
 
-export const STUDY_LIMITS = { excerpts: 400, quote: 1200, note: 2000, rects: 24, chapter: 160, title: 200, depth: 6 } as const;
+export const STUDY_LIMITS = { from: 60, excerpts: 400, quote: 1200, note: 2000, rects: 24, chapter: 160, title: 200, depth: 6 } as const;
 /** The colours a card can wear: the kit's hue names, in the order the swatch shows them. */
 export const HUES = ["amber", "green", "blue", "violet", "rose"] as const;
 export type Hue = (typeof HUES)[number];
@@ -41,6 +41,8 @@ export interface Excerpt {
   hue: Hue;
   /** When it was excerpted (ms). */
   at: number;
+  /** The teammate this is a copy of (Team highlights): their words, so it is never shared on. Absent on the person's own. */
+  from?: string;
 }
 
 export interface Study { excerpts: Excerpt[] }
@@ -50,13 +52,15 @@ const ROTS: readonly Rotation[] = [0, 90, 180, 270];
 const ID = /^x[a-z0-9]{10}$/;
 const unit = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+/** Half of a letter outside the first plane (an emoji, a mathematical letter), left by a PDF or by a cut. It would reach teammates as a broken character. */
+const HALF = /\p{Surrogate}/gu;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-export const oneLine = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
+export const oneLine = (s: string): string => s.replace(HALF, "").replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
 /** The person's note keeps its line breaks, at most one blank line in a row. */
 export const noteText = (s: string): string =>
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  s.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029]/g, " ").split("\n").map((l) => l.replace(/[ \t]+/g, " ").trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-export const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+  s.replace(HALF, "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029]/g, " ").split("\n").map((l) => l.replace(/[ \t]+/g, " ").trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+export const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).replace(HALF, "").trimEnd()}…` : s);
 
 /** A new excerpt id. */
 export function excerptId(random: () => number = Math.random): string {
@@ -79,7 +83,9 @@ function readExcerpt(v: unknown, pages: number): Excerpt | null {
   const quote = typeof r.quote === "string" ? cut(oneLine(r.quote), STUDY_LIMITS.quote) : "";
   if (!quote) return null;
   const rects = Array.isArray(r.rects) ? r.rects.slice(0, STUDY_LIMITS.rects).map(readBox).filter((b): b is Box => b !== null) : [];
+  const from = typeof r.from === "string" ? cut(oneLine(r.from), STUDY_LIMITS.from) : "";
   return {
+    ...(from ? { from } : {}),
     id: r.id, page: r.page as number, quote, rects,
     rot: ROTS.includes(r.rot as Rotation) ? (r.rot as Rotation) : 0,
     note: typeof r.note === "string" ? cut(noteText(r.note), STUDY_LIMITS.note) : "",
@@ -136,7 +142,7 @@ function repairParents(list: Excerpt[]): Excerpt[] {
 
 // ---------------------------------------------------------------- changes (each returns a new Study, or the same one)
 
-export interface NewExcerpt { page: number; quote: string; rects: Box[]; rot: Rotation; chapter: string }
+export interface NewExcerpt { page: number; quote: string; rects: Box[]; rot: Rotation; chapter: string; note?: string; from?: string }
 
 /** Why an excerpt was not added, in words; or null. */
 export function cannotAdd(s: Study, n: NewExcerpt): string | null {
@@ -155,7 +161,8 @@ export function addExcerpt(s: Study, n: NewExcerpt, id: string, at: number, hue:
   if (cannotAdd(s, n) || sameExcerpt(s, n)) return s;
   const e: Excerpt = {
     id, page: n.page, quote: cut(oneLine(n.quote), STUDY_LIMITS.quote), rects: n.rects.slice(0, STUDY_LIMITS.rects).map((b) => readBox(b)).filter((b): b is Box => b !== null),
-    rot: n.rot, note: "", parent: null, chapter: cut(oneLine(n.chapter), STUDY_LIMITS.chapter), hue, at,
+    rot: n.rot, note: cut(noteText(n.note ?? ""), STUDY_LIMITS.note), parent: null, chapter: cut(oneLine(n.chapter), STUDY_LIMITS.chapter), hue, at,
+    ...(n.from ? { from: cut(oneLine(n.from), STUDY_LIMITS.from) } : {}),
   };
   return { excerpts: [...s.excerpts, e] };
 }

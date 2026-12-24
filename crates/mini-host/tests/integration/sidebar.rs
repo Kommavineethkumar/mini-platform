@@ -436,3 +436,41 @@ async fn browser_metadata_survives_set_partial_upsert_list_and_shell() {
     }
     t.host.shutdown.shutdown();
 }
+
+/// `time` (when a row takes place) is kept for the shell, by a patch that does not name it too, and changed or taken off by one that does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rows_time_survives_a_patch_and_reaches_the_shell() {
+    let t = start().await;
+    t.install(A, true).await;
+    let tok = t.app_token(A).await;
+    let time = json!({"start": 1_000, "end": 2_000});
+    assert_eq!(t.sb(&tok, "set", json!({"entries":[{"id":"s", "kind":"item", "title":"Standup", "subtitle":"Meeting", "time": time}]})).await.0, 200);
+    assert_eq!(t.sb(&tok, "upsert", json!({"entries":[{"id":"s", "title":"Weekly"}]})).await.0, 200);
+    let shell = t.shell_entries().await;
+    assert_eq!((&shell[0]["title"], &shell[0]["time"]), (&json!("Weekly"), &time));
+    let (st, r) = t.sb(&tok, "upsert", json!({"entries":[{"id":"s", "time": {"start": 2_000, "end": 1_000}}]})).await;
+    assert_eq!(st, 400, "{r}");
+    assert_eq!(r["error"]["code"], "invalid_input");
+    assert_eq!(t.shell_entries().await[0]["time"], time, "a refused patch changes nothing");
+    assert_eq!(t.sb(&tok, "upsert", json!({"entries":[{"id":"s", "time": null}]})).await.0, 200);
+    assert!(t.shell_entries().await[0].get("time").is_none());
+    t.host.shutdown.shutdown();
+}
+
+/// `about` (what a row came to) goes the same way as `time`: kept for the shell, through a patch that does not name it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_row_came_to_survives_a_patch_and_reaches_the_shell() {
+    let t = start().await;
+    t.install(A, true).await;
+    let tok = t.app_token(A).await;
+    let about = json!({"line": "1 decided", "points": ["Go with the blue theme"]});
+    assert_eq!(t.sb(&tok, "set", json!({"entries":[{"id":"s", "kind":"item", "title":"Launch", "about": about}]})).await.0, 200);
+    assert_eq!(t.sb(&tok, "upsert", json!({"entries":[{"id":"s", "title":"Launch day"}]})).await.0, 200);
+    assert_eq!(t.shell_entries().await[0]["about"], about);
+    let (st, r) = t.sb(&tok, "upsert", json!({"entries":[{"id":"s", "about": "1 decided"}]})).await;
+    assert_eq!((st, &r["error"]["code"]), (400, &json!("invalid_input")), "{r}");
+    assert_eq!(t.shell_entries().await[0]["about"], about, "a refused patch changes nothing");
+    assert_eq!(t.sb(&tok, "upsert", json!({"entries":[{"id":"s", "about": null}]})).await.0, 200);
+    assert!(t.shell_entries().await[0].get("about").is_none());
+    t.host.shutdown.shutdown();
+}

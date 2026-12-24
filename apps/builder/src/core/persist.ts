@@ -2,6 +2,7 @@
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
 import { type AppMark, markOf, sameMark } from "./appIcon";
 import { revive } from "./edit";
+import { askTitle } from "./neverMade";
 import { uniqueId } from "./visual";
 import type { Draft } from "./types";
 
@@ -21,6 +22,8 @@ export interface ProjectInfo {
   copyOf?: string;
   /** What its icon is drawn from (core/appIcon.ts), once there is an app. Absent on apps kept before Builder noted it. */
   mark?: AppMark;
+  /** What was asked for, as a title, while there is no app (core/neverMade.ts). */
+  ask?: string;
 }
 const PROJECTS = "builder:projects:v2";
 /** A change an agent wrote for an app that is made already (core/appChange.ts): beside the app, so an open Builder never saves over it. */
@@ -241,8 +244,9 @@ export class Store {
     const now = Date.now();
     const known = this.knownProject(id);
     const mark = d.app ? markOf(d) : undefined;
-    if (!known || !sameMark(known.mark, mark) || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || now - known.updatedAt >= PROJECT_TOUCH_MS) {
-      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(mark ? { mark } : {}) });
+    const ask = (!d.app && !d.visual && d.wanted && askTitle(d.wanted)) || undefined;
+    if (!known || !sameMark(known.mark, mark) || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || known.ask !== ask || now - known.updatedAt >= PROJECT_TOUCH_MS) {
+      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(mark ? { mark } : {}), ...(ask ? { ask } : {}) });
     }
 
     let payloadOk = true;
@@ -331,7 +335,7 @@ export class Store {
       const known = (await this.readProjects()).find((p) => p.id === id);
       const blueprint = known?.blueprint ?? (typeof next.blueprint === "string" ? next.blueprint : DEFAULT_BLUEPRINT);
       const copyOf = known?.copyOf ?? (typeof next.copyOf === "string" && next.copyOf ? next.copyOf : undefined);
-      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now(), ...(copyOf ? { copyOf } : {}), ...(known?.mark ? { mark: known.mark } : {}) });
+      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now(), ...(copyOf ? { copyOf } : {}), ...(known?.mark ? { mark: known.mark } : {}), ...(known?.ask ? { ask: known.ask } : {}) });
       await this.commitProjects();
       this.notify();
     });

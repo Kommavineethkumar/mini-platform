@@ -84,7 +84,7 @@ function PlaceRow({ p }: { p: Place }) {
       {p.removable && (
         <span class="sb-hov">
           <button type="button" class="sb-x" aria-label={p.more ? `Forget the place ${p.name}` : `Remove ${p.name} from places`} title={p.more ? (e.kind === "tab" ? "Forget this place (the page's other places stay)" : "Forget this place (its other places stay)") : e.kind === "tab" ? "Remove place (unpins the tab)" : "Remove place (unpins it)"} onClick={() => void removePlace(p)}>
-            <Icon name="x" size={11} stroke={1.7} />
+            <Icon name="x" size={12} />
           </button>
         </span>
       )}

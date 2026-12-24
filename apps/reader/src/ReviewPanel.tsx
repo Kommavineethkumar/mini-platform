@@ -2,11 +2,23 @@
 // accessible page-text fallback, and — for a PDF from this device — the explicit "share for review" step that shows what
 // leaves before anything is sent. All Portal calls go through `ReviewClient` (review.ts).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyPanel, Icon, LinkButton, linkButtonClass, useListMotion } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Icon, LinkButton, linkButtonClass, PresenceStack, useListMotion } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
+import { anchorFor, explainReview, MAX_SHARE_BYTES, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
+import { PeopleHere } from "./live/PeopleHere";
+import { useSeen, useSteady } from "./live/panelHooks";
+import { noteKey, replyKeyOf } from "./live/people";
+import type { FollowPerson } from "./live/useFollowPerson";
+import type { LiveReview } from "./live/useLiveReview";
+import { didReview, type Discussion, discussWords } from "./live/useSharedReview";
+import { lazyPanel } from "./lazyPanel";
+import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
+import type { TasksApi } from "./tasks/ReviewTasks";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
+
+const Looks = lazyPanel(() => import("./looks/Looks").then((m) => m.Looks));
+const NextOpen = lazyPanel(() => import("./looks/Looks").then((m) => m.NextOpen));
 
 export interface ActiveReview {
   view: ReviewView;
@@ -56,6 +68,18 @@ export interface ReviewPanelProps {
   isDraftScopeCurrent?: (account: string, workspace: string | undefined) => boolean;
   /** True while a comment or a reply is written here and not sent, for the Reader to ask before a PDF is closed from the sidebar. */
   unsent?: { current: boolean };
+  /** Who else is reading and what is new (live/). Left out, the panel is as it is with nobody else and no room. */
+  live?: { review: LiveReview; follow: FollowPerson; pages: number; go(page: number): void };
+  /** Review notes on the page (Labs): each comment's mark, and the comment whose mark was chosen. */
+  marks?: ReviewMarks | null;
+  /** Who has looked at this review (Labs; looks/). Only while the review's project is in front. */
+  looks?: boolean;
+  /** Tasks made from comments (Labs; tasks/): what stands under each comment. */
+  tasks?: Pick<TasksApi, "row" | "stamp"> | null;
+  /** A link led to this comment: its row comes into view and takes the focus, once it is here. */
+  reveal?: { id: string; shown(): void };
+  /** Mini's discussion of this review. A comment here is always about a page or a passage; what is about the whole document goes there. */
+  discussion?: Discussion;
 }
 
 type OpenDraft = Draft & { savedId?: string };
@@ -76,6 +100,16 @@ type ReplyDrafts = {
   keepReply: ((note: Note, body: string) => void) | undefined;
   restoreReply: (note: Note) => void;
   removeReply: (note: Note) => void;
+};
+const NOTHING_NEW: ReadonlySet<string> = new Set();
+/** A number that is another one for another view object, for a dependency written as text. */
+const stamps = new WeakMap<ReviewView, number>();
+let stampCount = 0;
+const stamp = (view: ReviewView): number => {
+  const had = stamps.get(view);
+  if (had !== undefined) return had;
+  stamps.set(view, ++stampCount);
+  return stampCount;
 };
 const replyKey = (reviewId: string, noteId: string) => JSON.stringify([reviewId, noteId]);
 
@@ -114,7 +148,8 @@ function ReviewPane(p: ReviewPanelProps) {
   const account = p.client?.account, workspace = p.draftWorkspace;
   const openReviewKey = active && key ? JSON.stringify([key, active.generation]) : "";
   const deniedComments = useRef("");
-  const commentsDenied = () => !!openReviewKey && deniedComments.current === openReviewKey;
+  const live = p.live?.review;
+  const commentsDenied = () => !!openReviewKey && (deniedComments.current === openReviewKey || live?.denied === true);
   const [refreshNote, setRefreshNote] = useState<{ key: string; message: string }>();
   const storage = useMemo(() => p.draftKv && account && workspace ? reviewDraftStore(p.draftKv, account, workspace) : null,
     [p.draftKv, account, workspace]);
@@ -347,6 +382,7 @@ function ReviewPane(p: ReviewPanelProps) {
         const status = (error as { status?: number })?.status;
         if (status === 401 || status === 403 || status === 404) {
           deniedComments.current = openReviewKey;
+          live?.deny();
           setRefreshNote({ key: scope.key, message: "Review comments are no longer available. Your PDF is still open." });
         } else {
           setRefreshNote({ key: scope.key, message: "Couldn’t refresh review comments. Try again." });
@@ -414,8 +450,10 @@ function ReviewPane(p: ReviewPanelProps) {
     return fresh?.review?.id === id && fresh.review.projectId === project ? fresh : null;
   };
   const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
+    live?.written();
     if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     setReceiptNote(undefined);
+    didReview(kind === "Comment" ? "commented on it" : "replied to a comment");
     const fresh = await readOriginalReview(client, id);
     if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     if (fresh) p.onChanged(fresh);
@@ -447,8 +485,12 @@ function ReviewPane(p: ReviewPanelProps) {
     if (!scopeCurrent()) return;
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
     confirmedReplyChecks.current.set(pending.requestId, receipt);
+    live?.written();
     editReply(pending.commentId, "");
-    if (current()) setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation confirmed this reply. Nothing was sent again." });
+    if (current()) {
+      setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation confirmed this reply. Nothing was sent again." });
+      didReview("replied to a comment");
+    }
     await clearConfirmedReply(pending);
     if (!current()) return;
     const fresh = await readOriginalReview(client, pending.reviewId);
@@ -565,7 +607,11 @@ function ReviewPane(p: ReviewPanelProps) {
     if (!scopeCurrent()) return;
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
     confirmedCommentChecks.current.add(id);
-    if (current()) setReceiptNote({ key, message:"Your organisation confirmed this comment. Nothing was sent again." });
+    live?.written();
+    if (current()) {
+      setReceiptNote({ key, message:"Your organisation confirmed this comment. Nothing was sent again." });
+      didReview("commented on it");
+    }
     await clearConfirmedComment(id);
     if (!current()) return;
     const fresh = await readOriginalReview(client, originalReview);
@@ -666,6 +712,41 @@ function ReviewPane(p: ReviewPanelProps) {
     }
   });
 
+  // A review that comes in by itself waits while a send, an earlier revision or an input method is under way.
+  useLayoutEffect(() => {
+    if (!live) return;
+    const busyNow = () => submitting.current || composing.current !== null || earlierRead.current !== undefined;
+    live.busy.current = busyNow;
+    return () => { if (live.busy.current === busyNow) live.busy.current = undefined; };
+  }, [live?.busy]);
+  const body = useRef<HTMLDivElement>(null);
+  const people = live && active && !commentsDenied() ? live.people : [];
+  const fresh = live?.fresh ?? NOTHING_NEW;
+  const showsNew = fresh.size > 0 && !commentsDenied();
+  useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}/${p.tasks?.stamp ?? ""}`);
+  useSeen(body, fresh, live?.seen);
+  // A mark was chosen on the page: its comment comes into view and takes the focus. Once, also when the panel opened for it.
+  const { marks } = p;
+  const revealId = marks?.reveal?.id;
+  const showRow = (id: string) => {
+    const row = [...body.current?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find(el => el.dataset.note === id);
+    row?.scrollIntoView({ block: "center", inline: "nearest" });
+    row?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
+    return !!row;
+  };
+  useEffect(() => {
+    if (!revealId || !marks) return;
+    showRow(revealId);
+    marks.revealed();
+  }, [marks?.reveal]);
+  // The review a link opened may come after this panel does.
+  useEffect(() => { if (p.reveal && showRow(p.reveal.id)) p.reveal.shown(); }, [p.reveal?.id, active?.view]);
+  const showNew = () => {
+    const first = [...body.current?.querySelectorAll<HTMLElement>("[data-news]") ?? []].find(el => fresh.has(el.dataset.news ?? ""));
+    first?.scrollIntoView({ block: "center", inline: "nearest" });
+    first?.closest("li")?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
+  };
+
   return (
     <>
     <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
@@ -683,15 +764,23 @@ function ReviewPane(p: ReviewPanelProps) {
         }
         e.stopPropagation();
         e.preventDefault();
-        if (!e.repeat) requestClose();
+        if (e.repeat) return;
+        if (p.live?.follow.on) p.live.follow.stop();
+        else requestClose();
       }}>
       <div class="side-head">
         <h2 class="review-title">{p.active && !commentsDenied() ? p.active.view.review.title : "Review"}</h2>
         {busy && keepingLocalDraft.current && <span class="note-status" role="status">Keeping draft on this device…</span>}
-        <button type="button" class="tool plain" aria-label="Close review" disabled={busy && keepingLocalDraft.current} onClick={requestClose}><Icon name="x" size={14} /></button>
+        <PresenceStack peers={people} max={3} onOverflow={() => body.current?.scrollTo?.({ top: 0 })} />
+        <button type="button" class="tool plain" aria-label="Close review" title="Close review" disabled={busy && keepingLocalDraft.current} onClick={requestClose}><Icon name="x" size={14} /></button>
       </div>
-      <div class="side-body">
-        {p.commentRefresh && <LinkButton size="inline" disabled={busy} onClick={rereadComments}>Refresh comments</LinkButton>}
+      <div class="side-body" ref={body}>
+        {p.live && live && active && !commentsDenied() && <PeopleHere people={people} connection={live.connection} revision={active.revision} pages={p.live.pages}
+          follow={p.live.follow} go={p.live.go} />}
+        {(p.commentRefresh || showsNew) && <p class="news-bar" data-new={showsNew || undefined}>
+          {p.commentRefresh && <LinkButton size="inline" disabled={busy} onClick={rereadComments}>Refresh comments</LinkButton>}
+          {showsNew && <LinkButton size="inline" onClick={showNew}>Show {fresh.size} new</LinkButton>}
+        </p>}
         {refreshNote && refreshNote.key === p.commentRefresh?.key && <p class="note-status" role="status">{refreshNote.message}</p>}
         {commentsDenied() ? <p class="note-status">Shared comments are hidden. Any private draft stays in this review pane.</p> : <>
         {earlier && <details aria-label="Earlier revisions">
@@ -724,7 +813,9 @@ function ReviewPane(p: ReviewPanelProps) {
             })} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
-          : p.local ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} client={p.client} busy={busy} run={run} />
+          // Before the wait for its text and before the form: nobody fills anything in for a PDF that cannot be sent.
+          : p.local && (!p.local.bytes || p.local.bytes.length > MAX_SHARE_BYTES) ? <TooLarge bytes={p.local.bytes?.length} />
+          : p.local?.bytes ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} bytes={p.local.bytes} client={p.client} busy={busy} run={run} />
           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {commentReadFailed && <div>
           <p class="note-status" role="status">Mini couldn't read the drafts saved on this device.</p>
@@ -834,6 +925,18 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
       linkedRow.current.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   };
+  const [openNote, setOpenNote] = useState<string>();
+  const atOpen = view.comments.find((n) => n.id === openNote);
+  const top = useRef<HTMLParagraphElement>(null);
+  const rowOf = (id: string) => [...top.current?.closest(".side-body")?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find((el) => el.dataset.note === id);
+  /** Its page when it is on this revision, and its row here. The keyboard stays where it is unless `focus`. */
+  const showNote = (note: Note, focus = false) => {
+    setOpenNote(note.id);
+    if (note.revision === revision) p.onGoto(note);
+    const row = rowOf(note.id);
+    row?.scrollIntoView({ block: "center", inline: "nearest" });
+    if (focus) row?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
+  };
   const passage = draft ? draft.passage : anchorFor(pageText?.text ?? "", p.selection());
   const edit = (body: string) => {
     const previous = currentDraft.current;
@@ -851,7 +954,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   };
   return (
     <>
-      <p class="rev-line">Revision {revision} of {latest} · {p.meta.fileName}</p>
+      <p class="rev-line" ref={top}>Revision {revision} of {latest} · {p.meta.fileName}</p>
       {p.linkedNote && (linked
         ? <LinkButton size="inline" onClick={showLinkedNote}>Show linked note</LinkButton>
         : <p class="note-status" role="status">Reader couldn’t confirm the linked note in this review.</p>)}
@@ -859,6 +962,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
         <p class="rev-newer" role="note">A newer revision exists. Notes stay on the revision they were written on.{" "}
           <LinkButton size="inline" onClick={() => p.onOpen({ reviewId: view.review.id, revision: latest, page: 1 })}>Open revision {latest}</LinkButton></p>
       )}
+      {p.looks && p.client && <Looks client={p.client} view={view} revision={revision} onNote={(n) => showNote(n, true)} />}
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
@@ -884,16 +988,19 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
             if (body.trim()) void p.keep?.(current, body);
           }}>Keep draft on device</LinkButton>}
       </form>
+      {p.discussion && <p class="whole-doc"><LinkButton size="inline" onClick={p.discussion.open}>{discussWords(p.discussion)}</LinkButton></p>}
+      {p.looks && <NextOpen view={view} revision={revision} current={atOpen} onNote={showNote} />}
       <h3 class="notes-h">On this revision{mine.length ? ` (${mine.length})` : ""}</h3>
-      <NoteList notes={mine} {...p} linked={linked} linkedRow={linkedRow} />
-      {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} /></>}
+      <NoteList notes={mine} {...p} openNote={openNote} linked={linked} linkedRow={linkedRow} />
+      {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} openNote={openNote} /></>}
     </>
   );
 }
 
-function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; linked?: Note; linkedRow?: { current: HTMLLIElement | null }; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
+function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?: string; linked?: Note; linkedRow?: { current: HTMLLIElement | null }; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
   // A comment the person adds arrives in its place, and the ones under it make room; so do they for a reply.
   const list = useRef<HTMLUListElement>(null);
+  const fresh = p.live?.review.fresh;
   useListMotion(list, p.notes.map((n) => n.id), { view: p.active?.view.review.id ?? "", layout: p.notes.map((n) => n.replies.length).join() });
   if (!p.notes.length) return <EmptyPanel size="compact" icon={null} title="No comments yet." />;
   return (
@@ -903,17 +1010,19 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; linked?: 
         const saved = p.savedReply(n);
         const message = p.replyMessage(n.id);
         const matchingPage = p.matchingPage?.forNote(n);
+        const mark = p.marks?.index.of(n.id);
         return (
-          <li key={n.id} data-flip-key={n.id} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
+          <li key={n.id} data-flip-key={n.id} data-note={n.id} data-shown={(mark && mark.key === p.marks?.current) || n.id === p.openNote ? "" : undefined} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
             aria-current={n === p.linked ? "true" : undefined}>
             {n === p.linked && <strong class="note-status">Linked review note</strong>}
-            <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}`}>{n.cites.text}</button>
+            <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}${mark ? `, mark ${mark.n}` : ""}`}>
+              {mark && <span class="note-marker" aria-hidden="true">{mark.n}</span>}{n.cites.text}</button>
             <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
             {matchingPage !== undefined && <LinkButton size="inline" disabled={p.busy} onClick={() => p.matchingPage?.go(n, matchingPage)}>
               View matching page {matchingPage} in this revision
             </LinkButton>}
-            <p class="note-body"><b>{n.author.name}:</b> {n.body}</p>
-            {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
+            <p class="note-body" data-news={noteKey(n.id)}>{fresh?.has(noteKey(n.id)) && <NewMark />}<b>{n.author.name}:</b> {n.body}</p>
+            {n.replies.map((r) => <p key={r.id} class="note-reply" data-news={replyKeyOf(r.id)}>{fresh?.has(replyKeyOf(r.id)) && <NewMark />}<b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
             <form onSubmit={(e) => {
               e.preventDefault();
               if (p.busy || !p.mayEditReply(n.id) || p.compositionIn(e.currentTarget)) return;
@@ -943,12 +1052,16 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; linked?: 
                 if (field?.isConnected && !field.readOnly && !p.compositionIn(row) && field.value.trim()) p.keepReply?.(n, field.value);
               }}>Keep reply draft</button>)}
             {message && !(pending && p.replyCleanup(pending)) && <p class="note-status" role="status">{message}</p>}
+            {p.tasks?.row(n)}
           </li>
         );
       })}
     </ul>
   );
 }
+
+/** The dot and the word: never the dot alone. */
+const NewMark = () => <span class="note-new">New </span>;
 
 /** The accessible text fallback: the page's own text, or a plain statement that it has none. */
 export function Fallback({ page, text, reason }: { page: number; text?: { text: string; hasText: boolean }; reason: string }) {
@@ -960,7 +1073,18 @@ export function Fallback({ page, text, reason }: { page: number; text?: { text: 
   );
 }
 
-function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
+/** One revision has a limit, set by the organisation's Portal. `bytes` is left out for a PDF so large that Reader does not hold all of it. */
+function TooLarge({ bytes }: { bytes?: number }) {
+  return (
+    <div class="share too-large" role="note">
+      <p><b>This PDF is too large to share for review.</b></p>
+      <p>{bytes ? `It is ${bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`}, and the limit is` : "The limit is"} {MAX_SHARE_BYTES / 1024} KB for each revision. You can still read it here.</p>
+      <p class="note-status">To share it, make a smaller copy (with fewer pages, or smaller pictures) and open that in Reader.</p>
+    </div>
+  );
+}
+
+function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; bytes: Uint8Array; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
   const [projects, setProjects] = useState<ProjectChoice[] | null>(null);
   const [projectsFailed, setProjectsFailed] = useState(false);
   const [projectsAttempt, setProjectsAttempt] = useState(0);
@@ -1013,8 +1137,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     setListAttempt(value => value + 1);
   };
   if (!p.local.textReady) return <EmptyPanel size="compact" icon={null} announce title="Reading the PDF's text first, so teammates can quote it…" />;
-  if (!p.local.bytes) return <EmptyPanel size="compact" icon={null} title="This PDF was read in slices because it is large, so it cannot be shared for review." />;
-  const bytes = p.local.bytes;
+  const { bytes } = p;
   const plan = sharePlan(p.local.name, bytes.length, p.local.texts);
   const existing = reviews.find((r) => r.id === target);
   const canShare = !p.busy && !plan.tooBig && !!project && !!currentList?.reviews && (target === "new" ? !!title.trim() : !!existing);
@@ -1066,8 +1189,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         onCompositionEnd={e => { editTitle(e.currentTarget.value); composingTitle.current = false; }}
         onInput={e => editTitle(e.currentTarget.value)} /></>}
       <p class="note-status">Sends this one file and its text. Only people in the project can open it.</p>
-      {/* The full list folds away; it opens itself when the file is too big, so the reason sits beside the alert. */}
-      <details class="leaves" aria-label="What leaves this device" open={plan.tooBig || undefined}>
+      <details class="leaves" aria-label="What leaves this device">
         <summary>What leaves this device</summary>
         <ul>
           <li>This one file, named <b>{plan.fileName}</b> ({Math.ceil(plan.bytes / 1024)} KB). Not its folder, and no other file.</li>
@@ -1075,7 +1197,6 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
           <li>Only people who can see the chosen project can open it.</li>
         </ul>
       </details>
-      {plan.tooBig && <p class="err-line" role="alert">This PDF is too large to share for review (the limit is 256 KB).</p>}
       <button type="submit" class="btn primary" disabled={!canShare}>Share for review</button>
     </form>
   );

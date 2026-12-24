@@ -16,9 +16,9 @@ A key-value store in Mini's own database. No setup, no migration tool, granted a
 
 * **Keys** are strings of 1 to 512 bytes. **Values** are any JSON up to 1 MB each.
 * **Namespaced** by app and by workspace. The same key in two workspaces is two values, and one app cannot see another's keys.
-* `list {prefix}` returns keys, not values. Read the values you need with `get`.
+* `getPrefix {prefix, limit}` returns up to 2,000 `{key, value}` pairs in one call: the usual way to read a list. `getMany {keys}` reads up to 500 named keys. `list {prefix}` returns keys only.
 * The result of `get` is `{value}`, and `value` is `null` when the key does not exist. The SDK's `mini.kv.get(key)` unwraps it for you in a view; in a worker you read `.value` yourself.
-* Writes are durable when the call returns. There are no transactions across keys.
+* Writes are durable when the call returns. `setMany {entries}` writes several keys together or not at all, and `compareExchange` writes only if the value is still what you read.
 
 ```ts file=examples/cap-tour/src/worker.ts region=kv
 // storage.kv: get returns { value }, never the bare value.
@@ -34,9 +34,10 @@ async "captour.kv.v1"(_input, ctx) {
 
 1. **One key per record** (`note:n_abc`) rather than one big array. Writes stay small, two writers do not overwrite each other, and a record never approaches the 1 MB limit.
 2. **Prefix everything** (`note:`, `day:`, `draft:`) so `list` can find a family of keys.
-3. **Keep an index only if you need one.** Listing 500 keys and reading each is fine for a notes app. If you need ordering over thousands of records, store a small index key and update it in the same action.
-4. **Version your data.** Put a `v` field in records. When the shape changes, read both and write the new one.
-5. **Do not store secrets here.** Use a `secret` setting or the vault.
+3. **Keep an index only if you need one.** One `getPrefix` is fine for a notes app. If you need ordering over thousands of records, store a small index key and update it in the same action.
+4. **Read it through one function** that turns stored data into a record or leaves it out, so an old or broken record never breaks the screen. `mini app new <name> --start list` writes this store for you (`src/store.ts` and `src/items.ts`).
+5. **Version your data.** Put a `v` field in records. When the shape changes, read both and write the new one.
+6. **Do not store secrets here.** Use a `secret` setting or the vault.
 
 Water keeps a number per day under `day:YYYY-MM-DD` (UTC). Notes keeps one record per note under `note:<id>` and publishes the pinned ones to the sidebar.
 

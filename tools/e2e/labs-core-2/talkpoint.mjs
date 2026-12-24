@@ -59,7 +59,7 @@ try {
   for (const n of ["Dismiss", "Skip for now"]) { const b = page.getByRole("button", { name: n, exact: true }); if (await b.count()) await b.first().click(); }
   await page.waitForTimeout(500);
   await openLibrary(page);
-  await page.getByRole("button", { name: "Get Voice", exact: true }).click();
+  await page.getByRole("button", { name: "Install Voice", exact: true }).click();
   await installForMe(page);
   await page.getByRole("button", { name: "Open Voice", exact: true }).waitFor();
   await page.getByRole("button", { name: "Open Voice", exact: true }).click();

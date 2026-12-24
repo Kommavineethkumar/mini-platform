@@ -53,7 +53,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
         {only ? <b class="pv-name">{TAB_LABEL[only]}</b> : tabs.length > 0 ? <Tabs label="Preview" items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} /> : <span class="muted">Turn on a surface to preview it.</span>}
         <span class="grow" />
         {p.reloadMs !== null && <span role="status" class="pv-reload"><Chip tone="ok" size="sm">Reloaded in {p.reloadMs} ms</Chip></span>}
-        <Segmented label="Theme" value={theme} onChange={onTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+        <Segmented kind="choice" label="Theme" value={theme} onChange={onTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
         <IconButton icon="refresh" label="Reload preview" onClick={p.reload} />
       </div>
 
@@ -72,7 +72,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
       {usesNet && (
         <div class="mock">
           <span class="lbl">Pretend endpoints are</span>
-          <Segmented label="Mock endpoint" value={endpointUp ? "up" : "down"} onChange={(v) => setEndpointUp(v === "up")} items={[{ value: "up", label: "Up" }, { value: "down", label: "Down" }]} />
+          <Segmented kind="choice" label="Mock endpoint" value={endpointUp ? "up" : "down"} onChange={(v) => setEndpointUp(v === "up")} items={[{ value: "up", label: "Up" }, { value: "down", label: "Down" }]} />
         </div>
       )}
       {p.errors.length > 0 && (
@@ -85,7 +85,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
         {p.calls.length === 0 ? <p class="muted small pad">Nothing yet. Use the preview and the calls it makes show up here, with the permission each one needs.</p> : (
           <ol class="log" aria-label="Calls the preview made">
             {p.calls.slice(-12).map((c) => (
-              <li key={c.n} class={c.kind}>
+              <li key={c.n} class={c.kind === "denied" ? "denied" : undefined}>
                 <span class="k">{c.kind === "denied" ? "Refused" : c.kind === "cap" ? "Called" : c.kind === "log" ? "Logged" : "Used"}</span>
                 <span class="mono ell">{c.what}</span>
                 {c.detail !== undefined && c.detail !== null && <span class="muted mono ell">{typeof c.detail === "string" ? c.detail : JSON.stringify(c.detail)}</span>}
@@ -159,7 +159,7 @@ export interface AppStageProps {
    * App first (docs/design/builder-no-code.md): the stage has no bar of its own. How the app is shown (Try it, Edit, Map) goes in
    * the header and the rest in the row under the app, both drawn here since the stage knows their state. Null until on screen.
    */
-  slots?: { mode: HTMLElement | null; tools: HTMLElement | null };
+  slots?: { mode: HTMLElement | null; tools: HTMLElement | null; /** The row is over the app, in a window about a phone's width. */ narrow?: boolean };
 }
 
 /** What the stage needs to say which screens the app has, and to open one. A new `key` asks again. */
@@ -474,7 +474,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         {inEdit && editTools}
         {(!inEdit || beside?.panel) && beside?.toggle}
         {!inEdit && (
-          <Segmented label="Data" value={data} onChange={onData}
+          <Segmented kind="choice" label="Data" value={data} onChange={onData}
             items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
         )}
         {compare && before && !inEdit && (
@@ -487,7 +487,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
         {/* The size label and the switch it describes stay on one row; on a narrow pane the label steps aside (styles.css). */}
         <span class="bd-stage-device">
           <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : width === "wide" ? "" : STAGE_SIZE[width]}</span>
-          <Segmented<StageWidth | "all"> label="Device size" value={showAll ? "all" : width}
+          <Segmented<StageWidth | "all"> kind="choice" label="Device size" value={showAll ? "all" : width}
             onChange={(v) => {
               if (v === "all") { take(null); setAllSizes(true); return; }
               setAllSizes(false);
@@ -502,7 +502,7 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
       {slots?.tools && createPortal(inEdit ? editTools : showMap ? null : (
         <StageTools data={data} onData={onData} width={showAll ? "all" : width} sizes={Boolean(sizes)} toggle={beside?.toggle}
           onWidth={(v) => { if (v === "all") { take(null); setAllSizes(true); } else { setAllSizes(false); onWidth(v); } }}
-          {...(compare && before ? { comparing: showCompare, onCompare: toggleCompare } : {})} onReload={p.reload} />
+          {...(compare && before ? { comparing: showCompare, onCompare: toggleCompare } : {})} onReload={p.reload} narrow={slots.narrow} />
       ), slots.tools)}
       {styling && look && draft.app && (
         <LookPanel html={draft.app.html} x={styling.x} y={styling.y}
@@ -542,27 +542,29 @@ export function AppStage({ draft, theme, data, onData, width, onWidth, sample, b
 const VIEW_MENU_WIDTH = 230;
 
 /** App first: how the app is tried, in the row under it. The two sizes used most are here; the rest is in the View menu. */
-function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare, onReload, toggle }: {
+function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare, onReload, toggle, narrow = false }: {
   data: StageData; onData: (d: StageData) => void; width: StageWidth | "all"; onWidth: (w: StageWidth | "all") => void; sizes: boolean;
-  comparing?: boolean; onCompare?: () => void; onReload: () => void; toggle?: ComponentChildren;
+  comparing?: boolean; onCompare?: () => void; onReload: () => void; toggle?: ComponentChildren; narrow?: boolean;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = (act: () => void) => () => { setMenu(null); act(); };
+  // The window is about a phone's width already, so a size is offered only to leave one picked in a wider window.
+  const widths = narrow && width === "wide" ? [] : (["wide", "tablet", "phone", ...(sizes ? ["all" as const] : [])] as const);
   return (
     <div class="bd-stage-under">
       {toggle}
       {comparing && <Button size="sm" icon="split" pressed onClick={onCompare} title="Stop comparing (Esc)">Compare</Button>}
-      <Button size="sm" icon="sliders" haspopup="menu" expanded={Boolean(menu)} title="Size, sample data, compare and reload"
+      <Button size="sm" icon="sliders" haspopup="menu" expanded={Boolean(menu)} title={narrow ? "Sample data, compare and reload" : "Size, sample data, compare and reload"}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setMenu(menu ? null : { x: Math.max(8, r.right - VIEW_MENU_WIDTH), y: r.top - 6 });
+          setMenu(menu ? null : { x: Math.max(8, r.right - VIEW_MENU_WIDTH), y: narrow ? r.bottom + 4 : r.top - 6 });
         }}>View{width !== "wide" ? `: ${WIDTH_WORD[width]}` : data === "sample" ? ": sample data" : ""}</Button>
       {menu && (
-        <Popover x={menu.x} y={menu.y} up width={VIEW_MENU_WIDTH} label="View" onClose={() => setMenu(null)}>
-          {(["wide", "tablet", "phone", ...(sizes ? ["all" as const] : [])] as const).map((w) => (
+        <Popover x={menu.x} y={menu.y} up={!narrow} width={VIEW_MENU_WIDTH} label="View" onClose={() => setMenu(null)}>
+          {widths.map((w) => (
             <MenuItem key={w} icon={WIDTH_ICON[w]} check={width === w} onClick={pick(() => onWidth(w))}>{WIDTH_WORD[w]}</MenuItem>
           ))}
-          <MenuSep />
+          {widths.length > 0 && <MenuSep />}
           <MenuItem icon="db" check={data === "sample"} onClick={pick(() => onData(data === "sample" ? "empty" : "sample"))}>With sample data</MenuItem>
           {onCompare && <MenuItem icon="split" check={comparing === true} onClick={pick(onCompare)}>Compare versions</MenuItem>}
           <MenuItem icon="refresh" onClick={pick(onReload)}>Reload the app</MenuItem>
@@ -572,7 +574,7 @@ function StageTools({ data, onData, width, onWidth, sizes, comparing, onCompare,
   );
 }
 const WIDTH_WORD: Record<StageWidth | "all", string> = { wide: "Full width", tablet: "Tablet", phone: "Phone", all: "All sizes" };
-const WIDTH_ICON: Record<StageWidth | "all", string> = { wide: "laptop", tablet: "window", phone: "phone", all: "columns" };
+const WIDTH_ICON: Record<StageWidth | "all", string> = { wide: "laptop", tablet: "tablet", phone: "mobile", all: "columns" };
 
 /** Why a way to edit is not to be had right now. */
 const WAITS = "Wait for the change that is running.";

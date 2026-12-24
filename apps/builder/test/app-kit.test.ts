@@ -65,7 +65,7 @@ const declared = (block: string) => [...block.matchAll(/(--[\w-]+)\s*:/g)].map((
 
 describe("the kit stylesheet", () => {
   it("stays small", () => {
-    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(9 * 1024);
+    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(11 * 1024);
   });
 
   it("defines exactly the classes the prompt teaches, the ones the page structures use, and .wide for older apps", () => {
@@ -122,6 +122,58 @@ describe("the kit stylesheet", () => {
       const bare = [...shared.matchAll(new RegExp(`([^{}\\n]{0,80})\\.${name}(?![\\w-])`, "g"))].filter((m) => !/(?:\.[\w-]+|:not\([^)]*)$/.test(m[1] ?? ""));
       expect(bare.map((m) => m[0]), name).toEqual([]);
     }
+  });
+});
+
+describe("what the big test apps showed", () => {
+  /** The declarations of the rule with exactly this selector. */
+  const rule = (selector: string) => APP_KIT_CSS.split("\n").find((line) => line.startsWith(`${selector}{`))?.slice(selector.length + 1, -1) ?? "";
+
+  it("names in a list start at one left edge, and choosing a row moves nothing in it", () => {
+    expect(rule(".item>:where(.button.grow)")).toContain("justify-content:start;text-align:start");
+    const chosen = rule('.item[aria-current="true"],.item[aria-selected="true"]');
+    expect(chosen).toContain("background:");
+    expect(chosen).not.toMatch(/padding|margin|border/);
+    // A tag keeps its 4.5:1 there: it sits on the card's colour, not on its tint over the fill.
+    expect(rule(':where(.item[aria-current="true"],.item[aria-selected="true"]) .tag')).toBe("background:var(--card)");
+    expect(APP_KIT_CSS.indexOf(") .tag{")).toBeGreaterThan(APP_KIT_CSS.indexOf("\n.tag{"));
+  });
+
+  it("a dialog spaces its heading, fields and buttons, and fits two columns of fields", () => {
+    expect(rule(":where(.dialog[open],.dialog>form)")).toMatch(/display:grid;.*minmax\(0,1fr\).*gap:16px/);
+    // 24px of padding and 1px of border on each side.
+    const inside = Number(/width:min\((\d+)px/.exec(rule(".dialog:where(:has(.form-grid))"))?.[1]) - 50;
+    const [, column, gap] = /minmax\((\d+)px,1fr\)\);gap:(\d+)px/.exec(rule(".form-grid")) ?? [];
+    expect(inside).toBeGreaterThanOrEqual(2 * Number(column) + Number(gap));
+    expect(rule(":where(.dialog) .table-wrap")).toBe("max-height:50vh");
+    // A dialog that is not open stays closed: `display` is only for the open one.
+    expect(APP_KIT_CSS).not.toMatch(/(?:^|[,(\n])\.dialog(?:[,)][^{\n]*)?\{[^}]*display/);
+  });
+
+  it("a closed toast keeps its words for a screen reader and its buttons out of Tab's way, with the mark older apps set too", () => {
+    expect(rule(".toast:not([data-shown],[data-open]) :is(button,a)")).toBe("visibility:hidden");
+    expect(rule(".toast[data-shown],.toast[data-open]")).toContain("opacity:1");
+    expect(rule(".toast")).not.toContain("visibility");
+    // Not `data-open`: apps mark their own openers with it, and a press on Undo would reach the handler for those.
+    expect(APP_KIT_CLASSES.find(([name]) => name === "toast")?.[1]).toMatch(/data-shown shows it$/);
+  });
+
+  it("every lane is as tall as the longest, also where the app aligns its lanes to the top", () => {
+    expect(rule(".lane")).toContain("align-self:stretch");
+  });
+
+  it("a one-line text box is one line tall, a third heading is small, and a tick box is ready", () => {
+    expect(rule('textarea.field[rows="1"]')).toContain("min-height:var(--field,40px)");
+    expect(rule("h3")).toBe("margin:0;font-size:14px;font-weight:600;line-height:1.4");
+    const box = ':where(input[type="checkbox"],input[type="radio"])';
+    const size = Number(/width:(\d+)px/.exec(rule(box))?.[1]);
+    expect(size + 2 * Number(/inset:-(\d+)px/.exec(rule(`${box}::before`))?.[1])).toBe(28);
+  });
+
+  it("an app made before styles gets none of it", () => {
+    const css = appKitCss(page(""));
+    for (const added of ["[data-shown]", ":where(", "h3{", ".lane", 'rows="1"']) expect(css).not.toContain(added);
+    expect(css).toContain(".dialog{width:min(440px,calc(100vw - 32px))");
   });
 });
 

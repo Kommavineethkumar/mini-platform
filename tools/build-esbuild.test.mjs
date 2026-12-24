@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { buildAppWithEsbuild, repeatedStyles, runtimeNames } from "./build-esbuild.mjs";
+
+/** A folder with stand-ins for the kit, the SDK and Preact, and the given apps (`src/main.ts` text, and the group it names). */
+function workspace(t, apps) {
+  const root = mkdtempSync(join(tmpdir(), "mini-runtime-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const put = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
+  const lib = (name, files) => {
+    put(`node_modules/${name}/package.json`, JSON.stringify({ name, type: "module", exports: Object.fromEntries(Object.keys(files).filter((f) => f.endsWith(".js")).map((f) => [f === "index.js" ? "." : `./${f.slice(0, -3)}`, `./${f}`])) }));
+    for (const [file, text] of Object.entries(files)) put(`node_modules/${name}/${file}`, text);
+  };
+  lib("@mini/kit", { "index.js": `import "./kit.css";\nexport const Button = () => "kit-button-code";\nexport const Field = () => "kit-field-code";\nexport const Unused = () => "kit-unused-code";`, "kit.css": ".kit{color:red}" });
+  lib("@mini/sdk", { "index.js": `export const mini = { name: "sdk-code", late: () => import("./late.js") };`, "late.js": `export const late = "late-code";` });
+  lib("preact", { "index.js": `export const render = () => "preact-code";\nexport const Fragment = {};`, "hooks.js": `export const useState = () => "hooks-code";`, "jsx-runtime.js": `export const jsx = () => 1, jsxs = () => 2, Fragment = {};` });
+  for (const [name, { main, runtime, css }] of Object.entries(apps)) {
+    put(`apps/${name}/package.json`, JSON.stringify({ name: `@mini-app/${name}`, ...(runtime ? { mini: { runtime } } : {}) }));
+    put(`apps/${name}/manifest.json`, JSON.stringify({ id: `dev.test.${name}` }));
+    put(`apps/${name}/index.html`, `<!doctype html><html><head></head><body><div id="app"></div><script type="module" src="/src/main.ts"></script></body></html>`);
+    put(`apps/${name}/src/main.ts`, main);
+    if (css) put(`apps/${name}/src/styles.css`, css);
+  }
+  const dir = (name) => join(root, "apps", name);
+  const assets = (name) => { const at = join(dir(name), "dist/ui/assets"); return Object.fromEntries(readdirSync(at).sort().map((f) => [f, readFileSync(join(at, f), "utf8")])); };
+  return { put, dir, assets, html: (name) => readFileSync(join(dir(name), "dist/ui/index.html"), "utf8") };
+}
+const pick = (files, re) => Object.keys(files).filter((f) => re.test(f));
+
+const ONE = { runtime: "small", css: ".one{color:blue}", main: `import "@mini/kit";\nimport { mini } from "@mini/sdk";\nimport { Button } from "@mini/kit";\nimport "./styles.css";\nconsole.log(Button(), mini.late(), "one-code");` };
+const TWO = { runtime: "small", main: `import "@mini/kit";\nimport { Field as F, type FieldProps } from "@mini/kit";\nimport { useState } from "preact/hooks";\nimport type { Nothing } from "@mini/kit";\nconsole.log(F(), useState(), "two-code" as string as FieldProps | Nothing);` };
+
+test("apps of one group carry the same runtime files, and their own code beside them", async (t) => {
+  const w = workspace(t, { one: ONE, two: TWO, alone: { main: ONE.main.replace(`import "./styles.css";\n`, "") } });
+  await Promise.all(["one", "two", "alone"].map((a) => buildAppWithEsbuild(w.dir(a))));
+  const one = w.assets("one"), two = w.assets("two"), alone = w.assets("alone");
+
+  const shared = pick(one, /^(?:small|late)-/);
+  assert.equal(shared.length, 3, `the runtime, its stylesheet and its lazy part: ${Object.keys(one)}`);
+  for (const f of shared) assert.equal(one[f], two[f], `${f} is the same in both`);
+
+  const runtime = one[pick(one, /^small-.*\.js$/)[0]], own = one[pick(one, /^index-.*\.js$/)[0]];
+  for (const code of ["kit-button-code", "kit-field-code", "sdk-code", "hooks-code"]) assert.ok(runtime.includes(code), code);
+  assert.ok(!runtime.includes("kit-unused-code"), "what no app of the group uses is left out");
+  assert.ok(own.includes("one-code") && !own.includes("kit-button-code") && !own.includes("sdk-code"));
+
+  // An app that names no group is one bundle, as before.
+  assert.equal(pick(alone, /^small-/).length, 0);
+  assert.ok(alone[pick(alone, /^index-.*\.js$/)[0]].includes("kit-button-code"));
+});
+
+test("the page loads the kit's styles before the app's, and the runtime at the same time as the app", async (t) => {
+  const w = workspace(t, { one: ONE });
+  await buildAppWithEsbuild(w.dir("one"));
+  const html = w.html("one");
+  const at = (re) => { const i = html.search(re); assert.ok(i >= 0, `${re} in ${html}`); return i; };
+  assert.ok(at(/rel="stylesheet"[^>]*small-[^"]*\.css/) < at(/rel="stylesheet"[^>]*index-[^"]*\.css/));
+  assert.ok(at(/rel="modulepreload"[^>]*small-[^"]*\.js/) < at(/type="module"[^>]*index-[^"]*\.js/));
+  assert.match(w.assets("one")[pick(w.assets("one"), /^index-.*\.js$/)[0]], /from\s*"\.\/small-[^"/]+\.js"/);
+});
+
+test("the names a group needs: aliases and several lines count, types and tests do not", (t) => {
+  const w = workspace(t, { one: ONE, two: TWO });
+  w.put("apps/one/src/more.tsx", `import {\n  Button,\n  Field as Box,\n} from "@mini/kit";\n`);
+  w.put("apps/one/src/more.test.tsx", `import { Unused } from "@mini/kit";\n`);
+  const names = runtimeNames([w.dir("one"), w.dir("two")]);
+  assert.deepEqual(names["@mini/kit"], ["Button", "Field"]);
+  assert.deepEqual(names["@mini/sdk"], ["mini"]);
+  assert.deepEqual(names["preact/hooks"], ["useState"]);
+});
+
+test("an import the runtime cannot name stops the build with the file and what to do", (t) => {
+  const w = workspace(t, { one: { runtime: "small", main: `import * as kit from "@mini/kit";\nconsole.log(kit);` } });
+  assert.throws(() => runtimeNames([w.dir("one")]), /main\.ts: import names from @mini\/kit in braces/);
+});
+
+test("a part loaded later adds no second copy of the page's styles, and its own are in the page's", async (t) => {
+  const w = workspace(t, { lazy: { css: ".base{color:blue}", main: `import "@mini/kit";\nimport "./styles.css";\nimport("./later").then((m) => m.later());` } });
+  w.put("apps/lazy/src/later.ts", `import "./styles.css";\nimport "./later.css";\nexport const later = () => console.log("later-code");`);
+  w.put("apps/lazy/src/later.css", ".later{color:green}");
+  await buildAppWithEsbuild(w.dir("lazy"));
+  const files = w.assets("lazy"), sheets = pick(files, /\.css$/);
+  assert.equal(sheets.length, 1, `one stylesheet: ${Object.keys(files)}`);
+  assert.ok(w.html("lazy").includes(sheets[0]), "and the page loads it");
+  for (const rule of [".kit{", ".base{", ".later{"]) assert.ok(files[sheets[0]].includes(rule), rule);
+  assert.ok(pick(files, /\.js$/).length > 1, "the later part is still its own file");
+});
+
+test("a stylesheet with a file of its own is kept", () => {
+  const css = (...files) => ({ inputs: Object.fromEntries(files.map((f) => [f, {}])) });
+  const outputs = { "out/index.css": css("a.css", "b.css"), "out/same.css": css("b.css"), "out/own.css": css("b.css", "c.css"), "out/index.js": css("a.ts") };
+  assert.deepEqual(repeatedStyles({ outputs }, "out/index.css"), ["out/same.css"]);
+});

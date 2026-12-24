@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createRoutedTts, SPEAK_CHUNK, type Clip, type Play } from "../src/platform/servertts";
+import { describe, expect, it, vi } from "vitest";
+import { CONTEXT_STUCK_MS, createPlayer, createRoutedTts, SPEAK_CHUNK, type Clip, type Play } from "../src/platform/servertts";
 import type { DoneReason, SpeakOptions, Tts } from "../src/platform/tts";
 
 const opts = (provider?: string): SpeakOptions => ({ voice: "Samantha", rate: 1.2, provider });
@@ -118,5 +118,63 @@ describe("routed speech", () => {
     expect(log.browser.length).toBe(1);
     expect(log.asked).toEqual([]);
     expect(createRoutedTts({ browser: null, play: null, fetchClip: async () => ({ audio: "", mime: "" }) })).toBeNull();
+  });
+
+  it("uses the piece asked for ahead, and asks again when it was for something else", async () => {
+    const { tts, log, done, endClip } = rig();
+    let started = 0;
+    tts.speak("One.", { ...opts("ko"), onStart: () => started++ }, done);
+    await tick();
+    expect(started).toBe(1);
+    tts.prepare?.("Two.", opts("ko")); tts.prepare?.("Two.", opts("ko"));
+    expect(log.asked.map((a) => a.text)).toEqual(["One.", "Two."]);
+    await endClip();
+    tts.speak("Two.", opts("ko"), done);
+    await tick();
+    expect(log.asked).toHaveLength(2);
+    expect(log.played.at(-1)).toBe("clip:Two.");
+    tts.prepare?.("Three.", opts("ko"));
+    tts.speak("Three.", { ...opts("ko"), rate: 2 }, done);
+    await tick();
+    expect(log.asked.at(-1)).toEqual({ text: "Three.", provider: "ko", speed: 2 });
+    tts.prepare?.("Four.", opts()); // this computer's own voice has nothing to get
+    expect(log.asked).toHaveLength(4);
+  });
+
+  it("leaves a failure to a caller that wants it: no other voice, no notice", async () => {
+    const { tts, log, done } = rig({ fail: () => true });
+    const why: string[] = [];
+    tts.speak("Hello.", { ...opts("ko"), onError: (m) => why.push(m) }, done);
+    await tick();
+    expect([why, log.done, log.browser, log.notes]).toEqual([["model not loaded"], ["error"], [], []]);
+  });
+});
+
+describe("the player", () => {
+  it("gives up an audio context that stopped answering for a new one, and says so when that does not answer either", async () => {
+    vi.useFakeTimers();
+    try {
+      const never = new Promise<never>(() => {}), made: { closed: boolean; stuck: boolean }[] = [];
+      let stuck = [true, false];
+      class Ctx {
+        state = "running"; closed = false; stuck = stuck[made.length] ?? true;
+        constructor() { made.push(this); }
+        async close() { this.closed = true; }
+        decodeAudioData(b: ArrayBuffer) { return this.stuck ? never : Promise.resolve({ duration: b.byteLength }); }
+        createBufferSource() { return { connect() {}, start() {}, stop() {}, onended: null }; }
+      }
+      const win = { AudioContext: Ctx, atob, setTimeout, clearTimeout } as unknown as Window;
+      const play = createPlayer(win);
+      const first = play?.({ audio: btoa("abc"), mime: "audio/wav" });
+      await vi.advanceTimersByTimeAsync(CONTEXT_STUCK_MS);
+      expect(await first).toBeTruthy();
+      expect(made.map((c) => c.closed)).toEqual([true, false]);
+      await play?.({ audio: btoa("abc"), mime: "audio/wav" });
+      expect(made).toHaveLength(2);
+      stuck = []; made.length = 0;
+      const gone = expect(createPlayer(win)?.({ audio: btoa("abc"), mime: "audio/wav" })).rejects.toThrow("could not be played on this device");
+      await vi.advanceTimersByTimeAsync(CONTEXT_STUCK_MS * 2);
+      await gone;
+    } finally { vi.useRealTimers(); }
   });
 });

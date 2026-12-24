@@ -26,14 +26,22 @@ before your first UI change in a session. This is the short version.
    - Its route or deep link opens it and reveals the group it sits in.
    - Its shortcut and command-bar entry still work.
    - A disclosure opens itself when what it hides has a value, a badge or an error.
+   - Never fold away a risk: what sends, pays, deletes or reaches further than before stays in sight.
 7. **Change labels, not ids.** Keep routes, section ids, action ids, `data-setting` keys and aliases. Keep a retired name as
    a search keyword or alias.
 
+8. **One name, one place.** The same action reads the same in every button, menu, command and toast, and is drawn once on a
+   screen. Look for the name already in use before you write a new one.
+9. **Helper text is one short sentence** (about 15 words) about what the person gets. Inner workings go under "Technical
+   details".
+10. **Ask once.** No screen that only announces the next one, and no question with a single sensible answer.
+
 ## Patterns to reuse
 
-- Settings rows: `<details class="set-disc"><summary>More … options</summary>…</details>`.
-- Settings sections: add the id to `MORE_SECTIONS` in `ui/shell/src/pages/settings/index.tsx`; do not reorder `GROUPS`.
-- Shell menus: a "More…" row in the same `<Popover>` that reveals rows in place (no submenus; `frame/popups.audit.test.ts`).
+- Settings rows: `<MoreOptions summary="More … options">` (`pages/settings/SettingsUi.tsx`).
+- Settings sections: a tab under one of the ten items of `SETTINGS_NAV` (`pages/settings/nav.ts`); never an eleventh item.
+- Shell menus: `MoreFold` (`frame/MoreFold.tsx`), a "More…" row that reveals rows in place (no submenus;
+  `frame/popups.audit.test.ts`).
 - App overflow: kit `Popover` + `MenuItem` opened by `IconButton icon="more" label="More"`.
 
 ## Before you finish

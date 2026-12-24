@@ -519,7 +519,7 @@ fn the_migration_pins_existing_boards_and_adds_task_fields() {
              ALTER TABLE projects DROP COLUMN health; ALTER TABLE tasks DROP COLUMN risk; ALTER TABLE tasks DROP COLUMN approval_status; ALTER TABLE tasks DROP COLUMN approved_by; \
              ALTER TABLE tasks DROP COLUMN approved_at; ALTER TABLE org_webhooks DROP COLUMN description; \
              ALTER TABLE collab_entries DROP COLUMN field_versions_json; DROP INDEX conversations_open; ALTER TABLE conversations DROP COLUMN open; \
-             DROP TABLE org_bot_members; DROP INDEX tasks_work; DROP INDEX tasks_parent; \
+             DROP TABLE org_bot_members; DROP INDEX tasks_work; DROP INDEX tasks_parent; DROP INDEX tasks_org_giver_created; \
              ALTER TABLE tasks DROP COLUMN work_state; ALTER TABLE tasks DROP COLUMN work_wait; ALTER TABLE tasks DROP COLUMN claimed_by_host; ALTER TABLE tasks DROP COLUMN claimed_at; \
              ALTER TABLE tasks DROP COLUMN work_error; ALTER TABLE tasks DROP COLUMN assigned_by; ALTER TABLE tasks DROP COLUMN parent_task_id; ALTER TABLE task_comments DROP COLUMN from_address; \
              ALTER TABLE tasks DROP COLUMN content_by_json; ALTER TABLE tasks DROP COLUMN held_run; ALTER TABLE tasks DROP COLUMN held_hash; ALTER TABLE tasks DROP COLUMN deferred_until; \

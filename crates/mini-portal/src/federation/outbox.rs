@@ -523,6 +523,8 @@ fn notice(tx: &mut Tx<'_>, row: &OutboxRow, bounce: &[(Address, &'static str)], 
         reply_to: Some(orig.id.clone()),
         hops: orig.hops,
         at: now,
+        edited_at: None,
+        removed_at: None,
     };
     let detail = json!({
         "code": "not_delivered", "message": orig.id,

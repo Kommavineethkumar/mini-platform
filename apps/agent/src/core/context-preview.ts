@@ -10,6 +10,7 @@ import { contextItems, deniedItems, readBotSkills, selectMemory, NO_MEMORY, type
 import { chatScope } from "./session";
 import { loadProjectInstructions } from "./project-context";
 import { walledInstructions } from "./customs-instructions";
+import { withGuide } from "./team/guide";
 import { DEFAULT_MEMORY_CONFIG } from "./memory/config";
 import type { MemoryContext } from "./memory/types";
 import { roomFields, roomOfContext } from "./memory/rooms";
@@ -67,9 +68,10 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
   const room = roomOfContext(opts.context);
   const workspace = (opts.context as { workspace?: unknown } | undefined)?.workspace;
   const here = room ? { room, ...(typeof workspace === "string" && workspace ? { workspace } : {}) } : undefined;
-  const project = projectScoped
+  const files = projectScoped
     ? (await walledInstructions(p.store, await loadProjectInstructions(p, { conversation: conv, actions, task: "preview", mode, scope: chatScope(conv, opts), now }).catch(() => undefined), here, conv.worktree?.path)).info
     : undefined;
+  const project = await withGuide(p.store, files, conv, scope);
 
   const sources: RunSources = {
     scope,

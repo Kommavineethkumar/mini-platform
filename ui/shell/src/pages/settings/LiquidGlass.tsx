@@ -99,7 +99,7 @@ function WallpaperControl() {
   useEffect(() => setDraft(saved), [saved]);
   return (
     <div style={ROW}>
-      <Field ariaLabel="Wallpaper path" mono width={240} placeholder="Path to a picture" value={draft} onInput={setDraft} onEnter={() => setGlassWallpaper(draft)} />
+      <Field ariaLabel="Wallpaper path" mono width={220} placeholder="Path to a picture" value={draft} onInput={setDraft} onEnter={() => setGlassWallpaper(draft)} />
       <Button size="sm" disabled={draft.trim() === saved} onClick={() => setGlassWallpaper(draft)}>Use</Button>
       <Button size="sm" disabled={!saved && !draft} onClick={() => { setDraft(""); setGlassWallpaper(null); }}>Clear</Button>
     </div>

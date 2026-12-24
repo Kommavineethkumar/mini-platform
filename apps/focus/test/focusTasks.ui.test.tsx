@@ -24,6 +24,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers
 
 describe("off", () => {
   it("asks Board nothing and leaves no trace", async () => {
+    host.finishedBefore(); // someone new is offered a few things to focus on (suggest.ui.test.tsx)
     host.state.actions.set(LIST, () => board(3));
     await mount();
     await press("Start 25m");
@@ -56,6 +57,22 @@ describe("on", () => {
     await press("Open task");
     expect(host.state.opened).toEqual([{ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_1" } }]);
     expect(host.state.calls.every((c) => c.name.startsWith("focus.") || c.name === "actions.list" || c.name === LIST)).toBe(true);
+  });
+
+  it("is one stop for Tab, with the arrows, Home and End between the tasks", async () => {
+    host.state.actions.set(LIST, () => board(12));
+    await mount();
+    await press("Show more");
+    const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await flush(); };
+    expect(rows()).toHaveLength(12);
+    act(() => rows()[0]?.focus());
+    await key("ArrowDown");
+    expect(document.activeElement).toBe(rows()[1]);
+    expect(rows().filter((b) => b.tabIndex === 0)).toEqual([rows()[1]]);
+    await key("End");
+    expect(document.activeElement).toBe(rows()[11]);
+    await key("Home");
+    expect(document.activeElement).toBe(rows()[0]);
   });
 
   it("opens the task on the board it came from after a move to another project", async () => {
@@ -142,7 +159,8 @@ describe("on", () => {
     expect(host.state.calls.slice(before).every((c) => c.name.startsWith("focus.") || c.name === "actions.list")).toBe(true);
     await act(async () => host.setLab(LAB, true)); await flush();
     expect(button("Open task")).toBeTruthy();
-    expect(rows()).toHaveLength(2);
+    // The finished block's own task has its buttons above, so the list has the other one.
+    expect(rows().map((r) => r.querySelector(".lab-task-t")?.textContent)).toEqual(["Task 1"]);
   });
 
   it("drops a slow answer from the board of the workspace that was left", async () => {

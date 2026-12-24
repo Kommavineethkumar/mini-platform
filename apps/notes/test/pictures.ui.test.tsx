@@ -223,6 +223,7 @@ describe("in the note", () => {
     expect(dialog()?.textContent).toContain("1 of 2");
     await act(async () => { dialog()?.querySelector(".pic-stage")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); }); await wait();
     expect(dialog()?.getAttribute("aria-label") ?? dialog()?.textContent).toContain("Before");
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Before, 2 of 2");
     await press("Show in Files");
     expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.files", view: "main", params: { path: "Pictures/Before.png" } });
     expect(dialog()).toBeNull();
@@ -246,6 +247,8 @@ describe("the Save to Notes sheet", () => {
   for (const on of [true, false]) it(`${on ? "on: shows it" : "off: names it"}, and saves it above the text either way`, async () => {
     await open(on);
     expect(host.querySelector(".capture-picture")?.textContent).toContain("Price list");
+    // The sheet first asks whether this one was saved already, and the picture is read beside that.
+    if (on) await vi.waitFor(() => { expect(host.querySelector(".capture-picture img")).not.toBeNull(); }, { timeout: 3000 });
     expect(!!host.querySelector(".capture-picture img")).toBe(on);
     expect(asked("files.picture.read.v1")).toHaveLength(on ? 1 : 0);
     await press("Save");

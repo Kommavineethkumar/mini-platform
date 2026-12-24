@@ -14,6 +14,7 @@
       "!prompts/mini-platform-handoff.md",
       "!docs/design",
       "!apps/builder/test/fixtures",
+      "!tools/templates/app-list/manifest.json",
       "!assets/brand/Mini.icon"
     ]
   },

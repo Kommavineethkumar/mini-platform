@@ -6,10 +6,12 @@ import type { JSX, RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { PourMenu, pourLab, usePourPocket, type CollabPeerLike, type PourTile } from "@mini/kit";
+import type { CardSource } from "./cardSource";
+import { useSources } from "./SourceChip";
 import { oneLine, type CardView, type LaneView } from "./model";
 
-/** What the pocket keeps of a card: its words and the lane it came from. */
-export interface KeptCard { text: string; lane: string }
+/** What the pocket keeps of a card: its words, the lane it was in and where it came from. */
+export interface KeptCard { text: string; lane: string; source?: CardSource }
 
 /** Creative's own `labsPour` switch, followed live. */
 export function usePourSwitch(): boolean {
@@ -24,7 +26,7 @@ export interface SessionPourProps {
   lanesRef: RefObject<HTMLElement>;
   /** On a narrow window, bring lane `i` into view. */
   showLane(i: number): void;
-  add(lane: string, text: string): void;
+  add(lane: string, text: string, source?: CardSource): void;
   /** The card being dragged now, if any. */
   dragged(): CardView | null;
 }
@@ -33,8 +35,9 @@ const laneSection = (root: HTMLElement | null, i: number) => root?.querySelector
 
 export function SessionPour({ lanes, peers, lanesRef, showLane, add, dragged }: SessionPourProps): JSX.Element {
   const pocket = usePourPocket<KeptCard>();
-  const latest = useRef({ lanes, showLane, add, dragged });
-  latest.current = { lanes, showLane, add, dragged };
+  const sources = useSources();
+  const latest = useRef({ lanes, showLane, add, dragged, sources });
+  latest.current = { lanes, showLane, add, dragged, sources };
   const laneAt = (id: string) => Math.max(0, latest.current.lanes.findIndex((l) => l.lane.id === id));
 
   const tiles: PourTile[] = lanes.map((l, i) => ({
@@ -66,7 +69,7 @@ export function SessionPour({ lanes, peers, lanesRef, showLane, add, dragged }: 
           if (!lane) return null;
           const before = new Set([...(lanesRef.current?.querySelectorAll<HTMLElement>("[data-card]") ?? [])].map((c) => c.dataset.card));
           latest.current.showLane(i);
-          latest.current.add(lane.lane.id, item.data.text);
+          latest.current.add(lane.lane.id, item.data.text, item.data.source);
           // The new card, once the board has drawn it; else the lane's Add box it came in by.
           return () => {
             const section = laneSection(lanesRef.current, i);
@@ -81,8 +84,9 @@ export function SessionPour({ lanes, peers, lanesRef, showLane, add, dragged }: 
         dropped: () => {
           const c = latest.current.dragged();
           if (!c) return null;
+          const source = latest.current.sources.of(c.id, c.card);
           const from = [...(lanesRef.current?.querySelectorAll<HTMLElement>("[data-card]") ?? [])].find((x) => x.dataset.card === c.id) ?? null;
-          return { item: { id: `card:${c.id}:${Date.now().toString(36)}`, label: oneLine(c.card.text, 36), icon: "note", data: { text: c.card.text, lane: c.card.lane } }, from };
+          return { item: { id: `card:${c.id}:${Date.now().toString(36)}`, label: oneLine(c.card.text, 36), icon: "note", data: { text: c.card.text, lane: c.card.lane, ...(source ? { source } : {}) } }, from };
         },
       }}
     />

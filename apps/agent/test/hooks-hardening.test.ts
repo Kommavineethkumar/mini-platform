@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { compactChat, runTurn } from "../src/core/loop";
 import { boundedHook, StopHookRetries } from "../src/core/hooks";
 import { configuredHooks, loadHooksForRun, mergeHookConfigs, parseHookConfig, parseHookOutput } from "../src/core/hook-config";
+import { HOOK_PROJECTS_KEY, readProjectHooks, withChoice } from "../src/core/hook-projects";
 import { AgentStore } from "../src/core/store";
 import { BudgetPool } from "../src/core/subagents";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -123,7 +124,12 @@ describe("hook lifecycle integration", () => {
     const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[done()]], invoke: (_id, input) => ({ status: "ok", output: { content: (input as { path: string }).path === ".mini/hooks.json" ? JSON.stringify({ version: 1, events: { UserPromptSubmit: [spec("project")] } }) : "" } }) });
     Object.assign(p, { hookSettings: async () => ({ version: 1, events: { UserPromptSubmit: [spec("user")] } }), runHookCommand: async (input: { stdin: string }) => { seen.push(JSON.parse(input.stdin).source); return { code: 0, stdout: "{}" }; } });
     await runTurn(p, { text: "go", options: opts({ context: { workspace: "w" } }) });
-    expect(seen).toEqual(["user", "project"]);
+    expect(seen, "nobody has allowed the project's command yet").toEqual(["user"]);
+    const [found] = readProjectHooks(await p.store.get(HOOK_PROJECTS_KEY));
+    await p.store.set(HOOK_PROJECTS_KEY, withChoice([found], found.key, found.hash, "allow"));
+    p.script.push([done()]);
+    await runTurn(p, { text: "go", options: opts({ context: { workspace: "w" } }) });
+    expect(seen).toEqual(["user", "user", "project"]);
   });
   it("denies a configured command timeout", async () => {
     vi.useFakeTimers();
@@ -184,7 +190,7 @@ it("does not invoke if a pre-tool hook aborts the run while returning allow", as
 });
 
 describe("hook robustness (integration review)", () => {
-  it("runs user command hooks outside full access, but not project ones", async () => {
+  it("runs user command hooks outside full access, but not a project's nobody has allowed", async () => {
     const { configuredHooks } = await import("../src/core/hook-config");
     const calls: string[] = [];
     const p = { runHookCommand: async (i: { command: string }) => { calls.push(i.command); return { code: 0, stdout: "{}" }; } } as never;
@@ -200,7 +206,7 @@ describe("hook robustness (integration review)", () => {
       [{ event: "PreToolUse", spec: spec("repo-hook"), source: "project" }],
       p, { mode: "ask", task: "t" },
     );
-    await expect(project.beforeToolCall!({ mode: "ask", action: "files.write.v1", input: {}, risk: "local" as never, run: {} as never })).rejects.toThrow(/permission policy/);
+    await expect(project.beforeToolCall!({ mode: "ask", action: "files.write.v1", input: {}, risk: "local" as never, run: {} as never })).rejects.toThrow(/wait for your yes/);
     expect(calls).toEqual(["user-hook"]);
   });
 });

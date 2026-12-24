@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// After a task is moved to Done on a team board: who is offered to be told, what is sent, and when the offer goes away.
+// After a task is moved to Done, or to Review, on a team board: who is offered to be told, what is sent, and when the offer goes away.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -27,15 +27,15 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({ id, title: `Task ${
 const by = (id: string) => ({ createdBy: { id, name: id } });
 const waits = (id: string, who: string, on: string) => task(id, { column: "todo", assignee: `user:${who}` as Task["assignee"], assigneeLabel: who, blockedBy: [{ id: on, title: on }], blocked: true });
 
-let review: object | null, tasks: Task[], posted: Comment[], write: boolean, onPost: ((body: string) => Promise<unknown> | undefined) | undefined, clock: number;
+let withReview: boolean, review: object | null, tasks: Task[], posted: Comment[], write: boolean, onPost: ((body: string) => Promise<unknown> | undefined) | undefined, clock: number;
 const root = document.createElement("div");
 document.body.append(root);
 beforeEach(() => {
-  review = null; tasks = []; posted = []; write = true; onPost = undefined; clock = 10;
+  withReview = false; review = null; tasks = []; posted = []; write = true; onPost = undefined; clock = 10;
   h.request.mockImplementation(async (_account: string, method: string, path: string, body?: { column?: string; index?: number; body?: string }) => {
     const id = decodeURIComponent(/tasks\/([^/]+)/.exec(path)?.[1] ?? "");
     if (method === "GET" && path.endsWith("/board")) return { board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, fields: [], reviewWorkflow: review,
-      columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] }, tasks: structuredClone(tasks), people: [person("u-me", "Me"), ...people], can: { write, columns: true } };
+      columns: ["To do", "Doing", ...(withReview ? ["Review"] : []), "Done"].map((name) => ({ id: name.toLowerCase().replace(" ", ""), name })) }, tasks: structuredClone(tasks), people: [person("u-me", "Me"), ...people], can: { write, columns: true } };
     if (method === "GET" && path === "me") return { user: { id: "u-me", name: "Me" } };
     if (method === "GET" && id && !path.endsWith("/comments")) return { task: must(tasks.find((x) => x.id === id)), reviewedRevision: "a".repeat(64), completionReviewedRevision: "a".repeat(64), completionAuthority: { canComplete: true, workflowRevision: "r1" }, comments: [] };
     if (method === "GET") return { milestones: [], notifications: [], members: [], decisions: [], references: [], bots: [], tasks: [] };
@@ -224,4 +224,79 @@ it("offers it after a review is confirmed, not while it is asked for", async () 
   await vi.waitFor(() => must(button("Mark as done"), root.querySelector(".mini-dialog")?.textContent ?? "no dialog"));
   await press("Mark as done");
   await vi.waitFor(() => expect(bar()?.getAttribute("aria-label")).toBe("Finished. Tell Ben?"));
+});
+
+const givenBy = (id: string) => ({ assignedBy: `user:${id}` as Task["assignedBy"] });
+
+it("asks the one who assigned it to look, with what to look at, once, and leaves the keyboard on the card", async () => {
+  withReview = true;
+  await mount([task("a", { ...by("u-ben"), ...givenBy("u-asha") }), waits("w", "u-cy", "a")]);
+  await move("a");
+  expect(bar()?.getAttribute("aria-label")).toBe("Ready for review. Tell Asha?");
+  expect(document.activeElement).toBe(card("a"));
+  expect(root.querySelector(".tb-sr")?.textContent).toContain("You can tell Asha that it is ready for review.");
+  expect(posted).toEqual([]);
+  expect(box().getAttribute("aria-label")).toBe("What to look at, optional");
+  await type("The second page.");
+  await act(async () => { const b = must(button("Tell them")); b.click(); b.click(); });
+  await pause();
+  expect(posted.map((c) => [c.taskId, c.body])).toEqual([["a", "Ready for review. @{u-asha}\nThe second page."]]);
+  expect(bar()?.textContent).toContain("Told Asha");
+  // On to Done: the finished offer takes the same place, for everybody who waits on it.
+  await move("a");
+  expect(root.querySelectorAll(".done-tell")).toHaveLength(1);
+  expect(bar()?.getAttribute("aria-label")).toBe("Finished. Tell Asha, Ben and Cy?");
+  expect(box().value).toBe("");
+});
+
+it("tells the board's reviewer before whoever assigned it, and goes when the task leaves Review", async () => {
+  withReview = true;
+  review = { reviewColumn: "review", doneColumn: "done", reviewerId: "u-cy", revision: "r1" };
+  await mount([task("a", givenBy("u-asha"))]);
+  await move("a");
+  expect(bar()?.getAttribute("aria-label")).toBe("Ready for review. Tell Cy?");
+  await type("Half");
+  tasks = tasks.map((t) => ({ ...t, column: "doing", updatedAt: ++clock }));
+  await refresh();
+  expect(bar()).toBeNull();
+  await move("a");
+  expect(box().value).toBe("Half");
+  expect(posted).toEqual([]);
+});
+
+it("lets the person choose who looks at it when nobody is named, or somebody else than the one offered", async () => {
+  withReview = true;
+  await mount([task("a", givenBy("u-me")), task("b", { ...givenBy("u-ben"), order: 1 })]);
+  await move("a");
+  expect(bar()?.getAttribute("aria-label")).toBe("Ready for review. Who should look at it?");
+  expect(must(button("Tell them")).disabled).toBe(true);
+  await act(async () => must(bar()?.querySelector<HTMLElement>(".done-tell-who button")).click());
+  const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  expect(options().map((o) => o.textContent)).toEqual(["Asha", "Ben", "Cy"]); // never the reader
+  await act(async () => must(options()[2]).click());
+  await pause(450); // a press right after an offer came is not taken for one on it
+  expect(bar()?.getAttribute("aria-label")).toBe("Ready for review. Tell Cy?");
+  await press("Tell them");
+  expect(posted.map((c) => c.body)).toEqual(["Ready for review. @{u-cy}"]);
+  await move("b");
+  await press("Choose somebody other than Ben");
+  expect(bar()?.getAttribute("aria-label")).toBe("Ready for review. Who should look at it?");
+  expect(posted).toHaveLength(1);
+});
+
+it("does not ask for a review of a task taken out of Done, nor of someone who can only view", async () => {
+  withReview = true;
+  await mount([task("a", { ...givenBy("u-asha"), column: "done" })]);
+  await move("a", "ArrowLeft");
+  expect(tasks[0]?.column).toBe("review");
+  expect(bar()).toBeNull();
+});
+
+it("shows what to look at in the task while it is in Review", async () => {
+  withReview = true;
+  await mount([task("a", givenBy("u-asha")), task("b", { column: "review" })]);
+  posted = [{ id: "c1", taskId: "b", author: { id: "u-ben", name: "Ben" }, via: null, body: "Ready for review. @{u-me}\nOnly the numbers", createdAt: 5 }];
+  await act(async () => card("b").click());
+  await vi.waitFor(() => expect(root.querySelector(".done-note")?.textContent).toContain("What to look at"));
+  expect(root.querySelector(".done-note-words")?.textContent).toBe("Only the numbers");
 });

@@ -99,9 +99,9 @@ export function SavedAgentProgress({ c }: { c: Controller }) {
     <p>{progressStatusLabel[receipt.status]} · Sender-reported status, not live progress.</p>
     <p>Observed <Stamp ms={receipt.observedAt} /> · Shared <Stamp ms={receipt.sharedAt} /> · Expires <Stamp ms={receipt.expiresAt} /></p>
   </div>;
-  return <section aria-label="Saved Agent progress">
-    <form onSubmit={event => { event.preventDefault(); void open(); }}>
-      <label>Progress checkpoint ID <input type="text" value={input} maxLength={48} autoComplete="off"
+  return <section class="ag-doc" aria-label="Saved Agent progress" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+    <form style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }} onSubmit={event => { event.preventDefault(); void open(); }}>
+      <label class="lbl">Progress checkpoint ID <input class="inp" type="text" value={input} maxLength={48} autoComplete="off"
         onInput={event => { clear(); setInput(event.currentTarget.value); }} /></label>
       <Button type="submit" disabled={!valid || phase === "reading" || phase === "checking-revocation"} size="sm">Check saved status</Button>
     </form>

@@ -10,6 +10,8 @@ import { KIND_ICON, KIND_LABEL, MINUTE, addDays, daysBetween, expandEvents, isJo
 export const LAUNCHER_DAYS = 14;
 export const LAUNCHER_EVENTS = 60;
 const NOTES_MAX = 600;
+/** "In 5 min" and Join are right to the minute while the screen is open. */
+const SOON_EVERY = 60;
 
 // No locale is assumed: the worker may not have one.
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -55,5 +57,8 @@ export function nextScreen(events: Stored[], reveal: boolean, now = Date.now()):
     const title = dayName(o.value.start, now), item = eventItem(o, now, reveal), last = sections.at(-1);
     if (last?.title === title) last.items.push(item); else sections.push({ title, items: [item] });
   }
-  return { screen: "list", placeholder: "Search what's next", sections, empty: { title: "Nothing coming up", text: "The next two weeks are clear." } };
+  return {
+    screen: "list", placeholder: "Search what's next", sections, refreshEvery: SOON_EVERY,
+    empty: { title: "Nothing coming up", text: "The next two weeks are clear.", icon: "cal", action: { do: "form", title: "Add an event", icon: "plus", action: "schedule.event.type.v1", after: "refresh" } },
+  };
 }

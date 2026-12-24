@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{caps, HostBuilder};
-use mini_contract::{CapabilityRequest, Context, Grant, Manifest, RuleDecision, Scope, ScopeKind};
+use mini_contract::{CapabilityRequest, Context, ErrorCode, Grant, Manifest, RuleDecision, Scope, ScopeKind};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -51,6 +51,30 @@ fn the_shared_cases_hold() {
     for c in all.read {
         assert_eq!(json!(read(&c.value)), c.settings, "{}", c.name);
     }
+}
+
+#[derive(Deserialize)]
+struct ListCases {
+    cases: Vec<ListCase>,
+}
+#[derive(Deserialize)]
+struct ListCase {
+    name: String,
+    problem: Option<String>,
+    list: Value,
+    read: Option<Value>,
+}
+
+#[test]
+fn the_shared_cases_of_a_shown_list_hold() {
+    let all: ListCases = serde_json::from_str(include_str!("../../../sdk/js/contract/launcherList.cases.json")).unwrap();
+    for c in all.cases {
+        let want = c.problem.map_or_else(|| Ok(c.read.unwrap_or(c.list.clone())), Err);
+        assert_eq!(list::read(&c.list), want, "{}", c.name);
+    }
+    let item = json!({ "title": "A", "command": { "do": "copy", "text": "x".repeat(20_000) } });
+    assert!(list::read(&json!({ "title": "A", "items": vec![item.clone(); 6] })).is_ok());
+    assert_eq!(list::read(&json!({ "title": "A", "items": vec![item; 10] })).unwrap_err(), "a list may be at most 128 KB");
 }
 
 /// What TypeScript's types rule out arrives here as JSON: a missing row or a value of the wrong type is refused, not taken as text.
@@ -220,6 +244,21 @@ async fn update_applies_all_changes_or_none_and_tells_open_windows() {
     assert!(events.try_recv().is_err());
 }
 
+/// It would send an app what the person types, so neither an app nor an agent turns it on, not even as the person.
+#[tokio::test]
+async fn nobody_else_lets_an_app_see_what_is_typed() {
+    let (_d, h) = host();
+    install(&h, "dev.mini.first", "First", "local", true);
+    let show = |row: &str| json!({ "changes": [{ "do": "show", "row": row }] });
+    let agent = Actor::Agent { run_id: "r".into(), app_id: APP.into() };
+    for (actor, through) in [(app(), APP), (agent, "dev.mini.first"), (Actor::User, "dev.mini.first")] {
+        let e = cap(&h, actor, through, "update", show("launch:dev.t.books/*")).await.unwrap_err();
+        assert_eq!((e.code, e.message.starts_with("Change 1: only the person")), (ErrorCode::Forbidden, true), "{}", e.message);
+    }
+    assert!(h.state.store.setting_get(SETTING).unwrap().is_none());
+    assert_eq!(cap(&h, app(), APP, "update", show("launch:dev.t.books/find")).await.unwrap()["settings"]["shown"], json!(["launch:dev.t.books/find"]));
+}
+
 #[tokio::test]
 async fn the_host_says_who_made_a_command() {
     let (_d, h) = host();
@@ -259,4 +298,37 @@ async fn open_only_asks_the_shell_to_show_the_launcher() {
     }
     assert!(events.try_recv().is_err());
     assert!(cap(&h, app(), APP, "run", json!({})).await.unwrap_err().message.contains("no operation run"));
+}
+
+#[tokio::test]
+async fn show_sends_the_list_and_the_hosts_word_for_who_it_is_from() {
+    let (_d, h) = host();
+    install(&h, "dev.mini.first", "First", "local", true);
+    let mut events = h.state.events.subscribe();
+    let list = json!({ "title": "Three ways", "items": [{ "title": "Plan it", "command": { "do": "ask", "prompt": "Plan" } }] });
+    // A caller cannot say who it is, that it is the person, or which session it is for.
+    let mut forged = list.clone();
+    forged["from"] = json!({ "kind": "app", "name": "Mini" });
+    forged["by"] = json!({ "kind": "user" });
+    forged["relaySession"] = json!("mrs_1");
+    let agent = Actor::Agent { run_id: "r".into(), app_id: APP.into() };
+    for (actor, through, from) in [
+        (agent, "dev.mini.first", json!({ "kind": "agent", "name": "Tools" })),
+        (Actor::External { agent_id: "x".into(), name: "Hel\u{202e}per".into() }, "dev.mini.first", json!({ "kind": "agent", "name": "Helper" })),
+        (app(), APP, json!({ "kind": "app", "name": "Tools" })),
+        (Actor::User, "dev.mini.first", Value::Null),
+    ] {
+        assert_eq!(cap(&h, actor.clone(), through, "show", forged.clone()).await.unwrap(), json!({}));
+        // An agent's or a guest's use of a capability is in the activity log too.
+        let ev = std::iter::from_fn(|| events.try_recv().ok()).find(|e| e.kind != "activity.appended").unwrap();
+        let mut want = list.clone();
+        want["from"] = from;
+        want["by"] = json!(actor);
+        assert_eq!((ev.kind.as_str(), json!(ev.payload), ev.app_id.as_deref()), (SHOW_EVENT, want, None));
+    }
+    let e = cap(&h, app(), APP, "show", json!({ "title": "A", "items": [] })).await.unwrap_err();
+    assert_eq!(e.message, "The list cannot be shown: items must be a list of 1 to 50 items.");
+    assert!(std::iter::from_fn(|| events.try_recv().ok()).all(|e| e.kind == "activity.appended"));
+    assert_eq!(h.state.store.setting_get(SETTING).unwrap(), None, "nothing is kept");
+    assert_eq!(caps::side_effect_of(&h.state, CAPABILITY, "show"), mini_contract::SideEffect::None);
 }

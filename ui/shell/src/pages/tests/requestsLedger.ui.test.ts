@@ -93,7 +93,7 @@ describe("the toast after a decision on the Requests page", () => {
     expect(decide).toHaveBeenCalledWith("req_1", "allow_always", undefined);
     const [text, action] = lastToast();
     expect(text).toBe("Allowed, and a rule was added");
-    expect(action?.label).toBe("Open the Trust ledger");
+    expect(action?.label).toBe("See what you've allowed");
     expect(trust).not.toHaveBeenCalled();
     await act(async () => { action?.run(); });
     await flush();
@@ -161,9 +161,9 @@ describe("a decided request's card", () => {
     list = [decided()];
     await mount({ id: "req_1" });
     expect(root.textContent).toContain("Always allowed");
-    expect(button("Open the Trust ledger")).toBeTruthy();
+    expect(button("See what you've allowed")).toBeTruthy();
     expect(trust).not.toHaveBeenCalled();
-    await press("Open the Trust ledger");
+    await press("See what you've allowed");
     expect(trust).toHaveBeenCalledTimes(1);
     expect(settingsOpened()?.params).toMatchObject({ section: "agent", row: "trust", line: "rule:r9" });
     nothingChanged();
@@ -173,7 +173,7 @@ describe("a decided request's card", () => {
     list = [decided({ decision: "allow_task" })];
     trust.mockImplementation(async () => ({ lines: [] }));
     await mount({ id: "req_1" });
-    await press("Open the Trust ledger");
+    await press("See what you've allowed");
     const params = settingsOpened()?.params as Record<string, unknown> | undefined;
     expect(params).toMatchObject({ section: "agent", row: "trust" });
     expect(params && "line" in params).toBe(false);
@@ -185,7 +185,7 @@ describe("a decided request's card", () => {
       act(() => { render(null, root); });
       await mount({ id: "req_1" });
       expect(root.querySelector(".req-ledger")).toBeNull();
-      expect(button("Open the Trust ledger")).toBeUndefined();
+      expect(button("See what you've allowed")).toBeUndefined();
     }
     expect(trust).not.toHaveBeenCalled();
   });
@@ -195,7 +195,7 @@ describe("a decided request's card", () => {
     list = [decided()];
     await mount({ id: "req_1" });
     expect(root.textContent).toContain("Always allowed");
-    expect(button("Open the Trust ledger")).toBeUndefined();
+    expect(button("See what you've allowed")).toBeUndefined();
     expect(trust).not.toHaveBeenCalled();
   });
 });

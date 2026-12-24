@@ -70,7 +70,7 @@ describe("Send to… in the launcher", () => {
     expect(chooser.textContent).toContain("The whole note");
     expect(delivered).toEqual([]);
     await press("Enter");
-    await vi.waitFor(() => expect(delivered).toEqual([{ from: "dev.mini.notes", intent: "share.text", data: { title: "Roadmap", text: "The whole note" }, handler: handler.id }]));
+    await vi.waitFor(() => expect(delivered).toEqual([{ from: "dev.mini.notes", intent: "share.text", data: { title: "Roadmap", text: "The whole note", back: { view: "main", params: { noteId: "n1" } } }, handler: handler.id }]));
     expect(layout.value.items).toEqual([]);
   });
 
@@ -104,16 +104,50 @@ describe("Send to… in the launcher", () => {
     expect(menu().filter((t) => t?.startsWith("Send"))).toEqual([]);
   });
 
-  it("is left out while Mini is locked and in the floating launcher, which has no window for the chooser", async () => {
+  it("is left out while Mini is locked", async () => {
     const { sendToAction } = await import("./palette/sendTo");
     const it = { id: "clip:1", kind: "clipboard" as const, title: "x", data: { text: "x" } };
     const s = { typed: "", selection: null, actions: [], close: () => {} };
     expect(sendToAction(it, { ...s, off: false })).toMatchObject({ id: "send", title: "Send to…", key: "Mod+Shift+S" });
     expect(sendToAction(it, { ...s, off: true })).toBeNull();
-    await open("oat", true);
-    await press("k", { ctrlKey: true });
-    expect(menu().length).toBeGreaterThan(0);
-    expect(menu().filter((t) => t?.startsWith("Send"))).toEqual([]);
+  });
+
+  describe("in the floating launcher", () => {
+    const posted: { type: string; payload?: Record<string, unknown> }[] = [];
+    const sent = () => posted.filter((m) => m.type === "palette.dispatch").map((m) => m.payload);
+    beforeEach(() => { posted.length = 0; vi.stubGlobal("__MINI__", { desktop: true }); vi.stubGlobal("ipc", { postMessage: (m: string) => posted.push(JSON.parse(m)) }); });
+
+    it("asks the main window, naming the thing and nothing that is in it; the chooser there sends it", async () => {
+      await open("roadmap", true); await select("Roadmap");
+      await press("S", { ctrlKey: true, shiftKey: true });
+      expect(sent()).toEqual([{ kind: "send", hit: { id: expect.any(String), kind: "note", title: "Roadmap", appId: "dev.mini.notes", ref: "n1" } }]);
+      expect(intentAsk.value).toBeNull();
+      expect(invoke.mock.calls.map((c) => c[0].action)).not.toContain("notes.get.v1");
+      const { handlePaletteDispatch } = await import("./commands");
+      handlePaletteDispatch(must(sent()[0]));
+      await chooserUp();
+      expect(chooser.textContent).toContain("The whole note");
+      expect(delivered).toEqual([]);
+      await press("Enter");
+      await vi.waitFor(() => expect(delivered).toMatchObject([{ from: "dev.mini.notes", data: { text: "The whole note" } }]));
+    });
+
+    it("sends typed words the same way, and says so when they are too long for its message", async () => {
+      await open("buy oat milk", true); await select("Save as a note");
+      await press("S", { ctrlKey: true, shiftKey: true });
+      expect(sent()).toEqual([{ kind: "send", words: { text: "buy oat milk", from: "the launcher" } }]);
+      const { sendToAction } = await import("./palette/sendTo");
+      const close = vi.fn(), row = sendToAction({ id: "clip:1", kind: "clipboard", title: "x", data: { text: "x" } }, { off: false, typed: "", selection: null, actions: [], close, post: () => false });
+      row?.run();
+      expect(close).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing for a message that does not name a thing the launcher can send", async () => {
+      const { runSendPayload } = await import("./palette/sendTo");
+      for (const p of [{}, { hit: { id: "x" } }, { hit: { id: "recipe:1", kind: "recipe", title: "R", appId: "dev.mini.notes" } }, { words: { text: "  " } }]) await runSendPayload({ kind: "send", ...p });
+      expect(intentAsk.value).toBeNull();
+      expect(delivered).toEqual([]);
+    });
   });
 
   it("reads nothing before it is asked to: moving onto the row and opening the menu do not fetch the note", async () => {

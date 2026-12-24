@@ -70,12 +70,12 @@ export const paperMenuRows = (item: ViewItem): number => (!labPaper.value ? 0 : 
 export function PaperMenuItems({ item, onClose }: { item: ViewItem; onClose: () => void }) {
   if (!labPaper.value) return null;
   // A pane lent into this room is not this room's to pass on: only "What crossed".
-  if (borrowed.value.has(item.id)) return <><MenuSep /><MenuItem icon="history" onClick={() => { onClose(); crossedOpen.value = true; }}>What crossed</MenuItem></>;
+  if (borrowed.value.has(item.id)) return <><MenuSep /><MenuItem icon="history" onClick={() => { onClose(); crossedOpen.value = true; }}>Lent and copied panes</MenuItem></>;
   return (
     <>
       <MenuSep />
-      <MenuItem icon="users" onClick={() => { onClose(); passDialogFor.value = { pane: { key: item.id, appId: item.appId, viewId: item.viewId, title: paneName(item) }, params: item.params }; }}>Pass this pane…</MenuItem>
-      <MenuItem icon="history" onClick={() => { onClose(); crossedOpen.value = true; }}>What crossed</MenuItem>
+      <MenuItem icon="users" onClick={() => { onClose(); passDialogFor.value = { pane: { key: item.id, appId: item.appId, viewId: item.viewId, title: paneName(item) }, params: item.params }; }}>Lend or copy this pane…</MenuItem>
+      <MenuItem icon="history" onClick={() => { onClose(); crossedOpen.value = true; }}>Lent and copied panes</MenuItem>
     </>
   );
 }
@@ -163,7 +163,7 @@ function PassDialog() {
   const at = spot ? { spot: spot.spot, ...(spot !== spots[0] ? { where: spot.label } : {}) } : {};
   const pickWho = (h: Holder) => { setWho(h); setMsg(null); setSpotPick(null); };
   const blocked = standing.given ? `You gave this pane to ${standing.given.holder.name}. It is theirs now.`
-    : standing.lend && mode !== "copy" ? `Lent to ${standing.lend.holder.name} now. End the lend in What crossed first, or send a copy.` : null;
+    : standing.lend && mode !== "copy" ? `Lent to ${standing.lend.holder.name} now. End the lend in Lent and copied panes first, or send a copy.` : null;
 
   const go = () => {
     if (!who || busy.current) return;
@@ -201,7 +201,7 @@ function PassDialog() {
     const r = recordPass({ pane: d.pane, mode, holder: who, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy, params: d.params }, now);
     if (!r.ok) { setMsg(r.message); return; }
     close();
-    toast(`${MODE_WORDS[mode].verb} ${r.pass.pane.title} to ${who.name}. Nothing was sent: this is a preview.`, { icon: "users", private: true, action: "What crossed", onAction: () => { crossedOpen.value = true; } });
+    toast(`${MODE_WORDS[mode].verb} ${r.pass.pane.title} to ${who.name}. Nothing was sent: this is a preview.`, { icon: "users", private: true, action: "Lent and copied panes", onAction: () => { crossedOpen.value = true; } });
   };
 
   /**
@@ -322,7 +322,7 @@ function PassDialog() {
   );
 }
 
-const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 function when(t: number, now: number): string {
   const a = new Date(t), b = new Date(now);
   return a.toDateString() === b.toDateString() ? clock(t) : `${a.toLocaleDateString([], { day: "numeric", month: "short" })}, ${clock(t)}`;
@@ -377,10 +377,10 @@ function CrossedPanel() {
   return (
     <div ref={backdrop} class="sl-modal" data-mle-ui="">
       <div ref={box} class="sl-dialog" role="dialog" aria-modal="true" onKeyDown={(e) => { if (e.key === "Escape") close(); }} aria-labelledby="pp-x-t" aria-describedby="pp-x-preview">
-        <h2 id="pp-x-t">What crossed</h2>
+        <h2 id="pp-x-t">Lent and copied panes</h2>
         <div id="pp-x-preview" class="pp-preview">{PREVIEW_LINE}</div>
         {view.log.length ? (
-          <ol class="pp-log" aria-label="What crossed">
+          <ol class="pp-log" aria-label="Lent and copied panes">
             {view.log.map((e) => {
               const p = byId.get(e.passId);
               const lend = p && isActiveLend(p, now) ? p : undefined;

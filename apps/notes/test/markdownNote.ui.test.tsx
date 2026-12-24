@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { extractTags } from "../src/core";
 import { Markdown } from "../src/markdown";
 
 const host = document.createElement("div");
@@ -33,6 +34,20 @@ describe("a done task", () => {
     const md = await draw("- [x] Paint docs- #work\n- [x] #home Paint **the** docs #work and send it\n- [x] #home\n- [ ] Open #work");
     expect(struck(md)).toEqual(["Paint docs-", "Paint the docs", "and send it"]);
     expect([...md.querySelectorAll(".md-task-text")].map((t) => t.textContent)).toEqual(["Paint docs- #work", "#home Paint the docs #work and send it", "#home", "Open #work"]);
+  });
+});
+
+describe("the tags of a note", () => {
+  it("are the ones the preview draws, whatever stands around them", async () => {
+    const bits = ["word", "**bold**", "`#code`", "[[Plan #in]]", "[[a|#shown]]", "[see #label](https://x.y/#z)", "[x](https://x.y/?q=#z)", "https://a.b/?q=#url", "#tag", "(#work/q3)", "**#Bold**", "~~#gone~~", "[", "]", "|", "é"];
+    let seed = 7;
+    const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (let i = 0; i < 400; i++) {
+      const text = ["", "- ", "> ", "## ", "- [x] "][i % 5] + Array.from({ length: 1 + Math.floor(random() * 6) }, () => bits[Math.floor(random() * bits.length)]).join(" ");
+      render(<Markdown text={text} onTag={() => {}} />, host);
+      const drawn = new Set([...host.querySelectorAll(".md-tag")].map((t) => t.textContent?.slice(1).toLowerCase()));
+      expect([...extractTags(text)].sort(), text).toEqual([...drawn].sort());
+    }
   });
 });
 

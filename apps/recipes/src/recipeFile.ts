@@ -8,14 +8,18 @@
 // What a step can do is always the host's word (`reviewRecipe` is handed the host's own list), never the file's.
 //
 // Pure: no DOM, nothing stored, nothing called.
-import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, mayRun, newId, slugify, validateRecipe } from "./core";
+import { type Mode, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, APP_ID, APP_INFO, BOT_TRIGGER, STEP_EVENT, allowed, mayRun, newId, OWN_THINGS, slugify, validateRecipe } from "./core";
 import { listedOf, practiceRight } from "./practice";
+import { type QuestionInput, answerWords, isQuestion } from "./question";
 import { eachAsks, eachLong, whenWords } from "./stepEach";
 import { hidesValue, keyLabel, keyWords, maskSecrets, secretKey, secretPair } from "./readable";
 
 export const FILE_FORMAT = "mini.recipe";
-/** 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way. */
-export const FILE_VERSION = 2;
+/**
+ * 2 (since 2026-12-24) only for a recipe with a step's `each` or `when`: an older Mini would drop them and run it another way.
+ * 3 only for one with a question to the person (question.ts), which an older Mini could not ask.
+ */
+export const FILE_VERSION = 3;
 export const FILE_ENDING = ".mini-recipe.json";
 /** A recipe at every limit of `validateRecipe` is well under this. */
 export const MAX_FILE_BYTES = 256 * 1024;
@@ -45,9 +49,9 @@ export interface RecipeFile {
 
 /** The values a file would carry for the recipe's inputs, for the person to look over first. */
 export const fileDefaults = (recipe: Recipe): { label: string; value: string }[] =>
-  recipe.inputs.filter((i) => i.default && i.type !== "note" && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
+  recipe.inputs.filter((i) => i.default && !OWN_THINGS.has(i.type) && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
 
-const secretInput = (i: RecipeInput): boolean => secretKey(i.name) || secretKey(i.label);
+export const secretInput = (i: RecipeInput): boolean => secretKey(i.name) || secretKey(i.label);
 
 /** "Digest: May/June" → "Digest May June.mini-recipe.json", a name every system takes. */
 export function recipeFileName(title: string): string {
@@ -55,7 +59,9 @@ export function recipeFileName(title: string): string {
   return `${[...base].slice(0, 60).join("").trim() || "Recipe"}${FILE_ENDING}`;
 }
 
-export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): RecipeFile {
+/** `reader`: what the person at the other end does with it, for what is said of the things left out. */
+export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: string }): RecipeFile {
+  const reader = o.reader ?? "opens the file";
   const left: string[] = [];
   const say = (s: string) => { if (!left.includes(s)) left.push(s); };
   const words = (text: string, where: string): string => {
@@ -65,14 +71,15 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): Recipe
   };
   const inputs = recipe.inputs.map((i) => {
     const secret = !!i.default && secretInput(i);
-    const own = !!i.default && i.type === "note"; // a note's id means nothing to anyone else
-    if (own) say(`The note chosen for “${i.label}”, which is yours alone. Whoever opens the file picks one of theirs.`);
+    const own = !!i.default && OWN_THINGS.has(i.type); // an id means nothing to anyone else
+    if (own) say(`The ${i.type} chosen for “${i.label}”, which is yours alone. Whoever ${reader} picks one of theirs.`);
     else if (secret) say(`The value filled in for “${i.label}”, which looks like a password or key.`);
     return {
       name: i.name, label: words(i.label, `the input “${i.name}”`), type: i.type, ...(i.required ? { required: true } : {}),
       ...(o.defaults && i.default && !secret && !own ? { default: words(i.default, `the value of “${i.label}”`) } : {}),
       ...(i.options ? { options: i.options.map((x) => words(x, `the input “${i.name}”`)) } : {}),
       ...(i.placeholder ? { placeholder: words(i.placeholder, `the input “${i.name}”`) } : {}),
+      ...(i.multiline ? { multiline: true } : {}),
     };
   });
   const steps = recipe.steps.map((s, n) => {
@@ -82,8 +89,8 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): Recipe
       if (key && set && !(typeof v === "string" && WHOLE_TEMPLATE.test(v))) {
         const id = OWN_ID.test(keyWords(key).join(""));
         if (id) {
-          if (s.action === BOT_TRIGGER) say(`The Bot that ${at} starts. Whoever opens the file picks one of theirs.`);
-          else say(`“${keyLabel(key)}” in ${at}, which is yours alone. Whoever opens the file fills in their own.`);
+          if (s.action === BOT_TRIGGER) say(`The Bot that ${at} starts. Whoever ${reader} picks one of theirs.`);
+          else say(`“${keyLabel(key)}” in ${at}, which is yours alone. Whoever ${reader} fills in their own.`);
           return Array.isArray(v) ? [] : "";
         }
         if (secretKey(key) && hidesValue(key, v)) { say(`“${keyLabel(key)}” in ${at}, which looks like a password or key.`); return Array.isArray(v) ? [] : isRecord(v) ? {} : ""; }
@@ -102,7 +109,7 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): Recipe
   });
   const out = {
     format: FILE_FORMAT,
-    version: recipe.steps.some((s) => s.each || s.when) ? FILE_VERSION : 1,
+    version: recipe.steps.some(isQuestion) ? FILE_VERSION : recipe.steps.some((s) => s.each || s.when) ? 2 : 1,
     recipe: {
       title: words(recipe.title, "the title"), description: words(recipe.description, "the description"), icon: recipe.icon, category: recipe.category, mode: recipe.mode,
       inputs, steps, prompt: words(recipe.prompt, "what the agent is asked"), apps: recipe.apps, actions: recipe.actions,
@@ -128,7 +135,7 @@ const shows = (c: string | undefined): boolean => !!c && !/\s/.test(c) && !ONE_U
  * The two joiners stay between two characters that show, because several languages and emoji are written with them, and so
  * does the mark for how an emoji or a Mongolian letter is drawn. More than one in a row can only be hiding something.
  */
-function seen(text: string): string {
+export function seen(text: string): string {
   return text.replace(UNSEEN, (c: string, at: number) => {
     if (DRAWN.test(c)) return c;
     const before = text.slice(Math.max(0, at - 2), at);
@@ -178,7 +185,7 @@ export function readRecipeFile(text: string): OpenedRecipe {
     icon: typeof f.icon === "string" && /^[a-z0-9-]{1,32}$/.test(f.icon) ? f.icon : "wand",
     mode: f.mode === "full" ? "ask" : f.mode,
     apps: f.apps, actions: f.actions,
-    inputs: list(f.inputs).map((i) => (isRecord(i) ? { name: i.name, label: oneLine(i.label), type: i.type, required: i.required, default: i.default, placeholder: oneLine(i.placeholder), options: list(i.options).map((o) => String(oneLine(o)).slice(0, 200)) } : i)),
+    inputs: list(f.inputs).map((i) => (isRecord(i) ? { name: i.name, label: oneLine(i.label), type: i.type, required: i.required, default: i.default, placeholder: oneLine(i.placeholder), multiline: i.multiline, options: list(i.options).map((o) => String(oneLine(o)).slice(0, 200)) } : i)),
     // A Bot is the person's own: which one a step starts is never taken from a file.
     steps: list(f.steps).map((s, n) => {
       if (!isRecord(s)) return s;
@@ -220,9 +227,9 @@ export interface ReviewAction { id: string; appId: string; appName?: string; tit
 
 /**
  * What a step can do: the host's word for it, or `claims` (its app says it only reads, which nobody checked), `bot` (starts
- * one), `unknown` (the host doesn't say), `missing` (not listed).
+ * one), `question` (asks the person, and calls no app), `unknown` (the host doesn't say), `missing` (not listed).
  */
-export type ReviewDoes = SideEffect | "claims" | "bot" | "unknown" | "missing";
+export type ReviewDoes = SideEffect | "claims" | "bot" | "question" | "unknown" | "missing";
 
 export const DOES_WORDS: Record<ReviewDoes, string> = {
   none: "Only reads",
@@ -231,6 +238,7 @@ export const DOES_WORDS: Record<ReviewDoes, string> = {
   external: "Sends something outside Mini",
   destructive: "Deletes or replaces something",
   bot: "Starts a Bot",
+  question: "Asks you a question and waits for your answer",
   unknown: "Mini doesn’t say what this step changes",
   missing: "No app here can do this step, so a run stops here",
 };
@@ -281,6 +289,10 @@ export function reviewRecipe(recipe: Recipe, actions: readonly ReviewAction[]): 
     return l.side === "none" && practiceRight(id, l) !== "read" ? "claims" : l.side;
   };
   const steps = recipe.steps.map((s): ReviewStep => {
+    if (isQuestion(s)) {
+      const q = s.input as unknown as QuestionInput;
+      return { title: q.question, action: s.action, does: "question", notes: s.when ? [`Runs ${whenWords(s.when, recipe.inputs)}`] : [], rows: [{ label: "Answer", value: answerWords(q) }, ...(q.start ? [{ label: "Starts with", value: q.start }] : [])] };
+    }
     const d = does(s.action);
     const title = byId.get(s.action)?.title?.trim() || s.action;
     const side = sides.get(s.action);

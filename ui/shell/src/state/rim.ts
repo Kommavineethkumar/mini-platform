@@ -18,7 +18,7 @@ export const RIM_ICON: Record<RimKind, string> = { needs: "hand", listening: "mi
 /** How strong the light is. Whisper is the default: the design warns that a rim can feel like a siren. */
 export type RimStrength = "whisper" | "clear";
 export const RIM_STRENGTHS: readonly RimStrength[] = ["whisper", "clear"];
-export const RIM_STRENGTH_LABEL: Record<RimStrength, string> = { whisper: "Whisper", clear: "Clear" };
+export const RIM_STRENGTH_LABEL: Record<RimStrength, string> = { whisper: "Faint", clear: "Bright" };
 export const RIM_PREFS_KEY = "mini.rim.v1";
 export interface RimPrefs { strength: RimStrength }
 export const RIM_PREFS_DEFAULT: RimPrefs = { strength: "whisper" };

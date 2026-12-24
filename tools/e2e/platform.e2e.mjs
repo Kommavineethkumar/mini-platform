@@ -165,7 +165,7 @@ try {
     const actions = (Array.isArray(r.json) ? r.json : r.json.actions).filter((a) => a.appId === APP);
     const effect = Object.fromEntries(actions.map((a) => [a.id, a.sideEffect]));
     assert.equal(effect["platform.guide.v1"], "none");
-    assert.equal(effect["platform.command.run.v1"], "destructive");
+    for (const id of ["platform.command.run.v1", "platform.command.online.v1", "platform.command.outside.v1"]) assert.equal(effect[id], "destructive", id);
     assert.equal(effect["platform.web.fetch.v1"], "external");
     assert.equal(effect["platform.text.shorten.v1"], "external");
     assert.ok(actions.length >= 20, `only ${actions.length} actions`);
@@ -246,6 +246,24 @@ try {
     assert.match(text, new RegExp(AGENT_NAME));
   });
 
+  await check("command run is held to the workspace folder, or refused; only the outside command reaches past it", async () => {
+    const profile = join(dirname(host.workspace), "profile"), secret = join(profile, "runtime.json");
+    const peek = { command: "cat", args: [secret] };
+    if (process.platform !== "linux" && process.platform !== "darwin") {
+      const e = await t.refusal("platform.command.run.v1", peek);
+      assert.match(e.message, /cannot limit what a command reaches/);
+      return;
+    }
+    const held = await t.out("platform.command.run.v1", peek);
+    assert.notEqual(held.code, 0, "a held-in command read Mini's own files");
+    assert.equal(held.stdout, "");
+    const call = `fetch(${JSON.stringify(host.url)}).then(() => console.log("reached"), () => console.log("held"))`;
+    assert.equal((await t.out("platform.command.run.v1", { command: "node", args: ["-e", call] })).stdout.trim(), "held");
+    assert.equal((await t.out("platform.command.outside.v1", { command: "node", args: ["-e", call] })).stdout.trim(), "reached");
+    assert.equal((await t.out("platform.command.outside.v1", peek)).code, 0);
+    assert.ok(t.approved.includes("platform.command.outside.v1"), "reaching further was not asked about");
+  });
+
   await check("reminders: set, list (a real schedule entry), fire by hand, remove", async () => {
     const made = await t.out("platform.reminder.set.v1", { id: "water", text: "Drink water", every: "30m" });
     assert.equal(made.id, "water");
@@ -285,6 +303,7 @@ try {
     assert.match(e.message, /Change 2: row must be/);
     assert.deepEqual((await t.out("platform.launcher.get.v1", {})).settings.commands, [command]);
     assert.deepEqual(await t.out("platform.launcher.open.v1", { row: "own:plan" }), { shown: true });
+    assert.deepEqual(await t.out("platform.launcher.show.v1", { title: "Two ways", items: [{ title: "Plan", command: { do: "ask", prompt: "Plan" } }, { title: "Copy", command: { do: "copy", text: "x" } }] }), { shown: true });
     assert.deepEqual((await t.out("platform.launcher.update.v1", { changes: [{ do: "remove", id: "plan" }] })).settings, { aliases: {}, hidden: [], shown: [], pins: [], commands: [] });
   });
 

@@ -14,6 +14,7 @@ const CONTROLS: Record<string, string[]> = {
   "apps/notes/src/shelf/shelf.css": [".notes .rail-row"],
   "apps/notes/src/styles.css": [".notes .notes-head .collab-pill", ".notes .list-head .inp", ".notes .list-head .ib"],
   "apps/reader/src/styles.css": [".path-field", ".shortcuts-open"],
+  "apps/tables/src/styles.css": [".file", ".find .inp", ".find-x", ".sheets-more", ".files-x", ".start-more"],
   "apps/terminal/src/styles.css": [".term .acts .ib", ".term .tab"],
 };
 /** The first rule written for exactly this selector. */
@@ -50,7 +51,8 @@ describe("a narrow window at the largest text size", () => {
     expect(rule(read("sysmon"), ".kv")).toContain("minmax(0, 1fr)");
     expect(rule(read("sysmon"), ".kv dd")).toMatch(/overflow-wrap:\s*anywhere/);
   });
-  it("Schedule stacks the day's name over its number", () => {
-    expect(read("schedule")).toMatch(/@container sched-app \(max-width: 420px\) \{\s*\.schedule-app \.day-head \{[^}]*column/);
+  it("Schedule stacks the day's name over its number, sooner with larger text, and its hours keep their whole time", () => {
+    expect(rule(read("schedule"), ".schedule-app .grid")).toMatch(/--gutter:\s*calc\(58px \* max\(1, var\(--text-scale/);
+    expect(read("schedule")).toMatch(/@container sched-grid \(max-width: 40em\) \{\s*\.schedule-app [^{]*\.day-head \{[^}]*column/);
   });
 });

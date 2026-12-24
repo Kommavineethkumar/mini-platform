@@ -1,0 +1,275 @@
+// "See your notes as cards" (labs, setting `labsCards`): the choice beside the list's order, the cards in the place of the list
+// and the editor, and what comes back when a note is closed again. App hands this what the list shows and the guards it already
+// keeps. With the switch off nothing is read, drawn or listened for.
+import type { ComponentChildren, ComponentType } from "preact";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, Skeleton, Waiting, onFrameHidden, settle } from "@mini/kit";
+import { hasTag, kindOf, type NoteKind, type NoteView } from "../core";
+import { useLabSwitch } from "../labSwitch";
+import type { Picking } from "../picknotes/usePickNotes";
+import { matchesQuick, type QuickFilter } from "../quickFilters";
+import type { Todo } from "../todos/model";
+import type { Announce, NotesRefs, Ref, Sel } from "../ui/types";
+import type { NoteRowPeer } from "./CardView";
+import type { CardGridProps } from "./CardGrid";
+import { GROUP_LABEL, groupByOf, groupCards, idOf, plain, sortCards, type Block, type GroupBy } from "./model";
+import { useOlder } from "./useOlder";
+import "./cards.css";
+
+export const CARDS_LAB = "labsCards";
+/** Whether this workspace's notes are shown as cards, and how they are grouped. On this device. */
+export const VIEW_KEY = "cards:view";
+/** The most a search answers. */
+const FOUND = 100;
+
+export interface CardsHost {
+  sel: Sel; notes: NoteView[] | null; shown: NoteView[] | null; trash: NoteView[] | null;
+  query: string; kind: NoteKind | null; tag: string | null; quick: QuickFilter | null;
+  /** Trash or another app's things are in the list's place. */
+  blocked: boolean;
+  /** A page (To-dos, Tags…) is open: it stands beside the list, as always. */
+  aside: boolean;
+  /** The notes are the person's own on this device, not a team's. */
+  own: boolean;
+  readOnly: boolean; compact: boolean; loading: boolean;
+  sort: "recent" | "title"; toggleSort: () => Promise<void>;
+  first?: { label: string; color?: string; items: readonly NoteView[] };
+  rootRef: Ref<HTMLElement | null>; scroller: Ref<HTMLDivElement | null>;
+  back: () => Promise<boolean>; composing: () => boolean;
+  tick: (todo: Todo, done: boolean) => Promise<string | null>;
+  /** Close the page beside the list. */
+  closeAside: () => void;
+  /** A search is on its way: its answer is not here yet. */
+  searching: boolean;
+  /** Another Undo is about to be offered: the one before it is over. */
+  undoing: () => void;
+  announce: Announce;
+}
+
+/** Where the person was among the cards, kept while a note stands in their place. */
+export interface Spot { key: string; top: number; /** The card's place on the screen when it was pressed. */ from?: { x: number; y: number }; returning: boolean }
+
+export interface Cards {
+  /** The notes are shown as cards here, also while one of them is open. */
+  on: boolean;
+  /** The cards are on the screen now. */
+  shown: boolean;
+  /** For the list's header; absent with the switch off. */
+  head: { wide: boolean; toggle: ComponentChildren; arrange: ComponentChildren } | undefined;
+  /** The notes of the cards in the order they stand, or null when there are none to pick. */
+  rows: NoteView[] | null;
+  /** Every note is among them: none is older than what was read. */
+  whole: boolean;
+  /** Lays the rows and filters above the list side by side, where the cards have the width for it. */
+  strip: (children: ComponentChildren) => ComponentChildren;
+  /** In the list's place; `list` is what stands there when there is no card to show. */
+  body: (list: ComponentChildren, draw: { pick: Picking | undefined; onPick: (n: NoteView, trash: boolean) => void; peers: Map<string, NoteRowPeer>; changed: ReadonlySet<string> }) => ComponentChildren;
+  undo: () => boolean; forget: () => void;
+}
+
+let Grid: ComponentType<CardGridProps> | undefined;
+/** The cards' code comes when they are first shown. */
+function useGrid(wanted: boolean): ComponentType<CardGridProps> | undefined {
+  const [, drawn] = useState(false);
+  useEffect(() => {
+    if (!wanted || Grid) return;
+    let live = true;
+    import("./CardGrid").then((m) => { Grid = m.CardGrid; if (live) drawn(true); }, () => { /* the next time they are shown asks again */ });
+    return () => { live = false; };
+  }, [wanted]);
+  return Grid;
+}
+
+export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: CardsHost): Cards {
+  const lab = useLabSwitch(CARDS_LAB), withPictures = useLabSwitch("labsPictures") && lab;
+  const { sel, notes, shown, query, kind, tag, quick, sort } = host;
+  const ws = workspace.current;
+  const [view, setView] = useState<{ ws: string | undefined; on: boolean; by: GroupBy }>({ ws, on: false, by: "day" });
+  const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const mine = view.ws === ws ? view : { ws, on: false, by: "day" as const };
+  useEffect(() => {
+    if (!lab) return;
+    let live = true;
+    mini.kv.get<{ on?: unknown; by?: unknown }>(VIEW_KEY, ws).then((v) => { if (live && ws === workspace.current) setView({ ws, on: v?.on === true, by: groupByOf(v?.by) }); }, () => { /* the list, as always */ });
+    return () => { live = false; };
+  }, [lab, ws]);
+  const keep = (next: { on: boolean; by: GroupBy }) => {
+    setView({ ws, ...next });
+    mini.kv.set(VIEW_KEY, next, ws).catch(() => { /* it holds until Notes is closed */ });
+  };
+
+  const active = lab && mine.on && !host.blocked, on = active && !host.aside, wide = on && sel.kind === "none";
+  const looked = query.trim(), by = mine.by;
+  const Page = useGrid(wide);
+  const past = useOlder(active && host.own, notes, workspace);
+  // Another order than the newest first needs every note before it can say what comes where.
+  const needsAll = wide && past.more && !looked && (by !== "day" || sort === "title");
+  useEffect(() => { if (needsAll) past.want(); }, [needsAll]);
+
+  /**
+   * A note that was opened from its card or ticked on it keeps its place, though it is the newest now: the person comes back to
+   * where they were. It moves to where it belongs the next time the cards are looked at afresh.
+   */
+  const [held, setHeld] = useState<ReadonlyMap<string, number>>(NO_HELD);
+  const look = JSON.stringify([active, ws, looked, kind, tag, quick, by, sort]);
+  useEffect(() => { setHeld((h) => (h.size ? NO_HELD : h)); }, [look]);
+  const editing = useRef(false);
+  editing.current = sel.kind !== "none";
+  useEffect(() => { if (active) return onFrameHidden((hidden) => { if (hidden && !editing.current) setHeld((h) => (h.size ? NO_HELD : h)); }); }, [active]);
+  const heldNow = useRef(held);
+  heldNow.current = held;
+  const hold = (n: NoteView) => { if (!heldNow.current.has(n.id)) setHeld((h) => (h.has(n.id) ? h : new Map(h).set(n.id, n.updatedAt))); };
+
+  const made = useMemo(() => {
+    if (!wide || !shown) return null;
+    // A search ranks its answer itself.
+    if (looked) return { groups: [{ id: "found", label: "", items: shown }], rows: shown };
+    const rank = (n: NoteView) => held.get(n.id) ?? n.updatedAt;
+    let all: readonly NoteView[] = shown;
+    if (past.notes.size) {
+      const listed = new Set(notes?.map((n) => n.id)), gone = new Set(host.trash?.map((n) => n.id));
+      all = [...shown, ...[...past.notes.values()].filter((n) => !listed.has(n.id) && !gone.has(n.id) && (!kind || kindOf(n) === kind) && (!tag || hasTag(n, tag)) && matchesQuick(n, quick))];
+    }
+    const { first } = host;
+    const groups = groupCards(sortCards(all, sort, rank, !host.own), { by, now: Date.now(), sort, rank, ...(first ? { first: { label: first.label, ...(first.color ? { color: first.color } : {}), ids: new Set(first.items.map((n) => n.id)) } } : {}) });
+    // Under two tags a note has two cards, and is still one note to pick.
+    return { groups, rows: by === "tag" ? [...new Set(groups.flatMap((g) => g.items))] : groups.flatMap((g) => g.items) };
+  }, [wide, shown, notes, host.trash, past.notes, held, looked, by, sort, kind, tag, quick, host.own, host.first]);
+
+  // While a search is on its way the cards of a moment ago stay, set back, so that typing does not make the page blink; and
+  // while a note is open they are not worked out again with each of its saves.
+  const before = useRef(made);
+  if (made || !active || (wide && !host.searching)) before.current = made;
+  const cards = before.current;
+
+  // ---- to a note and back
+  const spot = useRef<Spot>({ key: "", top: 0, returning: false });
+  useEffect(() => { spot.current = { key: "", top: 0, returning: false }; }, [look]);
+  const was = useRef(wide);
+  useLayoutEffect(() => {
+    const opened = was.current && !wide && on, at = spot.current;
+    was.current = wide;
+    if (sel.kind === "note" && idOf(at.key) !== sel.id && on) { at.key = `\n${sel.id}`; at.from = undefined; }
+    if (on && !wide) at.returning = true;
+    const page = opened ? host.rootRef.current?.querySelector<HTMLElement>(".editor") : null;
+    if (page) growFrom(page, at.from, .95);
+  }, [on, wide, sel]);
+  const { back, composing } = host;
+  const leave = useRef({ back, composing });
+  leave.current = { back, composing };
+  useEffect(() => {
+    if (!on || wide) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || leave.current.composing()) return;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (el?.closest('[role="dialog"], [role="menu"], [role="listbox"], [data-own-escape], input, select')) return;
+      e.preventDefault();
+      // Out of the words first, so that an Escape meant for them never takes the note away.
+      const button = el instanceof HTMLTextAreaElement ? host.rootRef.current?.querySelector<HTMLElement>('.editor .bar [aria-label="Back to notes"]') : null;
+      if (button) button.focus(); else void leave.current.back();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [on, wide]);
+
+  // ---- a to-do ticked on its card, through the save the To-dos page uses
+  const last = useRef<{ todo: Todo; done: boolean; ws: string | undefined } | null>(null);
+  const busy = useRef(new Set<string>());
+  const change = async (todo: Todo, done: boolean, undo: boolean) => {
+    if (busy.current.has(todo.noteId)) return;
+    busy.current.add(todo.noteId);
+    try {
+      const why = await host.tick(todo, done);
+      if (why) { host.announce(why); mini.ui.toastError(why); return; }
+      const words = `${done ? "Ticked" : "Unticked"} “${short(todo.shown)}”`;
+      host.announce(`${words}.`);
+      if (undo) return;
+      host.undoing();
+      last.current = { todo, done, ws: workspace.current };
+      mini.ui.toast(words, "Undo");
+    } finally { busy.current.delete(todo.noteId); }
+  };
+  const tick = useCallback((n: NoteView, b: Extract<Block, { k: "task" }>, done: boolean) => {
+    hold(n);
+    void run.current({ key: `${n.id}:${b.line}`, noteId: n.id, note: n.title, line: b.line, text: b.raw, shown: plain(b.text), due: null }, done, false);
+  }, []);
+  const run = useRef(change);
+  run.current = change;
+  const canTick = !host.readOnly;
+
+  const place = useCallback((key: string, from: { x: number; y: number } | undefined, top: number) => { spot.current = { key, from, top, returning: true }; }, []);
+  const press = useRef<(n: NoteView, trash: boolean) => void>(() => {});
+  const open = useCallback((n: NoteView) => { hold(n); press.current(n, false); }, []);
+
+  // A search has an order of its own.
+  const arrange = wide && !looked && <>
+    {host.compact
+      ? <IconButton icon="sliders" label="Arrange the cards" haspopup="menu" expanded={!!menu} onClick={(e) => openMenu(e)} />
+      : <Button kind="ghost" icon="sliders" class="cards-by" haspopup="menu" expanded={!!menu} label={`Arrange the cards, now by ${GROUP_LABEL[by].toLowerCase()}`} onClick={(e) => openMenu(e)}>{`By ${GROUP_LABEL[by].toLowerCase()}`}<Icon name="down" size={12} /></Button>}
+    {menu && <Popover x={menu.x} y={menu.y} width={200} label="Arrange the cards" onClose={() => setMenu(undefined)}>
+      <div class="cap cards-cap" aria-hidden="true">Group by</div>
+      {(["day", "tag", "kind"] as const).map((g) => <MenuItem key={g} icon={GROUP_ICON[g]} check={by === g} onClick={() => { setMenu(undefined); keep({ on: true, by: g }); host.announce(`Grouped by ${GROUP_LABEL[g].toLowerCase()}.`); }}>{GROUP_LABEL[g]}</MenuItem>)}
+      <MenuSep />
+      <div class="cap cards-cap" aria-hidden="true">Sort by</div>
+      {(["recent", "title"] as const).map((s) => <MenuItem key={s} icon={s === "recent" ? "clock" : "doc"} check={sort === s} onClick={() => { setMenu(undefined); if (sort !== s) void host.toggleSort(); }}>{s === "recent" ? "Most recent" : "Title"}</MenuItem>)}
+    </Popover>}
+  </>;
+  const openMenu = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); };
+  const flip = async () => {
+    const next = !on;
+    // The cards take the whole pane: what stands beside the list is saved and closed first.
+    if (next && selRef.current.kind !== "none" && !await back()) return;
+    if (next) host.closeAside();
+    keep({ on: next, by });
+    host.announce(next ? "Showing your notes as cards." : "Showing your notes as a list.");
+  };
+
+  return {
+    on, shown: wide,
+    head: lab ? { wide, arrange, toggle: <IconButton key="cards" icon="grid" label="Show as cards" pressed={on} active={on} onClick={() => void flip()} /> } : undefined,
+    rows: active ? cards?.rows ?? null : null,
+    whole: !past.more,
+    strip: (children) => (wide ? <div class="cards-strip">{children}</div> : children),
+    body: (list, draw) => {
+      if (!wide) return list;
+      press.current = draw.onPick;
+      if (host.loading || (cards && !Page)) return <CardsWaiting />;
+      // Nothing among the listed notes, but older ones are still to be looked through: that is the cards' to say.
+      if (!cards || !Page || (!cards.rows.length && !(past.more && !looked && shown?.length === 0 && (notes?.length ?? 0) > 0))) return list;
+      return <Page groups={cards.groups} look={look} query={looked} pictures={withPictures} spot={spot} scroller={host.scroller} place={place} open={open} tick={canTick ? tick : undefined}
+        older={past.older} more={past.more && !looked} wantMore={past.want} again={past.again} stale={!made} best={looked && cards.rows.length >= FOUND ? FOUND : 0}
+        pick={draw.pick} peers={draw.peers} changed={draw.changed} />;
+    },
+    undo: () => {
+      const l = last.current;
+      last.current = null;
+      if (!l || l.ws !== workspace.current || l.ws !== mini.context?.workspace || readOnlyRef.current) return false;
+      void change(l.todo, !l.done, true);
+      return true;
+    },
+    forget: () => { last.current = null; },
+  };
+}
+
+const NO_HELD: ReadonlyMap<string, number> = new Map();
+const GROUP_ICON: Record<GroupBy, string> = { day: "cal", tag: "tag", kind: "note" };
+const short = (words: string) => (words.length > 60 ? `${words.slice(0, 59)}…` : words);
+
+/** `el` settles into place out of where a card stands (or back into the cards around it), by the kit's own motion. */
+export function growFrom(el: HTMLElement, from: { x: number; y: number } | undefined, scale: number): void {
+  const r = el.getBoundingClientRect(), had = el.style.transformOrigin;
+  if (from && r.width > 0) el.style.transformOrigin = `${Math.round(from.x - r.left)}px ${Math.round(from.y - r.top)}px`;
+  const anim = settle(el, { scale });
+  const done = () => { el.style.transformOrigin = had; };
+  if (anim) { anim.onfinish = done; anim.oncancel = done; } else done();
+}
+
+/** Card shapes while the notes are read. */
+function CardsWaiting() {
+  return (
+    <Waiting class="cards-wait" role="status" aria-busy="true" aria-label="Loading notes">
+      {[3, 5, 2, 4, 3, 4, 5, 2].map((n, i) => <div key={i} class="cards-ghost">{Array.from({ length: n }, (_, k) => <Skeleton key={k} width={k === 0 ? "55%" : k === n - 1 ? "70%" : "95%"} height={k === 0 ? 11 : 9} />)}</div>)}
+    </Waiting>
+  );
+}

@@ -77,8 +77,8 @@ describe("a crossing between panes that are not neighbours", () => {
       expect([...lg.querySelectorAll(".lg-what")].map((r) => r.textContent)).toEqual([`Link dropped from Browser into Notes, ${clock(at(40))}`]);
       expect(must(lg.querySelector(".lg-go"), ".lg-go").getAttribute("aria-label")).toBe("Go to where it came from: Browser");
     }
-    expect(badgeOf(0).getAttribute("aria-label")).toBe("Seam between Browser and Editor: 1 crossed this session");
-    expect(badgeOf(1).getAttribute("aria-label")).toBe("Seam between Editor and Notes: 1 crossed this session");
+    expect(badgeOf(0).getAttribute("aria-label")).toBe("Between Browser and Editor: 1 moved this session");
+    expect(badgeOf(1).getAttribute("aria-label")).toBe("Between Editor and Notes: 1 moved this session");
   });
 
   it("keeps a neighbour's own row as before beside one from further off", () => {

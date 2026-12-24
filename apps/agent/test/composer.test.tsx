@@ -499,7 +499,7 @@ describe("hero starters go through the composer's own submission", () => {
     expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Ask the agent to do something");
     const bare = setup({ models: [] });
     await show(bare);
-    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Add a model in Settings › Models to start");
+    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Write your message. It waits for a model.");
   });
 
   it("keeps drafts editable and retries only the failed model check once", async () => {
@@ -675,21 +675,37 @@ describe("hero starters go through the composer's own submission", () => {
 
   it("fills a chip the starters leave free with a skill Mini ships", async () => {
     const shipped = ["recap-my-browsing", "improve-writing"].map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
-    const t = setup({ skills: shipped });
+    const t = setup({ skills: shipped, actions: [{ id: "browser.history.v1" }] as never });
     await show(t);
     expect([...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug)).toEqual(["triage-tasks", "draft-reply", "recap-my-browsing", "improve-writing"]);
+  });
+
+  it("offers a skill Mini ships only when this Mini has the apps it reads", async () => {
+    const shipped = ["draft-reply", "explain-error", "improve-writing", "recap-my-browsing", "summarize-page", "weekly-reading-digest"]
+      .map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
+    const offered = async (...ids: string[]) => {
+      const t = setup({ skills: shipped, actions: ids.map((id) => ({ id })) as never });
+      await act(async () => { render(<Composer c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters: [] }} />, root); });
+      return [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug);
+    };
+    expect(await offered()).toEqual(["draft-reply", "improve-writing"]);
+    expect(await offered("terminal.read.v1")).toEqual(["draft-reply", "explain-error", "improve-writing"]);
+    expect(await offered("browser.read.v1")).toEqual(["draft-reply", "improve-writing", "recap-my-browsing", "summarize-page"]);
+    expect(await offered("browser.read.v1", "notes.create.v1", "terminal.read.v1")).toHaveLength(6);
   });
 
   it("names the skills Mini ships in plain words, never as a slash command; the person's own skills keep their /name", async () => {
     const shipped = ["draft-reply", "explain-error", "recap-my-browsing"].map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
     const mine = { id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false };
-    const t = setup({ skills: [...shipped, mine] });
+    const t = setup({ skills: [...shipped, mine], actions: [{ id: "browser.read.v1" }, { id: "terminal.read.v1" }] as never });
     await act(async () => { render(<Composer c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters: [] }} />, root); });
     const label = (slug: string) => chip(slug).textContent;
     expect(label("recap")).toBe("/recap");
     expect(label("draft-reply")).toBe("Draft reply");
     expect(label("explain-error")).toBe("Explain error");
     expect(label("recap-my-browsing")).toBe("Recap my browsing");
+    // Only the person's own carry the skill mark.
+    expect([chip("recap"), chip("draft-reply")].map((b) => b.querySelector("svg") !== null)).toEqual([true, false]);
     await click("draft-reply");
     expect(textarea().value).toBe("/draft-reply ");
   });

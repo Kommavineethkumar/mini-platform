@@ -27,7 +27,7 @@ export function ExternalReviews({ projectId, projectName, manages }: { projectId
     <Async res={res} rows={3}>
       {(d) => (
         <div style={stack}>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Bring a pull request or issue in as a review task. Mini reads it from the local review simulator and never writes back.</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Bring a pull request or issue in as a review task. Mini only reads it, and never writes back.</div>
           <Sources projectId={projectId} projectName={projectName} sources={d.sources} manages={manages} onChanged={reload} />
           <Links projectId={projectId} projectName={projectName} sources={d.sources} links={d.links} manages={manages} onChanged={reload} />
         </div>

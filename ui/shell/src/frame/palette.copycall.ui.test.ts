@@ -165,10 +165,10 @@ describe("callLine", () => {
   });
 });
 
-describe("copy as call: Show calls, no held key", () => {
+describe("copy as call: Show commands, no held key", () => {
   beforeEach(() => { labCopyCall.value = true; });
 
-  it("on Linux a held Alt shows nothing; Show calls does, until pressed again", async () => {
+  it("on Linux a held Alt shows nothing; Show commands does, until pressed again", async () => {
     setPlatform("Linux x86_64");
     act(() => render(h(Palette, {}), root)); await flush();
     const foot = () => must(must(root.querySelector(".pal-foot"), ".pal-foot").textContent, ".pal-foot text");
@@ -257,9 +257,9 @@ describe("copy as call: Show calls, no held key", () => {
     act(() => render(h(Palette, {}), root)); await flush();
     const status = () => must(root.querySelector("[role=status]"), "status").textContent ?? "";
     await chord(input(), showCallsKey(false));
-    expect(status()).toContain("Showing each action's call line until you press the chord again or Escape.");
+    expect(status()).toContain("Showing each action's command line until you press the keys again or Escape.");
     await chord(input(), showCallsKey(false));
-    expect(status()).toContain("Call lines hidden.");
+    expect(status()).toContain("Command lines hidden.");
   });
 
   it("with the switch off there is no toggle and the chord does nothing", async () => {
@@ -328,8 +328,8 @@ describe("callToggle: no clash with listed shortcuts", () => {
   it("the ⌘/ sheet lists it under Palette only while the switch is on", () => {
     const palette = (groups: ReturnType<typeof findShortcuts>) => must(groups.find(([g]) => g === "Palette"), "Palette group")[1].map(([n]) => n);
     expect(palette(findShortcuts(""))).not.toContain(must(COPY_CALL_ROWS[0], "first copy-call row")[0]);
-    expect(palette(findShortcuts("", COPY_CALL_ROWS))).toContain("Show or hide call lines (Copy as call)");
-    expect(findShortcuts("call lines", COPY_CALL_ROWS).map(([g]) => g)).toEqual(["Palette"]);
+    expect(palette(findShortcuts("", COPY_CALL_ROWS))).toContain("Show or hide the command behind each action");
+    expect(findShortcuts("command behind", COPY_CALL_ROWS).map(([g]) => g)).toEqual(["Palette"]);
     expect(findShortcuts("").length).toBe(SHORTCUTS.length);
   });
 });

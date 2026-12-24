@@ -87,8 +87,12 @@ it("counts a person once and never shows you to yourself, whichever window you u
   await act(async () => card("t1")?.click()); await settle();
   await mine.see({ selection: ["t1"], editing: "t1:Write a comment" });
   expect(line()?.textContent).toBe("");
-  expect([...document.querySelectorAll(".sheet-body .presence-stack li")]).toHaveLength(1);
+  // In the sheet's head, one face a person, and nothing is put in over the fields.
+  expect(document.querySelector(".sheet-sub .t-with")?.getAttribute("aria-label")).toBe("Asha has this open");
+  expect(document.querySelectorAll(".sheet-sub .t-with .t-face")).toHaveLength(1);
+  expect(document.querySelector(".sheet-body .t-with, .sheet-body .presence-stack")).toBeNull();
   await one.see({ selection: [] }); await two.see({ selection: [] });
+  expect(document.querySelector(".t-with")).toBeNull();
   expect([faces("t1"), line()]).toEqual([null, null]);
 });
 
@@ -108,12 +112,12 @@ it("redraws only the card concerned, and nothing at all for a heartbeat that cha
   const before = options.diffed;
   options.diffed = (v: VNode) => { if (typeof v.type === "function" && /^(Card|CardFaces|ColumnView|Board|TaskSheet)$/.test(v.type.name)) drawn.push(v.type.name); before?.(v); };
   try {
-    await asha.see({ selection: ["t150"] });
-    expect(faces("t150")).toBeTruthy();
+    await asha.see({ selection: ["t10"] });
+    expect(faces("t10")).toBeTruthy();
     expect(new Set(drawn)).toEqual(new Set(["CardFaces"]));
     expect(drawn.length).toBeLessThanOrEqual(3);
     drawn.length = 0;
-    for (let x = 0; x < 3; x++) await asha.see({ selection: ["t150"], cursor: { x } });
+    for (let x = 0; x < 3; x++) await asha.see({ selection: ["t10"], cursor: { x } });
     expect(drawn).toEqual([]);
   } finally { options.diffed = before; }
 });

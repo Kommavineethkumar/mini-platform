@@ -1,12 +1,20 @@
 // Two quiet confirmations around the selection: a notice after a delete that offers Undo, and the Layers row of a shape
 // picked on the board coming into view with a short highlight. Neither touches the board, hit-testing or exports.
 
+import { stayedWords } from "./layerFlags";
+
 /** How long the "Deleted … · Undo" notice stays before it leaves by itself. */
 export const DELETE_NOTICE_MS = 5000;
 
-/** What a person just deleted, in plain words. */
-export function deletedText(n: number): string {
-  return n === 1 ? "Deleted 1 shape" : `Deleted ${n} shapes`;
+/** What a person just deleted, in plain words, and how many locked shapes were left where they are. */
+export function deletedText(n: number, stayed = 0): string {
+  const went = n === 1 ? "Deleted 1 shape" : `Deleted ${n} shapes`;
+  return stayed ? `${went}. ${stayedWords(stayed)}` : went;
+}
+
+/** The same for shapes hidden from the board's menu, with where they are now. */
+export function hiddenText(n: number): string {
+  return n === 1 ? "Hid 1 shape. It is still in Layers." : `Hid ${n} shapes. They are still in Layers.`;
 }
 
 /** The class a Layers row wears for its short highlight; the stylesheet fades it out. */

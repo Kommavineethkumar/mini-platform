@@ -31,10 +31,12 @@ export interface State {
   meals: Record<string, Meal>;
   shopping: Shopping;
   basics: string[];
+  /** Other values that were asked for, by key. Set one to write it, to undefined to delete it. */
+  beside: Values;
 }
-export interface Want { dishes?: readonly string[]; days?: readonly string[]; shopping?: boolean }
+export interface Want { beside?: readonly string[]; dishes?: readonly string[]; days?: readonly string[]; shopping?: boolean }
 
-const keysFor = (w: Want): string[] => [SHELF, BASICS, ...(w.shopping ? [SHOPPING] : []), ...new Set((w.days ?? []).map((d) => PLAN + monthOf(d))), ...new Set((w.dishes ?? []).map((id) => DISH + id))];
+const keysFor = (w: Want): string[] => [SHELF, BASICS, ...(w.shopping ? [SHOPPING] : []), ...new Set((w.days ?? []).map((d) => PLAN + monthOf(d))), ...new Set((w.dishes ?? []).map((id) => DISH + id)), ...(w.beside ?? [])];
 
 async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Values> {
   return (await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys })).values ?? {};
@@ -47,10 +49,16 @@ function stateOf(values: Values): State {
     if (key.startsWith(DISH)) { const d = readDish(v); if (d) dishes[d.id] = d; }
     if (key.startsWith(PLAN)) for (const m of readMeals(v)) if (PLAN + monthOf(m.date) === key) meals[m.id] = m;
   }
-  return { rows: new Map(shelf.flatMap((r) => { const row = readRow(r); return row ? [[row.id, row]] : []; })), dishes, meals, shopping: readShopping(values[SHOPPING]), basics: readBasics(values[BASICS]) };
+  return { rows: new Map(shelf.flatMap((r) => { const row = readRow(r); return row ? [[row.id, row]] : []; })), dishes, meals, shopping: readShopping(values[SHOPPING]), basics: readBasics(values[BASICS]), beside: {} };
 }
 
 export const read = async (ctx: WorkerCtx, want: Want = {}): Promise<State> => stateOf(await getMany(ctx, keysFor(want)));
+
+/** The dishes planned for this day or later, whatever the month. */
+export async function plannedFrom(ctx: WorkerCtx, day: string): Promise<Set<string>> {
+  const { entries } = await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: PLAN, limit: 1000 });
+  return new Set(entries.flatMap((e) => readMeals(e.value)).flatMap((m) => (m.dish && m.date >= day ? [m.dish] : [])));
+}
 
 // ------------------------------------------------------------------ undo
 
@@ -59,7 +67,7 @@ interface Before { dishes: Records; meals: Records; lines: Records; shopped: Rec
 interface Kept { id: string; at: number; before: Before; /** What the change left, as short marks: undone only while dishes and meals are still so. */ after: Record<string, string>; days: string[] }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-function mark(v: unknown): string {
+export function mark(v: unknown): string {
   const s = JSON.stringify(isObj(v) ? Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)) : null);
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0;
@@ -117,6 +125,7 @@ async function write<T>(ctx: WorkerCtx, want: Want, work: (s: State, kept: Kept[
   const keys = [...keysFor(want), UNDO];
   for (let i = 0; i < TRIES; i++) {
     const values = await getMany(ctx, keys), was = stateOf(values), s = stateOf(values), kept = readKept(values[UNDO]);
+    for (const key of want.beside ?? []) if (Object.hasOwn(values, key)) s.beside[key] = values[key];
     const out = work(s, kept);
     for (const [id, d] of Object.entries(s.dishes)) if (!same(d, was.dishes[id])) s.rows.set(id, rowOf(d));
     for (const id of want.dishes ?? []) if (!s.dishes[id]) s.rows.delete(id);
@@ -132,6 +141,7 @@ async function write<T>(ctx: WorkerCtx, want: Want, work: (s: State, kept: Kept[
     }
     if (want.shopping && !same(was.shopping, s.shopping)) set(SHOPPING, { v: 1, lines: linesOf(s.shopping), meals: s.shopping.meals, groups: s.shopping.groups });
     if (!same(was.basics, s.basics)) set(BASICS, { v: 1, items: s.basics });
+    for (const key of want.beside ?? []) if (s.beside[key] !== undefined) set(key, s.beside[key]); else if (Object.hasOwn(values, key)) deleteKeys.push(key);
     if (out.undo) set(UNDO, { v: 1, items: out.undo });
     // A new dish has a key that was not read: it must still be free.
     const checks = Object.fromEntries([...new Set([...keys, ...Object.keys(entries)])].map((key) => [key, Object.hasOwn(values, key) ? { present: true, value: values[key] } : { present: false }]));

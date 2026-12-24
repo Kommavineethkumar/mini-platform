@@ -61,7 +61,7 @@ export function BotProfileModal({ c, s, onEdit }: { c: Controller; s: UiState; o
     <Sheet title="Profile" label={name ? `${name}: profile` : "Bot profile"} onClose={() => c.closeBotProfile()}
       footer={conv && (
         <>
-          <Button onClick={leave(() => c.openBotStudio(id))}>Open Bot Studio</Button>
+          <Button onClick={leave(() => c.openBotStudio(id))}>Open bot settings</Button>
           <Button onClick={leave(() => onEdit(id))}>Edit</Button>
           <Button kind="primary" onClick={leave(chat)}>Chat</Button>
         </>

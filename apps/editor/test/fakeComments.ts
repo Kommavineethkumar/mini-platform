@@ -41,8 +41,13 @@ export class FakeRoom {
     if (this.readOnly) throw Object.assign(new Error("read only"), { collabCode: "collab_forbidden" });
     if (this.fail) throw this.fail;
   }
-  async update(id: string, value: unknown): Promise<unknown> {
+  /** As the portal does: a write that names the version it is for is refused when there is another. */
+  private at(id: string, ifSeq: number | undefined): void {
+    if (ifSeq !== undefined && (this.shared.entries.get(id)?.seq ?? 0) !== ifSeq) throw Object.assign(new Error("changed since"), { collabCode: "collab_conflict" });
+  }
+  async update(id: string, value: unknown, o: { ifSeq?: number } = {}): Promise<unknown> {
     this.guard();
+    this.at(id, o.ifSeq);
     const why = this.validate(id, value);
     if (why) throw new Error(why);
     this.sent.push({ op: "set", id, value });
@@ -51,7 +56,7 @@ export class FakeRoom {
     this.shared.tell("change");
     return e;
   }
-  async remove(id: string): Promise<void> { await this.batch([{ op: "del", id }]); }
+  async remove(id: string, o: { ifSeq?: number } = {}): Promise<void> { this.at(id, o.ifSeq); await this.batch([{ op: "del", id }]); }
   async batch(ops: { op: string; id: string }[]): Promise<void> {
     this.guard();
     for (const o of ops) { this.sent.push(o); this.shared.entries.delete(o.id); }

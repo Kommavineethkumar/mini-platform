@@ -6,11 +6,12 @@ import { mini } from "@mini/sdk";
 import { SURFACE_MISSING_MS, afterLong, afterSteps, surfaceHeard, surfaceLong, surfaceMissing, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
 import { api, explain } from "../api";
 import { titleOf, type NoteView } from "../core";
+import { swapText } from "../placeView";
 import { type BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG_TO_PUT, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "../surface";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
 
 export function useSurface(
-  { selRef, draftRef, notesRef, workspace, store, readOnlyRef, conflictRef, deletingRef, pending, saving, navigation }: NotesRefs,
+  { selRef, draftRef, notesRef, taRef, workspace, store, readOnlyRef, conflictRef, deletingRef, pending, saving, navigation }: NotesRefs,
   { sel, notes, team, surfaceWs, upsert, announce, openNote, flush, setDraft, setError }: {
     sel: Sel; notes: NoteView[] | null; team: boolean; surfaceWs: string;
     upsert: (n: NoteView) => void; announce: Announce; openNote: (id: string) => Promise<boolean>; flush: () => Promise<boolean>;
@@ -118,12 +119,19 @@ export function useSurface(
     const { applying } = surfSync.current;
     try {
       const n = await store.current.update(st.item, { text: st.text }, ws);
+      // The person began typing while it was being written: their words are saved over it next, and were written from what the
+      // note read before. So the shell is not told it was seen, and joins the two (or keeps both) as for any two edits at once.
+      const typed = selRef.current;
+      if (typed.kind === "note" && typed.id === st.item && (pending.current !== null || saving.current)) return;
       surfSync.current.base.set(st.id, st.text);
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       setSurf((cur) => (cur.objects.some((o) => o.id === st.id && o.rev === st.rev) ? afterSteps(cur, [st]) : cur));
       upsert(n);
       const open = selRef.current;
-      if (open.kind === "note" && open.id === st.item && pending.current === null) setDraft(n.text);
+      if (open.kind === "note" && open.id === st.item && pending.current === null) {
+        swapText(taRef.current, n.text); // the caret stays with the words it was at
+        draftRef.current = n.text; setDraft(n.text);
+      }
       surfaceApi()?.seen(st.id, st.rev);
       announce(`${titleOf(n.text) || "The note"} changed elsewhere, and here too.`);
     } catch (e) { setError(explain(e)); }

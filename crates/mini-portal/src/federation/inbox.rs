@@ -364,6 +364,8 @@ fn into_org(
         reply_to,
         hops,
         at: now,
+        edited_at: None,
+        removed_at: None,
     };
     tx.message_insert(&row)?;
     tx.fed_message_insert(&conv.id, &key, &row.id, pending_parent.as_deref())?;

@@ -14,8 +14,14 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 
+#[path = "launcher_list.rs"]
+mod list;
+
 pub const SETTING: &str = "launcher";
 pub const CAPABILITY: &str = "shell.launcher";
+/// Tells the shell to show a list in the launcher (`launcher_list.rs`): `{title, note?, items, from, by, relaySession?}`. `from`
+/// is `{kind, name}` of who sent it by the host's word, or null for the person.
+pub const SHOW_EVENT: &str = "launcher.show";
 /// Tells the shell to show the launcher: `{row?, query?, by, relaySession?}`. It selects or types, and never runs anything.
 pub const OPEN_EVENT: &str = "launcher.open";
 
@@ -26,6 +32,8 @@ const PINS_MAX: usize = 9;
 const OWN_MAX: usize = 100;
 const ROW_MAX: usize = 200;
 const PROMPT_MAX: usize = 4000;
+/// How many steps a command that does several things has.
+const STEPS: std::ops::RangeInclusive<usize> = 2..=8;
 const JSON_MAX_BYTES: usize = 4096;
 const URL_MAX: usize = 2048;
 const QUERY_MAX: usize = 200;
@@ -118,16 +126,63 @@ fn own_problem(v: &Value) -> Option<String> {
     if get("keywords").is_some_and(|k| !k.as_array().is_some_and(|k| k.len() <= 12 && k.iter().all(|w| line_ok(Some(w), 40)))) {
         return bad("keywords must be at most 12 words of at most 40 characters");
     }
+    body_problem(v)
+}
+
+/// Why this is not one step: `do` and its own fields.
+fn step_problem(v: &Value) -> Option<String> {
+    let get = |k: &str| v.get(k);
+    let bad = |s: &str| Some(s.to_string());
     match get("do").and_then(Value::as_str).unwrap_or_default() {
         "ask" if !get("prompt").and_then(Value::as_str).is_some_and(|p| !p.chars().all(space) && len(p) <= PROMPT_MAX) => Some(format!("do ask needs a prompt of at most {PROMPT_MAX} characters")),
         "run" if !id_ok(get("action"), 120, lower, |c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) => bad("do run needs an action"),
         "run" if !small_json(get("input")) => bad("input must be an object of at most 4096 bytes"),
         "open" if !id_ok(get("app"), 120, lower, |c| lower(c) || matches!(c, '.' | '-')) => bad("do open needs an app"),
-        "open" if c.contains_key("view") && !line_ok(get("view"), 80) => bad("view must be one of the app's views"),
+        "open" if get("view").is_some() && !line_ok(get("view"), 80) => bad("view must be one of the app's views"),
         "open" if !small_json(get("params")) => bad("params must be an object of at most 4096 bytes"),
         "link" if !url_ok(get("url")) => bad("do link needs an address that starts with https://, http:// or mailto:"),
         "ask" | "run" | "open" | "link" => None,
         _ => bad("do must be ask, run, open or link"),
+    }
+}
+
+/// Why `v` does nothing a command may do, or `None`. Looks only at `do` and its fields.
+fn body_problem(v: &Value) -> Option<String> {
+    match v["do"].as_str().unwrap_or_default() {
+        "ask" | "run" | "open" | "link" => return step_problem(v),
+        "steps" => {}
+        _ => return Some("do must be ask, run, open, link or steps".into()),
+    }
+    let Some(steps) = v["steps"].as_array().filter(|s| STEPS.contains(&s.len())) else {
+        return Some(format!("do steps needs {} to {} steps", STEPS.start(), STEPS.end()));
+    };
+    steps.iter().enumerate().find_map(|(i, x)| {
+        let n = i + 1;
+        if !x.is_object() {
+            return Some(format!("step {n} must be an object"));
+        }
+        let early = || (x["do"] == "ask" && n < steps.len()).then(|| "only the last step may ask the agent".to_string());
+        step_problem(x).or_else(early).map(|why| format!("step {n}: {why}"))
+    })
+}
+
+/// Of `v` the fields named in `keys` that it has.
+fn keep(v: &Value, keys: &[&str]) -> Map<String, Value> {
+    keys.iter().filter_map(|k| Some((k.to_string(), v.get(k)?.clone()))).collect()
+}
+
+/// `do` and its own fields, of something `body_problem` found nothing wrong with.
+fn body(v: &Value) -> Map<String, Value> {
+    match v["do"].as_str().unwrap_or_default() {
+        "ask" => keep(v, &["do", "prompt"]),
+        "run" => keep(v, &["do", "action", "input"]),
+        "open" => keep(v, &["do", "app", "view", "params"]),
+        "link" => keep(v, &["do", "url"]),
+        _ => {
+            let mut out = keep(v, &["do"]);
+            out.insert("steps".into(), v["steps"].as_array().into_iter().flatten().map(|x| Value::Object(body(x))).collect());
+            out
+        }
     }
 }
 
@@ -136,18 +191,8 @@ fn read_own(v: &Value) -> Option<Value> {
     if own_problem(v).is_some() {
         return None;
     }
-    let own: &[&str] = match v["do"].as_str()? {
-        "ask" => &["prompt"],
-        "run" => &["action", "input"],
-        "open" => &["app", "view", "params"],
-        _ => &["url"],
-    };
-    let mut out = Map::new();
-    for k in ["id", "title", "subtitle", "icon", "keywords", "do"].iter().chain(own) {
-        if let Some(x) = v.get(k) {
-            out.insert(k.to_string(), x.clone());
-        }
-    }
+    let mut out = keep(v, &["id", "title", "subtitle", "icon", "keywords"]);
+    out.extend(body(v));
     let by = &v["madeBy"];
     if matches!(by["kind"].as_str(), Some("agent" | "app")) && name_ok(by.get("name")) {
         out.insert("madeBy".into(), json!({ "kind": by["kind"], "name": by["name"] }));
@@ -288,6 +333,7 @@ pub(crate) fn call(state: &S, app: &InstalledApp, call: &CapCall, relay_session:
         "get" => json!({ "settings": stored(state)?, "commands": commands(state, call)? }),
         "update" => json!({ "settings": update(state, call, made_by(state, app, &call.actor)?)? }),
         "open" => open(state, call, relay_session)?,
+        "show" => show(state, call, made_by(state, app, &call.actor)?, relay_session)?,
         op => return Err(MiniError::not_found(format!("{CAPABILITY} has no operation {op}."))),
     }))
 }
@@ -339,6 +385,11 @@ fn made_by(state: &S, app: &InstalledApp, actor: &Actor) -> MiniResult<Option<Va
     Ok(Some(json!({ "kind": kind, "name": fits })))
 }
 
+/// The row that stands for an app's own things among the results: `launch:<app>/*`.
+fn is_things_row(row: &str) -> bool {
+    row.starts_with("launch:") && row.ends_with("/*")
+}
+
 fn update(state: &S, call: &CapCall, made_by: Option<Value>) -> MiniResult<Settings> {
     let changes = call.args["changes"].as_array().filter(|c| (1..=CHANGES_MAX).contains(&c.len()));
     let changes = changes.ok_or_else(|| MiniError::invalid(format!("changes must be a list of 1 to {CHANGES_MAX} changes.")))?;
@@ -347,6 +398,10 @@ fn update(state: &S, call: &CapCall, made_by: Option<Value>) -> MiniResult<Setti
     let mut s = before.clone();
     for (i, c) in changes.iter().enumerate() {
         let mut c = c.clone();
+        // It would send an app what the person types (CONTRACT § 2 "Launcher search"), so it takes their own press.
+        if c["do"] == "show" && c["row"].as_str().is_some_and(is_things_row) {
+            return Err(MiniError::forbidden(format!("Change {}: only the person can have an app looked in as they type. They choose it in the launcher.", i + 1)));
+        }
         if let Some(own) = c.get_mut("command").and_then(Value::as_object_mut) {
             own.remove("madeBy");
             if let Some(by) = &made_by {
@@ -376,11 +431,26 @@ fn open(state: &S, call: &CapCall, relay_session: Option<&str>) -> MiniResult<Va
         }
         show["query"] = query.clone();
     }
+    emit(state, OPEN_EVENT, show, relay_session);
+    Ok(json!({}))
+}
+
+/// Shows a list to pick from. Nothing is kept and nothing runs: what a row does is shown again and asked where the person
+/// presses it. Who it is from is the host's word, whatever the caller sent.
+fn show(state: &S, call: &CapCall, from: Option<Value>, relay_session: Option<&str>) -> MiniResult<Value> {
+    let mut show = list::read(&call.args).map_err(|why| MiniError::invalid(format!("The list cannot be shown: {why}.")))?;
+    show["from"] = json!(from);
+    show["by"] = json!(call.actor);
+    emit(state, SHOW_EVENT, show, relay_session);
+    Ok(json!({}))
+}
+
+/// To the shell of this computer, or of the Relay session the call came through.
+fn emit(state: &S, event: &str, mut show: Value, relay_session: Option<&str>) {
     if let Some(sid) = relay_session.filter(|s| !s.is_empty()) {
         show["relaySession"] = json!(sid);
     }
-    state.emit(Event::new(OPEN_EVENT, show));
-    Ok(json!({}))
+    state.emit(Event::new(event, show));
 }
 
 #[cfg(test)]

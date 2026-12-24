@@ -40,9 +40,9 @@ export function CustomsBring({ c }: { c: Controller }) {
   };
   return (
     // biome-ignore lint/a11y/useSemanticElements: a panel of the note and its presses, not a form; a fieldset brings a form's box and disabled semantics
-    <div ref={box} class="customs-note" role="group" aria-label={`Customs note from ${from}`} onKeyDown={onKeyDown}
+    <div ref={box} class="customs-note" role="group" aria-label={`Note from ${from}`} onKeyDown={onKeyDown}
       style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", flexBasis: "100%", maxWidth: 560 }}>
-      <TextArea label="Customs note: the only thing that crosses" rows={3} value={x.text} maxLength={MAX_TEXT} disabled={bringing}
+      <TextArea label="Your note: the only thing that goes to the other room" rows={3} value={x.text} maxLength={MAX_TEXT} disabled={bringing}
         onInput={(v) => edit({ text: v })}
         hint={`This is the note kept in ${from}. Only you see it here, not the agent. Take out anything that should stay there.`} />
       {x.detail !== undefined && (

@@ -95,3 +95,54 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a question reaches who has the blocker,
     await until("the offer to go", () => !pa.root.querySelector(".done-tell"));
   } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("unread comments, a review that is asked for, and an approval that comes back with its reason", async () => {
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben"], apps: [BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [a, b] = await Promise.all([asha.mini(BOARD), ben.mini(BOARD)]);
+    const task = (await a.portal.request<{ task: Task }>(asha.account, "POST", `projects/${t.project}/tasks`, { title: "Launch page", column: "doing", assignee: `user:${ben.id}` })).task;
+    const comment = (m: Mini, account: string, body: string) => m.portal.request(account, "POST", `tasks/${task.id}/comments`, { body });
+    const told = async (m: Mini, account: string, words: string) => (await m.portal.request<{ notifications: OrgNotification[] }>(account, "GET", `orgs/${t.org}/notifications`)).notifications.some(n => n.body.includes(words));
+    await comment(a, asha.account, "From before");
+
+    const pb = await pageOf(b);
+    const news = () => pb.card("Launch page")?.querySelector(".new-cm")?.textContent;
+    await until("the card", () => pb.card("Launch page")?.textContent?.includes("1 comment"));
+    await until("the first visit to be kept", async () => (await b.kv.list("teamboard.read.")).length === 1);
+    expect(news()).toBeUndefined();
+    await comment(b, ben.account, "Mine, written elsewhere");
+    await comment(a, asha.account, "Is the third region in?");
+    await until("one new comment", () => news() === "1 new comment");
+    await pb.open("Launch page");
+    await until("the line", () => pb.root.querySelector(".cm-line + .cm")?.textContent?.includes("Is the third region in?"));
+    await until("the mark to go", () => news() === undefined);
+    await pb.press("Close");
+
+    await pb.key("Launch page", "ArrowRight");
+    await until("the review offer", () => pb.root.querySelector('[aria-label="Ready for review. Tell Asha?"]'));
+    await pb.write(".done-tell input", "Only the last paragraph.");
+    await pb.press("Tell them");
+    await pb.says("Told Asha");
+    await until("Asha to be told", () => told(a, asha.account, "Only the last paragraph."));
+
+    await b.portal.request(ben.account, "PATCH", `tasks/${task.id}`, { risk: "high" });
+    await until("the risk to show", () => pb.card("Launch page")?.textContent?.includes("High risk"));
+    await pb.open("Launch page");
+    await pb.write(".ap input", "The price in step 2");
+    await pb.press("Request approval");
+    await pb.says("What to check: The price in step 2");
+
+    const pa = await pageOf(a);
+    await pa.open("Launch page");
+    await pa.says("What to check: The price in step 2");
+    await pa.press("Send back");
+    await pa.says("Ben is told, and everyone on the board can read your reason.");
+    await pa.write(".ap input", "The price is from last year");
+    await until("the reason to be taken", () => !pa.button("Send back")?.disabled);
+    await pa.press("Send back");
+    await pa.says("Why it came back: The price is from last year");
+    await until("Ben to be told", () => told(b, ben.account, "The price is from last year"));
+    await until("Ben's own sheet to say so", () => pb.root.textContent?.includes("Why it came back: The price is from last year"));
+  } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
+}, 90_000);

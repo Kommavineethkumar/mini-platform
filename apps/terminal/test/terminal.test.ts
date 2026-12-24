@@ -1,3 +1,4 @@
+import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { checkWidgetData } from "@mini/sdk";
@@ -87,9 +88,13 @@ describe("terminal manifest and worker", () => {
     expect(Object.keys(worker)).toEqual(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id));
   });
   it("ui actions are the ones the view answers", () => {
-    expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.last.ask.v1", "terminal.last.run.v1", "terminal.output.v1", "terminal.show.v1", "terminal.start.v1", "terminal.view.v1"]);
+    expect(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id).sort()).toEqual(["terminal.clear.v1", "terminal.last.ask.v1", "terminal.last.repeat.v1", "terminal.last.run.v1", "terminal.output.v1", "terminal.scripts.v1", "terminal.show.v1", "terminal.start.v1", "terminal.view.v1"]);
   });
-  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, model for the Labs that ask one, and shell.sidebar for its sessions", () => expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "model", "shell.sidebar"]));
+  it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, model for the Labs that ask one, shell.sidebar for its sessions, and to read (never write) the workspace folder for its scripts", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "host.fs", "model", "shell.sidebar"]);
+    expect(manifest.capabilities.find((c) => c.id === "host.fs")).toMatchObject({ mode: "r", roots: [WORKSPACE] });
+    expect(manifest.requires).toEqual(["host.pty"]);
+  });
 
   it("the sessions widget says what each session is doing and for how long, the ones that wait for you first (AK8)", async () => {
     const now = Date.now();

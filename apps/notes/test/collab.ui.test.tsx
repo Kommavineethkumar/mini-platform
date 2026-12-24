@@ -11,8 +11,11 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   /** What this device's storage holds, and the view's listeners (the last one of each). */
   stored: new Map<string, unknown>(), on: new Map<string, (value: unknown) => void>(),
+  toastError: vi.fn(),
   openView: vi.fn(),
   sidebar: new Map<string, (value: { id: string; action: string }) => Promise<unknown>>(),
+  /** What Notes named as the item it shows, newest last; and how Mini hands it a teammate's key. */
+  shared: { shown: [] as unknown[], open: undefined as ((key: string) => unknown) | undefined, waiting: undefined as string | undefined },
   request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(),
   api: {
     list: vi.fn(async () => [{ id: "n_local", text: "Only mine", title: "Only mine", pinned: false, createdAt: 1, updatedAt: 1 }]),
@@ -25,23 +28,33 @@ vi.mock("@mini/sdk", async (actual) => ({
   mini: {
     get context() { return mocks.state.context; }, get collab() { return mocks.state.collab; },
     request: mocks.request,
-    kv: { get: async (key: string) => mocks.stored.get(key), list: async () => [] },
+    kv: { get: async (key: string) => mocks.stored.get(key), set: async (key: string, value: unknown) => { mocks.stored.set(key, structuredClone(value)); }, list: async () => [] },
     settings: {}, view: { params: {}, slot: "pane" },
     on: (name: string, cb: (value: unknown) => void) => { mocks.on.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: (name: string, cb: (value: { id: string; action: string }) => Promise<unknown>) => {
       mocks.sidebar.set(name, cb);
       return () => { mocks.sidebar.delete(name); };
     } },
-    ui: { setTitle: vi.fn(), toast: mocks.toast, openView: mocks.openView },
+    ui: { setTitle: vi.fn(), toast: mocks.toast, toastError: mocks.toastError, openView: mocks.openView },
+    shared: {
+      show: (item: unknown) => { mocks.shared.shown.push(item); },
+      onOpen: (cb: (key: string) => unknown) => {
+        mocks.shared.open = cb;
+        if (mocks.shared.waiting !== undefined) { cb(mocks.shared.waiting); mocks.shared.waiting = undefined; }
+        return () => { mocks.shared.open = undefined; };
+      },
+    },
   },
 }));
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { useCopyActions, type CollabRefs } from "../src/ui/useCollabSession";
 import { App } from "../src/App";
 import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from "../src/brief";
-import { NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
+import { copyRoom, NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
 import { titleOf, type Note } from "../src/core";
 import { enter, leave } from "./focus";
 
+/** What was asked of the host, but for its list of installed apps: the More menu reads that to know whether Creative is here. */
+const sentToHost = () => mocks.request.mock.calls.filter(([, path]) => path !== "/api/v1/apps?context=current");
 /** The value, or the test fails here saying it was missing. */
 function must<T>(v: T | null | undefined): T {
   if (v === null || v === undefined) throw new Error("expected a value");
@@ -77,6 +90,8 @@ function relay() {
       setHold = { id, enter: entered, wait };
       return { started, release };
     },
+    /** Hold the next write, whatever it is, on its way to the portal. */
+    holdNext() { return this.holdSet("*"); },
     setStatus(status: "offline" | "live") { for (const member of members) member.deliver({ k: "status", status }); },
     refuseNextWrite() { refuseNext = true; },
     replayNextWithoutSession() { actorless = true; },
@@ -92,7 +107,7 @@ function relay() {
         async send(ops) {
           traffic.sends++;
           const holding = setHold;
-          if (holding && ops.some(op => op.op === "set" && op.id === holding.id)) {
+          if (holding && ops.some(op => op.op === "set" && (holding.id === "*" || op.id === holding.id))) {
             setHold = undefined;
             holding.enter();
             await holding.wait;
@@ -216,6 +231,26 @@ describe("Notes in a team workspace", () => {
     expect(asha.get("n_a")?.value.text).toBe(theirs);
     await click(byText("Keep mine"));
     expect(asha.get("n_a")?.value.text).toBe(mine);
+  });
+
+  it("an answered conflict gives the keyboard to the note's text", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Mine";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Theirs"));
+    await vi.waitFor(() => expect(byText("Keep theirs")).toBeTruthy());
+    const seen = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    act(() => (byText("Keep theirs") as HTMLElement).focus());
+    await click(byText("Keep theirs"));
+    seen.mockRestore();
+    expect(host.querySelector('[data-testid="conflict-banner"]')).toBeNull();
+    expect(document.activeElement).toBe(textarea());
   });
 
   it("does not announce that a conflict choice was kept when its save was refused", async () => {
@@ -655,7 +690,7 @@ describe("Notes in a team workspace", () => {
       expect(net.log).toHaveLength(count);
       expect(asha.get("n_a")?.value.text).toBe(revised);
       expect(mocks.openView).not.toHaveBeenCalled();
-      expect(mocks.request).not.toHaveBeenCalled();
+      expect(sentToHost()).toEqual([]);
     } finally { clipboard.mockRestore(); }
   });
 
@@ -689,7 +724,7 @@ describe("Notes in a team workspace", () => {
       expect(document.activeElement).toBe(textarea());
       expect(clipboard).not.toHaveBeenCalled();
       expect(mocks.openView).not.toHaveBeenCalled();
-      expect(mocks.request).not.toHaveBeenCalled();
+      expect(sentToHost()).toEqual([]);
       expect(net.log).toHaveLength(count + 1); // only the teammate's deliberate synthetic update
     } finally { clipboard.mockRestore(); }
   });
@@ -765,7 +800,7 @@ describe("Notes in a team workspace", () => {
               : mode === "different focus" ? textarea() : document.body);
           }
         } finally { docFocus?.mockRestore(); }
-        expect(mocks.request).not.toHaveBeenCalled();
+        expect(sentToHost()).toEqual([]);
         expect(mocks.openView).not.toHaveBeenCalled();
         expect(net.log).toHaveLength(sent);
         expect(clipboard).toHaveBeenCalledTimes(1);
@@ -972,7 +1007,7 @@ it.each(["focused refresh", "unfocused refresh", "newer focus"] as const)("keeps
   expect(c.rooms).toEqual(rooms);
   expect([...c.kv.store]).toEqual(saved);
   expect(mocks.api.revisions).not.toHaveBeenCalled();
-  expect(mocks.request).not.toHaveBeenCalled();
+  expect(sentToHost()).toEqual([]);
   expect(mocks.openView).not.toHaveBeenCalled();
 
   await asha.update("n_a", note("n_a", newestReading, true, 6));
@@ -991,7 +1026,7 @@ it.each(["focused refresh", "unfocused refresh", "newer focus"] as const)("keeps
   expect(reviewDialog()?.textContent).not.toContain("A newer change arrived.");
   expect(net.traffic).toEqual(secondTraffic);
   expect(mocks.api.revisions).not.toHaveBeenCalled();
-  expect(mocks.request).not.toHaveBeenCalled();
+  expect(sentToHost()).toEqual([]);
 });
 
 it.each(["Close", "Escape", "other focus", "parked", "matching text"] as const)("releases the comparison without losing the reading position on %s", async action => {
@@ -1032,7 +1067,7 @@ it.each(["Close", "Escape", "other focus", "parked", "matching text"] as const)(
     expect(net.traffic).toEqual(traffic);
     expect([...c.kv.store]).toEqual(saved);
     expect(mocks.api.revisions).not.toHaveBeenCalled();
-    expect(mocks.request).not.toHaveBeenCalled();
+    expect(sentToHost()).toEqual([]);
   } finally {
     bodyFocus.mockRestore();
     focus.mockRestore();
@@ -1073,7 +1108,7 @@ it("never reveals earlier text from a still-visible comparison button after the 
   expect(reviewDialog()).toBeNull();
   expect(net.traffic).toEqual(traffic);
   expect(mocks.api.revisions).not.toHaveBeenCalled();
-  expect(mocks.request).not.toHaveBeenCalled();
+  expect(sentToHost()).toEqual([]);
 });
 
 it.each(["room replacement", "other note", "read loss", "actor change", "project change", "deleted note"] as const)("retires confirmed comparison on %s", async change => {
@@ -1206,6 +1241,43 @@ describe("Notes for a view-only role", () => {
   });
 });
 
+describe("How your notes connect (labs)", () => {
+  beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsConnections = true; });
+  afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsConnections; });
+  const until = async (ok: () => unknown) => { for (let i = 0; i < 60 && !ok(); i++) { await act(async () => { await new Promise((r) => setTimeout(r, 25)); }); await tick(); } expect(ok()).toBeTruthy(); };
+  const tidy = async () => {
+    await click(host.querySelector(".links-way button"));
+    await until(() => host.querySelector(".links-middle"));
+    await click([...host.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.startsWith("To tidy")));
+    await until(() => host.querySelector(".links-item"));
+  };
+
+  it("reads the team's notes and changes a link in the shared note, on top of a teammate's newest text, with Undo", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budgte]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget") }]);
+    await mount(teamScope("member"));
+    await tidy();
+    await asha.update("n_a", note("n_a", "Plan for May\nSee the [[Budgte]] first.", false, 2));
+    await tick();
+    await click([...host.querySelectorAll("button")].find((b) => b.textContent === "Change to “Budget”"));
+    await until(() => asha.get("n_a")?.value.text === "Plan for May\nSee the [[Budget]] first.");
+    await click(host.querySelector(".links-notice .btn"));
+    await until(() => asha.get("n_a")?.value.text === "Plan for May\nSee the [[Budgte]] first.");
+    expect(mocks.api.update).not.toHaveBeenCalled(); expect(mocks.api.list).not.toHaveBeenCalled();
+  });
+
+  it("a viewer sees how the notes connect, with no count and no fix", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\nSee the [[Budgte]].") }, { op: "set", id: "n_b", value: note("n_b", "Budget") }]);
+    await mount(teamScope("viewer"));
+    await tidy();
+    expect(host.querySelector(".links-way .rail-count")).toBeNull();
+    expect(host.querySelector(".links-item")?.textContent).toContain("Perhaps “Budget” is meant.");
+    expect([...host.querySelectorAll(".links-item button")].map((b) => b.className)).toEqual(["links-place"]);
+    expect(host.textContent).toContain("View only: these can be tidied by someone who can edit the notes.");
+  });
+});
+
 describe("A note for today (labs)", () => {
   beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsToday = true; });
   afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsToday; });
@@ -1290,9 +1362,9 @@ describe("Personal isolation", () => {
     await click(byText("Share as project brief…"));
     await vi.waitFor(() => expect(byText("Keep it personal")).toBeTruthy());
     expect(c.collab.scope().kind).toBe("personal");
-    expect(mocks.request).not.toHaveBeenCalled();
+    expect(sentToHost()).toEqual([]);
     await click(byText("Keep it personal"));
-    expect(mocks.request).not.toHaveBeenCalled();
+    expect(sentToHost()).toEqual([]);
     await click(byText("Back to notes"));
     await click(more());
     await click(byText("Share as project brief…"));
@@ -1306,9 +1378,9 @@ describe("Personal isolation", () => {
       return { v: 1, room: BRIEF_ROOM, entries: Object.fromEntries(sections.map((value, i) => [value.id, { value, seq: i + 1, by: expected.self?.id ?? "" }])) };
     });
     await click(byText("Share with Design"));
-    await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2));
-    expect(mocks.request.mock.calls[0]).toEqual(["POST", "/api/v1/collab/workspace/ws_1/notes.brief/notes-brief-initialize-v1?account=acc_1&org=org_1", { sections }]);
-    expect(mocks.request.mock.calls[1]?.[0]).toBe("GET");
+    await vi.waitFor(() => expect(sentToHost()).toHaveLength(2));
+    expect(sentToHost()[0]).toEqual(["POST", "/api/v1/collab/workspace/ws_1/notes.brief/notes-brief-initialize-v1?account=acc_1&org=org_1", { sections }]);
+    expect(sentToHost()[1]?.[0]).toBe("GET");
     expect(sections).toEqual([{ id: expect.any(String), heading: "Private first brief", body: "Keep this draft." }]);
     expect(net.log).toHaveLength(sent);
     expect(c.collab.scope().kind).toBe("personal");
@@ -1359,6 +1431,46 @@ describe("Personal isolation", () => {
     await click(host.querySelector(".collab-pill"));
     await click(byText("Switch to my personal copy"));
     expect(titles().sort()).toEqual(["Private idea", "Team plan"]);
+  });
+
+  it("asks before a new personal copy takes the place of one with changes, and leaves it when the answer is no", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Team plan"));
+    await mount(teamScope("member"));
+    const pill = async (words: string) => { await click(host.querySelector(".collab-pill")); await click(byText(words)); };
+    const ask = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
+    await pill("Fork to Personal"); await tick();
+    await pill("Back to team");
+    // Nothing of mine in it: a new copy asks nothing.
+    await pill("Fork to Personal"); await tick();
+    expect(ask()).not.toContain("Replace your personal copy?");
+    await click(host.querySelector(".item"));
+    await type("Private idea");
+    await pill("Back to team");
+    await pill("Fork to Personal"); await tick();
+    expect(ask()).toContain("You changed a note in it.");
+    expect(titles()).toEqual(["Team plan"]);
+    await click(byText("Open my copy")); await tick();
+    expect(titles()).toEqual(["Private idea"]);
+    await pill("Back to team");
+    await pill("Fork to Personal"); await tick();
+    await click(byText("Replace it")); await tick();
+    expect(titles()).toEqual(["Team plan"]);
+    expect(host.querySelector(".collab-pill")?.textContent).toContain("My copy");
+  });
+
+  it("keeps a personal copy for each project of a workspace", async () => {
+    mocks.state.context = { workspace: "ws_1", account: "acc_1", project: "Garden" };
+    const c = await mount(teamScope("member")), names: string[] = [], room = c.collab.room;
+    c.collab.room = ((name: string, o?: CollabRoomOptions<Note>) => { names.push(name); return room(name, o); }) as MiniCollab["room"];
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy")); await tick();
+    const own = copyRoom({ kind: "project", projectId: "Garden" });
+    // Its own, then the one name that all copies of a workspace once had.
+    expect(names).toEqual([own, "notes.personal"]);
+    expect(own).toMatch(/^notes\.personal\.[a-z0-9]+$/);
+    expect(copyRoom({ kind: "project", projectId: "Kitchen" })).not.toBe(own);
+    expect(copyRoom({ kind: "workspace" })).toBe("notes.personal");
   });
 
   it("a viewer can write in their personal copy", async () => {
@@ -1575,4 +1687,235 @@ it("does not mistake an offline shared Notes cache for an empty library", async 
   const asha = await teammate();
   await asha.update("n_shared", note("n_shared", "A teammate's first note"));
   await vi.waitFor(() => expect(titles()).toEqual(["A teammate's first note"]));
+});
+
+describe("Add to a task… from a team note", () => {
+  const ADD = "Add to a task…";
+  const sent = () => mocks.openView.mock.calls.filter(([o]) => o.app === "dev.mini.teamboard").map(([o]) => o.params);
+  const open = async (role: CollabRole = "member") => {
+    mocks.request.mockImplementation(async (_m, path) => (path === "/api/v1/apps?context=current" ? [{ id: "dev.mini.teamboard", enabled: true }] : undefined));
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "# Launch plan\nNot for the board"));
+    const c = await mount(teamScope(role));
+    await click(host.querySelector(".item"));
+    return { asha, c };
+  };
+
+  it("sends the note's title and the way back, and writes nothing", async () => {
+    await open();
+    const writes = net.log.length;
+    await click(more());
+    await click(moreRow(ADD));
+    expect(sent()).toEqual([{ addWork: { v: 1, id: expect.stringMatching(/^[a-z0-9]{16}$/), at: expect.any(Number), from: "notes", title: "Launch plan", back: { noteId: "n_a" } } }]);
+    expect(net.log).toHaveLength(writes);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("saves what was typed first, so the task gets the title teammates see", async () => {
+    const { asha } = await open();
+    await act(async () => { const ta = textarea(); ta.value = "# Launch plan, spring\nBody"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(more());
+    await click(moreRow(ADD));
+    expect(asha.get("n_a")?.value.text).toBe("# Launch plan, spring\nBody");
+    expect(sent()).toEqual([{ addWork: expect.objectContaining({ title: "Launch plan, spring" }) }]);
+  });
+
+  it("sends nothing when the save is refused, and says why", async () => {
+    await open();
+    await act(async () => { const ta = textarea(); ta.value = "Changed"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    net.refuseNextWrite();
+    await click(more());
+    await click(moreRow(ADD));
+    expect(sent()).toEqual([]);
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith("This note is not saved yet, so it was not added to a task. Save it, then try again.");
+  });
+
+  it("a viewer can: Board says what they may do there", async () => {
+    await open("viewer");
+    await click(more());
+    await click(moreRow(ADD));
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("is not offered in my personal copy, nor for a new note: nobody else could open those", async () => {
+    await open();
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await click(host.querySelector(".item"));
+    await click(more());
+    expect(moreRow("Copy as Markdown")).toBeTruthy();
+    expect(moreRow(ADD)).toBeUndefined();
+    await click(moreRow("Copy as Markdown"));
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Back to team"));
+    await click(byLabel("New note"));
+    await click(more());
+    expect(moreRow("Copy as Markdown")).toBeTruthy();
+    expect(moreRow(ADD)).toBeUndefined();
+  });
+
+  it("a task's link to a team note my personal copy does not have says where the note is", async () => {
+    const { asha } = await open();
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await asha.update("n_new", note("n_new", "Written later"));
+    await act(async () => { mocks.on.get("command")?.({ name: "view.params", args: { noteId: "n_new" } }); });
+    await tick();
+    expect(host.textContent).toContain("That note is in your team’s notes, not in your personal copy. Choose Back to team, then open it again.");
+    await act(async () => { mocks.on.get("command")?.({ name: "view.params", args: { noteId: "n_gone" } }); });
+    await tick();
+    expect(host.textContent).toContain("That note no longer exists.");
+  });
+
+  it("says that Board is not installed", async () => {
+    await open();
+    mocks.request.mockImplementation(async () => []);
+    await click(more());
+    await click(moreRow(ADD));
+    expect(sent()).toEqual([]);
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith("Board is not installed here. Install it from the Library, then try again.");
+  });
+});
+
+describe("the open note as one of the team's shared items", () => {
+  beforeEach(() => { mocks.shared.shown.length = 0; mocks.shared.waiting = undefined; mocks.stored.clear(); });
+  const named = () => mocks.shared.shown.at(-1);
+  const send = async (key: string) => { await act(async () => { must(mocks.shared.open)(key); }); await tick(); };
+  const errors = () => host.textContent ?? "";
+  const openRow = (title: string) => click([...host.querySelectorAll(".item")].find((row) => row.querySelector(".title")?.textContent === title));
+
+  it("names the team note that is open, follows its new title, and names none once it is closed or deleted", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await mount(teamScope("member"));
+    expect(named()).toBeNull();
+    await openRow("Launch plan");
+    expect(named()).toEqual({ key: "n_a", title: "Launch plan" });
+    await asha.update("n_a", note("n_a", "Launch plan, June", false, 2));
+    await vi.waitFor(() => expect(named()).toEqual({ key: "n_a", title: "Launch plan, June" }));
+    await asha.remove("n_a");
+    await vi.waitFor(() => expect(named()).toBeNull());
+  });
+
+  it("names a note for a person who can only view, too", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await mount(teamScope("viewer"));
+    await openRow("Launch plan");
+    expect(named()).toEqual({ key: "n_a", title: "Launch plan" });
+  });
+
+  it("never names a note on this device", async () => {
+    await mount(personalCollabScope("ws_1", { workspace: "Home" }));
+    await openRow("Only mine");
+    expect(textarea().value).toBe("Only mine");
+    expect(mocks.shared.shown.every((item) => item === null)).toBe(true);
+  });
+
+  it("names a new note only once the team has it", async () => {
+    await mount(teamScope("member"));
+    const send = net.holdNext();
+    await click(byLabel("New note"));
+    await act(async () => { const ta = textarea(); ta.value = "Fresh idea"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); });
+    await send.started;
+    await tick();
+    expect(named()).toBeNull();
+    send.release();
+    await vi.waitFor(() => expect(named()).toMatchObject({ title: "Fresh idea" }));
+  });
+
+  it("names nothing in my personal copy, and a teammate's key goes back to the team's notes", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await mount(teamScope("member"));
+    await openRow("Launch plan");
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await openRow("Launch plan");
+    expect(named()).toBeNull();
+    await type("Launch plan, my way");
+    await send("n_a");
+    expect(textarea().value).toBe("Launch plan");
+    expect(named()).toEqual({ key: "n_a", title: "Launch plan" });
+    expect(asha.get("n_a")?.value.text).toBe("Launch plan");
+  });
+
+  it("opens a teammate's key, also when Notes was opened for it", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await asha.update("n_b", note("n_b", "Budget"));
+    mocks.shared.waiting = "n_b";
+    await mount(teamScope("member"));
+    await vi.waitFor(() => expect(textarea().value).toBe("Budget"));
+    await send("n_a");
+    expect(textarea().value).toBe("Launch plan");
+    expect(named()).toEqual({ key: "n_a", title: "Launch plan" });
+  });
+
+  it("saves what is typed before it opens another note", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await asha.update("n_b", note("n_b", "Budget"));
+    await mount(teamScope("member"));
+    await openRow("Budget");
+    await act(async () => { const ta = textarea(); ta.value = "Budget, final"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await send("n_a");
+    expect(textarea().value).toBe("Launch plan");
+    expect(asha.get("n_b")?.value.text).toBe("Budget, final");
+  });
+
+  it("says so when the note is gone, and never opens a note of the person's own by a teammate's key", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    mocks.stored.set("note:n_own", note("n_own", "Only mine"));
+    await mount(teamScope("member"));
+    await openRow("Launch plan");
+    for (const key of ["n_gone", "n_own"]) {
+      await send(key);
+      expect(errors()).toContain("That note is no longer in the team's notes.");
+      expect(textarea().value).toBe("Launch plan");
+    }
+  });
+
+  it("switches back to the team when Notes was left on the personal copy", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    const team = teamScope("member");
+    const c = fakeCollab(team, net);
+    c.setScope(personalCollabScope("ws_1", { workspace: "Design" }));
+    vi.mocked(c.collab.setMode).mockImplementation(() => { setTimeout(() => c.setScope(team), 5); });
+    mocks.state.collab = c.collab;
+    mocks.shared.waiting = "n_a";
+    await act(async () => { render(<App />, host); });
+    await vi.waitFor(() => expect(textarea().value).toBe("Launch plan"));
+    expect(c.collab.setMode).toHaveBeenCalledTimes(1);
+    expect(errors()).not.toContain("That note is in a team's notes.");
+  });
+
+  it("says where the note is when no team's notes are on screen", async () => {
+    await mount(personalCollabScope("ws_1", { workspace: "Home" }));
+    await send("n_local");
+    expect(errors()).toContain("That note is in a team's notes.");
+    expect(host.querySelector('textarea[aria-label="Note text"]')).toBeNull();
+  });
+});
+
+describe("Lists you keep (labs)", () => {
+  beforeEach(async () => { (await import("@mini/sdk")).mini.settings.labsKeptLists = true; for (const k of [...mocks.stored.keys()]) if (k.includes("keptLists")) mocks.stored.delete(k); });
+  afterEach(async () => { delete (await import("@mini/sdk")).mini.settings.labsKeptLists; });
+  const press = async (words: string) => { const b = [...host.querySelectorAll("button")].find((x) => x.textContent === words); expect(b, words).toBeTruthy(); await click(b); };
+  for (const role of ["member", "viewer"] as const) it(`a ${role} keeps a list of the room for themselves: it is not in the room`, async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Plan\n#work") }, { op: "set", id: "n_b", value: note("n_b", "Budget\n#works") }]);
+    await mount(teamScope(role));
+    const chip = [...host.querySelectorAll(".tags button")].find((b) => b.textContent?.startsWith("#work1"));
+    await click(chip); await press("Keep this list");
+    await act(async () => { host.querySelector(".kept-name")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await tick();
+    expect(host.querySelector(".kept-line h2, .picker-name")?.textContent).toBe("#work");
+    const keys = [...mocks.stored.keys()].filter((k) => k.includes("keptLists"));
+    expect(keys).toHaveLength(1); expect(keys[0]).not.toMatch(/keptLists$/);
+    expect(asha.entries().map((e) => e.id).sort()).toEqual(["n_a", "n_b"]);
+    expect(host.querySelector<HTMLButtonElement>('.list-head [aria-label^="New note"]')?.getAttribute("aria-label")).toBe(role === "member" ? "New note tagged #work" : "New note");
+  });
 });

@@ -82,7 +82,7 @@ function CrewMember({ child, stepId, index, c, lead, table, masked }: { child: F
       <button type="button" class="crew-mmeta muted num" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={`${open ? "Hide" : "Show"} details of sub-agent ${index + 1}`}>
         <span>{`${kTokens(tokens)} tokens${cost ? ` · ${money(cost.usd)}` : ""}`}</span>
         <span style={{ flex: 1 }} />
-        <Icon name={open ? "up" : "down"} size={10} />
+        <Icon name={open ? "up" : "down"} size={12} />
       </button>
       {open && (
         <div class="crew-mdetail">
@@ -153,7 +153,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
 
       <div class="crew-lead">
         <div class="crew-lhead">
-          <Icon name="agent" size={13} color="var(--agent)" />
+          <Icon name="agent" size={14} color="var(--agent)" />
           <b>{lead?.model || "Agent"}</b>
           <span class="muted">Lead</span>
           <span style={{ flex: 1 }} />
@@ -174,7 +174,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
 
       <div class="crew-summary">
         <div class="crew-lhead">
-          <Icon name="agent" size={13} color="var(--agent)" />
+          <Icon name="agent" size={14} color="var(--agent)" />
           <b>Summary</b>
           <span style={{ flex: 1 }} />
           <span class={`crew-lstate ${state.kind}`}>
@@ -187,13 +187,13 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
           <dl class="crew-stats num">
             <div><dt>Tokens</dt><dd>{kTokens(stats.tokens)}</dd></div>
             <div><dt>Cost</dt><dd>{money(stats.usd)}{stats.estimated ? <span class="muted" title="Priced from the model family, not a price you set"> est.</span> : null}</dd></div>
-            <div><dt>Wall time</dt><dd>{dur(stats.wallMs)}</dd></div>
+            <div><dt>Time taken</dt><dd>{dur(stats.wallMs)}</dd></div>
             <div><dt>One after another</dt><dd>{dur(stats.sequenceMs)}</dd></div>
           </dl>
         )}
         {(speed || summary) && (
           <div class="crew-foot">
-            {speed && <span class="crew-speed"><Icon name="zap" size={11} />{speed}</span>}
+            {speed && <span class="crew-speed"><Icon name="zap" size={12} />{speed}</span>}
             <span style={{ flex: 1 }} />
             {summary && <LinkButton onClick={() => void copy()}>Copy summary</LinkButton>}
           </div>

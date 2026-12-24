@@ -4,7 +4,7 @@ import { CURRENCIES } from "./currencies";
 import { capital } from "./outlook";
 import { explain } from "./useBills";
 
-const OPTIONS = [...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: `${capital(c.name)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})` }));
+export const CURRENCY_OPTIONS = [...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: `${capital(c.name)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})` }));
 
 export function CurrencyDialog({ code: was, hasBills, onSave, onClose }: { code: string; hasBills: boolean; onSave: (code: string) => Promise<void>; onClose: () => void }) {
   const [code, setCode] = useState(was);
@@ -18,7 +18,7 @@ export function CurrencyDialog({ code: was, hasBills, onSave, onClose }: { code:
   return (
     <Dialog title="Currency" width={380} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <div class="bi-form">
-        <Select label="All amounts are in" value={code} onChange={setCode} options={OPTIONS} hint={hasBills ? "The numbers stay as you wrote them. Nothing is converted." : undefined} />
+        <Select label="All amounts are in" value={code} onChange={setCode} options={CURRENCY_OPTIONS} hint={hasBills ? "The numbers stay as you wrote them. Nothing is converted." : undefined} />
         <ErrorNote error={error} />
       </div>
     </Dialog>

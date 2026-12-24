@@ -64,7 +64,7 @@ describe("recipes worker: bulk KV reads", () => {
     expect(a.out).toEqual(b.out);
     expect(a.out.routines.every((r) => r.history.length === 10)).toBe(true);
     expect(a.kv).toBe(2);
-    expect(b.kv).toBe(3 + 2 * ROUTINES); // failed getPrefix + list + get each, failed getMany + history get each
+    expect(b.kv).toBe(4 + 2 * ROUTINES); // failed getPrefix + list + get each, failed getMany + history get each and the runs that wait
   });
 
   it("recipes.widget.next.v1 costs 5 capability calls instead of 24 with 10 recipes and 5 routines", async () => {
@@ -75,7 +75,7 @@ describe("recipes worker: bulk KV reads", () => {
   });
 
   it("recipes.trigger.event.v1 lists routines in one getPrefix", async () => {
-    const { a, b } = await both((ctx) => worker["recipes.trigger.event.v1"]({ event: "note.created" } as never, ctx));
+    const { a, b } = await both((ctx) => worker["recipes.trigger.event.v1"]({ event: "note.created" } as never, { ...ctx, actor: { kind: "user" } } as typeof ctx));
     expect(a.out).toEqual(b.out);
     expect(a.kv).toBe(1);
     expect(b.kv).toBe(2 + ROUTINES);

@@ -68,7 +68,7 @@ it("says the week's figures in words", async () => {
   try {
     await act(async () => render(<PatternsView weekly={weekly} />, host));
     const bar = must(host.querySelector(".leverage progress"));
-    expect([bar.getAttribute("aria-label"), bar.getAttribute("aria-valuetext")]).toEqual(["Mon, hours that compound", "1 of 3 closed hours"]);
+    expect([bar.getAttribute("aria-label"), bar.getAttribute("aria-valuetext")]).toEqual(["Mon, hours worth 4 or 5", "1 of 3 closed hours"]);
     expect([...host.querySelectorAll(".kpi")].find((k) => k.textContent?.startsWith("Average value"))?.textContent).toContain("No value yet");
     expect(host.querySelector(".pt-copy")?.hasAttribute("aria-live")).toBe(false);
     await act(async () => button("Copy week summary").click());

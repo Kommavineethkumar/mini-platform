@@ -52,7 +52,7 @@ describe("plugging", () => {
   it("plugs a fitting pair and refuses the rest in words", () => {
     expect(plugCable(browser, notes)).toBeNull();
     expect(cables.value).toHaveLength(1);
-    expect(plugCable(browser, notes)).toBe("That cable is already plugged in.");
+    expect(plugCable(browser, notes)).toBe("Those two are already connected.");
     expect(plugCable(browser, { ...notes, port: "agent-draft" })).toMatch(/does not take/);
     expect(cables.value).toHaveLength(1);
   });
@@ -65,7 +65,7 @@ describe("plugging", () => {
     plugCable(browser, notes);
     labCables.value = false;
     expect(cables.value).toEqual([]);
-    expect(plugCable(browser, notes)).toBe("Patch cables is off.");
+    expect(plugCable(browser, notes)).toBe("“Connect two panes” is off.");
   });
   it("refuses a pane lent view only", () => {
     lockedPanes.value = new Set(["n1"]);

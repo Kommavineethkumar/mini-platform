@@ -2,7 +2,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Chip } from "@mini/kit";
 import { whenFound } from "./elsewhere";
-import { KIND_ICON, type Occurrence } from "./model";
+import { iconFor } from "./about";
+import type { Occurrence } from "./model";
 
 /** How many show at first, and once "more" is pressed: past that, a longer word finds it sooner than a longer list. */
 const FEW = 3, MANY = 20;
@@ -29,7 +30,7 @@ export function ElsewhereLine({ found, query, none, now, onGo }: {
     <section ref={line} class="elsewhere" aria-label="Matches at other times">
       <span class="elsewhere-said">{none ? "No match here. At other times:" : "Also at other times:"}</span>
       {shown.map((o) => (
-        <Chip key={o.id} icon={KIND_ICON[o.value.kind]} title={`Go to ${o.value.title}`} onClick={() => onGo(o)}>
+        <Chip key={o.id} icon={iconFor(o.value)} title={`Go to ${o.value.title}`} onClick={() => onGo(o)}>
           <span class="t">{o.value.title}</span>{" "}<span class="elsewhere-when">{whenFound(o.value.start, now)}</span>
         </Chip>
       ))}

@@ -27,15 +27,47 @@ export function dayLabel(day: string, today: string): string {
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
-/** Hours whose intention, output, expected output or category holds every word of `query`, in `category` when one is set. */
-export function filterHours(hours: Row[], query: string, category: string | null): Row[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+const wordsOf = (query: string) => query.toLowerCase().split(/[\s,]+/).filter(Boolean);
+const NUMBER = /^\d{1,2}(st|nd|rd|th|\.)?$/;
+
+/** What a day can be asked for by: its weekday and month, "today" and "yesterday", and its number and year. */
+interface DayNames { names: string[]; day: string; date: string }
+function dayNames(date: string, today: string): DayNames | null {
+  const d = parseDay(date);
+  if (!d) return null;
+  const said = (["long", "short"] as const).flatMap((style) => [d.toLocaleDateString(undefined, { weekday: style }), d.toLocaleDateString(undefined, { month: style })]);
+  const near = dayLabel(date, today);
+  if (/^(Today|Yesterday|Tomorrow)$/.test(near)) said.push(near);
+  return { names: said.map((w) => w.toLowerCase()), day: String(d.getDate()), date };
+}
+/** Three letters are enough to name a day or a month ("dec", "tue"); fewer would find one in almost any word. */
+const named = (word: string, at: DayNames) => word.length >= 3 && at.names.some((n) => n.startsWith(word));
+
+/**
+ * Hours that hold every word of `query`, in `category` when one is set. A word is looked for in everything that was written
+ * about the hour, and in its day: "dec 14", "monday", "yesterday" or "2026-12-14". A bare number is a day only beside a month or weekday.
+ */
+export function filterHours(hours: Row[], query: string, category: string | null, today = isoDay(new Date())): Row[] {
+  const words = wordsOf(query), days = new Map<string, DayNames | null>();
+  const dayOf = (date: string) => { let at = days.get(date); if (at === undefined) { at = dayNames(date, today); days.set(date, at); } return at; };
   return hours.filter((h) => {
     if (category && h.category !== category) return false;
     if (!words.length) return true;
-    const hay = [h.intention, h.output, h.expectedOutput, h.category].map(text).join(" ").toLowerCase();
-    return words.every((w) => hay.includes(w));
+    const at = dayOf(text(h.date)), onDay = at !== null && words.some((w) => named(w, at));
+    // "dec 14" is that day, not an hour in December with "14" somewhere in its notes.
+    if (onDay && words.some((w) => NUMBER.test(w)) && words.every((w) => NUMBER.test(w) || named(w, at) || w === at.date.slice(0, 4))) return words.every((w) => !NUMBER.test(w) || String(Number.parseInt(w, 10)) === at.day);
+    const hay = [h.intention, h.actualActivity, h.output, h.expectedOutput, h.notes, h.followUp, h.category].map(text).join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w) || (at !== null && (named(w, at) || (/^\d{4}(-\d{1,2}){0,2}$/.test(w) && at.date.startsWith(w)) || (onDay && NUMBER.test(w) && String(Number.parseInt(w, 10)) === at.day))));
   });
+}
+
+/** What is shown under an hour: what happened where it was not what was planned, what came of it, and whatever else holds a word looked for. */
+export function hourLines(h: Row, query: string): { name: string; text: string }[] {
+  const words = wordsOf(query), has = (v: string) => words.some((w) => v.toLowerCase().includes(w));
+  const did = text(h.actualActivity).trim(), output = text(h.output).trim();
+  const lines = [{ name: "What happened", text: did === text(h.intention).trim() ? "" : did }, { name: "Output", text: output }];
+  for (const [name, value] of [["Planned output", h.expectedOutput], ["Notes", h.notes], ["Follow-up", h.followUp]] as const) if (has(text(value))) lines.push({ name, text: text(value).trim() });
+  return lines.filter((l) => l.text);
 }
 
 /** Each category used by at least one hour, with its count, most used first (ties keep first-seen order). */
@@ -71,7 +103,7 @@ export function weekSummary(hours: Row[], today: string): { logged: number; topC
 
 /** `text` cut into parts, with each match of a word of `query` (any case) marked as a hit. */
 export function highlight(text: string, query: string): { text: string; hit: boolean }[] {
-  const words = query.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const words = wordsOf(query).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   if (!words.length || !text) return [{ text, hit: false }];
   const re = new RegExp(`(${words.join("|")})`, "gi");
   // split with one capturing group puts each match at an odd index.

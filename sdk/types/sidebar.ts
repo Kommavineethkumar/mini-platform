@@ -31,6 +31,14 @@ export interface SidebarEntry {
   lastActiveAt?: number;
   /** Hidden until then; Day's "Later" section. */
   snoozedUntil?: number;
+  /** When what the row stands for takes place (a live session, a meeting): Unix milliseconds, `end` after `start`. Mini says it in
+   * words that stay true while the app is closed ("On now, 12 min left", "In 5 min"), so the app's own words leave it out.
+   * Never kept on a redacted row. Absent: no set time. */
+  time?: { start: number; end: number };
+  /** What the thing came to, in the app's words: `line` is one short line ("3 decided, 5 actions", cut to 120 characters), `points` at
+   * most 12 of what was decided or is to be done, one line each (cut to 160). It is not drawn on the row: Mini's search finds a session
+   * by it and shows it, and the home page says the line, also while the app is closed. Never kept on a redacted row. */
+  about?: { line?: string; points?: string[] };
   /** `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone,
    * which also covers a turn that ended while nobody looked. Absent: the app does not say. */
   state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };

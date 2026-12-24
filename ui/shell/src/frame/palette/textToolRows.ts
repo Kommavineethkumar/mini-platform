@@ -339,7 +339,7 @@ const FIRST: ReadonlySet<string> = new Set(["calc", "quicklink"]);
 /** What a row scores for each word when a name or a search word of its own begins with it (rank.ts). */
 const GOOD = 45;
 /** Rows offered for any words: a tool comes before them. */
-const LAST: ReadonlySet<string> = new Set(["verb", "agent", "web"]);
+const LAST: ReadonlySet<string> = new Set(["typed", "verb", "agent", "web"]);
 
 /**
  * Where the rows stand. Named in full they lead, after an answer and after anything that is called just that. Found by half a name

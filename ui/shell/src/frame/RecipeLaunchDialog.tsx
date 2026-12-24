@@ -49,7 +49,7 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
     return (
       <Dialog key="review" title={`Launch “${recipe.name}”?`} sub="Check what will happen. Nothing runs on its own." width={460} onClose={close}
         footer={<><Button kind="ghost" onClick={back} disabled={busy}>Back</Button><Button kind="primary" disabled={busy} onClick={launch}>Launch</Button></>}>
-        <div class="recipe-review" style={{ fontSize: "var(--fs-body)", display: "grid", gap: "var(--sp-2)" }}>
+        <div class="recipe-review" style={{ fontSize: "var(--fs-body)", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "var(--sp-2)", overflowWrap: "anywhere" }}>
           <div>Creates the workspace <b>{plan.workspace}</b> and switches to it. The workspace open now is not changed.</div>
           <div>Opens: {plan.apps.map(appName).join(", ")}</div>
           {plan.skipped.length > 0 && <div role="note">Not installed, left out: {plan.skipped.map(appName).join(", ")}</div>}

@@ -63,6 +63,18 @@ describe("arcs", () => {
     expect(ARCS_WIDE.third).toBeGreaterThan(ARCS_WIDE.outer);
   });
 
+  it("goes on to a fourth and a fifth arc before two apps overlap", () => {
+    for (const size of [ARCS_WIDE, ARCS_NARROW]) {
+      const spots = appSpots(38, size);
+      expect(spots.length).toBe(38);
+      for (const ring of ["inner", "third", "fourth", "fifth"] as const) {
+        const on = spots.filter((s) => s.ring === ring);
+        expect(on.length).toBeGreaterThan(0);
+        expect(on.length).toBeLessThanOrEqual(arcRoom(size[ring], size.button));
+      }
+    }
+  });
+
   it("puts the actions on the outer arc from 8 to 82 degrees", () => {
     expect(actionSpots(4, ARCS_WIDE).map((s) => s.angle)).toEqual(arcAngles(4, 8, 82));
     expect(actionSpots(4, ARCS_WIDE).every((s) => s.radius === ARCS_WIDE.outer)).toBe(true);

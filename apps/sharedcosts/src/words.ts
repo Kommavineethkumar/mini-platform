@@ -2,6 +2,7 @@
 // `Say` writes an amount: plainly in the worker, as the person's own language does in the view. Pure.
 import { currencyOf } from "./currencies";
 import { andWords, type Cost, effectsOf, type Entry, type Group, isPayment, type Person, type Share, type Sums } from "./group";
+import { type Item, sumOf } from "./items";
 
 /** Writes an amount in a currency. */
 export type Say = (minor: number, code: string) => string;
@@ -29,6 +30,17 @@ export function groupState(sums: Pick<Sums, "entries" | "payments">): string {
   return sums.entries ? "Everyone is even" : "No costs yet";
 }
 
+/** "1 payment to confirm", or nothing. */
+export const confirmWords = (n: number | undefined): string => (n ? `${countWord(n, "payment")} to confirm` : "");
+
+/** "1 cost to check", or nothing. */
+export const checkWords = (n: number | undefined): string => (n ? `${countWord(n, "cost")} to check` : "");
+/** "Ben asks to check this: “I was not there”", and once someone did: "Ben asked to check this. Ana said that it is right". */
+export function questionWords(q: { by: string; mine: boolean; text?: string; kept?: string; keptByMe?: boolean }): string {
+  const asks = `${q.mine ? "You asked" : `${q.by} ${q.kept ? "asked" : "asks"}`} to check this${q.text ? `: “${q.text}”` : ""}`;
+  return q.kept ? `${asks}. ${q.keptByMe ? "You" : q.kept} said that it is right` : asks;
+}
+
 /** "You paid", "Ana and Ben paid", "4 people paid". */
 export function paidWords(paid: readonly Share[], people: readonly Person[]): string {
   return paid.length > 3 ? `${paid.length} people paid` : `${capital(andWords(paid.map(([id]) => called(who(people, id)))))} paid`;
@@ -40,7 +52,15 @@ export function forWords(of: readonly Share[], people: readonly Person[]): strin
   return of.length > 3 ? `for ${of.length} of ${people.length} people` : `for ${andWords(of.map(([id]) => called(who(people, id))))}`;
 }
 
-export const splitWords: Record<Cost["split"], string> = { equally: "", parts: "by parts", amounts: "by exact amounts", percent: "by percent" };
+const splitNames: Record<Cost["split"], string> = { equally: "", parts: "by parts", amounts: "by exact amounts", percent: "by percent" };
+export const splitWords = (c: Pick<Cost, "split" | "items">): string => (c.items ? "by who had what" : splitNames[c.split]);
+
+/** What the bill comes to beyond its items, and whose it is. "" when they add up. */
+export function beyondWords(items: readonly Item[], amount: number, code: string, say: Say): string {
+  const over = amount - sumOf(items);
+  if (over === 0) return "";
+  return over > 0 ? `The bill is ${say(over, code)} more than the items, like tax or a tip. That is shared by how much each had.` : `The bill is ${say(-over, code)} less than the items, like a discount. That is taken off by how much each had.`;
+}
 
 /** "€50, 1 EUR = 90.5 INR": the amount as it was paid and the rate the person typed. "" for a cost in the group's own currency. */
 export function otherWords(c: { amount: number; currency?: string; rate?: string; flipped?: boolean }, home: string, say: Say): string {

@@ -1,0 +1,186 @@
+// Schedules read from the calendar rather than the week (core.ts `ScheduleForm`): "monthly" (a date, the last day, the first
+// Monday, the last working day), "weeks" (every N weeks, counted from a date) and "once" (one date). Here a form becomes days;
+// core.ts turns a day and a time into an instant in the routine's zone, so 09:00 stays 09:00 across daylight saving, and the
+// host is given the exact dates (`calendarSlots`). Pure: no DOM, no storage, no clock.
+import type { ScheduleForm } from "./core";
+
+export type CalendarKind = "monthly" | "weeks" | "once";
+export const CALENDAR_KINDS: readonly CalendarKind[] = ["monthly", "weeks", "once"];
+export const isCalendarKind = (k: unknown): k is CalendarKind => CALENDAR_KINDS.includes(k as CalendarKind);
+
+export interface Day { y: number; m: number; d: number }
+
+/** Which day of a month: a date, its last day, the nth (-1: last) of a weekday, or the first or last day from Monday to Friday. */
+export type MonthOn =
+  | { by: "date"; day: number }
+  | { by: "last" }
+  | { by: "weekday"; nth: Nth; wd: number }
+  | { by: "workday"; nth: 1 | -1 };
+export type Nth = 1 | 2 | 3 | 4 | -1;
+
+export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+export const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
+const NTH: ReadonlyMap<string, Nth> = new Map([["first", 1], ["second", 2], ["third", 3], ["fourth", 4], ["last", -1]]);
+const nthName = (n: Nth): string => [...NTH].find(([, k]) => k === n)?.[0] ?? "";
+export const dayName = (wd: number): string => DAY_NAMES[wd] ?? "";
+/** The most weeks between two runs: a year. */
+export const MAX_WEEKS = 52;
+const DAY_MS = 86_400_000;
+
+/** The day of the month as a routine keeps it, in words an agent can write too: "15", "last day", "first monday", "last working day". */
+export function readMonthOn(v: unknown): MonthOn | null {
+  if (typeof v === "number") v = String(v);
+  if (typeof v !== "string" || v.length > 40) return null;
+  const s = v.trim().toLowerCase().replace(/\s+/g, " ").replace(/^(on )?the /, "");
+  const date = /^(\d{1,2})(st|nd|rd|th)?$/.exec(s);
+  if (date) { const day = Number(date[1]); return day >= 1 && day <= 31 ? { by: "date", day } : null; }
+  if (s === "last" || s === "last day") return { by: "last" };
+  if (s === "first day") return { by: "date", day: 1 };
+  const [first = "", ...rest] = s.split(" ");
+  const nth = NTH.get(first), what = rest.join(" ");
+  if (nth === undefined) return null;
+  if (/^(working day|workday|weekday)$/.test(what)) return nth === 1 || nth === -1 ? { by: "workday", nth } : null;
+  const wd = DAY_NAMES.findIndex((n) => n.toLowerCase() === what);
+  return wd < 0 ? null : { by: "weekday", nth, wd };
+}
+
+export function writeMonthOn(o: MonthOn): string {
+  switch (o.by) {
+    case "date": return String(o.day);
+    case "last": return "last day";
+    case "workday": return `${nthName(o.nth)} working day`;
+    default: return `${nthName(o.nth)} ${dayName(o.wd).toLowerCase()}`;
+  }
+}
+
+/** "2027-01-04", a day that exists. */
+export function readDay(v: unknown): Day | null {
+  const p = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
+  if (!p) return null;
+  const c = { y: Number(p[1]), m: Number(p[2]), d: Number(p[3]) };
+  return c.y >= 2000 && c.y <= 2199 && c.m >= 1 && c.m <= 12 && c.d >= 1 && c.d <= monthLength(c.y, c.m) ? c : null;
+}
+
+const monthLength = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+const num = (c: Day) => Math.floor(Date.UTC(c.y, c.m - 1, c.d) / DAY_MS);
+const dayOf = (n: number): Day => { const t = new Date(n * DAY_MS); return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }; };
+/** 0 is Sunday. */
+export const weekdayOf = (c: Day): number => (((num(c) + 4) % 7) + 7) % 7;
+
+/** The day of the month `on` names in that month. A date the month does not have is its last day, so no month is left out. */
+export function dayInMonth(on: MonthOn, y: number, m: number): number {
+  const last = monthLength(y, m);
+  switch (on.by) {
+    case "date": return Math.min(on.day, last);
+    case "last": return last;
+    case "workday": {
+      const step = on.nth === 1 ? 1 : -1;
+      let d = on.nth === 1 ? 1 : last;
+      while ([0, 6].includes(weekdayOf({ y, m, d }))) d += step;
+      return d;
+    }
+    default: {
+      if (on.nth === -1) return last - ((weekdayOf({ y, m, d: last }) - on.wd + 7) % 7);
+      return 1 + ((on.wd - weekdayOf({ y, m, d: 1 }) + 7) % 7) + (on.nth - 1) * 7;
+    }
+  }
+}
+
+/** Why the form cannot be used, in plain words; null when it can. The time is checked by core.ts, for every kind that has one. */
+export function calendarProblem(f: ScheduleForm): string | null {
+  switch (f.kind) {
+    case "monthly": return readMonthOn(f.on) ? null : "Choose which day of the month.";
+    case "weeks": {
+      const n = Number(f.every);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_WEEKS) return `Every 1 to ${MAX_WEEKS} weeks.`;
+      return readDay(f.date) ? null : "Choose the day it starts from.";
+    }
+    case "once": return readDay(f.date) ? null : "Choose the day it runs.";
+    default: return null;
+  }
+}
+
+/** The first `n` days on or after `from` that the (valid) form names. */
+export function daysFrom(f: ScheduleForm, from: Day, n: number): Day[] {
+  const out: Day[] = [];
+  if (f.kind === "monthly") {
+    const on = readMonthOn(f.on);
+    for (let i = 0; on && out.length < n; i++) {
+      const first = new Date(Date.UTC(from.y, from.m - 1 + i, 1));
+      const [y, m] = [first.getUTCFullYear(), first.getUTCMonth() + 1];
+      const c = { y, m, d: dayInMonth(on, y, m) };
+      if (num(c) >= num(from)) out.push(c);
+    }
+    return out;
+  }
+  const day = readDay(f.date);
+  if (!day) return out;
+  const start = num(day);
+  if (f.kind === "once") return start >= num(from) ? [dayOf(start)] : [];
+  const step = Number(f.every) * 7;
+  let at = start + Math.max(0, Math.ceil((num(from) - start) / step)) * step;
+  for (; out.length < n; at += step) out.push(dayOf(at));
+  return out;
+}
+
+/** The last `n` days on or before `upTo` that the (valid) form names, latest first. A form that counts from a date has none before it. */
+export function daysBack(f: ScheduleForm, upTo: Day, n: number): Day[] {
+  const out: Day[] = [];
+  if (f.kind === "monthly") {
+    const on = readMonthOn(f.on);
+    for (let i = 0; on && out.length < n; i++) {
+      const first = new Date(Date.UTC(upTo.y, upTo.m - 1 - i, 1));
+      const [y, m] = [first.getUTCFullYear(), first.getUTCMonth() + 1];
+      const c = { y, m, d: dayInMonth(on, y, m) };
+      if (num(c) <= num(upTo)) out.push(c);
+    }
+    return out;
+  }
+  const day = readDay(f.date), start = day ? num(day) : Number.POSITIVE_INFINITY;
+  if (start > num(upTo)) return [];
+  if (f.kind === "once") return [dayOf(start)];
+  const step = Number(f.every) * 7;
+  for (let at = start + Math.floor((num(upTo) - start) / step) * step; at >= start && out.length < n; at -= step) out.push(dayOf(at));
+  return out;
+}
+
+// ---------------------------------------------------------------- words
+
+export const ordinal = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+/** "Tuesday 5 January 2027". */
+export const dayWords = (c: Day): string => `${dayName(weekdayOf(c))} ${c.d} ${MONTH_NAMES[c.m - 1]} ${c.y}`;
+
+/** "the 15th", "the last day", "the first Monday", "the last working day". */
+export function monthOnWords(on: MonthOn): string {
+  if (on.by === "date") return `the ${ordinal(on.day)}`;
+  if (on.by !== "weekday") return `the ${writeMonthOn(on)}`;
+  return `the ${nthName(on.nth)} ${dayName(on.wd)}`;
+}
+
+/** A calendar form in words, with its time: "On the 15th of each month at 09:00", "Every 2 weeks on Tuesday at 09:00". */
+export function calendarWords(f: ScheduleForm): string {
+  const on = readMonthOn(f.on), day = readDay(f.date);
+  if (f.kind === "monthly") return on ? `On ${monthOnWords(on)} of each month at ${f.at}` : "Not set";
+  if (!day || calendarProblem(f)) return "Not set";
+  if (f.kind === "once") return `Once, on ${dayWords(day)} at ${f.at}`;
+  const n = Number(f.every);
+  return `${n === 1 ? "Every week" : `Every ${n} weeks`} on ${dayName(weekdayOf(day))} at ${f.at}`;
+}
+
+/** What a choice means where a month or a week does not fit it, said under the choice; null when there is nothing to say. */
+export function calendarNote(f: ScheduleForm): string | null {
+  if (f.kind === "monthly") {
+    const on = readMonthOn(f.on);
+    if (on?.by === "date" && on.day > 28) return `In shorter months it runs on the last day${on.day === 29 ? ". That is only February, and not in a leap year." : "."}`;
+    if (on?.by === "workday") return "Counts Monday to Friday, public holidays included.";
+    return null;
+  }
+  if (f.kind === "once") return "It runs one time, then turns itself off.";
+  const day = readDay(f.date);
+  return f.kind === "weeks" && day ? `On ${dayName(weekdayOf(day))}s, counted from this day.` : null;
+}
+
+// ---------------------------------------------------------------- once
+
+/** Shown on a one-time routine whose time went by without a run. */
+export const missedOnce = (when: string): string => `Missed: Mini could not run it on ${when}.`;

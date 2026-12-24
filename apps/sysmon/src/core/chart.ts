@@ -8,6 +8,18 @@ export function niceMax(v: number, floor = 1): number {
   return 10 * p;
 }
 
+/**
+ * The same for bytes, which people read in steps of 1024: the axis ends on 1, 2, 4, 8 or 10 (times a power of ten) of the unit
+ * it is written in, so its labels are round ("50 MB, 100 MB") and not what is left of a round number of bytes ("47.7 MB").
+ */
+export function niceBytes(v: number, floor = 1): number {
+  const x = Math.max(v, floor);
+  let unit = 1;
+  while (x / unit > 1000) unit *= 1024;
+  const n = x / unit, p = 10 ** Math.floor(Math.log10(n));
+  return (([1, 2, 4, 8].find((m) => m * p >= n) ?? 10) * p) * unit;
+}
+
 /** `count + 1` evenly spaced ticks from 0 to `max`. */
 export function ticks(max: number, count = 4): number[] {
   return Array.from({ length: count + 1 }, (_, i) => (max * i) / count);

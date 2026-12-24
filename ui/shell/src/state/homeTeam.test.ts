@@ -46,27 +46,33 @@ describe("discussions", () => {
   it("says what is new and from whom, newest first", () => {
     const r = rows({ entries: [entry("old", { lastAt: NOW - 60 * MIN }), entry("new")], unread: (e) => (e.key === "new" ? 3 : 1) });
     expect(r.map((x) => x.kind === "talk" && [x.title, x.sub])).toEqual([
-      ["new", "3 new messages, the last from Priya · 5 min ago"], ["old", "New message from Priya · 60 min ago"],
+      ["new", "3 new comments, the last from Priya · 5 min ago"], ["old", "New comment from Priya · 60 min ago"],
     ]);
   });
   it("is silent about what was read and about the person's own message", () => {
     expect(rows({ entries: [entry("read")], unread: () => 0 })).toEqual([]);
     expect(rows({ entries: [entry("mine", { last: { id: "me", name: "Ana" } })], unread: () => 2 })).toEqual([]);
   });
+  it("puts the discussions that are their own before the others, after what was handed over", () => {
+    const handed = entry("handed", { with: { to: { id: "me", name: "Ana" }, by: { id: "sara", name: "Sara" }, at: NOW - 50 * MIN }, lastAt: NOW - 50 * MIN });
+    const r = rows({ entries: [entry("new"), entry("own", { lastAt: NOW - 40 * MIN }), handed], yours: (e) => e.id !== entry("new").id });
+    expect(keys(r)).toEqual(["handed", "own", "new"]);
+    expect(r[1]).not.toHaveProperty("yours");
+  });
   it("puts what was handed to this person first, until something newer is said", () => {
     const hand = { to: { id: "me", name: "Ana" }, by: { id: "sara", name: "Sara" }, at: NOW - 50 * MIN };
     const handed = entry("handed", { with: hand, lastAt: hand.at });
     const r = rows({ entries: [entry("new"), handed] });
     expect(r[0]).toMatchObject({ title: "handed", sub: "Sara handed this to you · 50 min ago" });
-    expect(rows({ entries: [entry("new"), { ...handed, lastAt: NOW - 20 * MIN }] })[1]).toMatchObject({ sub: "New message from Priya · 20 min ago" });
+    expect(rows({ entries: [entry("new"), { ...handed, lastAt: NOW - 20 * MIN }] })[1]).toMatchObject({ sub: "New comment from Priya · 20 min ago" });
   });
   it("and who is at the same item are one row", () => {
     const r = rows({ people: [at("sara", "Sara", "plan")], entries: [entry("plan")] });
     expect(r).toHaveLength(1);
-    expect(r[0]).toMatchObject({ kind: "talk", sub: "New message from Priya · Sara is there now" });
+    expect(r[0]).toMatchObject({ kind: "talk", sub: "New comment from Priya · Sara is there now" });
   });
   it("a teammate's clock that is ahead counts as now", () => {
-    expect(rows({ entries: [entry("x", { lastAt: 8e15 })] })[0]).toMatchObject({ at: NOW, sub: "New message from Priya · 0 min ago" });
+    expect(rows({ entries: [entry("x", { lastAt: 8e15 })] })[0]).toMatchObject({ at: NOW, sub: "New comment from Priya · 0 min ago" });
   });
 });
 

@@ -168,7 +168,7 @@ describe("on an app's Library page", () => {
     expect(host.revokeGrant).not.toHaveBeenCalled();
   });
 
-  it("an install grant has no put-back after leaving: revoking it could not be undone", async () => {
+  it("an install grant has no put-back after leaving: its tile stays, Not allowed, and a press asks to allow it", async () => {
     labTouch.value = true;
     const host = fakeHost([grant("g1", "dev.lumen.term", "host.pty", "user")]);
     await mountLibrary("dev.lumen.term");
@@ -177,7 +177,10 @@ describe("on an app's Library page", () => {
     expect(host.calls).toEqual(["delete g1"]);
     leave();
     await mountLibrary("dev.lumen.term");
-    expect(tile("host.pty").tagName).toBe("DIV");
+    expect(tile("host.pty").tagName).toBe("BUTTON");
+    expect(tile("host.pty").dataset.state).toBe("off");
+    expect(tile("host.pty").hasAttribute("data-revoked")).toBe(false);
+    expect(tile("host.pty").textContent).toContain("Not allowed");
     expect(putBacks.value).toEqual([]);
   });
 });

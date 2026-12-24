@@ -185,7 +185,7 @@ const DASHBOARD_LAYOUT_KEY: &str = "layout";
 const MAX_LAYOUT_ITEMS: usize = 40;
 const SHELL_LAYOUT_KEY: &str = "shellLayout";
 /// The built-in widgets a team layout may name (apps/dashboard/src/core/builtins.ts).
-const DASHBOARD_BUILTINS: [&str; 7] = ["greeting", "needs-you", "activity", "links", "clock", "summary", "today"];
+const DASHBOARD_BUILTINS: [&str; 8] = ["greeting", "capture", "needs-you", "activity", "links", "clock", "summary", "today"];
 
 /// The Dashboard's `orgSettings`, as the portal itself knows them, so an organization can set a team layout before anyone
 /// uploads a newer package. `apps/dashboard/manifest.json` declares the same list (a test keeps the two equal).
@@ -206,7 +206,7 @@ pub fn dashboard_schema() -> Vec<OrgSettingDef> {
         DASHBOARD_LAYOUT_KEY,
         "json",
         "Team layout",
-        "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
+        "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, capture (Write it down), needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
         json!({"items": []}),
     );
     let mut mode = def(
@@ -265,7 +265,7 @@ fn dashboard_layout(v: Value) -> MiniResult<Value> {
         // `app:` is an app's widget; `action:` pins one of its actions (AK8), which each member runs as themselves.
         let app = ["app:", "action:"].iter().any(|p| widget.strip_prefix(p).is_some_and(|r| r.split_once(':').is_some_and(|(a, w)| !a.is_empty() && !w.is_empty() && !r.contains(char::is_whitespace))));
         if !builtin && !app {
-            return Err(bad(format!("item {} (\"{}\") must be builtin:<greeting|needs-you|activity|links|clock|summary|today>, app:<appId>:<widgetId> or action:<appId>:<actionId>.", i + 1, widget.chars().take(60).collect::<String>())));
+            return Err(bad(format!("item {} (\"{}\") must be builtin:<greeting|capture|needs-you|activity|links|clock|summary|today>, app:<appId>:<widgetId> or action:<appId>:<actionId>.", i + 1, widget.chars().take(60).collect::<String>())));
         }
         let mut row = json!({"widget": widget});
         if let Some(sz) = size {
@@ -643,6 +643,7 @@ mod dashboard_tests {
             assert!(e.message.starts_with("Team layout:"), "{bad}: {}", e.message);
         }
         assert!(dashboard_layout(json!({"items": ["builtin:today"]})).is_ok(), "the Today briefing is a built-in widget too");
+        assert!(dashboard_layout(json!({"items": ["builtin:capture"]})).is_ok(), "Write it down is a built-in widget too");
         assert!(dashboard_layout(json!({"items": (0..41).map(|_| json!("builtin:clock")).collect::<Vec<_>>()})).is_err());
     }
 

@@ -77,33 +77,47 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 /** How many notes `notes.list.v1` answers unless it is asked for more: a list this long may not be the whole library. */
 export const LISTED = 200;
+/** The most it answers at once, however many are asked for. */
+export const LISTED_MOST = 2000;
 
 export type NotesActions = {
   "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
-  "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
+  "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number; total?: boolean } | undefined; output: { notes: NoteView[]; total?: number } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
   "notes.todos.dated.v1": { input: { from: string; to: string; today?: string }; output: { todos: DatedTodo[]; more: boolean } };
   "notes.meeting.find.v1": { input: import("./meeting/model").MeetingFindInput; output: import("./meeting/model").MeetingFindOutput };
   "notes.meeting.start.v1": { input: import("./meeting/model").MeetingStartInput; output: import("./meeting/model").MeetingStartOutput };
+  "notes.meeting.add.v1": { input: import("./meeting/bring").MeetingAddInput; output: import("./meeting/bring").MeetingAddOutput };
+  "notes.meeting.undo.v1": { input: import("./meeting/bring").MeetingUndoInput; output: import("./meeting/bring").MeetingUndoOutput };
+  "notes.board.source.v1": { input: import("./board/origin").OriginInput; output: import("./board/origin").OriginOutput };
   "notes.todos.ticked.v1": { input: { since: number }; output: { todos: TickedTodo[]; more: boolean } };
+  "notes.todos.about.v1": { input: import("./todos/about").AboutInput; output: { todos: import("./todos/about").AboutTodo[] } };
   "notes.todos.open.v1": { input: import("./todos/list").OpenTodosInput | undefined; output: import("./todos/list").OpenTodosAnswer };
+  "notes.copy.v1": { input: import("./copyNote").CopyInput; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.unchanged.v1": { input: import("./unchanged").UnchangedInput | undefined; output: import("./unchanged").UnchangedAnswer };
   "notes.append.v1": { input: import("./append").AppendInput; output: { id: string; created: boolean; note: NoteView; undo?: UndoHint } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number; /** Notes' own: keep the text before this change however recently one was kept. */ keepVersion?: boolean }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
-  "notes.widget.todos.v1": { input: { limit?: number } | undefined; output: import("./todos/widget").TodosWidget };
+  "notes.widget.todos.v1": { input: { limit?: number; note?: string } | undefined; output: import("./todos/widget").TodosWidget };
+  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[] } };
+  "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
-  "notes.todo.add.v1": { input: { text: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.todo.add.v1": { input: { text: string; id?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
   "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
+  "notes.export.all.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
+  "notes.import.check.v1": { input: import("./bring/model").CheckInput | undefined; output: import("./bring/model").CheckOutput };
+  "notes.import.add.v1": { input: import("./bring/model").AddInput; output: import("./bring/model").AddOutput };
+  "notes.import.undo.v1": { input: import("./bring/model").UndoInput; output: import("./bring/model").UndoOutput };
   "notes.import.v1": { input: { files: import("./portable").ImportFile[]; duplicates?: "skip" | "keep"; expectedWorkspace?: string }; output: import("./portable").ImportReport };
 };
 
@@ -138,6 +152,8 @@ export function undoText(revs: readonly Revision[], before: string, after: Pick<
 
 /** Thrown when an undo finds the note changed since the change it would take back. */
 export const CHANGED_SINCE = "That note changed since, so it was left as it is.";
+/** Another try with the same input can't help: the caller reads that from the code. */
+export const changedSince = (): Error => Object.assign(new Error(CHANGED_SINCE), { code: "conflict" });
 
 /** `WidgetData` (CONTRACT § 3.7) of the "Pinned notes" widget. Structural: no imports in this file. */
 export interface PinnedWidget {
@@ -147,6 +163,7 @@ export interface PinnedWidget {
   empty?: { text: string };
   /** How many there are in all, with the word for them as the subtitle. */
   value?: number; subtitle?: string;
+  glance?: { text: string; icon: string };
   add?: { id: string; label: string; field: string; placeholder: string; done: string };
 }
 
@@ -164,7 +181,7 @@ export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?:
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: "pin", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
   });
   const rest = Math.max(total ?? 0, pinned.length) - items.length;
-  return { kind: "list", title: "Pinned notes", updatedAt: now, value: items.length + rest, subtitle: "pinned", items, footer: { text: rest > 0 ? `${rest} more pinned` : "All notes", open: { app: APP_ID, view: "main" } } };
+  return { kind: "list", title: "Pinned notes", updatedAt: now, value: items.length + rest, subtitle: "pinned", glance: { text: `${items.length + rest} pinned`, icon: "pin" }, items, footer: { text: rest > 0 ? `${rest} more pinned` : "All notes", open: { app: APP_ID, view: "main" } } };
 }
 
 /**
@@ -181,7 +198,7 @@ export function recentWidget(notes: Note[], limit = 5, now = Date.now(), total?:
   });
   const all = Math.max(total ?? 0, recent.length);
   // The count says how many there are, so no footer: its line would take a note's place on a medium card.
-  return { kind: "list", title: "Recent notes", updatedAt: now, value: all, subtitle: all === 1 ? "note" : "notes", items, add };
+  return { kind: "list", title: "Recent notes", updatedAt: now, value: all, subtitle: all === 1 ? "note" : "notes", glance: { text: `${all} ${all === 1 ? "note" : "notes"}`, icon: "note" }, items, add };
 }
 
 function isWs(c: number): boolean {
@@ -250,8 +267,11 @@ export function titleOf(text: string): string {
   const at = titleSpan(text);
   if (!at) return "Untitled";
   const line = text.slice(at.start, at.end);
-  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+  return line.length > 80 ? `${line.slice(0, wholeAt(line, 79))}…` : line;
 }
+
+/** `at`, or one less where that is in the middle of an emoji: half of one is no text, and the host refuses the whole answer it is in. */
+const wholeAt = (text: string, at: number): number => (/[\uD800-\uDBFF]/.test(text[at - 1] ?? "") && /[\uDC00-\uDFFF]/.test(text[at] ?? "") ? at - 1 : at);
 
 /** Unchecked task-list items outside fenced code blocks, in document order. */
 export function extractActionItems(markdown: string): string[] {
@@ -337,6 +357,7 @@ function joinPlain(before: string, line: string, bothItems: boolean): string {
   return `${before}${bothItems && /[\p{L}\p{N})]$/u.test(before) ? "," : ""} ${line}`;
 }
 
+const HEADING_LINE = /^\s*#{1,6}[ \t]+\S/;
 /**
  * Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows.
  * Lines that only hold pictures say nothing here, unless there is nothing else to say: then how many there are.
@@ -347,18 +368,22 @@ export function previewOf(text: string, max = 110): string {
   const start = text[first] === "!" ? Math.max(first, titleSpan(text)?.start ?? 0) : first;
   const end = start < 0 ? -1 : text.indexOf("\n", start);
   if (end < 0) return max < 0 ? "…" : picturesSay(text, max);
-  let preview = "", item = false;
+  let preview = "", item = false, heading = false;
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
     const raw = text.slice(at, stop), line = isPictureLine(raw) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
-    if (line) preview = joinPlain(preview, line, item && isItem);
+    if (line) {
+      // A heading runs into what is under it otherwise: "Before we go: Book the hotel".
+      preview = joinPlain(heading && /[\p{L}\p{N})]$/u.test(preview) ? `${preview}:` : preview, line, item && isItem);
+      heading = HEADING_LINE.test(raw);
+    }
     item = isItem;
     if (max > 0 && preview.length > max) break;
     at = stop + 1;
   }
   if (!preview) return picturesSay(text, max);
-  return preview.length > max ? `${preview.slice(0, max - 1)}…` : preview;
+  return preview.length > max ? `${preview.slice(0, wholeAt(preview, max - 1))}…` : preview;
 }
 
 /** "2 pictures", for a note that holds nothing but its title and pictures. Empty when it holds none. */
@@ -467,6 +492,9 @@ export async function flushPending(save: () => Promise<boolean>, hasPending: () 
   return true;
 }
 
+/** How much of the text before a found word an excerpt keeps: a row of the list is short, and the word has to be in it. */
+const SNIPPET_LEAD = 14;
+
 function hasInlineMd(s: string): boolean {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -484,143 +512,168 @@ function isSubseq(hay: string, needle: string): boolean {
   return j === nlen;
 }
 
-/** A short excerpt around the first matching word, without Markdown marks. */
+/**
+ * A short excerpt that shows the first matching word, without Markdown marks. The title stands above it already, so it is
+ * looked for under the title first; a word that is only in the title leaves the usual preview.
+ */
 export function snippetFor(text: string, ws: string[], radius = 48): string {
-  const fallbackLimit = Math.max(0, radius * 2);
+  const title = titleSpan(text);
+  const bodyStart = title ? title.end : 0;
+  const limit = Math.max(0, radius * 2);
   if (!ws.length) {
-    let out = "";
-    for (let pos = 0; pos <= text.length;) {
-      const nl = text.indexOf("\n", pos);
-      const end = nl < 0 ? text.length : nl;
-      const p = plainLine(text.slice(pos, end));
-      if (p) {
-        out = out ? `${out} ${p}` : p;
-        if (out.length >= fallbackLimit) return out.slice(0, fallbackLimit);
-      }
-      if (nl < 0) break;
-      pos = nl + 1;
-    }
-    return out.slice(0, fallbackLimit);
+    const p = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 1);
+    const base = p || plainLine(text.slice(0, title ? title.end : text.length));
+    return base.slice(0, wholeAt(base, limit));
   }
-  // Phrases containing spaces or commas can span line joins or table cells; fall back to full flatten.
-  let multiOrComma = false;
+  // Multi-word/punctuation queries can span line joins; fall back to full flatten.
+  let multiWord = false;
   for (let i = 0; i < ws.length; i++) {
-    const w = ws[i]!;
-    if (!w || w.indexOf(" ") >= 0 || w.indexOf(",") >= 0) { multiOrComma = true; break; }
+    const w = ws[i] ?? "";
+    if (!w || w.indexOf(" ") >= 0 || w.indexOf(",") >= 0 || w.indexOf(":") >= 0) { multiWord = true; break; }
   }
-  if (multiOrComma) {
-    const flat = text.split("\n").map(plainLine).filter(Boolean).join(" ");
-    const low = flat.toLowerCase();
-    let at = -1;
-    for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
-    if (at < 0) return flat.slice(0, fallbackLimit);
-    const from = Math.max(0, at - radius);
-    const to = Math.min(flat.length, at + radius + (ws[0]?.length ?? 0));
-    return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
-  }
-
-  // Lazy scan: locate the first line whose plain text contains any query word, then flatten only the local window.
-  const len = text.length;
-  let hitStart = -1;
-  let hitEnd = -1;
-  let hitPlain = "";
-  let hitAt = -1;
-  for (let pos = 0; pos <= len;) {
-    const nl = text.indexOf("\n", pos);
-    const end = nl < 0 ? len : nl;
-    const raw = text.slice(pos, end);
-    if (raw.length > 0) {
-      const lowRaw = raw.toLowerCase();
-      let candidate = false;
-      for (let i = 0; i < ws.length; i++) {
-        if (lowRaw.indexOf(ws[i]!) >= 0) { candidate = true; break; }
-      }
-      if (!candidate && hasInlineMd(raw)) {
-        for (let i = 0; i < ws.length; i++) {
-          if (isSubseq(lowRaw, ws[i]!)) { candidate = true; break; }
-        }
-      }
-      if (candidate) {
-        const plain = plainLine(raw);
-        if (plain) {
-          const lowPlain = plain.toLowerCase();
-          let best = -1;
-          for (let i = 0; i < ws.length; i++) {
-            const idx = lowPlain.indexOf(ws[i]!);
-            if (idx >= 0 && (best < 0 || idx < best)) best = idx;
-          }
-          if (best >= 0) {
-            hitStart = pos;
-            hitEnd = end;
-            hitPlain = plain;
-            hitAt = best;
-            break;
-          }
-        }
-      }
-    }
-    if (nl < 0) break;
-    pos = nl + 1;
-  }
-
-  if (hitAt < 0) {
-    let out = "";
-    for (let pos = 0; pos <= len;) {
+  if (!multiWord) {
+    // Lazy line scan under the title: flatten only the matching line plus the tiny local context around it.
+    const len = text.length;
+    let scanStart = bodyStart;
+    if (title && scanStart < len && text.charCodeAt(scanStart) === 10) scanStart++;
+    let hitStart = -1;
+    let hitEnd = -1;
+    let hitPlain = "";
+    let hitRaw = "";
+    let hitAt = -1;
+    let hitInPicture = false;
+    for (let pos = scanStart; pos <= len;) {
       const nl = text.indexOf("\n", pos);
       const end = nl < 0 ? len : nl;
-      const p = plainLine(text.slice(pos, end));
-      if (p) {
-        out = out ? `${out} ${p}` : p;
-        if (out.length >= fallbackLimit) return out.slice(0, fallbackLimit);
+      const raw = text.slice(pos, end);
+      if (raw.length > 0) {
+        const lowRaw = raw.toLowerCase();
+        let candidate = false;
+        for (let i = 0; i < ws.length; i++) {
+          if (lowRaw.indexOf(ws[i] ?? "") >= 0) { candidate = true; break; }
+        }
+        if (!candidate && hasInlineMd(raw)) {
+          for (let i = 0; i < ws.length; i++) {
+            if (isSubseq(lowRaw, ws[i] ?? "")) { candidate = true; break; }
+          }
+        }
+        if (candidate) {
+          if (isPictureLine(raw)) {
+            hitInPicture = true;
+          } else {
+            const p = plainLine(raw);
+            if (p) {
+              const lowP = p.toLowerCase();
+              let best = -1;
+              for (let i = 0; i < ws.length; i++) {
+                const idx = lowP.indexOf(ws[i] ?? "");
+                if (idx >= 0 && (best < 0 || idx < best)) best = idx;
+              }
+              if (best >= 0) {
+                hitStart = pos;
+                hitEnd = end;
+                hitPlain = p;
+                hitRaw = raw;
+                hitAt = best;
+                break;
+              }
+            }
+          }
+        }
       }
       if (nl < 0) break;
       pos = nl + 1;
     }
-    return out.slice(0, fallbackLimit);
-  }
 
-  const beforeParts: string[] = [];
-  let beforeLen = 0;
-  let pEnd = hitStart - 1;
-  while (pEnd >= 0 && beforeLen + hitAt <= radius) {
-    const prevNl = pEnd > 0 ? text.lastIndexOf("\n", pEnd - 1) : -1;
-    const pStart = prevNl + 1;
-    const p = plainLine(text.slice(pStart, pEnd));
-    if (p) {
-      beforeParts.push(p);
-      beforeLen += p.length + 1;
+    if (hitAt >= 0) {
+      // Collect only enough preceding non-picture lines to cover SNIPPET_LEAD + 1 word boundary.
+      const prevLines: { raw: string; plain: string }[] = [];
+      let prevChars = 0;
+      let pEnd = hitStart - 1;
+      while (pEnd >= scanStart && prevChars + hitAt <= SNIPPET_LEAD + 32) {
+        const prevNl = pEnd > scanStart ? text.lastIndexOf("\n", pEnd - 1) : scanStart - 1;
+        const pStart = Math.max(scanStart, prevNl + 1);
+        const raw = text.slice(pStart, pEnd);
+        const p = isPictureLine(raw) ? "" : plainLine(raw);
+        if (p) {
+          prevLines.push({ raw, plain: p });
+          prevChars += p.length + 2;
+        }
+        pEnd = prevNl;
+      }
+      prevLines.reverse();
+      const hasMoreBefore = pEnd >= scanStart;
+
+      // Collect enough following non-picture lines to cover limit + 16 chars for wholeAt.
+      const nextLines: { raw: string; plain: string }[] = [];
+      let afterChars = hitPlain.length - hitAt;
+      let nextPos = hitEnd < len ? hitEnd + 1 : len + 1;
+      while (nextPos <= len && afterChars <= limit + 16) {
+        const nl = text.indexOf("\n", nextPos);
+        const end = nl < 0 ? len : nl;
+        const raw = text.slice(nextPos, end);
+        const p = isPictureLine(raw) ? "" : plainLine(raw);
+        if (p) {
+          nextLines.push({ raw, plain: p });
+          afterChars += p.length + 2;
+        }
+        if (nl < 0) break;
+        nextPos = nl + 1;
+      }
+      const hasMoreAfter = nextPos <= len;
+
+      // Join local window with the exact same heading/list rules as previewOf.
+      let win = "", item = false, heading = false;
+      for (const l of prevLines) {
+        const isItem = LIST_LINE.test(l.raw);
+        win = joinPlain(heading && /[\p{L}\p{N})]$/u.test(win) ? `${win}:` : win, l.plain, item && isItem);
+        heading = HEADING_LINE.test(l.raw);
+        item = isItem;
+      }
+      const hitIsItem = LIST_LINE.test(hitRaw);
+      const beforeHit = win;
+      win = joinPlain(heading && /[\p{L}\p{N})]$/u.test(win) ? `${win}:` : win, hitPlain, item && hitIsItem);
+      const winAt = (beforeHit ? win.length - hitPlain.length : 0) + hitAt;
+      heading = HEADING_LINE.test(hitRaw);
+      item = hitIsItem;
+      for (const l of nextLines) {
+        const isItem = LIST_LINE.test(l.raw);
+        win = joinPlain(heading && /[\p{L}\p{N})]$/u.test(win) ? `${win}:` : win, l.plain, item && isItem);
+        heading = HEADING_LINE.test(l.raw);
+        item = isItem;
+      }
+
+      const lead = Math.max(0, winAt - SNIPPET_LEAD);
+      const space = lead > 0 ? win.indexOf(" ", lead - 1) : -1;
+      const from = space >= 0 && space < winAt ? space + 1 : wholeAt(win, lead);
+      const to = wholeAt(win, Math.min(win.length, from + limit));
+      const ellipBefore = from > 0 || (hasMoreBefore && prevLines.length > 0);
+      const ellipAfter = to < win.length || hasMoreAfter;
+      return `${ellipBefore ? "…" : ""}${win.slice(from, to)}${ellipAfter ? "…" : ""}`;
     }
-    pEnd = prevNl;
-  }
 
-  const needAfter = radius + (ws[0]?.length ?? 0);
-  const afterParts: string[] = [];
-  let afterLen = hitPlain.length - hitAt;
-  let nextPos = hitEnd < len ? hitEnd + 1 : len + 1;
-  while (nextPos <= len && afterLen <= needAfter) {
-    const nl = text.indexOf("\n", nextPos);
-    const end = nl < 0 ? len : nl;
-    const p = plainLine(text.slice(nextPos, end));
-    if (p) {
-      afterParts.push(p);
-      afterLen += p.length + 1;
+    if (!hitInPicture) {
+      // No body line matched: if under-title preview exists, return its bounded prefix (word was only in title or absent).
+      const under = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 1);
+      if (under) return under.slice(0, wholeAt(under, limit));
     }
-    if (nl < 0) break;
-    nextPos = nl + 1;
   }
 
-  let win = hitPlain;
-  if (beforeParts.length) {
-    beforeParts.reverse();
-    win = `${beforeParts.join(" ")} ${win}`;
-  }
-  if (afterParts.length) {
-    win = `${win} ${afterParts.join(" ")}`;
-  }
-  const winAt = beforeLen + hitAt;
-  const from = Math.max(0, winAt - radius);
-  const to = Math.min(win.length, winAt + needAfter);
-  return `${from > 0 ? "…" : ""}${win.slice(from, to)}${to < win.length ? "…" : ""}`;
+  const under = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, text.length + limit);
+  const plain = (t: string) => t.split("\n").map(plainLine).filter(Boolean).join(" ");
+  // The words may be a picture's label, which the line under the title leaves out: then all of the note is looked through.
+  const has = (t: string) => { const low = t.toLowerCase(); return ws.some((w) => low.includes(w)); };
+  const flat = under && (has(under) || !has(plain(text.slice(bodyStart)))) ? under : plain(text);
+  const low = flat.toLowerCase();
+  let at = -1;
+  for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
+  if (at < 0) return flat.slice(0, wholeAt(flat, limit));
+  // From the start of a word, when one starts close enough.
+  const lead = Math.max(0, at - SNIPPET_LEAD);
+  const space = lead > 0 ? flat.indexOf(" ", lead - 1) : -1;
+  const from = space >= 0 && space < at ? space + 1 : wholeAt(flat, lead);
+  const to = wholeAt(flat, Math.min(flat.length, from + limit));
+  return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
 }
 
 const noteSearchCache = new WeakMap<Note, { text: string; lower: string; titleLower: string }>();
@@ -1055,11 +1108,24 @@ export function toggleTaskLine(markdown: string, line: number, checked?: boolean
 }
 
 const stripCodeSpans = (line: string) => line.replace(/(`+)[\s\S]*?\1/g, " ");
+const filler = (length: number): string => (length > 0 ? `${" ".repeat(length - 1)}x` : "");
+/**
+ * `line` with the parts the preview draws as code, a `[[link]]` or an address (inline.ts) filled in, so that no "#" in them reads
+ * as a tag. Every other letter keeps its place. The words of a `[label](address)` stay: a tag in there is drawn as one.
+ */
+export function uncovered(line: string): string {
+  if (!/[`[]|:\/\//.test(line)) return line;
+  return line.replace(COVERED, (whole: string, _code: unknown, _title: unknown, _shown: unknown, label: string | undefined) => {
+    if (label === undefined) return filler(whole.length);
+    const at = whole.indexOf("[") + 1;
+    return whole.slice(0, at) + uncovered(label) + filler(whole.length - at - label.length);
+  });
+}
 /** A tag starts a word: `#plan`, `#work/q3`. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
 export const TAG_BODY = "[A-Za-z][\\w/-]*";
 const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
 
-/** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code blocks and code spans are skipped. */
+/** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code, `[[links]]` and addresses are skipped, as in the preview. */
 export function extractTags(markdown: string): string[] {
   const firstHash = markdown.indexOf("#");
   if (firstHash < 0) return [];
@@ -1068,7 +1134,6 @@ export function extractTags(markdown: string): string[] {
     return [];
   }
   const hasFences = markdown.indexOf("```") >= 0 || markdown.indexOf("~~~") >= 0;
-  const hasBackticks = markdown.indexOf("`") >= 0;
   const seen = new Set<string>();
   let fence: string | null = null;
   let start = 0;
@@ -1088,7 +1153,7 @@ export function extractTags(markdown: string): string[] {
       if (marker) { fence = marker[1]!; continue; }
     }
     if (line.indexOf("#") < 0) continue;
-    const clean = hasBackticks && line.indexOf("`") >= 0 ? stripCodeSpans(line) : line;
+    const clean = uncovered(line);
     TAG.lastIndex = 0;
     for (let m = TAG.exec(clean); m; m = TAG.exec(clean)) {
       const tag = m[2]!.replace(/[/-]+$/, "").toLowerCase();
@@ -1114,6 +1179,7 @@ export const hasTag = (n: Pick<Note, "text">, tag: string): boolean => extractTa
 /** `[[Note Title]]` or `[[Note Title|shown text]]`. */
 export const WIKI_LINK = "\\[\\[([^\\[\\]|\\n]+?)(?:\\|([^\\[\\]\\n]+?))?\\]\\]";
 const WIKI_LINK_RE = new RegExp(WIKI_LINK, "g");
+const COVERED = new RegExp(`(\`+)[\\s\\S]*?\\1|${WIKI_LINK}|!?\\[([^\\]\\n]*)\\]\\([^)\\s]+\\)|https?:\\/\\/[^\\s<>\\]]+`, "g");
 
 /** The titles a note links to with `[[…]]`, trimmed, each once (case-insensitively), in order. Code is skipped. */
 export function extractWikiLinks(markdown: string): string[] {

@@ -1,0 +1,418 @@
+// Many records at once, in and out (docs/design/builder-app-import.md): rows checked against a table as `mini.table` checks one,
+// a spreadsheet's cells made into values, a table written as a spreadsheet, and a copy of everything written and read back.
+//
+// Each of these is one closed function, serialised with `toString()` like recordTools (records.ts): `rowTaker` into the page of a
+// made app and into its worker, the other two into the page. None may reference anything outside its own body.
+// Pure: no DOM, no Preact.
+import type { columnReader, SheetColumn } from "../sheet/columns";
+import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
+
+type Tools = ReturnType<typeof recordTools>;
+
+/** Records one import action takes in one call. */
+export const IMPORT_ROWS = 500;
+
+export interface RowProblem {
+  /** The row as the person counts it: its number in their spreadsheet, or its place in what a caller sent. */
+  row: number;
+  message: string;
+}
+/** What taking rows in comes to. Nothing is saved by it. */
+export interface Taken {
+  /** Records to write, new ones and changed ones, by table. The table itself comes last: its links are there before it is. */
+  put: { table: string; records: AppRecord[] }[];
+  added: AppRecord[];
+  /** Changed records, as they were and as they will be. */
+  updated: { from: AppRecord; to: AppRecord }[];
+  skipped: number;
+  problems: RowProblem[];
+}
+
+export interface TakeOptions {
+  /** The field that says a row is about a record that is here already. */
+  match?: string;
+  /** What happens to such a row. */
+  found?: "update" | "skip";
+  /** Rows are compared with each other too: the second row of the same name changes the first. */
+  each?: boolean;
+  /** Records the table may hold. */
+  limit: number;
+  /** Words that do not fit are refused rather than cut: a person is there to read it (records.ts `make`). */
+  whole?: boolean;
+}
+
+/** Takes rows for one table, one after the other, so a page can stop to breathe between them. */
+export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpec, rowsOf: (table: string) => AppRecord[], o: TakeOptions) {
+  const key = (v: unknown) => String(v ?? "").trim().toLowerCase();
+  /** A table by id and by name; null: several have that name. */
+  const indexes = new Map<string, { ids: Map<string, AppRecord>; names: Map<string, AppRecord | null> }>();
+  const indexOf = (spec: TableSpec) => {
+    let found = indexes.get(spec.name);
+    if (!found) {
+      found = { ids: new Map(), names: new Map() };
+      indexes.set(spec.name, found);
+      for (const r of rowsOf(spec.name)) note(spec, found, r);
+    }
+    return found;
+  };
+  const note = (spec: TableSpec, at: { ids: Map<string, AppRecord>; names: Map<string, AppRecord | null> }, r: AppRecord) => {
+    at.ids.set(r.id, r);
+    const name = key(tools.title(spec, r));
+    if (name) at.names.set(name, at.names.has(name) ? null : r);
+  };
+  /** The record a link's value names, by id or by its name when only one has it. */
+  const linked = (f: TableField, v: unknown): AppRecord => {
+    const spec = tables.find((x) => x.name === f.table);
+    if (!spec) throw new Error(`The ${tools.say(f.name)} cannot be set.`);
+    const at = indexOf(spec);
+    const wanted = tools.text(v && typeof v === "object" ? (v as { id?: unknown }).id : v, 200, false);
+    const r = at.ids.get(wanted) ?? at.names.get(key(wanted));
+    if (r === null) throw new Error(`Several ${spec.many} are called "${wanted}".`);
+    if (!r) throw new Error(`There is no ${spec.one} called "${wanted}".`);
+    return r;
+  };
+
+  const by = t.fields.find((f) => f.name === o.match);
+  const matches = new Map<string, AppRecord | null>();
+  if (by) for (const r of rowsOf(t.name)) if (key(r[by.name])) matches.set(key(r[by.name]), matches.has(key(r[by.name])) ? null : r);
+
+  const out: Taken = { put: [], added: [], updated: [], skipped: 0, problems: [] };
+  const made = new Map<string, AppRecord[]>();
+  const now = Date.now();
+  const own = rowsOf(t.name);
+  const last = own.reduce((n, r) => Math.max(n, r.createdAt), 0);
+  // In the order of the rows, after what is here: a list drawn by age shows them as the spreadsheet does.
+  let at = Math.max(now, last < now + 60_000 ? last + 1 : now);
+  const fresh = new Map<string, AppRecord>();
+  const changed = new Map<string, { from: AppRecord; to: AppRecord }>();
+  /** The table as it will be, for the fields no two records may share: a row is compared with the rows before it as well. */
+  const next = new Map(own.map((r) => [r.id, r] as const));
+  const held = tools.holder(t, () => next);
+  const keep = (r: AppRecord) => {
+    next.set(r.id, r);
+    held.note(r);
+  };
+
+  return {
+    /** The records of the table that have the same `match` value; null: several do. */
+    matches,
+    linked,
+    /** A new record of another table, for a link to point at. */
+    link: (spec: TableSpec, values: Record<string, unknown>): AppRecord => {
+      const r = { ...tools.make([...tables], spec, values, null, () => []), id: tools.id(), createdAt: now + (made.get(spec.name)?.length ?? 0), updatedAt: now } as AppRecord;
+      made.set(spec.name, [...(made.get(spec.name) ?? []), r]);
+      note(spec, indexOf(spec), r);
+      return r;
+    },
+    take: (row: number, given: unknown): void => {
+      try {
+        if (!given || typeof given !== "object" || Array.isArray(given)) throw new Error("This is not a record.");
+        const values = { ...given } as Record<string, unknown>;
+        const can = t.fields.filter((f) => f.type !== "file");
+        const extra = Object.keys(values).find((k) => !can.some((f) => f.name === k));
+        if (extra !== undefined) throw new Error(`There is no "${tools.text(extra, 40, false)}" on the ${t.many}. A field you can set is one of ${tools.or(can.map((f) => f.name))}.`);
+        // `make` looks a link up among the records it is given: only the right one, so many rows do not mean many searches.
+        const found = new Map<string, AppRecord[]>();
+        for (const f of t.fields) {
+          if (f.type !== "link" || tools.blank(values[f.name])) continue;
+          const r = linked(f, values[f.name]);
+          values[f.name] = r.id;
+          found.set(r.id, [r]);
+        }
+        const near = (name: string) => [...found.values()].flat().filter((r) => indexes.get(name)?.ids.get(r.id) === r);
+        let from: AppRecord | null = null;
+        if (by) {
+          const said = tools.blank(values[by.name]) ? "" : key(tools.value([...tables], by, values[by.name], near));
+          if (said && o.found === "skip" && matches.has(said)) {
+            out.skipped++;
+            return;
+          }
+          const has = said ? (matches.get(said) ?? fresh.get(said)) : undefined;
+          if (said && has === undefined && matches.has(said)) throw new Error(`Several ${t.many} have the ${tools.say(by.name)} "${tools.text(values[by.name], 80, false)}", so it is not clear which one is meant.`);
+          from = has ?? null;
+        }
+        if (from) {
+          // It is the same one, however the row writes its name.
+          if (by) delete values[by.name];
+          const before = changed.get(from.id);
+          const start = before?.to ?? from;
+          const fields = tools.make([...tables], t, values, start, near, o.whole, held.find);
+          if (t.fields.every((f) => JSON.stringify(fields[f.name]) === JSON.stringify(start[f.name]))) {
+            out.skipped++;
+            return;
+          }
+          const to = { ...start, ...fields, updatedAt: now } as AppRecord;
+          keep(to);
+          const mine = out.added.findIndex((r) => r.id === start.id);
+          if (mine >= 0) {
+            out.added[mine] = to;
+            if (by) fresh.set(key(to[by.name]), to);
+          } else changed.set(from.id, { from: before?.from ?? from, to });
+          return;
+        }
+        const r = { ...tools.make([...tables], t, values, null, near, o.whole, held.find), id: tools.id(), createdAt: at++, updatedAt: now } as AppRecord;
+        keep(r);
+        out.added.push(r);
+        if (by && o.each && key(r[by.name])) fresh.set(key(r[by.name]), r);
+      } catch (err) {
+        out.problems.push({ row, message: err instanceof Error ? err.message : String(err) });
+      }
+    },
+    done: (): Taken => {
+      const full = own.length + out.added.length;
+      if (full > o.limit) throw new Error(`There is room for ${o.limit.toLocaleString("en-US")} ${t.many}, and this would make ${full.toLocaleString("en-US")}. Take fewer rows, or remove some ${t.many} first.`);
+      for (const [name, records] of made) {
+        const spec = tables.find((x) => x.name === name) as TableSpec;
+        if (rowsOf(name).length + records.length > o.limit) throw new Error(`There is room for ${o.limit.toLocaleString("en-US")} ${spec.many}. Remove some first.`);
+      }
+      out.updated = [...changed.values()];
+      const records = [...out.updated.map((u) => u.to), ...out.added];
+      out.put = [...made].map(([table, rows]) => ({ table, records: rows }));
+      // A table that links to itself got new ones of its own above.
+      if (records.length > 0) out.put.push({ table: t.name, records });
+      return out;
+    },
+  };
+}
+
+// ---- a spreadsheet's cells ----------------------------------------------------------------------------
+
+/** What the person said about a word that is not a choice of the field, or not a record it can link to. */
+export type WordMeans = { option: string } | { empty: true } | { add: true };
+/** One field, from one column, or from several joined with a space (a first and a last name). */
+export interface Goes {
+  field: TableField;
+  columns: number[];
+}
+
+/** Which column goes to which field, and a cell as a value of its field. */
+export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader>) {
+  const bare = (s: string) => tools.say(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const ALIKE = [
+    ["name", "full name", "title", "customer", "client", "contact"],
+    ["company", "organisation", "organization", "business", "account", "firm"],
+    ["email", "e mail", "mail", "email address", "e mail address"],
+    ["phone", "telephone", "tel", "mobile", "cell", "phone number", "mobile number"],
+    ["url", "website", "web", "link", "site", "homepage"],
+    ["notes", "note", "comment", "comments", "remarks", "description", "details", "about"],
+    ["amount", "value", "price", "total", "cost", "sum"],
+    ["quantity", "qty", "count", "units", "stock"],
+    ["due", "due date", "deadline", "due on"],
+    ["date", "day", "when", "on"],
+    ["status", "state", "stage"],
+    ["category", "type", "kind", "group"],
+    ["tags", "labels", "keywords"],
+    ["owner", "assignee", "assigned to", "responsible", "who"],
+  ];
+
+  /** How sure it is that a column belongs to a field, 0 when it cannot. */
+  const score = (t: TableSpec, f: TableField, c: SheetColumn): number => {
+    if (f.type === "file") return 0;
+    const a = bare(f.name);
+    const b = bare(c.header);
+    let n = 0;
+    if (a.replace(/ /g, "") === b.replace(/ /g, "")) n = 100;
+    else if (ALIKE.some((list) => list.includes(a) && list.includes(b))) n = 70;
+    else if (f.name === t.title && (b === bare(t.one) || b === `${bare(t.one)} name`)) n = 80;
+    else if (` ${b} `.includes(` ${a} `) || ` ${a} `.includes(` ${b} `)) n = 50;
+    // An email address goes to an email field whatever the column is called.
+    if (c.filled > 0 && n < 100 && (f.type === "email" || f.type === "url")) n = c.type === f.type ? Math.max(n, 40) : 0;
+    if (n > 0 && c.filled > 0) {
+      const figures = f.type === "number" && c.type !== "number" && c.type !== "text";
+      const time = (f.type === "date" || f.type === "datetime") && c.type !== "date" && c.type !== "datetime" && c.type !== "text";
+      if (figures || time) n = n === 100 ? 60 : 0;
+    }
+    return n;
+  };
+
+  /** The first guess, best matches first; each column goes to one field, and each field gets one. */
+  const guess = (t: TableSpec, cols: readonly SheetColumn[]): (string | null)[] => {
+    const out: (string | null)[] = cols.map(() => null);
+    const pairs = cols.flatMap((c, i) => t.fields.map((f) => ({ i, f, n: score(t, f, c) }))).filter((p) => p.n > 0).sort((a, b) => b.n - a.n || a.i - b.i);
+    const used = new Set<string>();
+    for (const p of pairs) {
+      if (out[p.i] || used.has(p.f.name)) continue;
+      out[p.i] = p.f.name;
+      used.add(p.f.name);
+    }
+    // One column of dates and one field for a date: they belong together, whatever they are called.
+    for (const kind of ["date", "email"] as const) {
+      const from = cols.flatMap((c, i) => (out[i] === null && (c.type === kind || (kind === "date" && c.type === "datetime")) ? [i] : []));
+      const to = t.fields.filter((f) => !used.has(f.name) && (f.type === kind || (kind === "date" && f.type === "datetime")));
+      if (from.length === 1 && to.length === 1) out[from[0] ?? 0] = to[0]?.name ?? null;
+    }
+    const title = t.fields.find((f) => f.name === t.title);
+    if (title?.type === "text") {
+      // "First name" and "Last name" make one name.
+      const first = cols.findIndex((c) => /^(first|given|fore)\s?name$/.test(bare(c.header)));
+      const family = cols.findIndex((c) => /^(last|family|sur|second)\s?name$/.test(bare(c.header)));
+      const free = (i: number) => i >= 0 && (out[i] === null || out[i] === title.name);
+      if (free(first) && free(family) && !out.some((name, i) => name === title.name && i !== first && i !== family)) out[first] = out[family] = title.name;
+      // Nothing for the name of the record: the first column of words that is still free.
+      if (!out.includes(title.name)) {
+        const i = cols.findIndex((c, at) => out[at] === null && c.filled > 0 && (c.type === "text" || c.type === "choice"));
+        if (i >= 0 && title.required) out[i] = title.name;
+      }
+    }
+    return out;
+  };
+
+  const goes = (t: TableSpec, map: readonly (string | null)[]): Goes[] =>
+    t.fields.flatMap((field) => {
+      const from = map.flatMap((name, i) => (name === field.name ? [i] : []));
+      return from.length > 0 ? [{ field, columns: from }] : [];
+    });
+  const cellOf = (g: Goes, row: readonly string[]) => g.columns.map((c) => row[c] ?? "").filter((c) => c.trim()).join(" ");
+  const wordOf = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+
+  /** The words of a choice or link column that mean nothing to the app yet, most used first, with the closest option. */
+  const unknown = (g: Goes, rows: readonly (readonly string[])[], known: (word: string) => boolean): { word: string; times: number; near?: string }[] => {
+    const seen = new Map<string, { word: string; times: number; near?: string }>();
+    for (const row of rows) {
+      const cell = cellOf(g, row).trim();
+      if (!cell || known(cell)) continue;
+      const had = seen.get(wordOf(cell));
+      if (had) had.times++;
+      else {
+        const w = bare(cell);
+        const near = g.field.options?.find((o) => bare(o) === w) ?? (w.length > 2 ? g.field.options?.find((o) => bare(o).startsWith(w) || w.startsWith(bare(o))) : undefined);
+        seen.set(wordOf(cell), { word: cell, times: 1, ...(near ? { near } : {}) });
+      }
+    }
+    return [...seen.values()].sort((a, b) => b.times - a.times);
+  };
+
+  /** A cell as its field takes it; undefined when there is nothing in it. Throws what is wrong with it, for the person. */
+  const value = (f: TableField, cell: string, how: { order: "day" | "month"; comma: boolean }): unknown => {
+    const s = cell.trim();
+    if (!s) return undefined;
+    const short = `"${s.length > 40 ? `${s.slice(0, 39)}…` : s}"`;
+    if (f.type === "number") {
+      const n = columns.number(s, how.comma);
+      if (n === null) throw new Error(`${short} is not a number.`);
+      return n;
+    }
+    if (f.type === "date" || f.type === "datetime") {
+      const d = columns.date(s, how.order);
+      if (!d) throw new Error(`${short} is not a date.`);
+      return f.type === "date" ? d.day : `${d.day}T${d.time || "00:00"}`;
+    }
+    if (f.type === "yesno") {
+      const b = columns.yesNo(s);
+      if (b === null) throw new Error(`${short} is not yes or no.`);
+      return b;
+    }
+    if (f.type === "email" && !/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error(`${short} is not an email address.`);
+    if (f.type === "list") return s.split(/[;\n]/.test(s) ? /[;\n]/ : /,/).map((x) => x.trim()).filter(Boolean);
+    // What `csvOf` puts in front so that a spreadsheet does not run it.
+    return /^'[=+\-@]/.test(s) ? s.slice(1) : s;
+  };
+
+  return { guess, goes, cellOf, wordOf, unknown, value };
+}
+
+// ---- out ------------------------------------------------------------------------------------------------
+
+export const COPY_KIND = "mini-app-records";
+
+/** A copy of everything, as it stands in its file. */
+export interface RecordsCopy {
+  kind: string;
+  version: 1;
+  app: string;
+  savedAt: string;
+  tables: Record<string, AppRecord[]>;
+  /** The kept files the records name, by their id, as data addresses. */
+  files?: Record<string, string>;
+}
+
+export function recordWriter(tools: Tools, kind: string) {
+  /** A table as a spreadsheet file: it opens right in Excel, and no text in it runs as a formula there. */
+  const csv = (tables: readonly TableSpec[], t: TableSpec, rowsOf: (table: string) => AppRecord[]): string => {
+    const names = new Map<string, Map<string, string>>();
+    for (const f of t.fields) {
+      const to = f.type === "link" ? tables.find((x) => x.name === f.table) : undefined;
+      if (to && !names.has(to.name)) names.set(to.name, new Map(rowsOf(to.name).map((r) => [r.id, tools.title(to, r)])));
+    }
+    const cell = (v: unknown, f?: TableField): string => {
+      let s = v === null || v === undefined ? "" : f?.type === "yesno" ? (v ? "Yes" : "No") : f?.type === "link" ? (names.get(String(f.table))?.get(String(v)) ?? "") : f?.type === "datetime" ? String(v).replace("T", " ") : "";
+      if (Array.isArray(v)) s = v.join(v.some((x) => String(x).includes(",")) ? "; " : ", ");
+      else if (f?.type === "file") s = String((v as { name?: unknown } | null)?.name ?? "");
+      else if (!s && f?.type !== "link" && v !== null && v !== undefined) s = String(v);
+      // A phone number starts with a plus and is no formula.
+      if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s().,/-]*$/.test(s)) s = `'${s}`;
+      return /[",;\n\r\t]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+    const lines = [t.fields.map((f) => cell(capital(tools.say(f.name)))).join(",")];
+    for (const r of rowsOf(t.name)) lines.push(t.fields.map((f) => cell(r[f.name], f)).join(","));
+    return `\ufeff${lines.join("\r\n")}\r\n`;
+  };
+
+  const copy = (app: string, tables: readonly TableSpec[], rowsOf: (table: string) => AppRecord[], files: Record<string, string>): string => {
+    const out: RecordsCopy = { kind, version: 1, app, savedAt: new Date().toISOString(), tables: Object.fromEntries(tables.map((t) => [t.name, rowsOf(t.name)])) };
+    if (Object.keys(files).length > 0) out.files = files;
+    return JSON.stringify(out);
+  };
+
+  /** Reads a copy back, checking all of it: every record comes out as a record of this app, or is counted as not fitting. */
+  const read = (text: string, tables: readonly TableSpec[], limit: number) => {
+    const wrong = new Error("This is not a copy of an app's records. Choose the file that Save a copy made.");
+    let v: Partial<RecordsCopy>;
+    try {
+      v = JSON.parse(text) as Partial<RecordsCopy>;
+    } catch {
+      throw wrong;
+    }
+    if (!v || typeof v !== "object" || v.kind !== kind || !v.tables || typeof v.tables !== "object" || Array.isArray(v.tables)) throw wrong;
+    if (v.version !== 1) throw new Error("This copy was made by a newer Mini. Update Mini, then try again.");
+    const at = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : Date.now());
+    const out: { table: TableSpec; records: AppRecord[] }[] = [];
+    let odd = 0;
+    for (const t of tables) {
+      const given = (Object.hasOwn(v.tables, t.name) ? (v.tables[t.name] as unknown) : undefined) ?? [];
+      if (!Array.isArray(given)) throw wrong;
+      if (given.length > limit) throw new Error(`This copy has ${given.length.toLocaleString("en-US")} ${t.many}. There is room for ${limit.toLocaleString("en-US")}.`);
+      const records = new Map<string, AppRecord>();
+      for (const item of given as unknown[]) {
+        const r = item && typeof item === "object" && !Array.isArray(item) ? (item as Record<string, unknown>) : null;
+        if (!r || typeof r.id !== "string" || !/^[\w.:-]{1,80}$/.test(r.id)) {
+          odd++;
+          continue;
+        }
+        const fields: Record<string, unknown> = {};
+        for (const f of t.fields) {
+          fields[f.name] = tools.empty(f);
+          const given = r[f.name];
+          if (tools.blank(given)) continue;
+          try {
+            // A link may lead to a record that is gone, as it may in the app.
+            fields[f.name] = f.type === "link" ? tools.text(given, 80, false) : tools.value([...tables], f, given, () => []);
+          } catch {
+            // An older copy: a choice that is no longer one, a field that changed its type.
+          }
+        }
+        if (JSON.stringify(fields).length > 64_000) {
+          odd++;
+          continue;
+        }
+        const who = Object.fromEntries(["addedBy", "addedById"].flatMap((k) => (typeof r[k] === "string" && !t.fields.some((f) => f.name === k) ? [[k, tools.text(r[k], 120, false)]] : [])));
+        records.set(r.id, { ...who, ...fields, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord);
+      }
+      out.push({ table: t, records: [...records.values()].sort(tools.order) });
+    }
+    const files: Record<string, string> = {};
+    for (const [id, address] of Object.entries(v.files && typeof v.files === "object" ? v.files : {})) if (/^[a-z0-9]{8,40}$/.test(id) && typeof address === "string" && address.length < 3_000_000 && /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[\w.=-]+)*;base64,[A-Za-z0-9+/=]*$/i.test(address)) files[id] = address;
+    return {
+      app: tools.text(v.app ?? "", 80, false),
+      savedAt: typeof v.savedAt === "string" && !Number.isNaN(Date.parse(v.savedAt)) ? Date.parse(v.savedAt) : null,
+      tables: out,
+      /** Records that could not be read, and lists in the copy that this app does not have. */
+      odd,
+      strange: Object.keys(v.tables).filter((name) => !tables.some((t) => t.name === name)).length,
+      files,
+    };
+  };
+
+  return { csv, copy, read };
+}

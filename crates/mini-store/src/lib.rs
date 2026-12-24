@@ -10,12 +10,15 @@ mod history_index;
 mod kv_cache;
 pub mod protect;
 mod restore;
+mod restore_undo;
 mod app_update;
 mod wal_shm;
 pub use app_update::PROBATION_NS;
 mod sealed;
 pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREFIX};
 pub use protect::Protection;
+pub use restore::{RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RowState, WayBackSize};
+pub use restore_undo::{UndoDone, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES, UNDO_NS};
 pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource};
 
 use mini_contract::{
@@ -1798,6 +1801,23 @@ impl Store {
             ])
             .map_err(db_err)?;
         }
+        Ok(())
+    }
+
+    /// Put one decision in place of the earlier ones for the same app, scope and capability, in one transaction. A yes the
+    /// person gave on a request (`keep_by`) is a line of its own in the Trust ledger and stays.
+    pub fn grant_replace(&self, g: &Grant, keep_by: &str) -> MiniResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM grants WHERE app_id = ?1 AND capability = ?2 AND scope_kind = ?3 AND scope_id = ?4 AND granted_by <> ?5",
+            params![g.app_id, g.capability, scope_kind_str(g.scope.kind), g.scope.id.as_deref().unwrap_or(""), keep_by],
+        )
+        .map_err(db_err)?;
+        Self::grant_insert_on(&tx, g)?;
+        tx.commit().map_err(db_err)?;
+        drop(conn);
+        self.grants_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 

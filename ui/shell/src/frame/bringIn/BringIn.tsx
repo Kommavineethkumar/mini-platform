@@ -1,0 +1,206 @@
+// The "Bring something in" sheet: choose or drop files, read in plain words what each is and where it will go, press once.
+// recognise.ts says what a file is, places.ts where it can go and in which words, carry.ts takes it there. What an app
+// asks before it saves is asked in that app; this sheet only says that it will.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { AppIcon, Button, Dialog, Icon, IconButton, LinkButton } from "@mini/kit";
+import { api, explain } from "../../api/client";
+import { InstallFlow, type InstallTarget } from "../../pages/library/InstallFlow";
+import { installSource } from "../../pages/library/logic";
+import { PackageError, readPackage } from "../../pages/settings/packageRead";
+import { bytes } from "../../pages/common/format";
+import { isPersonalWorkspaceId } from "@mini/types/workspace";
+import { activeWorkspaceId, appById, contexts, newWorkspaceOpen, openCore, refreshApps, toast } from "../../state/store";
+import { workspaceEdit } from "../../state/workspaceEdit";
+import { addBookmarks, addNotes, handToApp, hasFolder, keepCopy, type Outcome } from "./carry";
+import { APP, needsOf, type AppKey, type Needs, type Place } from "./places";
+import { addToBringIn, closeBringIn, dropRow, openBringIn, placeOf, readDropped, rows, setRow, type Row } from "./store";
+import "./bringIn.css";
+
+const files = (k: number) => `${k} ${k === 1 ? "file" : "files"}`;
+/** The app takes the file itself and shows its own next step, so it has to be in front: one at a time. */
+const needsLook = (p: Place) => p.id === "hand" || p.id === "package" || p.id === "workspace";
+
+export function BringInSheet() {
+  const picker = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [folder, setFolder] = useState<boolean | null>(null);
+  const [adding, setAdding] = useState<AppKey | null>(null);
+  const [flow, setFlow] = useState<InstallTarget & { row?: number } | null>(null);
+  const list = rows.value, apps = appById.value;
+  const has = { app: (id: string) => !!apps.get(id)?.enabled, folder };
+
+  // Asked again when an app that can tell arrives, and when the person comes back from choosing a folder.
+  const spot = contexts.value?.local.find((w) => w.id === activeWorkspaceId.value)?.folder;
+  const writer = has.app(APP.files.id) || has.app(APP.editor.id);
+  useEffect(() => { let live = true; void hasFolder().then((x) => { if (live) setFolder(x); }); return () => { live = false; }; }, [writer, spot, activeWorkspaceId.value]);
+
+  const needs = (r: Row): Needs => needsOf(placeOf(r), has);
+  /** The other place it could go: not offered when it would only lead to something else to set up first. */
+  const otherOf = (r: Row): Place | undefined => { const p = r.words?.places[r.pick === 0 ? 1 : 0]; return p?.instead && !needsOf(p, has) ? p : undefined; };
+  const ready = list.filter((r) => r.state === "ready" && placeOf(r) && !needs(r));
+  const held = list.filter((r) => r.state === "ready" && needs(r));
+  const quiet = ready.filter((r) => !needsLook(placeOf(r) as Place));
+  const looks = ready.filter((r) => needsLook(placeOf(r) as Place));
+  const looking = list.some((r) => r.state === "looking");
+  const only = list.length === 1 ? list[0] : undefined;
+
+  const land = (r: Row, o: Outcome) => setRow(r.id, o.ok ? { state: "done", note: o.note, open: o.open, undo: o.undo } : { state: "failed", note: o.note });
+
+  /** Everything that needs no further look: notes in one go, then the rest in order. */
+  const runQuiet = async (todo: Row[]) => {
+    for (const r of todo) setRow(r.id, { state: "working" });
+    const notes = todo.filter((r) => placeOf(r)?.id === "note" && r.file);
+    const outs = notes.length ? await addNotes(notes.map((r) => r.file as File)) : [];
+    for (const [i, r] of notes.entries()) land(r, outs[i] as Outcome);
+    for (const r of todo) {
+      const p = placeOf(r);
+      if (!r.file || !p) continue;
+      if (p.id === "bookmarks") land(r, await addBookmarks(r.file));
+      if (p.id === "keep" && p.app) land(r, await keepCopy(r.file, p.app));
+    }
+    // One file, done: show it, rather than a sheet that says it is there.
+    const now = rows.peek().find((r) => r.id === only?.id);
+    if (now?.state === "done") { closeBringIn(); now.open?.go(); toast(now.note ?? "Done", { icon: "check", private: true, ...(now.undo ? { action: "Undo", undo: true, onAction: now.undo } : {}) }); }
+  };
+
+  /** The app shows what it found and asks; the sheet steps aside, and offers the rest from a notice. */
+  const runLook = async (r: Row) => {
+    const p = placeOf(r);
+    if (p?.id === "workspace") { closeBringIn(rows.peek().length > 1); dropRow(r.id); newWorkspaceOpen.value = true; return; }
+    if (!r.file || !p) return;
+    setRow(r.id, { state: "working" });
+    if (p.id === "package") {
+      try { const got = await readPackage(r.file); setFlow({ source: { kind: "bytes", base64: got.base64 }, name: got.preview.name, row: r.id }); }
+      catch (e) { setRow(r.id, { state: "failed", note: e instanceof PackageError ? e.message : "Mini could not read that file." }); }
+      return;
+    }
+    const o = await handToApp(p.app as AppKey, r.file);
+    land(r, o);
+    if (!o.ok) return;
+    dropRow(r.id);
+    const left = rows.peek().filter((x) => x.state === "ready" && placeOf(x)).length;
+    closeBringIn(left > 0);
+    if (left) toast(`${files(left)} still to bring in`, { icon: "file", action: "Continue", onAction: () => openBringIn(), ttl: 60_000 });
+  };
+
+  const go = async (one?: Row) => {
+    if (busy) return;
+    setBusy(true);
+    try { if (one) await runLook(one); else if (quiet.length) await runQuiet(quiet); else if (looks[0]) await runLook(looks[0]); }
+    finally { setBusy(false); }
+  };
+
+  const addApp = async (key: AppKey) => {
+    setAdding(key);
+    try {
+      const e = (await api.catalog()).find((x) => x.packageId === APP[key].id && x.source === "local");
+      if (!e) { toast(`${APP[key].name} is not in this Mini's Library.`, { icon: "warn" }); return; }
+      const asks = (e as { manifest?: { capabilities?: InstallTarget["asks"] } }).manifest?.capabilities;
+      setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, version: e.version, ...(asks ? { asks } : {}) });
+    } catch (e) { toast(explain(e), { icon: "warn" }); }
+    finally { setAdding(null); }
+  };
+  const chooseFolder = () => {
+    const id = activeWorkspaceId.peek();
+    if (!id) return;
+    if (isPersonalWorkspaceId(id)) { workspaceEdit.value = { id, kind: "folder" }; return; }
+    // A team workspace's folder is chosen in Settings; the files wait here for the person to come back.
+    closeBringIn(true);
+    openCore("settings", "", { section: "workspaces", edit: id, focus: "folder", n: Date.now() });
+    toast("Your files wait here", { icon: "file", action: "Continue", onAction: () => openBringIn(), ttl: 60_000 });
+  };
+
+  const drop = (e: DragEvent) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault(); setOver(false);
+    addToBringIn(readDropped(e.dataTransfer));
+  };
+  const dragOver = (e: DragEvent) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (!over) setOver(true); };
+  const dragLeave = (e: DragEvent) => { const to = e.relatedTarget as Node | null; if (!to || !(e.currentTarget as HTMLElement).contains(to)) setOver(false); };
+
+  const need = held.map(needs).find(Boolean);
+  const done = list.length > 0 && !looking && !ready.length && !held.length;
+  const primary = !list.length ? <Button kind="primary" onClick={() => picker.current?.click()}>Choose files</Button>
+    : done ? <Button kind="primary" onClick={() => closeBringIn()}>{list.some((r) => r.state === "done") ? "Done" : "Close"}</Button>
+    : !ready.length && need ? ("app" in need ? <Button kind="primary" disabled={adding !== null} onClick={() => void addApp(need.app)}>{`Add ${APP[need.app].name}`}</Button> : <Button kind="primary" onClick={chooseFolder}>Choose a folder</Button>)
+    : <Button kind="primary" disabled={busy || !ready.length} onClick={() => void go()}>
+        {busy ? "Bringing it in…" : quiet.length ? (quiet.length === 1 ? placeOf(quiet[0] as Row)?.verb : `Bring in ${files(quiet.length)}`) : looks[0] ? placeOf(looks[0])?.verb : "Looking…"}
+      </Button>;
+
+  if (flow) return <InstallFlow target={flow} tree={contexts.value ?? undefined} toast={(t) => toast(t, { icon: "check" })}
+    onClose={() => { if (flow.row) setRow(flow.row, { state: "ready" }); setFlow(null); }}
+    onDone={() => { const row = flow.row; setFlow(null); void refreshApps(); if (row) { setRow(row, { state: "done", note: "Added to your apps." }); if (rows.peek().length === 1) closeBringIn(); } }} />;
+
+  // The folder dialog is asked for from here: one dialog at a time, and this one is there again when it closes.
+  if (workspaceEdit.value) return null;
+
+  return (
+    <Dialog title="Bring something in" sub="Mini says what each file is and where it goes. You decide." width={560} onClose={() => { if (!busy) closeBringIn(); }}
+      footer={<>
+        {list.length > 0 && !done && <Button class="bi-more" onClick={() => picker.current?.click()} disabled={busy}>Choose more</Button>}
+        {!done && <Button onClick={() => closeBringIn()} disabled={busy}>{list.some((r) => r.state === "done") ? "Close" : "Cancel"}</Button>}
+        {primary}
+      </>}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target; the keyboard path is the Choose files button */}
+      <div class="bi" data-over={over ? "" : undefined} data-testid="bring-in" onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}>
+        <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true" data-bring-in-files
+          onChange={(e) => { const el = e.currentTarget, got = Array.from(el.files ?? []); el.value = ""; if (got.length) addToBringIn({ files: got, folders: [] }); }} />
+        {!list.length ? (
+          <div class="bi-zone">
+            <Icon name="download" size={20} />
+            <span class="bi-zone-t">{over ? "Let go to bring it in" : "Drop files here"}</span>
+            <span class="bi-zone-s">PDFs, notes, calendars, tables, pictures, bookmarks, or passwords from a browser</span>
+          </div>
+        ) : (
+          // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
+          <ul class="bi-list" role="list" aria-label="Files">
+            {list.map((r) => <FileRow key={r.id} r={r} need={r.state === "ready" ? needs(r) : null} other={otherOf(r)} busy={busy} adding={adding} solo={list.length === 1}
+              look={looks.includes(r) && quiet.length === 0 && looks[0] !== r ? () => void go(r) : undefined} onAdd={(k) => void addApp(k)} onFolder={chooseFolder} />)}
+          </ul>
+        )}
+        <span class="sr-only" role="status" aria-live="polite">{said(list, busy)}</span>
+      </div>
+    </Dialog>
+  );
+}
+
+/** One line for a screen reader: what was found, then what was done. Never a file's contents. */
+function said(list: readonly Row[], busy: boolean): string {
+  if (!list.length || busy) return busy ? "Bringing files in" : "";
+  if (list.some((r) => r.state === "looking")) return "";
+  const ok = list.filter((r) => r.state === "done").length, bad = list.filter((r) => r.state === "failed").length;
+  if (ok || bad) return [ok ? `${files(ok)} brought in` : "", bad ? `${files(bad)} not brought in` : ""].filter(Boolean).join(", ");
+  return list.length === 1 && list[0] ? `${list[0].name}: ${list[0].words?.what ?? ""}. ${placeOf(list[0])?.will ?? ""}` : `${files(list.length)} looked at`;
+}
+
+function FileRow({ r, need, other, busy, adding, solo, look, onAdd, onFolder }: { r: Row; need: Needs; other?: Place; busy: boolean; adding: AppKey | null; solo: boolean; look?: () => void; onAdd: (k: AppKey) => void; onFolder: () => void }) {
+  const p = placeOf(r);
+  const app = p?.app ? APP[p.app] : undefined;
+  const settled = r.state === "done" || r.state === "failed";
+  return (
+    <li class="bi-row" data-state={r.state} data-kind={r.found?.kind}>
+      <span class="bi-icon">{r.state === "done" ? <Icon name="check" size={16} /> : r.state === "failed" ? <Icon name="warn" size={16} />
+        : app && !need ? <AppIcon src={api.iconUrl(app.id)} size={24} fallback={r.words?.icon ?? "file"} /> : <Icon name={r.words?.icon ?? "file"} size={16} />}</span>
+      <div class="bi-text">
+        <span class="bi-name"><span class="bi-n" title={r.name}>{r.name}</span>{r.file && <span class="bi-size num">{bytes(r.file.size)}</span>}</span>
+        <span class="bi-will">
+          {r.state === "looking" ? "Looking at it…" : settled ? r.note : r.state === "working" ? "Working on it…"
+            : <>{p ? <b>{r.words?.what}. </b> : r.words?.what}{need ? ("app" in need ? `It goes to ${APP[need.app].name}, which is not added yet.` : "It goes in this workspace's folder, and you have not chosen one yet.") : p?.will}</>}
+        </span>
+        {r.state === "ready" && !busy && (other || need || look) && <span class="bi-acts">
+          {need && !solo && ("app" in need ? <LinkButton onClick={() => onAdd(need.app)}>{adding === need.app ? "Opening…" : `Add ${APP[need.app].name}`}</LinkButton> : <LinkButton onClick={onFolder}>Choose a folder</LinkButton>)}
+          {look && p && <LinkButton onClick={look}>{p.verb}</LinkButton>}
+          {other && <LinkButton onClick={() => setRow(r.id, { pick: r.pick === 0 ? 1 : 0 })}>{other.instead}</LinkButton>}
+        </span>}
+        {r.state === "done" && (r.open || r.undo) && <span class="bi-acts">
+          {r.open && <LinkButton onClick={() => { closeBringIn(); r.open?.go(); }}>{r.open.label}</LinkButton>}
+          {r.undo && <LinkButton onClick={() => { r.undo?.(); dropRow(r.id); }}>Undo</LinkButton>}
+        </span>}
+        {r.state === "failed" && r.file && <span class="bi-acts"><LinkButton onClick={() => setRow(r.id, { state: "ready", note: undefined })}>Try again</LinkButton></span>}
+      </div>
+      {!settled && r.state !== "working" && <IconButton icon="x" size={13} label={`Leave out ${r.name}`} disabled={busy} onClick={() => dropRow(r.id)} />}
+    </li>
+  );
+}
+

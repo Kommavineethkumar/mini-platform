@@ -12,6 +12,6 @@
 <rect x="8" y="12" width="36" height="48" rx="9" fill="url(#flashcards-body-2)" transform="rotate(-6 26 36)"/>
 </g>
 <g>
-<path d="M26 23C27.6 31 31 34.4 39 36C31 37.6 27.6 41 26 49C24.4 41 21 37.6 13 36C21 34.4 24.4 31 26 23Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-linejoin="round" stroke-width="2"/>
+<path d="M26 24C27.4 31.2 30.8 34.6 38 36C30.8 37.4 27.4 40.8 26 48C24.6 40.8 21.2 37.4 14 36C21.2 34.6 24.6 31.2 26 24Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-linejoin="round" stroke-width="4"/>
 </g>
 </svg>

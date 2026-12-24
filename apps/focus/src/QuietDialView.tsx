@@ -55,7 +55,7 @@ export function QuietFaceView(props: { face: QuietFace; seconds: number; paused:
   </button>;
 }
 
-const MENU_WIDTH = 220;
+const MENU_WIDTH = 260;
 
 /** A small menu under the dial that says what it shows now. */
 export function FaceChoice({ timer }: { timer: TimerFace }) {

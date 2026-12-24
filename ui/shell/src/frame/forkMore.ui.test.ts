@@ -86,13 +86,13 @@ describe("the command bar's Fork the moment rows", () => {
     expect(roomsState.value.rooms).toHaveLength(0);
   });
 
-  it("offer Fork from here only while Rewind's scrubber is on an earlier moment that can be forked, and it forks that moment", () => {
+  it("offer Open this moment as a new room only while Rewind's scrubber is on an earlier moment that can be forked, and it forks that moment", () => {
     labFork.value = true;
     expect(rows()).toEqual([]);
     rewindOpen.value = true;
     act(() => render(h(RewindDeskMount, {}), root));
     // The scrubber opens one step back, on the 2:30 PM moment.
-    expect(rows()).toEqual(["Fork from here"]);
+    expect(rows()).toEqual(["Open this moment as a new room"]);
     expect(must(forkPaletteCommands(NOW)[0]).sub).toBe("A new room laid out as the desk was at 2:30 PM; the desk you are on stays as it is");
     expect(listed(FORK_FROM)).toHaveLength(1);
     const slider = must(root.querySelector('[role="slider"]'));
@@ -104,27 +104,27 @@ describe("the command bar's Fork the moment rows", () => {
     expect(rewindPick.value).toBe("p");
     expect(rows()).toEqual([]);
     key(slider, "Home"); // 10:00 AM in Research
-    expect(rows()).toEqual(["Fork from here"]);
+    expect(rows()).toEqual(["Open this moment as a new room"]);
     paletteOpen.value = true;
     expect(runCommand(FORK_FROM)).toBe(true);
     expect(paletteOpen.value).toBe(false);
     expect(rewindOpen.value).toBe(false);
-    expect(currentRoom.value?.name).toBe("Fork of Research at 10:00 AM");
+    expect(currentRoom.value?.name).toBe("Copy of Research at 10:00 AM");
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser", "notes"]);
   });
 
-  it("offer Fork from here for the Tape frame the panes show, with Rewind closed", () => {
+  it("offer Open this moment as a new room for the Tape frame the panes show, with Rewind closed", () => {
     labFork.value = true;
     tapePreview.value = "p";
     expect(rows()).toEqual([]);
     tapePreview.value = "c";
-    expect(rows()).toEqual(["Fork from here"]);
+    expect(rows()).toEqual(["Open this moment as a new room"]);
     labTape.value = false; // Fork reads Tape's record: with Tape off there is nothing to fork from
     expect(rows()).toEqual([]);
     labTape.value = true;
     tapePreview.value = "c";
     expect(runCommand(FORK_FROM)).toBe(true);
-    expect(currentRoom.value?.name).toBe("Fork of the desk at 2:30 PM");
+    expect(currentRoom.value?.name).toBe("Copy of the desk at 2:30 PM");
     expect(tapePreview.value).toBeNull();
   });
 
@@ -135,7 +135,7 @@ describe("the command bar's Fork the moment rows", () => {
     expect(rows()).toEqual([]);
     const fork = must(forkFromMoment("a"));
     settle();
-    expect(rows()).toEqual(["Keep fork", "Back to Write", "Close fork"]);
+    expect(rows()).toEqual(["Keep this copy", "Back to Write", "Close this copy"]);
     expect(listed(FORK_BACK).map((c) => c.title)).toEqual(["Back to Write"]);
     // Back: to the room you left; the fork stays in Rooms, and the rows go (you are not in a fork now).
     expect(runCommand(FORK_BACK)).toBe(true);
@@ -147,7 +147,7 @@ describe("the command bar's Fork the moment rows", () => {
     // Keep: an ordinary room, so no row is left.
     enterRoom(fork.id);
     settle();
-    expect(rows()).toEqual(["Keep fork", "Back to Write", "Close fork"]);
+    expect(rows()).toEqual(["Keep this copy", "Back to Write", "Close this copy"]);
     expect(runCommand(FORK_KEEP)).toBe(true);
     expect(currentRoom.value?.fork?.kept).toBe(true);
     expect(rows()).toEqual([]);
@@ -171,7 +171,7 @@ describe("the command bar's Fork the moment rows", () => {
     labFork.value = true;
     must(forkFromMoment("c"));
     settle();
-    expect(rows()).toEqual(["Keep fork", "Back to the desk", "Close fork"]);
+    expect(rows()).toEqual(["Keep this copy", "Back to the desk", "Close this copy"]);
     expect(runCommand(FORK_BACK)).toBe(true);
     expect(currentRoom.value).toBeNull();
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["term"]);
@@ -182,8 +182,8 @@ describe("the command bar's Fork the moment rows", () => {
     settle();
     deleteRoomWithUndo(write.id);
     settle();
-    expect(rows()).toEqual(["Keep fork", "Close fork"]);
-    expect(must(forkPaletteCommands(NOW).find((r) => r.name === FORK_CLOSE)).sub).toBe("Go back to the desk and delete this fork, with Undo");
+    expect(rows()).toEqual(["Keep this copy", "Close this copy"]);
+    expect(must(forkPaletteCommands(NOW).find((r) => r.name === FORK_CLOSE)).sub).toBe("Go back to the desk and delete this copy, with Undo");
     expect(runCommand(FORK_BACK)).toBe(false);
   });
 });

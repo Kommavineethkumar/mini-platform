@@ -25,6 +25,7 @@ const known = (at: number | null | undefined): number | undefined => (typeof at 
  * Undefined when it cannot be told: a custom schedule beyond the host's next run, or no next run known.
  */
 export function runAt(r: SkipRoutine, from: number, now: number): number | undefined {
+  if (r.schedule.kind === "event") return undefined; // the host's next look at Schedule is not a run
   const host = known(r.host?.nextAt);
   if (host !== undefined && host >= from) return host;
   const step = stepOf(r.schedule);
@@ -34,6 +35,9 @@ export function runAt(r: SkipRoutine, from: number, now: number): number | undef
 
 /** When the routine runs next, past what is being skipped; undefined when it is not known. */
 export function nextRunOf(r: SkipRoutine, now: number): number | undefined {
+  // Its one date over, the host still wakes a one-time routine now and then, which is no run.
+  if (r.schedule.kind === "once") return nextRuns(r.schedule, r.tzOffsetMinutes, now, 1)[0];
+  if (r.schedule.kind === "event") return undefined; // nobody knows when something will happen
   const until = skipping(r, now);
   return until === undefined ? known(r.host?.nextAt) : runAt(r, until, now);
 }
@@ -78,7 +82,7 @@ export interface SkipChoice { id: Exclude<SkipId, "date">; until: number; /** Wh
  */
 export function skipChoices(r: SkipRoutine, c: Clock, now: number): SkipChoice[] {
   const next = known(r.host?.nextAt);
-  if (!r.enabled || next === undefined || next <= now) return [];
+  if (!r.enabled || r.schedule.kind === "event" || next === undefined || next <= now) return [];
   const out: SkipChoice[] = [];
   const offer = (id: SkipChoice["id"], until: number) => {
     const back = runAt(r, until, now);

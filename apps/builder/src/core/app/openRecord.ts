@@ -1,0 +1,399 @@
+// Opening an app at one record: from Mini's launcher and search (launch.ts), a row of the app's widget, or a link. The shell
+// opens the view with the params `{ table, record }`, or sends them to a view that is already open; the page looks the record up
+// and hands it to the app's own `mini.onOpen(function (record, table) { ... })`. An app that does not have one, or that answers
+// `false`, still shows something sensible: Mini draws the record in a small window of its own, with Edit, from the declaration
+// (docs/design/builder-app-surfaces.md "Opening a record"). It is drawn in a shadow root, so the app's page is not touched and
+// the app's styles do not reach it.
+//
+// What arrives is a name and an id from outside the page: the table has to be declared and the record has to be there. All three
+// functions below are serialised into the page with `toString()`: none may reference anything outside its own body.
+// Pure: no DOM at module level, no Preact.
+import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
+
+/** `mini.onOpen` as a call or a test, never `somemini.onOpen`. */
+export const OPEN_RECORD_USE = /(?<![\w$.])mini\s*\.\s*onOpen(?![\w$])/;
+
+/** The builder's line (prompt.ts, beside the other lines about records). */
+export const OPEN_RECORD_BUILD_TEXT =
+  "- mini.onOpen((record, table) => { ... }): the person opened this record from Mini's search or a widget. Show it as a press on it does; return false where the app has no page for it, and Mini shows it.";
+
+/** What Mini opened: names from outside the page, not checked yet. */
+export interface OpenedAt {
+  table: string;
+  record: string;
+}
+
+interface OpenBootConfig {
+  tables: TableSpec[];
+  /** The names as the app wrote them: `TableSpec.name` is in lower case. */
+  names: Record<string, string>;
+  /** The app's script uses `mini.onOpen`, so its answer is waited for. */
+  own: boolean;
+  /** How long a record that was only just added may take to reach the page (ms). */
+  waitMs: number;
+}
+
+/** The names of the declared tables as they are written, by the name in lower case. */
+function namesOf(html: string): Record<string, string> {
+  const block = /<script\b[^>]*\sdata-mini-tables(?=[\s=>])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(html)?.[1];
+  try {
+    return Object.fromEntries(Object.keys(JSON.parse(block ?? "{}") as object).map((k) => [k.toLowerCase(), k]));
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The source the page runs before the app's script when it declares tables, or "". records.ts `recordBootSource` puts it where
+ * `tools` is in reach.
+ */
+export function openRecordBootSource(tables: readonly TableSpec[], html: string): string {
+  if (tables.length === 0) return "";
+  const config: OpenBootConfig = { tables: [...tables], names: namesOf(html), own: OPEN_RECORD_USE.test(html), waitMs: 2500 };
+  const json = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return `(${bootOpenRecord.toString()})(window,${json},(${recordWords.toString()})(tools),(${recordSheet.toString()}));`;
+}
+
+/** How a value of a record is said to a person. Shared by the launcher's rows (launch.ts) and the window in the page. */
+export function recordWords(tools: ReturnType<typeof recordTools>) {
+  const MONTHS = "January February March April May June July August September October November December".split(" ");
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const day = (v: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/.exec(v);
+    return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? ""} ${m[1]}${m[4] ? ` at ${m[4]}` : ""}` : v;
+  };
+  return {
+    cap,
+    an: (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`),
+    label: (f: TableField) => cap(tools.say(f.name)),
+    title: tools.title,
+    /** One field: "" when it holds nothing. `linked` gives the name of a record of another table. */
+    said: (f: TableField, r: Record<string, unknown>, linked: (table: string, id: string) => string): string => {
+      const v = r[f.name];
+      if (v === null || v === undefined || v === "") return "";
+      if (f.type === "yesno") return v === true ? "Yes" : "No";
+      if (f.type === "link") return linked(String(f.table), String(v));
+      if (f.type === "date" || f.type === "datetime") return day(String(v));
+      if (Array.isArray(v)) return v.join(", ");
+      if (typeof v === "object") return String((v as { name?: unknown }).name ?? "");
+      return String(v);
+    },
+  };
+}
+
+interface TableApi {
+  all(): AppRecord[];
+  get(id: string): AppRecord | null;
+  update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
+  onChange(fn: () => void): () => void;
+}
+type Api = { table(name: string): TableApi };
+type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
+
+/** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
+function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet) {
+  const mb = win.__mb as { plug?: (plug: Plug) => void } | undefined;
+  if (!mb || typeof mb.plug !== "function") return;
+  mb.plug((host, _local, fail, mini) => {
+    let handler: ((record: AppRecord, table: string) => unknown) | null = null;
+    let sheet: ReturnType<typeof recordSheet> | null = null;
+    let turn = 0;
+    const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+    const open = async (at: OpenedAt) => {
+      const mine = ++turn;
+      const t = cfg.tables.find((o) => o.name === String(at.table).toLowerCase());
+      if (!t || typeof at.record !== "string" || !at.record || at.record.length > 200) return;
+      // The app's script runs first: its `mini.onOpen` may only be there after it has started.
+      await wait(0);
+      const until = Date.now() + cfg.waitMs;
+      let record = mini().table(t.name).get(at.record);
+      while (!record && Date.now() < until && mine === turn) {
+        await wait(120);
+        record = mini().table(t.name).get(at.record);
+      }
+      while (cfg.own && !handler && Date.now() < until) await wait(50);
+      // Opened again meanwhile: only the last press counts.
+      if (mine !== turn) return;
+      if (record && handler) {
+        try {
+          if ((await handler(record, cfg.names[t.name] ?? t.name)) !== false) return sheet?.close();
+        } catch (err) {
+          fail(err);
+        }
+      }
+      sheet ??= makeSheet(win.document, cfg.tables, words, mini);
+      if (record) sheet.show(t, record.id);
+      else sheet.gone(t);
+    };
+    host?.onOpen?.((at) => void open(at));
+    return {
+      onOpen: (fn: unknown) => {
+        if (typeof fn === "function") handler = fn as typeof handler;
+      },
+    };
+  });
+}
+
+/** One record in a window Mini draws over the app: its fields in words, what it belongs to, what belongs to it, and Edit. */
+function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeof recordWords>, mini: () => Api) {
+  const CSS = [
+    ":host{all:initial}",
+    "dialog{box-sizing:border-box;width:min(27rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,13px)/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
+    "dialog[open]{display:flex;flex-direction:column}",
+    "dialog::backdrop{background:var(--scrim-modal,transparent)}",
+    "header,footer{display:flex;align-items:center;gap:var(--sp-2,8px);padding:var(--sp-3,12px) var(--sp-4,16px)}",
+    "header{align-items:flex-start;padding-top:var(--sp-4,16px)}",
+    "header>div{flex:1;min-width:0}",
+    "footer{justify-content:flex-end;border-top:1px solid var(--border,var(--hair))}",
+    ".kind,dt,label,.more{color:var(--muted)}",
+    ".kind,h3,label{font-size:var(--fs-sm,12px)}",
+    "h2{margin:0;font-size:var(--fs-lg,16px);font-weight:600;line-height:1.35;overflow-wrap:anywhere;outline:none}",
+    "h3{margin:0;font-weight:500;color:var(--muted)}",
+    ".body{flex:0 1 auto;min-height:0;overflow:auto;display:grid;gap:var(--sp-4,16px);padding:var(--sp-1,4px) var(--sp-4,16px) var(--sp-4,16px)}",
+    "dl{display:grid;grid-template-columns:minmax(5rem,auto) minmax(0,1fr);gap:var(--sp-2,8px) var(--sp-4,16px);margin:0}",
+    "dd{margin:0;overflow-wrap:anywhere}",
+    "p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}",
+    "section{display:grid;gap:var(--sp-1,4px)}",
+    "button{font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:2.25rem;padding:0 var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:transparent}",
+    "button:hover{border-color:var(--muted)}",
+    "button.main{border-color:transparent;background:var(--accent);color:var(--on-accent,Canvas)}",
+    "button.icon{flex:none;display:grid;place-items:center;width:2.25rem;padding:0;border-color:transparent;color:var(--muted)}",
+    "button.link{min-height:0;padding:0;border:0;color:var(--accent);text-align:start;overflow-wrap:anywhere}",
+    "button.link:hover{text-decoration:underline}",
+    ":is(button,input,select,textarea):focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}",
+    ".box{display:grid;gap:var(--sp-1,4px)}",
+    ".box.tick{display:flex;align-items:center;gap:var(--sp-2,8px)}",
+    ".box.tick label{color:inherit;font-size:inherit}",
+    ".box:not(.tick) :is(input,select,textarea){box-sizing:border-box;width:100%;min-height:2.25rem;padding:var(--sp-1,4px) var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:var(--page,transparent);color:inherit;font:inherit}",
+    ".box:not(.tick) select{appearance:none;padding-inline-end:var(--sp-8,32px);background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:.3rem .3rem;background-position:calc(100% - 1.05rem) 50%,calc(100% - .75rem) 50%;background-repeat:no-repeat}",
+    "textarea{min-height:6rem;resize:vertical}",
+    ".error{color:var(--danger)}",
+    "@media (pointer:coarse){button:not(.link){min-height:2.75rem}}",
+  ].join("\n");
+  const ICONS: Record<string, string> = { close: "M6 6l12 12M18 6L6 18", back: "M15 5l-7 7 7 7" };
+  const holder = doc.createElement("mini-record");
+  const root = holder.attachShadow({ mode: "closed" });
+  const style = doc.createElement("style");
+  style.textContent = CSS;
+  const dialog = doc.createElement("dialog");
+  dialog.setAttribute("aria-labelledby", "title");
+  root.append(style, dialog);
+
+  const el = (tag: string, text = "", cls = ""): HTMLElement => {
+    const e = doc.createElement(tag);
+    if (text) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  };
+  const button = (text: string, press: () => void, cls = ""): HTMLElement => {
+    const b = el("button", text, cls);
+    b.setAttribute("type", "button");
+    b.addEventListener("click", press);
+    return b;
+  };
+  const iconButton = (icon: string, name: string, press: () => void): HTMLElement => {
+    const b = button("", press, "icon");
+    b.setAttribute("aria-label", name);
+    b.title = name;
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = doc.createElementNS(NS, "svg");
+    const path = doc.createElementNS(NS, "path");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: "16", height: "16", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+    path.setAttribute("d", ICONS[icon] ?? "");
+    svg.append(path);
+    b.append(svg);
+    return b;
+  };
+
+  /** The way here: a press on a linked record goes one further, Back one less. */
+  let trail: Array<{ t: TableSpec; id: string }> = [];
+  let editing = false;
+  let stop: Array<() => void> = [];
+  const nameOf = (table: string, id: string): string => {
+    const t = tables.find((o) => o.name === table);
+    const r = t ? mini().table(t.name).get(id) : null;
+    return t && r ? words.title(t, r) || `${words.cap(t.one)} without a name` : "";
+  };
+  const close = () => {
+    for (const s of stop) s();
+    stop = [];
+    trail = [];
+    editing = false;
+    if (dialog.open) dialog.close();
+    holder.remove();
+  };
+  const head = (kind: string, title: string): HTMLElement => {
+    const h = el("header");
+    if (trail.length > 1) h.append(iconButton("back", "Back", () => { trail.pop(); draw(); }));
+    const texts = el("div");
+    if (kind) texts.append(el("span", kind, "kind"));
+    const name = el("h2", title);
+    name.id = "title";
+    name.tabIndex = -1;
+    texts.append(name);
+    h.append(texts, iconButton("close", "Close", close));
+    return h;
+  };
+  const put = (...parts: HTMLElement[]) => {
+    dialog.replaceChildren(...parts);
+    if (!holder.isConnected) doc.body.append(holder);
+    if (!dialog.open) dialog.showModal();
+  };
+  const go = (t: TableSpec, id: string) => {
+    trail.push({ t, id });
+    draw();
+  };
+
+  const view = (t: TableSpec, r: AppRecord) => {
+    const body = el("div", "", "body");
+    const list = el("dl");
+    const long: HTMLElement[] = [];
+    for (const f of t.fields) {
+      if (f.name === t.title) continue;
+      const v = words.said(f, r, nameOf);
+      if (!v) continue;
+      if (f.type === "long") {
+        const s = el("section");
+        s.append(el("h3", words.label(f)), el("p", v));
+        long.push(s);
+        continue;
+      }
+      const dd = el("dd");
+      if (f.type === "link") dd.append(button(v, () => go(tables.find((o) => o.name === f.table) as TableSpec, String(r[f.name])), "link"));
+      else dd.textContent = v;
+      list.append(el("dt", words.label(f)), dd);
+    }
+    if (list.childElementCount) body.append(list);
+    body.append(...long);
+    // What belongs to it: the visits of a customer.
+    for (const o of tables) {
+      const by = o.fields.filter((f) => f.type === "link" && f.table === t.name);
+      const own = by.length ? mini().table(o.name).all().filter((x) => by.some((f) => x[f.name] === r.id)).sort((a, b) => b.updatedAt - a.updatedAt) : [];
+      if (own.length === 0) continue;
+      const s = el("section");
+      s.append(el("h3", words.cap(o.many)));
+      for (const x of own.slice(0, 5)) s.append(button(nameOf(o.name, x.id), () => go(o, x.id), "link"));
+      if (own.length > 5) s.append(el("span", `and ${own.length - 5} more`, "more"));
+      body.append(s);
+    }
+    if (!body.childElementCount) body.append(el("p", "Nothing else is filled in yet.", "more"));
+    const foot = el("footer");
+    foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
+    put(head(words.cap(t.one), words.title(t, r) || `${words.cap(t.one)} without a name`), body, foot);
+  };
+
+  const edit = (t: TableSpec, r: AppRecord) => {
+    const form = doc.createElement("form");
+    form.style.cssText = "display:contents";
+    const body = el("div", "", "body");
+    const given = new Map<string, { was: unknown; now: () => unknown }>();
+    t.fields.forEach((f, i) => {
+      if (f.type === "file") return;
+      const v = r[f.name];
+      const box = el("div", "", f.type === "yesno" ? "box tick" : "box");
+      const name = el("label", words.label(f));
+      name.setAttribute("for", `f${i}`);
+      let field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+      if (f.type === "choice" || f.type === "link") {
+        const pick = doc.createElement("select");
+        const to = tables.find((o) => o.name === f.table);
+        const options = f.type === "choice" ? (f.options ?? []).map((o) => [o, o]) : to ? mini().table(to.name).all().map((o) => [o.id, nameOf(to.name, o.id)]).sort((a, b) => String(a[1]).localeCompare(String(b[1]))) : [];
+        if (f.type === "link" && (!f.required || !v)) options.unshift(["", "None"]);
+        // A link to a record that is gone stays what it was until something else is picked.
+        if (f.type === "link" && v && !options.some((o) => o[0] === v)) options.unshift([String(v), "One that was deleted"]);
+        for (const [value, text] of options) {
+          const o = doc.createElement("option");
+          o.value = String(value);
+          o.textContent = String(text);
+          pick.append(o);
+        }
+        field = pick;
+      } else if (f.type === "long") field = doc.createElement("textarea");
+      else {
+        const input = doc.createElement("input");
+        input.type = f.type === "yesno" ? "checkbox" : f.type === "number" ? "number" : f.type === "date" ? "date" : f.type === "datetime" ? "datetime-local" : "text";
+        if (f.type === "number") input.step = "any";
+        if (f.type === "list") input.placeholder = "Separate them with commas";
+        field = input;
+      }
+      field.id = `f${i}`;
+      if (f.type === "yesno") {
+        (field as HTMLInputElement).checked = v === true;
+        box.append(field, name);
+        given.set(f.name, { was: v === true, now: () => (field as HTMLInputElement).checked });
+      } else {
+        const text = v === null || v === undefined ? "" : Array.isArray(v) ? v.join(", ") : String(v);
+        field.value = text;
+        box.append(name, field);
+        given.set(f.name, { was: field.value, now: () => field.value });
+      }
+      body.append(box);
+    });
+    const error = el("p", "", "error");
+    error.setAttribute("role", "alert");
+    const back = () => { editing = false; draw(); };
+    const foot = el("footer");
+    const save = el("button", "Save", "main");
+    save.setAttribute("type", "submit");
+    foot.append(button("Cancel", back), save);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      // Only what was changed here goes in, so a change someone made meanwhile to another field stays.
+      const patch = Object.fromEntries(Array.from(given).filter(([, g]) => g.now() !== g.was).map(([k, g]) => [k, g.now()]));
+      try {
+        if (Object.keys(patch).length) mini().table(t.name).update(r.id, patch, r);
+        back();
+      } catch (err) {
+        error.textContent = err instanceof Error && err.message ? err.message : "That could not be saved. Try again.";
+        if (!error.isConnected) body.append(error);
+        error.scrollIntoView?.({ block: "nearest" });
+      }
+    });
+    form.append(body, foot);
+    put(head(words.cap(t.one), `Edit ${words.title(t, r) || t.one}`), form);
+    body.querySelector<HTMLElement>("input,select,textarea")?.focus();
+  };
+
+  const gone = (t: TableSpec) => {
+    editing = false;
+    const body = el("div", "", "body");
+    body.append(el("p", "It is no longer in this app.", "more"));
+    const foot = el("footer");
+    foot.append(button("Close", close, "main"));
+    put(head("", `That ${t.one} was deleted`), body, foot);
+  };
+
+  function draw() {
+    const at = trail[trail.length - 1];
+    if (!at) return;
+    const r = mini().table(at.t.name).get(at.id);
+    if (!r) return gone(at.t);
+    if (editing) edit(at.t, r);
+    else {
+      view(at.t, r);
+      root.getElementById("title")?.focus();
+    }
+  }
+
+  // The app's own shortcuts and "press outside to close" are for its page, not for what is typed and pressed in here.
+  for (const type of ["keydown", "keyup", "keypress", "input", "change", "submit", "click", "pointerdown", "mousedown", "paste"]) dialog.addEventListener(type, (e) => e.stopPropagation());
+  dialog.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    if (editing) { editing = false; draw(); } else close();
+  });
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog && !editing) close();
+  });
+
+  return {
+    close,
+    gone: (t: TableSpec) => { close(); gone(t); },
+    show: (t: TableSpec, id: string) => {
+      close();
+      trail = [{ t, id }];
+      // A form being filled in is left alone; what it saves goes over the newest record anyway.
+      stop = tables.map((o) => mini().table(o.name).onChange(() => { if (!editing && trail.length) draw(); }));
+      draw();
+    },
+  };
+}

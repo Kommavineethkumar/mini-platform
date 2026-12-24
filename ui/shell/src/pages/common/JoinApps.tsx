@@ -5,7 +5,7 @@
 // it applied the template (state/orgJoinStore.ts). Model in state/orgJoin.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, InstalledApp } from "@mini/types";
-import { Button, Dialog, ErrorNote, Icon, textPx } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Icon } from "@mini/kit";
 import { api } from "../../api/client";
 import { InstallFlow } from "../library/InstallFlow";
 import { installSource } from "../library/logic";
@@ -95,7 +95,7 @@ export function SuggestedApps(p: {
   };
   return (
     <section aria-label="Suggested apps" style={{ display: "grid", gap: "var(--sp-15)" }}>
-      <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Suggested apps</div>
+      <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", letterSpacing: "var(--track-title)", lineHeight: "var(--lh-tight)" }}>Suggested apps</div>
       {p.loading ? <div class="muted" role="status">Reading your organisation's suggestions…</div>
         : p.error && !rows.length ? <ErrorNote error={`Mini could not read the suggested apps: ${p.error}`} />
         : !rows.length ? (withoutOffer.length ? null : <div class="muted">Your organisation suggests no other apps for this workspace.</div>)
@@ -111,7 +111,7 @@ export function SuggestedApps(p: {
                     <div class="muted ell" style={{ fontSize: "var(--fs-sm)" }}>{e.description || "Suggested by your organisation"}</div>
                   </div>
                   {c === "added"
-                    ? <span class="muted" style={{ fontSize: textPx(12), display: "inline-flex", gap: "var(--sp-1)", alignItems: "center" }}><Icon name="check" size={12} />Added</span>
+                    ? <span class="muted" style={{ fontSize: "var(--fs-sm)", display: "inline-flex", gap: "var(--sp-1)", alignItems: "center" }}><Icon name="check" size={12} />Added</span>
                     : (
                       <fieldset aria-label={`${e.name}: add or skip`} style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none", border: "none", margin: 0, padding: 0, minWidth: 0 }}>
                         <Button size="sm" kind={c === "skip" ? "primary" : ""} pressed={c === "skip"} disabled={!!adding} onClick={() => set(e.packageId, "skip")} label={`Skip ${e.name}`}>Skip</Button>

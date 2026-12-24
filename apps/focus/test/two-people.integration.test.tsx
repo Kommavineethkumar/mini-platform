@@ -199,3 +199,229 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("focus together at a time", async () => 
     for (const p of [asha, ben, late, dov, vic]) p.close();
   } finally { globalThis.Date = Real; vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("focus together at a time that repeats", async () => {
+  // As above: only the pages' clock is moved on.
+  const Real = globalThis.Date;
+  let ahead = 0;
+  class Moved extends Real { constructor(...a: unknown[]) { super(...((a.length ? a : [Real.now() + ahead]) as [number])); } static now() { return Real.now() + ahead; } }
+  const goTo = (ms: number) => { ahead = ms - Real.now(); document.dispatchEvent(new Event("visibilitychange")); };
+  const t = await team({ people: ["Asha", "Ben", "Cara", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openFocus(mini)) }; };
+    const asha = await open("Asha"), ben = await open("Ben"), cara = await open("Cara"), vic = await open("Vic");
+    globalThis.Date = Moved as DateConstructor;
+    type Page = typeof asha;
+    const plans = (p: Page) => [...p.root.querySelectorAll(".coming li .coming-line")].map((l) => [...l.children].map((c) => c.textContent).join(" | ")).join();
+    const due = (p: Page) => p.root.querySelector(".coming-due")?.textContent ?? "";
+    const chip = (p: Page) => p.root.querySelector<HTMLButtonElement>(".coming li button[aria-pressed]");
+    const session = async (who: string) => (await t.of(who).action("focus.session.status.v1") as { session: { title: string; durationMin: number } | undefined }).session;
+    const menu = async (p: Page, words: string) => {
+      (await until("More", () => p.root.querySelector<HTMLButtonElement>(".coming li [aria-haspopup=menu]"))).click();
+      (await until(words, () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.startsWith(words)))).click();
+    };
+    const room = await vic.mini.collab.room("focus-plans", { presenceMs: 0 });
+    await until("the switches", () => [asha, ben, cara].every((p) => p.toggle() && p.button("Propose a time")));
+
+    // Asha plans the next half hour, every weekday. Everyone reads it, and Vic has nothing to press.
+    await asha.press("Propose a time");
+    const f = await until("the form", () => asha.root.querySelector("fieldset"));
+    const often = [...f.querySelectorAll("select")].at(-1), words = f.querySelector<HTMLInputElement>(".note-field input");
+    if (!often || !words) throw new Error("No form");
+    words.value = "Writing hour"; words.dispatchEvent(new Event("input", { bubbles: true }));
+    often.value = "weekdays"; often.dispatchEvent(new Event("change", { bubbles: true }));
+    await until("the first time", () => f.textContent?.includes("The first time is"));
+    await asha.press("Propose");
+    for (const p of [ben, cara, vic]) await until("the plan", () => /, every weekday, 25 min \| Writing hour \| Asha is in$/.test(plans(p)));
+    expect(vic.root.querySelector(".in-focus button")).toBeNull();
+
+    // Ben is in every time and Cara once; each wrote one entry of their own. Then Ben is out this once, and in again.
+    (await until("I’m in", () => chip(ben))).click();
+    await until("Ben in", () => plans(vic).includes("Asha and Ben are in"));
+    await cara.press("Just this time");
+    await until("Cara in", () => plans(vic).includes("Asha, Ben and Cara are in"));
+    await ben.press("Not ");
+    await until("Ben out", () => plans(vic).includes("Asha and Cara are in"));
+    await until("Ben's own line", () => plans(ben).includes("You are out this time only"));
+    chip(ben)?.click();
+    await until("Ben in again", () => plans(asha).includes("You, Ben and Cara are in"));
+    const id = (who: string) => t.of(who).id, entries = room.entries().map((e) => ({ by: e.by, id: e.id.replace(/\.[a-z0-9]+:/, ":"), value: e.value as Record<string, unknown> }));
+    expect(entries.map((e) => e.id).sort()).toEqual([`every:${id("Asha")}`, ...["Asha", "Ben", "Cara"].map((w) => `in:${id(w)}`)].sort());
+    expect(entries.every((e) => e.id.endsWith(`:${e.by}`))).toBe(true);
+    const plan = entries.find((e) => e.id.startsWith("every:"))?.value as { at: number; first: string; zone: string };
+    const start = new Real(`${plan.first}T00:00:00`).setMinutes(plan.at);
+
+    // Asha leaves the first day out and puts it back: everyone reads each at once.
+    await menu(asha, "Skip ");
+    for (const p of [ben, cara, vic]) await until("the skipped day", () => plans(p).includes("Skipped for everyone: "));
+    expect(plans(cara)).toContain("Asha and Ben are in");
+    await asha.press("Put ");
+    for (const p of [ben, cara, vic]) await until("the day again", () => !plans(p).includes("Skipped") && /Cara are in/.test(plans(p)) || plans(p).includes("You, Asha and Ben are in"));
+
+    // The time comes: one line each, nothing starts by itself, and the one after it stands under it without Cara.
+    await until("room in this minute", () => new Real().getSeconds() < 50);
+    goTo(start + 2_000);
+    await until("Asha's line", () => due(asha).startsWith("Your block with Ben and Cara starts now"));
+    await until("Ben's line", () => due(ben).startsWith("Your block with Asha and Cara starts now"));
+    await until("Cara's line", () => due(cara).startsWith("Your block with Asha and Ben starts now"));
+    expect(due(vic)).toBe("");
+    await until("the next one", () => plans(vic).endsWith("every weekday, 25 min | Writing hour | Asha and Ben are in"));
+    expect(await session("Asha")).toBeUndefined();
+    (await until("Start", () => [...ben.root.querySelectorAll<HTMLButtonElement>(".coming-due button")].find((b) => b.textContent === "Start"))).click();
+    await until("Ben's timer", () => ben.button("Pause"));
+    expect(await session("Ben")).toMatchObject({ title: "Writing hour", durationMin: 25 });
+    expect(await session("Asha")).toBeUndefined();
+    await ben.press("Cancel");
+
+    // Asha stops it: it is gone for everyone and Ben reads why. Undo brings it back with Ben still in.
+    await until("Ben's plans", () => plans(ben).includes("You and Asha are in"));
+    await menu(asha, "Stop ");
+    await until("gone", () => !plans(ben) && !plans(vic));
+    await until("why", () => ben.root.querySelector(".coming-stopped")?.textContent?.startsWith("Asha stopped “Writing hour”"));
+    await asha.press("Undo");
+    await until("back", () => plans(vic).includes("Asha and Ben are in"));
+    room.close();
+    for (const p of [asha, ben, cara, vic]) p.close();
+  } finally { globalThis.Date = Real; vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);
+
+/** This person's `mini`, whose next write to a plan waits for `gate`: two people press before either has heard of the other. */
+function heldBack(mini: Mini) {
+  const state: { gate?: Promise<void> | undefined; waiting: boolean } = { waiting: false };
+  const over = <T extends object>(on: T, key: keyof T, value: unknown): T => new Proxy(on, { get: (o, k) => (k === key ? value : Reflect.get(o, k)) });
+  const room = async (...a: Parameters<Mini["collab"]["room"]>) => {
+    const real = await mini.collab.room(...a), writeNow = real.writeNow;
+    return over(real, "writeNow", async (...w: Parameters<NonNullable<typeof writeNow>>) => {
+      if (state.gate) { state.waiting = true; await state.gate; state.waiting = false; }
+      return writeNow?.(...w);
+    });
+  };
+  return { state, mini: over(mini, "collab", over(mini.collab, "room", room)) };
+}
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a repeating time is changed, taken over and handed on", async () => {
+  const Real = globalThis.Date;
+  let ahead = 0;
+  class Moved extends Real { constructor(...a: unknown[]) { super(...((a.length ? a : [Real.now() + ahead]) as [number])); } static now() { return Real.now() + ahead; } }
+  const goTo = (ms: number) => { ahead = ms - Real.now(); document.dispatchEvent(new Event("visibilitychange")); };
+  const t = await team({ people: ["Asha", "Ben", "Cara", { name: "Vic", role: "viewer" }], apps: [APP] });
+  try {
+    const open = async (who: string) => { const real = await t.of(who).mini(APP), held = heldBack(real); return { who, id: t.of(who).id, real, held: held.state, ...(await openFocus(held.mini)) }; };
+    const asha = await open("Asha"), ben = await open("Ben"), cara = await open("Cara"), vic = await open("Vic");
+    globalThis.Date = Moved as DateConstructor;
+    type Page = typeof asha;
+    const plans = (p: Page) => [...p.root.querySelectorAll(".coming li .coming-line")].map((l) => [...l.children].map((c) => c.textContent).join(" | ")).join();
+    const due = (p: Page) => p.root.querySelector(".coming-due")?.textContent ?? "";
+    const chip = (p: Page) => p.root.querySelector<HTMLButtonElement>(".coming li button[aria-pressed]");
+    const menu = (p: Page) => p.root.querySelector<HTMLButtonElement>(".coming li [aria-haspopup=menu]");
+    const alert = (p: Page) => p.root.querySelector(".coming > [role=alert]")?.textContent ?? "";
+    const pick = async (p: Page, words: string) => {
+      (await until(`${p.who}'s menu`, () => menu(p))).click();
+      (await until(words, () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.startsWith(words)))).click();
+      await until("the menu closed", () => !document.querySelector("[role=menuitem]"));
+    };
+    const form = (p: Page) => until("the form", () => p.root.querySelector<HTMLElement>("fieldset[aria-label='Change your plan']"));
+    const put = async (p: Page, label: string, value: string) => {
+      const f = [...(await form(p)).querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))?.querySelector<HTMLInputElement>("input, select");
+      if (!f) throw new Error(`No ${label}`);
+      f.value = value; f.dispatchEvent(new Event(f.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+      // The page draws it before anybody could press Save.
+      await new Promise((r) => setTimeout(r, 50));
+    };
+    const save = async (p: Page) => { (await until("Save", () => [...p.root.querySelectorAll<HTMLButtonElement>("fieldset button")].find((b) => b.textContent === "Save"))).click(); };
+    /** Both press, neither having heard of the other, and the Portal decides. */
+    const atOnce = async (one: Page, press: () => Promise<void>, other: Page, pressToo: () => Promise<void>) => {
+      let go = () => {};
+      one.held.gate = other.held.gate = new Promise((ok) => { go = ok; });
+      await press(); await pressToo();
+      await until("both on their way", () => one.held.waiting && other.held.waiting);
+      one.held.gate = other.held.gate = undefined; go();
+    };
+    const room = await vic.real.collab.room("focus-plans", { presenceMs: 0 });
+    type Value = { keeper?: string; at: number; turn?: number; days: number[]; since?: string };
+    const kept = () => { const all = room.entries().filter((e) => e.id.startsWith("every.")); if (all.length !== 1) throw new Error(`${all.length} plans`); return all[0] as { id: string; by: string; value: Value }; };
+    const answers = () => room.entries().filter((e) => e.id.startsWith("in.")).map((e) => JSON.stringify([e.by, e.seq])).sort();
+    const everyone = async (words: string, ...pages: Page[]) => { for (const p of pages) await until(`${p.who} reading ${words}, not ${plans(p)}`, () => plans(p).includes(words)); };
+    await until("ready", () => [asha, ben, cara].every((p) => p.button("Propose a time")));
+
+    // Asha plans every day at a round half hour, Ben is in every time and Cara in the first.
+    await asha.press("Propose a time");
+    const f = await until("the form", () => asha.root.querySelector("fieldset")), often = [...f.querySelectorAll("select")].at(-1);
+    if (!often) throw new Error("No form");
+    often.value = "days"; often.dispatchEvent(new Event("change", { bubbles: true }));
+    const days = await until("the days", () => { const b = [...f.querySelectorAll<HTMLButtonElement>("[role=group] button")]; return b.length === 7 ? b : undefined; });
+    for (const d of days) if (d.getAttribute("aria-pressed") === "false") { d.click(); await until("a day", () => d.getAttribute("aria-pressed") === "true"); }
+    await asha.press("Propose");
+    await everyone(", every day, 25 min | Asha is in", ben, cara, vic);
+    (await until("I’m in", () => chip(ben))).click();
+    await cara.press("Just this time");
+    await everyone("Asha, Ben and Cara are in", vic);
+    const id = kept().id, first = await until("the first time", () => (kept().value as unknown as { first: string }).first), start = new Real(`${first}T00:00:00`).setMinutes(kept().value.at);
+
+    // It begins. Ben starts his block; then Asha moves the plan an hour on. What runs, and what Cara may still start, is as it was.
+    goTo(start + 2_000);
+    await until("Ben's line", () => due(ben).includes("Your block with Asha and Cara starts now"));
+    (await until("Start", () => [...ben.root.querySelectorAll<HTMLButtonElement>(".coming-due button")].find((b) => b.textContent === "Start"))).click();
+    await until("Ben's timer", () => ben.button("Pause"));
+    const session = async () => (await t.of("Ben").action("focus.session.status.v1") as { session: { endsAt: string; status: string } }).session;
+    const before = await session(), said = answers(), clock = new Date(start + 60 * 60_000), hhmm = clock.toTimeString().slice(0, 5);
+    await pick(asha, "Change it");
+    await put(asha, "Time", hhmm);
+    await save(asha);
+    await until("moved", () => kept().value.turn === 1);
+    expect(kept()).toMatchObject({ id, by: asha.id, value: { at: clock.getHours() * 60 + clock.getMinutes() } });
+    await until("Cara's line of now", () => due(cara).includes("Your block with Asha and Ben starts now"));
+    expect(await session()).toEqual(before);
+    // Only Asha's own answer was written: she knows what she changed.
+    await until("Asha's own", () => answers().filter((a) => !said.includes(a)).length === 1);
+    expect(JSON.parse(answers().find((a) => !said.includes(a)) ?? "[]")[0]).toBe(asha.id);
+    await ben.press("Cancel");
+    await everyone("Asha moved it from ", ben);
+    expect(plans(ben)).toMatch(/You and Asha are in \| Asha moved it from \d+:\d+.* to \d+:\d+.*\. OK$/);
+    expect(plans(vic)).toMatch(/Asha and Ben are in$/);
+    await ben.press("OK");
+    await until("read", () => !plans(ben).includes("moved"));
+
+    // Cara is in every time. Asha is out of her own plan: Ben and Cara both press to take it over, and one of them has it.
+    (await until("I’m in", () => chip(cara))).click();
+    await everyone("Asha, Ben and Cara are in", vic);
+    expect([menu(ben), menu(cara)]).toEqual([null, null]);
+    (await until("Asha's I’m in", () => chip(asha))).click();
+    await everyone("Ben and Cara are in", vic);
+    await atOnce(ben, () => pick(ben, "Take over this plan"), cara, () => pick(cara, "Take over this plan"));
+    const loser = await until("one is told", () => [ben, cara].find((p) => alert(p))), winner = loser === ben ? cara : ben;
+    expect(alert(loser)).toBe(`${winner.who} has this plan now, so nothing was changed.`);
+    expect(kept()).toMatchObject({ id, by: winner.id, value: { keeper: winner.id, turn: 2 } });
+    await everyone("You have this plan now.", winner);
+    await everyone(`${winner.who} has this plan now.`, loser, asha);
+    expect([!!menu(winner), !!menu(loser), !!menu(asha), !!alert(winner)]).toEqual([true, false, false, false]);
+    expect(vic.root.querySelector(".in-focus button")).toBeNull();
+    expect(plans(vic)).toMatch(/Ben and Cara are in$|Cara and Ben are in$/);
+
+    // It is handed on to the other, who may change it from then on, while whoever had it presses for something else at the same time.
+    await pick(winner, "Change it or hand it on");
+    await put(winner, "Planned by", loser.id);
+    await save(winner);
+    await everyone(`${winner.who} handed you this plan.`, loser);
+    await everyone(`${loser.who} has this plan now.`, winner);
+    await pick(loser, "Change it or hand it on");
+    await put(loser, "Length", "45");
+    await atOnce(winner, () => pick(winner, "Take this plan back"), loser, () => save(loser));
+    await until("one of the two", () => alert(winner) || alert(loser));
+    const now = kept().value;
+    // Either the change came first, and then the plan is not to be had back; or it was had back, and then nothing was changed.
+    if (now.keeper === loser.id) { expect(alert(winner)).toBe(`${loser.who} has this plan now, so nothing was changed.`); await everyone("45 min", asha, ben, cara, vic); }
+    else { expect(alert(loser)).toBe(`${winner.who} has this plan now, so nothing was changed.`); await everyone("25 min", asha, ben, cara, vic); expect(loser.root.querySelector("fieldset")).toBeNull(); }
+    const last = now.keeper === loser.id ? loser : winner;
+    await until("one menu", () => [asha, ben, cara].filter((p) => menu(p)).length === 1 && !!menu(last));
+
+    // Whoever has it stops it, and Undo brings it back as theirs, with everyone in.
+    await pick(last, "Stop ");
+    await until("gone", () => !plans(vic) && !plans(asha));
+    await last.press("Undo");
+    await everyone(" are in", vic);
+    expect(kept()).toMatchObject({ id, value: { keeper: last.id } });
+    room.close();
+    for (const p of [asha, ben, cara, vic]) p.close();
+  } finally { globalThis.Date = Real; vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);

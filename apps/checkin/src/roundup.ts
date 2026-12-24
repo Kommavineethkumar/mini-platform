@@ -2,9 +2,10 @@
 // one page: by person or by section, each line once. Pure: RoundUpPage.tsx draws it.
 //
 // Nothing is summarised or left out quietly. A line a person wrote in several check-ins shows once, where their latest check-in put
-// it; a next step or blocker their latest check-in no longer has keeps the day it was written. A post in another shape is shown whole.
+// it; a next step or blocker their latest check-in no longer has keeps the day it was written. Answers to the project's own questions
+// stand under each question as it was asked. A post in another shape is shown whole.
 import { healthLabel, type Update } from "./core";
-import { authorId, isAutomatic, isCapped, newestFirst, parseCheckin, sameWords } from "./checkinBody";
+import { answersIn, authorId, isAutomatic, isCapped, newestFirst, parseCheckin, sameWords, type Entry } from "./checkinBody";
 import { dateWords } from "./days";
 import { weekStart } from "./weeks";
 
@@ -15,12 +16,14 @@ export const SECTIONS: readonly { id: Section; title: string }[] = [{ id: "done"
 /** One line, the indented lines under it, and who wrote it. `from`: when, if it is not in that person's latest check-in any more. */
 export interface Line { text: string; more: string[]; who: string[]; from: number | null }
 export type Lines = Record<Section, Line[]>;
-export interface Person { key: string; name: string; health: string; lines: Lines }
+/** The answers to one of the project's own questions. */
+export interface Asked { question: string; lines: Line[] }
+export interface Person { key: string; name: string; health: string; lines: Lines; asked: Asked[] }
 export interface RoundUp {
   start: number; end: number;
   /** The check-ins it is made of, oldest first, and those of them that are in another shape. */
   used: Update[]; others: Update[];
-  people: Person[]; sections: Lines;
+  people: Person[]; sections: Lines; asked: Asked[];
   /** Some of the week is older than the oldest update the list holds. */
   partial: boolean;
   /** Whether several people can write to this list, and whether anyone checked in more than once. */
@@ -39,38 +42,50 @@ function healthOf(posts: readonly Update[]): string {
   return `${healthLabel(latest.health)}${n > 1 ? `, by the last of ${n} check-ins${differed ? ", which differed" : ""}` : ""}`;
 }
 
+/** The answers under a question, begun when there are none yet. The same question written with other case or punctuation is one. */
+function under(all: Asked[], question: string): Line[] {
+  const words = sameWords(question), there = all.find(a => sameWords(a.question) === words) ?? { question, lines: [] };
+  if (!all.includes(there)) all.push(there);
+  return there.lines;
+}
+
 /** One person's lines, newest check-in first. */
-function linesOf(posts: readonly Update[], name: string): Lines {
-  const out = none(), placed = new Map<string, { update: string; lines: Line[] }>();
+function linesOf(posts: readonly Update[], name: string): Pick<Person, "lines" | "asked"> {
+  const out = none(), asked: Asked[] = [], placed = new Map<string, { update: string; lines: Line[] }>();
   let latest: string | null = null;
   for (const u of posts) {
     const parts = parseCheckin(u.body);
     if (!parts) continue;
     latest ??= u.id;
-    for (const { id } of SECTIONS) for (const entry of parts[id]) {
-      const words = sameWords(entry.text), before = placed.get(words);
+    /** `once`: what a line is known by. A name under one question and the same name under another are two things. */
+    const place = (entry: Entry, to: Line[], once: string, stands: boolean) => {
+      const words = `${once}\n${sameWords(entry.text)}`, before = placed.get(words);
       if (before && before.update !== u.id) {
         // The same line in an earlier check-in: only the notes under it that are not there yet are added.
         const [line] = before.lines;
         if (line) line.more.push(...entry.more.filter(m => !line.more.some(x => sameWords(x) === sameWords(m))));
-        continue;
+        return;
       }
-      const line: Line = { text: entry.text, more: [...entry.more], who: [name], from: id === "done" || u.id === latest ? null : u.createdAt };
-      out[id].push(line);
+      const line: Line = { text: entry.text, more: [...entry.more], who: [name], from: stands || u.id === latest ? null : u.createdAt };
+      to.push(line);
       placed.set(words, { update: u.id, lines: [...(before?.lines ?? []), line] });
-    }
+    };
+    for (const { id } of SECTIONS) for (const entry of parts[id]) place(entry, out[id], "", id === "done");
+    for (const a of answersIn(u.body)) for (const entry of a.entries) place(entry, under(asked, a.asked), sameWords(a.asked), false);
   }
-  return out;
+  return { lines: out, asked: asked.filter(a => a.lines.length) };
 }
 
 /** Everyone's lines together. The same line from two people shows once with both names, unless either has notes under it. */
-function together(people: readonly Person[]): Lines {
-  const out = none();
-  for (const { id } of SECTIONS) for (const person of people) for (const line of person.lines[id]) {
-    const same = line.more.length ? undefined : out[id].find(l => !l.more.length && l.from === null && line.from === null && sameWords(l.text) === sameWords(line.text));
-    if (same) same.who.push(...line.who); else out[id].push({ ...line, who: [...line.who] });
-  }
-  return out;
+function together(people: readonly Person[]): Pick<RoundUp, "sections" | "asked"> {
+  const out = none(), asked: Asked[] = [];
+  const add = (to: Line[], line: Line) => {
+    const same = line.more.length ? undefined : to.find(l => !l.more.length && l.from === null && line.from === null && sameWords(l.text) === sameWords(line.text));
+    if (same) same.who.push(...line.who); else to.push({ ...line, who: [...line.who] });
+  };
+  for (const { id } of SECTIONS) for (const person of people) for (const line of person.lines[id]) add(out[id], line);
+  for (const person of people) for (const a of person.asked) for (const line of a.lines) add(under(asked, a.question), line);
+  return { sections: out, asked };
 }
 
 /** The week that starts `back` weeks before the one `now` is in. */
@@ -81,10 +96,10 @@ export function roundUp(feed: readonly Update[], now: number, back: number, shar
   for (const u of posts) { const key = writer(u, shared); mine.set(key, [...(mine.get(key) ?? []), u]); }
   const people = [...mine].map(([key, list]): Person => {
     const name = list[0]?.author?.name || "Someone";
-    return { key, name, health: healthOf(list), lines: linesOf(list, name) };
-  }).filter(p => p.health || SECTIONS.some(s => p.lines[s.id].length)).sort(byName);
+    return { key, name, health: healthOf(list), ...linesOf(list, name) };
+  }).filter(p => p.health || p.asked.length || SECTIONS.some(s => p.lines[s.id].length)).sort(byName);
   const used = [...posts].reverse();
-  return { start, end, used, others: used.filter(u => !parseCheckin(u.body)), people, sections: together(people),
+  return { start, end, used, others: used.filter(u => !parseCheckin(u.body)), people, ...together(people),
     partial: isCapped(feed, shared) && start < Math.min(...feed.map(u => u.createdAt)),
     shared, repeats: [...mine.values()].some(list => list.filter(u => parseCheckin(u.body)).length > 1) };
 }
@@ -102,7 +117,7 @@ export function counts(r: RoundUp, by: Grouping): string {
   const checkins = r.used.length - r.others.length, other = r.others.length;
   const posts = [checkins || !other ? some(checkins, "check-in", "check-ins") : "", other ? some(other, "other update", "other updates") : ""].filter(Boolean).join(" and ");
   const from = r.people.length > 1 ? `, from ${r.people.length} people` : "";
-  return `${posts}${from}. ${total("done")} completed, ${total("next")} up next, ${some(total("blockers"), "blocker", "blockers")}.`;
+  return `${posts}${from}. ${total("done")} completed, ${total("next")} up next, ${some(total("blockers"), "blocker", "blockers")}${r.asked.length ? `, and answers to ${some(r.asked.length, "question", "questions")}` : ""}.`;
 }
 
 /** What stands after a line: who wrote it, and the day when it is not in their latest check-in. */
@@ -126,11 +141,11 @@ export function asText(r: RoundUp, by: Grouping, format: "text" | "markdown", no
   const md = format === "markdown", names = r.shared, out: string[] = [];
   const gap = () => { if (out.at(-1) !== "") out.push(""); };
   const head = (level: number, text: string) => { gap(); out.push(md ? `${"#".repeat(level)} ${text}` : text); if (md) gap(); };
-  const lines = (level: number, all: Lines, withNames: boolean) => {
-    for (const { id, title } of SECTIONS) {
-      if (!all[id].length) continue;
+  const lines = (level: number, all: Lines, asked: readonly Asked[], withNames: boolean) => {
+    for (const { title, list } of [...SECTIONS.map(s => ({ title: s.title, list: all[s.id] })), ...asked.map(a => ({ title: a.question, list: a.lines }))]) {
+      if (!list.length) continue;
       head(level, title);
-      for (const line of all[id]) {
+      for (const line of list) {
         const note = lineNote(line, withNames, now);
         out.push(`- ${line.text}${note ? ` (${note})` : ""}`, ...line.more.map(m => `  - ${m}`));
       }
@@ -140,11 +155,11 @@ export function asText(r: RoundUp, by: Grouping, format: "text" | "markdown", no
   if (by === "person" && names) for (const p of r.people) {
     head(2, p.name);
     if (p.health) out.push(p.health);
-    lines(3, p.lines, false);
+    lines(3, p.lines, p.asked, false);
   } else {
     const health = r.people.filter(p => p.health);
     if (health.length) { head(2, "Health"); out.push(...health.map(p => `- ${names ? `${p.name}: ` : ""}${p.health}`)); }
-    lines(2, r.sections, names);
+    lines(2, r.sections, r.asked, names);
   }
   if (r.others.length) {
     head(2, "Other updates");

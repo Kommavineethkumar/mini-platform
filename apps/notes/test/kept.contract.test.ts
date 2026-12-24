@@ -45,7 +45,7 @@ describe("one provider", () => {
     const { client, host } = clientFor([agent()]);
     await panelGroups([], PAGE, { client });
     expect(host.calls).toEqual([
-      { action: "agent.kept.about.v1", input: { subject: { kind: "page", url: "https://github.com/mini/mini", title: "Mini" }, limit: 5 } },
+      { action: "agent.kept.about.v1", input: { subject: { kind: "page", url: "https://github.com/mini/mini", title: "Mini" }, limit: 5, source: "page:github.com/mini/mini" } },
       { action: "agent.kept.list.v1", input: { limit: 1 } },
     ]);
   });

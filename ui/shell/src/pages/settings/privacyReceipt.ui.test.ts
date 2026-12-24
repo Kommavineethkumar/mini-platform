@@ -59,39 +59,39 @@ it("prints a line per kind of data with its amount, place and time, and totals",
   expect(lineEl("history")!.textContent).toContain("Browsing history today");
   expect(lineEl("history")!.textContent).toContain("3 visits");
   expect(lineEl("history")!.textContent).toContain("until you delete it");
-  expect(lineEl("stones")!.textContent).toContain("2 stones");
+  expect(lineEl("stones")!.textContent).toContain("2 notes");
   expect(lineEl("activity")!.textContent).toContain("1 entry");
   expect(lineEl("activity")!.querySelector("button")).toBeNull(); // the record of what happened has no Forget
-  expect(root.querySelector(".rcpt-tot")!.textContent).toContain("You can forget here2");
+  expect(root.querySelector(".rcpt-tot")!.textContent).toContain("You can delete here2");
 });
 
 it("forgets a line the store can take back at once, with an Undo that puts it back", async () => {
   labReceipt.value = true;
   act(() => render(h(ReceiptSection, {}), root));
   await settle();
-  act(() => byLabel("Forget every stone in this workspace")!.click());
+  act(() => byLabel("Delete every pane note in this workspace")!.click());
   await settle();
   expect(dialog()).toBeNull();
   expect(cairnState.value.stones).toHaveLength(0);
   expect(lineEl("stones")).toBeNull();
-  expect(root.querySelector('[role="status"]')!.textContent).toBe("Forgot every stone in this workspace.");
+  expect(root.querySelector('[role="status"]')!.textContent).toBe("Deleted every pane note in this workspace.");
   const t = toasts.value.at(-1)!;
   expect(t.action).toBe("Undo");
   act(() => t.onAction!());
   await settle();
   expect(cairnState.value.stones).toHaveLength(2);
-  expect(lineEl("stones")!.textContent).toContain("2 stones");
+  expect(lineEl("stones")!.textContent).toContain("2 notes");
 });
 
 it("asks before a Forget that can't be undone, and only then calls the store's clear", async () => {
   labReceipt.value = true;
   act(() => render(h(ReceiptSection, {}), root));
   await settle();
-  act(() => byLabel("Forget today's browsing history")!.click());
-  expect(dialog()!.textContent).toContain("Forget today's browsing history?");
+  act(() => byLabel("Delete today's browsing history")!.click());
+  expect(dialog()!.textContent).toContain("Delete today's browsing history?");
   expect(dialog()!.textContent).toContain("This can't be undone.");
   expect(clear).not.toHaveBeenCalled();
-  const confirm = [...dialog()!.querySelectorAll("button")].find((b) => b.textContent === "Forget")!;
+  const confirm = [...dialog()!.querySelectorAll("button")].find((b) => b.textContent === "Delete")!;
   act(() => confirm.click());
   await settle();
   expect(clear).toHaveBeenCalledWith({ since: midnight });
@@ -112,18 +112,18 @@ it("a Forget that fails keeps the line, shows the error, and does not leave the 
   act(() => render(h(ReceiptSection, {}), root));
   await settle();
   const forgetHistory = async () => {
-    const open = byLabel("Forget today's browsing history");
-    if (!open) throw new Error("no Forget button on the history line");
+    const open = byLabel("Delete today's browsing history");
+    if (!open) throw new Error("no Delete button on the history line");
     act(() => open.click());
     await settle();
-    const confirm = [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Forget");
-    if (!confirm) throw new Error("no Forget button in the confirmation");
+    const confirm = [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Delete");
+    if (!confirm) throw new Error("no Delete button in the confirmation");
     act(() => confirm.click());
     await settle();
   };
   const said = () => root.querySelector('[role="status"]')?.textContent;
   await forgetHistory();
-  expect(said()).toBe("Forgot today's browsing history.");
+  expect(said()).toBe("Deleted today's browsing history.");
   clear.mockRejectedValueOnce(new Error("host unavailable"));
   await forgetHistory();
   expect(said()).toBe("");

@@ -83,7 +83,7 @@ describe("key table", () => {
 // Every command, named here so a new one cannot be left out of the table: the type check fails until it is listed.
 const EVERY_COMMAND: Record<CommandId, true> = {
   next: true, prev: true, first: true, last: true, gotoPage: true, goBack: true, toggleView: true, cycleMode: true, toggleHdr: true,
-  sizeUp: true, sizeDown: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, present: true, lineHeight: true,
+  sizeUp: true, sizeDown: true, bookmark: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, present: true, lineHeight: true,
   toggleSidebar: true, find: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true,
 };
 

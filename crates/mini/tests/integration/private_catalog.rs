@@ -4,9 +4,10 @@
 //!
 //! Observed traffic, two ways. (1) Every connection the host makes to the portal goes through a counting TCP relay on
 //! loopback. (2) The host runs inside this test process, so a sampler thread runs `lsof -a -i -P -n -p <this pid>` in a loop
-//! for the whole flow and records every socket peer. The test asserts that no peer is off loopback. Sampling is not a
+//! for the whole flow and records every socket peer. The test asserts that no peer is off this machine. Sampling is not a
 //! packet capture: a connection that opens and closes between two samples (about 50 ms apart) can be missed, and the
-//! sampler is skipped, loudly, where `lsof` is missing.
+//! sampler is skipped, loudly, where `lsof` is missing. The other integration tests share this binary, and some of them talk
+//! to this machine's network address, so the test runs itself again in a process of its own and samples only that.
 
 use ed25519_dalek::{Signer, SigningKey};
 use mini_host::HostBuilder;
@@ -93,10 +94,10 @@ async fn load_ui(host: &str, version: &str) -> String {
     }).await.unwrap()
 }
 
-/// Samples this process's sockets until stopped; returns every distinct peer address seen, or `None` where `lsof` is absent.
+/// Samples this process's sockets until stopped; returns every distinct (local, peer) address pair seen, or `None` where `lsof` is absent.
 struct SocketSampler {
     stop: Arc<std::sync::atomic::AtomicBool>,
-    handle: std::thread::JoinHandle<Option<std::collections::BTreeSet<String>>>,
+    handle: std::thread::JoinHandle<Option<std::collections::BTreeSet<(String, String)>>>,
 }
 
 impl SocketSampler {
@@ -113,8 +114,8 @@ impl SocketSampler {
                 for line in String::from_utf8_lossy(&out.stdout).lines() {
                     if let Some(name) = line.strip_prefix('n') {
                         // `local->peer` for a connected socket; a bare `*:port` or `ip:port` is a listener or an unconnected UDP socket.
-                        if let Some((_, peer)) = name.split_once("->") {
-                            peers.insert(peer.to_string());
+                        if let Some((local, peer)) = name.split_once("->") {
+                            peers.insert((local.to_string(), peer.to_string()));
                         }
                     }
                 }
@@ -128,7 +129,7 @@ impl SocketSampler {
     }
 
     /// One last sample, then the peers seen.
-    fn finish(self) -> Option<std::collections::BTreeSet<String>> {
+    fn finish(self) -> Option<std::collections::BTreeSet<(String, String)>> {
         self.stop.store(true, Ordering::SeqCst);
         self.handle.join().unwrap()
     }
@@ -160,8 +161,23 @@ async fn import(portal: &mini_portal::RunningPortal, dir: &std::path::Path, key:
     import_bundle(&s, &op, dir, &key.verifying_key(), &semver::Version::parse("0.4.0").unwrap(), mini_contract::now_ms()).await.unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_clean_client_discovers_installs_and_upgrades_through_the_private_portal_alone() {
+/// Set for the copy of this test binary that runs only this test, so every socket the sampler sees is the flow's own.
+const ALONE: &str = "MINI_TEST_PRIVATE_CATALOG_ALONE";
+
+#[test]
+fn a_clean_client_discovers_installs_and_upgrades_through_the_private_portal_alone() {
+    if std::env::var_os(ALONE).is_some() {
+        return tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap().block_on(discovers_installs_and_upgrades());
+    }
+    let name = concat!(module_path!(), "::a_clean_client_discovers_installs_and_upgrades_through_the_private_portal_alone");
+    let name = name.split_once("::").unwrap().1; // the test harness leaves the crate's name out
+    let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", name, "--nocapture"]).env(ALONE, "1").output().unwrap();
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+    eprintln!("{said}");
+}
+
+async fn discovers_installs_and_upgrades() {
     let dir = tempfile::tempdir().unwrap();
     let key = SigningKey::from_bytes(&[7; 32]);
     let portal = serve_portal(PortalConfig {
@@ -355,10 +371,16 @@ async fn a_clean_client_discovers_installs_and_upgrades_through_the_private_port
     match sampler.finish() {
         None => eprintln!("observed sockets: SKIPPED, lsof is not available here"),
         Some(peers) => {
-            let off_loopback: Vec<&String> = peers.iter().filter(|p| !(p.starts_with("127.0.0.1:") || p.starts_with("[::1]:"))).collect();
-            eprintln!("observed sockets: {} distinct peer(s), all loopback: {:?}", peers.len(), peers);
+            // Other tests of this binary share the process, and some reach this machine by its network address. Such a socket has the
+            // same address at both ends, so it never leaves the machine either.
+            let host_of = |addr: &str| addr.rsplit_once(':').map_or_else(|| addr.to_string(), |(host, _)| host.to_string());
+            let off_machine: Vec<&String> = peers.iter()
+                .filter(|(local, peer)| !matches!(host_of(peer).as_str(), "127.0.0.1" | "[::1]") && host_of(local) != host_of(peer))
+                .map(|(_, peer)| peer)
+                .collect();
+            eprintln!("observed sockets: {} distinct pair(s): {:?}", peers.len(), peers);
             assert!(!peers.is_empty(), "the sampler saw no socket at all, so it is not observing anything");
-            assert!(off_loopback.is_empty(), "the host tried an address off this machine: {off_loopback:?}");
+            assert!(off_machine.is_empty(), "the host tried an address off this machine: {off_machine:?}");
         }
     }
 }

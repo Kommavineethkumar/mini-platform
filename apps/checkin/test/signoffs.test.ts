@@ -67,7 +67,7 @@ it("keeps a removed line for a week, with who removed it and what was signed", (
 });
 
 it("says when in words", () => {
-  expect(signedWhen(NOW - 60_000, NOW)).toBe(new Date(NOW - 60_000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }));
+  expect(signedWhen(NOW - 60_000, NOW)).toBe(new Date(NOW - 60_000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
   expect(signedWhen(NOW - DAY, NOW)).toMatch(/^yesterday \d/);
   expect(signedWhen(NOW - 40 * DAY, NOW)).not.toMatch(/:/);
 });

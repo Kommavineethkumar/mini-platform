@@ -7,7 +7,7 @@ import type { BoardEntry } from "../src/place";
 const A = "canvas.copy.a", B = "canvas.copy.b";
 const two: Boards = { v: 1, boards: [{ id: A, title: "Roadmap", at: 1 }, { id: B, title: "Ideas", at: 2 }], gone: [] };
 const shared = { key: "personal|ws", title: "My space", subtitle: "Board on this device" };
-const pin = (id: string, title: string): BoardEntry => ({ id, kind: "item", title, subtitle: "Shared board", lastActiveAt: 5, actions: [{ id: "unpin", label: "Unpin" }] });
+const pin = (id: string, title: string): BoardEntry => ({ id, kind: "item", title, subtitle: "Team board", lastActiveAt: 5, actions: [{ id: "unpin", label: "Unpin" }] });
 const kept = (rows: ReturnType<typeof boardRows>): SidebarEntry[] => rows.map((r) => ({ ...r, ...(r.ownerInstance ? {} : { ownerInstance: undefined }) }) as SidebarEntry);
 
 describe("the kept list", () => {

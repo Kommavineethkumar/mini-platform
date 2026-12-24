@@ -849,7 +849,7 @@ mod tests {
             work_order: wo(),
             sponsor_workspace_id: "w-sponsor".into(),
             ceiling_micros: ceiling,
-            estimate: Some(est("claude-sonnet-5-5", 1000, 500)),
+            estimate: Some(est("claude-sonnet-4-6", 1000, 500)),
         };
         JointRun::propose(
             "jr-1".into(),
@@ -877,7 +877,7 @@ mod tests {
             attempt_id: id.into(),
             retry_of: None,
             outcome,
-            model: "claude-sonnet-5-5".into(),
+            model: "claude-sonnet-4-6".into(),
             usage: usage.map(|(i, o)| TokenUsage {
                 input_tokens: i,
                 output_tokens: o,
@@ -889,7 +889,7 @@ mod tests {
     #[test]
     fn estimate_is_integer_with_its_basis_and_gaps_are_not_zero() {
         // 1000 in at $3/M + 500 out at $15/M = 3,000 + 7,500 micro-USD.
-        let e = make_estimate(Some(&est("claude-sonnet-5-5", 1000, 500))).unwrap();
+        let e = make_estimate(Some(&est("claude-sonnet-4-6", 1000, 500))).unwrap();
         assert_eq!(e.micros, Some(10_500));
         assert_eq!(
             e.basis.rates,
@@ -908,14 +908,14 @@ mod tests {
         let none = make_estimate(None).unwrap();
         assert_eq!((none.micros, none.gap), (None, Some(Gap::UsageUnavailable)));
         let partial = make_estimate(Some(&EstimateIn {
-            model: Some("claude-sonnet-5-5".into()),
+            model: Some("claude-sonnet-4-6".into()),
             input_tokens: Some(5),
             output_tokens: None,
         }))
         .unwrap();
         assert_eq!(partial.micros, None);
-        assert!(make_estimate(Some(&est("claude-sonnet-5-5", -1, 0))).is_err());
-        assert!(make_estimate(Some(&est("claude-sonnet-5-5", MAX_TOKENS + 1, 0))).is_err());
+        assert!(make_estimate(Some(&est("claude-sonnet-4-6", -1, 0))).is_err());
+        assert!(make_estimate(Some(&est("claude-sonnet-4-6", MAX_TOKENS + 1, 0))).is_err());
     }
 
     #[test]

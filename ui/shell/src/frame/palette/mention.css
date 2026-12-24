@@ -1,0 +1,5 @@
+/* What goes with the question, under the field (palette/MentionParts.tsx). All of it shows: these are what will be sent. */
+.pal-mentions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-4); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.pal-mentions > .pal-seed { max-width: 100%; }
+.pal-mentions .pal-seed-x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pal-mentions-note { color: var(--muted); overflow-wrap: anywhere; }

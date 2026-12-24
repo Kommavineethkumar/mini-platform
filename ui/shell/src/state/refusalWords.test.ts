@@ -12,7 +12,7 @@ describe("refusalWords", () => {
   it("says a refused decision in the card's own words", () => {
     expect(refusalWords(refused("blocked"), plain)).toBe("Mini won't let anything spend without a stated amount. This can only be declined.");
     expect(refusalWords(refused("stained"), plain)).toBe("This has text from other sites, so it can only be allowed once.");
-    expect(refusalWords(refused("lasting_needs_ledger"), plain)).toContain("A lasting yes for this is made in Settings");
+    expect(refusalWords(refused("lasting_needs_ledger"), plain)).toContain("A lasting permission for this is added in Settings");
   });
   it("leaves any other error to the usual message", () => {
     expect(refusalWords(new Error("offline"), plain)).toBe("offline");

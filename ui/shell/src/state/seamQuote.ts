@@ -180,7 +180,7 @@ const pending = new Set<string>();
  * landing token when the app gave one), or `{ ok: false, note }` with words for the card.
  */
 export async function quoteAcross(sel: LassoSelection, t: QuoteTarget, toName: string, deps: SeamQuoteDeps = seamQuoteDeps): Promise<{ ok: true } | { ok: false; note: string }> {
-  if (!labSeams.peek()) return { ok: false, note: "Living seams is off." };
+  if (!labSeams.peek()) return { ok: false, note: "“Remember what moved between panes” is off." };
   if (sel.kind !== "text" || !sel.item) return { ok: false, note: "Only selected text can be quoted." };
   if (sel.item === t.item) return { ok: false, note: "That is the pane it was selected in." };
   if (!parseSeamQuote({ text: sel.text, title: sel.title, url: sel.url, from: sel.appName })) return { ok: false, note: "That selection can't be quoted." };
@@ -192,7 +192,7 @@ export async function quoteAcross(sel: LassoSelection, t: QuoteTarget, toName: s
     const cite = citePlace(sel) ? await citeOf(sel, deps) : undefined;
     const q = parseSeamQuote({ text: sel.text, title: cite ?? sel.title, url: sel.url, from: sel.appName });
     if (!q) return { ok: false, note: "That selection can't be quoted." };
-    if (!labSeams.peek()) return { ok: false, note: "Living seams is off." };
+    if (!labSeams.peek()) return { ok: false, note: "“Remember what moved between panes” is off." };
     const got = await deps.call(t.item, t.app, SEAM_QUOTE, q);
     if (got.error?.code === "gone") return { ok: false, note: `${toName} is no longer open in that pane.` };
     if (got.error?.code === "timeout") return { ok: false, note: `${toName} did not answer in time.` };

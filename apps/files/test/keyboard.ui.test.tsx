@@ -193,10 +193,10 @@ it("moves to the next item in Trash after Put back, and to the list when it was 
   }
   await act(async () => { await sdk.handlers.get("files.trash.open.v1")?.(); });
   const items = () => need(document.querySelector<HTMLElement>('[aria-label="Items in Trash"]'), "Trash");
-  await vi.waitFor(() => expect(items().querySelectorAll("button")).toHaveLength(2));
-  await press(need(items().querySelector<HTMLElement>("button"), "Put back"));
-  await vi.waitFor(() => expect(items().querySelectorAll("button")).toHaveLength(1));
-  expect(focused()).toBe(items().querySelector("button"));
+  await vi.waitFor(() => expect(items().querySelectorAll(".trash-back")).toHaveLength(2));
+  await press(need(items().querySelector<HTMLElement>(".trash-back"), "Put back"));
+  await vi.waitFor(() => expect(items().querySelectorAll(".trash-back")).toHaveLength(1));
+  expect(focused()).toBe(items().querySelector(".trash-back"));
   await press(focused());
   await vi.waitFor(() => expect(items().textContent).toContain("Trash is empty"));
   expect(focused()).toBe(items());
@@ -229,4 +229,23 @@ it("lets Tab reach a checkpoint's comparison, in the sheet and before a restore"
   await vi.waitFor(() => expect(document.querySelector<HTMLElement>(".diff-panel pre")?.tabIndex).toBe(0));
   await press(need(document.querySelector<HTMLElement>(".checkpoint-restore"), "Restore"));
   await vi.waitFor(() => expect(document.querySelector<HTMLElement>('[aria-label="Reviewed checkpoint comparison"]')?.tabIndex).toBe(0));
+});
+
+it("renames with F2 and moves to Trash with Delete from the list, and leaves both keys to the filter", async () => {
+  await mount({ "a.txt": "a", "b.txt": "b", "c.txt": "c" });
+  list().focus();
+  await key("ArrowDown");
+  await key("ArrowDown");
+  const named = need(cursor(), "row");
+  await key("F2");
+  expect(need(document.querySelector<HTMLInputElement>('[role="dialog"] input'), "the name").value).toBe(named);
+  await key("Escape");
+  expect(focused()).toBe(list());
+  await key("Delete");
+  expect(list().querySelector(`[title="${named}"]`)).toBeNull();
+  expect(focused()).toBe(list());
+  const rows = list().querySelectorAll('[role="option"]').length;
+  need(root.querySelector<HTMLInputElement>(".search-row input"), "filter").focus();
+  await key("Delete");
+  expect(list().querySelectorAll('[role="option"]')).toHaveLength(rows);
 });

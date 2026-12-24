@@ -80,7 +80,8 @@ it("copies the original text, and goes back to it at once when turned off", asyn
   const write = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
   await mount(App, ON);
-  await click("Copy as text");
+  await click("More for this check-in");
+  await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Copy as text"), "copy").click(); });
   expect(write).toHaveBeenCalledWith(long);
   await send("settings", {});
   expect(root.querySelector(".glance")).toBeNull();

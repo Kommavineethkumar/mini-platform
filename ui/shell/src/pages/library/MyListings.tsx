@@ -70,7 +70,7 @@ function AccountListings(props: { tree: ContextsTree | undefined; account: strin
               {LISTING_CHIPS.map((c) => <Chip key={c.value} pressed={filter === c.value} onClick={() => setFilter(filter === c.value ? undefined : c.value)}>{c.label} {counts[c.value]}</Chip>)}
             </ChipGroup>
             {shown.length ? <div class="pub-list" ref={list}>{shown.map((r) => (
-              <ListRow key={r.id} title={`${r.name} ${r.version}`} sub={r.note ? `${scopeLabel({ kind: r.scopeKind, id: r.scopeId } as never, props.tree)} · ${r.note}` : scopeLabel({ kind: r.scopeKind, id: r.scopeId } as never, props.tree)}
+              <ListRow key={r.id} wrap title={`${r.name} ${r.version}`} sub={r.note ? `${scopeLabel({ kind: r.scopeKind, id: r.scopeId } as never, props.tree)} · ${r.note}` : scopeLabel({ kind: r.scopeKind, id: r.scopeId } as never, props.tree)}
                 trail={<span class="pub-trail">
                   <Chip tone={TONE[r.status] ?? "neutral"} size="sm">{listingStatusLabel(r.status)}</Chip>
                   {r.status === "rejected" && resubmit && <Button size="sm" label={`Resubmit ${r.name}`} onClick={() => resubmit(r)}>Resubmit…</Button>}

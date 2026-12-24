@@ -49,8 +49,8 @@ export const dayStart = (now: number): number => { const d = new Date(now); retu
 const WEEK = 7 * 86_400_000;
 const named = (name: string | undefined): string => (name ?? "").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
 
-/** What people wrote themselves, by who they are. A post that does not say who wrote it is nobody's turn. */
-function written(feed: readonly Update[], from: number): (Update & { who: string })[] {
+/** What people wrote themselves, by who they are, oldest first. A post that does not say who wrote it is nobody's turn. */
+export function written(feed: readonly Update[], from: number): (Update & { who: string })[] {
   return feed.flatMap(u => {
     const id = authorId(u), raw = String((u.author as { id?: unknown } | undefined)?.id);
     return !id || raw.startsWith("bot:") || isAutomatic(u) || u.createdAt < from ? [] : [{ ...u, who: id }];

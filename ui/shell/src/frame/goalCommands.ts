@@ -1,0 +1,56 @@
+// "Start by goal" in the command bar: "plan week" finds "Plan my week", "read pdf" finds "Read a PDF and keep notes". At most
+// two rows, only for words that plainly mean a goal (@mini/types `searchGoals`), and never above something named by the same
+// words: an app, a command or a page the person typed the name of, or an everyday word for ("calendar" for Schedule), keeps
+// its place, and the goals follow it.
+import { goalMissing, searchGoals, startGoal } from "@mini/types";
+import { loadBundledApps } from "../state/bundledApps";
+import { launchable } from "../state/store";
+import { OTHER_WORDS } from "../state/otherWords";
+import type { PaletteItem } from "../state/rank";
+import type { PaletteGroup } from "./palette/bar";
+import { focusFrontView } from "./focusReturn";
+import { goalAdds, goalsNow, startGoalWithToast } from "../state/startGoals";
+
+export const GOAL_PREFIX = "goal.";
+export const GOALS_GROUP_KEY = "goals";
+
+/** The words mean a goal whose app is not installed: find out whether it comes with Mini. Read once per window, and only then. */
+export function readForGoals(query: string): void {
+  const have = launchable.peek().map((a) => a.id);
+  if (searchGoals(query).some((g) => goalMissing(g, have).length > 0)) void loadBundledApps();
+}
+
+/** The goals `query` means, as rows (none for an empty bar). */
+export function goalPaletteItems(query: string): PaletteItem[] {
+  if (!query.trim()) return [];
+  return searchGoals(query, goalsNow()).map((g) => {
+    const adds = goalAdds(g);
+    return { id: `${GOAL_PREFIX}${g.id}`, kind: "view", title: g.title, sub: adds ? `Adds ${adds} first, then opens` : g.sub, icon: g.icon, data: { command: `${GOAL_PREFIX}${g.id}` } };
+  });
+}
+
+/** Run `goal.week`. False for a name that is not a goal. */
+export function runGoalCommand(name: string): boolean {
+  const g = name.startsWith(GOAL_PREFIX) ? startGoal(name.slice(GOAL_PREFIX.length)) : undefined;
+  if (!g) return false;
+  void startGoalWithToast(g).then((open) => { if (open) focusFrontView(); });
+  return true;
+}
+
+const words = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** Every word typed begins a word of the title: the row is named by what was typed. */
+const names = (title: string, typed: readonly string[]): boolean => { const t = words(title); return typed.every((w) => t.some((x) => x.startsWith(w))); };
+
+/** The groups with the goals placed: first after a calculation or a quicklink, or below a first row that was typed by name. */
+export function withGoals(groups: PaletteGroup[], goals: readonly PaletteItem[], query: string): PaletteGroup[] {
+  if (!goals.length) return groups;
+  const mine: PaletteGroup = { kind: "view", key: GOALS_GROUP_KEY, title: "Get something done", items: [...goals] };
+  const at = groups.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
+  if (at < 0) return [...groups, mine];
+  const typed = words(query), said = query.trim().toLowerCase();
+  const own = (i: PaletteItem | undefined) => !!i && i.kind !== "agent" && i.kind !== "verb" && i.kind !== "web" && (names(i.title, typed) || !!OTHER_WORDS[i.id]?.includes(said));
+  let to = at;
+  // Two groups at most, so a common word ("focus") does not bury them.
+  while (to < Math.min(groups.length, at + 2) && own(groups[to]?.items[0])) to++;
+  return [...groups.slice(0, to), mine, ...groups.slice(to)];
+}

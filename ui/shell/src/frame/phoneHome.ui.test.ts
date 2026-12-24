@@ -299,7 +299,7 @@ describe("the home screen", () => {
     expect(shown.map((s) => s.dataset.state)).toEqual(["draft", "kept"]);
     expect(shown[0]?.querySelector(".ph-stone-draft")?.textContent).toBe("Draft");
     expect(q(".ph-stone-more", t).textContent).toBe("1 more");
-    expect(t.getAttribute("aria-label")).toBe("Trip: 3 panes, Browser, Notes, Terminal, 3 stones (2 drafts)");
+    expect(t.getAttribute("aria-label")).toBe("Trip: 3 panes, Browser, Notes, Terminal, 3 pane notes (2 drafts)");
     const w = cardFor(writing.id);
     expect([...w.querySelectorAll(".ph-stone-text")].map((s) => s.textContent)).toEqual(["Notes: Packing list"]);
     act(() => { labCairn.value = false; });

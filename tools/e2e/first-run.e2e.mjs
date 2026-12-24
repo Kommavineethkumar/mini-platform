@@ -2,8 +2,8 @@
 //
 // A fresh Mini profile (the real binary, no accounts) and a scratch Portal on its own data folder. The Portal's owner
 // publishes Notes, an organisation template that requires it, a workspace, and the "apps" policy (updates are
-// off); invites one person. Then a person does what the onboarding page asks of them: Get started, Join my
-// organisation, an expired invite (refused in plain words), the real invite, Continue through every step, Open Dashboard.
+// off); invites one person. Then a person does what the onboarding page asks of them: Choose each step, Join my
+// organisation, an expired invite (refused in plain words), the real invite, Continue through every step, Just look around.
 // Checks: the account is Acme's, the workspace is the team's, the required app is installed and cannot be removed,
 // and the policy is in force on the joiner's Mini (the host's effective policy and Notes' update policy locked to Off).
 //
@@ -111,11 +111,11 @@ await check("a fresh Mini has no account and onboarding is waiting", async () =>
   const ctx = (await host("GET", "/contexts")).body;
   if ((ctx.accounts ?? []).length !== 0) throw new Error(`accounts: ${JSON.stringify(ctx.accounts)}`);
   await page.goto(`http://127.0.0.1:${HP}/`);
-  await button("Get started").waitFor();
+  await button("Choose each step").waitFor();
 });
 
-await check("Get started, Continue, then Join my organisation leads to the join form", async () => {
-  await button("Get started").click();
+await check("Choose each step, Continue, then Join my organisation leads to the join form", async () => {
+  await button("Choose each step").click();
   await button("Continue").click(); // the workspace name step
   await page.getByRole("radio", { name: /Join my organisation/ }).first().click();
   await button("Continue").click();
@@ -159,7 +159,8 @@ await check("onboarding continues through every step to the last one", async () 
   await button("Continue").click();                 // starter apps
   await page.getByRole("button", { name: /^Continue with \d+/ }).first().click();
   await button("Continue").click();                 // model (nothing found: skipped by Continue)
-  await page.getByRole("heading", { name: "You’re all set" }).waitFor();
+  await page.getByRole("heading", { name: "What do you want to do first?" }).waitFor();
+  await page.getByText("You’re all set").waitFor(); // the goals can be picked before this; the checks below need every app in
 });
 
 await check("the last step shows the recovery key with Copy, Download and Print", async () => {
@@ -177,10 +178,10 @@ await check("the last step shows the recovery key with Copy, Download and Print"
   await snap(page, "first-run-recovery");
 });
 
-await check("Open Dashboard finishes onboarding", async () => {
-  await button("Open Dashboard").click();
+await check("Just look around finishes onboarding", async () => {
+  await button("Just look around").click();
   // Onboarding is over when the button is gone and the Dashboard's own control is there; no wait is allowed to fail quietly.
-  await button("Open Dashboard").waitFor({ state: "detached" });
+  await button("Just look around").waitFor({ state: "detached" });
   await button("All apps").waitFor();
   await snap(page, "first-run-done");
 });

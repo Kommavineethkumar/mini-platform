@@ -39,15 +39,15 @@ h1, h2, h3, p { margin: 0; }
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: calc(13.5px * var(--text-scale));
+  font-size: var(--fs-title);
   font-weight: var(--fw-semibold);
   color: var(--ink);
 }
 .brand svg { color: var(--muted); }
 .intro .lede {
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   color: var(--muted);
-  line-height: 1.45;
+  line-height: var(--lh);
   text-wrap: pretty;
 }
 
@@ -93,13 +93,13 @@ h1, h2, h3, p { margin: 0; }
 .section-heading h2 {
   font-size: var(--fs-title);
   font-weight: var(--fw-semibold);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-title);
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
 }
 .count {
-  font: 500 calc(11.5px * var(--text-scale)) var(--mono);
+  font: var(--fw-medium) var(--fs-meta) var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   background: var(--c-badge-c, var(--fill2));
@@ -114,7 +114,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* A deleted item that can still be kept: one quiet line where the list begins. */
 .held-delete { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
-.held-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.held-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: var(--lh); }
 .held-text strong { color: var(--ink); font-weight: var(--fw-medium); }
 
 /* Buttons are the kit's Button (primary, ghost, danger); only the ghost Delete is tinted. */
@@ -138,7 +138,7 @@ h1, h2, h3, p { margin: 0; }
   border-radius: var(--r-pill);
   color: var(--faint);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 .search:focus-within {
   color: var(--ink2);
@@ -149,7 +149,7 @@ h1, h2, h3, p { margin: 0; }
   background: transparent;
   color: var(--ink);
   width: 100%;
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   outline: none;
 }
 .search input::placeholder { color: var(--muted); opacity: 1; }
@@ -172,7 +172,7 @@ h1, h2, h3, p { margin: 0; }
   color: var(--muted);
   height: var(--seg-h);
   padding: 0 9px;
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   border-radius: var(--c-thumb-r, 5px);
 }
@@ -200,17 +200,8 @@ h1, h2, h3, p { margin: 0; }
   flex-direction: column;
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   overflow: hidden;
-}
-.key-hint {
-  margin: var(--sp-2) 0 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-1);
-  color: var(--faint);
-  font-size: var(--fs-sm);
 }
 .item-row + .item-row { border-top: 1px solid var(--hair); }
 .item-row.selected { background: var(--c-row-sel-c, var(--sel)); }
@@ -258,17 +249,18 @@ h1, h2, h3, p { margin: 0; }
   white-space: nowrap;
 }
 .item-text strong { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
-.item-text small { color: var(--muted); font: calc(11.5px * var(--text-scale)) var(--mono); margin-top: 1px; }
+.item-text small { color: var(--muted); font: var(--fs-meta) var(--mono); margin-top: 1px; }
 
 /* Detail inspector */
+@media (min-width: 641px) { .shell:not(.changing) .detail { position: sticky; top: var(--sp-3); } }
 .detail {
   position: relative;
   padding: var(--sp-35) var(--sp-4);
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
-  font-size: calc(12.5px * var(--text-scale));
-  line-height: 1.45;
+  box-shadow: var(--c-card-sh, var(--card-shadow));
+  font-size: var(--fs-sm);
+  line-height: var(--lh);
   min-width: 0;
 }
 .detail-head {
@@ -282,9 +274,9 @@ h1, h2, h3, p { margin: 0; }
 .detail h3 {
   font-size: var(--fs-title);
   font-weight: var(--fw-semibold);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  letter-spacing: var(--track-title);
+  overflow-wrap: anywhere; /* the whole name: the list beside it already cuts it short */
+  text-wrap: wrap; /* fills its line: balanced, a long name took three narrow lines */
 }
 .detail-title p {
   display: flex;
@@ -310,7 +302,7 @@ h1, h2, h3, p { margin: 0; }
   padding: 7px var(--sp-25);
 }
 .fields > div + div { border-top: 1px solid var(--hair); }
-.fields dt { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
+.fields dt { color: var(--muted); font-size: var(--fs-sm); }
 .fields dd {
   margin: 0;
   min-width: 0;
@@ -357,7 +349,7 @@ h1, h2, h3, p { margin: 0; }
 .totp-code {
   margin: 0;
   color: var(--ink);
-  font: 600 calc(22px * var(--text-scale)) var(--mono);
+  font: var(--fw-semibold) calc(var(--fs-head) * 1.1) var(--mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.1em;
 }
@@ -366,7 +358,8 @@ h1, h2, h3, p { margin: 0; }
   align-items: center;
   justify-content: space-between;
   color: var(--muted);
-  font: calc(11.5px * var(--text-scale)) var(--mono);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
 }
 .delete-area {
   display: flex;
@@ -376,7 +369,7 @@ h1, h2, h3, p { margin: 0; }
   margin-top: var(--sp-3);
   padding-top: var(--sp-25);
   border-top: 1px solid var(--hair);
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -386,7 +379,7 @@ h1, h2, h3, p { margin: 0; }
   padding: var(--sp-35) var(--sp-4);
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 .card-head {
   display: flex;
@@ -394,14 +387,14 @@ h1, h2, h3, p { margin: 0; }
   justify-content: space-between;
   margin-bottom: var(--sp-25);
 }
-.card-head h2 { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
+.card-head h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .kind-picker { margin-bottom: var(--sp-25); }
 .field {
   display: block;
   margin: var(--sp-25) 0;
-  color: var(--ink2);
+  color: var(--ink);
   font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
 }
 .field > input, .field textarea, .input-action input {
   display: block;
@@ -412,8 +405,9 @@ h1, h2, h3, p { margin: 0; }
   background: var(--field);
   color: var(--ink);
   padding: 7px var(--sp-25);
-  font-size: calc(12.5px * var(--text-scale));
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  font-size: var(--field-fs);
+  font-weight: var(--fw-regular); /* not the label's medium, which it would take from the label around it */
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 /* The secret box's own input drops its outline, so the box shows the ring. */
 .field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible, .secret-box:has(input:focus-visible) {
@@ -421,24 +415,29 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: 0 0 0 var(--bw-md) var(--focus-ring);
 }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
-.field textarea { resize: vertical; line-height: 1.45; }
+.field textarea { resize: vertical; line-height: var(--lh); }
 .field small { display: block; margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.field select.inp { display: block; width: 100%; margin-top: var(--sp-1); font-size: var(--field-fs); font-weight: var(--fw-regular); }
+.note-start .mini-chips { margin-top: var(--sp-15); font-weight: var(--fw-regular); }
 .input-action { display: flex; align-items: center; gap: var(--sp-15); }
 .input-action input { flex: 1; min-width: 0; }
+/* Mini's plain button (kit .btn), as tall as the field beside it. */
 .use-generated {
   flex: 0 0 auto;
+  align-self: stretch;
   margin-top: 5px;
   min-height: max(31px, var(--hit-sm));
   border: 0;
   border-radius: var(--c-btn-r, 7px);
   padding: 0 var(--sp-25);
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--ink);
-  background: var(--fill2);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
+  background: var(--c-btn-c, var(--pill));
+  box-shadow: var(--c-btn-sh, var(--pill-shadow));
 }
-.use-generated:hover:not(:disabled) { background: var(--sel-strong); }
+.use-generated:hover:not(:disabled) { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
+.use-generated:active:not(:disabled) { background: color-mix(in srgb, var(--pill), var(--ink) 8%); }
 .use-generated:disabled { cursor: not-allowed; opacity: var(--op-disabled); }
 .form-actions {
   display: flex;
@@ -456,7 +455,7 @@ h1, h2, h3, p { margin: 0; }
 .studio {
   background: var(--c-card-c, var(--raised));
   border-radius: var(--c-card-r, var(--r-xl));
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--card-shadow));
   padding: var(--sp-35) var(--sp-4);
   display: flex;
   flex-direction: column;
@@ -476,7 +475,7 @@ h1, h2, h3, p { margin: 0; }
   padding: 0 5px 0 var(--sp-3);
   border-radius: min(var(--c-field-r, var(--r-md)), 16px);
   background: var(--field);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 .secret-box input {
   flex: 1;
@@ -485,7 +484,7 @@ h1, h2, h3, p { margin: 0; }
   border: 0;
   background: transparent;
   color: var(--ink);
-  font: 500 calc(13px * var(--text-scale)) var(--mono);
+  font: var(--fw-medium) var(--fs-body) var(--mono);
   letter-spacing: 0.02em;
   outline: none;
 }
@@ -502,7 +501,7 @@ h1, h2, h3, p { margin: 0; }
   border-radius: var(--c-btn-r, var(--r-sm));
   background: var(--fill2);
   color: var(--ink2);
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   display: inline-flex;
   align-items: center;
@@ -531,11 +530,11 @@ h1, h2, h3, p { margin: 0; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .control output {
-  font: 500 calc(11.5px * var(--text-scale)) var(--mono);
+  font: var(--fw-medium) var(--fs-sm) var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
@@ -563,7 +562,7 @@ h1, h2, h3, p { margin: 0; }
   min-height: max(26px, var(--hit-sm));
   padding: 0 var(--sp-2);
   border-radius: var(--c-chip-r, var(--r-sm));
-  font: 500 calc(11.5px * var(--text-scale)) var(--mono);
+  font: var(--fw-medium) var(--fs-sm) var(--mono);
   color: var(--muted);
   background: var(--fill);
   box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
@@ -573,7 +572,7 @@ h1, h2, h3, p { margin: 0; }
 .checks input:checked + span {
   background: var(--sel);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--ink2); /* style-ok: the edge of a chip that is on */
+  box-shadow: inset 0 0 0 var(--bw-md) var(--ink2); /* style-ok: the edge of a chip that is on */
 }
 .checks input:disabled + span { cursor: not-allowed; opacity: var(--op-disabled); }
 .checks input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -582,14 +581,23 @@ h1, h2, h3, p { margin: 0; }
 .gen-option input { flex: none; margin: var(--sp-05) 0 0; accent-color: var(--ink); }
 .gen-option small { display: block; font-size: var(--fs-meta); color: var(--muted); text-wrap: pretty; }
 .studio > .gen-option { margin-top: 0; }
-.gen-worth { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; text-wrap: pretty; }
+.gen-worth { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); text-wrap: pretty; }
+
+/* What is plainly weak about a password as it is typed, and the answer to "Check an older passphrase". */
+.new-password { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-25); color: var(--ink2); font-size: var(--fs-sm); }
+.new-password > button { flex: none; }
+.easy-note, .check-answer.easy { color: var(--warn-ink); }
+.easy-note, .check-answer { font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
+.easy-note:empty, .check-answer:empty { display: none; }
+.check-answer { margin-top: var(--sp-2); }
+.easy-note { margin-bottom: var(--sp-25); }
 
 .strength {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
   margin-left: auto;
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -607,19 +615,21 @@ h1, h2, h3, p { margin: 0; }
 
 @media (max-width: 640px) {
   .browse.with-detail { grid-template-columns: 1fr; }
+  /* No room for both: an open item takes the place of the list, which is back where it was once the item is closed. */
+  .browse.with-detail .item-list, .library:has(> .browse.with-detail) > .find { display: none; }
   .secret-box { flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); }
   /* With min-width 0 the field shrank to one dot (Spine, 334px) and the buttons never wrapped; now the buttons go to a
      second line before the password gets narrower than 12 characters. */
   .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
-  .input-action { flex-direction: column; align-items: stretch; }
+  .input-action:not(.short) { flex-direction: column; align-items: stretch; }
 }
 
 /* Import and export cards (Transfer.tsx) and the reused-password note */
 .transfer-card { margin-bottom: var(--sp-3); }
 .transfer-lead { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-medium); margin: 0 0 var(--sp-2); }
-.transfer-text { color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; margin: var(--sp-2) 0; }
-.transfer-note { color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; text-wrap: pretty; margin: var(--sp-2) 0 0; }
-.transfer-list { margin: var(--sp-1) 0 var(--sp-2); padding-left: var(--sp-4); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; }
+.transfer-text { color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); margin: var(--sp-2) 0; }
+.transfer-note { color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); text-wrap: pretty; margin: var(--sp-2) 0 0; }
+.transfer-list { margin: var(--sp-1) 0 var(--sp-2); padding-left: var(--sp-4); color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
 .transfer-rows { color: var(--muted); font-size: var(--fs-meta); margin-bottom: var(--sp-2); }
 .transfer-rows summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; min-height: var(--hit-sm); padding-inline-end: var(--sp-1); border-radius: var(--r-sm, 4px); }
 .transfer-rows summary::-webkit-details-marker { display: none; }
@@ -628,7 +638,6 @@ h1, h2, h3, p { margin: 0; }
 .transfer-rows summary:hover { color: var(--ink); }
 .transfer-rows summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .transfer-rows ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
-.transfer-card .field > input[type="file"] { padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); }
 .reuse-note {
   display: flex;
   gap: var(--sp-15);
@@ -636,15 +645,18 @@ h1, h2, h3, p { margin: 0; }
   margin: 0 0 var(--sp-25);
   color: var(--ink2);
   font-size: var(--fs-sm);
-  line-height: 1.45;
+  line-height: var(--lh);
   text-wrap: pretty;
 }
 .reuse-note > svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink, var(--muted)); }
 .reuse-note small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 
 /* Changing a password (ChangePassword.tsx), and when an item was last changed */
-.changed-note { margin: 0 0 var(--sp-25); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
+.changed-note { margin: 0 0 var(--sp-25); color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
 .changed-note small { display: block; color: var(--muted); font-size: var(--fs-meta); text-wrap: pretty; }
+/* What to do next, on the way to the site and back. */
+.beside-note { margin: 0 0 var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.totp-card + .beside-note { margin-top: var(--sp-25); }
 .detail-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .change-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .change-steps { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -665,11 +677,15 @@ h1, h2, h3, p { margin: 0; }
 .change-body { flex: 1; min-width: 0; }
 .change-body h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 20px; color: var(--ink2); }
 .change-step.now h4 { color: var(--ink); font-weight: var(--fw-semibold); }
-.change-body p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.change-body p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
 .change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); }
-.change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
+.change-ask p + p { margin-top: var(--sp-15); }
+/* On a login whose new password waits in a note of its own (KeptNote). */
+.kept-note { margin: 0 0 var(--sp-3); overflow-wrap: anywhere; }
+.change-card { overflow-wrap: anywhere; }
 .change-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
-.change-body .secret-box + p { margin-top: var(--sp-15); }
+.change-body :is(.secret-box, .change-actions) + p { margin-top: var(--sp-15); }
 .change-link { border: 0; padding: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 /* The card is narrow, so the generator is part of it rather than a card in a card, and its buttons go under the password. */
 .change-card .studio { padding: 0; margin-top: var(--sp-2); background: none; box-shadow: none; }
@@ -679,9 +695,28 @@ h1, h2, h3, p { margin: 0; }
 /* One generator at a time: the page's own steps aside. In one column (the side panel) so does the list, and the steps are in sight. */
 .shell.changing .layout > :not(.library) { display: none; }
 @media (max-width: 640px) {
-  .shell.changing :is(.find, .item-list, .key-hint) { display: none; }
+  .shell.changing :is(.find, .item-list) { display: none; }
 }
+/* Tidy up (Tidy.tsx) takes the page while it is open: the list it is about would only repeat it. */
+.shell.tidying :is(.find, .browse), .shell.tidying .layout > :not(.library) { display: none; }
+.tidy-group { margin-top: var(--sp-4); }
+.tidy-group h3 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.tidy-group ul, .tidy-pair { list-style: none; margin: var(--sp-15) 0 0; padding: 0; }
+.tidy-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+.tidy-text { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.45; }
+.tidy-text strong { display: block; font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
+.tidy-text span { color: var(--muted); text-wrap: pretty; }
+.tidy-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.tidy-left { margin-top: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.tidy-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); }
+.tidy-one { min-width: 0; font-size: var(--fs-sm); line-height: 1.45; }
+.tidy-one h3 { margin-bottom: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .change-foot { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+
+/* Kept by Mini for itself: rows to read, not to press. */
+.minis-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.minis-list li { display: flex; align-items: center; gap: var(--sp-25); }
+.minis-list .item-text small { font: inherit; font-size: var(--fs-meta); white-space: normal; }
 
 /* Windows contrast themes take fills and shadows away: fields had no edge there, and nothing showed the open item or the chosen filter. */
 @media (forced-colors: active) {

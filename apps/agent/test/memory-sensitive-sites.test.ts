@@ -61,7 +61,8 @@ describe("saving after a run", () => {
 
   it("saves normally after a run on ordinary sites", async () => {
     const e = make();
-    expect((await e.save(note("The docs live at example.com"), ctx, agent({ web: ["example.com"] }))).status).toBe("saved");
+    expect((await e.save(note("The docs live at example.com"), ctx, agent({ web: ["example.com"] }))).status).toBe("proposed");
+    expect((await e.save(note("The docs live in the wiki"), ctx, agent({ web: ["example.com"], said: ["Our docs live in the wiki"] }))).status).toBe("saved");
   });
 
   it("refuses an agent save from a private run, but not a person's", async () => {

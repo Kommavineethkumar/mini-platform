@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { BOT_PICTURE_ACTION, BOT_PICTURE_MAX_BYTES } from "@mini/types";
 import worker from "../src/worker";
 import { accessFor } from "../src/core/access";
+import { readTeamBots, teamBotInput } from "../src/core/team-bot-offer";
 import { notOwn, action } from "./fake";
 import { AgentStore, K, convSummary } from "../src/core/store";
 import { createWorkerPlatform } from "../src/platform/worker";
@@ -111,6 +112,16 @@ describe("worker", () => {
       botMode: "ask", botModel: "main-model", botTriageModel: "fast-model",
       botScheduleHint: "Every weekday morning", botAllowedActions: ["notes.list.v1"],
     });
+  });
+
+  it("adds a team's published bot with no more than its published actions, asking first, and nothing that starts it", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    const [bot] = readTeamBots({ bots: [{ id: "b", name: "Digest", role: "Mail digest", instructions: "List new mail.", defaultMode: "full", scheduleHint: "Every day at 09:00", allowedActions: ["notes.create.v1"], triggers: [{ kind: "schedule" }] }] }, "Acme");
+    assert(bot);
+    const made = await worker["agent.bot.create.v1"](teamBotInput(bot), ctx as never);
+    const saved = kv.get(`conv:${made.conversationId}`) as Record<string, unknown>;
+    expect(saved).toMatchObject({ botMode: "ask", botAllowedActions: ["notes.create.v1"], botScheduleHint: "Every day at 09:00" });
+    expect(saved.botTriggers).toBeUndefined();
   });
 
   it("creates a Bot with the limits the Studio edits it with: a 500-character role, 64 Portal-style patterns", async () => {
@@ -570,7 +581,7 @@ describe("a bot's identity through the worker's actions", () => {
     kv.set("bot-picture:b_pic", "data:image/png;base64,SECRETBYTES");
     const { bots } = await worker["agent.bots.list.v1"]({}, ctx as never);
     expect(bots.map((b) => [b.id, b.look])).toEqual([
-      ["b_rev", { seed: "s1", hue: 210, glyph: "R" }],
+      ["b_rev", { seed: "s1", hue: 210, glyph: "R", icon: "reviewer" }],
       ["b_plain", { seed: "b_plain" }],
       ["b_pic", { seed: "b_pic", hue: 40, picture: true }],
     ]);
@@ -661,7 +672,7 @@ describe("agent.bots.list.v1", () => {
     expect(bots.map((b) => b.id)).toEqual(["b_triage", "b_flaky", "b_brief"]);
     expect(bots[0]).toEqual({
       id: "b_triage", title: "Inbox triage", role: "Sorts incoming mail", mode: "ask", enabled: true, paused: true,
-      circuitState: "open", consecutiveFailures: 3, deadLetterCount: 2, triggerCount: 1, lastStatus: "error", updatedAt: 300, look: { seed: "b_triage" },
+      circuitState: "open", consecutiveFailures: 3, deadLetterCount: 2, triggerCount: 1, lastStatus: "error", updatedAt: 300, look: { seed: "b_triage", icon: "triage" },
     });
     expect(bots[1]).toMatchObject({ id: "b_flaky", mode: "full", circuitState: "half_open", consecutiveFailures: 1, paused: true, triggerCount: 0, deadLetterCount: 0 });
     expect(bots[2]).toMatchObject({ id: "b_brief", role: "Researcher", mode: "read", circuitState: "closed", paused: false, enabled: true, triggerCount: 1, deadLetterCount: 0, lastStatus: "done" });

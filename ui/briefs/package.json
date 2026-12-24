@@ -11,6 +11,8 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./answer": "./src/answer.ts",
+    "./answer-store": "./src/answerStore.ts",
     "./day": "./src/day.ts",
     "./handover": "./src/handover.ts"
   },

@@ -1,0 +1,95 @@
+/* Calm when the connection drops (Labs, steady.ts and Steady.tsx). The pill borrows the Reconnecting pill's place
+   (.creative-reconnect in styles.css), so the board makes room for it the same way on a narrow screen. Durations come
+   from the kit's motion tokens, so Mini's own Reduce Motion setting and the system's both reach them. */
+
+/* ---------------------------------------------------------------- the pill */
+
+.creative-app .steady-pill { gap: var(--sp-15); }
+.creative-app .steady-pill-face { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.creative-app .steady-pill[data-state="resting"] { color: var(--ink); }
+.creative-app .steady-pill[data-state="back"] .steady-pill-face svg { color: var(--ok-ink, var(--k-ink)); }
+/* New words slide up into place rather than snapping. */
+.creative-app .steady-pill-words { display: inline-block; animation: steady-words var(--dur-base) var(--ease) both; }
+@keyframes steady-words { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+/* Three dots that rise in turn, like a slow wave: calmer than a spinner, still plainly busy. */
+.creative-app .steady-dots { display: inline-flex; align-items: center; gap: var(--sp-05); height: 12px; }
+.creative-app .steady-dots > i { width: 4px; height: 4px; border-radius: var(--r-round); background: currentColor; opacity: .45; animation: steady-dot var(--dur-loop-slow) var(--ease-in-out, ease-in-out) infinite; }
+.creative-app .steady-dots > i:nth-child(2) { animation-delay: calc(var(--dur-loop-slow) * .16); }
+.creative-app .steady-dots > i:nth-child(3) { animation-delay: calc(var(--dur-loop-slow) * .32); }
+@keyframes steady-dot { 0%, 60%, 100% { opacity: .45; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+/* The one thing in the pill that takes a press: the cards that came in while you were away. */
+.creative-app .steady-fresh { pointer-events: auto; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+.creative-app .steady-fresh:hover { background: color-mix(in oklab, var(--k-wash), var(--k) 14%); }
+.creative-app .steady-fresh:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .steady-pill:not([data-shown]) .steady-fresh { pointer-events: none; }
+
+/* ---------------------------------------------------------------- marks on the cards */
+
+/* Waiting to send: a dashed edge, a little lighter. Focus keeps its own ring. */
+.creative-app .card[data-steady="waiting"]:not(:focus-visible) { outline: 1.5px dashed color-mix(in oklab, var(--muted), transparent 30%); outline-offset: 2px; }
+.creative-app .card[data-steady="waiting"] { opacity: .88; }
+/* Landed: the dashes close up in the session's colour, then fade, one card after the next. */
+.creative-app .card[data-steady="sent"]:not(:focus-visible) { animation: steady-sent var(--dur-loop) var(--ease) both; animation-delay: calc(var(--steady-i, 0) * var(--t-stagger, 40ms)); }
+@keyframes steady-sent {
+  0% { outline: 1.5px dashed color-mix(in oklab, var(--muted), transparent 30%); outline-offset: 2px; }
+  25% { outline: 2px solid var(--k); outline-offset: 0; }
+  100% { outline: 2px solid color-mix(in oklab, var(--k), transparent 100%); outline-offset: 4px; }
+}
+/* Came in from someone else while you were away: one soft glow in the session's colour. */
+.creative-app .card[data-steady="arrived"] { animation: steady-arrived var(--dur-loop-slow) var(--ease) both; animation-delay: calc(var(--steady-i, 0) * var(--t-stagger, 40ms)); }
+@keyframes steady-arrived {
+  0% { outline: 3px solid color-mix(in oklab, var(--k), transparent 100%); outline-offset: 0; }
+  30% { outline: 3px solid color-mix(in oklab, var(--k), transparent 55%); outline-offset: 1px; }
+  100% { outline: 3px solid color-mix(in oklab, var(--k), transparent 100%); outline-offset: 8px; }
+}
+/* The card the two-versions sheet is about, while the sheet is up. */
+.creative-app .card[data-steady="clash"]:not(:focus-visible) { outline: 2px solid var(--warn, var(--k)); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- two versions of a card */
+
+.creative-app .steady-clash {
+  position: absolute; inset-inline: 0; bottom: var(--sp-3); z-index: 3; /* style-ok: local stacking, the sheet sits over the foot of the board */
+  width: min(560px, calc(100% - var(--sp-3) * 2)); margin-inline: auto; box-sizing: border-box;
+  display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md));
+  background: var(--raised); box-shadow: var(--hover-shadow, var(--pill-shadow));
+  animation: steady-sheet var(--dur-enter) var(--ease) both;
+}
+@keyframes steady-sheet { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+.creative-app .steady-clash-head { display: flex; align-items: center; gap: var(--sp-15); color: var(--warn-ink, var(--ink)); }
+.creative-app .steady-clash-head h2 { margin: 0; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.creative-app .steady-clash-more { margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .steady-clash-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .steady-clash-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+/* The two versions come in from either side and meet in the middle. */
+.creative-app .steady-version { margin: 0; display: grid; gap: var(--sp-1); align-content: start; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-sm)); background: var(--ground); transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease); }
+.creative-app .steady-version.theirs { animation: steady-from-start var(--dur-enter) var(--ease) both; }
+.creative-app .steady-version.mine { border-color: color-mix(in oklab, var(--k), transparent 45%); animation: steady-from-end var(--dur-enter) var(--ease) both; }
+@keyframes steady-from-start { from { opacity: 0; transform: translateX(-14px) rotate(-1.5deg); } to { opacity: 1; transform: none; } }
+@keyframes steady-from-end { from { opacity: 0; transform: translateX(14px) rotate(1.5deg); } to { opacity: 1; transform: none; } }
+.creative-app .steady-version figcaption { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.creative-app .steady-version p { margin: 0; color: var(--ink); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; white-space: pre-wrap; }
+.creative-app .steady-version mark { border-radius: var(--r-sm); background: var(--warn-wash, var(--k-wash)); color: inherit; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.creative-app .steady-version.gone p { font-style: italic; }
+/* Once a choice is made, the version that goes folds away and the one that stays settles. */
+.creative-app .steady-clash[data-picked="theirs"] .steady-version.mine,
+.creative-app .steady-clash[data-picked="mine"] .steady-version.theirs,
+.creative-app .steady-clash[data-picked="back"] .steady-version.theirs { opacity: .35; transform: scale(.97); }
+.creative-app .steady-clash[data-picked="both"] .steady-version.theirs { transform: translateX(-4px); }
+.creative-app .steady-clash[data-picked="both"] .steady-version.mine { transform: translateX(4px); }
+.creative-app .steady-clash-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.creative-app .steady-clash-failed { color: var(--danger-ink, var(--ink)); font-size: var(--fs-sm); }
+@media (max-width: 520px) { .creative-app .steady-clash-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) {
+  .creative-app .steady-version mark { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .creative-app .card[data-steady="waiting"] { outline-color: GrayText; }
+}
+
+/* ---------------------------------------------------------------- reduced motion: everything simply shows */
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .steady-pill-words, .creative-app .steady-dots > i, .creative-app .card[data-steady="sent"], .creative-app .card[data-steady="arrived"],
+  .creative-app .steady-clash, .creative-app .steady-version { animation: none; transition: none; }
+}
+:root[data-motion="reduced"] .creative-app .steady-pill-words, :root[data-motion="reduced"] .creative-app .steady-dots > i,
+:root[data-motion="reduced"] .creative-app .card[data-steady="sent"], :root[data-motion="reduced"] .creative-app .card[data-steady="arrived"],
+:root[data-motion="reduced"] .creative-app .steady-clash, :root[data-motion="reduced"] .creative-app .steady-version { animation: none; transition: none; }

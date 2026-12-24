@@ -76,10 +76,10 @@ export function LookAgainForget() {
     }
   };
   return (
-    <section aria-label="Look again" style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
-      <span class="muted" style={{ flex: 1, minWidth: 220 }}>Look again keeps the text of {pages} on this device for up to 30 days, never from private tabs, mail, banking, health or sign-in pages, sites you signed in to, or sites you chose not to keep.</span>
+    <section aria-label="What changed on a page" style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
+      <span class="muted" style={{ flex: 1, minWidth: 220 }}>To show what changed, Mini keeps the text of {pages} on this device for up to 30 days, never from private tabs, mail, banking, health or sign-in pages, sites you signed in to, or sites you chose not to keep.</span>
       {confirm
-        ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+        ? <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", alignItems: "center" }}>
             <span class="muted">Forget the text of {pages}? This can’t be undone.</span>
             <Button size="sm" kind="danger" disabled={busy} onClick={() => void forget(confirm)}>Forget</Button>
             <Button size="sm" disabled={busy} onClick={() => { if (activeReview.current?.id === confirm) { activeReview.current = undefined; setConfirm(undefined); } }}>Cancel</Button>

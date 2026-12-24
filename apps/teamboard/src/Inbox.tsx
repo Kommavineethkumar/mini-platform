@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
 import { AutoChunkSentinel, Avatar, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell, useListMotion } from "@mini/kit";
+import { viaName } from "@mini/types/appNames";
 import { addressParts, botAddress, noticeText, userAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
@@ -19,7 +20,7 @@ import type { Ctx } from "./core";
 import { apiFor, viewClient } from "./api";
 import { loadBots } from "./bots";
 import { ConversationMark, MailHistoryTime, Words, exactMailTime, when } from "./inboxParts";
-import { boardDesk } from "./inboxBots";
+import { boardAdd, boardDesk } from "./inboxBots";
 import { INBOX_LAB, boardLab } from "./labs";
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
@@ -463,7 +464,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const triage = useTriage({ on: brief, convs, recents, names, me, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace,
     onLost: () => mini.ui.toast("This device could not keep that. It lasts only until the Inbox closes.") });
   // Labs: a line of the open conversation made into a task or an event, when the reader presses for it.
-  const keep = useKeep(brief && !!openId, `${id.account}/${id.org}/${me}`, ctx.workspace, openId ?? "", (words) => mini.ui.toast(words));
+  const keep = useKeep(brief && !!openId, `${id.account}/${id.org}/${me}`, ctx.workspace, openId ?? "", (words) => mini.ui.toast(words), boardAdd(ctx));
   // Labs: lines given to a bot, as tasks on the board; the board keeps the work.
   const desk = useMemo(() => (brief ? boardDesk(ctx, id.self.id) : null), [brief, ctx.account, ctx.org, ctx.workspace, ctx.project, id.self.id]);
   const bots = useBots({ on: brief, desk, wroteAt: triage.wroteAt, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace, say: (words) => mini.ui.toast(words) });
@@ -629,7 +630,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           ? <TriageSum t={triage} />
           : <span class="grow" />}
         <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
-        <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
+        {!nothingYet && <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>}
       </div>
       <search class="tb-in-tools" hidden={nothingYet && !q}>
         <div class="tb-in-search-row">
@@ -639,7 +640,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           {!brief && (draftRows.size > 0 || draftsOnly) && <Button size="sm" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
         </div>
         {brief && convs.length > 0 && <TriageTabs t={triage} value={attention} unread={convs.length ? triage.inside.filter(c => unreadOf(c, me) > 0).length : 0} drafts={draftRows.size} onChange={setAttention} />}
-        {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
+        {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
@@ -679,7 +680,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
                     <span class="tb-in-top">
                       <span class="tb-in-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
                       {localDraft && <Badge>Draft</Badge>}
-                      {remote && <Icon name="globe" size={11} color="var(--muted)" />}
+                      {remote && <Icon name="globe" size={12} color="var(--muted)" />}
                       {archiveTime
                         ? <time class="tb-in-time num" dateTime={archiveTime.iso} title={archiveTime.exact}>{archiveTime.label}</time>
                         : <span class="tb-in-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>}
@@ -1042,7 +1043,7 @@ function Row({ m, me, names, kind, failed, follows, onDm }: { follows: boolean; 
       <div class={follows ? "tb-in-meta sr-only" : "tb-in-meta"}>
         <span class="tb-in-who">{who}</span>
         {host && !mine && <span class="tb-in-host" title="On another portal">@{host}</span>}
-        {!m.pending && m.via && <span class="tb-in-via">via {m.via}</span>}
+        {!m.pending && m.via && <span class="tb-in-via" title={m.via}>via {viaName(m.via)}</span>}
         {m.pending
           ? <span class="tb-in-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
           : kind === "mail" ? <MailHistoryTime at={m.at} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
@@ -1251,8 +1252,8 @@ function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipien
           return (
             <span key={c.address} class="tb-in-chip" title={c.address}>
               {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
-              <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
-                disabled={disabled} onClick={event => remove(event, c.address)}><Icon name="x" size={11} /></button>
+              <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`} title={`Remove ${c.label}`}
+                disabled={disabled} onClick={event => remove(event, c.address)}><Icon name="x" size={12} /></button>
             </span>
           );
         })}
@@ -1452,7 +1453,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
         <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
-          <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
+          <Segmented<ConversationKind> kind="choice" label="Kind" value={kind} onChange={(k) => {
             if (submitting.current || discardReview.current) return;
             if (k !== "channel" && titleComposition.current) {
               setTitleComposition(false);

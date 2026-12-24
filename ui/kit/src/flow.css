@@ -42,6 +42,9 @@
 }
 .code-ok { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); color: var(--ok-ink); font-size: var(--fs-meta); }
 .code-help { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
+/* A note longer than its place ends in an ellipsis; the state word stays whole. */
+.conn-pill .conn-word { flex: none; }
+.conn-pill .conn-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .conn-pill .conn-note { color: var(--muted); font-weight: var(--fw-regular); }
 .code-cell:disabled { opacity: var(--op-disabled); }
 .code-input[data-shake] .code-cells { animation: code-shake var(--dur-layout) var(--ease-in-out); }

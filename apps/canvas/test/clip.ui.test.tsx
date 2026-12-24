@@ -31,7 +31,7 @@ function mount(o: Partial<ReviewPanelProps> = {}) {
   return { el, writes };
 }
 
-const contents = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="tablist"][aria-label^="Contents"]');
+const contents = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="radiogroup"][aria-label^="Contents"]');
 const choose = async (el: HTMLElement, label: string) => {
   const b = [...must(contents(el)).querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === label);
   await act(async () => { must(b).click(); });
@@ -42,7 +42,7 @@ describe("the Contents control", () => {
   it("offers Show all and Clip to frame for a frame, with the current choice selected", () => {
     const { el } = mount({ selection: [F3] });
     expect([...must(contents(el)).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Show all", "Clip to frame"]);
-    expect(must(must(contents(el)).querySelector('[aria-selected="true"]')).textContent).toBe("Clip to frame");
+    expect(must(must(contents(el)).querySelector('[aria-checked="true"]')).textContent).toBe("Clip to frame");
     expect(must(contents(el)).getAttribute("aria-label")).toBe("Contents");
   });
 
@@ -65,7 +65,7 @@ describe("the Contents control", () => {
     const start = base();
     const { el, writes } = mount({ doc: start, selection: [F1, F3] });
     expect(must(contents(el)).getAttribute("aria-label")).toBe("Contents, mixed");
-    expect(contents(el)?.querySelector('[aria-selected="true"]')).toBeNull();
+    expect(contents(el)?.querySelector('[aria-checked="true"]')).toBeNull();
     await choose(el, "Show all");
     // Only F3 changes: F1 already shows all.
     expect(writes).toEqual([[{ op: "update", id: F3, patch: { clip: undefined } }]]);
@@ -82,9 +82,9 @@ describe("the Contents control", () => {
   it("offers a keyboard entry into mixed frame contents without choosing anything on focus", async () => {
     const { el, writes } = mount({ selection: [F1, F3] });
     const control = must(contents(el));
-    const options = [...control.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const options = [...control.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
     expect(options.map(option => option.tabIndex)).toEqual([0, -1]);
-    expect(control.querySelector('[aria-selected="true"]')).toBeNull();
+    expect(control.querySelector('[aria-checked="true"]')).toBeNull();
     options[0]?.focus();
     expect(document.activeElement).toBe(options[0]);
     expect(writes).toEqual([]);

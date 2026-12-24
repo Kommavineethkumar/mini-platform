@@ -46,7 +46,7 @@
 .ptail-steer input { flex: 1; min-width: 0; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-15); border-radius: var(--r-sm);
   border: var(--bw) solid var(--hair2); background: var(--field); color: var(--ink); font: inherit; }
 .ptail-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
-.ptail-hint { font-size: var(--fs-micro); color: var(--muted); }
+.ptail-hint { font-size: var(--fs-meta); color: var(--muted); }
 @keyframes ptail-in { from { opacity: 0; transform: var(--ptail-at) scale(0.96); } to { opacity: 1; transform: var(--ptail-at); } }
 
 /* Reduced motion (the setting, or the system's): no trailing, the tail jumps; the view marks it `data-jump`. */

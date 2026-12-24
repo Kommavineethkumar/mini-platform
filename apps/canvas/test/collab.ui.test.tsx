@@ -260,7 +260,7 @@ describe("Canvas in a team workspace", () => {
     await mount(teamScope("member"));
     const toggle = must(button("More"));
     await click(await reachButton("Layers"));
-    const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")];
+    const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button[data-layer-id]")];
     const [lost, kept] = rows();
     expect(lost.textContent).toBe("Ellipse");
     expect(kept.textContent).toBe("Rectangle");
@@ -6990,7 +6990,7 @@ it("does not hand old PNG bytes to the browser after a shared board is replaced"
   const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const start = async () => {
     await click(button("Export"));
-    const png = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Download PNG");
+    const png = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim().startsWith("Download PNG"));
     await click(must(png, "PNG download action"));
   };
   await start();

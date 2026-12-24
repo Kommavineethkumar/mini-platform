@@ -49,6 +49,21 @@ async function mount(items: Doc["items"] = [], h = host()) {
 }
 const btn = (label: string) => [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
 
+it("a card with no sample says its name and what it is once, and is dragged by its name", async () => {
+  await mount();
+  const card = (title: string) => {
+    const c = [...root.querySelectorAll(".cat-card")].find((x) => x.querySelector(".cat-name")?.textContent === title);
+    if (!c) throw new Error(`No card ${title}`);
+    return c;
+  };
+  const plain = card("Needs you"), drawn = card("pinned widget");
+  expect(plain.textContent?.split("Needs you")).toHaveLength(2);
+  expect(plain.textContent?.split("Requests waiting for your decision.")).toHaveLength(2);
+  expect(plain.querySelector(".cat-pv")).toBeNull();
+  expect(plain.querySelector(".cat-grab .cat-name")).not.toBeNull();
+  expect(drawn.querySelector(".cat-grab .cat-pv")?.textContent).toContain("pinned one");
+});
+
 describe("the glass preset", () => {
   it("defines every widget token for light and dark", () => {
     const glass = WIDGET_PRESETS.find((p) => p.id === "glass")!;
@@ -129,6 +144,17 @@ describe("the Catalog panel", () => {
     expect([...card.querySelectorAll('.cat-sizes [role="radio"]')].map((b) => b.textContent)).toEqual(["S", "M"]);
     await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Small"]')!.click(); });
     expect(card.querySelector(".wg")!.getAttribute("data-wsize")).toBe("s");
+  });
+
+  it("lists what the dashboard does not have yet first, and leaves a card where it is once it is added", async () => {
+    const names = () => [...root.querySelectorAll(".cat-name")].map((x) => x.textContent);
+    await mount([{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }, { id: "g", ref: { t: "builtin", id: "greeting" }, size: "xl" }]);
+    const before = names();
+    expect(before[0]).toBe("Write it down");
+    expect(before.slice(-2)).toEqual(["Greeting and composer", "Needs you"]);
+    await act(async () => { btn("Add Clock and date")?.click(); });
+    await settle();
+    expect(names()).toEqual(before);
   });
 
   it("adds with the Add button and with Enter on a focused card, and announces it", async () => {

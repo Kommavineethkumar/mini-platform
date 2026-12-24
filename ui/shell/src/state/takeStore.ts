@@ -1,0 +1,89 @@
+// `places.take` (CONTRACT § 5): an app asks to take something of its own to another place, the person chooses the place in the shell's
+// dialog (frame/TakeDialog.tsx), and the shell opens the same app's view there. state/takeTo.ts has the rules. Nothing is written by
+// this, in either place, and the app hears only that a place was chosen.
+import { effect, signal } from "@preact/signals";
+import { stampKinSource, type Context, type InstalledApp } from "@mini/types";
+import type { TakeAnswer, TakeAsk } from "@mini/types/places";
+import { req } from "../api/client";
+import { handleCentrally, post, type FrameCtx } from "../frame/bridge";
+import type { Place } from "./elsewhere";
+import { visibleFrames } from "./frames";
+import { stampSender } from "./intents";
+import { onlyYou } from "./projectsStore";
+import { appById, contexts, openView, toast } from "./store";
+import { lastPlaces, mayTakeFrom, notePlace, placeName, takePlaces, type TakePlaces } from "./takeTo";
+
+/** The dialog closes a little before the SDK stops waiting (15 minutes), so nothing opens after the app was told it did not. */
+export const TAKE_OPEN_MS = 14.5 * 60_000;
+/** How long the host may take to say whether the app is in the chosen place. */
+export const TAKE_CHECK_MS = 8_000;
+
+type Asker = Pick<FrameCtx, "appId" | "itemId" | "context">;
+type Reason = Extract<TakeAnswer, { ok: false }>["reason"];
+const no = (reason: Reason): TakeAnswer => ({ ok: false, reason });
+
+export interface TakeCard extends TakePlaces { ask: TakeAsk; choose: (place: Place | null) => void }
+/** The dialog on screen, one at a time in a window. */
+export const takeCard = signal<TakeCard | null>(null);
+
+/** Shows the dialog until the person chooses, closes it, or someone else may be looking. */
+function chosen(ask: TakeAsk, found: TakePlaces): Promise<Place | Reason> {
+  return new Promise((resolve) => {
+    let open = true, stop = () => {};
+    const end = (r: Place | Reason) => {
+      if (!open) return;
+      open = false;
+      clearTimeout(timer);
+      takeCard.value = null;
+      stop();
+      resolve(r);
+    };
+    const timer = setTimeout(() => end("cancelled"), TAKE_OPEN_MS);
+    takeCard.value = { ...found, ask, choose: (p) => end(p ?? "cancelled") };
+    stop = effect(() => { if (!onlyYou.value) queueMicrotask(() => end("hidden")); });
+  });
+}
+
+/** Whether `appId` can open `view` in `context`: installed there, on, and with that view. */
+async function opensIn(appId: string, view: string, c: Context): Promise<boolean> {
+  const q = new URLSearchParams({ workspace: c.workspace, ...(c.account ? { account: c.account } : {}), ...(c.org ? { org: c.org } : {}), ...(c.project ? { project: c.project } : {}) });
+  const list = await req<InstalledApp[]>("GET", `/api/v1/apps?${q}`, undefined, { signal: AbortSignal.timeout(TAKE_CHECK_MS) });
+  return list.some((a) => a.id === appId && a.enabled && a.manifest.views.some((v) => v.id === view));
+}
+
+let busy = false;
+
+/**
+ * The person chooses a place and the view opens there. `answer` is called once, before the window goes to the place: the frame that
+ * asked may be gone after that.
+ */
+export async function takeElsewhere(from: Asker, ask: TakeAsk, answer: (a: TakeAnswer) => void): Promise<void> {
+  if (!mayTakeFrom(from.appId)) return answer(no("refused"));
+  if (!onlyYou.peek()) return answer(no("hidden"));
+  const app = appById.peek().get(from.appId), here = from.context;
+  if (!here || !visibleFrames.peek().has(from.itemId) || !app?.manifest.views.some((v) => v.id === ask.view)) return answer(no("failed"));
+  if (busy) return answer(no("cancelled")); // a second press: the dialog of the first one is up
+  const found = takePlaces(contexts.peek(), here, ask.carries, lastPlaces());
+  if (!found.places.length && !found.stays) return answer(no("nowhere"));
+  busy = true;
+  try {
+    const place = await chosen(ask, found);
+    if (typeof place === "string") return answer(no(place));
+    const name = app.manifest.name;
+    let there: boolean;
+    try { there = await opensIn(from.appId, ask.view, place.context); } catch {
+      toast(`Mini could not open ${name} in ${placeName(place)}. Try again.`, { icon: "warn" });
+      return answer(no("failed"));
+    }
+    if (!there) {
+      toast(`${name} is not on in ${placeName(place)}. Turn it on there first.`, { icon: "warn" });
+      return answer(no("failed"));
+    }
+    if (!onlyYou.peek()) return answer(no("hidden"));
+    notePlace(place.context);
+    answer({ ok: true });
+    openView({ appId: from.appId, viewId: ask.view, params: stampSender(stampKinSource(ask.params, from.appId), from.appId), context: place.context });
+  } finally { busy = false; }
+}
+
+handleCentrally("places.take", (ctx, { id, type: _type, ...ask }) => { void takeElsewhere(ctx, ask, (answer) => post(ctx, { type: "places.take.result", re: id, answer })); });

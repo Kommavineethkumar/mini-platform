@@ -7,14 +7,17 @@ import { MoreOptions, SectionHead, Setting, SettingGroup } from "../settings/Set
 import { useChannels } from "./useChannels";
 import "../settings/settingsPages.css";
 
-// Nothing here knows a platform: its name, the credentials it needs, how to get them, what it calls an account's id
-// and whether it can run on this computer all come from the host (`Channel`), so a new platform needs no change here.
+// Its name, the credentials it needs, how to get them, what it calls an account's id and whether it can run on this computer all
+// come from the host (`Channel`), so a new platform needs no change here. Only the order, and which ones start on a developer
+// site, are said below.
 const STATES: Record<Channel["state"], { label: string; kind: "neutral" | "progress" | "ok" | "danger" }> = {
   off: { label: "Off", kind: "neutral" },
   connecting: { label: "Connecting…", kind: "progress" },
   on: { label: "On", kind: "ok" },
   error: { label: "Error", kind: "danger" },
 };
+/** Platforms where the person first makes an app of their own on the platform's developer site (their adapters' setup help says how). */
+const DEVELOPER_SITE: ReadonlySet<string> = new Set(["discord", "slack", "whatsapp"]);
 /** How long a code is good for when the host's expiry cannot be read (the spec's nine minutes). */
 const CODE_MS = 9 * 60_000;
 
@@ -30,7 +33,7 @@ const identity = (channel: Channel, account: ChannelAccount) =>
 /** What the channel keeps in the keystore, as a sentence names it: its one field ("bot token"), or "credentials". */
 const secret = (channel: Channel) => (channel.credentials.length === 1 ? (channel.credentials[0]?.label ?? "credential").toLowerCase() : "credentials");
 const helpText = { whiteSpace: "pre-line" } as const;
-const stepList = { margin: 0, paddingLeft: "var(--sp-4)", lineHeight: 1.5 } as const;
+const stepList = { margin: 0, paddingLeft: "var(--sp-4)", lineHeight: "var(--lh)" } as const;
 const stacked = { flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" } as const;
 const side = { display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" } as const;
 
@@ -38,10 +41,13 @@ export function ChannelsPanel() {
   const load = useChannels();
   const data = load.data;
   const ready = data?.channels.filter((c) => !waiting(c)) ?? [];
-  const rest = data?.channels.filter(waiting) ?? [];
-  if (!data) return load.error ? <ErrorState title="Channels are unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="No channel, token or account was changed." /> : <Loading />;
+  // The quickest to set up first, then the ones that start on a developer site; the host's order otherwise.
+  const rank = (c: Channel) => (c.id === "telegram" ? 0 : DEVELOPER_SITE.has(c.id) ? 2 : 1);
+  const rest = (data?.channels.filter(waiting) ?? []).sort((a, b) => rank(a) - rank(b));
+  const head = <SectionHead title="Channels" sub="Chat with Mini from another app. Sending, paying and deleting still need your OK in Mini." />;
+  if (!data) return <>{head}{load.error ? <ErrorState title="Channels are unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="No channel, token or account was changed." /> : <Loading />}</>;
   return <>
-    <SectionHead title="Channels" sub="Talk to Mini’s agent from a chat app. A chat is a remote, never a key: anything that sends, pays or deletes still opens Mini." />
+    {head}
     <ErrorNote error={load.error} />
     {data.channels.length === 0 && <SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>No channels are available on this Mini.</div></SettingGroup>}
     {/* A platform that is set up (or holds something) keeps its own card, first. The rest are one card of calm rows, each
@@ -139,7 +145,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
     return <div class="chan-add" data-setting={`channel-${channel.id}`}>
       <details open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>
-          <span class="tx"><span class="ti">{channel.name}</span><span class="su">{steps.length > 1 ? `Set up in ${steps.length} steps, most of them in ${channel.name}.` : `Needs a ${secret(channel)} from ${channel.name}.`}</span></span>
+          <span class="tx"><span class="ti">{channel.name}</span><span class="su">{DEVELOPER_SITE.has(channel.id) ? `Needs an app you make on ${channel.id === "whatsapp" ? "Meta" : channel.name}’s developer site. ` : ""}{steps.length > 1 ? `Set up in ${steps.length} steps, most of them in ${channel.name}.` : `Needs a ${secret(channel)} from ${channel.name}.`}</span></span>
           <span class="btn sm chan-open" aria-hidden="true">{open ? "Close" : "Set up"}</span>
         </summary>
         <div class="chan-form">
@@ -193,8 +199,8 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
       </div>
     </MoreOptions>}
     {usable && <Setting id={`channel-${channel.id}-pair`} title="Connect your account"
-      sub={channel.enabled ? "Make a one-time code, then send it to your bot from the account you want to connect." : `Turn ${channel.name} on to pair an account.`}
-      control={<Button disabled={disabled || !channel.enabled} onClick={() => void pairUp()}>Pair an account</Button>} />}
+      sub={channel.enabled ? "Make a one-time code, then send it to your bot from the account you want to connect." : `Turn ${channel.name} on to connect an account.`}
+      control={<Button disabled={disabled || !channel.enabled} onClick={() => void pairUp()}>Connect an account</Button>} />}
     {usable && pair && left > 0 && <div class="set-row" style={stacked}>
       <div role="status">Send this code to your bot in {channel.name}. It works once, for 9 minutes.</div>
       <Code>{pair.code}</Code>

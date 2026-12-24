@@ -346,6 +346,6 @@ describe("helpers", () => {
 describe("manifest", () => {
   it("declares both actions as read-only worker actions and provides kept.items 1.0.0 with list and about", () => {
     for (const id of ["portal.kept.list.v1", "portal.kept.about.v1"]) expect(manifest.actions.find((a) => a.id === id), id).toMatchObject({ sideEffect: "none", handler: "worker" });
-    expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list", "about"] }]);
+    expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list", "about"] }, { id: "dates.items", version: "1.0.0" }]);
   });
 });

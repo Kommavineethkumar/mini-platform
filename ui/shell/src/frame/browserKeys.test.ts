@@ -108,6 +108,12 @@ describe("browserShortcutCommand", () => {
     expect(browserShortcutCommand({ ...ctrlAlt, getModifierState: (k: string) => k === "AltGraph" } as unknown as KeyboardEvent, true)).toBeNull();
     expect(browserKeyOnce("browser.copyMarkdownLink")).toBe(true);
   });
+  it("sends the page with ⌥⇧⌘S and Ctrl+Alt+Shift+S, once while held", () => {
+    expect(browserShortcutCommand(key("Í", "KeyS", { shift: true, alt: true }), true)).toBe("browser.sendPage");
+    expect(browserShortcutCommand({ ...key("S", "KeyS", { shift: true, alt: true }), metaKey: false, ctrlKey: true }, true)).toBe("browser.sendPage");
+    expect(browserShortcutCommand(key("S", "KeyS", { shift: true }), true)).toBeNull();
+    expect(browserKeyOnce("browser.sendPage")).toBe(true);
+  });
   it("opens a tab in this group with ⌥⌘T on a Mac only, and leaves ⌘T and Ctrl+Alt+T alone", () => {
     expect(browserShortcutCommand(key("†", "KeyT", { alt: true }), true)).toBe("browser.newTabInGroup");
     expect(browserShortcutCommand(key("t", "KeyT", { alt: true }), true)).toBe("browser.newTabInGroup");
@@ -141,6 +147,7 @@ describe("browserShortcutCommand", () => {
     expect(browserShortcutCommand(key("T", "KeyT", { shift: true }), true)).toBe("browser.reopenClosedTab");
     expect(browserShortcutCommand(key("N", "KeyN", { shift: true }), true)).toBe("browser.newPrivateTab");
     expect(browserShortcutCommand(key("d", "KeyD"), true)).toBe("browser.bookmark");
+    expect(browserShortcutCommand(key("D", "KeyD", { shift: true }), true)).toBeNull();
   });
 });
 

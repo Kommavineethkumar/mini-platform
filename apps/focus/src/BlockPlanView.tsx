@@ -162,7 +162,7 @@ export function BlockPlanList(props: { lab: BlockPlanLab; breakUntil: number | u
       {lab.full && props.composing && ` ${PLAN_MAX} blocks is the most a plan holds.`}</p>
     <p class="sr-only" role="status">{said}</p>
     {lab.problem && <p class="lab-line" role="alert">Your plan could not be saved on this device. Try again.</p>}
-    {first && lab.canStart && <button type="button" class="btn primary cta" disabled={disabled || !props.canStart} aria-describedby={`plan-${first.id}`} onClick={() => onStart(first)}><Icon name="play" size={14} stroke={1.6} />{lab.begun ? "Start next" : "Start first block"}</button>}
+    {first && lab.canStart && <button type="button" class="btn primary cta" disabled={disabled || !props.canStart} aria-describedby={`plan-${first.id}`} onClick={() => onStart(first)}><Icon name="play" size={14} />{lab.begun ? "Start next" : "Start first block"}</button>}
     <div class="plan-foot">
       {!props.composing && !lab.full && <LinkButton tone="muted" disabled={disabled} onClick={props.onAdd}>Add a block</LinkButton>}
       <LinkButton tone="muted" disabled={disabled} onClick={() => { lab.clear(); props.onCleared(); }}>{lab.blocks.length ? "Clear plan" : "Stop planning"}</LinkButton>

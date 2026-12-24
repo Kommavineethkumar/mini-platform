@@ -73,7 +73,7 @@ try {
   // ── First look ────────────────────────────────────────────────────────────────────────────────────────────────
   await check("opens with a greeting, the date, the composer, Needs you, Recent activity and Quick links", async () => {
     await frame.getByRole("heading", { name: /^Good (morning|afternoon|evening)$/ }).waitFor();
-    await frame.getByPlaceholder("Ask the agent anything…").waitFor();
+    await frame.getByPlaceholder("Ask the Agent, or write something down…").waitFor();
     await frame.getByText("All clear. Nothing is waiting for you.").waitFor();
     await frame.getByText("Quick links").first().waitFor();
     await frame.getByText("Recent activity").first().waitFor();
@@ -97,14 +97,14 @@ try {
   // ── Ask the Agent ─────────────────────────────────────────────────────────────────────────────────────────────
   const ready = async () => Number(/(\d) of 4 ready/.exec(await renderedText(frame.locator("body")))?.[1] ?? NaN);
   await check("an empty question does nothing", async () => {
-    const box = frame.getByPlaceholder("Ask the agent anything…");
+    const box = frame.getByPlaceholder("Ask the Agent, or write something down…");
     await box.press("Enter");
     await page.waitForTimeout(300);
     assert.equal(await renderedText(frame.locator(".g-status")), "", "an empty question must not produce a status");
   });
 
   await check("with no Agent installed, asking says so and keeps what was typed", async () => {
-    const box = frame.getByPlaceholder("Ask the agent anything…");
+    const box = frame.getByPlaceholder("Ask the Agent, or write something down…");
     const before = await ready();
     await box.fill("What did I plan for this week?");
     await box.press("Enter");
@@ -114,20 +114,24 @@ try {
   });
 
   // The test shell has no one answering intents, so with the Agent installed the question stays "Asking the Agent…" (the real shell
-  // answers it); what is checkable here is that the ask goes out instead of being refused: no "isn't installed", the box clears.
+  // answers it); what is checkable here is that the ask goes out instead of being refused: no "isn't installed", and the words stay in
+  // the box until Mini says they arrived.
   const GOING = /Asking the Agent|Opened the Agent with your question|Sent to the Agent|Waiting for your approval/;
-  await check("with the Agent installed, a typed question goes out instead of being refused, and the box clears", async () => {
+  await check("with the Agent installed, a typed question goes out instead of being refused, and stays in the box until it arrived", async () => {
     await t.host.install("dev.mini.agent");
     await reopen(); // the shell remounts the page when the app set changes; start from a settled one
-    const box = frame.getByPlaceholder("Ask the agent anything…");
+    const box = frame.getByPlaceholder("Ask the Agent, or write something down…");
     await box.fill("What did I plan for this week?");
     await box.press("Enter");
     await status(frame, GOING);
-    assert.equal(await box.inputValue(), "", "the box clears once the question is sent");
+    if (/Asking the Agent/.test(await renderedText(frame.locator(".g-status")))) assert.equal(await box.inputValue(), "What did I plan for this week?", "nothing says it arrived yet, so the question is still there");
     assert.ok(!/isn.t installed/.test(await renderedText(frame.locator("body"))), "an installed Agent must not be reported missing");
   });
 
   await check("a suggestion chip sends its text (the status is announced, never the not-installed refusal)", async () => {
+    // The suggestions stand under an empty box: put the question of the check before away (and the chooser it may have opened).
+    await page.keyboard.press("Escape");
+    await frame.getByPlaceholder("Ask the Agent, or write something down…").fill("");
     // Record every status the page announces: a cancelled or answered ask clears it again within moments.
     await frame.evaluate(() => {
       const seen = [];

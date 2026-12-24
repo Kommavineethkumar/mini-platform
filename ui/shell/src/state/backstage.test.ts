@@ -6,7 +6,7 @@ const act = (id: string, sideEffect = "none", required: string[] = []) => ({ id,
 
 describe("backstageOf", () => {
   it("knows what is made for a widget, another app or an agent", () => {
-    for (const id of ["agent.widget.bots.v1", "notes.launcher.search.v1", "reader.kept.list.v1", "agent.bot.state.v1", "agent.delegate.parallel.v1", "browser.fill_form.v1"]) expect(backstageOf(act(id))).toBe(2);
+    for (const id of ["agent.widget.bots.v1", "notes.launcher.search.v1", "reader.kept.list.v1", "agent.bot.state.v1", "agent.delegate.parallel.v1", "browser.fill_form.v1", "recipes.note.runs.v1", "moldable.notebook.run.v1", "notes.about.v1", "notes.todos.dated.v1"]) expect(backstageOf(act(id))).toBe(2);
   });
   it("and what asks for an id", () => {
     expect(backstageOf(act("notes.delete.v1", "destructive", ["id"]))).toBe(1);
@@ -15,6 +15,7 @@ describe("backstageOf", () => {
   it("leaves what a person does alone, a widget they add included", () => {
     expect(backstageOf(act("dashboard.widget.add.v1", "local", ["title", "action"]))).toBe(0);
     expect(backstageOf(act("notes.create.v1", "local", ["text"]))).toBe(0);
+    expect(backstageOf(act("notes.todos.open.v1"))).toBe(0);
     expect(backstageOf(act("grid.show.v1", "none", ["grid"]))).toBe(0);
     expect(backstageOf(undefined)).toBe(0);
   });

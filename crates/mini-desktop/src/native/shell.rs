@@ -92,6 +92,13 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
         b
     };
     // `with_initialization_script_for_main_only(_, true)` is what `with_initialization_script` does.
+    #[cfg(target_os = "linux")]
+    let builder = if window_id == MENUBAR_WINDOW {
+        let notify = reload_note.clone();
+        builder.with_drag_drop_handler(crate::menubar_files::drops(std::sync::Arc::new(move |a| notify(NativeNote::MenubarDrop(a)))))
+    } else {
+        builder
+    };
     let builder = setup
         .wry_scripts()
         .into_iter()
@@ -138,7 +145,7 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
         }
     })
     .with_new_window_req_handler(move |url, _features| {
-        // `target="_blank"` links in the shell open in the system browser.
+        // `target="_blank"` links in the shell open outside: the system browser, or the mail, phone or messages app.
         if !desktop_services || url.starts_with(&ext_host) {
             return NewWindowResponse::Deny;
         }
@@ -146,7 +153,7 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
             tracing::debug!("a remote environment's shell asked to open a link it may not");
             return NewWindowResponse::Deny;
         }
-        if let Err(e) = crate::ipc::open_external(&url) {
+        if let Err(e) = crate::ipc::open_pressed_link(&url) {
             tracing::debug!("not opening a link from the shell: {}", e.message);
         }
         NewWindowResponse::Deny

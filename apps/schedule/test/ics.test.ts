@@ -162,7 +162,7 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(sync).toEqual({
       title: "Team sync, weekly", kind: "meeting", start: on(2024, 2, 5, 9), end: on(2024, 2, 5, 10), host: me,
       attendees: [{ id: "name:lee, ana", name: "Lee, Ana" }, { id: "name:sam@example.com", name: "sam@example.com" }],
-      notes: "Bring the numbers\nand the slides", link: "https://example.com/sync", repeat: "weekly", until: "2024-03-04", skipped: ["2024-02-19"],
+      notes: "Where: Room 4\nBring the numbers\nand the slides", link: "https://example.com/sync", repeat: "weekly", until: "2024-03-04", skipped: ["2024-02-19"],
     });
     expect(holiday).toMatchObject({ start: on(2024, 2, 14), end: on(2024, 2, 15) });
     expect(call).toMatchObject({ start: Date.UTC(2024, 1, 15, 10), end: Date.UTC(2024, 1, 15, 11, 30) });
@@ -190,12 +190,10 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
       ...vevent("UID:backwards", "DTSTART:20240205T090000Z", "DTEND:20240205T080000Z", "SUMMARY:Ends first"),
       ...vevent("UID:ok", "DTSTART:20240206T090000Z", "DTEND:20240206T100000Z", "SUMMARY:Same id again"),
     ));
-    expect(out.events.map((e) => e.value.title)).toEqual(["Fine"]);
+    expect(out.events.map((e) => e.value.title)).toEqual(["Fine", "Twice a week", "Twice a week", "Moved once"]);
     expect(out.skipped).toEqual([
       { title: "Second Tuesday", reason: "It repeats in a way Schedule cannot show." },
-      { title: "Twice a week", reason: "It repeats in a way Schedule cannot show." },
       { title: "Every hour", reason: "It repeats in a way Schedule cannot show." },
-      { title: "Moved once", reason: "It changes one date of a repeating event, which Schedule cannot keep." },
       { title: "Called off", reason: "It was cancelled." },
       { title: "No start", reason: "Its start time cannot be read." },
       { title: "February 31st", reason: "Its start time cannot be read." },
@@ -206,8 +204,8 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
       { title: "Ends first", reason: "An event lasts at least 5 minutes." },
       { title: "Same id again", reason: "The file lists it more than once." },
     ]);
-    expect(skippedSaid(out.skipped)).toBe("13 were skipped: It repeats in a way Schedule cannot show. (3) Its start time cannot be read. (2) An event lasts at least 5 minutes. (2) And 6 more for other reasons.");
-    expect(skippedSaid(out.skipped.slice(4, 5))).toBe("1 was skipped: It was cancelled.");
+    expect(skippedSaid(out.skipped)).toBe("11 were skipped: It repeats in a way Schedule cannot show. (2) Its start time cannot be read. (2) An event lasts at least 5 minutes. (2) And 5 more for other reasons.");
+    expect(skippedSaid(out.skipped.slice(2, 3))).toBe("1 was skipped: It was cancelled.");
     expect(skippedSaid([])).toBe("");
   });
 
@@ -247,7 +245,7 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(parseIcs("title,start\r\nStandup,2024-02-05", { host: me })).toEqual({ problem: "This is not a calendar file. Choose a file that ends in .ics." });
     expect(parseIcs("BEGIN:VEVENT\r\nSUMMARY:x\r\nEND:VEVENT", { host: me })).toEqual({ problem: "This is not a calendar file. Choose a file that ends in .ics." });
     const huge = calendar(...vevent("UID:a", "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", `DESCRIPTION:${"x".repeat(ICS_LIMITS.bytes)}`));
-    expect(parseIcs(huge, { host: me })).toEqual({ problem: "This file is too large to import. The limit is 5 MB." });
+    expect(parseIcs(huge, { host: me })).toEqual({ problem: "This file is too large to import. The limit is 20 MB." });
     expect(read(calendar())).toEqual({ events: [], skipped: [], shortened: 0 });
   });
 

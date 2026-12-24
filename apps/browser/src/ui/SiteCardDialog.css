@@ -1,14 +1,16 @@
 /* Live cards for websites (Labs): the dialog that makes one. The preview is as wide as the sidebar's card. Tokens only. */
 .sc { display: flex; flex-direction: column; gap: var(--sp-3); }
 .sc-preview { align-self: center; box-sizing: border-box; width: 240px; max-width: 100%; min-height: 64px; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-1); padding: var(--sp-3);
-  border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+  border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--card-shadow); }
+@media (forced-colors: active) { .sc-preview { border: 1px solid CanvasText; } }
 .sc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .sc-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .sc-parts { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.sc-parts > legend { padding: 0; }
 .sc-part { display: flex; align-items: center; gap: var(--sp-1); width: 100%; }
 .sc-part > div:first-child { flex: 1; min-width: 0; }
-.sc-note { display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
-.sc-note svg { flex: none; }
+.sc-note { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.sc-note svg { flex: none; margin-top: var(--sp-05); }
 .sc-more summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
 .sc-more summary:hover { color: var(--ink); }
 .sc-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
@@ -16,7 +18,7 @@
 .sc-line { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); }
 .sc-line > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-line span { color: var(--muted); font-size: var(--fs-meta); }
-.sc-ask { flex: 1; align-self: center; font-size: var(--fs-sm); }
+.sc-ask { flex: 1 1 14rem; align-self: center; font-size: var(--fs-sm); }
 .sc-want { display: flex; align-items: flex-end; gap: var(--sp-2); }
 .sc-want > :first-child { flex: 1; min-width: 0; }
 .sc-preview[data-wide] { width: 328px; }

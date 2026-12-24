@@ -148,6 +148,11 @@ it("⌘D on a bookmarked page opens the sheet to edit it, with Remove (BRW-16)",
     await act(async () => { await dispatch({ type: "update", id, patch: { url: "https://saved-fixture.example/", title: "Saved page" } }); });
     await act(async () => { await mutateBookmarks((s) => bm.add(s, { id: "bk1", url: "https://saved-fixture.example/", title: "My saved page", at: 1 })); });
     expect(root.querySelector('button[aria-label="Edit bookmark"]')).not.toBeNull();
+    // With Shift it is not the Browser's key: nothing opens and the press is left for the shell (Zoom out to the desk, a lab).
+    const shifted = new KeyboardEvent("keydown", { key: "D", code: "KeyD", ctrlKey: true, shiftKey: true, cancelable: true });
+    await act(async () => { window.dispatchEvent(shifted); await new Promise((r) => setTimeout(r, 50)); });
+    expect(shifted.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, cancelable: true })); await new Promise((r) => setTimeout(r, 50)); });
     const dialog = document.querySelector('[role="dialog"][aria-label="Edit bookmark"]');
     expect(dialog).not.toBeNull();

@@ -6,7 +6,9 @@
 // seven rows, since Open and "Ask the agent instead" share the menu. The keys are the ones the apps' own launcher screens use
 // for the same thing (⌘⇧C copies, ⌘⇧D is done, ⌘⇧B bookmarks, ⌘⇧P pins, ⌘⇧R runs).
 import type { ActionInfo } from "@mini/types";
-import { EDITOR_APP, FILES_APP, type CrossHit, type CrossKind } from "../../state/crossSearch";
+import { EDITOR_APP, FILES_APP, hitTarget, type CrossHit, type CrossKind } from "../../state/crossSearch";
+import { fileVerbs, folderVerbs } from "./fileActions";
+import type { MakePick } from "./make";
 
 type Input = Record<string, unknown>;
 /** Words picked from an answer: what is copied, and what is said when it is not all of it. */
@@ -23,14 +25,18 @@ export type HitDo =
     first?: { action: string; input: Input; add: (out: unknown) => Input };
     /** The way back when the app's own answer names none: the same action again, with what was there before. */
     back?: { input: Input; said: string };
+    /** The way back that only the answer names (what it was put away as). */
+    backFrom?: (out: unknown) => { action: string; input: Input; said: string } | null;
   }
   /** Close the tab through the Browser's own rows, which keep it in recently closed tabs. */
   | { do: "close" }
   | { do: "open"; appId: string; params: Input }
+  /** Make a file or folder, as "New…" does (makeRun.ts). */
+  | { do: "make"; pick: MakePick }
   /** One more list to choose from. */
   | { do: "pick"; title: string; find: string; from: HitVerb[] }
-  /** One line of text first. */
-  | { do: "form"; label: string; submit: string; next: (text: string) => HitDo }
+  /** One line of text first, beginning with `value`. A sentence back says why that text cannot be used. */
+  | { do: "form"; label: string; submit: string; value?: string; next: (text: string) => HitDo | string }
   /** The hit's own Run, as its detail beside the list runs it. */
   | { do: "trigger"; action: string; said: (out: unknown) => string };
 
@@ -91,7 +97,7 @@ const task: Rows = (h, c) => {
       ({ do: "run", action: TASK_UPDATE, input: { id: h.ref, ...input }, said, question, back: { input: { id: h.ref, ...before }, said: `Put ${name} back.` } });
     const move = (to: { id: string; name: string }): HitDo => change({ column: to.id }, { column: at.id }, `Moved ${name} to ${line(to.name)}.`, `Move ${name} to ${line(to.name)}?`);
     const last = columns.find((x) => x.id === doneColumn), first = columns[0];
-    if (done && first) out.push({ id: "undone", title: "Mark as not done", icon: "rotate-left", key: DONE, does: change({ column: first.id }, { column: at.id }, `${name} is open again.`, `Mark ${name} as not done?`) });
+    if (done && first) out.push({ id: "undone", title: "Mark as not done", icon: "undo", key: DONE, does: change({ column: first.id }, { column: at.id }, `${name} is open again.`, `Mark ${name} as not done?`) });
     else if (last && !f.reviewed && columns.length > 1) out.push({ id: "done", title: "Mark as done", icon: "check", key: DONE, does: change({ column: last.id }, { column: at.id }, `Marked ${name} as done.`, `Mark ${name} as done?`) });
     const others = columns.filter((x) => x.id !== at.id && x.id !== f.reviewed).slice(0, COLUMNS_MAX);
     // Not a list of one that says what the row above says.
@@ -149,7 +155,7 @@ const tab: Rows = (h, c) => [
   { id: "close", title: "Close it", icon: "x", danger: true, does: { do: "close" } },
 ];
 
-/** A bookmark or a visited page. One its app keeps out of other apps is not saved in Notes from here. */
+/** A bookmark, a page the team shares or a visited page. One its app keeps out of other apps is not saved in Notes from here. */
 const saveAsNote: Rows = (h, c) => (isWeb(h.url) && !h.facts?.private && c.has(NOTE_CREATE) ? [{
   id: "note", title: "Save it as a note", icon: "note",
   does: { do: "run", action: NOTE_CREATE, input: { text: line(h.title) || h.url, url: h.url, sourceTitle: line(h.title), ...ws(h) }, question: `Save ${named(h.title)} as a note?`, said: `Saved ${named(h.title)} as a note.` },
@@ -157,8 +163,14 @@ const saveAsNote: Rows = (h, c) => (isWeb(h.url) && !h.facts?.private && c.has(N
 
 const file: Rows = (h, c) => [
   { id: "copy", title: "Copy its path", icon: "copy", key: COPY, does: { do: "copy", text: h.ref, said: "Copied the path." } },
-  // Without the Editor, Return shows a found file in Files already.
-  ...(c.installed(FILES_APP) && (h.kind === "recent" || c.installed(EDITOR_APP)) ? [{ id: "files", title: "Show in Files", icon: "folder", does: { do: "open" as const, appId: FILES_APP, params: { path: h.ref } } }] : []),
+  // Return shows a found file in Files already without the Editor, and one the Editor has nothing to show of.
+  ...(c.installed(FILES_APP) && (h.kind === "recent" || hitTarget(h, c.installed)?.appId === EDITOR_APP) ? [{ id: "files", title: "Show in Files", icon: "folder", does: { do: "open" as const, appId: FILES_APP, params: { path: h.ref } } }] : []),
+  ...fileVerbs(h.ref, c),
+];
+
+const folder: Rows = (h, c) => [
+  { id: "copy", title: "Copy its path", icon: "copy", key: COPY, does: { do: "copy", text: h.ref, said: "Copied the path." } },
+  ...folderVerbs(h.ref, c),
 ];
 
 const chat: Rows = (h, c) => (c.has(CHAT_READ) ? [{ id: "copy", title: "Copy the last answer", icon: "copy", key: COPY, does: { do: "copyFrom", action: CHAT_READ, input: { id: h.ref, turns: true }, pick: lastAnswer, said: "Copied the last answer.", none: "There is no answer to copy in that chat yet." } }] : []);
@@ -183,8 +195,9 @@ const event: Rows = (h, c) => {
 };
 
 const BY_KIND: Partial<Record<CrossKind, Rows>> = {
-  task, note, tab, event, recent: file, file, chat, recipe, bot,
+  task, note, tab, event, recent: file, file, folder, chat, recipe, bot,
   bookmark: (h, c) => [...copyAddress(h), ...saveAsNote(h, c)],
+  teampage: (h, c) => [...copyAddress(h), ...saveAsNote(h, c), ...bookmark(h, c)],
   history: (h, c) => [...copyAddress(h), ...saveAsNote(h, c), ...bookmark(h, c)],
 };
 
@@ -192,7 +205,7 @@ const BY_KIND: Partial<Record<CrossKind, Rows>> = {
 export function hitVerbs(h: CrossHit, c: HitContext): HitVerb[] {
   const ids = new Set(c.actions.map((a) => a.id));
   const ref = h.ref ?? "";
-  if (!ref && h.kind !== "bookmark" && h.kind !== "history") return [];
+  if (!ref && h.kind !== "bookmark" && h.kind !== "teampage" && h.kind !== "history") return [];
   const rows = BY_KIND[h.kind]?.({ ...h, ref }, { ...c, has: (id) => ids.has(id) }) ?? [];
   return [...rows.filter((r) => !r.danger), ...rows.filter((r) => r.danger)];
 }
@@ -207,8 +220,11 @@ export function verbById(verbs: readonly HitVerb[], id: string): HitVerb | undef
   return undefined;
 }
 
-/** What Return does with a file, by name, since the menu may offer its other place beside it. Null: the launcher's own word says it. */
-export function openTitle(h: Pick<CrossHit, "kind">, installed: (appId: string) => boolean): string | null {
+/** What Return does with a file, by name, since the menu may offer its other place beside it, and with a session that is on. Null:
+ *  the launcher's own word says it. */
+export function openTitle(h: Pick<CrossHit, "kind" | "ref" | "facts">, installed: (appId: string) => boolean, now = Date.now()): string | null {
+  if (h.kind === "live") return h.facts?.on && now < h.facts.on.until ? "Join the session" : null;
+  if (h.kind === "folder") return "Open in Files";
   if (h.kind === "recent") return "Open in the Editor";
-  return h.kind === "file" ? (installed(EDITOR_APP) ? "Open in the Editor" : "Show in Files") : null;
+  return h.kind === "file" ? (hitTarget({ ...h, id: "", title: "", appId: FILES_APP }, installed)?.appId === EDITOR_APP ? "Open in the Editor" : "Show in Files") : null;
 }

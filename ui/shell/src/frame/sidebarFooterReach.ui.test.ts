@@ -133,7 +133,7 @@ describe("status lines", () => {
     expect(more.getAttribute("aria-label")).toBe("2 more status lines");
   });
 
-  it("lists a live lab once: the chips keep Stones, Rehearsal and the Cue sheet, the rail's menu carries the Tape", async () => {
+  it("lists a live lab once: the chips keep Stones, Rehearsal and the Meeting plan, the rail's menu carries the Tape", async () => {
     host.list = [app];
     surfaces.value = [app];
     labTape.value = true;
@@ -143,12 +143,12 @@ describe("status lines", () => {
       await flush();
       act(() => { must(root.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-more"]')).click(); });
       // The time ribbon draws the Tape beside the list, so the menu does not name it again; nor any chip's lab.
-      expect(rows().some((r) => r.includes("Tape") || r.includes("Stones") || r.includes("Rehearsal") || r.includes("Cue sheet"))).toBe(false);
+      expect(rows().some((r) => r.includes("Desk history") || r.includes("Pane notes") || r.includes("Getting started") || r.includes("Meeting plan"))).toBe(false);
       act(() => { closeAllPopups(); render(null, root); });
       act(() => { render(h(SidebarStatus, { rail: true }), root); });
       await flush();
       act(() => { must(root.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-more"]')).click(); });
-      expect(rows().filter((r) => r.includes("Tape"))).toHaveLength(1);
+      expect(rows().filter((r) => r.includes("Desk history"))).toHaveLength(1);
     } finally {
       labTape.value = false;
       labCairn.value = false;

@@ -6,6 +6,8 @@ import { extendProblem, MORE_MIN } from "./moreTime";
 export interface FocusWidgetInput {
   status: "active" | "paused" | "idle";
   remainingSeconds: number;
+  /** When the running block ends (ms): Mini counts the widget down to it by itself. */
+  endsAt?: number;
   plannedMin: number;
   /** Minutes of the blocks finished today. */
   todayMinutes: number;
@@ -47,7 +49,7 @@ export function focusWidget(w: FocusWidgetInput) {
       const value = w.todayMinutes < 60 ? { value: w.todayMinutes, unit: "min" } : { value: today };
       return { ...idle, kind: "metric" as const, ...value, caption: "focused today", glance: { text: `${today} today`, icon: "clock" } };
     }
-    return { ...idle, kind: "empty" as const, empty: { text: "No focus block is running." }, glance: { text: "Idle", icon: "clock" } };
+    return { ...idle, kind: "empty" as const, empty: { text: "No focus block is running." }, glance: { text: "Not started", icon: "clock" } };
   }
   const paused = w.status === "paused";
   const left = Math.ceil(w.remainingSeconds / 60);
@@ -58,7 +60,7 @@ export function focusWidget(w: FocusWidgetInput) {
     done: `${MORE_MIN} minutes added`, undo: { id: "focus.session.extend.v1", input: { minutes: -MORE_MIN, ...here } },
   };
   return {
-    ...base, kind: "progress" as const, markdown: `Focus · ${left}m left`, subtitle: text,
+    ...base, kind: "progress" as const, markdown: `Focus · ${left}m left`, subtitle: text, ...(!paused && w.endsAt ? { endsAt: w.endsAt } : {}),
     progress: { value: Math.max(0, w.plannedMin - left), max: w.plannedMin, label: text },
     actions: [
       paused ? { id: "focus.session.resume.v1", label: "Resume", icon: "play", input: here } : { id: "focus.session.pause.v1", label: "Pause", icon: "pause", input: here },

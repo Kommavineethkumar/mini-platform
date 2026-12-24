@@ -12,5 +12,5 @@
   mask: radial-gradient(circle, transparent 45%, currentColor 50%);
 }
 .agent-id-badge .who { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
-.agent-id-badge .where { grid-column: 2; font-size: var(--fs-micro); }
-.agent-id-badge .left { grid-row: 1 / span 2; grid-column: 3; font-size: var(--fs-micro); }
+.agent-id-badge .where { grid-column: 2; font-size: var(--fs-meta); }
+.agent-id-badge .left { grid-row: 1 / span 2; grid-column: 3; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }

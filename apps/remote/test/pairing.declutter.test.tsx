@@ -59,14 +59,14 @@ describe("pair a phone: one primary, the rest under More pairing options", () =>
     expect(start?.querySelectorAll(".btn.primary").length).toBe(1);
     expect(fold(root).open).toBe(false);
     expect(fold(root).querySelector("summary")?.textContent).toBe("More pairing options");
-    expect(fold(root).contains(field(root, "Session duration"))).toBe(true);
+    expect(fold(root).contains(field(root, "Stays paired for"))).toBe(true);
     expect(fold(root).contains(field(root, "Custom relay URL"))).toBe(true);
-    expect([...field<HTMLSelectElement>(root, "Access scope").options].map((o) => o.textContent)).toEqual(["Full access", "Read only", "Approvals only", "Selected apps"]);
+    expect([...field<HTMLSelectElement>(root, "What this phone may do").options].map((o) => o.textContent)).toEqual(["Full access", "Read only", "Approvals only", "Selected apps"]);
   });
 
   it("still sends the session duration chosen inside the fold", async () => {
     const { root, pairing } = mount();
-    const duration = field<HTMLSelectElement>(root, "Session duration");
+    const duration = field<HTMLSelectElement>(root, "Stays paired for");
     await act(() => { duration.value = "30"; duration.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(fold(root).open).toBe(true);
     await act(() => { button(root, "Pair on this network").click(); });

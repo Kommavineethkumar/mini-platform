@@ -3,11 +3,12 @@
 //
 // Nothing a person wrote is dropped: every line that is not blank is kept, in order, repeats included. Only the bullet goes, as the
 // list draws its own, and a part that holds no more than "None" is left out. A body in another shape is null and shows as it was written.
-import { saysNothing, writtenParts, type CheckinParts } from "./checkinBody";
+import { answersIn, saysNothing, writtenParts, type CheckinParts } from "./checkinBody";
 
 /** `level`: how far it is set in under the line above it. */
 export interface GlanceLine { text: string; level: number }
-export interface GlancePart { id: keyof CheckinParts; title: string; lines: GlanceLine[]; /** Things listed, not counting the lines set in under them. */ count: number }
+/** `asked`: an answer to one of the project's own questions, which is its title. */
+export interface GlancePart { id: keyof CheckinParts | `asked${number}`; asked?: true; title: string; lines: GlanceLine[]; /** Things listed, not counting the lines set in under them. */ count: number }
 
 const PARTS = [["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const;
 const DEEPEST = 3;
@@ -18,21 +19,25 @@ const indent = (line: string): number => (/^\s*/.exec(line)?.[0] ?? "").replace(
 /** Numbers and boxes stay: they are words the person chose. A bullet with nothing after it stays too. */
 const text = (line: string): string => { const t = line.trim(); return t.replace(/^[-*•+]\s+/, "") || t; };
 
+function leveled(part: readonly string[]): GlanceLine[] {
+  const steps: number[] = [];
+  return part.filter(l => l.trim()).map(l => {
+    const at = indent(l);
+    while (steps.length && (steps.at(-1) ?? 0) > at) steps.pop();
+    if (steps.at(-1) !== at) steps.push(at);
+    return { text: text(l), level: Math.min(DEEPEST, steps.length - 1) };
+  });
+}
+
 export function glance(body: string): GlancePart[] | null {
   const parts = writtenParts(body);
   if (!parts) return null;
-  return PARTS.flatMap(([id, title]): GlancePart[] => {
-    const written = parts[id].filter(l => l.trim());
-    if (written.every(saysNothing)) return [];
-    const steps: number[] = [];
-    const lines = written.map(l => {
-      const at = indent(l);
-      while (steps.length && (steps.at(-1) ?? 0) > at) steps.pop();
-      if (steps.at(-1) !== at) steps.push(at);
-      return { text: text(l), level: Math.min(DEEPEST, steps.length - 1) };
-    });
-    return [{ id, title, lines, count: lines.filter(l => l.level === 0).length }];
+  const usual = PARTS.flatMap(([id, title]): GlancePart[] => {
+    const lines = leveled(parts[id]);
+    return parts[id].every(l => !l.trim() || saysNothing(l)) ? [] : [{ id, title, lines, count: lines.filter(l => l.level === 0).length }];
   });
+  // An answer shows whatever it says: "Nothing" is one too.
+  return [...usual, ...answersIn(body).map((a, i): GlancePart => { const lines = leveled(a.lines); return { id: `asked${i}`, asked: true, title: a.asked, lines, count: lines.filter(l => l.level === 0).length }; })];
 }
 
 export const folds = (part: GlancePart): boolean => part.lines.length > FOLD + 1;

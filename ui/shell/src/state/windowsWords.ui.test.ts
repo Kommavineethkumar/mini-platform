@@ -41,10 +41,10 @@ describe("Labs cards", () => {
   });
   it("Copy as call says to hold a key only where holding it does something", () => {
     on("windows");
-    expect(lab("copycall").sentence).toBe("Press Show calls in the command bar's footer (Ctrl+Shift+.) to see the command line behind each one, ready to copy.");
-    expect(lab("copycall").where).toBe("Command bar (Ctrl+K) and top-bar actions, with Show calls");
+    expect(lab("copycall").sentence).toBe("Press Show commands in the command bar's footer (Ctrl+Shift+.) to see the command line behind each one, ready to copy.");
+    expect(lab("copycall").where).toBe("Command bar (Ctrl+K) and top-bar actions, with Show commands");
     on("mac");
-    expect(lab("copycall").sentence).toMatch(/^Hold Option in the command bar or over an app's top-bar actions, or press Show calls/);
+    expect(lab("copycall").sentence).toMatch(/^Hold Option in the command bar or over an app's top-bar actions, or press Show commands/);
   });
 });
 
@@ -74,7 +74,7 @@ describe("sentences", () => {
   it("why Alt alone cannot start an action: Windows opens menus with it, a Mac types with it", () => {
     const why = (os: "windows" | "mac") => checkChord("Alt+J", "closeView", "key", {}, { os, hyper: true });
     expect(why("windows")).toEqual({ kind: "invalid", reason: "Alt with a key opens menus. Add Ctrl or Hyper." });
-    expect(why("mac")).toEqual({ kind: "invalid", reason: "⌥ on its own types characters, and holding it is kept for Copy as call. Add ⌘ or ⌃ or Hyper." });
+    expect(why("mac")).toEqual({ kind: "invalid", reason: "⌥ on its own types characters, and holding it shows the command behind an action. Add ⌘ or ⌃ or Hyper." });
   });
 });
 

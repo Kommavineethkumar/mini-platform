@@ -1,7 +1,9 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { packageIconSource } from "./PackageIcon";
 import { catalogLine, greetName } from "./sections/Home";
-import { viaWords } from "./sections/Messages";
+import { viaWords } from "@mini/sdk/conversations";
 import { projectsLine } from "./sections/Projects";
 import { greeting } from "./util";
 
@@ -30,6 +32,8 @@ it("counts the projects in words", () => {
 it("names an app that wrote a message by its name, and Portal not at all", () => {
   expect(viaWords("dev.mini.portal")).toBeUndefined();
   expect(viaWords("dev.mini.agent")).toBe("Agent");
+  expect(viaWords("dev.mini.checkin")).toBe("Check-ins");
+  expect(viaWords("com.acme.notes")).toBe("Notes (not from Mini)");
   expect(viaWords("scout")).toBe("scout");
   expect(viaWords(undefined)).toBeUndefined();
 });
@@ -48,4 +52,13 @@ describe("where an app's picture comes from", () => {
     expect(packageIconSource("com.acme.crm", "<script>")).toEqual({ kind: "letter" });
     expect(packageIconSource("dev.mini.../x", undefined)).toEqual({ kind: "letter" });
   });
+});
+
+it("says version, never revision, to people", () => {
+  const dir = resolve(__dirname, "sections");
+  // Document reviews say what Reader's own panel says for the same review, so the two change together.
+  const files = readdirSync(dir).filter((f) => f.endsWith(".tsx") && f !== "DocumentReviews.tsx");
+  const said = files.flatMap((f) => readFileSync(resolve(dir, f), "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+    .flatMap((l) => [...l.matchAll(/"[^"]*"|>[^<>{}=;()&|"`]+(?=[<{])/g)].map((m) => m[0]).filter((x) => /(^"?|[ >])[Rr]evisions? |[A-Za-z] [Rr]evisions?[ ."<]/.test(x)).map((x) => `${f}: ${x}`)));
+  expect(said).toEqual([]);
 });

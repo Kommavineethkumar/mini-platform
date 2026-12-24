@@ -7,17 +7,17 @@
 .tb-season-next { color: var(--muted); }
 @media (max-width: 1000px) { .tb-season-next { display: none; } }
 
-.season-pop-head { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25) var(--sp-15); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
+.season-pop-head { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25) var(--sp-15); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 .season-pop-head b { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
-.season-pop-offer { padding: var(--sp-1) var(--sp-25); font-size: var(--fs-sm); line-height: 1.4; color: var(--ink2); }
+.season-pop-offer { padding: var(--sp-1) var(--sp-25); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
 
 /* The schedule's offer: dashed, because nothing changes until Change is pressed. */
 .season-card { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: min(360px, 100%); padding: var(--sp-35) var(--sp-4);
   border: 1px dashed var(--hair3); border-radius: var(--r-xl); background: var(--raised); color: var(--ink); text-align: center; }
-.season-card-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; overflow-wrap: anywhere; }
-.season-card-why { margin: 0; font-size: var(--fs-body); color: var(--ink2); line-height: 1.4; }
-.season-card-brings { margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); color: var(--muted); line-height: 1.5; }
+.season-card-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.season-card-why { margin: 0; font-size: var(--fs-body); color: var(--ink2); line-height: var(--lh); }
+.season-card-brings { margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); color: var(--muted); line-height: var(--lh); }
 .season-card-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
-.season-line { margin: 0; max-width: 420px; font-size: var(--fs-meta); color: var(--muted); line-height: 1.4; text-align: center; }
+.season-line { margin: 0; max-width: 420px; font-size: var(--fs-meta); color: var(--muted); line-height: var(--lh); text-align: center; }
 .season-line b { color: var(--ink2); font-weight: var(--fw-medium); }
 @media (forced-colors: active) { .season-card { border-color: CanvasText; } .tb-season-chip { border: 1px solid CanvasText; } }

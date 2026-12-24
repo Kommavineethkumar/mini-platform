@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Pill, textPx } from "@mini/kit";
+import { Button, Dialog, Pill } from "@mini/kit";
 import * as api from "../portal";
 import { Note, toast } from "../kitx";
 import { toPortalError } from "../host";
@@ -74,7 +74,7 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
         <Button kind="primary" disabled={busy || !canPublishThrough(preview)} onClick={publish} title={stale ? "Run the preview again first" : undefined}>Publish this draft</Button>
       </>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} aria-busy={busy}>
-        {busy && !preview && <div class="muted" style={{ fontSize: textPx(12.5) }}>Running the preview…</div>}
+        {busy && !preview && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Running the preview…</div>}
         {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
         {notice && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{notice}</div>}
         {preview && stale && <Note icon="warn">{FRESHNESS_TEXT[preview.preview.freshness === "fresh" ? "draft_changed" : preview.preview.freshness]}</Note>}
@@ -91,10 +91,10 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
           )}
 
           <div>
-            <div style={{ fontSize: textPx(12.5), fontWeight: "var(--fw-medium)", marginBottom: "var(--sp-15)" }}>Effective rules per team</div>
+            <div style={{ fontSize: "var(--pt-fs-sm)", fontWeight: "var(--fw-medium)", marginBottom: "var(--sp-15)" }}>Effective rules per team</div>
             {preview.report.teams.map((t) => (
               <div key={t.teamId} style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0" }}>
-                <div style={{ fontSize: textPx(12.5), fontWeight: "var(--fw-medium)" }}>{t.label}{t.role ? <span class="muted"> · {t.role}</span> : null}</div>
+                <div style={{ fontSize: "var(--pt-fs-sm)", fontWeight: "var(--fw-medium)" }}>{t.label}{t.role ? <span class="muted"> · {t.role}</span> : null}</div>
                 <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>In force: {t.current.length ? t.current.map((r) => `${r.action} → ${describeDecision(r.decision)} (${r.source})`).join("; ") : "no rules"}</div>
                 <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Draft: {t.proposed.length ? t.proposed.map((r) => `${r.action} → ${describeDecision(r.decision)} (${r.source})`).join("; ") : "no rules"}</div>
               </div>
@@ -109,7 +109,7 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
 function CaseSection({ title, help, groups }: { title: string; help: string; groups: ImpactGroup[] }) {
   return (
     <section aria-label={title}>
-      <div style={{ fontSize: textPx(12.5), fontWeight: "var(--fw-medium)" }}>{title}</div>
+      <div style={{ fontSize: "var(--pt-fs-sm)", fontWeight: "var(--fw-medium)" }}>{title}</div>
       <div class="muted" style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-15)" }}>{help}</div>
       {groups.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>None.</div>}
       {groups.map((g) => (

@@ -101,7 +101,7 @@ describe("wired to the bridge", () => {
   };
   const asked = () => { const a = stainKeptAsk.value; return a ? { value: a.value, origin: a.origin } : null; };
 
-  it("opens What Stain kept for a value the shell told that Notes frame, and for the Editor's own values", async () => {
+  it("opens What Mini kept from web pages for a value the shell told that Notes frame, and for the Editor's own values", async () => {
     wireStainNotes();
     const notes = frame(NOTES_APP);
     const editor = frame(STAIN_EDITOR_APP);

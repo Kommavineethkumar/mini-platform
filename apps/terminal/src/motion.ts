@@ -55,5 +55,5 @@ export function useTabMotion(bar: RefObject<HTMLElement | null>, strip: RefObjec
     }, UNDERWAY_MS);
   }, [keys.length]);
   useLayoutEffect(() => () => clearTimeout(timer.current), []);
-  useListMotion(bar, [...keys, ...Array.from({ length: buttons }, (_, i) => `after:${i}`)], { selector: "[data-tab-key], .tab-strip ~ .ib" });
+  useListMotion(bar, [...keys, ...Array.from({ length: buttons }, (_, i) => `after:${i}`)], { selector: ".tab-cell, .tab-strip ~ .ib" });
 }

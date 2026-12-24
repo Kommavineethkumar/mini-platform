@@ -34,7 +34,7 @@ export function Home({ settings }: { settings: { current: Record<string, unknown
   return (
     <div class="ih mini-root">
       {!inShell() && <h1>Island</h1>}
-      <p class="lead">The island in the middle of the top bar shows what is happening. Click it to see every entry.</p>
+      <p class="lead">The island in the middle of the top bar shows what is happening. Click it to see every entry, or to start a timer when it is empty.</p>
       <div class={`note ${note.tone === "warn" ? "warn" : ""}`} role="status">
         <Icon name={note.icon} size={14} />
         <span>{note.text}</span>

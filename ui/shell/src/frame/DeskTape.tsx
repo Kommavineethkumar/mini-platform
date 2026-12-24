@@ -17,15 +17,15 @@ import { useBackdrop } from "./useBackdrop";
 import { enterRoom } from "../state/roomsStore";
 
 /** The legend every Tape surface carries: what is on the film and what is not. */
-export const TAPE_ON = "On the tape: which panes stood where, how they were split, and each page's address.";
-export const TAPE_OFF = "Not on the tape: what you read or typed, page text, or pictures of the screen. Private panes, and anything while Mini was locked or Presenting, are blank.";
+export const TAPE_ON = "What is kept: which panes stood where, how they were split, and each page's address.";
+export const TAPE_OFF = "What is not kept: what you read or typed, page text, or pictures of the screen. Private panes, and anything while Mini was locked or Presenting, are blank.";
 export const tapeKept = (device = "this device") => `Kept on ${device} for ${TAPE_DAYS} days.`;
 
 // ---------------------------------------------------------------- the diagram
 
 function Cell({ p, big }: { p: TapePane | TapeDock | null; big?: boolean }) {
   if (!p) return <div class="dt-cell empty" aria-hidden="true" />;
-  if (p.blank) return <div class="dt-cell blank" aria-hidden="true">{big && <span class="dt-app">Private, not on the tape</span>}</div>;
+  if (p.blank) return <div class="dt-cell blank" aria-hidden="true">{big && <span class="dt-app">Private, not kept</span>}</div>;
   return (
     <div class="dt-cell" aria-hidden="true">
       {big ? (
@@ -122,7 +122,7 @@ function RewindDesk() {
           {m ? <DeskDiagram m={m} big /> : <div class="lp-empty">The desk is empty right now.</div>}
         </div>
         {empty ? (
-          <div class="lp-empty">Nothing on the tape from today yet. Mini notes the desk once it has stood still for a few seconds.</div>
+          <div class="lp-empty">Nothing kept from today yet. Mini notes the desk once it has stood still for a few seconds.</div>
         ) : (
           <RewindScrubber items={steps} value={pick} onChange={setSel} onRestore={put} label="Desk moments" restoreLabel="Put the desk back like this" now={now} />
         )}
@@ -131,16 +131,16 @@ function RewindDesk() {
           <div class="dt-fork">
             <button type="button" class="sl-btn" aria-describedby="dt-fork-sub" disabled={pick === NOW_STEP || !m || !restorable(m)}
               onClick={() => { if (pick !== NOW_STEP && forkFromMoment(pick)) close(); }}>
-              <Icon name="branch" size={13} />Fork from here
+              <Icon name="branch" size={13} />Open as a new room
             </button>
-            {forked && <button type="button" class="sl-btn" onClick={() => { if (enterRoom(forked.id)) close(); }}>Open that fork</button>}
-            <span id="dt-fork-sub" class="dt-fork-sub">{pick === NOW_STEP ? "Pick an earlier moment to fork from it." : m && !restorable(m) ? "Every pane in this moment was private, so there is nothing to fork." : forked ? `You forked this moment before, as “${forked.name}”. Fork from here makes another one.` : "Opens a new room laid out like this, beside the desk you are on, which stays as it is. Pages reopen at their address, everything else as it is now."}</span>
+            {forked && <button type="button" class="sl-btn" onClick={() => { if (enterRoom(forked.id)) close(); }}>Open that copy</button>}
+            <span id="dt-fork-sub" class="dt-fork-sub">{pick === NOW_STEP ? "Pick an earlier moment to open it as a new room." : m && !restorable(m) ? "Every pane in this moment was private, so there is nothing to open." : forked ? `You opened this moment before, as “${forked.name}”. This makes another copy.` : "Opens a new room laid out like this, beside the desk you are on, which stays as it is. Pages reopen at their address, everything else as it is now."}</span>
           </div>
         )}
         <div class="sl-ft dt-ft">
-          <button type="button" class="sl-btn" onClick={() => forgetTapeSpan("hour")}>Forget this hour</button>
-          <button type="button" class="sl-btn" onClick={() => forgetTapeSpan("today")}>Forget today</button>
-          <button type="button" class="sl-btn" onClick={() => { close(); openTape(); }}>Show the tape</button>
+          <button type="button" class="sl-btn" onClick={() => forgetTapeSpan("hour")}>Delete the last hour</button>
+          <button type="button" class="sl-btn" onClick={() => forgetTapeSpan("today")}>Delete today</button>
+          <button type="button" class="sl-btn" onClick={() => { close(); openTape(); }}>Show the desk history</button>
           <span class="grow" />
           <button type="button" class="sl-btn primary" onClick={close}>Done</button>
         </div>

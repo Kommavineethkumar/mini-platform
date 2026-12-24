@@ -1,0 +1,21 @@
+/* A PDF on its way here from the web (WebPdfCard.tsx). */
+.web-pdf { display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-md); background: var(--raised, var(--pop)); color: var(--ink); text-align: left; }
+.web-pdf:focus { outline: none; }
+.web-pdf:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.web-pdf-icon { display: flex; flex: none; color: var(--muted); }
+.web-pdf-what { display: flex; flex: 1; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.web-pdf-what > b { overflow: hidden; font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.web-pdf-what > small { color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.web-pdf[data-at="failed"] .web-pdf-icon { color: var(--warn-ink, var(--danger-ink)); }
+.web-pdf[data-at="failed"] small { color: var(--ink-soft, var(--muted)); font-size: var(--fs-sm); }
+.web-pdf-acts { display: flex; flex: none; align-items: center; gap: var(--sp-1); }
+.web-pdf-bar { position: relative; display: block; height: 3px; margin-top: var(--sp-05); overflow: hidden; border-radius: var(--r-pill); background: var(--fill2); }
+.web-pdf-bar > i { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); transform-origin: left; transition: transform var(--dur-base) linear; }
+.web-pdf-bar.any > i { width: 30%; animation: web-pdf-any 1.4s ease-in-out infinite alternate; /* style-ok: a loop of its own, not a step of a transition */ }
+@keyframes web-pdf-any { from { transform: translateX(0); } to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) { .web-pdf-bar > i { transition: none; } .web-pdf-bar.any > i { width: 100%; opacity: .45; animation: none; } }
+.empty-state .web-pdf { width: min(100%, 460px); margin-top: var(--sp-3); }
+.notices .web-pdf { width: min(460px, calc(100vw - 24px)); border-color: transparent; background: var(--pop); box-shadow: var(--pop-shadow); pointer-events: auto; }
+.path-field + .get-web { align-self: center; }
+@container (max-width: 380px) { .web-pdf { flex-wrap: wrap; } }
+@media (max-width: 420px) { .web-pdf { flex-wrap: wrap; } .web-pdf-what { flex-basis: calc(100% - 40px); } .web-pdf-acts { margin-left: auto; } }

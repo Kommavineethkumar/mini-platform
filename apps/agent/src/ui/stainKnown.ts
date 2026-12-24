@@ -3,7 +3,8 @@
 // - People: in a team workspace, the person's own address and the workspace's members, read from their own portal through
 //   the `portal.api` capability the Agent already has (`GET /me`, `GET /workspaces/<id>/members`). Kept in memory only, for
 //   the account and workspace they were read in, and read again when either changes. A personal workspace has no portal
-//   account, so it feeds nothing. Mini keeps no contact book the Agent can read, so contacts stay empty.
+//   account, so it feeds nothing. People is no source: it
+//   answers only what the person asks for (`people.lookup.v1`), so contacts stay empty.
 // - Sent: the addresses of sends the person allowed that ran and carried nothing from a web page (`sentRecipients`), kept
 //   in the Agent's own host storage on this device (ui/stainStorage.ts: never synced to another device or member), per
 //   workspace, capped, so a reload does not lose them. Forgotten from the memory sheet (StainSent.tsx).

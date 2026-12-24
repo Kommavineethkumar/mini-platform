@@ -1,4 +1,5 @@
 // Team links: the one shared room behind every Team links widget on this Dashboard and its editor (teamRoom.ts opens and keeps it).
+import type { CollabUnsentWrite } from "@mini/sdk";
 import { signal } from "@preact/signals";
 import { uid } from "./core/doc";
 import {
@@ -39,18 +40,16 @@ export class TeamLinks extends TeamRoom<LinksValue> {
   }
 
   // Only a title or an address can be decided against what was typed: a link is written once, and a place is whoever moved it last.
-  protected conflict(id: string, theirs: unknown): void {
+  protected conflict(id: string, theirs: RoomEntry | undefined): void {
     if (!theirs) return;
     if (id.startsWith("title.")) this.store.say("Someone else renamed the same team link while you were offline, so their title was kept.", "info");
     else if (id.startsWith("url.")) this.store.say("Someone else changed the address of the same team link while you were offline, so their address was kept.", "info");
   }
 
-  /** Changes the Portal would not take after all: say so once, and let them go. The list shows what is really there. */
-  protected unsent(r: Room<LinksValue>): void {
-    const lost = r.unsent();
+  /** Changes the Portal would not take after all: say so once. The list shows what is really there. */
+  protected unsent(_r: Room<LinksValue>, lost: readonly CollabUnsentWrite[]): void {
     const added = lost.flatMap((w) => (w.op === "set" && w.id.startsWith("link.") && linksProblem(w.id, w.value) === null ? [(w.value as LinkValue).title] : []));
     this.store.say(added.length === 1 ? `“${added[0]}” did not reach your team, so it is not in Team links. Add it again.` : "Some of your changes to Team links did not reach your team. Check the list and make them again.", "warn");
-    void r.discardUnsent().catch(() => {});
   }
 
   // ---------------------------------------------------------------- changing the list

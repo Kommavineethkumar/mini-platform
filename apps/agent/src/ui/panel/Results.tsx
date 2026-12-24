@@ -4,10 +4,11 @@
 import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { agentsLaunchParams } from "../../core/launch";
+import { PROJECT_ROLE } from "../../core/project-ask";
 import { shownSources, sourceName } from "../../core/sources";
 import type { Run, Source } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
-import { familyCounts, familyLine, flatFamily } from "../agents/family";
+import { type AgentNode, familyCounts, familyLine, flatFamily } from "../agents/family";
 import { useFamily } from "../agents/view";
 import type { Controller, UiState } from "../controller";
 import { openRun, openView } from "../parts";
@@ -71,7 +72,7 @@ function Card({ kind, lead, title, sub, hint, tip, onOpen }: { kind: string; lea
       <span class="pn-card-t num">{title}</span>
       <span class="pn-card-s">{sub}</span>
       <span class="visually-hidden">. {hint}</span>
-      <Icon name="right" size={9} />
+      <Icon name="right" size={12} />
     </button>
   );
 }
@@ -95,10 +96,10 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
     // biome-ignore lint/a11y/useSemanticElements: a named set of presses in the transcript, not a form's fieldset
     <div class="pn-results" role="group" aria-label="What this run left">
       {files.length > 0 && (
-        <Card kind="files" lead={<Icon name="file" size={13} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="files" lead={<Icon name="file" size={14} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
       {hosts.length > 0 && (
-        <Card kind="sources" lead={<Icon name="book" size={13} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="sources" lead={<Icon name="book" size={14} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
       )}
     </div>
   );
@@ -108,6 +109,13 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
 export function agentsUsedLine(n: number, counts: string): string {
   const head = count(n, "sub-agent");
   return counts ? `${head} · ${counts}` : head;
+}
+
+/** "Asked Budget" when all that helped were other projects answering (labs.projects) and all are done; else undefined. */
+export function askedProjectsLine(agents: readonly Pick<AgentNode, "role" | "state">[]): string | undefined {
+  if (!agents.every((a) => a.role?.startsWith(PROJECT_ROLE) && a.state === "done")) return undefined;
+  const names = [...new Set(agents.map((a) => a.role?.slice(PROJECT_ROLE.length) ?? ""))];
+  return names.length > 1 ? `Asked ${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : `Asked ${names[0]}`;
 }
 
 /**
@@ -122,14 +130,14 @@ export function AgentsUsed({ c, s, run }: { c: Controller; s: UiState; run: Run 
   if (!runEnded(run)) return null;
   const agents = flatFamily(tree);
   if (!agents.length) return null;
-  const text = agentsUsedLine(agents.length, familyLine(familyCounts(tree)));
+  const text = askedProjectsLine(agents) ?? agentsUsedLine(agents.length, familyLine(familyCounts(tree)));
   const full = () => openView(c, { view: "main", slot: "full-page", params: agentsLaunchParams(run.conversationId, run.id) });
   return (
     <button type="button" class="pn-agents" onClick={full}>
       <span class="pn-agents-lead" aria-hidden="true"><AgentFaceStack s={s} agents={agents} size="xs" /></span>
       <span class="pn-agents-t">{text}</span>
       <span class="visually-hidden">. Open the full Agent view</span>
-      <Icon name="right" size={9} color="var(--faint)" />
+      <Icon name="right" size={12} color="var(--faint)" />
     </button>
   );
 }

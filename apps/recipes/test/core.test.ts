@@ -7,7 +7,9 @@ import {
   dayRange,
   describeSchedule,
   digestActivity,
+  appInfo,
   formatWhen,
+  midLine,
   handoffFor,
   mayRun,
   nextRuns,
@@ -168,6 +170,12 @@ describe("schedules", () => {
     expect(describeSchedule({ kind: "minutes", every: 1 })).toBe("Every minute");
     expect(describeSchedule({ kind: "days", at: "17:00", days: [5] })).toBe("Fridays 17:00");
     expect(describeSchedule({ kind: "weekdays", at: "08:30" })).toBe("Weekdays 08:30");
+  });
+  it("has no capital in the middle of a line, except for a day's own name", () => {
+    expect(["Today 08:30", "Tomorrow 17:00", "Fri 17:00", "Sun 4 Jan 09:00"].map(midLine)).toEqual(["today 08:30", "tomorrow 17:00", "Fri 17:00", "Sun 4 Jan 09:00"]);
+  });
+  it("calls the everyday apps what Mini calls them", () => {
+    expect(["dev.mini.files", "dev.mini.checkin", "dev.mini.sysmon"].map((id) => appInfo(id).name)).toEqual(["Files", "Check-ins", "System Monitor"]);
   });
   it("previews the next runs like the host computes them", () => {
     expect(nextRuns({ kind: "minutes", every: 5 }, 0, MON + 30_000)).toEqual([MON + 300_000, MON + 600_000, MON + 900_000]);

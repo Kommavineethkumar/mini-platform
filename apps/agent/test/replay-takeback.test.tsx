@@ -217,7 +217,7 @@ describe("Replay: take back this step", () => {
     files.set("src/a.ts", "v2 and a hand edit");
     await click(inPanel("Take back this step"));
     await settleUntil(() => !!panel()?.textContent?.includes("stays as it is"));
-    expect(panel()?.textContent).toContain("src/a.ts: stays as it is. It was changed after this step.");
+    expect(panel()?.textContent).toContain("src/a.ts: stays as it is. It was changed later.");
     expect(panel()?.textContent).toContain("Nothing this step changed can go back on its own.");
     expect(inPanel("Take back 1 file")).toBeFalsy();
     expect(writes).toEqual([]);

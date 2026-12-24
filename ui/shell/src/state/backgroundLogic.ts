@@ -51,7 +51,7 @@ export function backgroundOf(body: unknown): BackgroundInfo {
 }
 
 export const LOCKED_MESSAGE = "Your organization has turned off background Mini, so Mini quits with its last window and does not start at login.";
-export const NOT_DESKTOP_MESSAGE = "Background Mini belongs to the Mini desktop app. This Mini runs without a window.";
+export const NOT_DESKTOP_MESSAGE = "Works only in the Mini app. This Mini is open in a browser.";
 export const DOCK_HELP = "On a Mac, the Dock icon hides while no window is open and comes back with the next one. Click the menu-bar icon or open Mini again to bring a window back.";
 export const WHAT_KEEPS_RUNNING = "Routines, background services, widget data and activities keep running, and notifications still reach your computer. The icon menu shows counts only, never the content of anything, and shows even less while Mini is locked.";
 
@@ -110,7 +110,7 @@ export function islandView(info: BackgroundInfo): ToggleView | undefined {
 }
 
 /** "Paused until 14:30" under the pause control, or undefined when background work is running. */
-export function pauseLine(info: BackgroundInfo, now = Date.now(), fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })): string | undefined {
+export function pauseLine(info: BackgroundInfo, now = Date.now(), fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })): string | undefined {
   if (info.pausedUntil === null || info.pausedUntil <= now) return undefined;
   return `Background work is paused until ${fmt(info.pausedUntil)}. Routines skip their turns and background services are stopped.`;
 }

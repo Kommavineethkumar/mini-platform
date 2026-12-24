@@ -164,7 +164,7 @@ try {
   await lab("tape", {
     present: () => paletteHas("Rewind the desk"),
     act: async () => {
-      await paletteRun("Tape");
+      await paletteRun("Desk history");
       await until("the Tape panel in the sidebar", () => shown(".tp-head, [data-testid='time-ribbon']"));
       const kept = await page.evaluate(() => localStorage.getItem("mini.deskTape.v1"));
       expect(kept === null || !/password|token=/.test(kept), "the stored film holds something it should not");
@@ -294,7 +294,7 @@ try {
 
   // leash: the switch is the host's own gate (labs.leash); a proposal itself needs a streak of real approved agent runs.
   if (!only.length || only.includes("leash")) {
-    await check("leash: off, no proposal strip on the Requests page or in the Trust ledger", async () => {
+    await check("leash: off, no proposal strip on the Requests page or in What you've allowed", async () => {
       await setLab("leash", false);
       expect(!(await shown(".ls-strip")), "a proposal strip shows with the lab off");
     });

@@ -4,8 +4,8 @@
    something is picked the icon moves over to stand beside it. */
 .file-row.pickable { position: relative; }
 .pick-box { position: absolute; left: 0; top: 0; bottom: 0; width: 30px; display: grid; place-items: center; opacity: 0; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
-.pick-box > i { width: 16px; height: 16px; display: grid; place-items: center; border-radius: var(--r-xs); background: var(--ground); box-shadow: inset 0 0 0 1.5px var(--hair3); /* style-ok: the ring of the kit check box */ }
-.pick-box:hover > i { box-shadow: inset 0 0 0 1.5px var(--muted); /* style-ok: the ring of the kit check box */ }
+.pick-box > i { width: 16px; height: 16px; display: grid; place-items: center; border-radius: var(--r-xs); background: var(--ground); box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); /* style-ok: the ring of the kit check box */ }
+.pick-box:hover > i { box-shadow: inset 0 0 0 var(--bw-md) var(--muted); /* style-ok: the ring of the kit check box */ }
 .pick-box[data-picked] > i { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 .file-row.pickable:hover .pick-box, .file-row.pickable:focus-visible .pick-box, .file-row.pickable.at-cursor .pick-box, .picking .file-row.pickable .pick-box { opacity: 1; }
 .file-row.pickable:hover > .ficon, .file-row.pickable:focus-visible > .ficon, .file-row.pickable.at-cursor > .ficon { visibility: hidden; }
@@ -36,10 +36,15 @@
 /* A workspace's name can be long: it is cut, and its title has it whole. */
 .pick-acts .pick-share { max-width: 100%; }
 .pick-share > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 340px) { .pick-acts { display: grid; grid-template-columns: 1fr 1fr; } .pick-acts .pick-share { grid-column: 1 / -1; } }
+@container (max-width: 340px) { .pick-acts { display: grid; grid-template-columns: 1fr 1fr; } .pick-acts .pick-share, .pick-acts .pick-wide { grid-column: 1 / -1; } }
 .pick-result { align-items: flex-start; }
 .pick-result > svg { margin-top: var(--sp-15); }
-.pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
+.pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: var(--lh); overflow-wrap: anywhere; }
+/* With somewhere to go beside its Undo, the words have the first line to themselves. */
+.pick-result.wide { flex-wrap: wrap; }
+.pick-result.wide > .pick-grow { flex: 1 0 calc(100% - 64px); }
+.pick-result.wide > .btn { order: 1; }
+.pick-result.wide > .btn:first-of-type { margin-left: var(--sp-5); }
 .pick-failed { margin: 0 0 var(--sp-05) var(--sp-5); max-height: 9rem; overflow: auto; color: var(--ink2); }
 /* Mini's own fold (.set-disc), not the browser's triangle. */
 .pick-failed > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); cursor: default; border-radius: var(--r-xs); }
@@ -49,7 +54,7 @@
 .pick-failed > summary:focus-visible { outline-offset: -2px; } /* inside: the list clips what stands outside it */
 .pick-failed > summary:hover { color: var(--ink); }
 .pick-failed ul { margin: var(--sp-05) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
-.pick-failed li { overflow-wrap: anywhere; line-height: 1.4; }
+.pick-failed li { overflow-wrap: anywhere; line-height: var(--lh); }
 .pick-failed li strong { font-weight: var(--fw-medium); color: var(--ink); }
 
 /* The folder chooser: a picked folder is listed, but it cannot be entered. */
@@ -60,7 +65,7 @@
 .pick-fields > .mini-seg, .pick-way { align-self: flex-start; }
 .pick-names > p { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); }
 .pick-names ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--hair); }
-.pick-names li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); line-height: 1.4; content-visibility: auto; contain-intrinsic-size: auto 32px; }
+.pick-names li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: var(--sp-2); align-items: baseline; padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh); content-visibility: auto; contain-intrinsic-size: auto 32px; }
 .pick-old { color: var(--muted); overflow-wrap: anywhere; }
 .pick-new { color: var(--ink); overflow-wrap: anywhere; }
 .pick-names .same .pick-new { color: var(--muted); }

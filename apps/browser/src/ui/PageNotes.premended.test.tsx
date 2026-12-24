@@ -98,8 +98,8 @@ describe("a page that did not open, with Pre-mended on", () => {
   it("with the lab off, keeps today's card", async () => {
     await mount(h(FailedNote, { failed: "Could not open https://x.test/: net::ERR_NAME_NOT_RESOLVED", url: "https://x.test/", offerBuiltIn: false, onRetry: () => {}, onBuiltIn: () => {} }));
     expect(document.querySelector(".premended")).toBeNull();
-    expect(document.body.textContent).toContain("This page didn't open");
-    expect(document.body.textContent).toContain("net::ERR_NAME_NOT_RESOLVED");
+    expect(document.body.textContent).toContain("x.test can’t be found");
+    expect(document.querySelector("details code")?.textContent).toContain("net::ERR_NAME_NOT_RESOLVED");
   });
 });
 

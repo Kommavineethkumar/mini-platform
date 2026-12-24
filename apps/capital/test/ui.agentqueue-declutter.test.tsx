@@ -17,7 +17,7 @@ afterEach(() => { render(null, host); });
 describe("Capital Agent queue, decluttered", () => {
   it("shows a queued task in words, with Hand to Agent", async () => {
     await act(() => render(view([{ id: "t1", title: "Sort mail", status: "queued" }]), host));
-    expect(row()?.querySelector("p")?.textContent).toBe("Queued");
+    expect(row()?.querySelector("p")?.textContent).toBe("Waiting");
     expect(row()?.querySelector("button")?.textContent).toBe("Hand to Agent");
   });
 

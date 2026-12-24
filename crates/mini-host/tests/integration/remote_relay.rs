@@ -1,4 +1,4 @@
-use axum::extract::Path;
+use axum::extract::{DefaultBodyLimit, Path};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use mini_contract::{
@@ -423,7 +423,9 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
                         }))
                     }
                 }
-            }),
+            })
+            // The limits a real portal has; the default is smaller than the phone's own files.
+            .layer(DefaultBodyLimit::max(mini_portal::relay::MAX_CREATE_SESSION_BODY_BYTES)),
         )
         .route(
             "/portal/v1/relay/sessions/{id}/state",
@@ -445,7 +447,8 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
                         }))
                     }
                 }
-            }),
+            })
+            .layer(DefaultBodyLimit::max(mini_portal::relay::MAX_STATE_BODY_BYTES)),
         )
         .route(
             "/portal/v1/relay/sessions/{id}/host/poll",

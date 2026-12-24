@@ -76,7 +76,7 @@ function trimEnd(text: string, wrap: string): string {
 }
 
 /** The address `text` stands for when it can be opened from notes, or null. `before` is the character written just before it. */
-function openable(text: string, before: string | undefined): URL | null {
+export function openable(text: string, before?: string): URL | null {
   // `[https://a.example/?x=1](https://a.example/?x=1)`: the first address is the one that was written out.
   const cut = before === "[" ? text.indexOf("](") : -1;
   const url = trimEnd(cut >= 0 ? text.slice(0, cut) : text, before === "*" || before === "_" || before === "~" ? before : "");

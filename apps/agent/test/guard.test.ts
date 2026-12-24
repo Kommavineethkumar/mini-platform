@@ -41,7 +41,7 @@ describe("prompt-injection guard (H7)", () => {
     expect(p.modes).toEqual(["full", "ask"]);
     expect(r.run.mode).toBe("ask");
     expect(r.run.guard).toMatchObject({ flagged: true, downgradedFrom: "full", source: "a.example" });
-    expect(r.run.segments.some((s) => s.type === "notice" && s.kind === "guard" && /Full to Ask/.test(s.text))).toBe(true);
+    expect(r.run.segments.some((s) => s.type === "notice" && s.kind === "guard" && /^A page on a\.example tried .* asks you before each change/.test(s.text))).toBe(true);
     // the model saw the page as untrusted data with a warning, not as part of the conversation
     const seen = resultText(p.requests[1].messages.at(-1)!);
     expect(seen).toContain('<untrusted source="a.example"');

@@ -42,7 +42,7 @@ describe("botStateLine", () => {
   it("says a resting bot is ready, and that a bot that never ran has no runs yet", () => {
     expect(line(view())).toBe("Ready");
     expect(line(view(), bot({ lastStatus: "stopped" }))).toBe("Ready");
-    expect(line(view(), bot({ lastStatus: undefined }))).toBe("No runs yet");
+    expect(line(view(), bot({ lastStatus: undefined }))).toBe("New");
     // Started fresh: the open chat has no run of its own, but the bot has run before (its earlier chat is filed).
     expect(line(view(), bot({ lastStatus: undefined, freshAt: 5 }))).toBe("Ready");
   });
@@ -119,7 +119,7 @@ describe("runStartedBy", () => {
     expect(runStartedBy(run({ triggerSource: "queued:q9" }), {})).toBe("Started from the request queue");
     expect(runStartedBy(run({ triggerSource: "deadletter:d9" }), {})).toBe("Retry of a failed run");
     expect(runStartedBy(run({ triggerSource: "replay:f9" }), {})).toBe("Replay of an earlier trigger");
-    expect(runStartedBy(run({ triggerSource: "playground" }), {})).toBe("Tried out in Bot Studio");
+    expect(runStartedBy(run({ triggerSource: "playground" }), {})).toBe("Tried out in the bot's settings");
     expect(runStartedBy(run({ triggerSource: "test" }), {})).toBe("Run as a test");
   });
 

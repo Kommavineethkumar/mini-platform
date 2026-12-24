@@ -1,0 +1,117 @@
+// @vitest-environment happy-dom
+// Settings › Labs, the Coding set: one press turns its switches the way a press on each would, one Undo puts them back, and a
+// switch in the set and the same switch in its app's group are one.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { api, HostError } from "../../api/client";
+import { EDITOR_APP, FILES_APP, TERMINAL_APP, labById, type LabId } from "../../state/labs";
+import { LAB_SETS } from "../../state/labSets";
+import { apps, boot } from "../../state/store";
+import { Labs, labRowId, openLabGroups } from "./Labs";
+import { searchSettings } from "./search";
+
+vi.mock("../../state/updates", async (real) => ({ ...(await real<typeof import("../../state/updates")>()), refreshUpdates: vi.fn(async () => {}) }));
+
+let root: HTMLElement, perApp: Record<string, Record<string, unknown>>;
+let refuse: (app: string, key: string) => Error | null;
+const props = { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() };
+const app = (id: string) => ({ id, version: "1", manifest: { name: id }, enabled: true }) as never;
+const settle = async () => { for (let i = 0; i < 40; i++) await act(async () => { await Promise.resolve(); }); };
+const mount = async () => { act(() => render(h(Labs, props), root)); await settle(); };
+function must<T>(found: T | null | undefined, what: string): T { if (found == null) throw new Error(`missing: ${what}`); return found; }
+const coding = must(LAB_SETS.find((s) => s.id === "coding"), "the set");
+const head = () => must(root.querySelector<HTMLElement>('[data-setting="labs-set-coding"]'), "the set's row");
+const inSet = () => must(root.querySelector<HTMLDetailsElement>('details[data-more="labs-set-coding"]'), "its switches");
+const button = (name: string) => [...head().querySelectorAll("button")].find((b) => b.textContent === name);
+const press = async (name: string) => { act(() => must(button(name), name).click()); await settle(); };
+const name = (id: LabId) => must(labById(id), id).name;
+const switchOf = (where: ParentNode, id: LabId) => must(where.querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${name(id)}"]`), id);
+const keysOn = () => Object.values(perApp).flatMap((s) => Object.keys(s).filter((k) => s[k] === true)).sort();
+const allKeys = coding.labs.map((id) => must(labById(id), id).switch.key).sort();
+
+beforeEach(() => {
+  root = document.body.appendChild(document.createElement("div"));
+  perApp = { [TERMINAL_APP]: {}, [EDITOR_APP]: {}, [FILES_APP]: {} };
+  refuse = () => null;
+  apps.value = [app(TERMINAL_APP), app(EDITOR_APP), app(FILES_APP)];
+  boot.value = { state: "ready" } as never;
+  props.toast.mockClear(); localStorage.clear(); openLabGroups.value = new Set();
+  vi.spyOn(api, "coreSettings").mockResolvedValue({});
+  vi.spyOn(api, "settings").mockImplementation(async (id) => structuredClone(must(perApp[id], id)));
+  vi.spyOn(api, "saveSettings").mockImplementation(async (id, patch) => {
+    const no = refuse(id, Object.keys(patch as object)[0] ?? "");
+    if (no) throw no;
+    Object.assign(must(perApp[id], id), patch); return {} as never;
+  });
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); });
+
+it("holds ten switches from three apps, in one row that says what they give and how many are on", async () => {
+  perApp[EDITOR_APP] = { labsCommit: true, labsRun: true };
+  await mount();
+  expect(coding.labs).toHaveLength(10);
+  expect(head().textContent).toContain(coding.gives);
+  expect(head().textContent).toContain("2 of 10 on.");
+  expect(inSet().open).toBe(false);
+  expect(inSet().querySelectorAll('[role="switch"]')).toHaveLength(10);
+});
+
+it("turns on what is off, says so once, and one Undo leaves the ones that were on", async () => {
+  perApp[EDITOR_APP] = { labsCommit: true };
+  await mount();
+  await press("Turn on all");
+  expect(keysOn()).toEqual(allKeys);
+  expect(head().textContent).toContain("10 of 10 on.");
+  expect(button("Turn on all")).toBeUndefined();
+  expect(props.toast).toHaveBeenCalledTimes(1);
+  const [text, action] = must(props.toast.mock.lastCall, "a notice") as [string, { label: string; run: () => void }];
+  expect([text, action.label]).toEqual(["Coding: 9 switches on.", "Undo"]);
+  act(() => action.run()); await settle();
+  expect(keysOn()).toEqual(["labsCommit"]);
+  expect(head().textContent).toContain("1 of 10 on.");
+});
+
+it("turns all of them off", async () => {
+  perApp[TERMINAL_APP] = { labsScripts: true, labsAfterFail: true };
+  await mount();
+  await press("Turn off all");
+  expect(keysOn()).toEqual([]);
+  expect(button("Turn off all")).toBeUndefined();
+});
+
+it("is the same switch as in the app's own group, whichever is pressed", async () => {
+  await mount();
+  const own = () => must(root.querySelector(`[data-setting="${labRowId("runerrors")}"]`), "its own row");
+  act(() => switchOf(inSet(), "runerrors").click()); await settle();
+  expect(switchOf(own(), "runerrors").getAttribute("aria-checked")).toBe("true");
+  act(() => switchOf(own(), "runerrors").click()); await settle();
+  expect(switchOf(inSet(), "runerrors").getAttribute("aria-checked")).toBe("false");
+});
+
+it("opens its switches when one could not be turned on, and says how many", async () => {
+  refuse = (_, key) => (key === "labsGitMarks" ? new HostError(400, { code: "invalid_input", message: "Unknown setting labsGitMarks." } as never) : null);
+  await mount();
+  await press("Turn on all");
+  expect(props.toast.mock.lastCall?.[0]).toBe("Coding: 9 switches on. 1 switch could not be turned on. Its row says why.");
+  expect(inSet().open).toBe(true);
+  expect(inSet().textContent).toContain("This needs a newer");
+});
+
+it("leaves out an app that is not here, and says which", async () => {
+  apps.value = [app(TERMINAL_APP), app(EDITOR_APP)];
+  await mount();
+  expect(head().textContent).toContain("Some need Files, which is not available here.");
+  await press("Turn on all");
+  expect(keysOn()).toEqual(allKeys.filter((k) => k !== "labsGitMarks"));
+  expect(button("Turn on all")).toBeUndefined();
+});
+
+it("is found by \"coding\", in Settings search and in the page's own field", async () => {
+  expect(searchSettings([{ value: "labs", label: "Labs", icon: "gear" }], "coding")[0]).toMatchObject({ row: "labs-set-coding" });
+  await mount();
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find a switch"]'), "the field");
+  act(() => { field.value = "coding"; field.dispatchEvent(new Event("input", { bubbles: true })); }); await settle();
+  expect(head().textContent).toContain("0 of 10 on.");
+  expect(root.textContent).not.toContain("No switches match");
+});

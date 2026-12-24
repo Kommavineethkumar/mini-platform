@@ -17,7 +17,7 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
   const [writing, setWriting] = useState<Writing | null>(null), [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [problem, setProblem] = useState<string | null>(null), [undo, setUndo] = useState<{ id: string; title: string } | null>(null);
   const [showRemoved, setShowRemoved] = useState(false), [heard, setHeard] = useState("");
-  const root = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null), busy = useRef(new Set<string>()), composing = useRef(false);
+  const root = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null), busy = useRef(new Map<string, Promise<string | null>>()), saving = useRef(false), composing = useRef(false);
   const { focus, focusOn } = useFocusNext(root);
   useListMotion(list, lines.map(l => l.id));
   const latest = useRef(lines);
@@ -42,9 +42,10 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
 
   const act = async (id: string, go: () => Promise<string | null>): Promise<boolean> => {
     if (busy.current.has(id)) return false;
-    busy.current.add(id);
     setProblem(null); setHeard("");
-    const failed = await go().finally(() => busy.current.delete(id));
+    const going = go().finally(() => busy.current.delete(id));
+    busy.current.set(id, going);
+    const failed = await going;
     if (failed) { focus.current = null; setProblem(failed); }
     return !failed;
   };
@@ -56,10 +57,14 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
   };
   const stop = (id: string) => { focusOn(`${row(id)} .sign-more button`, true); setWriting(null); };
   const save = async (l: Line) => {
-    if (!writing || composing.current || (writing.what === "words" && !writing.text.trim())) return;
+    if (!writing || saving.current || composing.current || (writing.what === "words" && !writing.text.trim())) return;
     const { what, text, seq } = writing;
     if (what === "words" && text.trim() === l.title) { stop(l.id); return; }
-    if (await act(l.id, () => what === "words" ? signs.rename({ id: l.id, seq }, text) : signs.say(l, "not_ready", text))) stop(l.id);
+    // What was pressed on this line just before is still on its way: written words wait for it, they are never dropped.
+    saving.current = true;
+    await busy.current.get(l.id)?.catch(() => {});
+    const saved = await act(l.id, () => what === "words" ? signs.rename({ id: l.id, seq }, text) : signs.say(l, "not_ready", text)).finally(() => { saving.current = false; });
+    if (saved) stop(l.id);
     // Read again before trying once more: from here on it is the line as it now reads.
     else setWriting(w => w && { ...w, seq: latest.current.find(x => x.id === l.id)?.seq ?? w.seq });
   };
@@ -83,7 +88,7 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
       <div class="sign-words">
         <span class="sign-title" dir="auto">{l.title}</span>
         {l.said.map(s => <span key={s.key} class="sign-said" data-say={s.counts ? s.say : undefined}>
-          {s.counts && <Icon name={s.say === "signed" ? "check" : "flag"} size={13} />}
+          {s.counts && <Icon name={s.say === "signed" ? "check" : "flag"} size={14} />}
           <span dir="auto">{saidWords(s)}, <time dateTime={new Date(s.at).toISOString()} title={new Date(s.at).toLocaleString()}>{signedWhen(s.at, now)}</time>{s.waiting && signs.offline ? ". Not sent yet" : ""}</span>
         </span>)}
         {!l.said.some(s => s.counts) && <span class="muted sign-open">{l.said.length ? "The words have changed since, so it needs a new sign-off" : "Waiting for a sign-off"}{l.waiting && signs.offline ? ". Not sent yet" : ""}</span>}
@@ -111,10 +116,10 @@ export function SignoffList({ signs }: { signs: SharedSigns }) {
     {signs.ready && !lines.length && <p class="muted">{canWrite ? `Nothing to sign yet. Add what has to be checked before this release. Everyone in ${place} sees it and can sign.` : "Nothing to sign yet."}</p>}
     {lines.length > 0 && <ul class="signs-list" ref={list} aria-label="Checklist">{lines.map(lineRow)}</ul>}
     {menu && chosen && canWrite && <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for “${chosen.title}”`} onClose={() => setMenu(null)}>
-      {!(chosenMine?.counts && chosenMine.say === "not_ready") && <MenuItem onClick={() => begin(chosen, "reason")}>Say it is not ready</MenuItem>}
-      {chosenMine && !chosenMine.counts && <MenuItem onClick={() => { setMenu(null); focusOn(`${row(chosen.id)} button`, true); void act(chosen.id, () => signs.takeBack(chosen)); }}>Take back what you said before</MenuItem>}
-      <MenuItem onClick={() => begin(chosen, "words")}>Change the words</MenuItem>
-      <MenuItem onClick={() => void remove(chosen)}>Remove for everyone</MenuItem>
+      {!(chosenMine?.counts && chosenMine.say === "not_ready") && <MenuItem icon="flag" onClick={() => begin(chosen, "reason")}>Say it is not ready</MenuItem>}
+      {chosenMine && !chosenMine.counts && <MenuItem icon="undo" onClick={() => { setMenu(null); focusOn(`${row(chosen.id)} button`, true); void act(chosen.id, () => signs.takeBack(chosen)); }}>Take back what you said before</MenuItem>}
+      <MenuItem icon="edit" onClick={() => begin(chosen, "words")}>Change the words</MenuItem>
+      <MenuItem icon="trash" onClick={() => void remove(chosen)}>Remove for everyone</MenuItem>
     </Popover>}
     {undo && canWrite && removed.some(r => r.id === undo.id) && <p class="sign-undo muted" role="status">Removed “{undo.title}” for everyone. <LinkButton onClick={() => void putBack(undo.id)}>Undo</LinkButton></p>}
     <ErrorNote error={problem ?? signs.lost} />

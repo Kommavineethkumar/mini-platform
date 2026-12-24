@@ -58,9 +58,8 @@ export function teamNet() {
   return net;
 }
 
-/** A `mini.collab` for one device. A personal scope keeps its rooms on that device, as the SDK does. */
-export function device(net: ReturnType<typeof teamNet>, scope: CollabScope) {
-  const store = new Map<string, unknown>();
+/** A `mini.collab` for one device. A personal scope keeps its rooms on that device (in `store`), as the SDK does. */
+export function device(net: ReturnType<typeof teamNet>, scope: CollabScope, store = new Map<string, unknown>()) {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   let show: (visible: boolean) => void = () => {};
   const kv = {

@@ -6,11 +6,12 @@
 // panel only hides buttons the reader cannot use.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
+import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago, useTeamWords } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
 import { dayLabel } from "./plan";
 import type { BoardApi } from "./portal";
+import { pickName } from "./boardPeople";
 import { draftFrom, isDecision, versionState, workDecisionState } from "./decisions";
 import type { DecisionEvidenceView, DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "./decisions";
 import { confirmedAffectedWork, decisionImpactBinding, decisionImpactScope, type DecisionImpactBinding, type DecisionImpactScope, type ImpactWork } from "./decisionImpact";
@@ -33,10 +34,11 @@ function Evidence({ items }: { items: DecisionEvidenceView[] }) {
 }
 
 function VersionBody({ v }: { v: DecisionVersion }) {
+  const mark = useTeamWords(mini.words), seen = new Set<string>();
   return (
     <div class="dr-body">
-      <div><b>{v.outcome}</b></div>
-      {v.rationale && <div class="dr-rationale">{v.rationale}</div>}
+      <div><b>{mark(v.outcome, seen)}</b></div>
+      {v.rationale && <div class="dr-rationale">{mark(v.rationale, seen)}</div>}
       <div class="muted">Owner {v.owner.name} · written by {v.createdBy.name} {ago(v.createdAt)}{v.reviewDate ? ` · review by ${fullDay(v.reviewDate)}` : ""}</div>
       <Evidence items={v.evidence} />
     </div>
@@ -351,7 +353,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
             onCompositionStart={() => beginText("rationale")} onCompositionEnd={e => finishText("rationale", e.currentTarget.value)} onInput={(e) => editDraft(d => ({ ...d, rationale: (e.target as HTMLTextAreaElement).value }))} />
           <label class="lbl" for="dr-owner">Owner</label>
           <select id="dr-owner" class="inp" disabled={busy} value={draft.ownerId} onChange={(e) => editDraft(d => ({ ...d, ownerId: (e.target as HTMLSelectElement).value }))}>
-            {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
+            {people.map((p) => <option key={p.id} value={p.id}>{pickName(p, meId)}</option>)}
           </select>
           <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} disabled={busy} onInput={(v) => editDraft(d => ({ ...d, reviewDate: v || null }))} />
           {(evidenceChoices.length > 0 || unavailableEvidence.length > 0) && (

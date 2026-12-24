@@ -516,7 +516,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
               if (action) { e.preventDefault(); if (!e.repeat) run(action); }
             }} />
           <p class="annot-hint">
-            <Kbd>{formatShortcut("Enter")}</Kbd> send now · <Kbd>{formatShortcut("Mod+Enter")}</Kbd> queue · <Kbd>{formatShortcut("Mod+Shift+Enter")}</Kbd> add to chat
+            {/* Each key keeps its words, and its dot ends the line instead of starting the next. */}
+            <span><Kbd>{formatShortcut("Enter")}</Kbd> send now ·</span> <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> queue ·</span> <span><Kbd>{formatShortcut("Mod+Shift+Enter")}</Kbd> add to chat</span>
           </p>
           {(appending || appendMessage) && <p class="annot-hint" role="status">{appending ? "Saving this annotation on this device…" : appendMessage}</p>}
           <div class="annot-actions">

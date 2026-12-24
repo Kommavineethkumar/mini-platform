@@ -8,7 +8,7 @@
 // not declare shows nothing (it would not run either: runWidgetButton).
 import "./widgetView.css";
 import { useId } from "preact/hooks";
-import { RedactedBody, WidgetBody, plainLines, sparkPath, type WgData, type WgSize } from "@mini/kit";
+import { RedactedBody, WidgetBody, plainLines, sparkPath, type WgData, type WgSize, type WgUnfold } from "@mini/kit";
 import type { WidgetData, WidgetItem } from "@mini/types";
 import { lockLines } from "../state/lockWidgets";
 import { schemaToFields } from "../state/schema";
@@ -30,6 +30,8 @@ export interface WidgetViewProps {
   onAction?: (action: NonNullable<WidgetItem["action"]>) => unknown;
   /** The widget's app id: its buttons then show their `mini call` line while ⌥ is held (Copy as call). */
   app?: string;
+  /** Rows held back are a button ("Show 3 more") that shows them. */
+  unfold?: WgUnfold;
 }
 
 /** The `mini call` line of a widget button's action, from the catalog of `appId` (placeholders only), or null when its app does not declare it. */
@@ -41,7 +43,7 @@ export function widgetCallLine(appId: string, actionId: string): ScopedCall | nu
 export function WidgetView(p: WidgetViewProps) {
   const id = `wg-call-${useId()}`;
   const act = p.interactive ? { open: p.onOpen as ((t: unknown) => void) | undefined, run: p.onAction as ((a: unknown) => unknown) | undefined } : undefined;
-  const body = <WidgetBody data={p.data as unknown as WgData} rows={p.rows ?? 3} size={p.size} act={act} />;
+  const body = <WidgetBody data={p.data as unknown as WgData} rows={p.rows ?? 3} size={p.size} act={act} unfold={act && p.unfold} />;
   const app = p.app;
   if (!act?.run || !app) return body;
   const callFor = (el: HTMLElement) => (el.dataset.wact ? widgetCallLine(app, el.dataset.wact) : null);

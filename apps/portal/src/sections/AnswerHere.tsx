@@ -4,17 +4,17 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { canWrite, outsideHosts } from "@mini/sdk/conversations";
-import { addressParts, userAddress, type Conversation, type OrgNotification } from "@mini/types";
-import { takeBody } from "@mini/briefs/handover";
+import { canWrite } from "@mini/sdk/conversations";
+import { addressParts, userAddress, type OrgNotification } from "@mini/types";
+import { clip } from "@mini/briefs/answer";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
 import { useResource } from "../kitx";
 import { useSession, type Session } from "../session";
 import { bare } from "../util";
 import { isWaiting, type NeedItem } from "../whatNeedsMe";
-import { handed, mayDecideTask, mayWriteMessages, mayWriteTasks, mentioned, readable, replyBody, replyProblem } from "../answerHere";
-import { answerAt, begin, checkAnswer, finish, sendAnswer, setAnswer, useAnswer, type Answer } from "../answerStore";
+import { handed, handedWords, mayDecideTask, mayWriteMessages, mayWriteTasks, mentioned, readable, readersOf, replyBody, replyProblem } from "../answerHere";
+import { begin, checkAnswer, finish, sendAnswer, setAnswer, takeTask, useAnswer, type Answer } from "@mini/briefs/answer-store";
 import { Actions, Done, SayBox, answerKey, busy, holds, meOf, useFollow, useKeep, type Draw } from "./answerParts";
 import { commentPorts, namesOf } from "./answerPorts";
 import { TaskApproval } from "./TaskApproval";
@@ -56,7 +56,6 @@ function useMarkRead({ it, mark }: Pick<RowProps, "it" | "mark">, a: Answer, fai
   }, [a.phase, id, readAt]);
 }
 
-const clip = (text: string) => { const c = Array.from(text.replace(/\s+/g, " ").trim()); return c.length > 140 ? `${c.slice(0, 140).join("")}…` : c.join(""); };
 const replyLabel = (n: OrgNotification) => `Reply to ${n.sender}${n.title ? ` in ${n.title}` : ""}`;
 const REPLIED = "Your reply was sent, but Mini could not mark this item as read.";
 
@@ -105,14 +104,8 @@ async function readMessage(s: Session, n: Extract<OrgNotification, { kind: "mess
     const said = rows.find(m => !m.pending && m.id === n.messageId);
     // Also one that still waits for the connection, or was sent from another screen.
     const mine = rows.filter(m => m.replyTo === n.messageId && (m.pending || m.from === me)).at(-1);
-    return { may: !!me && canWrite(conv, me), reads: readersOf(conv, n), quote: said && said.body !== n.body ? said.body : undefined, mine: mine?.body };
+    return { may: !!me && canWrite(conv, me), reads: readersOf(conv, n.sender), quote: said && said.body !== n.body ? said.body : undefined, mine: mine?.body };
   } finally { handle.close(); }
-}
-function readersOf(conv: Conversation, n: OrgNotification): string {
-  const hosts = outsideHosts(conv.members);
-  const who = conv.kind === "dm" ? `${n.sender} reads it in your direct messages.`
-    : `Everyone in ${conv.kind === "mail" ? "this mail" : conv.title?.trim() || "this channel"} can read it.`;
-  return hosts.length ? `${who} It also goes to ${hosts.join(", ")}.` : who;
 }
 
 /** One message with an id of its own, so the queue that carries it over a lost connection can never deliver it twice. */
@@ -173,23 +166,10 @@ function HandedToMe({ it, n, s, mark, reading, keep, done, children }: RowProps 
   const whom = asking.current;
   const markRead = <Button size="sm" disabled={reading} onClick={() => { mark(n.id, "Could not mark this item as read. Try again.", it.also); }}>Mark as read</Button>;
 
-  const have = async () => {
+  const have = () => {
     if (!giver) return;
     pressed();
-    if (!begin(take)) return;
-    // The task may have moved on since it was drawn: read it again before telling anybody.
-    let fresh: Awaited<ReturnType<typeof t.read>>;
-    try { fresh = await api.withFreshPortalReads(() => t.read(n.taskId)); } catch (e) {
-      setAnswer(take, { phase: "idle", notice: `Nothing was sent. ${toPortalError(e).message}` });
-      return;
-    }
-    read.set(fresh);
-    const state = look(fresh);
-    // A try whose answer was lost earlier is there after all.
-    if (state.kind === "yours" && state.taken && answerAt(take).attempt) { finish(take, n.createdAt); return; }
-    setAnswer(take, { phase: "idle" });
-    if (state.kind !== "yours" || state.taken || !state.giver) return;
-    await sendAnswer(take, ports, me, { body: takeBody(state.giver.id), parentId: state.note, known: state.known });
+    void takeTask(take, { read: () => api.withFreshPortalReads(() => t.read(n.taskId)), ports, meId: me, sender: n.sender, givenAt: n.createdAt, done: !!done, seen: (_, r) => read.set(r) });
   };
   if (a.phase === "done" && !q.open && !busy(q)) {
     const word = q.phase === "done" && q.fresh && whom ? `Asked ${whom.giver.name}` : a.fresh || !n.readAt ? "You have this" : "";
@@ -197,23 +177,21 @@ function HandedToMe({ it, n, s, mark, reading, keep, done, children }: RowProps 
   }
   // Nothing to add once it was read and answered, while the task cannot be read, or for a task that is simply due.
   if (!now || (!waiting && !holds(q))) return <>{children({})}</>;
-  const said = now.kind === "finished" ? "You finished this task."
-    : now.kind === "moved" ? (now.holder ? `${now.holder} has this task now.` : "Nobody has this task now.")
-      : now.taken ? "You already said that you have this."
-        : giver ? `“I have this” tells ${giver.name}.` : "";
+  const said = handedWords(now);
   const answerable = !!giver && !yours?.taken;
   return <>{children({
     lines: <>
-      {yours && (yours.stands || yours.next) && <dl class="pt-answer-lines">
+      {yours && (yours.stands || yours.next || yours.know) && <dl class="pt-answer-lines">
         {yours.stands && <div><dt>Where it stands</dt><dd>{yours.stands}</dd></div>}
         {yours.next && <div><dt>What is next</dt><dd>{yours.next}</dd></div>}
+        {yours.know && <div><dt>Good to know</dt><dd>{yours.know}</dd></div>}
       </dl>}
       {said && (!n.readAt || answerable) && <span class="pt-need-due">{said}</span>}
       {a.notice && <span class="pt-answer-notice" role="alert">{a.notice}</span>}
     </>,
     actions: <Actions at={at}>
       {answerable ? (a.phase === "unclear" ? <Button size="sm" onClick={() => void checkAnswer(take, ports, me)}>Check again</Button>
-        : <Button size="sm" disabled={a.phase !== "idle"} busy={a.phase === "sending"} onClick={() => void have()}>I have this</Button>) : !n.readAt && markRead}
+        : <Button size="sm" disabled={a.phase !== "idle"} busy={a.phase === "sending"} onClick={have}>I have this</Button>) : !n.readAt && markRead}
       {answerable && q.phase === "done" && q.fresh ? <Done>Asked {giver.name}</Done>
         : answerable && !q.open && <Button size="sm" kind="ghost" label={`Ask ${giver.name}`} onClick={() => { pressed(); setAnswer(ask, q.phase === "done" ? { ...q, phase: "idle", open: "ask" } : { open: "ask" }); }}>Ask</Button>}
     </Actions>,

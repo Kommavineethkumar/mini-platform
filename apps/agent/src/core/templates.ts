@@ -20,7 +20,7 @@ export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "work", description: "Work: does the job and asks before it changes anything", argumentHint: "[request]", category: "mode" },
   { name: "vibe", description: "Vibe: keeps going in Mini, asks only before something leaves Mini or is deleted", argumentHint: "[request]", category: "mode" },
   { name: "plan", description: "Plan first: investigate read-only and propose a plan to approve", argumentHint: "[what to plan]", category: "mode" },
-  { name: "act", description: "Act: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },
+  { name: "act", description: "Work: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },
   { name: "review", description: "Review read-only and report findings", argumentHint: "[what to review]", category: "mode" },
   { name: "compact", description: "Summarize earlier messages to free up context", argumentHint: "[focus]", category: "context" },
   { name: "fork", description: "Copy this chat into a new one", argumentHint: "[title]", category: "session" },
@@ -164,6 +164,28 @@ export function expandPromptTemplate(body: string, rawArgs: string): string {
 export function findTemplate(name: string, templates: readonly PromptTemplate[] = []): PromptTemplate | undefined {
   const n = name.trim().replace(/^\//, "").toLowerCase();
   return [...templates, ...BUILTIN_TEMPLATES].find((t) => t.name.toLowerCase() === n);
+}
+
+// ---------------------------------------------------------------- saved prompts
+
+/** The words of a saved prompt, as they were kept. */
+export const savedWords = (t: PromptTemplate): string => expandPromptTemplate(t.body, "");
+
+/** The saved prompt that holds this message, if it was kept. */
+export function savedPromptOf(text: string, templates: readonly PromptTemplate[] = []): PromptTemplate | undefined {
+  const words = text.trim();
+  return words ? templates.find((t) => t.saved && savedWords(t) === words) : undefined;
+}
+
+/** A message kept to send again: named after its first words (a number after a name that is taken), its "$" plain text. */
+export function savedPrompt(text: string, taken: readonly string[]): Omit<PromptTemplate, "id" | "createdAt"> {
+  const words = text.trim();
+  const slug = words.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[a-z0-9]+/g)?.slice(0, 4).join("-").slice(0, 34).replace(/-+$/, "") || "prompt";
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  let name = slug;
+  for (let n = 2; used.has(name); n++) name = `${slug}-${n}`;
+  const line = words.replace(/\s+/g, " ");
+  return { name, description: line.length > 100 ? `${line.slice(0, 99).trimEnd()}…` : line, body: words.replace(/\$/g, "$$$$"), saved: true };
 }
 
 // ---------------------------------------------------------------- @ mentions

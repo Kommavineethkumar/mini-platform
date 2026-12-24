@@ -1974,6 +1974,39 @@ the times kept (confirmed Updates only) in `inStep.test.tsx`.
 The end-to-end test is unchanged: the steps are built in each app from the same records it already walks (and checks for names), and
 nothing new crosses between the apps.
 
+## The board comes back
+
+A session put on a board goes on living there: people add stickies to its frames and drag cards from one frame to another. With
+the lab on in both apps, Creative shows that under the session's title and brings it back in one step.
+
+- **Asking.** Creative asks Canvas `board` (`work.feedback.canvas` 1.12, feature `board`) with only the session's id: when the
+  session opens, when the window comes back into focus, and each minute while it has the focus. Only a Canvas that lists `board`
+  is asked. No answer keeps what was last known.
+- **Canvas's answer.** The stickies in that session's newest arrival's frames, on the newest board Canvas can read now: the board
+  open here (shared or a copy), else the shared board read once without being seen (`boardRead.ts`, presence off). A copy that
+  is not open is not read. Each note is its words as a card carries them (one line, without the label word and vote count), the
+  frame's name now, an opaque id (board and sticky, hashed) and when it was last written; newest first, at most 120, fitted to
+  8 KB. Nothing else: no names of people, votes, colours or other shapes; nothing is kept.
+- **What changed.** Creative compares by words with its own people's cards (never an app's card): a sticky whose words no card
+  has is new, in the lane its frame is named for (the first lane when the frame was renamed to something that is not a lane); a
+  card's words in a frame named for another lane is a move. Two notes alike come once. What this device has seen of the session's
+  cards (hashed words) is remembered, so a card deleted or rewritten here is not offered back from the board; what the person
+  did not tick is set aside and not offered again (`mini.creative.boardback.v1`, a few sessions' worth, this device only).
+- **The line.** "From the board · 2 new cards and 1 card moved" with "Bring them in", which opens a small sheet: the new cards as
+  the stickies they were, under "New in Ideas", and each move as its words and "Moved to Shortlist", all ticked. "Bring in 3"
+  writes the ticked ones in one batch (new cards by the person who brings them in, a millisecond apart so they keep the board's
+  order) and offers it back with Undo as one step; "Not now" changes nothing. Someone who can only look sees no line.
+- **Motion.** The line's Canvas mark drops in like a sticky put down when what it says changes; the sheet's notes settle in one
+  after another with a slight tilt that straightens under the pointer; the new cards drop into their lanes and a moved card glows
+  once where it lands. None of it with reduced motion or while the window is hidden.
+- **Lab off.** Either app's `labsTrail` off: nothing is asked or served, and no line shows.
+
+Code: `apps/canvas/src/sessionBack.ts` (`arrivalNotes`, `readSessionBack`) served from `apps/canvas/src/feedbackLink.ts`
+(`sessionBackPane`); `apps/creative/src/fromBoard.ts` (`boardBackPlan`, `bringInOps`, what is remembered), `BoardBack.tsx` and
+`boardBack.css` (`useBoardBack`), mounted in `Session.tsx` under the title; `sdk/js/src/workFeedback.ts` (1.12). Tests:
+`apps/canvas/test/sessionBack.test.tsx`; `apps/creative/test/fromBoard.test.ts`, `boardBack-ui.test.tsx`;
+`sdk/js/test/workFeedback.test.ts`.
+
 ## Choices
 
 - **On the hand-off, not beside it.** The earlier "Carry" attempt had its own format, intent and menu items. Trail is one

@@ -1,6 +1,6 @@
 // First-run step "How should Mini browse?": Built-in (recommended), WebKit where offered, Chromium for developers.
 import type { ComponentChildren } from "preact";
-import { Icon, Pill, Tile, textPx } from "@mini/kit";
+import { Icon, Pill, Tile } from "@mini/kit";
 import { LeadTile } from "../../frame/LeadTile";
 import { googleNotice, type EngineCard } from "../settings/engineLogic";
 
@@ -14,7 +14,7 @@ export function EngineChoice({ card, selected, onPick }: { card: EngineCard; sel
       <LeadTile><Tile icon={icon} size={34} radius={10} /></LeadTile>
       <span class="onb-engine-tx">
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{card.title}</span>
+          <span style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{card.title}</span>
           {card.tag && <Pill kind="ok">{card.tag}</Pill>}
         </span>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{card.sub}</span>
@@ -25,7 +25,7 @@ export function EngineChoice({ card, selected, onPick }: { card: EngineCard; sel
           <Fact icon="cpu">{card.ram}</Fact>
           {card.downloads && !card.disabled && <Fact icon="refresh">Downloads in the background</Fact>}
         </span>
-        {card.disabled && card.reason && <span role="note" class="onb-engine-why" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{card.reason}</span>}
+        {card.disabled && card.reason && <span role="note" class="onb-engine-why" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "flex-start", fontSize: "var(--fs-sm)" }}><span style={{ display: "flex", flex: "none", paddingTop: "var(--sp-05)" }}><Icon name="info" size={12} /></span>{card.reason}</span>}
       </span>
       <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
     </button>

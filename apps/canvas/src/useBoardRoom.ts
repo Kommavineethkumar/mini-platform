@@ -8,12 +8,13 @@ import { CHAT_BOARD_TITLE, isChatBoard } from "./chatBoard";
 import { CANVAS_ROOM, ROOM_MAX, conversion, fullMessage, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import { emptyHistory, validShape, type DocOp, type History, type Shape, type ShapeId } from "./model";
 import { Layout } from "./spatial";
+import { isTeamBoard } from "./teamBoards";
 import type { Mode } from "./tools";
 import { unraf } from "./useDrawLoop";
 
 /** What the hook needs from the app. Refs are shared with it; setters are the app's own state. */
 export interface BoardRoomHost {
-  /** The copy or chat's board to open (a personal room on this device), or null for the shared canvas. */
+  /** The board to open: a copy or a chat's (a personal room on this device), a team board (teamBoards.ts), or null for the shared canvas. */
   copyBoard: string | null;
   /** Waited for before a board opens: a chat's board may be open off screen in this view (chatBoards.ts). */
   makeWay?: (board: string | null) => Promise<void>;
@@ -34,6 +35,8 @@ export interface BoardRoomHost {
   /** End the outgoing presentation without restoring that board's view on its successor. */
   retirePresentation(): void;
   invalidate(): void;
+  /** The team board asked for is not where this view is: in a personal place (`personal`), or the view moved elsewhere. */
+  leaveTeamBoard(personal: boolean): void;
 }
 
 export interface BoardRoomApi {
@@ -105,6 +108,9 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
     const c = hostRef.current.collabApi();
     let opened: { key: string; person?: string; role: string } | undefined;
     let failedOpen = false;
+    // A team board is a room of the place it was asked for in. Anywhere else the same name would be another, empty room.
+    const teamBoard = isTeamBoard(copyBoard), onDevice = copyBoard !== null && !teamBoard;
+    const home = teamBoard ? c?.scope().key : undefined;
     const open = async () => {
       // Nothing is open while this runs (the old room is retired at once below), so a scope change heard
       // before it finishes must open again: it may name the scope the old room had, which no longer says anything.
@@ -115,6 +121,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       const h = hostRef.current;
       if (!c) { h.setError("This version of Mini cannot open a shared board. Update Mini and try again."); return; }
       h.setError(null);
+      if (teamBoard && (c.scope().kind === "personal" || c.scope().key !== home)) { h.leaveTeamBoard(c.scope().kind === "personal" && c.scope().key === home); return; }
       const old = roomRef.current;
       // Withdraw the outgoing presentation while its presence callbacks still use the old room.
       if (old) h.retirePresentation();
@@ -129,18 +136,18 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       h.invalidate();
       try {
         if (h.makeWay && copyBoard) { await h.makeWay(copyBoard); if (gen !== openGen.current) return; }
-        // A copy board is the person's own room on this device, whatever scope the pane is in.
-        const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, copyBoard ? { validate: validShape, scope: "personal" } : { validate: validShape });
+        // A copy board is the person's own room on this device, whatever scope the pane is in. A team board is a room there.
+        const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, onDevice ? { validate: validShape, scope: "personal" } : { validate: validShape });
         if (gen !== openGen.current) { r.close(); return; }
         roomRef.current = r;
-        const s0 = copyBoard ? c.scope() : r.scope;
+        const s0 = onDevice ? c.scope() : r.scope;
         opened = { key: s0.key, person: s0.self?.id, role: s0.role };
         // Before reading: the conversion shows at once, and nothing listens yet to hear it.
         convert(r);
         h.store.current = new Layout(reread(r));
         h.setError(null);
         h.setRoom(r); h.setRoomBoard(copyBoard);
-        try { mini.ui.setTitle("Canvas", isChatBoard(copyBoard) ? CHAT_BOARD_TITLE : copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
+        try { mini.ui.setTitle("Canvas", isChatBoard(copyBoard) ? CHAT_BOARD_TITLE : onDevice ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         h.invalidate();
       } catch (e) {
         if (gen === openGen.current) { failedOpen = true; setCanRetry(true); h.setError(h.explain(e)); }
@@ -149,10 +156,13 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
     const retry = () => { if (failedOpen) void open(); };
     retryOpen.current = retry;
     void open();
+    // A board that did not open while Mini was away opens by itself once it is back.
+    let offBack: (() => void) | undefined;
+    try { offBack = mini.onResync?.(retry); } catch { /* a host without events */ }
     const off = c?.onScope((s) => {
       if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
     });
-    return () => { failedOpen = false; retryOpen.current = undefined; off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
+    return () => { failedOpen = false; retryOpen.current = undefined; off?.(); offBack?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
       // A cancelled frame must not stay booked: the draw loop asks for a new one only when none is pending.
       const req = hostRef.current.frameReq;
       if (req.current) { unraf(req.current); req.current = 0; }

@@ -1,6 +1,6 @@
 // "Search tasks", "Show my open tasks" and "Add a task" in Mini's launcher: the manifest's commands and the screen they answer.
 import { describe, expect, it } from "vitest";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherFilter, type LauncherItem } from "@mini/types/launcher";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { LAUNCHER_TASKS, tasksScreen } from "../src/launcherScreen";
@@ -8,14 +8,14 @@ import { dayString } from "../src/core";
 import type { BoardData, Task } from "../src/core";
 import { ME, columns, fakePortal } from "./fake-portal";
 
-type Screen = { items: LauncherItem[]; empty: { title: string } };
+type Screen = { items: LauncherItem[]; filter: LauncherFilter; empty: { title: string } };
 const checked = (answer: unknown): Screen => {
   expect(checkLauncherScreen(answer)).toBeNull();
   const s = answer as Screen;
   for (const a of s.items.flatMap((i) => i.actions ?? [])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
   return s;
 };
-const screen = async (ctx: Parameters<(typeof worker)["teamboard.launcher.tasks.v1"]>[1], input?: { query?: string; mine?: boolean }) => checked(await worker["teamboard.launcher.tasks.v1"](input, ctx));
+const screen = async (ctx: Parameters<(typeof worker)["teamboard.launcher.tasks.v1"]>[1], input?: { query?: string; mine?: boolean; filter?: string }) => checked(await worker["teamboard.launcher.tasks.v1"](input, ctx));
 const create = worker["teamboard.task.create.v1"];
 const titles = (s: Screen) => s.items.map((i) => i.title);
 const words = (i: LauncherItem | undefined) => i?.actions?.map((a) => a.title);
@@ -33,7 +33,7 @@ describe("Board in the launcher", () => {
     await create({ title: "Fix the ring", notes: "On the login page", due: "2026-02-01", assignee: "me", labels: ["UI"] }, ctx);
     const all = await screen(ctx);
     expect(titles(all)).toEqual(["Fix the ring", "Later", "Shipped"]);
-    expect(all.items[0]).toMatchObject({ subtitle: ME.name, tags: [{ tone: "danger" }, { text: "To do" }], detail: { text: "On the login page" } });
+    expect(all.items[0]).toMatchObject({ subtitle: ME.name, tags: [{ tone: "danger" }, { text: "To do" }], detail: { markdown: "On the login page" } });
     expect(words(all.items[0])).toEqual(["Open task", "Copy title", "Mark done", "Move to Doing"]);
     expect(words(all.items[2])).toEqual(["Open task", "Copy title", "Mark not done"]);
     expect(titles(await screen(ctx, { query: "login" }))).toEqual(["Fix the ring"]);
@@ -50,6 +50,23 @@ describe("Board in the launcher", () => {
     if (done?.do !== "run") throw new Error("Mark done must run an action");
     await worker["teamboard.task.update.v1"](done.input as { id: string }, ctx);
     expect((await screen(ctx, { mine: true })).empty.title).toBe("Nothing assigned to you is open");
+  });
+
+  it("looks in one column when the person chose it, also in what is assigned to them", async () => {
+    const ctx = fakePortal().ctxFor();
+    await create({ title: "Planned", assignee: "me" }, ctx);
+    await create({ title: "Under way", column: "doing", assignee: "me" }, ctx);
+    await create({ title: "Shipped", column: "done" }, ctx);
+    const all = await screen(ctx);
+    expect(all.filter).toEqual({ title: "Column", value: "all", options: [{ value: "all", title: "All columns" }, { value: "column:todo", title: "To do" }, { value: "column:doing", title: "Doing" }, { value: "column:review", title: "Review" }, { value: "column:done", title: "Done" }] });
+    const doing = await screen(ctx, { filter: "column:doing" });
+    expect([titles(doing), doing.filter.value]).toEqual([["Under way"], "column:doing"]);
+    expect((await screen(ctx, { filter: "column:review" })).empty.title).toBe("No tasks in this column");
+    // A column that is gone, or not a choice at all, is all of them.
+    expect((await screen(ctx, { filter: "column:gone" }))).toMatchObject({ filter: { value: "all" }, items: { length: 3 } });
+    const mine = await screen(ctx, { mine: true, filter: "column:todo" });
+    expect(titles(mine)).toEqual(["Planned"]);
+    expect(mine.filter.options.map((o) => o.title)).not.toContain("Done");
   });
 
   it("offers a guest nothing they may not do", async () => {

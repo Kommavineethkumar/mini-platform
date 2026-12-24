@@ -14,3 +14,6 @@ export type RunResult = { ok: true; value: unknown; steps: number } | { ok: fals
 export function safeString(v: unknown): string {
   try { return typeof v === "string" ? v : JSON.stringify(v) ?? String(v); } catch { return Object.prototype.toString.call(v); }
 }
+
+/** What an error says, always as text: a script can put anything in the `message` of an error it throws. */
+export const errorText = (e: unknown): string => safeString(e instanceof Error ? e.message : e);

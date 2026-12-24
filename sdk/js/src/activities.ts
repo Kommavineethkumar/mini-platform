@@ -28,10 +28,12 @@ export interface ActivityAction {
   id: string;
   label: string;
   /**
-   * Proactive activities only (AK18, made by the host from a manifest, never accepted from an app's call): the app action the
-   * shell runs, as the person, when the button is pressed. A presenter never sees it; it is stripped before presenting.
+   * One of your app's own declared actions: Mini runs it as the person when the button is pressed (the usual rules and approvals), with
+   * no view of your app opened. Without it, and on an older Mini, the press reaches your app as `activity.action`, so keep `onAction`
+   * too. While Mini is locked or Presenting such a button is switched off. A presenter never sees `action` or `input`.
    */
   action?: string;
+  /** The action's input, an object. */
   input?: unknown;
   /** Set when the shell shows the card with its actions switched off (the screen is locked, or someone else may be looking). */
   disabled?: boolean;
@@ -56,7 +58,7 @@ export interface ActivitySpec {
   endsAt?: number;
   /** After this the presenter dims the entry as out of date (ActivityKit's `staleDate`). */
   staleAt?: number;
-  /** At most 3. A press is delivered to your app as `command activity.action {id, action}`. */
+  /** At most 3. A press runs the button's own `action`, or is delivered to your app as `command activity.action {id, action}`. */
   actions?: ActivityAction[];
   /** Default `normal`. Decides the order and which entry the island shows first. */
   priority?: ActivityPriority;
@@ -93,7 +95,7 @@ export interface ProactiveInfo { activity: string; trigger: string; privacy: Pro
 
 const FIELDS = ["op", "id", "kind", "title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded", "final", "dismissAfterMs"];
 const SHARED = ["title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded"];
-const LIMIT = { id: 64, title: 80, subtitle: 120, actions: 3, actionLabel: 24, compactText: 24, body: 300, rows: 4, rowLabel: 32, rowValue: 80, bytes: 4096, time: 4_102_444_800_000, dismiss: 30_000 };
+const LIMIT = { id: 64, title: 80, subtitle: 120, actions: 3, actionLabel: 24, actionName: 128, compactText: 24, body: 300, rows: 4, rowLabel: 32, rowValue: 80, bytes: 4096, time: 4_102_444_800_000, dismiss: 30_000 };
 export const DISMISS_DEFAULT_MS = 5000;
 const ID = /^[A-Za-z0-9._:\-]{1,64}$/;
 const ACTION_ID = /^[a-z0-9._-]{1,64}$/;
@@ -120,7 +122,13 @@ function actions(v: unknown): ActivityAction[] {
     if (typeof o.id !== "string" || !ACTION_ID.test(o.id)) bad("every action needs an `id` of lowercase letters, digits and . _ -");
     if (out.some((x) => x.id === o.id)) bad(`action \`${o.id}\` is listed twice`);
     const label = text(o.label ?? null, "label", LIMIT.actionLabel) ?? bad("every action needs a `label`");
-    out.push({ id: o.id as string, label });
+    const one: ActivityAction = { id: o.id as string, label };
+    if (o.action != null) {
+      if (typeof o.action !== "string" || !o.action || [...o.action].length > LIMIT.actionName) bad("an action's `action` must name one of the app's own actions");
+      one.action = o.action as string;
+      if (o.input != null) one.input = isRecord(o.input) ? o.input : bad("an action's `input` must be an object");
+    }
+    out.push(one);
   }
   return out;
 }
@@ -363,9 +371,9 @@ export interface LegacyEntry { appId: string; kind: string; text: string; progre
 
 /** An old island entry (`needs`, `listening`, `working`, `done`, `admin`) as the basic activity it has always been. */
 export function legacyActivity(e: LegacyEntry, seq: number, title: string): LiveActivity {
-  const done = e.kind === "done";
+  const done = e.kind === "done", text = e.text || title;
   return {
-    key: activityKey(e.appId, LEGACY_ID), appId: e.appId, id: LEGACY_ID, kind: LEGACY_KIND[e.kind] ?? "progress", title: (e.text || title).slice(0, LIMIT.title),
+    key: activityKey(e.appId, LEGACY_ID), appId: e.appId, id: LEGACY_ID, kind: LEGACY_KIND[e.kind] ?? "progress", title: text.length > LIMIT.title ? `${text.slice(0, LIMIT.title - 1).trimEnd()}…` : text,
     priority: LEGACY_PRIORITY[e.kind] ?? "normal", ...(e.progress !== undefined ? { progress: e.progress } : {}),
     ...(e.kind === "needs" ? { tint: "agent" as const } : e.kind === "done" ? { tint: "ok" as const } : {}),
     seq, startedSeenAt: e.at, updatedAt: e.at, ...(done ? { endedAt: e.at, dismissAt: e.at + LEGACY_DONE_TTL_MS } : {}),

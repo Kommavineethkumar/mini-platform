@@ -100,6 +100,26 @@ export interface BoxShape {
    * the rest of the shape stands. A build that does not know the field keeps it and shows no button.
    */
   source?: unknown;
+  /**
+   * Set on a rectangle that is a picture (pictures.ts): a small copy of it as a `data:` address, its size and its own colour; the
+   * shape's `text` is its caption. Read strictly (`pictureOf`): one that does not read is no picture and the rest of the shape stands.
+   * A build that does not know the field keeps it and draws a rectangle with the caption.
+   */
+  picture?: unknown;
+  /**
+   * Set on a rectangle that is a card of something in another app (things.ts, docs/design/canvas-things.md): which task, note, event
+   * or file it is, and its title as it was then, which `text` holds too. How the thing is now is never written here. On a board other
+   * people can open only a task of its own Board is. A copy of the shape carries it. Read strictly (`thingOf`): one that does not read
+   * is no thing and the rest of the shape stands. A build that does not know the field keeps it and draws a plain box with the title.
+   */
+  thing?: unknown;
+  /**
+   * Set from Layers (layerFlags.ts): `locked`, a press or a box drawn round it does not pick the shape; `hidden`, neither it nor what it
+   * holds is drawn or exported. Absent means not. On any kind of shape, a connector too. A build that does not know them keeps
+   * them and draws the shape plainly.
+   */
+  locked?: boolean;
+  hidden?: boolean;
 }
 
 /** The talk a made frame was talked over in: its key and nothing else. */
@@ -185,11 +205,16 @@ export interface Connector {
   /** Absent: a plain line. */
   line?: Line;
   text?: string;
+  /** How far along the line its label stands, from 0 at `from` to 1 at `to`. Absent: halfway. A build that does not know it keeps it and draws the label halfway. */
+  labelAt?: number;
   /**
    * Set on a connector between two cards (Live board, Labs; cards.ts): drawn as a thick cable of this kind that runs round the cards
    * in its way. A build that does not know the field keeps it and draws the plain connector.
    */
   cable?: string;
+  /** As on a box (`BoxShape`). */
+  locked?: boolean;
+  hidden?: boolean;
 }
 export type Shape = BoxShape | Connector | OpaqueShape;
 export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
@@ -236,7 +261,7 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable"]);
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "locked", "hidden"]);
 const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
@@ -250,7 +275,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "thing"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -268,6 +293,7 @@ function validConnector(id: string, c: Record<string, unknown>): string | null {
   if (c.stroke === "none" || !FILLS.includes(c.stroke as Fill)) return "unknown stroke";
   if (c.line !== undefined && !LINES.includes(c.line as Line)) return "unknown line style";
   if (c.text !== undefined && (typeof c.text !== "string" || c.text.length > MAX_TEXT)) return "the text is too long";
+  if (c.labelAt !== undefined && !(typeof c.labelAt === "number" && c.labelAt >= 0 && c.labelAt <= 1)) return "a label stands on its line";
   return null;
 }
 
@@ -291,8 +317,8 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
-  // `source` (shapeSource.ts), `sketched`, `talk` and `review` are not refused here: one that does not read (`sourceOf`, `readSketched`,
-  // `frameTalkKey`, `frameReviewKey`) is read as none, and the rest of the shape stands.
+  // `source` (shapeSource.ts), `thing` (things.ts), `sketched`, `talk` and `review` are not refused here: one that does not read
+  // (`sourceOf`, `thingOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`) is read as none, and the rest of the shape stands.
   if (s.notes !== undefined && (s.kind !== "frame" || typeof s.notes !== "string" || s.notes.length > MAX_TEXT)) return "the speaker notes are text, on a frame";
   return null;
 }

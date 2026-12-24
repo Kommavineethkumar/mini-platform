@@ -42,12 +42,12 @@ interface Recent { yes: AppAgentYes; undoing?: boolean }
 
 export function AppAgentTouch(props: {
   appId: string; appName: string; actions: readonly AppActionLike[];
-  /** Told which yeses reach this app each time they are read, so the page can mark the actions they cover. */
+  /** Told which permissions reach this app each time they are read, so the page can mark the actions they cover. */
   onYeses?: (yeses: AppAgentYes[]) => void;
   /** Open one line in the Trust ledger (Settings), for a yes this page can't revoke with Undo. */
   onOpenLine?: (lineId: string) => void;
   api?: AgentApi; notify?: Notify;
-  /** A new value reads the ledger again: "Don't allow any of it" above struck or put back yeses here. */
+  /** A new value reads the ledger again: "Don't allow any of it" above struck or put back permissions here. */
   readAgain?: unknown;
 }) {
   const client: AgentApi = props.api ?? api;
@@ -74,7 +74,7 @@ export function AppAgentTouch(props: {
   if (data.data.failed) {
     return (
       <div data-app-section="agents"><Section title="Agents in this app">
-        <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="app-agents-unread">Mini couldn't read the yeses you gave agents, so this page can't say what they may do here without asking.</p>
+        <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="app-agents-unread">Mini couldn't read what you allowed agents to do, so this page can't say what they may do here without asking.</p>
       </Section></div>
     );
   }
@@ -147,7 +147,7 @@ export function AppAgentTouch(props: {
   const gone = recent.filter((x) => !yeses.some((y) => y.hold.line.id === x.yes.hold.line.id));
   const hid = `app-agents-${props.appId.replace(/[^a-z0-9]/gi, "-")}`;
   return (
-    <div data-app-section="agents" data-testid="app-agents"><Section title="Agents in this app" sub="Yeses you gave in the Trust ledger that let an agent use this app without asking you first.">
+    <div data-app-section="agents" data-testid="app-agents"><Section title="Agents in this app" sub="What you allowed agents to do in this app without asking you first.">
       <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="app-agents-summary">
         {appAgentSummary(yeses, props.appName, props.actions.length)}
       </p>
@@ -168,7 +168,7 @@ export function AppAgentTouch(props: {
                   <span>{x.yes.hold.name}</span>
                   <span class="cmap-says-notes">Revoked. {appRevokedText(x.yes, props.appName)}.</span>
                 </span>
-                <Button size="sm" disabled={x.undoing} onClick={() => { void undo(x); }} label={`Undo: put back ${x.yes.hold.name}'s yes`}>{x.undoing ? "Undoing…" : "Undo"}</Button>
+                <Button size="sm" disabled={x.undoing} onClick={() => { void undo(x); }} label={`Undo: put back ${x.yes.hold.name}'s permission`}>{x.undoing ? "Undoing…" : "Undo"}</Button>
               </li>
             ))}
           </ul>
@@ -193,7 +193,7 @@ function yesRowWords(y: AppAgentYes, appName: string, canOpen: boolean): YesRowW
   return {
     id: y.hold.line.id, name: y.hold.name,
     notes: [holdWhat(y.hold), reachText(y, appName), weightText(y), holdNotes(y.hold), unusedNote(y.hold)].filter(Boolean).join(" "),
-    press, label: press === "revoke" ? revokeLabel(y, appName) : press === "open" ? `Open ${y.hold.name}'s yes in the Trust ledger` : "",
+    press, label: press === "revoke" ? revokeLabel(y, appName) : press === "open" ? `Open ${y.hold.name}'s permission in What you've allowed` : "",
   };
 }
 
@@ -243,9 +243,9 @@ function AskFirst(props: {
       {asked && (
         <div data-testid="app-ask-first-done" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>
-            {appAskFirstStruckText(appName, asked.struck)} You can undo this for 10 minutes, or restore each one from the Trust ledger.
+            {appAskFirstStruckText(appName, asked.struck)} You can undo this for 10 minutes, or restore each one from What you've allowed.
           </span>
-          <Button size="sm" disabled={asked.undoing} onClick={() => props.onUndo(asked)} label={`Undo: put back the ${n === 1 ? "yes" : `${n} yeses`} you just revoked in ${appName}`}>
+          <Button size="sm" disabled={asked.undoing} onClick={() => props.onUndo(asked)} label={`Undo: put back the ${n === 1 ? "permission" : `${n} permissions`} you just revoked in ${appName}`}>
             {asked.undoing ? "Undoing…" : "Undo"}
           </Button>
         </div>
@@ -266,7 +266,7 @@ function AskFirst(props: {
             </Button>
           )}
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="app-unused-text">
-            {appUnusedText(appName, unused)}{narrower ? " The yeses agents use stay." : ""}
+            {appUnusedText(appName, unused)}{narrower ? " What agents do use stays allowed." : ""}
           </span>
         </div>
       )}

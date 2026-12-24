@@ -78,7 +78,7 @@ describe("Agent IDs", () => {
   it("says what is missing", () => {
     expect(nextStep({ enabled: false, issuer: null }, 0)).toBeUndefined();
     expect(nextStep({ enabled: true, issuer: null }, 0)).toMatch(/address/);
-    expect(nextStep({ enabled: true, issuer: "https://i.example.com" }, 0)).toMatch(/Edit an MCP server/);
+    expect(nextStep({ enabled: true, issuer: "https://i.example.com" }, 0)).toMatch(/Edit a server above/);
     expect(nextStep({ enabled: true, issuer: "https://i.example.com" }, 1)).toBeUndefined();
   });
 

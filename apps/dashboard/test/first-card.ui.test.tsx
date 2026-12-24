@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+// "What do you want to do first?": the first card of a new Dashboard, from its goals to stepping back and going away.
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { Store } from "../src/store";
+import { App } from "../src/ui/App";
+import { modal } from "../src/ui/ctx";
+import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY } from "../src/core/setup";
+import { cardGoals, goalOpens, underWay } from "../src/core/firstCard";
+import type { ActivityRow, HostApi } from "../src/client";
+import { DOC_KEY } from "../src/core/doc";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { render(null, root); modal.value = null; });
+
+const ALL = ["notes", "schedule", "teamboard", "reader", "browser", "focus", "canvas", "editor", "terminal", "builder", "agent"].map((x) => `dev.mini.${x}`);
+const agentDid: ActivityRow = { id: "a", at: Date.now(), kind: "action", summary: "a", result: "ok", actorKind: "agent" };
+const card = () => root.querySelector<HTMLElement>("section.fc");
+const goals = () => [...root.querySelectorAll<HTMLElement>(".fc-goal")].map((g) => g.dataset.goal);
+const button = (label: string) => [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const press = async (b: Element | null | undefined) => { assert(b instanceof HTMLElement, "nothing to press"); await act(() => { b.click(); }); await settle(); };
+const stores: Store[] = [];
+afterEach(() => { for (const s of stores.splice(0)) s.dispose(); });
+
+async function mount(o: { apps?: string[]; model?: boolean; kv?: Map<string, unknown>; activity?: ActivityRow[]; ask?: HostApi["askAgent"] } = {}) {
+  const m = o.kv ?? new Map<string, unknown>();
+  if (!m.has(DOC_KEY)) m.set(DOC_KEY, { v: 1, items: [{ id: "g", ref: { t: "builtin", id: "greeting" }, size: "xl" }], customs: {}, edited: false, seeded: [] });
+  const openView = vi.fn();
+  const host: HostApi = {
+    async widgets() { return { decls: [], source: "widgets" }; }, async actions() { return []; }, async invokePerson() { return {}; },
+    async invokeRead(action) { if (action !== "agent.ready.v1") return {}; if (o.model === undefined) throw new Error("no such action"); return { model: o.model }; },
+    async activity() { return o.activity ?? []; }, async requests() { return { ok: true, requests: [] }; },
+    async summary() { const ids = o.apps ?? ALL; return { count: ids.length, apps: ids.map((id) => ({ id, name: id })), sessions: null, source: "apps" }; },
+    appIconUrl: () => "", openView, askAgent: o.ask ?? (async () => "intent"), toast: vi.fn(),
+  };
+  const s = new Store({ host, kv: { async get(k) { return m.get(k) ?? null; }, async set(k, v) { m.set(k, v); } }, inOrg: () => false });
+  stores.push(s);
+  await s.load();
+  await act(async () => { render(<App store={s} />, root); });
+  await settle();
+  return { s, m, openView };
+}
+
+describe("what it offers", () => {
+  it("offers the goals whose apps are here, and fills up to four with ones that need an app first", () => {
+    expect(cardGoals(ALL).every((g) => !g.gets)).toBe(true);
+    const few = cardGoals(["dev.mini.browser", "dev.mini.editor", "dev.mini.terminal", "dev.mini.notes"]);
+    expect(few.map((g) => [g.goal.id, g.gets])).toEqual([["write", undefined], ["research", undefined], ["code", undefined], ["week", "dev.mini.schedule"]]);
+    expect(goalOpens(few[3]!)).toEqual([{ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule" } }]);
+  });
+  it("opens a goal's two apps side by side", () => {
+    const read = cardGoals(ALL).find((g) => g.goal.id === "read");
+    assert(read);
+    expect(goalOpens(read).map((o) => [o.app, !!o.beside])).toEqual([["dev.mini.reader", false], ["dev.mini.notes", true]]);
+  });
+  it("counts asking the agent as one thing started", () => {
+    expect([underWay({ goals: ["write"] }, false), underWay({ goals: ["write"] }, true), underWay({ goals: ["write", "week"] }, false)]).toEqual([false, true, true]);
+  });
+});
+
+describe("on the Dashboard", () => {
+  it("shows four goals, the rest behind More, and opens the app ready to work", async () => {
+    const { openView, m } = await mount();
+    expect(card()?.textContent).toContain("What do you want to do first?");
+    expect(goals()).toEqual(["write", "week", "project", "read"]);
+    await press(button("More to do"));
+    expect(goals().length).toBeGreaterThan(6);
+    await press(root.querySelector('[data-goal="week"]'));
+    expect(openView).toHaveBeenCalledWith({ app: "dev.mini.schedule", view: "main", params: { startWith: "week" } });
+    expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: false, explored: false, goals: ["week"] });
+  });
+
+  it("steps back to one line after two, and can start something else", async () => {
+    await mount({ model: false });
+    await press(root.querySelector('[data-goal="write"]'));
+    expect(goals().length).toBe(4);
+    await press(root.querySelector('[data-goal="week"]'));
+    expect(goals()).toEqual([]);
+    expect(card()?.textContent).toContain("Finish setting up");
+    await press(button("Start something else"));
+    expect(goals().length).toBe(4);
+  });
+
+  it("goes once two things were started and setup is done", async () => {
+    await mount({ model: true, activity: [agentDid], kv: new Map<string, unknown>([[SETUP_PROGRESS_KEY, { goals: ["write"] }]]) });
+    expect(card()).toBeNull();
+  });
+
+  it("keeps every setup step reachable, and counts only what it can read", async () => {
+    const { openView } = await mount({ model: false });
+    expect(card()?.textContent).toContain("0 of 2 done");
+    await press(root.querySelector(".mini-disc-head"));
+    expect([...root.querySelectorAll<HTMLElement>(".fc-step")].map((li) => [li.dataset.id, !!li.querySelector(".fc-mark")])).toEqual([["model", true], ["agent", true], ["recovery", false], ["team", false], ["engine", false]]);
+    for (const l of ["Connect: Connect a model", "Open: Save your recovery key", "Open: Work with your team", "Open: Choose how websites open"]) await press(button(l));
+    expect(openView.mock.calls.map(([v]) => v.params)).toEqual([
+      { section: "models", row: "providers", connect: "found" }, { section: "privacy", row: "recovery-key" }, { section: "accounts", row: "connect-portal" }, { section: "engine", row: "default-engine" }]);
+    await press(button("Ask: Ask the agent something"));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Ask the Agent, or write something down");
+  });
+
+  it("stays away for good once hidden, and never shows to someone who dismissed the old checklist", async () => {
+    const { m } = await mount();
+    await press(button("Hide this card"));
+    expect(card()).toBeNull();
+    expect(m.get(SETUP_DISMISSED_KEY)).toBe(true);
+    render(null, root);
+    const again = await mount({ kv: m });
+    expect(card()).toBeNull();
+    expect(again.s.firstRead.value).toBe(false);
+  });
+});
+
+describe("the Ask box on a new Mini", () => {
+  const chips = () => [...root.querySelectorAll('[role="group"][aria-label="Suggestions"] button')].map((b) => b.textContent);
+  it("suggests what works from an empty start, then what needs a history", async () => {
+    await mount({ model: true });
+    expect(chips()).toEqual(["What can you do for me?", "Help me plan my week", "Help me write a first draft"]);
+    render(null, root);
+    await mount({ model: true, activity: [agentDid] });
+    expect(chips()?.[0]).toBe("What needs my attention today?");
+  });
+  it("says the question waits in the Agent when there is no model, and does not count it as asked", async () => {
+    const { m } = await mount({ model: false });
+    await press([...root.querySelectorAll("button")].find((b) => b.textContent === "Help me plan my week"));
+    expect(root.querySelector(".g-status")?.textContent).toBe("Your question is kept in the Agent. Connect a model there to send it.");
+    expect(m.get(SETUP_PROGRESS_KEY)).toBeUndefined();
+  });
+});

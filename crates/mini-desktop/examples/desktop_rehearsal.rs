@@ -18,7 +18,8 @@ fn main() -> anyhow::Result<()> {
             })
         },
         shell_build_id: mini_assets::SHELL_BUILD_ID,
-        local_packages: &mini_assets::LOCAL_PACKAGES,
+        local_package_ids: || mini_assets::LOCAL_PACKAGES.iter().map(|p| p.id).collect(),
+        local_package: |id| mini_assets::local_package(id).map(|p| p.bytes()),
         local_catalog: mini_assets::LOCAL_CATALOG,
         third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
     });

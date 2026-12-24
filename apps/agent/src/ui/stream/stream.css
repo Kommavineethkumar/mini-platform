@@ -17,11 +17,11 @@
 /* The stream. */
 .st-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .st-scroll { flex: 1; min-height: 0; overflow: auto; }
-.st-days { max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-5); }
-.st-note { max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-6); color: var(--muted); }
+.st-days { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-5); }
+.st-note { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-6); color: var(--muted); }
 .st-days .st-note { padding: 0; }
 .st-day { display: flex; flex-direction: column; gap: var(--sp-2); }
-.st-day-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.st-day-head { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 
 /* Entries hang off one dotted line: a dot per entry, the line running between them. */
 .st-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; position: relative; }
@@ -34,7 +34,7 @@
 .st-entry-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .st-entry-row { display: flex; align-items: baseline; gap: var(--sp-3); }
 .st-text { flex: 1; min-width: 0; font-size: var(--fs-title); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
-.st-time { flex: none; color: var(--faint); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.st-time { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .st-from { color: var(--muted); font-size: var(--fs-sm); }
 .st-replies { display: flex; flex-direction: column; gap: var(--sp-15); }
 
@@ -54,7 +54,7 @@
 /* A note of highlights from the Browser: the page on top (a link that opens only when pressed), each passage in its colour,
    the colour also said in words for a screen reader, and the thought under it. The colours are the kit's own tones. */
 .st-hl-note { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); color: var(--ink); }
-.st-hl-heading { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh); }
+.st-hl-heading { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .st-hl-page { display: flex; flex-direction: column; gap: var(--sp-15); }
 .st-hl-source { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .st-hl-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--ink); text-decoration: none; font-weight: var(--fw-semibold); }
@@ -104,7 +104,7 @@
 .st-comp-name { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-comp-state { color: var(--muted); font-size: var(--fs-meta); }
 .st-comp-state[data-state="Reading"], .st-comp-state[data-state="Thinking"], .st-comp-state[data-state="Writing"] { color: var(--agent-ink); }
-.st-comp-add { align-self: flex-start; margin-left: var(--sp-1); }
+.st-comp-add.btn { align-self: flex-start; padding-inline: var(--sp-2); } /* its icon stands on the headings' edge */
 .st-comp-form { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .st-comp-form .lbl { margin: var(--sp-1) 0 0; }
 .st-comp-form .st-rail-hint { margin: var(--sp-1) 0 0; }
@@ -164,6 +164,13 @@
 
 @media (max-width: 560px) {
   .st-back { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  /* The words take the whole line; when it was written and the clock stand under them. */
+  .st-entry-row { flex-wrap: wrap; align-items: center; gap: 0; }
+  .st-text { flex: 1 0 100%; }
+  .st-time { margin-inline-end: auto; }
+  .st-backlink { flex-wrap: nowrap; align-items: flex-start; }
+  .st-backlink > svg { margin-top: var(--sp-05); }
+  .st-backlink > .st-link-btn { flex: none; }
   .st-echo-when { display: none; }
 }
 

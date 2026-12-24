@@ -4,7 +4,7 @@
 
 | Command | What it does |
 | --- | --- |
-| `mini app new <name> [--kind K] [--for HOST] [--point ID] [--surfaces S] [--pack-type T] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]` | Scaffold a package from the template of its kind |
+| `mini app new <name> [--kind K] [--start list] [--for HOST] [--point ID] [--surfaces S] [--pack-type T] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]` | Scaffold a package from the template of its kind |
 | `mini app check [<folder>\|<file.minipkg>] [--json]` | Check a package the way an install would; exit status 1 on error |
 | `mini app schema [--out FILE\|-]` | Write the manifest JSON Schema (default `manifest.schema.json`) |
 | `mini app pack <built-folder> [--out FILE]` | Zip a built folder into a deterministic `.minipkg` |
@@ -78,6 +78,7 @@ workflows. Someone who controls the filesystem can still edit a local copy outsi
 | --- | --- | --- |
 | `--for <host app id>` | plugin, pack (required) | The app it extends, for example `--for dev.mini.editor`. Refused for other kinds |
 | `--point <id>` | plugin, pack | The host's extension point; default `<host name>.extension` |
+| `--start list` | app | A whole small app to change into yours: a list with typed storage, add, search, edit, delete with undo, an empty state, a widget, two launcher commands and tests. Without it: one field, one button and one action. `--surfaces widget` is already in it |
 | `--surfaces widget,status` | app, plugin, service | Adds a widget (an action that returns widget data, and a `widgets` entry) and/or a status item (an action that sets the top-bar status). `view` is implied for an app |
 | `--pack-type language\|theme\|skills` | pack | Default `language` |
 | `--sdk <folder>` | all but `--script` | A project outside the Mini repository: `<folder>` is what `node tools/pack-sdk.mjs --out <folder>` wrote. See [Build outside the repository](outside.md) |
@@ -95,7 +96,15 @@ Each other template builds without edits and passes `mini app check`. Inside a M
 * a built folder (a package root, or a project's `dist/`): all its files;
 * a project that is not built yet: the manifest, and that the sources behind `entry.ui`, `entry.worker` and the icon exist. It says so, and you check again after the build.
 
-Warnings (unknown top-level fields, no icon, no description) never change the exit status. Not checked offline: action ids another installed app uses, and the permission review. `--json` prints `{ok, path, mode, id, version, kind, errors: [{code, message}], warnings, notes}`.
+Warnings never change the exit status. They name what installs and then fails or reads badly, and what to write instead:
+
+* unknown top-level fields, no icon, no description;
+* `worker.js` uses a capability, or another app's action, that the manifest does not allow (in a built folder or a package);
+* actions with no description of their own, which Mini's agent cannot choose;
+* an action whose name says that it changes something (`add`, `delete`, `send`…) with `sideEffect: "none"`;
+* a capability with no reason, and more than five launcher commands.
+
+ Not checked offline: action ids another installed app uses, and the permission review. `--json` prints `{ok, path, mode, id, version, kind, errors: [{code, message}], warnings, notes}`.
 
 ## test
 
@@ -136,7 +145,7 @@ The same file is committed as `sdk/types/manifest.schema.json`. In VS Code: `"js
 
 ## Building with an AI agent
 
-`developer/skills/mini-app/SKILL.md` is a short, ready-to-use skill for coding agents (`mini skill install` writes it to `.claude/skills/mini-app/` in the folder you name; the skill is built into the `mini` binary). It walks an agent through `mini app new`, `check`, build and `pack`, and tells it to leave the install review to the person: an agent never passes `--yes` on its own. A test in the `mini` crate fails if the skill names a command or flag that `mini --help` does not list, or skips one of the kinds `mini app new` can scaffold, and another test runs its `new` and `check` examples through the binary. The skill says an app folder must be inside a Mini checkout (the SDK is not published); a `--script` service works anywhere. When the Mini Agent app is installed and on, the Library page has a "Build with the Agent" button, the palette has "Build an app with the Agent", and the Builder's stand-in dialog has the same button. Each opens the Agent on an unsent draft that tells it to run `mini skill install`, read the file, and follow it; nothing is sent until the person presses send.
+`developer/skills/mini-app/SKILL.md` is a short, ready-to-use skill for coding agents (`mini skill install` writes it to `.claude/skills/mini-app/` in the folder you name; the skill is built into the `mini` binary). It walks an agent through `mini app new`, `check`, build and `pack`, and tells it to leave the install review to the person: an agent never passes `--yes` on its own. A test in the `mini` crate fails if the skill names a command or flag that `mini --help` does not list, or skips one of the kinds `mini app new` can scaffold, and another test runs its `new` and `check` examples through the binary. The skill covers a folder of its own with `--sdk` and a folder inside a Mini checkout. When the Mini Agent app is installed and on, the Library page has a "Build with the Agent" button, the palette has "Build an app with the Agent", and the Builder's stand-in dialog has the same button. Each opens the Agent on an unsent draft that tells it to run `mini skill install`, read the file, and follow it; nothing is sent until the person presses send.
 
 ## Agent commands
 

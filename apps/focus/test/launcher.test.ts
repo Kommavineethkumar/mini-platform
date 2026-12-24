@@ -42,10 +42,12 @@ describe("Focus in the launcher", () => {
     if (start?.do !== "run") throw new Error("the first action must start a block");
     await worker["focus.session.start.v1"](start.input ?? {}, ctx);
     const on = await screen(ctx);
-    expect(on).toMatchObject({ screen: "detail", heading: "25 min left", facts: [{ label: "Working on", value: "Deep block" }, { label: "Length", value: "25 min" }, { label: "Finished today", value: "0" }] });
+    expect(on).toMatchObject({ screen: "detail", refreshEvery: 30, heading: "25 min left", facts: [{ label: "Working on", value: "Deep block" }, { label: "Length", value: "25 min" }, { label: "Finished today", value: "0" }] });
     expect(words(on)).toEqual(["Pause focus block", "Add 5 minutes", "Finish now", "Open Focus", "Stop without keeping it"]);
     await worker["focus.session.pause.v1"]({}, ctx);
-    expect(words(await screen(ctx))?.[0]).toBe("Resume focus block");
+    const paused = await screen(ctx);
+    expect(words(paused)?.[0]).toBe("Resume focus block");
+    expect(paused.refreshEvery).toBeUndefined();
     await worker["focus.session.complete.v1"]({}, ctx);
     expect((await screen(ctx)).items).toHaveLength(4);
   });

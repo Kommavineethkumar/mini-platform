@@ -1,0 +1,124 @@
+// What a person's agent asked them, put to their team: what the room may hold, whose words count, and who can do what.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Ask, ASK_CHARS, ASKS_ROOM, asksOf, checkAsk, CLOSED_MS, isAskKey, OPEN_EACH, OPEN_MS, type Reply, replyWords, staleAsks } from "../src/core/team/asks";
+import { answerAsk, askTeam, closeAsk, type ListRoom, removeAsk, sweepAsks } from "../src/core/team/jobs";
+import type { Row } from "../src/core/team/shared";
+import { type Person, teamRooms } from "./teamRooms";
+
+const AMY = { id: "usr_amy", name: "Amy" }, BEN = { id: "usr_ben", name: "Ben" }, CY = { id: "usr_cy", name: "Cy" };
+const q = `q${"a".repeat(24)}`, r = (c: string) => `r${c.repeat(24)}`;
+const ask = (o: Partial<Ask> = {}): Ask => ({ v: 1, id: q, by: AMY, at: 1000, text: "Which day?", choices: ["Tuesday", "Wednesday"], ...o });
+const reply = (o: Partial<Reply> = {}): Reply => ({ v: 1, id: r("b"), ask: q, by: BEN, at: 2000, picks: [1], ...o });
+const row = (value: Ask | Reply, by = value.by.id, at = 0): Row => ({ id: value.id, value, by, at });
+const signal = new AbortController().signal;
+
+describe("a question to the team", () => {
+  it("is words, choices and who asked, and nothing else", () => {
+    expect(checkAsk(q, ask())).toBeNull();
+    expect(checkAsk(q, ask({ many: true, closed: 5 }))).toBeNull();
+    for (const bad of [{ ...ask(), chat: "c1" }, ask({ text: "" }), ask({ text: "x".repeat(ASK_CHARS + 1) }), ask({ text: "a\u202eb" }), ask({ choices: [] }), ask({ choices: ["Two\nlines"] }), ask({ choices: Array(13).fill("a") as string[] }), ask({ by: { id: "usr_amy", name: "" } }), ask({ at: 0 }), { ...ask(), many: false }, null])
+      expect(checkAsk(q, bad), JSON.stringify(bad)?.slice(0, 80)).not.toBeNull();
+    const { choices: _, ...plain } = ask();
+    expect(checkAsk(q, plain)).toBeNull();
+    expect(checkAsk(q, { ...plain, many: true })).not.toBeNull();
+    expect(checkAsk("q../../x", ask({ id: "q../../x" }))).not.toBeNull();
+    expect(isAskKey(q)).toBe(true);
+    expect(isAskKey("c".repeat(24))).toBe(false);
+  });
+
+  it("takes an answer that picks, says something, or both", () => {
+    expect(checkAsk(r("b"), reply())).toBeNull();
+    const { picks: _, ...none } = reply();
+    expect(checkAsk(r("b"), { ...none, text: "Neither" })).toBeNull();
+    for (const bad of [none, reply({ picks: [] }), reply({ picks: [1, 1] }), reply({ picks: [12] }), reply({ picks: [0.5] }), reply({ text: "" }), reply({ ask: "c1" }), { ...reply(), decision: "answer" }])
+      expect(checkAsk(r("b"), bad), JSON.stringify(bad)).not.toBeNull();
+  });
+
+  it("shows no words under a name that isn't their writer's, and only the newest answer of each", () => {
+    const now = 5000, from = (...rows: Row[]) => asksOf(rows, now)[0]?.replies.map((x) => x.id);
+    expect(asksOf([row(ask(), "usr_mal")], now)).toEqual([]);
+    expect(from(row(ask()), row(reply()))).toEqual([r("b")]);
+    expect(from(row(ask()), row(reply(), "usr_mal"))).toEqual([]);
+    expect(from(row(ask()), row(reply({ by: AMY })))).toEqual([]);
+    expect(from(row(ask()), row(reply({ picks: [2] })))).toEqual([]);
+    expect(from(row(ask()), row(reply({ picks: [0, 1] })))).toEqual([]);
+    expect(from(row(ask({ many: true })), row(reply({ picks: [0, 1] })))).toEqual([r("b")]);
+    expect(from(row(reply({ id: r("c"), at: 3000 })), row(ask()), row(reply()), row(reply({ id: r("d"), by: CY, at: 2500 })))).toEqual([r("d"), r("c")]);
+  });
+
+  it("goes away a day after it is closed, or after a week, with what was said to it", () => {
+    const rows = [row(ask()), row(reply())], gone = [q, r("b")];
+    expect(asksOf(rows, 1000 + OPEN_MS - 1)).toHaveLength(1);
+    expect(asksOf(rows, 1000 + OPEN_MS)).toEqual([]);
+    expect(staleAsks(rows, AMY.id, 1000 + OPEN_MS)).toEqual(gone);
+    expect(staleAsks(rows, BEN.id, 1000 + OPEN_MS)).toEqual([]);
+    const closed = [row(ask({ closed: 4000 })), row(reply())];
+    expect(asksOf(closed, 4000 + CLOSED_MS - 1)).toHaveLength(1);
+    expect(asksOf(closed, 4000 + CLOSED_MS)).toEqual([]);
+    expect(staleAsks(closed, AMY.id, 4000 + CLOSED_MS)).toEqual(gone);
+    expect(staleAsks([row(reply())], BEN.id, 5000)).toEqual([r("b")]);
+    expect(staleAsks([row(reply())], AMY.id, 5000)).toEqual([]);
+  });
+
+  it("reads as a sentence", () => {
+    expect(replyWords(ask(), { picks: [1] })).toBe("Wednesday");
+    expect(replyWords(ask(), { picks: [0, 1], text: "Mornings only" })).toBe("Tuesday, Wednesday. Mornings only");
+    expect(replyWords(ask(), { text: "Neither" })).toBe("Neither");
+  });
+});
+
+describe("asking and answering", () => {
+  let team: ReturnType<typeof teamRooms>, amy: ListRoom, ben: ListRoom;
+  const open = async (who: Person) => await who.collab.room(ASKS_ROOM, { validate: checkAsk }) as unknown as ListRoom;
+  const seen = (room: ListRoom) => asksOf(room.entries() as Row[]);
+  const calm = () => new Promise((resolve) => setTimeout(resolve, 40));
+  beforeEach(async () => { team = teamRooms(); amy = await open(team.person(AMY.id, AMY.name)); ben = await open(team.person(BEN.id, BEN.name)); });
+  afterEach(() => { amy.close(); ben.close(); });
+
+  it("reaches the team, is answered once by each, and the answer can be changed until it is closed", async () => {
+    const asked = await askTeam(amy, AMY, { text: "Which day? ", choices: ["Tuesday", "Wednes\nday"], many: false });
+    expect(asked).toMatchObject({ text: "Which day?", choices: ["Tuesday", "Wednes day"] });
+    expect(asked.many).toBeUndefined();
+    await calm();
+    await answerAsk(ben, BEN, asked.id, { picks: [0] }, signal);
+    await answerAsk(ben, BEN, asked.id, { picks: [1], text: "Mornings" }, signal);
+    await calm();
+    expect(seen(amy)[0]?.replies).toMatchObject([{ by: BEN, picks: [1], text: "Mornings" }]);
+    expect(team.held(ASKS_ROOM)).toHaveLength(2);
+    await expect(answerAsk(amy, AMY, asked.id, { text: "Me" }, signal)).rejects.toThrow("your own question");
+    await expect(answerAsk(ben, BEN, asked.id, {}, signal)).rejects.toThrow("Pick a choice");
+    await expect(closeAsk(ben, BEN, asked.id, signal)).rejects.toThrow("Only the person who asked");
+    await closeAsk(amy, AMY, asked.id, signal);
+    await calm();
+    await expect(answerAsk(ben, BEN, asked.id, { picks: [0] }, signal)).rejects.toThrow("Amy has closed this question.");
+    expect(seen(ben)).toMatchObject([{ closed: expect.any(Number), replies: [{ picks: [1] }] }]);
+  });
+
+  it("keeps passwords and floods out, and leaves nothing behind when it is removed", async () => {
+    await expect(askTeam(amy, AMY, { text: "Is the password: hunter2secret still right?" })).rejects.toThrow("password or key");
+    await expect(askTeam(amy, AMY, { text: "Which?", choices: ["sk-abcdefghijklmnopqrstuvwxyz123456"] })).rejects.toThrow("password or key");
+    await expect(askTeam(amy, AMY, { text: "  " })).rejects.toThrow("Write the question first.");
+    expect(team.held(ASKS_ROOM)).toEqual([]);
+    for (let i = 0; i < OPEN_EACH; i++) await askTeam(amy, AMY, { text: `Question ${i}` });
+    await expect(askTeam(amy, AMY, { text: "One more" })).rejects.toThrow("Close one to ask another");
+    await calm();
+    const first = seen(ben).at(-1);
+    if (!first) throw new Error("no question");
+    await expect(answerAsk(ben, BEN, first.id, { text: "password: hunter2secret" }, signal)).rejects.toThrow("password or key");
+    await answerAsk(ben, BEN, first.id, { text: "Yes" }, signal);
+    await calm();
+    await expect(removeAsk(ben, BEN, "member", first.id, signal)).rejects.toThrow("Only the person who asked");
+    await removeAsk(amy, AMY, "member", first.id, signal);
+    await calm();
+    expect(team.held(ASKS_ROOM)).toHaveLength(OPEN_EACH - 1);
+  });
+
+  it("is cleared by the one who asked when it is too old", async () => {
+    await askTeam(amy, AMY, { text: "Which day?" }, Date.now() - OPEN_MS - 1);
+    await sweepAsks(ben, BEN);
+    expect(team.held(ASKS_ROOM)).toHaveLength(1);
+    await sweepAsks(amy, AMY);
+    await calm();
+    expect(team.held(ASKS_ROOM)).toEqual([]);
+  });
+});

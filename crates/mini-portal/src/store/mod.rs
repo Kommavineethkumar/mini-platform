@@ -143,6 +143,8 @@ pub struct OrgTaskQuery {
     pub assignee: Option<String>,
     /// `assignee LIKE ?` (a prefix such as `bot:<owner>/%`).
     pub assignee_like: Option<String>,
+    /// Given by this address to a person other than it.
+    pub given_by: Option<String>,
     /// No address and no free-text agent.
     pub unassigned: bool,
     /// A bot, or a free-text agent.

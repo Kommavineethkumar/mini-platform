@@ -1,0 +1,15 @@
+/* "Choose from People" over an app (ContactPick.tsx). */
+.cp-find { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); padding: 0 var(--sp-25); border-bottom: var(--bw) solid var(--hair); color: var(--ink2); }
+.cp-find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--ink); font: inherit; }
+.cp-rows { max-height: 264px; overflow: auto; padding: var(--sp-1) 0; }
+/* Room for the list while it is read, so that it opens where it stays. */
+.cp-rows[data-wait] { min-height: 264px; box-sizing: border-box; }
+.cp-row { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-lg); box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-sm); }
+.cp-row[aria-selected="true"] { background: var(--hover); }
+.cp-text { display: grid; min-width: 0; line-height: var(--lh-tight, 1.3); }
+.cp-text > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-under { color: var(--muted); font-size: var(--fs-sm); }
+.cp-said, .cp-foot { margin: 0; padding: var(--sp-2) var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
+.cp-foot { border-top: var(--bw) solid var(--hair); }
+.cp-none { display: grid; justify-items: start; gap: var(--sp-2); padding: var(--sp-25); }
+.cp-none p { margin: 0; }

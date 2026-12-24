@@ -226,6 +226,6 @@ export async function putBackFifteen(io: FifteenIo = shellIo, now = Date.now()):
   if (b.interaction !== null) steps.push(io.saveAgent({ [INTERACTION_KEY]: b.interaction }));
   if (b.seasonsLab) steps.push(io.setSeasonsLab(false));
   await Promise.allSettled(steps);
-  toast("Put back: the room, quiet hours, start page and leash are as they were before setup.", { icon: "check" });
+  toast("Put back: the room, quiet hours, start page and what the Agent may do are as they were before setup.", { icon: "check" });
   return true;
 }

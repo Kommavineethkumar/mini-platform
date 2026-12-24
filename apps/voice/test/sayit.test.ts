@@ -55,6 +55,8 @@ describe("parseSayIt", () => {
     expect(parseSayIt({ on: true })).toEqual({ on: true });
     expect(parseSayIt({ on: false })).toEqual({ on: false });
     expect(parseSayIt({ on: "yes" })).toBeNull();
+    expect(parseSayIt({ on: true, recorded: true })).toEqual({ on: true, recorded: true });
+    expect(parseSayIt({ on: true, recorded: "yes" })).toEqual({ on: true });
     expect(parseSayIt(null)).toBeNull();
     expect(parseSayIt([true])).toBeNull();
   });
@@ -112,5 +114,37 @@ describe("Say it, see it in Voice", () => {
     r.ctl.done();
     await flush(60);
     expect(r.launches).toHaveLength(1);
+  });
+});
+
+describe("a talk in the menu bar window, Voice's half", () => {
+  it("listens at once, whatever Voice does when it opens, and once is enough", async () => {
+    const r = rig({ engine: "server", transcript: "what is on today" });
+    r.ctl.setSayIt(true, true);
+    await r.ctl.listen("menubar");
+    await flush();
+    expect(r.ctl.s.phase).toBe("listening");
+    await r.ctl.listen("menubar");
+    expect(r.ctl.s.phase).toBe("listening");
+    await r.ctl.stop();
+    await flush();
+    expect(r.ctl.s.heard).toBe("what is on today");
+    expect(r.launches).toEqual([]);
+  });
+  it("never uses the browser's recogniser for a recording made in another window", async () => {
+    const r = rig({ engine: "browser", transcript: "x" });
+    r.ctl.setSayIt(true, true);
+    await r.ctl.listen("menubar");
+    await flush();
+    expect(r.ctl.s.phase).toBe("error");
+    expect(r.ctl.s.error?.kind).toBe("setup");
+  });
+  it("is over with the session", async () => {
+    const r = rig({ engine: "browser", transcript: "hello there" });
+    r.ctl.setSayIt(true, true);
+    r.ctl.end();
+    await r.ctl.start("button");
+    await flush();
+    expect(r.ctl.s.phase).toBe("listening");
   });
 });

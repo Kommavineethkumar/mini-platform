@@ -2,6 +2,8 @@
 // words, the place, the size, the lines joined to it and its comments all stay. Pure: the edit is one list of ops, so one
 // undo step.
 import { cardOf } from "./cards";
+import { pictureOf } from "./pictures";
+import { thingOf } from "./things";
 import { isBox, type BoxKind, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 
 /** The kinds one shape can turn into another of, in the order the shape picker has them. Text has no outline to change and a frame holds other shapes, so neither is here. */
@@ -9,8 +11,8 @@ export const RESHAPE_KINDS = ["rect", "ellipse", "diamond", "pill", "hexagon", "
 export type ReshapeKind = (typeof RESHAPE_KINDS)[number];
 
 const isReshapeKind = (kind: string): kind is ReshapeKind => (RESHAPE_KINDS as readonly string[]).includes(kind);
-/** Whether this shape can be made another: not a card of a session board, whose words are laid out for its box. */
-export const reshapable = (s: Shape | undefined): s is BoxShape => isBox(s) && isReshapeKind(s.kind) && !cardOf(s);
+/** Whether this shape can be made another: not a card of a session board or of another app's thing, whose words are laid out for its box, nor a picture. */
+export const reshapable = (s: Shape | undefined): s is BoxShape => isBox(s) && isReshapeKind(s.kind) && !cardOf(s) && !thingOf(s, false) && !pictureOf(s);
 
 /** The kind every changeable shape among `ids` has, else null (mixed, or none can change). */
 export function kindOf(doc: Doc, ids: readonly ShapeId[]): ReshapeKind | null {

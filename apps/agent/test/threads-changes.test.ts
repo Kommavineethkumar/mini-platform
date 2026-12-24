@@ -125,7 +125,7 @@ describe("the chat timeline", () => {
     expect(ev.find((e) => e.kind === "run")).toMatchObject({ label: "Waiting for you: Fix login", detail: "4 steps", live: true, itemId: "i1" });
     expect(ev.find((e) => e.kind === "approval")).toMatchObject({ label: "Needs your OK: Send mail", live: true, runId: "r1" });
     expect(ev.find((e) => e.kind === "error")).toMatchObject({ label: "Failed: Run tests", detail: "exit 1" });
-    expect(ev.find((e) => e.kind === "checkpoint")).toMatchObject({ itemId: "i1", detail: "1 file" });
+    expect(ev.find((e) => e.kind === "checkpoint")).toMatchObject({ itemId: "i1", label: expect.stringMatching(/^Changed files: /) });
     expect(waitingEvents(ev).map((e) => e.kind)).toEqual(["approval"]);
   });
   it("keeps interrupted requests in history without counting them as needing action now", () => {
@@ -178,7 +178,7 @@ describe("workspace shortcuts", () => {
     expect(k("ArrowUp", { alt: true })).toBe("chat-prev");
     expect(k("ArrowDown", { alt: true })).toBe("chat-next");
     expect(k("O", { shift: true })).toBe("chat-new");
-    expect(k("W", { shift: true })).toBe("worktree");
+    expect(k("X", { shift: true })).toBe("worktree");
     expect(k("D", { shift: true })).toBe("changes");
     expect(k("L", { shift: true })).toBe("timeline");
     expect(k("Enter", { shift: true })).toBe("review");
@@ -187,6 +187,6 @@ describe("workspace shortcuts", () => {
   });
   it("are all listed in the shortcuts sheet", () => {
     const keys = SHORTCUTS.map((s) => s.keys);
-    for (const x of ["mod+alt+up", "mod+alt+down", "mod+shift+o", "mod+shift+w", "mod+shift+d", "mod+shift+l", "mod+shift+enter"]) expect(keys).toContain(x);
+    for (const x of ["mod+alt+up", "mod+alt+down", "mod+shift+o", "mod+shift+x", "mod+shift+d", "mod+shift+l", "mod+shift+enter"]) expect(keys).toContain(x);
   });
 });

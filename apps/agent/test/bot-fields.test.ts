@@ -11,7 +11,7 @@ describe("the lists read off the bot field table", () => {
   it("Bot Studio saves what it saved", () => {
     expect(sorted(BOT_STUDIO_FIELDS)).toEqual(sorted([
       "botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botMailAllow",
-      "botWorkRules", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour",
+      "botWorkRules", "botLooks", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour",
       "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs",
       // added with the table: who the bot is to the person meeting it
       "botIdentity",
@@ -39,13 +39,13 @@ describe("the lists read off the bot field table", () => {
     expect(sorted(BOT_CLEARABLE_FIELDS)).toEqual(sorted([
       "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold",
       "botSkills", "botTriggers", "botHandoffs", "botHealth", "botOutputSchema", "botTestCases",
-      "botIdentity",
+      "botIdentity", "botLooks",
     ]));
   });
 
   it("never lets a thread or a task inherit what makes a bot run on its own, or a pack carry what the engine writes", () => {
-    for (const k of ["botTriggers", "botHandoffs", "botScheduleHint", "botMaxRunsPerHour", "botMailAllow"] as const) expect(BOT_TASK_FIELDS).not.toContain(k);
-    for (const k of ["botHealth", "botMailAllow", "botWorkRules", "botAcceptsFrom", "botTakesWork"] as const) expect(BOT_PACK_FIELDS).not.toContain(k);
+    for (const k of ["botTriggers", "botHandoffs", "botScheduleHint", "botMaxRunsPerHour", "botMailAllow", "botLooks"] as const) expect(BOT_TASK_FIELDS).not.toContain(k);
+    for (const k of ["botHealth", "botMailAllow", "botWorkRules", "botAcceptsFrom", "botTakesWork", "botLooks"] as const) expect(BOT_PACK_FIELDS).not.toContain(k);
   });
 });
 
@@ -63,6 +63,7 @@ describe("a bot's row in the chat list", () => {
       botScheduleHint: "every weekday at 09:00",
       botHealth: { consecutiveFailures: 0, circuitOpen: false, totalRuns: 3, successRuns: 3, failedRuns: 0 },
       botIdentity: { tagline: "Reads your pull requests", look: { hue: 210 } },
+      botLooks: { v: 1, level: "tell", model: "p::m", apps: ["notes"], days: "every", from: 480, to: 1080, startedAt: 1 },
     };
     const summary = convSummary({ id: "b", bot: true, title: "Bot", createdAt: 1, updatedAt: 1, history: [], items: [], ...listed });
     expect(Object.keys(BOT_FIELDS)).toEqual(expect.arrayContaining([...BOT_LIST_FIELDS]));

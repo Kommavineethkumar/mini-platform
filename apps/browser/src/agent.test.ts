@@ -209,6 +209,17 @@ describe("browser.page.compare.v1", () => {
     wv.eval.mockResolvedValueOnce(page("other", "https://other.example/"));
     expect(await call("browser.page.compare.v1", { watchId: "news", reset: true })).toMatchObject({ baseline: true, changed: false });
   });
+  it("goes by the address when it is given no watch ID, and a page that leads elsewhere now has changed", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/news" });
+    const page = (text: string, url = "https://a.example/news") => ({ url, title: "A", text, links: [] });
+    const check = (p: ReturnType<typeof page>, asked = "https://a.example/news") => { wv.eval.mockResolvedValueOnce(p); return call("browser.page.compare.v1", { url: asked }); };
+    expect(await check(page("one"))).toMatchObject({ baseline: true, said: "a.example/news was saved, to compare with next time." });
+    expect(await check(page("one"))).toMatchObject({ changed: false, said: "a.example/news has not changed." });
+    expect(await check(page("two"))).toMatchObject({ changed: true, said: "a.example/news changed since the last check. New: “two”. Gone: “one”.", changes: { added: ["two"], gone: ["one"] }, untrusted: { fields: expect.arrayContaining(["changes", "said"]) } });
+    expect(await check(page("two", "https://a.example/new-place"))).toMatchObject({ baseline: false, changed: true, said: "a.example/news now opens a.example/new-place." });
+    expect(await check(page("two"), "https://a.example/other")).toMatchObject({ baseline: true });
+    expect([...store.keys()].filter((k) => String(k).startsWith("page-watch:")).every((k) => /^page-watch:(?:url:[0-9a-f]{32}|[\w-]+)$/.test(String(k)))).toBe(true);
+  });
   it("rejects a tab that becomes private during the read", async () => {
     await call("browser.navigate.v1", { url: "https://a.example/" });
     const tab = agentTab()!;

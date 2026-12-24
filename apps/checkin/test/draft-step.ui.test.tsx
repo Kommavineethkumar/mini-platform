@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { SHARED, box, button, click, must, mount, reset, root, send, state, type } from "./labsHarness";
 import { addLines, taskBase } from "../src/draftStep";
+import { dayString } from "../src/days";
 
 vi.mock("@mini/sdk", async () => {
   const { fake } = await import("./labsHarness");
@@ -14,20 +15,22 @@ const { mini } = await import("@mini/sdk");
 const { App } = await import("../src/App");
 const kept = (mini.kv as unknown as { all: Map<string, unknown> }).all;
 
-const task = (id: string, title: string, columnId = "todo") => ({ id, title, columnId, column: columnId });
+const task = (id: string, title: string, columnId = "todo") => ({ id, title, columnId, column: columnId, updatedAt: Date.now() });
+/** Due today, so a draft lists it as next. */
+const dueNow = (id: string, title: string) => ({ ...task(id, title), due: dayString(Date.now()) });
 const health = () => must(root.querySelector<HTMLSelectElement>(".composer-foot select"), "health");
 const setHealth = (v: string) => act(() => { health().value = v; health().dispatchEvent(new Event("change", { bubbles: true })); });
 afterEach(async () => { await reset(); kept.clear(); });
 
 it("adds your tasks after what you wrote, and Undo leaves only your words", async () => {
-  state.tasks = [task("1", "Ship it", "done"), task("2", "Plan the launch"), task("3", "New task")];
+  state.tasks = [task("1", "Ship it", "done"), dueNow("2", "Plan the launch"), dueNow("3", "New task")];
   await mount(App);
   await type("Completed", "Fixed sign-in with Ana");
   await type("Up next", "* plan the launch");
   await click("Draft from my tasks");
   expect(box("Completed").value).toBe("Fixed sign-in with Ana\n- Ship it");
   expect(box("Up next").value).toBe("* plan the launch\n- New task");
-  expect(root.querySelector(".kept-draft")?.textContent).toBe("Added 2 lines from your tasks. Undo");
+  expect(root.querySelector(".kept-draft")?.textContent).toBe("Added 2 lines from your tasks in the last 7 days. Undo");
   await click("Undo");
   expect(box("Completed").value).toBe("Fixed sign-in with Ana");
   expect(box("Up next").value).toBe("* plan the launch");
@@ -52,7 +55,7 @@ it("keeps the health you chose, and says so when there is nothing to add", async
 });
 
 it("brings an untouched task draft up to date instead of listing a task twice", async () => {
-  state.tasks = [task("1", "Plan")];
+  state.tasks = [dueNow("1", "Plan")];
   await mount(App);
   await type("Completed", "Mine");
   await click("Draft from my tasks");
@@ -64,7 +67,7 @@ it("brings an untouched task draft up to date instead of listing a task twice", 
 });
 
 it("offers no Undo once you have written more, so it can take nothing newer away", async () => {
-  state.tasks = [task("1", "Plan")];
+  state.tasks = [dueNow("1", "Plan")];
   await mount(App);
   await click("Draft from my tasks");
   await type("Up next", "- Plan\n- And this");
@@ -101,6 +104,12 @@ it("adds only lines a box does not say yet, and starts again only from an untouc
   expect(taskBase(step.after, step)).toEqual(form);
   expect(taskBase({ ...form, done: "- A\n- B2" }, step).done).toBe("- A\n- B2");
   expect(taskBase(step.after, { ...step, kind: "picked" }).done).toBe("- A\n- B");
+});
+
+it("a task draft says nothing twice that another box says already", () => {
+  const form = { done: "Mine\nb", next: "", blockers: "c." }, more = { done: "- A", next: "- B (was due Dec 20)\n- C", blockers: "" };
+  expect(addLines(form, more, true)).toEqual({ words: { done: "Mine\nb\n- A", next: "", blockers: "c." }, added: 1 });
+  expect(addLines(form, more).added).toBe(3);
 });
 
 it("suggests a health again for the next check-in after one is posted", async () => {

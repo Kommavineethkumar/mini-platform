@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bestRun, dayView, dayWords, dueToday, type Habit, habitView, historyView, howOften, last30, Marks, pressed, readHabit, readPage, runNow, runText, sinceStart, stateOn, storeHabit, tally, todayWords, withMark, type YearPage } from "../src/core";
 import { dateText, dayOf, localDay, longDate, mondayOf, parseDate, weekdayOf, yearOf } from "../src/days";
-import { edited, newHabit, paused, skipped, stopped, ticked } from "../src/edits";
+import { edited, newHabit, paused, pausedUntil, skipped, stopped, ticked } from "../src/edits";
 
 const D = (date: string): number => { const n = parseDate(date); if (n === null) throw new Error(date); return n; };
 /** Thursday 24 December 2026. */
@@ -97,6 +97,15 @@ describe("runs", () => {
     expect(runNow(back, m, D("2026-12-23")).count).toBe(11);
     expect(runNow(back, m, TODAY).count).toBe(0);
     expect(paused(paused(habit(), true, TODAY), false, TODAY).pauses).toEqual([]);
+  });
+  it("can pause up to a day, and starts by itself on it, or before when asked", () => {
+    const off = pausedUntil(habit(), "2027-01-04", TODAY), m = marks(...range("2026-12-15", "2026-12-23"));
+    expect(habitView(off, m, TODAY)).toMatchObject({ status: "paused", pausedUntil: "2027-01-04", note: "Paused until Monday 4 January 2027", run: { count: 9 } });
+    expect(habitView(off, m, D("2027-01-04"))).toMatchObject({ status: "active", run: { count: 9 }, today: { due: true } }); expect(habitView(off, m, D("2027-01-04"))).not.toHaveProperty("pausedUntil");
+    expect(pausedUntil(off, "2026-12-27", D("2026-12-26")).pauses).toEqual([{ from: TODAY, to: D("2026-12-27") }]);
+    expect(paused(off, false, D("2026-12-26")).pauses).toEqual([{ from: TODAY, to: D("2026-12-26") }]); expect(paused(off, false, TODAY).pauses).toEqual([]);
+    expect(pausedUntil(paused(habit(), true, D("2026-12-20")), "2027-01-04", TODAY).pauses).toEqual([{ from: D("2026-12-20"), to: D("2027-01-04") }]);
+    for (const day of ["2026-12-24", "soon", "2029-01-01"]) expect(() => pausedUntil(habit(), day, TODAY)).toThrow();
   });
   it("counts weeks for a number of times a week; the week that is on does not end it, and a week with a day off is not held against it", () => {
     const h = habit({ times: 2 });

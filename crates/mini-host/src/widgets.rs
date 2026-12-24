@@ -52,8 +52,8 @@ fn widget_json(app: &InstalledApp, w: &WidgetDef) -> Value {
         "sourceKind": match &w.ext.source { Some(s) if s.kv.is_some() => "kv", Some(s) if s.url.is_some() => "net", Some(_) => "action", None => "worker" },
         "hasDetail": w.ext.detail_action.is_some(),
     });
-    // Whatever else the declaration carries (preview, detail, detailAction, needs, privacy) reaches the shell as written.
-    for k in ["preview", "detail", "detailAction", "needs", "privacy"] {
+    // Whatever else the declaration carries (preview, detail, detailAction, needs, privacy, options) reaches the shell as written.
+    for k in ["preview", "detail", "detailAction", "needs", "privacy", "options"] {
         if let Some(x) = raw.get(k).filter(|x| !x.is_null()) {
             v[k] = x.clone();
         }

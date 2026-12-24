@@ -2,6 +2,7 @@
 // canvas in Light mode; Dark, Sepia and HDR are CSS filters on the already drawn canvas (no re-render). A page that
 // stops being live gives its canvas back (`width = 0`), so a 300-page book never holds 300 canvases. Find hits are marked
 // over the picture from the same text items the text layer was built from.
+import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { Rotation } from "../core";
@@ -18,6 +19,18 @@ import { outputScale, type RenderJob, type RenderQueue } from "./renderQueue";
 export interface PageFind { query: string; opts: FindOptions; current: number | null;
   /** One passage to light instead of a query's matches (the Labs tools). */
   passage?: Passage }
+
+/** A page as it is drawn now, for something laid over it that has to find its text (reviewMarks/PageMarks.tsx). */
+export interface DrawnPage {
+  page: number;
+  /** The page's box in px. */
+  height: number;
+  el(): HTMLElement | null;
+  /** The text layer's items and its span for each; null until it is there, or when it cannot be. */
+  text: { items: PageItems; divs: readonly HTMLElement[] } | null;
+  /** The text could not be prepared: `text` will not come. */
+  textless: boolean;
+}
 
 export interface PageViewProps {
   doc: PdfDocument;
@@ -36,6 +49,10 @@ export interface PageViewProps {
   find?: PageFind | null;
   /** What this page's draws are called in the queue, so the same page can be on screen twice. "page" unless given. */
   slot?: string;
+  /** Laid over the page's picture and text, under its links, while they show. */
+  over?: (drawn: DrawnPage) => ComponentChildren;
+  /** Leave the form's own boxes out of the picture: they are being filled in over it (fill/). */
+  forms?: boolean;
 }
 
 /** A page's links for one document generation; `page` is null when its annotations could not be read (no links). */
@@ -81,7 +98,7 @@ const isOf = (p: Picture | null, doc: PdfDocument, gen: number, page: number, ro
 const fitsShape = (p: Picture, box: PageBox): boolean =>
   box.w > 0 && box.h > 0 && Math.abs(box.w / box.h / p.aspect - 1) <= ASPECT_TOLERANCE;
 
-export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize, onLink, find, slot = "page" }: PageViewProps) {
+export function PageView({ doc, box, rotation, live, label, queue, gen, priority, onSize, onLink, find, slot = "page", over, forms }: PageViewProps) {
   const n = box.page;
   const scale = box.scale;
   const pageRef = useRef<HTMLDivElement>(null);
@@ -235,7 +252,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           off.height = Math.floor(viewport.height * out);
           const offCtx = off.getContext("2d");
           if (!offCtx) throw new Error("no 2d canvas context");
-          task = page.render({ canvasContext: offCtx, viewport, ...(out !== 1 ? { transform: [out, 0, 0, out, 0, 0] } : {}) });
+          task = page.render({ canvasContext: offCtx, viewport, ...(forms ? { annotationMode: 2 } : {}), ...(out !== 1 ? { transform: [out, 0, 0, out, 0, 0] } : {}) });
           await task.promise;
           if (cancelled) return;
           // In one synchronous turn, so no frame shows the visible canvas between being wiped by its sizing and refilled.
@@ -286,7 +303,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
       queue.cancel(key);
       stop();
     };
-  }, [live, doc, n, scale, rotation, gen, attempt, queue, slot]);
+  }, [live, doc, n, scale, rotation, gen, attempt, queue, slot, forms]);
 
   // A page still waiting moves up or down the queue as the current page changes.
   useEffect(() => {
@@ -309,6 +326,7 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
       {/* Under the text layer, so selection and links stay on top; only while the page shows its picture and text. */}
       {shownMarks.length > 0 && <MarksLayer rects={shownMarks} />}
       <div class="textLayer" ref={textRef} />
+      {over && live && !failed && drawn && over({ page: n, height: box.h, el: () => pageRef.current, text: textNow, textless: textUnavailable })}
       {/* Annotations may arrive before the picture. Only show their click and Tab targets over a visible page.
           The links stay held for the generation and come back without a second read. */}
       {wantsLinks && live && !failed && drawn && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}

@@ -44,8 +44,8 @@ describe("moving a pane's crossings", () => {
   });
 
   it("says it in counts and the app's name only", () => {
-    expect(tetherBackLine("Notes", 1)).toBe("Notes is back, with its crossing in the seam ledger.");
-    expect(tetherBackLine("Notes", 3)).toBe("Notes is back, with its 3 crossings in the seam ledger.");
+    expect(tetherBackLine("Notes", 1)).toBe("Notes is back, with its crossing in the list between the panes.");
+    expect(tetherBackLine("Notes", 3)).toBe("Notes is back, with its 3 crossings in the list between the panes.");
   });
 });
 
@@ -69,7 +69,7 @@ describe("the tether", () => {
     expect(crossingsOf(seamLog.value, "n9")).toBe(2);
     expect(seamPairsNow.value.map((p) => p.key)).toEqual([`${B}#b1|${N}#n9`]);
     await tick();
-    expect(politeText.value).toBe("Notes is back, with its 2 crossings in the seam ledger.");
+    expect(politeText.value).toBe("Notes is back, with its 2 crossings in the list between the panes.");
     // Spent: the same view coming back again takes nothing.
     expect(tetherReturned([{ id: "n10", appId: N, viewId: "main" }])).toBe(0);
     expect(crossingsOf(seamLog.value, "n9")).toBe(2);

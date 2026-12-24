@@ -1,0 +1,8 @@
+/* A widget's row in the menu bar window, opened in place: its rows line up with the row's own words (the 15px icon and its gap). */
+.mb-unf { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-2) calc(var(--sp-2) + 15px + var(--sp-2)); /* style-ok: the row's icon is 15px */ }
+.mb-unf-rest { font-size: var(--fs-sm); color: var(--muted); padding: var(--sp-05) 0; }
+.mb-unf > .btn { align-self: flex-start; margin-left: calc(-1 * var(--sp-2)); color: var(--muted); }
+.mb-unf-mark { display: inline-flex; color: var(--faint); transition: transform var(--dur-fast) var(--ease); }
+.mb-unf-mark[data-open] { transform: rotate(180deg); }
+:root[data-motion="reduced"] .mb-unf-mark { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mb-unf-mark { transition: none; } }

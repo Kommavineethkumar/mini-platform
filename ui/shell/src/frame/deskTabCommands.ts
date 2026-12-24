@@ -22,7 +22,7 @@ export function deskTabPaletteCommands(): Row[] {
   if (!labDeskTab.value) return [];
   const undo = deskTabUndo.value;
   if (undoOffered() && undo?.ok) {
-    return [{ name: DESKTAB_UNDO, title: "Undo the repeated move", sub: `${undoWords(undo)}. Only that move.`, icon: "history", keywords: ["tab for the desk", "undo", "take back", "labs"], available: undoOffered }];
+    return [{ name: DESKTAB_UNDO, title: "Undo the repeated move", sub: `${undoWords(undo)}. Only that move.`, icon: "undo", keywords: ["tab for the desk", "undo", "take back", "labs"], available: undoOffered }];
   }
   const next = deskTabNext.value;
   if (!next) return [];

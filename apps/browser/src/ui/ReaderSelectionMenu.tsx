@@ -3,11 +3,15 @@
 // private tab only the copies are offered, since its words are never handed to another app.
 import { useEffect, useState } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { copyPassage, type PassageCopy } from "../copyPassage";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { readerSelectedText } from "../readerSelection";
+import { tabs } from "../state";
 import { copyAndToast } from "../tabActions";
+import { canAskTeamPage } from "../teamPages";
+import { POINT_OUT_LABEL, askTeamPassage } from "../teamPassages";
 import { Popup } from "./common";
 
 interface Open { x: number; y: number; text: string; source: PageActionSource }
@@ -46,7 +50,9 @@ export function ReaderSelectionMenu({ tabId, isPrivate }: { tabId: string; isPri
       {!isPrivate && <>
         <MenuSep />
         <MenuItem icon="agent" onClick={() => share("askSelection")}>Ask the agent about the selection</MenuItem>
-        <MenuItem icon="file" onClick={() => share("noteSelection")}>Save selection to Notes</MenuItem>
+        <MenuItem icon="note" onClick={() => share("noteSelection")}>Save selection to Notes</MenuItem>
+        <MenuItem icon="send" onClick={() => share("sendSelection")}>{SEND_TO}</MenuItem>
+        {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="share" onClick={() => run(() => askTeamPassage(tabId, text, source))}>{POINT_OUT_LABEL}</MenuItem>}
       </>}
     </Popup>
   );

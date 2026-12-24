@@ -219,6 +219,8 @@ export function fakePortal() {
     up: true, head: 0, clock: 1000, epoch: 1, roomGeneration: "initial", entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
     calls: [] as { method: string; path: string; body?: any }[],
     reject: null as null | ((op: any) => { code: string; current?: unknown } | null),
+    /** Who the next request comes from, as the portal knows it from their session. */
+    who: "usr_me",
     /** A change made by somebody else, straight on the server. */
     set(id: string, value: unknown) { p.entries[id] = { value, seq: ++p.head, by: "usr_other", at: ++p.clock }; return p.entries[id]; },
     /** A backup of the room as it stands, and a cold restore of one (the clock keeps running, like a real one). */
@@ -238,6 +240,7 @@ export function fakePortal() {
       // `restoreEpoch` is what the host adds to the portal's answer (crates/mini-host/src/api.rs `collab_forward`).
       if (method === "GET") return { doc: { v: 1, room: "", head: p.head, entries: copy(p.entries), arrangement: copy(p.arrangement) }, head: p.head, roomGeneration: p.roomGeneration, restoreEpoch: p.epoch };
       if (path.includes("/presence")) return {};
+      const by = p.who;
       const res: CollabSendResult = { head: p.head, roomGeneration: p.roomGeneration, applied: [], rejected: [] };
       (body.ops as any[]).forEach((op, i) => {
         if ((op.op === "restore" || "roomGeneration" in op) && op.roomGeneration !== p.roomGeneration) {
@@ -254,8 +257,8 @@ export function fakePortal() {
         const seqAtRead = cur && (replay || !cur.tomb) ? cur.seq : 0;
         if ((replay || op.op !== "arr") && op.ifSeq !== undefined && !("base" in op) && op.ifSeq !== seqAtRead) { res.rejected.push({ i, code: "conflict", current: cur }); return; }
         const seq = ++p.head, at = ++p.clock;
-        if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by: "usr_me", at } : { value: op.value, seq, by: "usr_me", at };
-        else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by: "usr_me", at } : { tomb: true, seq, by: "usr_me", at };
+        if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by, at } : { value: op.value, seq, by, at };
+        else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by, at } : { tomb: true, seq, by, at };
         res.applied.push({ i, seq, at });
       });
       res.head = p.head;

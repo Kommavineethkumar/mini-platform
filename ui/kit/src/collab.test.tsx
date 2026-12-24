@@ -41,7 +41,19 @@ describe("CollabStatusPill", () => {
     expect(pill().dataset.compact).toBe("true");
     expect(pill().title).toBe("Design review · Can edit");
     act(() => pill().click());
-    expect(pop()?.textContent).toContain("Your role is member");
+    expect(pop()?.textContent).toContain("You are a member here");
+  });
+
+  it("is drawn in its place at once, so the keyboard goes into it and Tab stays, also with nothing to press inside", () => {
+    // A panel that is `visibility: hidden` for its first draw takes no focus in a browser (happy-dom gives it all the same).
+    let hiddenAtFirst = false;
+    const watch = vi.spyOn(HTMLElement.prototype, "focus").mockImplementationOnce(function (this: HTMLElement) { hiddenAtFirst = this.style.visibility === "hidden"; });
+    mount(<CollabStatusPill scope={personal} />);
+    act(() => pill().click());
+    expect(pop()?.style.visibility).toBe("");
+    expect(hiddenAtFirst).toBe(false);
+    expect(watch.mock.instances[0]).toBe(pop());
+    watch.mockRestore();
   });
 
   it("keeps exceptional states and project names visible when the workspace is already named", () => {
@@ -78,7 +90,7 @@ describe("CollabStatusPill", () => {
     expect(pill().querySelector(".collab-pill-badge svg")).not.toBeNull(); // the lock badge
 
     mount(<CollabStatusPill scope={team} personalCopy />);
-    expect(pill().getAttribute("aria-label")).toBe("Team workspace Design review, working in my personal copy, no one else here");
+    expect(pill().getAttribute("aria-label")).toBe("Team workspace Design review, working in my personal copy, no one else has this open");
     expect(pill().textContent).toBe("Design review · My copy");
     expect(pill().dataset.copy).toBe("true");
     expect(pill().querySelector(".collab-pill-badge")).toBeNull();
@@ -128,7 +140,7 @@ describe("CollabStatusPill", () => {
     expect(pill().getAttribute("aria-controls")).toBe(d.id);
     expect(d.getAttribute("role")).toBe("dialog");
     expect(document.getElementById(d.getAttribute("aria-labelledby")!)!.textContent).toBe("Team workspace Design review");
-    expect(d.textContent).toContain("Your role is guest.");
+    expect(d.textContent).toContain("You are a guest here.");
     expect(d.textContent).toContain("You can view. You can't edit shared items or change the shared arrangement.");
     expect(d.querySelector(".collab-pop-ask")!.textContent).toBe("Ask a workspace admin for edit access.");
     const people = [...d.querySelectorAll(".collab-pop-people > li")].map((li) => li.lastElementChild!.textContent);

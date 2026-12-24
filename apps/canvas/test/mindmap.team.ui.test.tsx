@@ -309,7 +309,7 @@ describe("two people editing one mind map at the same moment", () => {
       expect(copied).toContain("- Use two reviewers for launch");
       const exactText = copied;
       expect(exactText).toMatch(/^# Release brainstorm\n\nBrainstorm · /);
-      expect(exactText).toContain("## Shortlist\n\nNo cards.");
+      expect(exactText).not.toContain("## Shortlist"); // a lane without cards is left out
       const copiedLabels = exactText.trim().split("\n").filter(Boolean).map(line => line.replace(/^(?:#{1,6}|-) /, ""));
       const expectedOps = copiedLabels.length * 2 - 1;
       expect(expectedOps).toBeGreaterThan(50); // more than one ordinary SDK request

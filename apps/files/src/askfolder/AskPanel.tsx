@@ -160,7 +160,7 @@ export function AskPanel({ host }: { host: PanelHost }) {
   const pick = (question: string) => { setText(question); void session.look(question); };
   const changed = text.replace(/\s+/g, " ").trim() !== turn?.question;
   const words = turn?.library ? [lookedWords(turn.library), ...(turn.finding?.missing.length && passages.length ? [`No file here mentions ${turn.finding.missing.slice(0, 3).map((w) => `“${w}”`).join(" or ")}.`] : [])].join(" ") : "";
-  const said = turn?.phase === "found" ? passages.length ? `${plural(passages.length, "passage")} found` : "Nothing found" : turn?.phase === "answered" ? "The answer is here" : "";
+  const said = turn?.phase === "found" ? passages.length ? `${plural(passages.length, "passage")} found` : "Nothing found" : turn?.phase === "answered" ? "The answer is here" : turn?.phase === "looking" ? "Looking through your files…" : "";
 
   return <section ref={root} class={`ask${host.covered ? " hidden-narrow" : ""}`} aria-label="Ask this folder" data-mini-region="ask" data-mini-region-label="Ask this folder"
     onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); if (busy) session.stop(); else host.close(); } }}>
@@ -180,7 +180,7 @@ export function AskPanel({ host }: { host: PanelHost }) {
         {state.library ? <p class="ask-note">{state.library.docs.length ? lookedWords(state.library).replace(/^Looked in/, "Ready to look in") : "There are no text files to look in here."}{!state.library.docs.length && state.library.documents > 0 ? ` ${plural(state.library.documents, "PDF, Word or similar file")} cannot be read by Files.` : ""}</p> : state.reading && <p class="ask-note"><Spinner label="" /> Reading the text files here…</p>}
         {state.starters.length > 0 && <section class="ask-starters" aria-label="Questions to start with">{state.starters.map((q) => <Button key={q} size="sm" onClick={() => pick(q)}>{q}</Button>)}</section>}
       </div>}
-      {turn?.phase === "looking" && <div class="ask-wait"><Spinner size={14} label="" /><p role="status">Looking through your files…{turn.seen > 0 && <span class="muted"> {plural(turn.seen, "file")} so far</span>}</p><Button size="sm" onClick={session.stop}>Stop and show what was found</Button></div>}
+      {turn?.phase === "looking" && <div class="ask-wait"><Spinner size={14} label="" /><p>Looking through your files…{turn.seen > 0 && <span class="muted"> {plural(turn.seen, "file")} so far</span>}</p><Button size="sm" onClick={session.stop}>Stop and show what was found</Button></div>}
       {turn?.phase === "answered" && <><h3 class="ask-q">{turn.question}</h3><Answered key={turn.id} turn={turn} host={host} current /></>}
       {turn && turn.phase !== "looking" && turn.phase !== "answered" && (passages.length ? <>
         <h3>Where your files talk about this</h3>

@@ -10,6 +10,9 @@
 // on the press. The person can let it change without asking; even then it says so, with Go back. A season chosen by hand
 // holds until the schedule's next change.
 import { orderedRooms, type RoomsState } from "./rooms";
+import { cleanSlot, daysText, slotSpan, DAY_MIN, type SeasonSlot } from "./weekTimes";
+
+export { cleanSlot, clockValue, daysText, parseClock, slotSpan, DAY_MIN, WEEKDAYS, WEEKDAYS_SHORT, type SeasonSlot } from "./weekTimes";
 
 export const SEASONS_KEY = "mini.seasons.v1";
 /** A few seasons, not a profile system. */
@@ -19,19 +22,8 @@ export const MAX_SLOTS = 6;
 /** Rooms one season places at the top of the list. */
 export const MAX_PINS = 8;
 export const MAX_NAME = 40;
-/** Minutes in a day: a slot's `to` of 1440 is midnight at the end of the day. */
-export const DAY_MIN = 1440;
 /** How far ahead the next change is looked for. */
 const LOOK_DAYS = 8;
-
-export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
-export const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
-/**
- * One time on a season's schedule: on these weekdays (0 is Sunday), from `from` to `to` (minutes of the day). `to` at or
- * before `from` runs past midnight into the next day ("Fridays 22:00 to 2:00"). 0 to 1440 is the whole day.
- */
-export interface SeasonSlot { days: number[]; from: number; to: number }
 
 export interface Season {
   id: string;
@@ -94,18 +86,8 @@ export const newSeasonId = (rand: () => number = Math.random) => `ss_${Array.fro
 
 // ------------------------------------------------------------------ cleaning
 
-const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
 const cleanName = (s: unknown) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, MAX_NAME) : "");
 const cleanId = (s: unknown) => (typeof s === "string" && s.length > 0 && s.length <= 80 ? s : null);
-
-/** A valid slot, or null. */
-export function cleanSlot(raw: unknown): SeasonSlot | null {
-  const o = raw as Partial<SeasonSlot> | null;
-  if (!o || typeof o !== "object" || !Array.isArray(o.days)) return null;
-  const days = [...new Set(o.days.filter((d): d is number => isInt(d, 0, 6)))].sort((a, b) => a - b);
-  if (!days.length || !isInt(o.from, 0, DAY_MIN - 1) || !isInt(o.to, 1, DAY_MIN) || o.from === o.to) return null;
-  return { days, from: o.from, to: o.to };
-}
 
 /** A valid season, or null. */
 export function cleanSeason(raw: unknown): Season | null {
@@ -153,14 +135,6 @@ export function parseSeasons(raw: unknown): SeasonsState {
 
 /** Midnight of the day `t` falls on, `off` days later (local time, so a change of clock is a short or long day). */
 const dayAt = (t: number, off = 0) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + off).getTime(); };
-/** `min` minutes into the day that starts at `day` (local time). */
-const atMin = (day: number, min: number) => { const d = new Date(day); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, min).getTime(); };
-
-/** A slot's stretch of time that begins on the day starting at `day`, or null when the slot is not on that weekday. */
-export function slotSpan(slot: SeasonSlot, day: number): { from: number; until: number } | null {
-  if (!slot.days.includes(new Date(day).getDay())) return null;
-  return { from: atMin(day, slot.from), until: slot.to > slot.from ? atMin(day, slot.to) : atMin(day, DAY_MIN + slot.to) };
-}
 
 /** The stretch of a season's schedule `t` falls in, and the slot that makes it, or null. */
 export function seasonSpanAt(season: Season, t: number): { from: number; until: number; slot: SeasonSlot } | null {
@@ -219,16 +193,6 @@ export function planSeason(s: SeasonsState, now: number): SeasonPlan {
 }
 
 // ------------------------------------------------------------------ words
-
-/** "weekdays", "weekends", "every day", "Fridays", "Mondays and Thursdays". */
-export function daysText(days: readonly number[]): string {
-  const d = [...new Set(days)].sort((a, b) => a - b);
-  if (d.length === 7) return "every day";
-  if (d.join() === "1,2,3,4,5") return "weekdays";
-  if (d.join() === "0,6") return "weekends";
-  const names = d.map((x) => `${WEEKDAYS[x]}s`);
-  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] ?? "";
-}
 
 /** "weekdays 9:00 to 18:00", "weekends, all day", "Fridays from 18:00". `clock` writes a minute of the day in the person's clock. */
 export function slotText(slot: SeasonSlot, clock: (min: number) => string): string {
@@ -361,13 +325,3 @@ export function starterSeasons(workspace: string, rand: () => number = Math.rand
 
 /** The rooms placed at the top of the list, in order. */
 export const placedOf = (rs: RoomsState): string[] => orderedRooms(rs.rooms).filter((r) => r.pinned).map((r) => r.id);
-
-/** "HH:MM" to minutes of the day, or null. "24:00" is midnight at the end of the day. */
-export function parseClock(v: string): number | null {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(v.trim());
-  if (!m) return null;
-  const n = Number(m[1]) * 60 + Number(m[2]);
-  return Number(m[2]) < 60 && n >= 0 && n <= DAY_MIN ? n : null;
-}
-/** Minutes of the day to "HH:MM" (for a time field). */
-export const clockValue = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;

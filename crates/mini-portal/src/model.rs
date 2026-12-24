@@ -1354,6 +1354,10 @@ pub struct MessageRow {
     pub reply_to: Option<String>,
     pub hops: i64,
     pub at: i64,
+    /// When its author last corrected it.
+    pub edited_at: Option<i64>,
+    /// When its author took it back: `body` is then only the sentence that says so.
+    pub removed_at: Option<i64>,
 }
 
 /// What an `org_notifications` row points at.

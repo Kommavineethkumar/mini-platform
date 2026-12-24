@@ -124,6 +124,31 @@ export function keepInView(ta: HTMLTextAreaElement, pos: number): void {
   else if (y + line > ta.scrollTop + ta.clientHeight) ta.scrollTop = y + line - ta.clientHeight;
 }
 
+/** Said of a line in the preview just before it is shown: a folded part that hides it opens (parts/useFolds.ts). */
+export const REACH = "note-reach";
+
+/**
+ * The boxes the words `from`..`to` stand in, one or more for each line, measured from the start of the whole text: add
+ * `textOrigin` for where they are in the window now. Measured once, they hold while the box scrolls.
+ */
+export function rangeBoxes(ta: HTMLTextAreaElement, from: number, to: number): { left: number; top: number; right: number; bottom: number }[] {
+  const m = mirrorOf(ta, ta.value.slice(0, from)), cs = getComputedStyle(ta);
+  Object.assign(m.style, { boxSizing: "border-box", width: `${ta.clientWidth}px`, borderWidth: "0", fontKerning: cs.fontKerning, fontFeatureSettings: cs.fontFeatureSettings });
+  const mark = document.createElement("span");
+  mark.textContent = ta.value.slice(from, to) || "\u200b";
+  m.append(mark, ta.value.slice(to, to + 200));
+  document.body.append(m);
+  const start = m.getBoundingClientRect();
+  const boxes = [...mark.getClientRects()].map((r) => ({ left: r.left - start.left, top: r.top - start.top, right: r.right - start.left, bottom: r.bottom - start.top }));
+  m.remove();
+  return boxes;
+}
+/** Where the start of the whole text is in the window, as the box is scrolled now. */
+export function textOrigin(ta: HTMLTextAreaElement): { left: number; top: number } {
+  const box = ta.getBoundingClientRect();
+  return { left: box.left + ta.clientLeft - ta.scrollLeft, top: box.top + ta.clientTop - ta.scrollTop };
+}
+
 /** Put the person at `pos` (selecting to `end`) in whichever views show the note: the text box, the preview, or both. */
 export function showSpot(text: string, pos: number, end: number, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): void {
   if (ta?.isConnected) {
@@ -133,6 +158,7 @@ export function showSpot(text: string, pos: number, end: number, ta: HTMLTextAre
   }
   if (preview?.isConnected) {
     const line = lineOf(text, pos);
+    preview.dispatchEvent(new CustomEvent(REACH, { detail: line }));
     let target: HTMLElement | null = null;
     for (const block of previewBlocks(preview)) if (blockLine(block) <= line) target = block;
     if (!target || line === 0) preview.scrollTop = 0;

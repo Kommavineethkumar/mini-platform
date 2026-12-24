@@ -15,8 +15,9 @@ import { api } from "../api/client";
 import { CORE, columns } from "../state/layout";
 import { openLauncher } from "../state/launcher";
 import { pageIcon, pageTitle } from "../state/pages";
+import { closeMainWindow } from "./closeMain";
 import { bindWebPopSelf, closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, setWindowFloat, showMainWindow, windowFloats, windowTitleText } from "../state/popWindows";
-import { appById, closeRuntimeWindow, closeView, declaresSidebarPanel, dockInMainSidebar, dockInMainTopBar, dockPopInMain, dragging, focused, hiddenFrames, itemTitle, layout, mergeAllInto, peerWindows, popFrameHandoff, popParamsOverride, receivePopParams, sidebarResizing, sidebarTint, titles, windowMode } from "../state/store";
+import { appById, closeRuntimeWindow, closeView, declaresSidebarPanel, dockInMainSidebar, dockInMainTopBar, dockPopInMain, dragging, focused, hiddenFrames, itemTitle, layout, mergeAllInto, peerWindows, popFrameHandoff, popParamsOverride, popStays, receivePopParams, sidebarResizing, sidebarTint, titles, windowMode } from "../state/store";
 import { urlPopParams } from "../state/popHandoff";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
@@ -35,6 +36,7 @@ import { shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { WINDOW_RUN_COMMANDS, wireRunKeys } from "./runKeys";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import { wireMaterialsInWindow } from "../state/materialsStore";
+import { wireSitesWaitInWindow } from "./sitesWait";
 import "./pop.css";
 import "./magnet.css";
 
@@ -77,7 +79,7 @@ export function RuntimeWindow() {
   useEffect(() => { requestWindows(); }, []);
   // My layout applies here too (the shell's chrome and every frame); editing happens in the main window. So does the chosen
   // material (labs.materials): the bar, the gutter and the pane heads wear it, light and dark, as the main window does.
-  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); }, []);
+  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); wireSitesWaitInWindow(); }, []);
   useEffect(() => (seed ? bindWebPopSelf(effectiveWebKey, seed.appId, seed.viewId, receivePopParams) : undefined), [effectiveWebKey, seed?.appId, seed?.viewId]);
   // The person's own keys, and the ones an app frame here hands over: into this window's sidebar and back (sidebarKey.ts).
   useEffect(() => { wireShortcuts(); return wireRunKeys(); }, []);
@@ -134,21 +136,21 @@ export function RuntimeWindow() {
         <span class="ico" aria-hidden="true">
           {!shown ? <Icon name="window" size={14} /> : shown.appId === CORE ? <Icon name={pageIcon(shown.viewId)} size={14} /> : <AppIcon src={api.iconUrl(shown.appId)} size={14} fallback="box" />}
         </span>
-        <span class="app">{name}</span>
-        {live && live !== name && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{live}</span></>}
+        <span class="app" dir="auto">{name}</span>
+        {live && live !== name && <><span class="sep" aria-hidden="true">/</span><span class="ttl" dir="auto">{live}</span></>}
         {items.length > 1 && <span class="ttl rt-count">{items.length} panes</span>}
         <span style={{ flex: 1 }} />
         <IconButton icon="plus" label="Add app to this window" onClick={() => openLauncher()} />
-        <IconButton icon="columns" label="Windows" onClick={(e) => openRuntimeSwitcher(e.currentTarget as HTMLElement)} />
+        <IconButton icon="window" label="Windows" onClick={(e) => openRuntimeSwitcher(e.currentTarget as HTMLElement)} />
         <IconButton icon="more" label="Window options" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
         {menu && (
           <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
             <MenuItem icon="window" onClick={pick(showMainWindow)}>Show main window</MenuItem>
-            <MenuItem icon="sidebar" disabled={!items.length || !mainThere} onClick={pick(() => { void mergeAllInto("main"); })}>Move all to main window</MenuItem>
+            <MenuItem icon="move" disabled={!items.length || !mainThere} onClick={pick(() => { void mergeAllInto("main"); })}>Move all to main window</MenuItem>
             {shown && declaresSidebarPanel(shown) && <MenuItem icon="sidepanel" disabled={!mainThere} onClick={pick(() => { void dockInMainSidebar(shown.id); })}>Dock in main window's sidebar</MenuItem>}
-            {shown && shown.appId !== CORE && <MenuItem icon="pin" disabled={!mainThere} onClick={pick(() => { void dockInMainTopBar(shown.id); })}>Dock under main window's top bar</MenuItem>}
+            {shown && shown.appId !== CORE && <MenuItem icon="dock" disabled={!mainThere} onClick={pick(() => { void dockInMainTopBar(shown.id); })}>Dock under main window's top bar</MenuItem>}
             <MenuItem icon="columns" onClick={pick(() => openRuntimeSwitcher())}>Attach to window…</MenuItem>
-            {desktopWindowId() && <MenuItem icon="layers" check={floats} onClick={pick(toggleFloat)}>Keep on top</MenuItem>}
+            {desktopWindowId() && <MenuItem icon="pin" check={floats} onClick={pick(toggleFloat)}>Keep on top</MenuItem>}
             <MenuSep />
             <MenuItem icon="sidebar" shortcut={formatShortcut("Mod+\\")} onClick={pick(() => toggleRuntimeSidebar())}>{sbOpen ? "Hide sidebar" : "Show sidebar"}</MenuItem>
             <MenuItem icon="window" check={scope === "app"} onClick={pick(() => setDetachedSidebarScope("app"))}>Sidebar: Current app</MenuItem>
@@ -190,12 +192,12 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   useEffect(() => { document.title = `${nativeTitle} · Mini`; setNativeTitle(nativeTitle); }, [nativeTitle]);
   // The desktop tells every shell which pop-outs exist (it decides which window answers an app's UI actions).
   useEffect(() => { requestWindows(); }, []);
-  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); }, []);
+  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); wireSitesWaitInWindow(); }, []);
   useEffect(() => bindWebPopSelf(effectiveWebKey, appId, viewId, receivePopParams), [effectiveWebKey, appId, viewId]);
   // Ctrl/Cmd+W closes this window, like closing a view in the main one.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((isMac ? e.metaKey : e.ctrlKey) && !e.altKey && (e.key === "w" || e.key === "W")) { e.preventDefault(); e.stopPropagation(); closeThisWindow(); }
+      if ((isMac ? e.metaKey : e.ctrlKey) && !e.altKey && (e.key === "w" || e.key === "W")) { e.preventDefault(); e.stopPropagation(); closeMainWindow(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -207,24 +209,24 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
     return () => clearTimeout(t);
   }, [gone]);
 
-  const back = () => { setMenu(null); moveBackToMain({ appId, viewId, params }); };
+  const back = () => { setMenu(null); if (popStays()) return; moveBackToMain({ appId, viewId, params }); };
   const dock = (edge: "side" | "top") => { setMenu(null); void dockPopInMain({ appId, viewId, ...(params !== undefined ? { params } : {}) }, edge); };
   return (
     <div class="pop shell nosb" data-tint={sidebarTint.value}>
       <div class="pop-bar">
         <span class="ico" aria-hidden="true">{isCore ? <Icon name={pageIcon(viewId)} size={14} /> : <AppIcon src={api.iconUrl(appId)} size={14} fallback="box" />}</span>
-        <span class="app">{name}</span>
-        {live && live !== name && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{live}</span></>}
+        <span class="app" dir="auto">{name}</span>
+        {live && live !== name && <><span class="sep" aria-hidden="true">/</span><span class="ttl" dir="auto">{live}</span></>}
         <span style={{ flex: 1 }} />
         <IconButton icon="more" label="Window options" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
         {menu && (
           <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
             <MenuItem icon="window" onClick={back}>Move back to main window</MenuItem>
             {!isCore && declaresSidebarPanel({ appId, viewId }) && <MenuItem icon="sidepanel" onClick={() => dock("side")}>Dock in main window's sidebar</MenuItem>}
-            {!isCore && <MenuItem icon="pin" onClick={() => dock("top")}>Dock under main window's top bar</MenuItem>}
-            {desktopWindowId() && <MenuItem icon="layers" check={floats} onClick={() => { setMenu(null); toggleFloat(); }}>Keep on top</MenuItem>}
+            {!isCore && <MenuItem icon="dock" onClick={() => dock("top")}>Dock under main window's top bar</MenuItem>}
+            {desktopWindowId() && <MenuItem icon="pin" check={floats} onClick={() => { setMenu(null); toggleFloat(); }}>Keep on top</MenuItem>}
             <MenuSep />
-            <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={() => { setMenu(null); closeThisWindow(); }}>Close window</MenuItem>
+            <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={() => { setMenu(null); closeMainWindow(); }}>Close window</MenuItem>
           </Popover>
         )}
         <WindowCaption />

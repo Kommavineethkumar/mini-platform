@@ -34,6 +34,12 @@ describe("#tags", () => {
     expect(hasTag({ text: md }, "PLAN")).toBe(true);
     expect(hasTag({ text: md }, "fenced")).toBe(false);
   });
+  it("reads the title in a [[link]] and an address as the preview does: no tag, while one in a link's own words is", () => {
+    expect(extractTags("See [[Plan #q3]] and [[Plan|the #plan]] #real")).toEqual(["real"]);
+    expect(extractTags("https://a.b/?q=#no [#label](https://a.b/?q=#no) `#no`#no")).toEqual(["label"]);
+    expect(extractTags("[[ #open and [x] #two](y)")).toEqual(["open", "two"]);
+    expect(tagCounts([{ text: "[[Trip #lisbon]]" }, { text: "Trip #lisbon" }])).toEqual([{ tag: "lisbon", count: 1 }]);
+  });
   it("counts notes per tag, most used first then A–Z", () => {
     expect(tagCounts([{ text: "#b #a" }, { text: "#b #b" }, { text: "#c" }])).toEqual([{ tag: "b", count: 2 }, { tag: "a", count: 1 }, { tag: "c", count: 1 }]);
   });

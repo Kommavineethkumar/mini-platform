@@ -1,0 +1,53 @@
+/* Review one file after another, and an earlier version (Labs, gitchanges/): over all of the editor's column, which waits under it as it was. */
+.ed .col:has(> .rv) { position: relative; }
+.ed .col:has(> .rv) > :not(.rv) { visibility: hidden; }
+.ed .rv { container-type: inline-size; position: absolute; inset: 0; z-index: 30; /* style-ok: over the column it covers, under the menus */ display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
+.ed .rv-bar { flex: none; display: flex; align-items: center; gap: var(--sp-15); min-height: calc(36px * var(--text-scale)); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.ed .rv-bar h2 { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--ink); font-size: inherit; font-weight: var(--fw-medium); }
+.ed .rv :is(h2, .rv-note, .rv-end) > svg { flex: none; }
+.ed .rv-bar h2 .n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .rv-bar h2 .d { color: var(--muted); flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .rv-of { flex: none; margin-left: var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ed .rv-bar .rv-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+.ed .rv-what { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-05) var(--sp-25); padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.ed .rv-what strong { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.ed .rv-what .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ed .rv-what .add { color: var(--ok-ink); font-weight: var(--fw-semibold); }
+.ed .rv-what .del { color: var(--danger-ink); font-weight: var(--fw-semibold); }
+.ed .rv-what .c { margin-left: auto; }
+.ed .rv-body { flex: 1; min-height: 0; position: relative; overflow: auto; outline: none; }
+.ed .rv-body .dr[data-at] { box-shadow: inset 0 1px 0 var(--focus-ring), inset 0 -1px 0 var(--focus-ring); }
+.ed .rv-body .dr[data-at] .gut { box-shadow: inset 3px 0 0 var(--focus-ring), inset 0 1px 0 var(--focus-ring), inset 0 -1px 0 var(--focus-ring); /* style-ok: the mark of the chosen line, no shadow */ }
+@media (forced-colors: active) { .ed .rv-body .dr[data-at] { outline: 1px solid Highlight; outline-offset: -1px; } }
+.ed .rv-body .dr[data-note] .tx { text-decoration: underline dotted var(--agent-ink); text-underline-offset: 3px; }
+.ed .rv-note { flex: none; display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.ed .rv-note .w { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ed .rv-note .on { flex: none; font-variant-numeric: tabular-nums; }
+.ed .rv-note input { flex: 1; min-width: 0; height: calc(28px * var(--text-scale) + 2px); padding: 0 calc(var(--sp-2) + 1px); border: 0; border-radius: var(--r-md); background: var(--ground); box-shadow: var(--field-ring); color: var(--ink); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .ed .rv-note input { border: 1px solid CanvasText; } }
+.ed .rv-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); min-height: calc(28px * var(--text-scale)); padding: 0 var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.ed .rv-keys { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); }
+.ed .rv-keys .kbd:not(:first-child, .kbd + .kbd) { margin-left: var(--sp-2); }
+.ed .rv-notes { margin-left: auto; }
+.ed .rv-end { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: var(--sp-3); padding: var(--sp-4); color: var(--muted); font-size: var(--fs-body); }
+.ed .rv-end :is(h3, p) { margin: 0; text-align: center; }
+.ed .rv-end h3 { outline: none; color: var(--ink); font-size: var(--fs-title, var(--fs-body)); font-weight: var(--fw-semibold); }
+.ed .rv-end ul { width: min(560px, 100%); margin: 0; padding: 1px; list-style: none; border: 0; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+@media (forced-colors: active) { .ed .rv-end ul { border: 1px solid CanvasText; } }
+.ed .rv-end li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); }
+.ed .rv-end li + li { border-top: 1px solid var(--hair); }
+.ed .rv-end li .w { color: var(--ink); overflow-wrap: anywhere; }
+.ed .rv-end li .d { grid-row: 2; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.ed .rv-end li button { grid-row: 1 / 3; grid-column: 2; }
+.ed .rv-end .rv-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+/* No room for both: the actions go under the file's name, across the bar. */
+@container (max-width: 700px) {
+  .ed .rv-bar { flex-wrap: wrap; }
+  .ed .rv-bar h2 { flex: 1; }
+  .ed .rv-bar:has(.rv-of) .rv-acts { flex: 1 0 100%; justify-content: flex-end; }
+}
+@container (max-width: 560px) { .ed .rv-foot:has(button) .rv-keys { display: none; } }
+@container (max-width: 480px) {
+  .ed .rv-keys { display: none; }
+  .ed .rv-foot:not(:has(button)) { display: none; }
+}

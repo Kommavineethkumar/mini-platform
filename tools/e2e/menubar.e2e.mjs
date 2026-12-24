@@ -3,6 +3,7 @@
 // messages between the main window and the menu bar window, crates/mini-desktop/src/app.rs) is played by `relay` below.
 // Run: node tools/e2e/menubar.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { startMockModel } from "../../apps/agent/test/e2e/mock-model.mjs";
 import { check, done, setup, snap } from "./lib.mjs";
 
@@ -40,6 +41,14 @@ async function relay(from, raw) {
     const data = (await main.screenshot({ type: "jpeg" })).toString("base64");
     shown = true; await push();
     await run(menu, "menubarPicture", { ok: true, what: m.what, mime: "image/jpeg", data });
+  }
+  if (m.type === "menubar.files") {
+    // The desktop steps aside, opens the system's dialog and comes back with what was picked (crates/mini-desktop/src/menubar_files.rs).
+    shown = false; await push();
+    shown = true; await push();
+    await run(menu, "menubarFiles", { count: 2 });
+    await run(menu, "menubarFiles", { name: "Fair rules.pdf", data: readFileSync(new URL("../../apps/reader/test/fixtures/structured-fixture.pdf", import.meta.url)).toString("base64") });
+    await run(menu, "menubarFiles", { name: "Trip film.mov", reason: "too_large" });
   }
   if (m.type === "menubar.size") sizes.push(m.height);
   if (m.type === "menubar.keep") { kept = true; await push(); }
@@ -250,6 +259,20 @@ try {
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
   });
 
+  await check("pick up: a chat begun here is listed at once, also when nothing told the Agent's own view of it", async () => {
+    await until(async () => (await menu.getByRole("button", { name: "New chat" }).count()) === 1, "the chat is at rest");
+    await menu.getByRole("button", { name: "New chat" }).click();
+    await box().fill("Something quite new");
+    await box().press("Enter");
+    await answers().first().filter({ hasText: "ask me to make a note" }).waitFor({ timeout: 30000 });
+    await until(async () => (await menu.locator(".mb-going").count()) === 0, "answered");
+    await menu.getByRole("button", { name: "New chat" }).click();
+    const row = menu.locator('[aria-label="Pick up where you left off"] .mb-row').first();
+    await row.filter({ hasText: "Something quite new" }).waitFor({ timeout: 3000 });
+    await row.click();
+    await menu.locator(".mb-you", { hasText: "Something quite new" }).waitFor({ timeout: 10000 });
+  });
+
   await check("copied: a picture and long text wait as chips and go to the agent with the message", async () => {
     // A press on the paste keys needs a real clipboard; the page is handed the same event instead.
     await menu.evaluate(() => {
@@ -274,6 +297,31 @@ try {
     const press = JSON.stringify(sent.filter((m) => m.type === "glance.act" && m.act.files).at(-1) ?? "").length;
     assert.ok(press > 1000 && press < 2 * 1024 * 1024, `the desktop takes the press: ${press}`);
     assert.doesNotMatch(JSON.stringify(latest), /garden club|base64/);
+  });
+
+  await check("files: dropped and picked ones wait as chips, what cannot be added says why, and the agent gets their words", async () => {
+    // A drag from another program cannot be made here; the page is handed the same events instead.
+    await menu.evaluate(() => {
+      const d = new DataTransfer();
+      d.items.add(new File(["stall,price\nHoney,12\nPlum jam,7\n"], "Prices.csv", { type: "text/csv" }));
+      d.items.add(new File([new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0])], "Song.mp3", { type: "audio/mpeg" }));
+      for (const type of ["dragover", "drop"]) document.querySelector(".mb-pop").dispatchEvent(new DragEvent(type, { dataTransfer: d, bubbles: true, cancelable: true }));
+    });
+    await until(async () => (await menu.locator(".mb-file").count()) === 1 && (await menu.locator(".mb-err").count()) === 1, "a chip, and why the other is not one", 15000);
+    assert.match(await menu.locator(".mb-err").textContent(), /^Song\.mp3: Mini can't read this kind of file here\./);
+    await menu.getByRole("button", { name: "Add to your message" }).click();
+    await menu.getByRole("menuitem", { name: "Files" }).click();
+    await until(async () => (await menu.locator(".mb-file").count()) === 2, "the picked PDF", 20000);
+    assert.match((await menu.locator(".mb-file").allTextContents()).join(" | "), /Prices\.csv.*Fair rules\.pdf\d+ pages?/);
+    assert.equal(await menu.locator(".mb-err").textContent(), "Trip film.mov: This file is larger than 24 MB.");
+    await shot("menubar-files");
+    await box().fill("What do these say?");
+    await box().press("Enter");
+    await until(async () => /Fair rules\.pdf/.test((await menu.locator(".mb-you-files").allTextContents()).at(-1) ?? "") && !(await menu.locator(".mb-going").count()), "an answer", 30000);
+    const ask = model.calls.map((c) => JSON.stringify(c.messages)).find((m) => m.includes("What do these say?"));
+    assert.match(ask, /Plum jam,7/);
+    assert.match(ask, /\[Page 1\]/);
+    assert.doesNotMatch(JSON.stringify(latest), /Plum jam|\[Page 1\]/, "the window's model keeps names only");
   });
 
   await check("rows: the next event, the focus timer and my tasks show while there is something to say", async () => {

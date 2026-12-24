@@ -12,7 +12,7 @@ import { renderOwnAppIcons, type IconDeps, type OwnAppIcons } from "./fledgeIcon
 import { BROWSER_APP, labFledge } from "./labs";
 import { CORE, findItem, type ViewItem } from "./layout";
 import { isDesktop } from "./popWindows";
-import { appById, eventTaps, isAuxiliaryWindow, isRuntimeWindow, layout, letGoViews, openView, toast, viewsCameBack } from "./store";
+import { appById, eventTaps, isAuxiliaryWindow, isRuntimeWindow, layout, letGoViews, openView, popStays, staysForUnsaved, toast, viewsCameBack } from "./store";
 
 export const OWN_APPS_PATH = "/api/v1/own-apps";
 /** The host event that asks the main window to take a view back (docs/design/fledge.md, Host API). */
@@ -83,6 +83,8 @@ export async function openAsApp(item: Pick<ViewItem, "id" | "appId" | "viewId">,
   if (busy) return false;
   const app = appById.value.get(item.appId);
   if (!app) { toast("This app is not installed any more.", { icon: "warn" }); return false; }
+  const here = findItem(layout.peek(), item.id);
+  if (here && staysForUnsaved([here])) return false;
   busy = true;
   const name = app.manifest.name || item.appId;
   const src = api.iconUrl(item.appId);
@@ -135,6 +137,7 @@ export function standaloneInfo(): { appId?: string; name?: string } {
  * this window closes. Where the webview does not close a window from script, the satellite closes when its beat says so.
  */
 export async function backToMini(appId: string, viewId: string, close: () => void = closeStandalone): Promise<boolean> {
+  if (popStays()) return false;
   try {
     await sendBack(appId, viewId);
   } catch (e) {

@@ -1,6 +1,6 @@
 // What a month's entries add up to, and the sentences about it. Every sentence takes a way to write an amount, so the view
 // and the worker say the same thing. Pure.
-import { type Book, type Entry, categoryName, OTHER, signed, sum } from "./book";
+import { appName, type Book, type Entry, categoryName, OTHER, signed, sum } from "./book";
 import { addMonths, dayNumber, daysInMonth, monthName, monthOf } from "./days";
 import { readMoney } from "./entryText";
 import type { Cash } from "./money";
@@ -72,7 +72,7 @@ export function limitWords(total: number, limit: number, month: string, today: s
 export const limitShort = (total: number, limit: number, say: Say): string =>
   total > limit ? `${say(total - limit)} over` : total === limit ? "Nothing left" : `${say(limit - total)} left`;
 
-/** A test for entries: every word looked for is in the description, the note or the category, or is the amount. */
+/** A test for entries: every word looked for is in the description, the note, the category or the name of the app that wrote it, or is the amount. */
 export function matcher(query: string, book: Book): (e: Entry) => boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean).map((word) => {
     const amount = /\d/.test(word) ? readMoney(word, book.cash) : null;
@@ -80,7 +80,7 @@ export function matcher(query: string, book: Book): (e: Entry) => boolean {
   });
   const names = new Map(book.categories.map((c) => [c.id, c.name.toLowerCase()]));
   return (e) => {
-    const text = `${e.what} ${e.note ?? ""}`.toLowerCase(), category = names.get(e.cat) ?? "";
+    const text = `${e.what} ${e.note ?? ""} ${e.by ? `from ${appName(e.by.app)}` : ""}`.toLowerCase(), category = names.get(e.cat) ?? "";
     return words.every(({ word, minor }) => text.includes(word) || category.includes(word) || minor === e.amount);
   };
 }

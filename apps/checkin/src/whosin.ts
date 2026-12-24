@@ -8,7 +8,8 @@ import { authorId, isAutomatic, isCapped } from "./checkinBody";
 import { weekStart } from "./weeks";
 
 export type Span = "today" | "week";
-export interface Member { id: string; name: string }
+/** `admin`: they run the organisation, so they can add to every project, theirs or not. */
+export interface Member { id: string; name: string; admin?: true }
 export interface WhosIn {
   /** Everyone who has checked in, by name; those on the project's list first counted against it. */
   posted: Member[]; notYet: Member[] | null;
@@ -25,10 +26,10 @@ export function readPeople(answer: unknown): Member[] | null {
   const list = (answer as { people?: unknown } | null | undefined)?.people;
   if (!Array.isArray(list)) return null;
   const out = new Map<string, Member>();
-  for (const p of list as ({ id?: unknown; name?: unknown; kind?: unknown; bot?: unknown } | null)[]) {
+  for (const p of list as ({ id?: unknown; name?: unknown; kind?: unknown; bot?: unknown; role?: unknown } | null)[]) {
     if (typeof p?.id !== "string" || typeof p.name !== "string" || !p.name.trim() || p.id.startsWith("bot:") || p.kind === "bot" || p.bot === true) continue;
     const id = bare(p.id);
-    if (id) out.set(id, { id, name: p.name.trim() });
+    if (id) out.set(id, { id, name: p.name.trim(), ...(p.role === "owner" || p.role === "admin" ? { admin: true as const } : {}) });
   }
   return out.size ? [...out.values()] : null;
 }

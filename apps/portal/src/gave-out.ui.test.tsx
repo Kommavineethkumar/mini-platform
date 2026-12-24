@@ -136,6 +136,24 @@ it("keeps the words when the portal refuses or does not answer, and says which i
   expect(row("t1")?.textContent).not.toContain("You asked");
 });
 
+it("gives the keyboard back to the words when they were not sent", async () => {
+  fx.tasks = [task("t1")];
+  await show();
+  await press(button(/^Ask how/));
+  await type("Any news?");
+  const answer = portal();
+  let fail = () => {};
+  fx.request.mockImplementation((...a: unknown[]) => (a[1] === "POST" ? new Promise((_, no) => { fail = () => no(new Error("socket closed")); }) : answer(...a)));
+  await press(button("Send to Ben"));
+  // As a browser does: a field that is turned off loses the keyboard (happy-dom leaves it there).
+  expect(box().disabled).toBe(true);
+  box().removeAttribute("disabled"); box().blur(); box().setAttribute("disabled", "");
+  await act(async () => { fail(); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+  expect(root.querySelector('[role="alert"]')).not.toBeNull();
+  expect(document.activeElement).toBe(box());
+});
+
 it("offers no question to someone who may only look", async () => {
   fx.tasks = [task("t1")];
   fx.wsRole = "viewer";

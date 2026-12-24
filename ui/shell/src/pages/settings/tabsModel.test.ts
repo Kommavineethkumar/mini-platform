@@ -1,8 +1,8 @@
-// Settings › General › Tabs, the pure part: what the card shows from saved settings, and how a typed number is checked.
+// Settings › General › Tabs, the pure part: what the card shows from saved settings, and the choices it offers.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { STRIP_CHOICES, TAB_DEFAULTS, TAB_KEYS, TAB_LIMITS, checkWhole, tabValues } from "./tabsModel";
+import { COUNT_CHOICES, STRIP_CHOICES, TAB_DEFAULTS, TAB_KEYS, countOptions, tabValues } from "./tabsModel";
 
 describe("tabValues", () => {
   it("shows the defaults for settings that were never saved", () => {
@@ -21,31 +21,21 @@ describe("tabValues", () => {
   });
 });
 
-describe("checkWhole", () => {
-  it("takes digits only, not exponent, hex or separator spellings", () => {
-    for (const bad of ["1e2", "0x10", "1_0", "+5", "5.0", "1,5", "Infinity"]) {
-      expect(checkWhole(bad, 365), bad).toMatchObject({ ok: false });
-    }
-    expect(checkWhole(" 042 ", 365)).toEqual({ ok: true, value: 42 });
+describe("the lists for the counts", () => {
+  it("offer round numbers and end with Never, or No limit", () => {
+    expect(countOptions("sleepAfterMinutes", 3).map((o) => o.label)).toEqual(["3 minutes", "5 minutes", "15 minutes", "30 minutes", "1 hour", "Never"]);
+    expect(countOptions("tidyAfterDays", 0).map((o) => o.label)).toEqual(["7 days", "14 days", "30 days", "90 days", "Never"]);
+    expect(countOptions("maxLiveTabs", 8).map((o) => o.label)).toEqual(["4 tabs", "8 tabs", "16 tabs", "32 tabs", "No limit"]);
   });
 
-  it("accepts whole numbers from 0 up to the cap", () => {
-    expect(checkWhole("7", 365)).toEqual({ ok: true, value: 7 });
-    expect(checkWhole(0, 365)).toEqual({ ok: true, value: 0 });
-    expect(checkWhole(365, 365)).toEqual({ ok: true, value: 365 });
-    expect(checkWhole(" 12 ", 365)).toEqual({ ok: true, value: 12 });
+  it("keep a number that was set elsewhere, in its place", () => {
+    expect(countOptions("sleepAfterMinutes", 7).map((o) => o.label)).toEqual(["3 minutes", "5 minutes", "7 minutes", "15 minutes", "30 minutes", "1 hour", "Never"]);
+    expect(countOptions("tidyAfterDays", 1)[0]).toEqual({ value: "1", label: "1 day" });
+    expect(countOptions("maxLiveTabs", 200).at(-2)).toEqual({ value: "200", label: "200 tabs" });
   });
 
-  it("rejects fractions, negatives, text and numbers past the cap, with one plain message", () => {
-    for (const raw of ["1.5", "-1", "abc", "366", 1.5, -1, Number.NaN]) {
-      expect(checkWhole(raw, 365), String(raw)).toEqual({ ok: false, message: "Enter a whole number from 0 to 365." });
-    }
-  });
-
-  it("treats an empty field as nothing typed", () => {
-    expect(checkWhole("", 365)).toBeUndefined();
-    expect(checkWhole("  ", 365)).toBeUndefined();
-    expect(checkWhole(null, 365)).toBeUndefined();
+  it("hold every default, so nothing looks changed at first", () => {
+    for (const key of ["sleepAfterMinutes", "tidyAfterDays", "maxLiveTabs"] as const) expect(COUNT_CHOICES[key], key).toContain(TAB_DEFAULTS[key]);
   });
 });
 
@@ -64,9 +54,5 @@ describe("the mirror of the Browser's manifest", () => {
 
   it("offers the same three strip choices as the Browser", () => {
     expect(STRIP_CHOICES.map((c) => c.value)).toEqual(def("tabStrip")?.options);
-  });
-
-  it("caps the numbers at sensible limits", () => {
-    expect(TAB_LIMITS).toEqual({ sleepAfterMinutes: 1440, tidyAfterDays: 365, maxLiveTabs: 200 });
   });
 });

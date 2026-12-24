@@ -5,11 +5,12 @@
 // Pure: no DOM, no Preact.
 import { PRINT_BUILD_TEXT } from "./print";
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
-import type { AppHeader } from "./format";
+import { type AppHeader, documentOf } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
-import { notesText } from "../appnotes";
+import { type Minded, notesText } from "../appnotes";
+import { MAX_SOURCE_BYTES } from "./history";
 import { APP_KIT_CLASS_TEXT } from "./kit";
-import { DEFAULT_STYLE, frameFor, type Style } from "./look";
+import { DEFAULT_STYLE, frameFor, HELPER_SIGNATURES, type Style } from "./look";
 import { clip, withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
 import { RECORDS_BUILD_TEXT, TEAM_PLAN_TEXT } from "./records";
@@ -74,23 +75,30 @@ export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps si
 // The size numbers, read together:
 //   - The local model runs with a 65,536-token context window. The build prompt is kept inside
 //     BUILD_PROMPT_TOKEN_BUDGET (32,000) and the largest reply is MAX_TOKENS (28,000), so prompt and reply together
-//     stay near 60,000 tokens, inside the window. A turn that carries the app's file has EDIT_PROMPT_TOKEN_BUDGET (48,000), so
-//     the largest app that can be kept (96 KB) still gets its plan and its review with a change. engine.ts also clamps each reply to the window it is told about.
+//     stay near 60,000 tokens, inside the window. A turn that carries the app's file stays near 48,000, because
+//     with such a window the file may take 96 KB (`sourceLimit`); with a window of 100,000 or more it may take 160 KB, inside EDIT_PROMPT_TOKEN_BUDGET (72,000). engine.ts also clamps each reply to the window it is told about.
 //   - Finished apps came out at 22-41 KB in 7,900-13,200 reply tokens, and an app of five views at 62 KB in about 19,000,
 //     so a new app (written with an empty source) gets the whole MAX_TOKENS, and a change at least MIN_TOKENS. SIZE_TARGET_TEXT (20-35 KB) is the usual size: a
 //     target, not a limit, and no longer named in the prompts. `maxTokens` counts 1.3 tokens per 3 bytes plus
 //     REPLY_HEADROOM_TOKENS for the @@SAY line and the header, so a whole-file reply for a 40 KB source is about
 //     20,700 tokens and one for a 56 KB source about 27,600, inside MAX_TOKENS.
+//   - A reply that is cut off is gone on with (engine.ts goOn): build prompt, 90 KB received and the ask are about 42,000 tokens,
+//     inside EDIT_PROMPT_TOKEN_BUDGET, and leave room in the window for what the file may still hold.
 //   - The base stylesheet and the app's style (look.ts) are written by code and cost no reply tokens, so the bytes go to
 //     behaviour.
 //   - Above 48 KB the checks warn (check.ts SIZE_WARN_BYTES); a whole-file reply is trusted up to 24 KB
-//     (edits.ts FULL_DOCUMENT_WINS_BYTES), so larger apps are changed with edit blocks; 96 KB is the hard error
-//     (SIZE_ERROR_BYTES).
+//     (edits.ts FULL_DOCUMENT_WINS_BYTES), so larger apps are changed with edit blocks; `sourceLimit` is the hard error.
 //   - A small-memory model (under 16,384 tokens of context) holds the prompt, a 12 KB file (about 5,300 tokens) and
 //     its reply, so SMALL_MEMORY_SOURCE_BYTES stays at 12 KB.
+const KB = 1024;
 const MIN_TOKENS = 22000;
 const MAX_TOKENS = 28000;
 const REPLY_HEADROOM_TOKENS = 3000;
+/**
+ * The most a finished file may take, as the planner and the builder are told it: what a reply of MAX_TOKENS holds (code runs at
+ * about 3.3 characters a token) and under what the checks refuse (`sourceLimit`). Not a size to aim for.
+ */
+export const FILE_LIMIT_KB = 90;
 /** The usual size of a finished app. A target, not a limit. */
 export const SIZE_TARGET_TEXT = "20-35 KB";
 
@@ -102,13 +110,13 @@ OUTPUT FORMAT
 @@APP
 {"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, book, clock, mail, box, money, cart, truck, home, tools, support, food>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
 @@END
-- Only when the app uses a Mini capability (see MINI CAPABILITIES), add "uses" to that JSON: "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]. Otherwise leave "uses" out.
-- Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
+- Only when the app uses a Mini capability (see MINI CAPABILITIES), that JSON also has "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}].
+- Then only the file: start with <!doctype html>, end with </html>, no fences. Past ${FILE_LIMIT_KB} KB it is cut off, so stay well under: few comments, one function for like views, no extras.
 
 HARD RULES
 - Everything inline: one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below). Pictures, charts and icons are inline SVG or CSS; icons use stroke="currentColor", 16-20px, stroke-width 1.5-2. No emoji anywhere, not even in sample data.
 - Write the script in this order: constants and the examples, tables and settings, one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
-- Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no "Item 1", "John Doe" or "Test", no TODO.
+- Every function you write must be called. Every button must work. No placeholder text, no "Item 1", "John Doe" or "Test", no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
 - Never use alert(), confirm() or prompt(): offer Undo, ask in a <dialog>, and show an error as a sentence next to what failed.
@@ -126,14 +134,14 @@ ${TOOLS_BUILD_TEXT}
 ${SAMPLES_BUILD_TEXT}
 - Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: localStorage, load(), save(), mini.table and the other mini calls only (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through, except when a failed call is itself the answer (is this site up?): then catch it and save that. A job never sees the examples, and mini.notify in it is shown once its work is saved; do not notify about the job's own failure, Mini does. A run can be late (the computer was off; only the latest missed time is made up), so take the day, week or month a report is about from mini.due, a Date (now, when the person runs it), and the time something was measured from new Date(). Save its results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, while a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch itself, and the person can move the time there, so the page's own text never names the time or the day. When a change alters a job, keep its id: its switch and earlier runs stay, and its new time counts even if the person had moved the old one.
 - Home widget: after every change the person makes, save localStorage "app:widget" (shapes under PAGE), worked out from their own records and never from the examples.
-- Files: <input type="file"> with FileReader for an import; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
+- Files: <input type="file"> with FileReader to read one; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
 ${PRINT_BUILD_TEXT}
 - const note = await mini.open("https://site.example/page"), from a button press only, asks the person and opens a website; note is "" or a sentence to show. Never <a href>, window.open, or in a job or tool.
 
 ${RECORDS_BUILD_TEXT}
 
 THE PAGE
-- One primary button per view. Every list has an empty state. Everything a person presses is at least 28px high.
+- One primary button per view. Every list has an empty state. Everything a person presses is at least 28px high (a checkbox already is).
 - With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). Links between views ("3 open deals") are buttons that open the other view on that record.
 - A record is added and edited in the same form: a <dialog class="dialog"> with a .form-grid, a <form> whose submit handler calls preventDefault(), Save and Cancel, and a .form-error. After removing, a .toast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.
@@ -163,7 +171,10 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 (replacement lines)
 >>>>>>> REPLACE
 
-Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. To rename the app, add one line before the blocks: @@NAME followed by the new name (its title and main heading then change by themselves); to change its icon to a symbol, one line: @@ICON followed by an icon name from the header's list. Either line can be the whole reply. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Mini draws the app's icon and its pictures (<use href="#art-…">): never draw them yourself. When the change asks for one of them to be made or changed, add a line before the blocks, @@DRAW icon: <what it should show> or @@DRAW art-empty: <what it should show>, and no blocks when that is all. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
+Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. To rename the app, add one line before the blocks: @@NAME followed by the new name (its title and main heading then change by themselves); to change its icon to a symbol, one line: @@ICON followed by an icon name from the header's list; when the change makes its description in the header wrong, one line: @@ABOUT followed by the new one (one sentence, under 90 characters). Any of these lines can be the whole reply. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Mini draws the app's icon and its pictures (<use href="#art-…">): never draw them yourself. When the change asks for one of them to be made or changed, add a line before the blocks, @@DRAW icon: <what it should show> or @@DRAW art-empty: <what it should show>, and no blocks when that is all. To rename a word of a choice field, keep the old word last in its list and change the saved records that have it once at start, so records with either word show. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
+
+Functions Mini supplies. The file may call them and mostly does not hold them; that is right, so never write one yourself. A change that adds a form, board, calendar, chart or filter uses them:
+${HELPER_SIGNATURES}
 
 Change: `;
 
@@ -174,9 +185,25 @@ Change: `;
 export const BUILD_PROMPT_TOKEN_BUDGET = 32000;
 /**
  * The same for a turn that carries the app's file (a change, its review, a polish): an app that has grown over many changes may
- * be up to 96 KB (history.ts MAX_SOURCE_BYTES), about 33,000 tokens by `estimateTokens`, and still gets its plan and its review.
+ * be up to 160 KB (history.ts MAX_SOURCE_BYTES), about 55,000 tokens by `estimateTokens`, and still gets its plan and its review. That is
+ * for a model with a window of ROOMY_WINDOW or more; for any other the file stays under 96 KB (`sourceLimit`), and its prompt near 48,000.
  */
-export const EDIT_PROMPT_TOKEN_BUDGET = 48000;
+export const EDIT_PROMPT_TOKEN_BUDGET = 72000;
+/** From this context window on, a change to the largest app that can be kept fits with its plan and its reply. */
+export const ROOMY_WINDOW = 100_000;
+/** The most the file may take for a model with a smaller window, or one that does not say: about 33,000 tokens of it. */
+const SMALLER_SOURCE_BYTES = 96 * KB;
+/** The largest file a turn may leave with this model. */
+export const sourceLimit = (contextWindow: number | undefined): number => (contextWindow !== undefined && contextWindow >= ROOMY_WINDOW ? MAX_SOURCE_BYTES : SMALLER_SOURCE_BYTES);
+/** With less than this left, a change is told to make room as it goes. */
+const LITTLE_ROOM_BYTES = 12 * KB;
+/** What a change is told about the size of the file: the model cannot count it, and learns of a limit only by being sent back. */
+export function sizeText(current: string, limit: number): string {
+  const size = bytes(current);
+  if (size < 60 * KB) return "";
+  const left = Math.max(0, Math.floor((limit - size) / KB));
+  return `SIZE: the file is ${Math.ceil(size / KB)} KB and may be up to ${limit / KB} KB, so ${left} KB are left${limit - size < LITTLE_ROOM_BYTES ? ". That is little: also shorten code that says the same thing twice, but take nothing away that the person can see or do" : ""}.`;
+}
 /** The most tokens the planning reply may take. A brief is a page of plain text, never the app. */
 export const BRIEF_MAX_TOKENS = 8000;
 /** A brief shorter than this says nothing the request did not, so it is dropped. */
@@ -191,7 +218,7 @@ const BRIEF_SYSTEM_PROMPT = `You are a senior product planner for Builder, the n
 HOW TO WORK (think briefly, at most about 300 words of planning; then write only the brief)
 1. Understand the use case. Who is this for, and what job are they doing in real life? Name it, even when the request is two words.
 2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in.
-3. Keep every explicit request, and size the app to the job. A small tool is one view with 3–5 linked actions, finished. When the work has several kinds of things, or the person asks for a complete or full app (a CRM, hiring, stock, projects, helpdesk), plan the complete app: a table for each kind, linked; 2 to 5 views, one for each job (an overview of what needs attention, a view per main kind with its detail, a report when totals matter); for every table add, edit and remove with Undo; search, and the filters and sorting that job needs; import and export as CSV when the records come from or go somewhere else. Everything you plan must be finished, so leave out what the job does not need.
+3. Keep every explicit request, and size the app to the job. A small tool is one view with 3–5 linked actions, finished. When the work has several kinds of things, or the person asks for a complete or full app (a CRM, hiring, stock, projects, helpdesk), plan the complete app: a table for each kind, linked; 2 to 5 views, one for each job (an overview of what needs attention, a view per main kind with its detail, a report when totals matter); for every table add, edit and remove with Undo; search, and the filters and sorting that job needs; import and export as CSV when the records come from or go somewhere else, and an export includes linked records (a candidate's notes) or says what it leaves out. Everything you plan must be finished in one file well under ${FILE_LIMIT_KB} KB, so leave out what the job does not need, extra charts, reports and settings first.
 4. Map it onto Mini (below). When a wish needs something Mini does not give, swap in the closest thing Mini can do, and say so.
 5. Name the one thing the person needs to see or do first. Put its result, units and one primary action together. Pick one realistic selected record. Put less frequent actions in More. Omit optional extras before adding another toolbar.
 6. Make it checkable. Pick one worked example with exact values: before -> action -> after, one failure or Undo, and a reopen. Check the result a person cares about. Example: Jo shows -$10.00 and Kim +$10.00. Mark as paid: both show $0.00 and "All settled". Undo: -$10.00 and +$10.00 again. Reopen the app: unchanged.
@@ -253,9 +280,10 @@ export function briefSystemPrompt(): string {
  * from the request when there is one (see `briefMessages`), and the page structure for the app's style (`pageText`). The
  * page is counted first and the brief trimmed to what is left, so the whole prompt holds its token budget. The brief's
  * STYLE line never reaches the builder: code writes the style, and the builder only sees the structure it resolves to.
+ * `others` is how the app may hand things to other apps (`sendsText`, sends.ts), when it may.
  */
-export function createMessages(request: string, notes?: readonly string[], brief?: string, style: Style = DEFAULT_STYLE): PromptMessage[] {
-  const asked = fitAsk(request) + notesText(notes);
+export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = ""): PromptMessage[] {
+  const asked = fitAsk(request) + notesText(notes) + (others ? `\n\n${others}` : "");
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
   const fitted = brief ? fitBrief(withoutStyle(brief), used) : "";
@@ -285,7 +313,7 @@ export interface BriefAsk {
 }
 
 /** The planning turn before a new app is written: the meta-prompt, then the person's request and notes. */
-export function briefMessages(request: string, notes?: readonly string[], ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
+export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {}, catalog?: string): PromptMessage[] {
   // The other apps' actions this Mini has (`catalogText`, core/app/crossApp.ts), shown when there are any.
   const others = catalog ? `\n\n${catalog}` : "";
   const rule = ask.answered
@@ -357,12 +385,13 @@ export function fitBrief(brief: string, used: number, budget: number = BUILD_PRO
  * A later turn: the first request, then the current file as if the model had just written it,
  * then the change. Older turns and older sources are left out on purpose.
  */
-export function editMessages(history: PromptHistory, current: string, change: string, notes?: readonly string[], plan: EditPlan = {}): PromptMessage[] {
+export function editMessages(history: PromptHistory, current: string, change: string, notes?: Minded, plan: EditPlan = {}): PromptMessage[] {
   const first = fitAsk(history.turns[0]?.ask ?? change);
   change = fitAsk(change);
+  const size = sizeText(current, plan.limit ?? SMALLER_SOURCE_BYTES);
   const file = `@@APP\n${JSON.stringify({ ...history.header, drawn: undefined })}\n@@END\n${current}`;
   // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
-  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "");
+  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "") + (size ? `\n\n${size}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
   // left. A file so large that nothing is left gets neither, and the request is what it always was.
   let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);
@@ -379,11 +408,13 @@ export function editMessages(history: PromptHistory, current: string, change: st
 
 /** The plans sent with a change: the brief kept with the app, and the plan of this change when it is a large one. */
 export interface EditPlan {
+  /** The largest file this turn may leave (`sourceLimit`). */
+  limit?: number;
   brief?: string;
   change?: string;
   /** The new page structure (`pageText`), only when the change moves the app to another layout. */
   page?: string;
-  /** The other apps' actions the change's words name (`catalogText`), so it can add a `mini.use` that works. */
+  /** The other apps' actions the change's words name (`catalogText`), so it can add a `mini.use` that works, and `mini.send` (`sendsText`). */
   others?: string;
 }
 
@@ -395,6 +426,20 @@ export const CHANGE_PLAN_INTRO = "CHANGE PLAN (worked out from the change above;
 /** A repair turn: the request that was sent, the reply that failed, and what to fix. */
 export function repairMessages(sent: readonly PromptMessage[], reply: string, repair: Repair): PromptMessage[] {
   return [...sent, { role: "assistant", content: reply }, { role: "user", content: repairText(repair) }];
+}
+
+/** How much of the end of a cut-off reply is quoted, so the model sees where to go on. */
+const CONTINUE_TAIL_CHARS = 200;
+
+/**
+ * Going on with a reply that was cut off: what was received, as the model's own words, and where to go on. `room` is how many bytes
+ * the file may still grow. Null when the request would not fit the budget of a turn that carries the app's file.
+ */
+export function continueMessages(sent: readonly PromptMessage[], reply: string, room: number): PromptMessage[] | null {
+  const size = documentOf(reply) ? ` End the file within ${Math.floor(room / KB)} KB more.` : "";
+  const ask = `Your reply was cut off. Go on from the exact next character, as if it had not stopped: nothing said again, no fence, no words around it, and do not start over.${size} It stopped right after:\n${reply.slice(-CONTINUE_TAIL_CHARS)}`;
+  const messages: PromptMessage[] = [...sent, { role: "assistant", content: reply }, { role: "user", content: ask }];
+  return messages.reduce((n, m) => n + estimateTokens(m.content), 0) <= EDIT_PROMPT_TOKEN_BUDGET ? messages : null;
 }
 
 export const POLISH_INSTRUCTION = `Fix only the measured visual defects below. Keep the named focal object, the visible action and all records. Use at most three unique edit blocks, in exactly this format, and nothing else:
@@ -457,11 +502,13 @@ function repairText(repair: Repair): string {
         ...(repair.unused ? [`Your last reply could not be used, so the file is unchanged: ${repair.unused}`] : []),
         "The app has problems. Fix them with edit blocks only:",
         ...repair.problems.map(problemText),
-        "Keep everything else unchanged.",
+        repair.problems.some((p) => p.code === "html.size")
+          ? "To make room, shorten what is long or said twice: comments, repeated styles and markup, functions that do nearly the same. Take nothing away that the person can see or do, and keep every aria-label."
+          : "Keep everything else unchanged.",
         REPAIR_FORMAT,
       ].join("\n");
     case "truncated":
-      return "Your reply was cut off. Reply again with the whole file, shorter: remove extra comments and repeated styles, keep every feature.";
+      return `Your reply was cut off. Reply again with the whole file, shorter, well under ${FILE_LIMIT_KB} KB: remove extra comments and repeated styles, keep every feature.`;
   }
 }
 

@@ -8,19 +8,28 @@
 //  * nothing here returns a password except `ImportPlan.logins` (what is about to be saved) and `ImportOutcome.created`
 //    (for the reused-password marker). Skip lists, summaries and reports carry line numbers and names only.
 import { kindLabel, type Item } from "./core";
-import { parseCsv, toCsv } from "./csv";
+import { toCsv } from "./csv";
+import { formatLabel, readPasswordFile, type FileEntry, type ImportFormat } from "./importFormats";
 
-export type ImportFormat = "chrome" | "firefox" | "bitwarden" | "1password" | "other";
-export type SkipReason = "no_password" | "no_site" | "not_login" | "repeat" | "in_vault" | "too_long" | "unreadable" | "refused" | "not_tried";
+export { formatLabel, type ImportFormat };
+export type SkipReason = "no_password" | "no_site" | "odd_site" | "not_login" | "empty_note" | "repeat" | "in_vault" | "note_in_vault" | "too_long" | "unreadable" | "refused" | "not_tried";
 export interface ImportLogin { line: number; name: string; site: string; username: string; password: string; totpSecret?: string; notes?: string }
+export interface ImportNote { line: number; name: string; text: string }
 /** A row that is not imported: where it is in the file, a name to recognise it by (never a secret), and why. */
 export interface Skipped { line: number; label: string; reason: SkipReason }
 export interface ImportPlan {
   format: ImportFormat;
-  /** Rows under the header, counting one for a part of the file that could not be read. `logins + skipped`. */
+  /** What an entry of this file is called: a CSV has rows, a JSON file has items. */
+  word: "row" | "item";
+  /** Entries in the file, counting one for a part of it that could not be read. `logins + notes + skipped`. */
   total: number;
   logins: ImportLogin[];
+  notes: ImportNote[];
   skipped: Skipped[];
+  /** What the file has and Vault does not keep: "folders". */
+  leftBehind: string[];
+  /** How many logins have something added to their notes that Vault has no field for. */
+  extrasInNotes: number;
 }
 export type ReadResult = { ok: true; plan: ImportPlan } | { ok: false; error: string };
 
@@ -35,26 +44,11 @@ const MAX_NAME = 500;
 /** A reason not to read this file at all, from its name and size alone; null when it can be read. */
 export function fileProblem(name: string, size: number): string | null {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
-  if (ext && !["csv", "txt", "tsv"].includes(ext)) return "Vault can import a CSV file only. In your browser or password manager, choose to export as CSV.";
+  if (ext && !["csv", "txt", "tsv", "json"].includes(ext)) return "Vault can import a CSV file, or a JSON file from Bitwarden. In your browser or password manager, choose to export as CSV.";
   if (size === 0) return "This file is empty.";
   if (size > MAX_IMPORT_BYTES) return "This file is too large to import (over 10 MB). A password export is usually much smaller.";
   return null;
 }
-
-const FORMAT_LABEL: Record<ImportFormat, string> = { chrome: "Chrome", firefox: "Firefox", bitwarden: "Bitwarden", "1password": "1Password", other: "a CSV file" };
-export const formatLabel = (format: ImportFormat): string => FORMAT_LABEL[format];
-
-// Column names each export uses, lower case. The first one present wins.
-const COLUMNS = {
-  name: ["name", "title"],
-  site: ["url", "login_uri", "website", "urls", "uri", "web site", "site"],
-  username: ["username", "login_username", "user", "user name", "login", "email"],
-  password: ["password", "login_password"],
-  totp: ["login_totp", "otpauth", "totp"],
-  notes: ["note", "notes", "comments"],
-  type: ["type"],
-} as const;
-type Column = keyof typeof COLUMNS;
 
 function hostOf(site: string): string {
   let s = site.trim().toLowerCase();
@@ -69,128 +63,148 @@ const loginKey = (site: string, username: string) => `${siteKey(site)}\n${userna
 const tooLong = (value: string, max: number) => value.length > max || (value.length * 3 > max && new TextEncoder().encode(value).length > max);
 const shortLabel = (text: string) => (text.length > 80 ? `${text.slice(0, 80)}…` : text);
 
-/** Read the text of a CSV export into a plan: which logins would be added and which rows are skipped, and why. */
-export function readLoginCsv(text: string, existing: Item[]): ReadResult {
-  const csv = parseCsv(text);
-  const header = csv.rows[0];
-  if (!header) return { ok: false, error: csv.unclosedAt ? "This file could not be read: a quoted field on its first line never closes." : "This file is empty." };
-  const names = header.map(h => h.trim().toLowerCase());
-  const at = {} as Record<Column, number>;
-  for (const column of Object.keys(COLUMNS) as Column[]) at[column] = COLUMNS[column].map(alias => names.indexOf(alias)).find(i => i >= 0) ?? -1;
-  const has = (name: string) => names.includes(name);
-  if (at.site < 0 || at.password < 0) {
-    return { ok: false, error: "This does not look like a password export. Vault needs a CSV file from Chrome, Firefox, Bitwarden or 1Password, with a column for the site and one for the password." };
-  }
-  const format: ImportFormat = has("login_uri") || has("login_password") ? "bitwarden"
-    : has("httprealm") || has("formactionorigin") ? "firefox"
-    : has("title") ? "1password"
-    : has("name") && has("url") ? "chrome"
-    : "other";
-  if (csv.rows.length < 2 && !csv.unclosedAt) return { ok: false, error: "This file has column names but no logins under them." };
+/** Addresses that are not a place to sign in: a script, a file, a page of the browser itself. An app's own (androidapp:) stays. */
+const ODD_SITE = /^\s*(javascript|vbscript|data|blob|file|about|chrome|edge|view-source):/i;
 
+/** Read the text of an export into a plan: what would be added and which entries are skipped, and why. */
+export function readLoginFile(text: string, existing: Item[]): ReadResult {
+  const read = readPasswordFile(text);
+  if (!read.ok) return read;
+  const { format, word, entries, unclosedAt, leftBehind } = read.file;
   const taken = new Set(existing.flatMap(item => (item.kind === "login" && item.site ? [loginKey(item.site, item.username ?? "")] : [])));
+  const takenNotes = new Set(existing.flatMap(item => (item.kind === "note" ? [item.name.trim().toLowerCase()] : [])));
   const seen = new Set<string>();
-  const logins: ImportLogin[] = [];
-  const skipped: Skipped[] = [];
-  for (const [r, row] of csv.rows.entries()) {
-    if (r === 0) continue;
-    const line = csv.lines[r] ?? r + 1;
-    const cell = (column: Column) => (at[column] >= 0 ? row[at[column]] ?? "" : "");
-    let site = cell("site").trim();
-    // Bitwarden writes every address of a login into one cell, separated by commas. The first is the main one.
-    if (format === "bitwarden") site = (site.split(",")[0] ?? "").trim();
-    const username = cell("username").trim();
-    const password = cell("password");
-    const name = cell("name").trim() || hostOf(site) || site;
-    const totpSecret = cell("totp").trim();
-    const notes = cell("notes").trim();
-    const skip = (reason: SkipReason) => skipped.push({ line, label: shortLabel(name), reason });
-    const type = cell("type").trim().toLowerCase();
-    if (format === "bitwarden" && type && type !== "login") { skip("not_login"); continue; }
-    if (!site) { skip("no_site"); continue; }
-    if (!password.trim()) { skip("no_password"); continue; }
-    if (name.length > MAX_NAME || tooLong(name, MAX_NAME) || [site, username, password, totpSecret].some(v => tooLong(v, MAX_FIELD)) || tooLong(notes, MAX_NOTES)) { skip("too_long"); continue; }
-    const key = loginKey(site, username);
-    if (taken.has(key)) { skip("in_vault"); continue; }
-    // Within the file the password is known, so only a row that repeats all three is dropped.
-    const exact = `${key}\n${password}`;
-    if (seen.has(exact)) { skip("repeat"); continue; }
-    seen.add(exact);
-    logins.push({ line, name, site, username, password, ...(totpSecret ? { totpSecret } : {}), ...(notes ? { notes } : {}) });
+  const plan: ImportPlan = { format, word, total: 0, logins: [], notes: [], skipped: [], leftBehind, extrasInNotes: 0 };
+  for (const entry of entries) {
+    const reason = entry.kind === "note" ? planNote(entry, plan, takenNotes, seen) : entry.kind === "login" ? planLogin(entry, plan, taken, seen) : "not_login";
+    if (reason) plan.skipped.push({ line: entry.line, label: shortLabel(entry.name || hostOf(entry.sites[0] ?? "") || (entry.sites[0] ?? "")), reason });
   }
-  if (csv.unclosedAt) skipped.push({ line: csv.unclosedAt, label: "", reason: "unreadable" });
-  return { ok: true, plan: { format, total: logins.length + skipped.length, logins, skipped } };
+  if (unclosedAt) plan.skipped.push({ line: unclosedAt, label: "", reason: "unreadable" });
+  plan.total = plan.logins.length + plan.notes.length + plan.skipped.length;
+  return { ok: true, plan };
 }
 
-const REASON_ORDER: SkipReason[] = ["no_password", "no_site", "not_login", "repeat", "in_vault", "too_long", "unreadable", "refused", "not_tried"];
-const rows = (n: number, one: string, many: string) => `${n} ${n === 1 ? `row ${one}` : `rows ${many}`}`;
+function planLogin(entry: FileEntry, plan: ImportPlan, taken: Set<string>, seen: Set<string>): SkipReason | null {
+  const { line, username, password, totp } = entry;
+  const web = entry.sites.filter(s => !ODD_SITE.test(s));
+  const [site, ...otherSites] = web;
+  if (!site) return entry.sites.length ? "odd_site" : "no_site";
+  if (!password.trim()) return "no_password";
+  const name = entry.name || hostOf(site) || site;
+  const extras = [...(otherSites.length ? [`Other addresses: ${otherSites.join(", ")}`] : []), ...entry.extras];
+  const notes = [entry.notes, ...extras].filter(Boolean).join("\n");
+  if (tooLong(name, MAX_NAME) || [site, username, password, totp].some(v => tooLong(v, MAX_FIELD)) || tooLong(notes, MAX_NOTES)) return "too_long";
+  const key = loginKey(site, username);
+  if (taken.has(key)) return "in_vault";
+  // Within the file the password is known, so only a row that repeats all three is dropped.
+  const exact = `${key}\n${password}`;
+  if (seen.has(exact)) return "repeat";
+  seen.add(exact);
+  if (extras.length) plan.extrasInNotes++;
+  plan.logins.push({ line, name, site, username, password, ...(totp ? { totpSecret: totp } : {}), ...(notes ? { notes } : {}) });
+  return null;
+}
+
+/** Mini never hands a note's text back, so one already in the vault is known by its name. */
+function planNote(entry: FileEntry, plan: ImportPlan, taken: Set<string>, seen: Set<string>): SkipReason | null {
+  const name = entry.name || "Secure note", text = [entry.notes, ...entry.extras].filter(Boolean).join("\n");
+  if (!text) return "empty_note";
+  if (tooLong(name, MAX_NAME) || tooLong(text, MAX_NOTES)) return "too_long";
+  if (taken.has(name.toLowerCase())) return "note_in_vault";
+  const exact = `note\n${name}\n${text}`;
+  if (seen.has(exact)) return "repeat";
+  seen.add(exact);
+  plan.notes.push({ line: entry.line, name, text });
+  return null;
+}
+
+/** "3 logins", "2 secure notes" or "3 logins and 2 secure notes". */
+export function itemWords(logins: number, notes: number): string {
+  const l = `${logins} ${logins === 1 ? "login" : "logins"}`, n = `${notes} ${notes === 1 ? "secure note" : "secure notes"}`;
+  return !notes ? l : !logins ? n : `${l} and ${n}`;
+}
+
+const REASON_ORDER: SkipReason[] = ["no_password", "no_site", "odd_site", "not_login", "empty_note", "repeat", "in_vault", "note_in_vault", "too_long", "unreadable", "refused", "not_tried"];
 const loginsWord = (n: number, one: string, many: string) => `${n} ${n === 1 ? `login ${one}` : `logins ${many}`}`;
 
 /** The skipped rows as one plain sentence per reason, in a fixed order. No row content beyond counts and a line number. */
-export function skipSummary(skipped: Skipped[]): { reason: SkipReason; count: number; text: string }[] {
+export function skipSummary(skipped: Skipped[], word: ImportPlan["word"] = "row"): { reason: SkipReason; count: number; text: string }[] {
+  const rows = (n: number, one: string, many: string) => `${n} ${n === 1 ? `${word} ${one}` : `${word}s ${many}`}`;
   return REASON_ORDER.flatMap(reason => {
     const of = skipped.filter(s => s.reason === reason);
     const n = of.length;
     if (!n) return [];
     const text = reason === "no_password" ? rows(n, "has no password", "have no password")
       : reason === "no_site" ? rows(n, "has no site address", "have no site address")
-      : reason === "not_login" ? rows(n, "is not a login (a note, card or identity)", "are not logins (notes, cards or identities)")
+      : reason === "not_login" ? rows(n, "is a card, an identity or something else Vault does not keep", "are cards, identities or other things Vault does not keep")
+      : reason === "odd_site" ? rows(n, "has an address that is not a website", "have an address that is not a website")
+      : reason === "empty_note" ? rows(n, "is a note with nothing in it", "are notes with nothing in them")
+      : reason === "note_in_vault" ? `${n} ${n === 1 ? "note has the name of one" : "notes have the names of ones"} already in your vault`
       : reason === "repeat" ? rows(n, "is repeated in this file", "are repeated in this file")
       : reason === "in_vault" ? loginsWord(n, "is already in your vault (same site and username)", "are already in your vault (same site and username)")
       : reason === "too_long" ? rows(n, "has a field that is too long for the vault", "have a field that is too long for the vault")
       : reason === "unreadable" ? `The file could not be read from line ${of[0]?.line} on: a quoted field never closes`
       : reason === "refused" ? rows(n, "was not accepted by Mini", "were not accepted by Mini")
-      : loginsWord(n, "was not added because the import stopped", "were not added because the import stopped");
+      : rows(n, "was not added because the import stopped", "were not added because the import stopped");
     return [{ reason, count: n, text }];
   });
 }
 
-export type NewLogin = { kind: "login"; name: string; site: string; username: string; password: string; totpSecret?: string; notes?: string };
+export type NewItem = { kind: "login"; name: string; site: string; username: string; password: string; totpSecret?: string; notes?: string } | { kind: "note"; name: string; text: string };
+/** What Mini answers for a saved item. `updatedAt` is what a later take-back compares with. */
+export interface Made { id: string; updatedAt?: unknown }
 export interface ImportOutcome {
   total: number;
   added: number;
-  /** Every row that was not added: the plan's skips, rows Mini refused, and rows not reached after a stop. */
+  word: ImportPlan["word"];
+  /** Every entry that was not added: the plan's skips, entries Mini refused, and entries not reached after a stop. */
   skipped: Skipped[];
   /** Names of logins saved without their 2FA setup key, because Mini did not accept the key. */
   withoutTotp: string[];
   /** Why the import ended early (the vault locked, the person said no, the vault is full): the error as thrown. */
   stopped?: unknown;
-  /** What was saved, for the reused-password marker. The caller fingerprints these and lets them go. */
+  /** The logins that were saved, for the reused-password marker. The caller fingerprints these and lets them go. */
   created: { id: string; password: string }[];
 }
 
 const isInvalid = (error: unknown) => typeof error === "object" && error !== null && (error as { code?: unknown }).code === "invalid_input";
 
 /**
- * Save the plan's logins one at a time. A row Mini calls invalid is skipped and the import carries on; any other
- * failure stops it, because the next row would fail the same way. Either way `added + skipped.length === total`.
+ * Save the plan's logins and notes one at a time. An entry Mini calls invalid is skipped and the import carries on; any
+ * other failure stops it, because the next one would fail the same way. Either way `added + skipped.length === total`.
+ * `onMade` hears of each saved item at once, so that what was added is known even when this never gets to its end.
  */
-export async function runImport(plan: ImportPlan, create: (item: NewLogin) => Promise<{ id: string }>, onProgress?: (done: number, of: number) => void): Promise<ImportOutcome> {
-  const out: ImportOutcome = { total: plan.total, added: 0, skipped: [...plan.skipped], withoutTotp: [], created: [] };
-  for (const [i, login] of plan.logins.entries()) {
-    const { line, name, site, username, password, totpSecret, notes } = login;
-    const base: NewLogin = { kind: "login", name, site, username, password, ...(notes ? { notes } : {}) };
+export async function runImport(plan: ImportPlan, create: (item: NewItem) => Promise<Made>, onProgress?: (done: number, of: number) => void, onMade?: (made: Made, kind: NewItem["kind"]) => void): Promise<ImportOutcome> {
+  const out: ImportOutcome = { total: plan.total, added: 0, word: plan.word, skipped: [...plan.skipped], withoutTotp: [], created: [] };
+  const all = [...plan.logins, ...plan.notes];
+  for (const [i, entry] of all.entries()) {
     try {
-      let made: { id: string };
-      try {
-        made = await create(totpSecret ? { ...base, totpSecret } : base);
-      } catch (error) {
-        // A 2FA key Mini cannot read should not cost the person the login itself.
-        if (!totpSecret || !isInvalid(error)) throw error;
-        made = await create(base);
-        out.withoutTotp.push(shortLabel(name));
+      let made: Made;
+      if ("text" in entry) made = await create({ kind: "note", name: entry.name, text: entry.text });
+      else {
+        const { name, site, username, password, totpSecret, notes } = entry;
+        const base: NewItem = { kind: "login", name, site, username, password, ...(notes ? { notes } : {}) };
+        try {
+          made = await create(totpSecret ? { ...base, totpSecret } : base);
+        } catch (error) {
+          // A 2FA key Mini cannot read should not cost the person the login itself.
+          if (!totpSecret || !isInvalid(error)) throw error;
+          made = await create(base);
+          out.withoutTotp.push(shortLabel(name));
+        }
+        out.created.push({ id: made.id, password });
       }
       out.added++;
-      out.created.push({ id: made.id, password });
+      onMade?.(made, "text" in entry ? "note" : "login");
     } catch (error) {
       if (!isInvalid(error)) {
         out.stopped = error;
-        for (const rest of plan.logins.slice(i)) out.skipped.push({ line: rest.line, label: shortLabel(rest.name), reason: "not_tried" });
+        for (const rest of all.slice(i)) out.skipped.push({ line: rest.line, label: shortLabel(rest.name), reason: "not_tried" });
         return out;
       }
-      out.skipped.push({ line, label: shortLabel(name), reason: "refused" });
+      out.skipped.push({ line: entry.line, label: shortLabel(entry.name), reason: "refused" });
     }
-    onProgress?.(i + 1, plan.logins.length);
+    onProgress?.(i + 1, all.length);
   }
   return out;
 }

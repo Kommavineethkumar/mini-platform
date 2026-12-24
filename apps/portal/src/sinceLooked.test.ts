@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectRow } from "./projects";
-import { OPEN_CAP, PROJECT_CAP, STALE_MS, checkinsSince, closedLately, lookedKey, lookedPrefix, newsWords, parseLooked, projectNews, sinceWords, takeLooked, toForget, type Looked } from "./sinceLooked";
+import { OPEN_CAP, PROJECT_CAP, STALE_MS, checkinsSince, closedLately, lookedKey, lookedPrefix, movedSince, newsWords, parseLooked, projectNews, sinceWords, takeLooked, toForget, type Looked } from "./sinceLooked";
 import type { Milestone, OrgTask, ProjectUpdate } from "./types";
 
 const now = new Date(2026, 11, 24, 12).getTime(), DAY = 86_400_000;
@@ -62,6 +62,19 @@ describe("the picture that is kept", () => {
     const seen = new Set([...all.keys()].filter((id) => id !== "p5" && id !== "p6"));
     expect(toForget(all, seen).sort()).toEqual(["p5", "p6"]);
   });
+});
+
+it("tells which open tasks changed and what others shared, apart from the news", () => {
+  const seen = { ...takeLooked(row(), [task("a", 10), task("b", 20), task("c", 30)], 1000) };
+  const now = [task("a", 10, { updatedAt: 1100 }), task("b", 20), task("c", 30, { done: true, updatedAt: 1200 }), task("d", 40, { updatedAt: 1300 }), task("e", 5, { updatedAt: 1400 })];
+  const item = (id: string, createdAt: number, authorId = "ben") => ({ id, kind: "note", title: id, authorId, createdAt });
+  const moved = movedSince(seen, now, [item("s1", 1100), item("mine", 1100, "acct/me"), item("old", 900)], "me");
+  // "c" is finished and "d" is new: they are the news. "e" was done then and is open again.
+  expect(moved.changed.map((t) => t.id)).toEqual(["e", "a"]);
+  expect(moved.shared.map((m) => m.id)).toEqual(["s1"]);
+  const news = projectNews(seen, row(), now, "me");
+  expect(newsWords(news, 0, moved)).toBe("1 task finished, 1 new task, 2 tasks changed, 1 new shared item");
+  expect(news.total).toBe(2);
 });
 
 it("says since when in words", () => {

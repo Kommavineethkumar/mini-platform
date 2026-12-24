@@ -116,7 +116,7 @@ describe("the island keeps a line for a request settled away from this window", 
     fire(decided(phone()));
     act(() => { pendingRequests.value = []; });
     expect(card.querySelector(".isl-need")).toBeNull();
-    expect(lineText()).toEqual(["You allowed a request from dev.release.bot on your phone: git push to harbour/api."]);
+    expect(lineText()).toEqual(["You allowed a request from Bot (not from Mini) on your phone: git push to harbour/api."]);
     expect(lines()[0]?.dataset.how).toBe("phone");
   });
 
@@ -128,8 +128,8 @@ describe("the island keeps a line for a request settled away from this window", 
     fire(decided(req({ id: "req_3", summary: "Send the invoice", status: "allowed", decidedBy: "user" })));
     act(() => { pendingRequests.value = []; });
     expect(lineText()).toEqual([
-      "A request from dev.release.bot expired: Delete the staging bucket. Nobody answered in time, so it was not allowed.",
-      "An admin of your organization did not allow a request from dev.release.bot: git push to harbour/api.",
+      "A request from Bot (not from Mini) expired: Delete the staging bucket. Nobody answered in time, so it was not allowed.",
+      "An admin of your organization did not allow a request from Bot (not from Mini): git push to harbour/api.",
     ]);
     expect(lines().map((l) => l.querySelector(".isl-settled-icon")?.getAttribute("data-icon"))).toEqual(["clock", "x"]);
   });

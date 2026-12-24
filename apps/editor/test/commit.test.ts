@@ -68,7 +68,7 @@ it("the status bar's words", () => {
   expect(countWord(of(f(".M", "a"), f("??", "b")), null)).toBe("2 changed");
   expect(countWord([], null)).toBe("");
   expect(countWord([], "merge")).toBe("merging");
-  expect(countWord(of(f("UU", "a"), f(".M", "b")), "merge")).toBe("1 conflict");
+  expect(countWord(of(f("UU", "a"), f(".M", "b")), "merge")).toBe("1 file in conflict");
   expect(countWord(of(f(".M", "a")), null, 2301)).toBe("2,301 changed");
 });
 

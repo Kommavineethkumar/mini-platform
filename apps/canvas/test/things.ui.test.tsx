@@ -1,0 +1,301 @@
+// @vitest-environment happy-dom
+// Cards of other apps' things on a real board (useThings.tsx, ThingPicker.tsx, App.tsx), with the apps played by a few lines: off,
+// nothing is asked and cards still open; on, they say how they are now; the picker adds several from the keyboard; and a shared
+// board keeps nothing but tasks of its own Board.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { personalCollabScope, type CollabRole, type CollabScope } from "@mini/types";
+
+const mocks = vi.hoisted(() => ({
+  collab: undefined as unknown, settings: {} as Record<string, unknown>, openView: vi.fn(), toast: vi.fn(), call: vi.fn(), actions: [] as string[], visible: true, active: new Set<(on: boolean) => void>(),
+  minute: new Set<() => void>(), on: new Map<string, Set<(d: unknown) => void>>(),
+}));
+vi.mock("@mini/sdk", async (actual) => {
+  const real = await actual<typeof import("@mini/sdk")>(), handle = () => () => {};
+  return {
+    ...real,
+    mini: {
+      get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1", account: "acc_1", org: "org_1" }; }, get settings() { return mocks.settings; }, view: { params: {} },
+      on: (e: string, cb: (d: unknown) => void) => { const set = mocks.on.get(e) ?? new Set(); set.add(cb); mocks.on.set(e, set); return () => { set.delete(cb); }; },
+      handle, duplicate: real.makeDuplicate(handle), ui: { setTitle: () => {}, toast: mocks.toast, openView: mocks.openView },
+      activeInterval: (fn: () => void) => { mocks.minute.add(fn); return () => { mocks.minute.delete(fn); }; },
+      get visible() { return mocks.visible; }, onActive: (cb: (on: boolean) => void) => { mocks.active.add(cb); cb(mocks.visible); return () => { mocks.active.delete(cb); }; },
+      cap: async () => ({ actions: mocks.actions.map((id) => ({ id })) }), call: mocks.call,
+    },
+  };
+});
+import { App } from "../src/App";
+import type { CanvasRoom } from "../src/collab";
+import { validShape, type BoxShape } from "../src/model";
+import { READS } from "../src/thingReads";
+import { thingsLab } from "../src/useThings";
+import { readThing } from "../src/things";
+import { closeMenus, menuRows, rowLabel } from "./fixtures/boardMenus";
+import { fakeCollab, relay, teamScope } from "./teamNet";
+
+const painted: string[] = [];
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? (s: string) => ({ width: s.length * 6 }) : k === "fillText" ? (s: string) => { painted.push(s); } : () => {}), set: () => true })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+vi.stubGlobal("Path2D", class { roundRect() {} arc() {} ellipse() {} });
+for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
+  Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
+}
+globalThis.ResizeObserver = class { constructor(private cb: () => void) {} observe() { this.cb(); } disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+const MINE = personalCollabScope("ws_1", { workspace: "My space" });
+const EVERY = [...Object.values(READS), "notes.list.v1", "notes.search.v1", "files.search.v1", "files.widget.recent.v1"];
+const card = (thing: object & { title: string }, o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 240, h: 112, rot: 0, fill: "neutral", stroke: "neutral", text: thing.title, ...o, thing });
+const TASK = { kind: "task", id: "t1", title: "Fix login" }, NOTE = { kind: "note", id: "n1", title: "Plan" }, SHEET = { kind: "file", path: "Launch/budget.csv", title: "budget.csv" };
+const BOARD = { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] };
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
+describe("cards from your other apps", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  let room: CanvasRoom | undefined, net: ReturnType<typeof relay>, answers: Record<string, unknown>;
+  const tick = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+  const shapes = () => must(room, "room").entries().map((e) => e.value as BoxShape);
+  const canvas = () => must(host.querySelector("canvas"), "canvas");
+  const asked = (action?: string) => mocks.call.mock.calls.filter(([a]) => (action ? a === action : EVERY.includes(a as string)));
+  const way = () => host.querySelector<HTMLButtonElement>(".source-way button");
+  const hint = () => document.getElementById("canvas-board-hint")?.textContent ?? "";
+  const mouse = async (type: string, x: number, y: number) => { await act(async () => { canvas().dispatchEvent(new MouseEvent(type, { clientX: x + 40, clientY: y + 40, bubbles: true, cancelable: true })); }); await tick(); };
+  const clickAt = async (x: number, y: number) => {
+    for (const type of ["pointerdown", "pointerup"]) await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: x + 40, clientY: y + 40, bubbles: true, button: 0, pointerId: 1 })); });
+    await tick();
+  };
+  const key = async (el: Element, k: string, o: KeyboardEventInit = {}) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); }); await tick(); };
+  const press = async (b: HTMLElement) => { await act(async () => { b.click(); }); await tick(); };
+  const button = (name: string) => must([...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name), name);
+  const picker = () => document.querySelector<HTMLElement>(".thing-picker");
+  const search = () => must(document.querySelector<HTMLInputElement>(".thing-search"), "the search field");
+  const rows = () => [...document.querySelectorAll<HTMLElement>(".thing-row")].map((r) => r.querySelector(".thing-title")?.textContent);
+  /** Waits until this holds: the apps answer, and the board paints, in their own time. */
+  const eventually = async (check: () => void) => { for (let i = 0; ; i++) { try { check(); return; } catch (e) { if (i > 60) throw e; } await tick(25); } };
+  /** Runs this, and waits until the board has painted exactly these words again. */
+  const paints = async (words: string[], after: () => void = () => {}) => { painted.length = 0; await act(async () => { after(); }); await eventually(() => expect(painted.slice(-words.length)).toEqual(words)); };
+  const minute = () => { for (const f of mocks.minute) f(); };
+  const open = async (scope: CollabScope, start: Record<string, BoxShape> = {}, role: CollabRole = "member") => {
+    const f = fakeCollab(scope.kind === "personal" ? scope : teamScope(role), net), real = f.collab.room;
+    const seed = scope.kind === "personal" ? f.collab : fakeCollab(teamScope("member", { id: "usr_asha", name: "Asha" }), net).collab;
+    const r = await seed.room<BoxShape, never>("canvas", { validate: validShape });
+    await r.batch(Object.entries(start).map(([id, value]) => ({ op: "set" as const, id, value, ifSeq: 0 })));
+    r.close();
+    mocks.collab = { ...f.collab, room: async (name: string, opts: never) => { const got = await real(name, opts); if (name === "canvas") room = got as unknown as CanvasRoom; return got; } };
+    await act(async () => { render(<App />, host); });
+    await tick(80);
+  };
+
+  beforeEach(() => {
+    net = relay(); room = undefined; mocks.settings = { labsThings: true }; mocks.actions = EVERY; mocks.visible = true; mocks.active.clear(); mocks.minute.clear(); mocks.on.clear();
+    mocks.openView.mockReset(); mocks.toast.mockReset(); painted.length = 0;
+    answers = {
+      [READS.task]: { board: BOARD, tasks: [{ id: "t1", title: "Fix login", columnId: "doing", assignee: "Ben" }, { id: "t2", title: "Ship it", columnId: "todo", assignee: null }] },
+      [READS.note]: { note: { id: "n1", title: "Plan", text: "Plan\nFirst words", updatedAt: Date.now() - 7_200_000 } }, "notes.list.v1": { notes: [{ id: "n1", title: "Plan", updatedAt: Date.now() }] }, "notes.search.v1": { notes: [] },
+      [READS.event]: { events: [{ title: "A private event", day: "2099-01-01", start: "2099-01-01T09:00", end: "2099-01-01T10:00", busy: true }] }, "files.widget.recent.v1": { items: [{ open: { params: { path: "papers/a.pdf" } }, subtitle: "papers" }] }, "files.search.v1": { results: [] },
+    };
+    mocks.call.mockReset().mockImplementation(async (action: string) => { const a = answers[action]; if (a instanceof Error) throw a; return a; });
+  });
+  afterEach(async () => { await closeMenus(); await act(async () => { render(null, host); }); });
+
+  it("is off unless it was turned on", () => {
+    expect([{ labsThings: true }, { labsThings: "yes" }, {}, null].map(thingsLab)).toEqual([true, false, false, false]);
+  });
+
+  it("off, asks no other app and offers nothing to add; a card still says what it is and opens", async () => {
+    mocks.settings = {};
+    await open(MINE, { "a:1": card(TASK) });
+    expect(asked()).toEqual([]);
+    await mouse("contextmenu", 700, 500);
+    expect(menuRows("Board").map(rowLabel)).not.toContain("Add from your apps…");
+    await closeMenus();
+    await clickAt(100, 50);
+    expect(hint()).toContain("Task: Fix login, in Board");
+    await press(must(way(), "the button"));
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
+    expect(asked()).toEqual([]);
+  });
+
+  it("reads each app once, says how a card is now, and writes none of it to the board", async () => {
+    await open(MINE, { "a:1": card(TASK), "a:2": card(TASK, { x: 300 }), "a:3": card(NOTE, { y: 200 }) });
+    await eventually(() => expect(asked()).toHaveLength(2));
+    expect(asked().map(([a]) => a).sort()).toEqual([READS.note, READS.task]);
+    await eventually(() => { for (const w of ["Doing", "Ben", "Edited 2 h ago", "First words"]) expect(painted).toContain(w); });
+    await clickAt(100, 50);
+    expect(hint()).toContain("Task: Fix login, Doing, in Board");
+    expect(host.querySelectorAll(".source-way button")).toHaveLength(1);
+    expect(way()?.textContent).toBe("Open in Board");
+    expect(JSON.stringify(shapes())).not.toMatch(/Doing|Ben|First words|Edited/);
+  });
+
+  it("has no colour bar over its button, unless something else is selected with it", async () => {
+    await open(MINE, { "a:1": card(TASK), "a:2": { ...card(TASK, { x: 300 }), thing: undefined } as unknown as BoxShape });
+    await clickAt(100, 50);
+    expect(way()).not.toBeNull();
+    expect(host.querySelector(".colour-bar")).toBeNull();
+    await clickAt(400, 50);
+    await eventually(() => expect(host.querySelector(".colour-bar")).not.toBeNull());
+  });
+
+  it("with the switch off, does not name the app a table opens in, as it does not know", async () => {
+    mocks.settings = {};
+    await open(MINE, { "a:1": card(SHEET) });
+    await clickAt(100, 50);
+    expect(way()?.textContent).toBe("Open");
+    mocks.actions = [...EVERY, "tables.open.v1"];
+    await press(must(way(), "the button"));
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.tables", view: "main", params: { path: "Launch/budget.csv" } });
+  });
+
+  it("goes round what is on the board, and brings a card that lands out of sight into view", async () => {
+    // The view is 800 by 600 from (-40, -40), and one box takes all of it and more.
+    await open(MINE, { "a:1": { ...card(TASK, { x: -40, y: -40, w: 800, h: 700 }), thing: undefined } as unknown as BoxShape });
+    await press(button("Pick a shape"));
+    await press(must(menuRows("Shapes").find((r) => rowLabel(r) === "Add from your apps…"), "the row"));
+    await tick(80);
+    await key(search(), "Enter");
+    const added = must(shapes().find((s) => s.thing), "the card");
+    expect(added.y).toBeGreaterThanOrEqual(660 + 16);
+    await key(search(), "Escape");
+    await eventually(() => expect(way()).not.toBeNull());
+    // In sight: a press on where it is now finds it, in a view that moved down by at least what was missing.
+    const missing = added.y + added.h + 32 - 560;
+    await clickAt(added.x + 20, added.y + 20 - missing - 8);
+    expect(hint()).toContain("Task: Fix login");
+  });
+
+  it("opens on a double-click and on Enter, and never starts typing", async () => {
+    await open(MINE, { "a:1": card(NOTE) });
+    await mouse("dblclick", 100, 50);
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
+    await clickAt(100, 50);
+    await key(canvas(), "Enter");
+    expect(mocks.openView).toHaveBeenCalledTimes(2);
+    expect(host.querySelector("textarea")).toBeNull();
+    await mouse("contextmenu", 100, 50);
+    const labels = menuRows("Selected shapes").map(rowLabel);
+    expect(labels[0]).toBe("Open in Notes");
+    expect(labels).not.toContain("Edit text");
+    expect(labels).not.toContain("Make a task");
+  });
+
+  it("opens on a board that can only be read, where nothing can be added", async () => {
+    await open(teamScope("viewer"), { "a:1": card(TASK) }, "viewer");
+    await mouse("dblclick", 100, 50);
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
+    await mouse("contextmenu", 100, 50);
+    expect(menuRows("Selected shapes").map(rowLabel)[0]).toBe("Open in Board");
+    await closeMenus();
+    await mouse("contextmenu", 700, 500);
+    expect(menuRows("Board").map(rowLabel)).not.toContain("Add from your apps…");
+  });
+
+  it("says that a thing is gone, or that its app cannot be read, and keeps what it knew", async () => {
+    await open(MINE, { "a:1": card(TASK) });
+    await eventually(() => expect(painted).toContain("Doing"));
+    answers[READS.task] = new Error("The host is away.");
+    await paints(["Fix login", "Board can't be read now", "Board"], minute);
+    answers[READS.task] = { board: BOARD, tasks: [] };
+    await paints(["Fix login", "No longer in Board", "Board"], minute);
+    await clickAt(100, 50);
+    await press(button("Open Board: Fix login"));
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: {} });
+  });
+
+  it("asks nothing while it is hidden, and drops what it read when it is switched off", async () => {
+    await open(MINE, { "a:1": card(TASK) });
+    await eventually(() => expect(painted).toContain("Doing"));
+    const n = asked().length;
+    mocks.visible = false;
+    await act(async () => { minute(); window.dispatchEvent(new Event("focus")); });
+    await tick();
+    expect(asked()).toHaveLength(n);
+    mocks.visible = true;
+    await paints(["Fix login", "Board"], () => { for (const cb of mocks.on.get("settings") ?? []) cb({}); });
+    expect(painted).not.toContain("Doing");
+  });
+
+  it("adds several one after another from the keyboard, each its own step of Undo and none on another", async () => {
+    await open(MINE);
+    await mouse("contextmenu", 700, 500);
+    await press(must(menuRows("Board").find((r) => rowLabel(r) === "Add from your apps…"), "the row"));
+    await tick(80);
+    expect([...document.querySelectorAll(".thing-app")].map((h) => h.textContent)).toEqual(["Board", "Notes", "Schedule", "Files"]);
+    expect(picker()?.textContent).toContain("Your own events are private to Schedule, so they are not listed here.");
+    expect(rows()).toEqual(["Fix login", "Ship it", "Plan", "a.pdf"]);
+    expect(document.activeElement).toBe(search());
+    await key(search(), "Enter");
+    await key(search(), "Enter");
+    await key(search(), "ArrowDown"); await key(search(), "ArrowDown");
+    await key(search(), "Enter");
+    expect(document.querySelector(".thing-count")?.textContent).toBe("2 added");
+    expect(document.querySelectorAll(".thing-added")).toHaveLength(2);
+    const [a, b, more] = shapes();
+    expect(more).toBeUndefined();
+    expect([a, b].map((s) => readThing(must(s).thing))).toEqual([{ ...TASK, place: { workspace: "ws_1" } }, { ...NOTE, place: { workspace: "ws_1" } }]);
+    // Left to right, with the space for the button between them, and both in the view (800 wide).
+    expect([must(b).x - must(a).x, must(b).y - must(a).y]).toEqual([272, 0]);
+    expect(must(a).x).toBeGreaterThanOrEqual(-40);
+    await key(search(), "Escape");
+    expect(picker()).toBeNull();
+    await press(button("Undo"));
+    expect(shapes()).toHaveLength(1);
+  });
+
+  it("searches once typing rests, and says so in words when nothing matches or an app cannot be read", async () => {
+    await open(MINE);
+    await press(button("Pick a shape"));
+    await press(must(menuRows("Shapes").find((r) => rowLabel(r) === "Add from your apps…"), "the row"));
+    await tick(60);
+    answers[READS.task] = { board: BOARD, tasks: [] };
+    const type = async (v: string) => { await act(async () => { search().value = v; search().dispatchEvent(new Event("input", { bubbles: true })); }); };
+    await type("zz"); await type("zzz");
+    await tick(300);
+    expect(asked("notes.search.v1").map(([, i]) => i)).toEqual([{ query: "zzz", limit: 8 }]);
+    expect(picker()?.textContent).toContain("Nothing matches “zzz”. Try another word.");
+    answers["notes.search.v1"] = new Error("away");
+    await type("plan");
+    await tick(300);
+    expect(picker()?.textContent).toContain("Notes can't be read now. Try again in a moment.");
+  });
+
+  it("offers a shared board tasks alone and says why, asked of that board's own Board", async () => {
+    await open(teamScope("member"));
+    await mouse("contextmenu", 700, 500);
+    await press(must(menuRows("Board").find((r) => rowLabel(r) === "Add from your apps…"), "the row"));
+    await tick(80);
+    expect(rows()).toEqual(["Fix login", "Ship it"]);
+    expect(picker()?.textContent).toContain("only tasks from its own Board can go on it");
+    expect(asked("notes.list.v1")).toEqual([]);
+    expect(asked(READS.task).at(-1)?.[2]).toMatchObject({ context: { account: "acc_1", org: "org_1", workspace: "ws_1" } });
+  });
+
+  it("leaves a note pasted onto a shared board as a plain box with its words", async () => {
+    await open(teamScope("member"));
+    const text = JSON.stringify({ v: 1, top: ["c:1", "c:2"], shapes: [["c:1", card(NOTE)], ["c:2", card(TASK, { x: 300 })]] });
+    const e = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "clipboardData", { value: { types: ["application/x-mini-canvas+json", "text/plain"], getData: (t: string) => (t.includes("canvas") ? text : "Plan") } });
+    await act(async () => { document.body.dispatchEvent(e); });
+    await tick(60);
+    expect(shapes().map((s) => [s.text, "thing" in s])).toEqual([["Plan", false], ["Fix login", true]]);
+    expect(JSON.stringify([...net.entries.values()])).not.toContain("n1");
+    expect(mocks.toast.mock.calls.filter(([t]) => /plain box/.test(String(t)))).toEqual([["Only tasks can stay live on a shared board, so this was added as a plain box."]]);
+  });
+
+  it("offers nothing of an app that is not installed", async () => {
+    mocks.actions = [];
+    await open(MINE, { "a:1": card(NOTE) });
+    await eventually(() => expect(painted).toContain("Notes is off or not installed"));
+    await clickAt(100, 50);
+    expect(way()).toBeNull();
+    await mouse("dblclick", 100, 50);
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Notes is off or not installed, so this note can't be opened.");
+    await press(button("Pick a shape"));
+    await press(must(menuRows("Shapes").find((r) => rowLabel(r) === "Add from your apps…"), "the row"));
+    await tick(60);
+    expect(picker()?.textContent).toContain("so there is nothing to add");
+    await press(button("Done"));
+    expect(picker()).toBeNull();
+  });
+});

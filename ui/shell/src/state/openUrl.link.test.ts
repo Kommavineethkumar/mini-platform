@@ -21,8 +21,9 @@ const store = vi.hoisted(() => ({
   toast: vi.fn(),
   refreshContexts: vi.fn(async () => {}),
 }));
+const APPS = vi.hoisted(() => new Map([["dev.mini.canvas", { id: "dev.mini.canvas", enabled: true, manifest: { name: "Canvas", views: [{ id: "main", outsideLinks: true }, { id: "history" }], entry: { ui: "ui/index.html" } } }]]));
 vi.mock("./store", () => ({
-  appById: { value: new Map([["dev.mini.canvas", { id: "dev.mini.canvas", enabled: true, manifest: { name: "Canvas", views: [{ id: "main", outsideLinks: true }, { id: "history" }], entry: { ui: "ui/index.html" } } }]]) },
+  appById: { value: APPS, peek: () => APPS },
   contexts: store.contexts,
   activeContext: { peek: () => store.active.value },
   launchable: { value: [] },
@@ -133,6 +134,45 @@ describe("a link that names a workspace", () => {
     await settle();
     expect(store.openView).toHaveBeenCalledTimes(1);
     expect(store.openView.mock.calls[0]?.[0]).toMatchObject({ context: { project: "prj_1" } });
+  });
+});
+
+describe("a link to a shared item", () => {
+  const item = (q = "") => `mini://open?app=${CANVAS}&item=launch${q}`;
+
+  it("hands the app the item's key and nothing else, where the reader is", async () => {
+    expect(openLink(item("&view=history"))).toBe(true);
+    await settle();
+    expect(store.openView.mock.calls).toEqual([[{ appId: CANVAS, viewId: "history", params: { sharedItem: "launch" } }]]);
+    expect(store.refreshContexts).not.toHaveBeenCalled();
+  });
+
+  it("goes to the reader's own copy of the workspace or project it names first", async () => {
+    openLink(item("&ws=ws_b&prj=prj_1"));
+    await settle();
+    expect(store.openView.mock.calls).toEqual([[{ appId: CANVAS, viewId: "main", params: { sharedItem: "launch" }, context: { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" } }]]);
+    expect(store.toast).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing and says one thing for a workspace that is not theirs, a project they do not see and one that does not exist", async () => {
+    for (const q of ["&ws=ws_other", "&ws=ws_b&prj=prj_secret", "&ws=ws_home"]) {
+      store.toast.mockReset();
+      openLink(item(q));
+      await settle();
+      expect(store.toast.mock.calls, q).toEqual([[LINK_NOT_YOURS, { icon: "warn" }]]);
+    }
+    expect(store.openView).not.toHaveBeenCalled();
+  });
+
+  it("opens from the desktop too, in a view that takes links from outside, and not in one that does not", async () => {
+    expect(openLink(item("&ws=ws_b"), "outside")).toBe(true);
+    await settle();
+    expect(store.openView.mock.calls[0]?.[0]).toMatchObject({ params: { sharedItem: "launch" }, context: { workspace: "acct_1/ws_b" } });
+    store.openView.mockReset();
+    expect(openLink(item("&view=history"), "outside")).toBe(false);
+    expect(openLink(item("&go=s1:2"), "outside")).toBe(false);
+    await settle();
+    expect(store.openView).not.toHaveBeenCalled();
   });
 });
 

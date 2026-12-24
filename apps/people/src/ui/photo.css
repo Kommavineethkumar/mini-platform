@@ -1,0 +1,14 @@
+/* Someone's photo in place of their initials (Photo.tsx), and the one on their page, which takes a picture. */
+.pp-face { position: relative; display: block; flex: none; overflow: hidden; border-radius: var(--r-round); background: var(--fill2); user-select: none; }
+/* Out of the flow: WebKit gives a list row's empty marker a line of its own when the row begins with a picture, and the row slips down. */
+.pp-face > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+.pp-photo { position: relative; display: block; flex: none; padding: 0; border: 0; border-radius: var(--r-round); background: transparent; }
+.pp-photo:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
+/* A small mark says that it can be pressed, when a pointer or the keyboard is on it. */
+.pp-photo-mark { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-round); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink2); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.pp-photo:is(:hover, :focus-visible, [aria-expanded="true"], [data-over]) > .pp-photo-mark { opacity: 1; }
+/* A picture is held over People, and lands here. */
+.pp-photo[data-over]::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-1)); border: var(--bw-strong) dashed var(--a-drop-edge); border-radius: var(--r-round); background: var(--a-drop); pointer-events: none; }
+/* On the card being added the face is small, and its mark with it. */
+.pp-photo[data-small] > .pp-photo-mark { width: var(--sp-5); height: var(--sp-5); }

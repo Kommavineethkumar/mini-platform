@@ -59,6 +59,12 @@ describe("usage advice", () => {
     expect(onOpenChat).not.toHaveBeenCalled();
   });
 
+  it("opens a long chat at its memory", async () => {
+    const { c, press } = await draw({ ...ADVICE, tips: [{ id: "long_chat", title: "Trip has grown long", why: "", action: "Open the chat", target: { kind: "chat", id: "t" }, tokens: 1 }] });
+    await press("Open the chat");
+    expect(c.toggleInspector).toHaveBeenCalledWith(true, "context");
+  });
+
   it("asks the Agent in a new chat", async () => {
     const { c, press } = await draw(ADVICE);
     await press("Ask the Agent");

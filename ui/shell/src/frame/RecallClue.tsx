@@ -110,7 +110,7 @@ function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { ent
         {entry.dock && <div class="rcl-pick-dock">{toggle(cols, paneLabel(entry, cols, recallAppName))}</div>}
       </div>
       <div class="rcl-pick-acts">
-        <Button size="sm" kind="primary" icon="refresh" disabled={!n} onClick={onRestore}>{n === views.length ? "Restore all" : n ? `Restore these (${n})` : "Restore these"}</Button>
+        <Button size="sm" kind="primary" icon="history" disabled={!n} onClick={onRestore}>{n === views.length ? "Restore all" : n ? `Restore these (${n})` : "Restore these"}</Button>
         <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </div>
@@ -478,19 +478,6 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
         <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>S</Kbd> sure or maybe</span><span><Kbd>{formatShortcut("Tab")}</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
         <span><Kbd>{formatShortcut("Enter")}</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>{formatShortcut("Backspace")}</Kbd> not it</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>{formatShortcut("Shift+Backspace")}</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
-    </div>
-  );
-}
-
-/** In the palette's detail panel for a "Layouts I had" row: the way into the clue form. */
-export function RecallNarrowHint({ onNarrow, thing = false, workspace }: { onNarrow: () => void; thing?: boolean; /** From the scoped search: the workspace the form starts in. */ workspace?: string }) {
-  return (
-    <div class="rcl-hint">
-      {workspace
-        ? <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, starting with only {workspace}. Press <Kbd>{formatShortcut("Tab")}</Kbd>.</div>
-        : <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, or sketch where it was. Press <Kbd>{formatShortcut("Tab")}</Kbd>.</div>}
-      {thing && <div class="muted"><Kbd>{formatShortcut("Enter")}</Kbd> opens it beside the pane you are in. <Kbd>{formatShortcut("Shift+Enter")}</Kbd> opens it here, in that pane's place.</div>}
-      <div><Button size="sm" icon="search" onClick={onNarrow}>Narrow it down…</Button></div>
     </div>
   );
 }

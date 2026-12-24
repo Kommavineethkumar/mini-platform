@@ -1,0 +1,331 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { RowSort } from "../src/types";
+import { Grid, type GridHandle, type GridProps } from "../src/view/Grid";
+import { huge, spending } from "./viewSheet";
+
+let root: HTMLDivElement;
+const size = { w: 900, h: 400 };
+beforeEach(() => {
+  root = document.createElement("div"); document.body.append(root);
+  size.w = 900; size.h = 400;
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => size.w);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => size.h);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); });
+
+const all = (n: number) => Array.from({ length: n }, (_, i) => i);
+const show = (props: Partial<GridProps> = {}) => {
+  const sheet = props.sheet ?? spending();
+  act(() => render(<Grid sheet={sheet} rows={all(sheet.rows)} sort={null} onSort={() => {}} name="Spending" {...props} />, root));
+};
+const grid = () => root.querySelector('[role="grid"]') as HTMLElement;
+const active = () => root.querySelector(".tb-row .tb-cell.on")?.textContent;
+const key = (k: string, more: KeyboardEventInit = {}, on: Element = grid()) => { const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }); act(() => { on.dispatchEvent(e); }); return e; };
+const field = () => root.querySelector("textarea") as HTMLTextAreaElement;
+const type = (text: string) => act(() => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
+const start = () => act(() => grid().focus());
+const heading = (name: string) => [...root.querySelectorAll<HTMLElement>('[role="columnheader"]')].find((h) => h.textContent === name) as HTMLElement;
+const copy = () => { const got: Record<string, string> = {}, e = new Event("copy", { bubbles: true, cancelable: true }); Object.assign(e, { clipboardData: { setData: (k: string, v: string) => { got[k] = v; } } }); act(() => { grid().dispatchEvent(e); }); return got; };
+
+it("draws only the cells in sight of a very large table, and says how large it is", () => {
+  show({ sheet: huge(200_000, 200) });
+  expect(root.querySelectorAll(".tb-row").length).toBeLessThan(45);
+  expect(root.querySelectorAll(".tb-cell").length).toBeLessThan(800);
+  expect([grid().getAttribute("aria-rowcount"), grid().getAttribute("aria-colcount")]).toEqual(["200001", "201"]);
+  grid().scrollTop = 28 * 150_000;
+  act(() => { grid().dispatchEvent(new Event("scroll")); });
+  expect(root.textContent).toContain("row 150001");
+  expect(root.textContent).not.toContain("row 12 ");
+  expect(root.querySelector('[data-v="150000"]')?.getAttribute("aria-rowindex")).toBe("150002");
+});
+
+it("still draws only a screenful when nothing holds its height, as before its styles have come", () => {
+  size.h = 28 * 200_000; size.w = 24_000;
+  show({ sheet: huge(200_000, 200) });
+  expect(root.querySelectorAll(".tb-row").length).toBeLessThan(80);
+  expect(root.querySelectorAll(".tb-cell").length).toBeLessThan(2_000);
+});
+
+it("keeps the first column in sight when a wide enough pane scrolls sideways, and not in a narrow one", () => {
+  show({ sheet: huge(50, 60) });
+  grid().scrollLeft = 2_000;
+  act(() => { grid().dispatchEvent(new Event("scroll")); });
+  expect(root.querySelector(".tb-row .pin")?.textContent).toBe("row 1");
+  act(() => render(null, root));
+  size.w = 320;
+  show({ sheet: huge(50, 60) });
+  expect(root.querySelector(".pin")).toBeNull();
+});
+
+it("sorts by a heading up, down and back to the file's order", () => {
+  const onSort = vi.fn();
+  const press = (sort: RowSort | null) => { show({ sort, onSort }); act(() => heading("Amount").querySelector<HTMLElement>(".tb-sort")?.click()); return onSort.mock.lastCall?.[0]; };
+  expect(press(null)).toEqual({ column: 3, down: false });
+  expect(press({ column: 3, down: false })).toEqual({ column: 3, down: true });
+  expect(heading("Amount").getAttribute("aria-sort")).toBe("ascending");
+  expect(press({ column: 3, down: true })).toBeNull();
+  expect(heading("Amount").getAttribute("aria-sort")).toBe("descending");
+  expect(heading("Item").getAttribute("aria-sort")).toBe("none");
+});
+
+it("moves with the keys, up into the headings, where Enter sorts and the menu key opens the column's menu", () => {
+  const onSort = vi.fn(), onColumn = vi.fn();
+  show({ onSort, onColumn });
+  start();
+  expect(active()).toBe("Bread");
+  key("ArrowDown"); key("ArrowRight");
+  expect(active()).toBe("Travel");
+  expect(grid().getAttribute("aria-activedescendant")).toBe(root.querySelector(".tb-row .tb-cell.on")?.id);
+  key("End", { ctrlKey: true });
+  expect(root.querySelector(".tb-row .tb-cell.on")?.closest(".tb-row")?.getAttribute("data-v")).toBe("5");
+  key("Home", { ctrlKey: true }); key("ArrowRight"); key("ArrowUp");
+  expect(heading("Category").classList.contains("on")).toBe(true);
+  key("Enter");
+  expect(onSort).toHaveBeenCalledWith({ column: 1, down: false });
+  key("ArrowDown", { altKey: true });
+  expect(onColumn.mock.lastCall?.[0]).toBe(1);
+  expect((onColumn.mock.lastCall?.[1] as HTMLElement | undefined)?.textContent).toBe("Category");
+});
+
+it("changes a cell by typing over it or by Enter, and leaves it alone on Escape", () => {
+  const onEdit = vi.fn();
+  show({ onEdit });
+  start();
+  key("S");
+  expect(document.activeElement).toBe(field());
+  type("Scones"); key("Enter", {}, field());
+  expect(onEdit).toHaveBeenCalledWith(0, 0, "Scones");
+  expect(active()).toBe("Train");
+  key("Enter");
+  expect(field().value).toBe("Train");
+  type("Bus"); key("Escape", {}, field());
+  expect(onEdit).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(grid());
+  key("Enter"); key("Enter", {}, field());
+  expect(onEdit).toHaveBeenCalledTimes(1); // nothing was changed
+});
+
+it("goes on to the next row's first cell after a run of Tabs, and lets Tab leave after Escape", () => {
+  show({ onEdit: () => {} });
+  start();
+  key("a"); type("a"); key("Tab", {}, field());
+  expect(active()).toBe("Food");
+  key("b"); type("b"); key("Enter", {}, field());
+  expect(active()).toBe("Train");
+  expect(key("Tab").defaultPrevented).toBe(true);
+  key("Escape");
+  expect(key("Tab").defaultPrevented).toBe(false);
+});
+
+it("changes the row of the file that is shown, not the place it is shown at", () => {
+  const onEdit = vi.fn();
+  show({ onEdit, rows: [4, 2, 0] });
+  start();
+  key("ArrowDown"); key("x"); type("Stew"); key("Enter", {}, field());
+  expect(onEdit).toHaveBeenCalledWith(2, 0, "Stew");
+});
+
+it("says why a cell with a formula cannot be typed in", () => {
+  const onEdit = vi.fn();
+  show({ onEdit });
+  start();
+  key("End");
+  expect(root.querySelector(".tb-row .on")?.getAttribute("aria-readonly")).toBe("true");
+  expect(key("5").defaultPrevented).toBe(true);
+  expect(root.querySelector('[role="status"]')?.textContent).toBe("This cell is worked out by a formula in the file.");
+  key("Delete");
+  expect(onEdit).not.toHaveBeenCalled();
+});
+
+it("only reads when no change is wanted: typing does nothing and Tab leaves", () => {
+  show();
+  start();
+  key("x");
+  expect(field()).toBeNull();
+  expect(grid().getAttribute("aria-readonly")).toBe("true");
+  expect(key("Tab").defaultPrevented).toBe(false);
+  expect(root.querySelector(".tb-add")).toBeNull();
+});
+
+it("copies the chosen cells as text and as a table, with the headings when everything is chosen", () => {
+  show();
+  start();
+  key("ArrowDown", { shiftKey: true }); key("ArrowRight", { shiftKey: true });
+  expect(root.querySelectorAll(".tb-row .sel")).toHaveLength(4);
+  expect(copy()).toEqual({ "text/plain": "Bread\tFood\nTrain\tTravel", "text/html": "<table><tr><td>Bread</td><td>Food</td></tr><tr><td>Train</td><td>Travel</td></tr></table>" });
+  key("a", { ctrlKey: true });
+  expect(copy()["text/plain"]?.split("\n")[0]).toBe("Item\tCategory\tDate\tAmount\tTax");
+});
+
+it("adds up the chosen cells of one column at the foot, and shows all of a long cell there", () => {
+  show();
+  start();
+  key("ArrowRight"); key("ArrowRight"); key("ArrowRight");
+  key("ArrowDown", { shiftKey: true }); key("ArrowDown", { shiftKey: true });
+  expect(root.querySelector(".tb-foot")?.textContent).toBe("3 cellsAdded up $40.50Average $13.50");
+  key("Home");
+  key(" ");
+  expect(root.querySelector(".tb-foot-all")?.textContent).toBe("Soup");
+});
+
+it("puts many pasted cells in at once, and leaves cells with a formula out", () => {
+  const onEdits = vi.fn();
+  show({ onEdit: () => {}, onEdits, onAddRow: () => {} });
+  start();
+  key("ArrowRight"); key("ArrowRight"); key("ArrowRight");
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  Object.assign(e, { clipboardData: { getData: () => "1\t2\n3\t4" } });
+  act(() => { grid().dispatchEvent(e); });
+  expect(onEdits).toHaveBeenCalledWith([{ row: 0, col: 3, text: "1" }, { row: 1, col: 3, text: "3" }]);
+});
+
+it("adds a row at the end and goes to it", () => {
+  const sheet = spending(), longer = { ...sheet, rows: sheet.rows + 1 };
+  const onAddRow = vi.fn(() => act(() => render(<Grid sheet={longer} rows={all(longer.rows)} sort={null} onSort={() => {}} name="Spending" onEdit={() => {}} onAddRow={onAddRow} />, root)));
+  show({ sheet, onEdit: () => {}, onAddRow });
+  act(() => root.querySelector<HTMLElement>(".tb-add button")?.click());
+  expect(onAddRow).toHaveBeenCalledTimes(1);
+  expect(root.querySelector(".tb-cell.on")?.closest(".tb-row")?.getAttribute("data-v")).toBe("6");
+  expect(document.activeElement).toBe(grid());
+});
+
+it("marks the rows behind an answer by more than a colour, and the words that were found", () => {
+  show({ lit: new Set([1]), words: "tra" });
+  expect(root.querySelector(".lit .tb-lit")).toBeTruthy();
+  expect(root.querySelector(".lit")?.querySelector('[role="rowheader"]')?.textContent).toBe("2, in the answer");
+  expect([...root.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["Tra", "Tra", "Tra"]);
+});
+
+it("reads markup in a cell as text", () => {
+  const sheet = { ...spending(), text: () => "<b onclick=x>hi</b>" };
+  show({ sheet });
+  expect(root.querySelector(".tb-row b")).toBeNull();
+  expect(root.querySelector(".tb-row .tb-cell")?.textContent).toBe("<b onclick=x>hi</b>");
+});
+
+it("goes to a row it is told to show", () => {
+  const gridRef = { current: null as GridHandle | null };
+  show({ sheet: huge(5_000, 3), gridRef });
+  act(() => gridRef.current?.reveal(4_000, 1));
+  expect(root.querySelector(".tb-row .on")?.textContent).toBe("4000");
+  expect(root.querySelector(".found")?.getAttribute("data-v")).toBe("4000");
+  expect(document.activeElement).not.toBe(grid());
+});
+
+it("fits a column to what it holds when its edge is pressed twice", () => {
+  show();
+  const width = () => Number.parseFloat(heading("Item").style.width), before = width();
+  const grip = heading("Item").querySelector(".tb-grip") as HTMLElement;
+  act(() => { grip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 100 })); grid().dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 1, clientX: 180 })); grid().dispatchEvent(new PointerEvent("pointerup", { bubbles: true })); });
+  expect(width()).toBe(before + 80);
+  act(() => { heading("Item").querySelector(".tb-grip")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+  expect(width()).toBe(before);
+});
+
+it("begins where it was left, says where it goes, and goes where it is told when another place is given", () => {
+  const onPlace = vi.fn(), sheet = huge(5_000, 40), rows = all(5_000);
+  show({ sheet, rows, place: { top: 2_800, left: 300 }, onPlace });
+  expect([grid().scrollTop, grid().scrollLeft]).toEqual([2_800, 300]);
+  expect(root.textContent).toContain("row 101");
+  grid().scrollTop = 5_600;
+  act(() => { grid().dispatchEvent(new Event("scroll")); });
+  expect(onPlace).toHaveBeenLastCalledWith({ top: 5_600, left: 300 });
+  const place = { top: 1_400, left: 0 };
+  show({ sheet, rows: rows.slice(1), place, onPlace });
+  expect(grid().scrollTop).toBe(1_400);
+  // The same place again is no order to go back there: other rows are read from the top.
+  show({ sheet, rows: rows.slice(9), place, onPlace });
+  expect(grid().scrollTop).toBe(0);
+});
+
+it("begins with the widths the person gave, and says the new ones", () => {
+  const onWidths = vi.fn();
+  show({ widths: [undefined, 222], onWidths });
+  expect(heading("Category").style.width).toBe("222px");
+  start(); key("ArrowRight"); key("ArrowRight", { altKey: true });
+  expect(onWidths.mock.lastCall?.[0][1]).toBe(238);
+});
+
+it("says that a formula has no result in the file, rather than showing an empty cell", () => {
+  const sheet = spending(), blank = { ...sheet, formula: (r: number, c: number) => (r === 4 && c === 4 ? "D6/10" : null), formulas: true };
+  show({ sheet: blank });
+  start(); for (let i = 0; i < 4; i++) { key("ArrowDown"); key("ArrowRight"); }
+  expect(root.querySelector(".tb-foot")?.textContent).toBe("TaxBlank: the file holds no result for this formulaWorked out by D6/10");
+});
+
+it("opens a cell with its text and the caret at its end, and typing over a cell replaces it", () => {
+  const onEdit = vi.fn();
+  show({ onEdit });
+  start(); key("Enter");
+  expect([field().value, field().selectionStart, field().selectionEnd]).toEqual(["Bread", 5, 5]);
+  key("Escape", {}, field());
+  key("t"); expect(field().value).toBe("");
+  type("tea"); key("Enter", {}, field());
+  expect(onEdit).toHaveBeenLastCalledWith(0, 0, "tea");
+});
+
+it("steps the colour back when every row on screen is behind the figure", () => {
+  show({ lit: new Set([0, 1]) });
+  expect(root.querySelector(".tb-grid")?.classList.contains("all-lit")).toBe(false);
+  show({ rows: [0, 1], lit: new Set([0, 1]) });
+  expect(root.querySelector(".tb-grid")?.classList.contains("all-lit")).toBe(true);
+});
+
+const nameField = () => root.querySelector(".tb-name") as HTMLInputElement;
+it("takes a name in a heading, begun by typing, and Tab goes to the next one", () => {
+  const onRename = vi.fn();
+  show({ onRename });
+  start(); key("ArrowUp");
+  key("Q");
+  expect([nameField().value, document.activeElement === nameField()]).toEqual(["Q", true]);
+  nameField().value = "Quantity";
+  key("Tab", {}, nameField());
+  expect(onRename.mock.calls).toEqual([[0, "Quantity"]]);
+  expect(nameField().closest("[data-c]")?.getAttribute("data-c")).toBe("1");
+  nameField().value = "x";
+  key("Escape", {}, nameField());
+  expect([nameField(), onRename.mock.calls.length, document.activeElement === grid()]).toEqual([null, 1, true]);
+});
+
+it("names a column that has no name yet on a press, where there is nothing to sort by", () => {
+  const base = spending(), onSort = vi.fn(), onRename = vi.fn(), sheet = { ...base, rows: 2, text: () => "", key: () => null, columns: base.columns.slice(0, 2).map((c, i) => ({ ...c, name: `Column ${i + 1}`, unnamed: true })) };
+  show({ sheet, onSort, onRename });
+  act(() => root.querySelector<HTMLElement>('[data-head="0"]')?.click());
+  nameField().value = "One"; key("Enter", {}, nameField());
+  nameField().value = "Two"; key("Enter", {}, nameField());
+  expect([onRename.mock.calls, onSort.mock.calls.length]).toEqual([[[0, "One"], [1, "Two"]], 0]);
+  // The names are there: the first cell of the first column is next.
+  expect(root.querySelector(".tb-row .tb-cell.on")?.getAttribute("data-c")).toBe("0");
+});
+
+it("opens a menu for the rows that are selected, or for the one that was pressed", () => {
+  const onRows = vi.fn();
+  show({ onRows });
+  start(); key("ArrowDown"); key("ArrowDown", { shiftKey: true });
+  key("F10", { shiftKey: true });
+  expect(onRows.mock.lastCall?.slice(0, 2)).toEqual([[1, 2], 2]);
+  const at = (v: number) => root.querySelector(`[data-v="${v}"] [data-c="0"]`) as HTMLElement;
+  act(() => { at(4).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 6 })); });
+  expect(onRows.mock.lastCall).toEqual([[4], 4, { x: 5, y: 6 }]);
+  act(() => { root.querySelector<HTMLElement>("[data-rows]")?.click(); });
+  expect(onRows.mock.lastCall?.[0]).toEqual([4]);
+});
+
+it("offers one more column after the last, and hands over what is pasted past it only then", () => {
+  const onAddColumn = vi.fn(), onEdits = vi.fn(), onEdit = vi.fn();
+  const paste = (text: string) => { const e = new Event("paste", { bubbles: true, cancelable: true }); Object.assign(e, { clipboardData: { getData: () => text } }); act(() => { grid().dispatchEvent(e); }); };
+  show({ onEdit, onEdits });
+  const last = spending().columns.length - 1;
+  start(); key("ArrowDown"); key("ArrowDown"); key("End");
+  expect(root.querySelector('[aria-label="Add a column"]')).toBeNull();
+  paste("a\tb");
+  expect([onEdit.mock.lastCall, onEdits.mock.calls.length]).toEqual([[2, last, "a"], 0]);
+  show({ onEdit, onEdits, onAddColumn });
+  paste("a\tb");
+  expect(onEdits.mock.lastCall?.[0]).toEqual([{ row: 2, col: last, text: "a" }, { row: 2, col: last + 1, text: "b" }]);
+  act(() => root.querySelector<HTMLElement>('[aria-label="Add a column"]')?.click());
+  expect(onAddColumn).toHaveBeenCalledTimes(1);
+});

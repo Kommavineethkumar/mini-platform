@@ -34,13 +34,13 @@ const runs: Record<string, Run> = {
 };
 
 describe("checkpoint picker: the turns", () => {
-  it("lists each turn with the files its runs wrote, once each, and where Rewind to here goes", () => {
+  it("lists each turn with the files its runs wrote, once each, and where going back to after it goes", () => {
     const p = checkpointPicker(chat(), runs);
     expect(p.turns.map((t) => [t.turn, t.itemId, t.text, t.files, t.untracked, t.rewindItemId])).toEqual([
       [1, "m1", "Check the Q3 invoices", [], false, "m2"],
       [2, "m2", "Fix the budget rows", ["finance/q3.csv", "budgets.md"], false, "m3"],
       // The newest turn is where the chat is now: nothing after it to rewind to.
-      [3, "m3", "Move the old files", ["archive/a.csv", "notes/n1"], true, undefined],
+      [3, "m3", "Move the old files", ["archive/a.csv", "a note"], true, undefined],
     ]);
     expect(p.firstItemId).toBe("m1");
     expect(p.before).toEqual([]);
@@ -73,11 +73,11 @@ describe("checkpoint picker: Add a checkpoint", () => {
     const r = addMark(c, "  Before   the agent\nedits ", { id: "k1", now: 100 });
     expect(r).toEqual({ ok: true, renamed: false, mark: { id: "k1", label: "Before the agent edits", afterItemId: "i3b", at: 100 } });
     expect(c.marks).toEqual([{ id: "k1", label: "Before the agent edits", afterItemId: "i3b", at: 100 }]);
-    expect(defaultMarkLabel(c)).toBe("After turn 3");
+    expect(defaultMarkLabel(c)).toBe("After: Move the old files");
     expect(cleanMarkLabel("x".repeat(MARK_LABEL_MAX + 10))).toHaveLength(MARK_LABEL_MAX);
     expect(cleanMarkLabel("   ")).toBe("");
     const other = chat({ items: chat().items.slice(0, 2) });
-    expect(addMark(other, "   ", { id: "k2", now: 1 })).toMatchObject({ ok: true, mark: { label: "After turn 1", afterItemId: "i1" } });
+    expect(addMark(other, "   ", { id: "k2", now: 1 })).toMatchObject({ ok: true, mark: { label: "After: Check the Q3 invoices", afterItemId: "i1" } });
   });
 
   it("renames the checkpoint already at this point instead of adding a second one", () => {
@@ -116,6 +116,6 @@ describe("checkpoint picker: the timeline", () => {
   it("lists the named checkpoints shown in the thread, at their item", () => {
     const events = chatTimeline(chat({ marks: [mark("k1", "i1", 1.5, "Asked"), mark("gone", "elsewhere", 2)] }), runs);
     const named = events.filter((e) => e.id === "k1" || e.id === "gone");
-    expect(named).toEqual([{ id: "k1", kind: "checkpoint", at: 1.5, label: "Checkpoint: Asked", detail: "Added by you", itemId: "i1" }]);
+    expect(named).toEqual([{ id: "k1", kind: "checkpoint", at: 1.5, label: "Saved point: Asked", detail: "Saved by you", itemId: "i1" }]);
   });
 });

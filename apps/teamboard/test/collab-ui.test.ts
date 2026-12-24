@@ -278,7 +278,7 @@ describe("organisation board", () => {
     expect(boardCalls).toBe(reads + 1);
     expect(tasks.find(t => t.id === "completed")?.due).toBe(historical);
     expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
-    expect(sdk.mini.kv.set).not.toHaveBeenCalled();
+    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !String(key).startsWith("teamboard.read."))).toEqual([]);
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual(preferences);
   });
 
@@ -2891,10 +2891,10 @@ it("keeps an off-board mention unread after requesting the exact board route", a
   await act(() => { openMention().click(); openMention().click(); });
   await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalled());
   expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { task: "other-card" },
-    context: { account: "acct", org: "org_1", workspace: "acct/ws_2", project: "prj_2" } });
+    context: { account: "acct", org: "org_1", workspace: "acct/ws_2", project: "prj_2" }, beside: true });
   expect(read).toBe(false);
   expect(details.textContent).toContain("Unread");
-  await vi.waitFor(() => expect(details.textContent).toContain("This stays unread until you open the mention from that board."));
+  await vi.waitFor(() => expect(details.textContent).toContain("Asked Mini to show the other board beside this one. This stays unread until you open the mention from that board."));
   expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/mention-other/read"))).toHaveLength(0);
 });
 

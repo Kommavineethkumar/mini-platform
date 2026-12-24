@@ -69,9 +69,9 @@ it("names the Undo for what it brings back, a card by its kind, and takes only t
   expect(keptUndoLabel(REFUNDS)).toBe("Undo: keep refunds@harbourferries-claims.example from harbour-ferries.example again");
   expect(keptUndoLabel(CARD)).toBe("Undo: keep a card number from cards.example again");
   expect(keptUndoLabel(entry({ kind: "routing", display: "••••••", site: "bank.example" }))).toBe("Undo: keep a routing number from bank.example again");
-  expect(keptUndoLabel("all")).toBe("Undo: keep everything Stain kept again");
-  expect(keptBackSaid(AMOUNT, 3)).toBe("Kept EUR 22.00 from harbour-ferries.example again. Stain keeps 3.");
-  expect(keptBackAllSaid(3)).toBe("Kept everything again. Stain keeps 3.");
+  expect(keptUndoLabel("all")).toBe("Undo: keep everything kept from web pages again");
+  expect(keptBackSaid(AMOUNT, 3)).toBe("Kept EUR 22.00 from harbour-ferries.example again. Mini keeps 3.");
+  expect(keptBackAllSaid(3)).toBe("Kept everything again. Mini keeps 3.");
   expect(keptGoneSaid(AMOUNT)).toBe("It can no longer be undone. It stays forgotten.");
   expect(keptGoneSaid("all")).toBe("It can no longer be undone. Everything stays forgotten.");
   expect(keptUndoIdOf({ forgotten: 1, undo: HOST_UNDO })).toBe(HOST_UNDO);
@@ -99,7 +99,7 @@ it("a row's Forget offers Undo, and Undo puts the row back in Mini's record and 
   expect(m.invoke).toHaveBeenCalledWith({ action: RESTORE, input: { undo: AGENT_UNDO } });
   expect(heard).toHaveBeenCalledTimes(1);
   expect(forgets()).toHaveLength(3);
-  expect(said()).toBe("Kept EUR 22.00 from harbour-ferries.example again. Stain keeps 3.");
+  expect(said()).toBe("Kept EUR 22.00 from harbour-ferries.example again. Mini keeps 3.");
   expect(document.activeElement).toBe(rowForget("b1"));
   expect(undoButton()).toBeNull();
   stop();
@@ -112,9 +112,9 @@ it("Forget all offers Undo with the keyboard on it (round two hundred), and Undo
   expect(m.forget).toHaveBeenCalledWith("all");
   expect(m.invoke).toHaveBeenCalledWith({ action: FORGET, input: { all: true, undo: true } });
   expect(forgets()).toHaveLength(0);
-  expect(said()).toBe("Forgot everything Stain kept.");
+  expect(said()).toBe("Forgot everything kept from web pages.");
   expect(document.activeElement).toBe(undoButton());
-  expect(undoButton()?.getAttribute("aria-label")).toBe("Undo: keep everything Stain kept again");
+  expect(undoButton()?.getAttribute("aria-label")).toBe("Undo: keep everything kept from web pages again");
   act(() => undoButton()?.click());
   await flush();
   expect(m.restore).toHaveBeenCalledWith(HOST_UNDO);

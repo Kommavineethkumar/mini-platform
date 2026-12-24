@@ -2,7 +2,7 @@
 // sits at eye level with a plaque on each shop; makers have their own lanes; a boarded-up shop says why it is closed. Press a shop,
 // or walk to it with the arrow keys and press Enter, to walk up to its door: who made it, what it can touch, and Add. Esc steps back.
 //
-// Add is the Library's own Get: it opens the usual install review, where nothing is allowed until the person accepts. Nothing here
+// Install is the Library's own Install: it opens the usual install review, where nothing is allowed until the person accepts. Nothing here
 // approves, requests or installs anything, and nothing is sent anywhere. The illustration is CSS shapes over the kit's tokens.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useSettleSm } from "../common/hooks";
@@ -15,7 +15,7 @@ import { buildStreet, step, type Shop } from "./streetModel";
 export interface StreetProps {
   entries: RichEntry[];
   tree: ContextsTree | undefined;
-  /** The Library's Get: opens the install review. */
+  /** The Library's Install: opens the install review. */
   onGet: (e: RichEntry) => void;
   /** The Library's Update: opens the update review. */
   onUpdate: (e: RichEntry) => void;
@@ -75,7 +75,7 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
           onClick={() => enter(s)} onKeyDown={(ev) => onShopKey(ev, s)}>
           <span class="st-aw" aria-hidden="true" />
           <span class="st-front">
-            <span class="st-icon" aria-hidden="true"><AppIcon icon={s.entry.icon} appId={s.installed ? s.entry.packageId : undefined} name={s.name} category={s.entry.category} size={28} /></span>
+            <span class="st-icon" aria-hidden="true"><AppIcon icon={s.entry.icon} appId={s.installed ? s.entry.packageId : undefined} packId={s.entry.packageId} name={s.name} category={s.entry.category} size={28} /></span>
             <span class="st-name">{s.name}</span>
             <span class="st-maker muted">{s.state === "boarded" ? "Boarded up" : s.maker}</span>
             {s.plaque && <span class="st-plaque">{s.plaque}</span>}
@@ -124,7 +124,7 @@ function Door({ shop: s, headRef, onBack, onGet, onUpdate, onDetails, onSettings
   return (
     <div class="st-door" data-state={s.state} style={{ "--h": appHue(e.packageId) }}>
       <div class="st-door-head">
-        <AppIcon icon={e.icon} appId={s.installed ? e.packageId : undefined} name={s.name} category={e.category} size={40} />
+        <AppIcon icon={e.icon} appId={s.installed ? e.packageId : undefined} packId={e.packageId} name={s.name} category={e.category} size={40} />
         <div class="st-door-who">
           <h3 class="st-door-name" ref={headRef} tabIndex={-1}>{s.name} <span class="muted st-door-by">by {s.maker}</span></h3>
           <span class="muted st-door-where">{s.where}</span>
@@ -140,14 +140,14 @@ function Door({ shop: s, headRef, onBack, onGet, onUpdate, onDetails, onSettings
           : <ul class="st-touch">{s.touch.map((t) => <li key={t.title}><b>{t.title}</b> <span class="muted">{t.sentence}</span>{t.sensitive && <> <Pill kind="warn">Sensitive</Pill></>}</li>)}</ul>}
       </div>
       <div class="st-door-acts">
-        {s.canAdd && <Button kind="primary" label={`Add ${s.name}`} onClick={() => onGet(e)}>Add…</Button>}
+        {s.canAdd && <Button kind="primary" label={`Install ${s.name}`} onClick={() => onGet(e)}>Install…</Button>}
         {s.update && <Button kind="primary" label={`Update ${s.name}`} onClick={() => onUpdate(e)}>Update…</Button>}
         {s.installed && <Button onClick={() => onSettings(e.packageId)}>Settings</Button>}
         <Button onClick={() => onDetails(e)}>More about it</Button>
         <span class="st-gap" />
         <Button kind="ghost" onClick={onBack}>Back to the street</Button>
       </div>
-      {s.canAdd && <p class="muted st-door-small">Add opens the usual install review: you choose who it is for and what it may reach, and nothing is allowed until you accept.</p>}
+      {s.canAdd && <p class="muted st-door-small">Install opens the usual install review: you choose who it is for and what it may reach, and nothing is allowed until you accept.</p>}
     </div>
   );
 }

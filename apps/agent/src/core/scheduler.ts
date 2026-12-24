@@ -66,7 +66,7 @@ export function scheduleSays(expression: string): string {
   if (!fixed(minute)) return other;
   if (!fixed(hour)) { const n = dow === "*" ? step(hour, 24) : undefined; return !n ? other : n === 24 ? "Every day" : everyN(n, "hour"); }
   const day = dow === "*" ? "day" : dow === "1-5" ? "weekday" : fixed(dow) ? DAYS[Number(dow)] : undefined;
-  return day ? `Every ${day} at ${new Date(2000, 0, 1, Number(hour), Number(minute)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : other;
+  return day ? `Every ${day} at ${new Date(2000, 0, 1, Number(hour), Number(minute)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : other;
 }
 
 export type ScheduleCommand = { kind: "list" } | { kind: "delete"; id: string } | { kind: "create"; expression: string; prompt: string };

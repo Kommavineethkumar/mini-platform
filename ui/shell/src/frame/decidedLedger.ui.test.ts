@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Round two hundred and fifty-six (TRUST-SPEC.md 5.9 and 6.11): from the approval card to the line it made. A yes for this task
-// or Always for this… on the review dialog leaves a line in the Trust ledger; with What it can touch on, the toast after it
+// or Always allow… on the review dialog leaves a line in the Trust ledger; with What it can touch on, the toast after it
 // offers Open the Trust ledger, which reads the ledger once on the press, finds the line by the request it was made from and
 // opens it (the pane's sheet where a pane's app lists it, else Settings › Trust at the line), or the whole ledger when the line
 // cannot be found. Nothing is read before the press, the words are unchanged, and with the switch off the toast is as before.
@@ -124,7 +124,7 @@ describe("the line a yes made", () => {
     labTouch.value = true;
     expect(decidedLedgerAction("req_a", "allow_once")).toBeUndefined();
     expect(decidedLedgerAction("req_a", "deny")).toBeUndefined();
-    expect(decidedLedgerAction("req_a", "allow_always")?.action).toBe("Open the Trust ledger");
+    expect(decidedLedgerAction("req_a", "allow_always")?.action).toBe("See what you've allowed");
     expect(trust).not.toHaveBeenCalled();
   });
 
@@ -154,15 +154,17 @@ describe("the line a yes made", () => {
 });
 
 describe("the toast after a yes on the review dialog", () => {
-  it("Always for this…: the same words with Open the Trust ledger, read only on the press, opening Settings at the line", async () => {
+  it("Always allow…: the same words with Open the Trust ledger, read only on the press, opening Settings at the line", async () => {
     labTouch.value = true;
     open(req());
     await guard();
-    act(() => { button("Always for this…").click(); });
-    await act(async () => { button("Allow always for this").click(); });
+    act(() => { button("More ways to allow").click(); });
+    await guard();
+    act(() => { button("Always allow…").click(); });
+    await act(async () => { button("Always allow").click(); });
     await flush();
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", expect.anything());
-    expect(last()).toMatchObject({ text: "Allowed for a while. You can strike it in Settings.", icon: "check", action: "Open the Trust ledger" });
+    expect(last()).toMatchObject({ text: "Allowed for a while. You can take it back in Settings.", icon: "check", action: "See what you've allowed" });
     expect(trust).not.toHaveBeenCalled();
     await act(async () => { last().onAction?.(); });
     await flush();
@@ -179,7 +181,7 @@ describe("the toast after a yes on the review dialog", () => {
     await guard();
     await act(async () => { button("Allow northwind.example for this task").click(); });
     await flush();
-    expect(last()).toMatchObject({ text: "Allowed.", action: "Open the Trust ledger" });
+    expect(last()).toMatchObject({ text: "Allowed.", action: "See what you've allowed" });
     await act(async () => { last().onAction?.(); });
     await flush();
     expect(settingsOpened()?.params).toMatchObject({ section: "agent", row: "trust", line: "req:req_a" });
@@ -191,8 +193,10 @@ describe("the toast after a yes on the review dialog", () => {
     trust.mockImplementation(async () => null);
     open(req());
     await guard();
-    act(() => { button("Always for this…").click(); });
-    await act(async () => { button("Allow always for this").click(); });
+    act(() => { button("More ways to allow").click(); });
+    await guard();
+    act(() => { button("Always allow…").click(); });
+    await act(async () => { button("Always allow").click(); });
     await flush();
     await act(async () => { last().onAction?.(); });
     await flush();
@@ -222,10 +226,12 @@ describe("the toast after a yes on the review dialog", () => {
     labTouch.value = false;
     open(req());
     await guard();
-    act(() => { button("Always for this…").click(); });
-    await act(async () => { button("Allow always for this").click(); });
+    act(() => { button("More ways to allow").click(); });
+    await guard();
+    act(() => { button("Always allow…").click(); });
+    await act(async () => { button("Always allow").click(); });
     await flush();
-    expect(last()).toMatchObject({ text: "Allowed for a while. You can strike it in Settings." });
+    expect(last()).toMatchObject({ text: "Allowed for a while. You can take it back in Settings." });
     expect(last().action).toBeUndefined();
     expect(trust).not.toHaveBeenCalled();
   });

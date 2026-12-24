@@ -134,7 +134,7 @@ describe("quoteAcross", () => {
   it("does nothing with the lab off", async () => {
     labSeams.value = false;
     const call = vi.fn();
-    expect(await quoteAcross(sel(), target, "Notes", { call, toast: vi.fn() })).toEqual({ ok: false, note: "Living seams is off." });
+    expect(await quoteAcross(sel(), target, "Notes", { call, toast: vi.fn() })).toEqual({ ok: false, note: "“Remember what moved between panes” is off." });
     expect(call).not.toHaveBeenCalled();
   });
 

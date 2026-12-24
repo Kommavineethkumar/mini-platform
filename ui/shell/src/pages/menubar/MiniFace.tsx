@@ -1,7 +1,8 @@
 // Mini's own face (assets/brand/mini-icon-flat.svg, without its tile), alive: it says what Mini is doing by what the face does, and the
 // line beside it says the same in words. The petals turn while something is at work, the eyes look around while Mini thinks and close
-// while it is paused or locked, and a dot asks for the person. Opacity and transform only; Reduce Motion stops every loop (menubar.css).
-export type MiniMood = "idle" | "thinking" | "working" | "needs-you" | "paused";
+// while it is paused or locked, and a dot asks for the person. While the person talks the petals open with their voice, and while Mini
+// talks they breathe. Opacity and transform only; Reduce Motion stops every loop (menubar.css).
+export type MiniMood = "idle" | "thinking" | "working" | "needs-you" | "paused" | "listening" | "speaking";
 
 /** The six petals: the centre of each, and where its light comes from (the brand file's own gradients, one shared by turning it). */
 const PETALS = [0, 60, 120, 180, 240, 300];

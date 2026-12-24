@@ -17,6 +17,14 @@ export interface OpenViewOptions {
    */
   context?: Context;
   /**
+   * With a `context` that is not the window's (shell 2026-12-24 or later; an older one switches there as usual): show the view
+   * in a pane beside what is open, and leave the window where it is. For "look at this", such as a task on another project's
+   * board; leave it out when the person asked to go there. It never takes the place of an open pane, so `slot`, `instance` and
+   * `newInstance` do not count. With no room Mini says so and offers to go there instead. With this window's own context it
+   * changes nothing. The pane says which workspace or project it shows.
+   */
+  beside?: boolean;
+  /**
    * The name of what opens (a task's title). The shell then says "Opened “name” in a pane" and, when the open put a new
    * pane on screen, offers Undo while the panes are as it left them. Only for this app's own views and Mini's pages.
    */
@@ -164,8 +172,9 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
     toastError: (text) => bridge.post("toast", { text, tone: "error" }),
     openView: (o) => {
       const { context, popout, ...rest } = o;
-      const { ifOpen, ...open } = rest;
-      bridge.post("openView", { ...open, ...(ifOpen ? { ifOpen: true } : {}), ...(popout ? { slot: "window" } : {}), ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });
+      const { ifOpen, beside, ...open } = rest;
+      const there = context && typeof context.workspace === "string" && context.workspace ? { context: { ...context }, ...(beside ? { beside: true } : {}) } : {};
+      bridge.post("openView", { ...open, ...(ifOpen ? { ifOpen: true } : {}), ...(popout ? { slot: "window" } : {}), ...there });
     },
     close: () => bridge.post("closeView"),
     async engineAction(req) {

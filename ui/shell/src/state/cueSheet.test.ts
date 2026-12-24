@@ -76,7 +76,7 @@ describe("cues", () => {
   it("are added at the end, with a title, a bundle desk, objects and a brief, up to the limit", () => {
     const s = sheet3();
     expect(s.cues.map((c) => c.title)).toEqual(["Round", "Vote on plan names", "Decide and assign"]);
-    expect(addCue(s, { id: "c4", title: "", desk: desk("d4", NOTES_APP) }, 5).cues[3]?.title).toBe("Cue 4");
+    expect(addCue(s, { id: "c4", title: "", desk: desk("d4", NOTES_APP) }, 5).cues[3]?.title).toBe("Step 4");
     expect(addCue(s, { id: "c1", title: "Again", desk: desk("d", NOTES_APP) }, 5)).toBe(s);
     expect(addCue(s, { id: "cx", title: "Shape", desk: { ...desk("d", NOTES_APP), kind: "structure" } }, 5)).toBe(s);
     let full = emptySheet("Full", 0);
@@ -106,7 +106,7 @@ describe("cues", () => {
 });
 
 describe("running the meeting", () => {
-  it("Next starts at cue 1 and walks to the end; Previous goes back", () => {
+  it("Next starts at step 1 and walks to the end; Previous goes back", () => {
     let s = sheet3();
     expect(nextIndex(s)).toBe(0);
     expect(prevIndex(s)).toBeNull();
@@ -151,7 +151,7 @@ describe("running the meeting", () => {
 });
 
 describe("minutes", () => {
-  it("are written per cue, with an optional source, edited, relinked and dropped", () => {
+  it("are written per step, with an optional source, edited, relinked and dropped", () => {
     let s = addMinute(sheet3(), { id: "m1", cue: "c3", text: "  Ship   Gold. ", source: card }, 5);
     expect(s.minutes[0]).toMatchObject({ id: "m1", cue: "c3", text: "Ship Gold.", source: card, at: 5 });
     expect(addMinute(s, { id: "m2", cue: "nope", text: "x" }, 6)).toBe(s);
@@ -165,7 +165,7 @@ describe("minutes", () => {
 });
 
 describe("the Agent's drafts", () => {
-  it("are read as lines, list marks off, a trailing [n] linking only to the cue's own object n", () => {
+  it("are read as lines, list marks off, a trailing [n] linking only to the step's own object n", () => {
     const lines = draftLines("Here you go:\n- Gold leads the vote 4 to 2. [1]\n2. Dev is blocked [3]\n\n* Decision: ship Gold [2]\n```\n", [sticky, card]);
     expect(lines).toEqual([
       { text: "Here you go:" },
@@ -195,10 +195,10 @@ describe("the Agent's drafts", () => {
 });
 
 describe("words for the Agent", () => {
-  it("the brief is a draft that names the cue, the brief and the objects", () => {
+  it("the brief is a draft that names the step, the brief and the objects", () => {
     const s = sheet3();
     const p = briefPrompt(s, must(s.cues[1]), 2);
-    expect(p).toContain("cue 2 of the meeting “Atlas planning review”: Vote on plan names");
+    expect(p).toContain("step 2 of the meeting “Atlas planning review”: Vote on plan names");
     expect(p).toContain("Tally votes. Do not move any sticky.");
     expect(p).toContain("[1] Canvas sticky: Plan names");
   });
@@ -227,7 +227,7 @@ describe("storage", () => {
     expect(parseBook(null)).toEqual({});
   });
 
-  it("drops a live index that points past the cues, and a source that is not an object (the minute's words stay)", () => {
+  it("drops a live index that points past the steps, and a source that is not an object (the minute's words stay)", () => {
     const s = { ...sheet3(), live: 7, minutes: [{ id: "m1", cue: "c1", text: "x", at: 1, source: { kind: "card", ref: "javascript:alert(1)" } }] };
     const back = must(parseBook(JSON.stringify({ rm_a: s })).rm_a);
     expect(back.live).toBeNull();
@@ -235,7 +235,7 @@ describe("storage", () => {
   });
 });
 
-describe("looking ahead at a cue", () => {
+describe("looking ahead at a step", () => {
   const NAMES: Record<string, string> = { [CANVAS_APP]: "Canvas", [TEAMBOARD_APP]: "Team board", [NOTES_APP]: "Notes", [CHECKIN_APP]: "Check-ins", "dev.mini.browser": "Browser", core: "Settings" };
   const opts = (over: Partial<Parameters<typeof cuePreview>[2]> = {}) => ({ available: () => true, name: (a: string) => NAMES[a] ?? a, maxCols: 3, core: "core", ...over });
   const on = (...apps: string[]) => apps.map((appId, i) => ({ id: `v${i}`, appId, viewId: "main" }));
@@ -261,9 +261,9 @@ describe("looking ahead at a cue", () => {
     expect(cuePreview(core, [], opts({ available: () => false })).panes[0]?.fate).toBe("opens");
   });
 
-  it("says so when nothing of the cue can open: the desk would stay as it is", () => {
+  it("says so when nothing of the step can open: the desk would stay as it is", () => {
     const p = cuePreview(desk("gone", CHECKIN_APP), on(NOTES_APP), opts({ available: () => false }));
-    expect(previewWords(p)).toBe("Nothing in this cue can open here; the desk would stay as it is. Not installed here: Check-ins.");
+    expect(previewWords(p)).toBe("Nothing in this step can open here; the desk would stay as it is. Not installed here: Check-ins.");
     expect(previewWords(cuePreview(desk("same", NOTES_APP), on(NOTES_APP), opts()))).toBe("Keeps Notes.");
   });
 });

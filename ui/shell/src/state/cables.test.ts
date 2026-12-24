@@ -126,7 +126,7 @@ describe("words and answers", () => {
     expect(replyOutcome({ output: { ok: true } }, "Notes")).toEqual({ ok: true });
     expect(replyOutcome({ output: { ok: false, reason: "This note is view only." } }, "Notes")).toEqual({ ok: false, note: "This note is view only." });
     expect(replyOutcome({ output: null }, "Notes")).toEqual({ ok: false, note: "Notes could not take it." });
-    expect(replyOutcome({ error: { code: "not_found" } }, "Notes")).toEqual({ ok: false, note: "Notes in this pane can't take a cable yet." });
+    expect(replyOutcome({ error: { code: "not_found" } }, "Notes")).toEqual({ ok: false, note: "Notes in this pane can't be connected yet." });
     expect(replyOutcome({ error: { code: "timeout" } }, "Notes", true)).toEqual({ ok: false, note: "Notes did not answer in time." });
     expect(replyOutcome({ output: { ok: false } }, "Notes", true)).toEqual({ ok: false, note: "Notes could not take it back." });
   });

@@ -7,6 +7,7 @@ import { appInfo, deviceTzOffset } from "../core";
 import { type DeletedItem, pastWhen } from "../recentlyDeleted";
 import { KEPT_DAYS } from "../undo";
 import { api, explain } from "./api";
+import { useFocusBack } from "./focus";
 
 const byWhom = (by: string) => (by === "agent" ? " by the agent" : by.startsWith("app:") ? ` by ${appInfo(by.slice(4)).name}` : "");
 
@@ -17,6 +18,7 @@ export const putBackLine = (d: DeletedItem, resumed: number) =>
 export function RecentlyDeleted({ onClose, onPutBack }: { onClose: () => void; onPutBack: () => void }) {
   const [items, setItems] = useState<DeletedItem[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  useFocusBack(busy !== null); // it could not be put back: the row is still there
   const working = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const live = useRef(true);

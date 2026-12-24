@@ -6,6 +6,7 @@
 // whatever comes next on the page. A component that moves focus itself as it draws (a layout effect) goes first and is left alone.
 import type { RefObject } from "preact";
 import { useEffect } from "preact/hooks";
+import { ROW_OFF } from "./rowStops";
 
 const STOPS = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]';
 const MODAL = '[aria-modal="true"]';
@@ -36,7 +37,7 @@ const drawn = (el: Element): boolean => el.getClientRects().length > 0 || docume
 /** The first control of `el` (itself or inside) to land on; with `like`, only one of the same kind as the one that went. */
 function stopIn(el: Element, like: HTMLElement | null): HTMLElement | null {
   const all = [...(el.matches(STOPS) ? [el as HTMLElement] : []), ...el.querySelectorAll<HTMLElement>(STOPS)]
-    .filter((x) => x.tabIndex >= 0 && !x.classList.contains("set-help-btn") && !outOfSight(x) && drawn(x));
+    .filter((x) => (x.tabIndex >= 0 || x.hasAttribute(ROW_OFF)) && !x.classList.contains("set-help-btn") && !outOfSight(x) && drawn(x));
   // A row's button is named for its row, so "Unpin all" under a list is not taken for one more "Unpin".
   const kind = (x: HTMLElement) => `${x.tagName} ${x.className} ${x.getAttribute("aria-haspopup")} ${x.hasAttribute("aria-label")}`;
   return (like ? all.find((x) => kind(x) === kind(like)) : all[0]) ?? null;
@@ -141,7 +142,10 @@ export function installKeepPlace(root: HTMLElement): () => void {
       // Preact draws what replaces a node before it takes the old one out: a new node just before this one stands in its place.
       spots.set(el, { boxes, swap: prev && added.has(prev) ? prev : null, after: next, before: prev });
     }
-    if (nobody()) place();
+    // While Tab goes from one control to the next, nothing has focus for a moment, and what a control draws as it loses focus (its
+    // tip goes away) lands in that moment. Only a change that took the control out, or turned it off or on, is the page losing its place.
+    const touched = (el: HTMLElement | null) => !!el && (!root.contains(el) || records.some((r) => (r.type === "attributes" ? r.target.contains(el) : [...r.removedNodes].some((n) => n.contains(el)))));
+    if (nobody() && (touched(last) || touched(ground))) place();
   });
 
   document.addEventListener("focusin", onFocusIn);
@@ -156,6 +160,15 @@ export function installKeepPlace(root: HTMLElement): () => void {
     document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("keyup", onKeyUp, true);
   };
+}
+
+/** The same for a dialog that opens outside every page: `dialog` is a selector for it. It must be one dialog from its first draw to its last. */
+export function useKeepPlaceInDialog(dialog: string): void {
+  useEffect(() => {
+    // The copy of one that is fading out (`data-exit`) is not it.
+    const el = [...document.querySelectorAll<HTMLElement>(`${dialog}:not([data-exit])`)].at(-1);
+    return el ? installKeepPlace(el) : undefined;
+  }, []);
 }
 
 /** `on` false: the page puts focus where it belongs itself, on every change (the setup). */

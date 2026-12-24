@@ -1,9 +1,10 @@
 // Each board keeps its own view while Canvas is open. One viewport serves every board (useViewport.ts), so without this a board would
 // open where the last one was scrolled to, with its shapes out of sight. Back on a board, it is as it was left. One of the person's own
-// not seen yet is shown whole; a shared one opens where Canvas always starts. A link to a shape (navigation.tsx, which runs after this) wins.
+// or another team board not seen yet is shown whole; the shared one opens where Canvas always starts. A link to a shape (navigation.tsx, which runs after this) wins.
 import { useEffect, useRef } from "preact/hooks";
 import { isOwnBoard } from "./boards";
 import type { CanvasRoom } from "./collab";
+import { isTeamBoard } from "./teamBoards";
 import type { Viewport } from "./tools";
 import { HOME } from "./useViewport";
 
@@ -19,7 +20,7 @@ export interface BoardViewsHost {
 export function useBoardViews({ room, ready, vpRef, setViewport, fit }: BoardViewsHost): void {
   const left = useRef(new Map<string, Viewport>());
   const board = useRef<string | null>(null);
-  /** One of the person's own boards seen for the first time is shown whole once its shapes are read. */
+  /** A board of the person's own, or another team board, seen for the first time is shown whole once its shapes are read. */
   const whole = useRef(false);
   useEffect(() => {
     if (!room) return;
@@ -27,7 +28,7 @@ export function useBoardViews({ room, ready, vpRef, setViewport, fit }: BoardVie
     // The same board again (it reconnected) stays where it is.
     if (board.current !== null && board.current !== key) {
       const was = left.current.get(key);
-      whole.current = !was && isOwnBoard(room.name);
+      whole.current = !was && (isOwnBoard(room.name) || isTeamBoard(room.name));
       setViewport(was ?? HOME, true);
     }
     board.current = key;

@@ -252,7 +252,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     <h4>Prepare delivery report</h4>
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">{saved && cleanup ? "Clearing this device’s check…" : "Checking Portal…"}</p>}
-    {saved && <p role="status">Report submitted as revision {saved.revision}. Submitting does not accept the work order.</p>}
+    {saved && <p role="status">Report submitted as version {saved.revision}. Submitting does not accept the work order.</p>}
     {saved && cleanup && <Button disabled={busy} onClick={()=>run(()=>clearConfirmedCheck(cleanup))}>Retry local cleanup</Button>}
     {pending && !saved && <div>
       <p>Check the exact report submission before sending another.</p>
@@ -265,7 +265,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     {!pending && !saved && ready && !context &&
       <Button disabled={busy} onClick={()=>run(contextRead)}>Reload submission context</Button>}
     {context && !pending && !saved && <>
-      <p>Agreed contract revision {context.contractVersion}. Preview checks the draft without delivering it.</p>
+      <p>Agreed contract version {context.contractVersion}. Preview checks the draft without delivering it.</p>
       <ul aria-label="Delivery contract checks">{context.checks.map((check,i)=><li key={i}>{check.name}</li>)}</ul>
       <fieldset disabled={busy} style={{display:"grid",gap:"var(--sp-2)"}}
         onCompositionStart={e=>{
@@ -332,7 +332,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
       <Button size="sm" disabled={busy || !referencesReady || !draft.title.trim() || !draft.sections.every(s=>s.heading.trim())} onClick={prepare}>Preview delivery report</Button>{" "}
       <Button size="sm" disabled={busy} onClick={()=>{ if (!composing()) void run(contextRead); }}>Refresh submission context</Button>
       {preview && <section aria-label="Exact submission preview">
-        <h5>{preview.report.artifact.title} · proposed revision {preview.report.candidateRevision}</h5>
+        <h5>{preview.report.artifact.title} · proposed version {preview.report.candidateRevision}</h5>
         <p>{preview.report.checks.passed ? "Contract checks passed" : "Contract checks failed; this report cannot be accepted as is."}</p>
         <p>{preview.report.run ? "Agent outcome is self-reported, not verified by Portal." : "No Agent outcome reported."}</p>
         {preview.report.fixtureEvidence && <p role="note" aria-label="Checked test evidence preview">

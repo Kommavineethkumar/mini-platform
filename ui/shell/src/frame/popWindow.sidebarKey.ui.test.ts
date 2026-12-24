@@ -113,7 +113,7 @@ it("follows the key the person moved it to, and leaves the other run keys alone"
   expect(last.defaultPrevented).toBe(false);
 });
 
-it("asks an app here for the sidebar's key and no other", () => {
+it("asks an app here for the sidebar's and the notification's keys and no other", () => {
   expect(keys.runKeysFor("dev.test.app")).toEqual([]);
-  expect(keys.runChordsFor("dev.test.app").map((c) => c.key)).toEqual(["Mod+Shift+`"]);
+  expect(keys.runChordsFor("dev.test.app").map((c) => c.key)).toEqual(["Mod+Shift+,", "Mod+Shift+`"]);
 });

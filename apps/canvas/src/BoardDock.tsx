@@ -262,7 +262,7 @@ export function BoardDock(p: DockProps) {
               onInput={(e) => { setFolded(false); setDraft(e.currentTarget.value); p.onTyping(e.currentTarget.value.trim() !== ""); }}
               onBlur={() => { if (!draft.trim()) p.onTyping(false); }} />
             {p.offer && !draft && <button type="button" class="dock-offer" onClick={() => { p.offer?.run(); back(); fold(); }}><span>{p.offer.label}</span></button>}
-            <button type="submit" class="dock-send" aria-label="Send" disabled={!draft.trim()}><Icon name="send" size={16} /></button>
+            <button type="submit" class="dock-send" aria-label="Send" title="Send" disabled={!draft.trim()}><Icon name="send" size={16} /></button>
           </form>
         ) : <p class="dock-closed">{p.closed}</p>}
         <div class="dock-foot">

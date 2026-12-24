@@ -4,8 +4,10 @@
 // tools/templates/kinds.json.
 //
 //   node tools/create-app.mjs <name> [--kind app|plugin|service|pack|extension] [--for <host app id>] [--point <id>] [--script]
-//        [--surfaces widget,status] [--pack-type language|theme|skills]
+//        [--start list] [--surfaces widget,status] [--pack-type language|theme|skills]
 //        [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps] [--sdk DIR]
+//
+// --start list: an app that already keeps, finds and edits a list, in place of one button. See tools/templates/app-list.
 //
 // --sdk DIR: a project that lives outside this repository. DIR is what `node tools/pack-sdk.mjs --out DIR` wrote; the project
 // depends on those files instead of the workspace.
@@ -59,6 +61,9 @@ export function sdkFiles(dir) {
   }));
 }
 
+/** What a project of its own keeps out of git. The same text as in crates/mini/src/appdev.rs. */
+const OUTSIDE_GITIGNORE = "node_modules/\ndist/\n*.minipkg\n";
+
 /** A template file for a project outside the repository: the packed packages in package.json, and the base options in tsconfig.json. */
 export function outsideFile(rel, text, sdk) {
   if (rel === "package.json") {
@@ -69,7 +74,7 @@ export function outsideFile(rel, text, sdk) {
   return rel === "tsconfig.json" ? text.replace('"../../tsconfig.base.json"', '"@mini/sdk/tsconfig.app.json"') : text;
 }
 
-export function scaffold({ name, id, title, publisherId, publisherName, parent, kind = "app", host, point, surfaces = [], packType, script = false, sdk }) {
+export function scaffold({ name, id, title, publisherId, publisherName, parent, kind = "app", host, point, surfaces = [], packType, script = false, start, sdk }) {
   const problem = validate({ name, id }) ?? plain("The title", title) ?? plain("The publisher", publisherName) ?? plain("The publisher id", publisherId);
   if (problem) throw new Error(problem);
   const cfg = config();
@@ -89,6 +94,11 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
     pointId = kc.points?.[host] ?? `${/^[a-z]/.test(short) ? short : "host"}.extension`; // `points`: what Mini's own apps declare
   }
 
+  // --start: a fuller template of the same kind (the kind's `starts`).
+  const startCfg = start === undefined ? undefined : kc.starts?.[start];
+  if (start !== undefined && !kc.starts) throw new Error("--start only applies to an app.");
+  if (start !== undefined && !startCfg) throw new Error(`unknown start "${start}": use ${Object.keys(kc.starts).join(" or ")}, or leave --start out for a small app with one button.`);
+
   // --surfaces: `view` is always there for an app.
   const known = Object.keys(cfg.surfaces);
   const chosen = [];
@@ -99,7 +109,7 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
     }
     if (!known.includes(s)) throw new Error(`unknown surface "${s}": use ${known.join(" or ")} (an app always has its view).`);
     if (!kc.surfaces) throw new Error(`--surfaces does not apply to a ${kind}.`);
-    if (!chosen.includes(s)) chosen.push(s);
+    if (!chosen.includes(s) && !startCfg?.surfaces?.includes(s)) chosen.push(s);
   }
 
   // --script: a service as one plain worker.js (the template named by the kind's `script` entry).
@@ -129,9 +139,10 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
     return text;
   };
 
-  const templateDir = join(templatesDir, script ? kc.script.dir : kc.dir);
+  const templateDir = join(templatesDir, script ? kc.script.dir : (startCfg ?? kc).dir);
   const entries = walk(templateDir).map((file) => [relative(templateDir, file), readFileSync(file, "utf8")]);
   for (const [path, text] of Object.entries(packCfg?.files ?? {})) entries.push([path, text]);
+  if (packed) entries.push([".gitignore", OUTSIDE_GITIGNORE]);
   const files = [];
   for (const [rel, text] of entries) {
     const out = join(target, render(rel));
@@ -144,7 +155,7 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!name || name.startsWith("--")) {
-    console.error('usage: node tools/create-app.mjs <name> [--kind app|plugin|service|pack|extension] [--for <host app id>] [--surfaces widget,status] [--script] [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps] [--sdk DIR]');
+    console.error('usage: node tools/create-app.mjs <name> [--kind app|plugin|service|pack|extension] [--for <host app id>] [--start list] [--surfaces widget,status] [--script] [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps] [--sdk DIR]');
     process.exit(2);
   }
   const [pid, ...pname] = (opt("publisher") ?? "local:Local").split(":");
@@ -153,7 +164,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const r = scaffold({
       name, id: opt("id") ?? `dev.local.${name}`, parent: resolve(opt("dir") ?? join(root, "apps")), publisherId: pid, publisherName: pname.join(":") || pid,
       title: opt("title") ?? name.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" "),
-      kind, host: opt("for"), point: opt("point"), packType: opt("pack-type"), script: process.argv.includes("--script"), sdk: opt("sdk"),
+      kind, host: opt("for"), point: opt("point"), packType: opt("pack-type"), script: process.argv.includes("--script"), start: opt("start"), sdk: opt("sdk"),
       surfaces: (opt("surfaces") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     });
     const shown = relative(process.cwd(), r.target);

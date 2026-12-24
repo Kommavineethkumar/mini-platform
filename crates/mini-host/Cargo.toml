@@ -51,7 +51,6 @@ base64 = { workspace = true }
 blake2 = "0.11"
 rand = { workspace = true }
 semver = { workspace = true }
-include_dir = { workspace = true }
 mime_guess = { workspace = true }
 ureq = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
@@ -85,6 +84,8 @@ ed25519-dalek = { workspace = true }
 zbus = { version = "5.19", default-features = false, features = ["blocking-api", "async-io"] }
 
 [dev-dependencies]
+# The worker `mini` runs apps in, for tests that need an app's own worker and not a stand-in (person_scope.rs).
+mini-runtime = { workspace = true }
 mini-portal = { path = "../mini-portal" }
 
 mini-host = { path = ".", features = ["embedded-assets", "bundled-catalog-from-disk", "first-party-release-review"] }

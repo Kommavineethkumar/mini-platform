@@ -23,6 +23,7 @@ import { useNarrow } from "../narrow";
 import {
   appStatusLabel,
   entryHint,
+  entrySub,
   paneKind,
   SCROLL_MARGIN,
   SplitButton,
@@ -43,7 +44,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
       <button type="button" class="leaf-hit" title={entryHint(e)} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <Mark kind={markOf(e.kind)} />
         <span class="leaf-lb">{e.title}</span>
-        {e.kind === "chat" && e.subtitle && <em class="leaf-hint">{e.subtitle}</em>}
+        {e.kind === "chat" && entrySub(e) && <em class="leaf-hint">{entrySub(e)}</em>}
       </button>
       <TabCloseButton entry={e} class="leaf-x" size={11} />
     </li>
@@ -158,7 +159,7 @@ function Leaf() {
     <>
       <div class="leaf-strip" data-window-drag="" {...trafficProps()}>
         <button ref={strip} type="button" class="frame-hit leaf-ib leaf-cover" aria-expanded={open} aria-controls={leafId}
-          aria-label={open ? "Close the list of everything open" : "Open the list of everything open"} onClick={() => send({ type: "toggle" })}>
+          aria-label={open ? "Close the list of everything open" : "Open the list of everything open"} title={open ? "Close the list of everything open" : "Open the list of everything open"} onClick={() => send({ type: "toggle" })}>
           <Icon name="grid" size={18} stroke={1.6} />
         </button>
       </div>

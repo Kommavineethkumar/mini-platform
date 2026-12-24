@@ -2,6 +2,7 @@
 //
 // The policy is deliberately narrow so a failing call is never repeated blindly:
 //   - rate limits are retried twice with a short backoff (or the provider's own retry-after), then fall back;
+//   - a run that has done work keeps trying for up to ten minutes a model that cannot be reached or is busy (`patientDelayMs`);
 //   - a context overflow is retried once after compacting the history (when there is history to compact);
 //   - transient upstream failures switch to the fallback model only when one is configured;
 //   - invalid input, auth failures and anything unrecognised fail at once.
@@ -78,8 +79,8 @@ export function retryAfterMs(err: unknown): number | undefined {
   const places = [o, isRecord(o.error) ? o.error : undefined, isRecord(o.detail) ? o.detail : undefined];
   for (const p of places) {
     if (!p) continue;
-    if (typeof p.retryAfterMs === "number" && Number.isFinite(p.retryAfterMs) && p.retryAfterMs >= 0) return Math.min(p.retryAfterMs, MAX_DELAY_MS);
-    if (typeof p.retryAfter === "number" && Number.isFinite(p.retryAfter) && p.retryAfter >= 0) return Math.min(p.retryAfter * 1000, MAX_DELAY_MS);
+    if (typeof p.retryAfterMs === "number" && Number.isFinite(p.retryAfterMs) && p.retryAfterMs >= 0) return p.retryAfterMs;
+    if (typeof p.retryAfter === "number" && Number.isFinite(p.retryAfter) && p.retryAfter >= 0) return p.retryAfter * 1000;
   }
   return undefined;
 }
@@ -94,7 +95,16 @@ export interface RetryDecision {
 }
 
 const BASE_DELAY_MS = 250;
-const MAX_DELAY_MS = 8_000;
+/** The longest wait that still counts as a quick try. */
+export const QUICK_WAIT_MS = 8_000;
+/** The longest a run waits on a provider's own retry-after before its first answer: nothing is lost by asking again. */
+export const FIRST_CALL_WAIT_MS = 60_000;
+/** How long a run that has done work keeps trying a model that cannot be reached or is busy, counted from the first failure. */
+export const PATIENCE_MS = 10 * 60_000;
+const PATIENT_BASE_MS = 1_000;
+const PATIENT_MAX_MS = 30_000;
+/** A limit that waiting does not lift: the account's quota or its money. */
+const SPENT = /quota|billing|credit|insufficient|payment/i;
 /** Total attempts with the same model for a rate limit or transient failure: the first try and two retries. */
 export const DEFAULT_MAX_ATTEMPTS = 3;
 
@@ -107,13 +117,26 @@ export function shouldRetryError(cls: ErrorClass, attempt: number, maxAttempts =
     case "rate_limit":
     case "transient":
       return attempt < maxAttempts
-        ? { retry: true, delayMs: Math.min(BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1), MAX_DELAY_MS) }
+        ? { retry: true, delayMs: Math.min(BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1), QUICK_WAIT_MS) }
         : { retry: false, delayMs: 0, useFallback: true };
     case "context_overflow":
       return attempt === 1 ? { retry: true, delayMs: 0, compactFirst: true } : { retry: false, delayMs: 0 };
     default:
       return { retry: false, delayMs: 0 };
   }
+}
+
+/**
+ * How long a run that has work to lose waits before it asks the model again, once the quick retries are used up; or
+ * undefined when it should give up. Only for failures that waiting can lift: the model could not be reached, or was busy.
+ * `tried` counts these waits (0 for the first), `waitedMs` is the time since the first failure, `wait` the provider's own word.
+ */
+export function patientDelayMs(cls: ErrorClass, err: unknown, o: { tried: number; waitedMs: number; wait?: number }): number | undefined {
+  if (cls !== "transient" && cls !== "rate_limit") return undefined;
+  const { message, code } = factsOf(err);
+  if (cls === "rate_limit" && SPENT.test(`${code} ${message}`)) return undefined;
+  const delay = Math.max(o.wait ?? 0, Math.min(PATIENT_BASE_MS * 2 ** Math.max(0, o.tried), PATIENT_MAX_MS));
+  return o.waitedMs + delay <= PATIENCE_MS ? delay : undefined;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. Never rejects. */

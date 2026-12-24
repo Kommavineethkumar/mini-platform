@@ -38,6 +38,17 @@ beforeEach(() => {
 });
 afterEach(tearDown);
 
+it("says what is to be brought up beside the button, before and after the notes are taken", async () => {
+  answer = { bring: 2 };
+  await start();
+  await openEvent("Workshop");
+  expect(box()?.textContent).toBe("Take notes2 things to bring upOnly you see these notes.");
+  const said = document.getElementById(button("Take notes")?.getAttribute("aria-describedby")?.split(" ")[0] ?? "");
+  expect(said?.textContent).toBe("2 things to bring up");
+  await press("Take notes");
+  expect(box()?.textContent).toBe("Open notes2 things to bring upOnly you see these notes.");
+});
+
 it("makes the notes of this event once, opens them, and says Open notes from then on", async () => {
   await start();
   expect(asked("notes.meeting.find.v1")).toEqual([]);

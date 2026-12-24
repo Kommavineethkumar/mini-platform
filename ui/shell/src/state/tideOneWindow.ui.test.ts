@@ -91,8 +91,8 @@ describe("two windows", () => {
     b.fire(phone());
     a.fire(phone());
     expect(a.texts()).toEqual([
-      "A request from dev.release.bot expired: git push to harbour/api. Nobody answered in time, so it was not allowed.",
-      "You allowed a request from dev.release.bot on your phone: git push to harbour/api.",
+      "A request from Bot (not from Mini) expired: git push to harbour/api. Nobody answered in time, so it was not allowed.",
+      "You allowed a request from Bot (not from Mini) on your phone: git push to harbour/api.",
     ]);
     expect(b.texts()).toEqual([]);
     vi.advanceTimersByTime(a.one.TIDE_FALLBACK_MS * 2);

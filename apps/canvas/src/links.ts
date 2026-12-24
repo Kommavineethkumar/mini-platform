@@ -83,6 +83,8 @@ export function linkOfParams(params: unknown): LinkTarget | null {
   if (!params || typeof params !== "object" || Array.isArray(params)) return null;
   const p = params as Record<string, unknown>;
   const go = p[LINK_PARAM];
+  // Schedule opens the thing an event is for as `{ task }`: for a shape that is its link in one string (`shapeTask`).
+  if (go === undefined && p.task !== undefined) return linkOfTask(p.task);
   if (typeof go !== "string" || !LINK_RULES.go.test(go)) return null;
   const opt = (k: "board" | "ws" | "prj"): string | null | undefined => {
     const v = p[k];
@@ -92,6 +94,43 @@ export function linkOfParams(params: unknown): LinkTarget | null {
   const board = opt("board"), ws = opt("ws"), prj = opt("prj");
   if (board === undefined || ws === undefined || prj === undefined || (prj !== null && ws === null)) return null;
   return { ids: [...new Set(go.split(","))] as ShapeId[], board, place: ws === null ? null : { workspace: ws, project: prj } };
+}
+
+/**
+ * What view params with no shapes in them ask for: a whole board. `{ board }` alone names one on this device, and `{}` is the
+ * shared board (undefined when they ask for no board). Linked work on a task opens a board again this way (addWork.ts). Only
+ * the params object itself is read (`args.params` of `view.params`), so another command's own fields are never taken for one.
+ */
+export function wholeBoardOf(params: unknown): string | null | undefined {
+  if (!params || typeof params !== "object" || Array.isArray(params)) return undefined;
+  const p = params as Record<string, unknown>, keys = Object.keys(p);
+  if (!keys.length) return null;
+  return keys.length === 1 && typeof p.board === "string" && LINK_RULES.board.test(p.board) ? p.board : undefined;
+}
+
+// ------------------------------------------------------------------ one shape as another app keeps it
+
+/** What Schedule keeps of the thing an event is for is one id of at most this many characters, with no white space. */
+export const TASK_MAX = 200;
+
+/**
+ * One shape, its board and its place in one string: the query of its link, `go=ab12:3&board=…&ws=…&prj=…`. Schedule keeps it with an
+ * event set aside for the shape and hands it back unread. Null when it cannot be written, or without a place: ids are only unique on
+ * their own board, so a shape without one could be taken for another's.
+ */
+export function shapeTask(id: ShapeId, board: string | null, place: LinkPlace | null): string | null {
+  const params = place && linkParams([id], board, place);
+  if (!params?.ws) return null;
+  const text = new URLSearchParams(params).toString().replace(/%3A/gi, ":").replace(/%2F/gi, "/");
+  return text.length <= TASK_MAX ? text : null;
+}
+
+/** Back to its target. Only a string `shapeTask` itself would write is one: any other key, order, spelling or a second shape is not. */
+export function linkOfTask(task: unknown): LinkTarget | null {
+  if (typeof task !== "string" || task.length > TASK_MAX) return null;
+  const { go, board, ws, prj } = Object.fromEntries(new URLSearchParams(task));
+  const target = go === undefined ? null : linkOfParams({ go, board, ws, prj }), [id] = target?.ids ?? [];
+  return target && id && shapeTask(id, target.board, target.place) === task ? target : null;
 }
 
 /** A link as text back to its target, or null when it is not a link to the Canvas. */
@@ -144,6 +183,8 @@ export function resolveLink(target: LinkTarget, doc: Doc): Resolved {
 export const LINK_GONE = "That link's target was deleted. The board is open as usual.";
 /** The words for a link to a copy board that is not on this device. */
 export const LINK_NO_BOARD = "That link is for a copy of a board that is not on this device. The board is open as usual.";
+/** The words for a link to a team board that this workspace does not have. */
+export const LINK_NO_TEAM_BOARD = "That team board is not in this workspace. The board you had open is unchanged.";
 /** The words for a link that reached a Canvas open in another workspace than the one it names. */
 export const LINK_ELSEWHERE = "That link is for another workspace. The board is open as usual.";
 /** The words while a link waits for a dialog to close. */

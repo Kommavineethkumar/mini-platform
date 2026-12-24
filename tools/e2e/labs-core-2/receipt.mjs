@@ -23,7 +23,7 @@ const paletteHas = async (text) => {
   const box = await openPalette();
   await box.fill(text);
   await page.waitForTimeout(400);
-  const found = await page.getByText("Show today's data receipt", { exact: true }).count();
+  const found = await page.getByText("See what Mini keeps on this device", { exact: true }).count();
   await box.press("Escape");
   if (await box.isVisible()) await box.press("Escape");
   await box.waitFor({ state: "detached" });
@@ -32,7 +32,7 @@ const paletteHas = async (text) => {
 
 await run("receipt", s, [
   ["on by default in a fresh profile", async () => { await openLabs(page); assert(await labIsOn(page, "The data receipt"), "receipt was off in a fresh profile"); }],
-  ["palette lists Show today's data receipt", async () => { assert(await paletteHas("data receipt"), "palette command missing while on"); }],
+  ["palette lists See what Mini keeps on this device", async () => { assert(await paletteHas("data receipt"), "palette command missing while on"); }],
   ["Settings > Privacy shows a receipt line per store with amount, where, for how long and Forget", async () => {
     await openPrivacy();
     await page.locator("[data-line]").first().waitFor();
@@ -45,7 +45,7 @@ await run("receipt", s, [
   ["palette command opens the receipt", async () => {
     const box = await openPalette();
     await box.fill("data receipt");
-    await page.getByText("Show today's data receipt", { exact: true }).first().click();
+    await page.getByText("See what Mini keeps on this device", { exact: true }).first().click();
     await page.locator("[data-line]").first().waitFor();
   }],
   ["turn Journal on, then a Cairn line appears or Journal line appears after visiting rooms (receipt count)", async () => {

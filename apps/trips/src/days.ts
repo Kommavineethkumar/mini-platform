@@ -4,6 +4,7 @@
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
 const SHORT = MONTHS.map((m) => m.slice(0, 3));
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const WEEKDAYS_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 const DAY_MS = 86_400_000;
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
@@ -45,10 +46,12 @@ export function addYears(day: string, n: number): string {
 
 /** Whether a date needs its year said, seen from `today`. */
 const farOff = (day: string, today: string): boolean => Math.abs(daysBetween(day, today)) > 300;
-const shortDate = (day: string): string => { const [, m, d] = parts(day); return `${d} ${SHORT[m - 1]}`; };
+export const shortDate = (day: string): string => { const [, m, d] = parts(day); return `${d} ${SHORT[m - 1]}`; };
 
 /** "14 May", with the year once the day alone could be mistaken for another year's. */
 export const dateText = (day: string, today: string): string => (farOff(day, today) ? `${shortDate(day)} ${day.slice(0, 4)}` : shortDate(day));
+/** "Friday 14 May": how a day's heading is said. */
+export const dayName = (day: string): string => { const [, m, d] = parts(day); return `${WEEKDAYS_FULL[(serial(day) + 4) % 7]} ${d} ${MONTHS[m - 1]}`; };
 /** "Fri 14 May". */
 export const dayTitle = (day: string): string => `${WEEKDAYS[(serial(day) + 4) % 7]} ${shortDate(day)}`;
 

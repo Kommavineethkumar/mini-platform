@@ -1,20 +1,23 @@
 // Small parts the screens share.
 import { IconButton, type IconName, MenuItem, MenuSep, Popover } from "@mini/kit";
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+
+/** Facts with a dot between them. The dot is only drawn: a screen reader hears a comma. */
+export const Dots = ({ text }: { text: string }) => <>{text.split(" · ").map((fact, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"> · </span><span class="sr-only">, </span></>}{fact}</Fragment>)}</>;
 
 /** Text a person wrote, in its own direction (Arabic and Hebrew run from the right). */
 export const Words = ({ children, class: extra }: { children: string; class?: string }) => <span dir="auto" class={["words", extra].filter(Boolean).join(" ")}>{children}</span>;
 
-export interface MoreItem { label: string; icon?: IconName; sub?: string; shortcut?: string; onSelect: () => void; danger?: boolean; /** Rows that take the menu's place when this one is pressed. */ rows?: MoreItem[] }
-const MENU_WIDTH = 230;
+export interface MoreItem { label: string; icon?: IconName; sub?: string; shortcut?: string; onSelect: () => void; danger?: boolean; /** Is it on? */ check?: boolean; /** Rows that take the menu's place when this one is pressed. */ rows?: MoreItem[] }
+const MENU_WIDTH = 250;
 
 /** The ⋯ button: what is not the main thing to do here. A row closes the menu, then runs. */
 export function More({ label, items }: { label: string; items: MoreItem[] }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null), [inner, setInner] = useState<MoreItem | null>(null);
   const shown = inner?.rows ?? items, plain = shown.filter((i) => !i.danger), danger = shown.filter((i) => i.danger);
   const close = (): void => { setAt(null); setInner(null); };
-  const row = (i: MoreItem) => <MenuItem key={i.label} icon={i.icon} sub={i.sub} shortcut={i.shortcut} danger={i.danger} onClick={() => { if (i.rows) setInner(i); else { close(); i.onSelect(); } }}>{i.label}</MenuItem>;
+  const row = (i: MoreItem) => <MenuItem key={i.label} icon={i.icon} sub={i.sub} shortcut={i.shortcut} danger={i.danger} check={i.check} onClick={() => { if (i.rows) setInner(i); else { close(); i.onSelect(); } }}>{i.label}</MenuItem>;
   return (
     <>
       <IconButton icon="more" label={label} haspopup="menu" expanded={at !== null} onClick={(e) => {

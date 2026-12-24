@@ -2,9 +2,10 @@
 import { fileNameProblem, platformKind } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { nextFreeName } from "../core";
+import { wrote } from "../newhere/own";
 import { joinPath, requireLeafName, requireSafePath, WORKSPACE } from "../policy";
 import type { Bytes } from "./jobs";
-import { fromBase64, shareProblem, toBase64 } from "./shelf";
+import { fromBase64, MAX_SHARED_BYTES, shareProblem, toBase64 } from "./shelf";
 import { ShelfProblem } from "./copy";
 
 const at = (path: string) => path ? `${WORKSPACE}/${path}` : WORKSPACE;
@@ -28,8 +29,23 @@ export async function lookAt(path: string, workspace: string | undefined): Promi
   }
 }
 
+/** The same for a copy the person saved. It may be empty by now, or anything else they made of it; only its place counts, and that it can be read here. */
+export async function lookAtCopy(path: string, workspace: string | undefined): Promise<Facts | "gone" | "big"> {
+  here(workspace);
+  const found = await mini.fs.stat(at(requireSafePath(path))).catch((e: unknown) => { if (codeOf(e) === "not_found") return { exists: false }; throw new ShelfProblem("Files can't read your copy right now. Try again."); });
+  here(workspace);
+  const { exists, kind, size = 0, mtime } = found as { exists?: boolean; kind?: string; size?: number; mtime?: number | null };
+  return exists === false || kind !== "file" ? "gone" : size > MAX_SHARED_BYTES ? "big" : { size, mtime: mtime || null };
+}
+const copyFacts = async (path: string, workspace: string | undefined): Promise<Facts | string> => {
+  const found = await lookAtCopy(path, workspace);
+  return found === "gone" ? "Your copy is no longer where you saved it." : found === "big" ? "Your copy is too big to look at here now." : found;
+};
+
 /** The bytes as they are on disk now, with the facts read before and after, so a file being written is not copied half way. */
-export async function readOwn(path: string, workspace: string | undefined): Promise<Bytes> {
+export const readOwn = (path: string, workspace: string | undefined): Promise<Bytes> => readWhole(path, workspace, lookAt);
+export const readCopy = (path: string, workspace: string | undefined): Promise<Bytes> => readWhole(path, workspace, copyFacts);
+async function readWhole(path: string, workspace: string | undefined, lookAt: (path: string, workspace: string | undefined) => Promise<Facts | string>): Promise<Bytes> {
   const before = await lookAt(path, workspace);
   if (typeof before === "string") throw new ShelfProblem(before);
   let content: string;
@@ -40,6 +56,12 @@ export async function readOwn(path: string, workspace: string | undefined): Prom
   const bytes = fromBase64(content);
   if (after.size !== before.size || after.mtime !== before.mtime || bytes.length !== after.size) throw new ShelfProblem("This file is being changed right now. Try again in a moment.");
   return { path, name: path.slice(path.lastIndexOf("/") + 1), bytes, mtime: after.mtime };
+}
+
+/** Write over a file that is there. Its caller has just read it. */
+export async function writeOver(path: string, bytes: Uint8Array, workspace: string | undefined): Promise<void> {
+  here(workspace);
+  await mini.cap("host.fs", "write", { path: at(requireSafePath(path)), content: toBase64(bytes), encoding: "base64" });
 }
 
 /** A name from another computer that this one can hold: "10:30.md" is fine on a Mac and not on Windows. */
@@ -63,7 +85,7 @@ export async function saveCopy(name: string, bytes: Uint8Array, folder: string, 
     for (const entry of await mini.fs.list(at(folder))) taken.add(entry.name);
     here(workspace);
     const path = requireSafePath(joinPath(folder, nextFreeName(wanted, taken)));
-    try { await mini.cap("host.fs", "create", { path: at(path), content, encoding: "base64" }); return path; }
+    try { await mini.cap("host.fs", "create", { path: at(path), content, encoding: "base64" }); wrote(path); return path; }
     catch (e) {
       if (codeOf(e) !== "conflict" && !/already exists/i.test((e as { message?: string } | null)?.message ?? "")) throw e;
       taken.add(path.slice(path.lastIndexOf("/") + 1));

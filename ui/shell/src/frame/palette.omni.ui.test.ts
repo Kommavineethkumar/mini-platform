@@ -25,7 +25,7 @@ const OUT: Record<string, unknown> = {
   "notes.search.v1": { notes: [{ id: "n1", title: "Launch thoughts", text: "the roadmap is long", snippet: "the roadmap is long" }] },
   "files.search.v1": { results: [{ path: "docs/roadmap.md", kind: "file", match: "text", line: 12 }] },
   "teamboard.tasks.list.v1": { tasks: [{ id: "T-1", title: "Write the roadmap", column: "Doing" }] },
-  "recipes.list.v1": { recipes: [{ id: "r1", title: "Roadmap digest", description: "Weekly", category: "productivity" }, { id: "r2", title: "Backup", description: "Copy", category: "ops" }] },
+  "recipes.list.v1": { recipes: [{ id: "r1", title: "Roadmap digest", description: "Weekly", category: "productivity", steps: [{ action: "notes.search.v1" }] }, { id: "r3", title: "Roadmap review", description: "Asks the agent", category: "productivity", steps: [{ action: "notes.search.v1" }], prompt: "Sum up {{steps.0.output}}" }, { id: "r2", title: "Backup", description: "Copy", category: "ops" }] },
   "agent.bots.list.v1": { bots: [{ id: "b1", title: "Roadmap bot", role: "researcher", mode: "auto", enabled: true, look: { seed: "b1", glyph: "R", picture: true } }, { id: "b2", title: "Roadmap nagger", role: "pm", mode: "ask", enabled: true, paused: true }] },
 };
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
@@ -135,6 +135,17 @@ describe("omni-search in the palette", () => {
     expect(invoke).toHaveBeenCalledWith({ action: "recipes.run.v1", input: { id: "r1" } });
   });
 
+  it("opens a recipe that has a part for the agent instead of running it: the run would stop where the agent takes over", async () => {
+    await open("roadmap");
+    await hover(option("Roadmap review"));
+    const detail = () => must(root.querySelector(".pal-detail"));
+    expect(detail().textContent).toContain("Opens this recipe.");
+    expect([...detail().querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Run recipe");
+    await act(async () => { option("Roadmap review").click(); });
+    await vi.waitFor(() => expect(opened("dev.mini.recipes")?.params).toEqual({ recipeId: "r3" }));
+    expect(invoke.mock.calls.map((c) => c[0].action)).not.toContain("recipes.run.v1");
+  });
+
   it("opens a bot in the agent, and triggers it from 'Run now' in the shape the Agent declares", async () => {
     await open("roadmap");
     hover(option("Roadmap bot"));
@@ -175,13 +186,13 @@ describe("omni-search in the palette", () => {
     await open("roadmap");
     // The row is there at once, drawn from its look; the picture has not come yet.
     expect(option("Roadmap bot").querySelector(".mini-bot-glyph")?.textContent).toBe("R");
-    expect(option("Roadmap bot").querySelector("img")).toBeNull();
+    expect(option("Roadmap bot").querySelector("img.mini-bot-pic")).toBeNull();
     release({ picture: PNG });
     await flush();
     expect(option("Roadmap bot").querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
     expect(option("Roadmap bot").querySelector(".mini-bot-glyph")).toBeNull();
     // A bot that says it has no picture is not asked and keeps its face.
-    expect(option("Roadmap nagger").querySelector("img")).toBeNull();
+    expect(option("Roadmap nagger").querySelector("img.mini-bot-pic")).toBeNull();
     expect(invoke.mock.calls.filter((c) => c[0].action === "agent.bot.picture.v1").map((c) => c[0].input)).toEqual([{ botId: "b1" }]);
     hover(option("Roadmap bot"));
     expect(root.querySelector(".pal-detail .mini-bot img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
@@ -189,12 +200,12 @@ describe("omni-search in the palette", () => {
   it("keeps the generated face when the picture cannot be read or is not a picture", async () => {
     pictureAnswer = async () => { throw new Error("down"); };
     await open("roadmap");
-    expect(option("Roadmap bot").querySelector("img")).toBeNull();
+    expect(option("Roadmap bot").querySelector("img.mini-bot-pic")).toBeNull();
     expect(option("Roadmap bot").querySelector(".mini-bot-glyph")?.textContent).toBe("R");
     act(() => render(null, root));
     pictureAnswer = async () => ({ picture: "https://example.com/a.png" });
     await open("roadmap");
-    expect(option("Roadmap bot").querySelector("img")).toBeNull();
+    expect(option("Roadmap bot").querySelector("img.mini-bot-pic")).toBeNull();
     expect(option("Roadmap bot").querySelector(".mini-bot-glyph")?.textContent).toBe("R");
   });
   it("asks for a picture once while the palette stays open, however much is typed", async () => {

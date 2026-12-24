@@ -62,7 +62,7 @@ describe("allTabs", () => {
     const live = [e("b", "x", 10), e("b", "y", 30), e("b", "z", 20), e("b", "loose", 25), e("b", "nolater")];
     const rows = allTabs([room("rm_1", "Write", [{ appId: "b", id: "x" }, { appId: "b", id: "y" }]), room("rm_2", "Run", [{ appId: "b", id: "z" }])], live);
     expect(rows.map((x) => [x.entry.id, x.roomName, x.roomId])).toEqual([
-      ["y", "Write", "rm_1"], ["loose", "Hallway", null], ["z", "Run", "rm_2"], ["x", "Write", "rm_1"], ["nolater", "Hallway", null],
+      ["y", "Write", "rm_1"], ["loose", "Not in a room", null], ["z", "Run", "rm_2"], ["x", "Write", "rm_1"], ["nolater", "Not in a room", null],
     ]);
   });
 

@@ -53,7 +53,7 @@ function pilotMatches(value: PilotReadiness, p: RehearsalPublication): boolean {
 }
 
 const pilotStops: Record<PilotStopCondition, string> = {
-  service_or_participant_changed: "The service revision or either participant changes.",
+  service_or_participant_changed: "The service version or either participant changes.",
   required_check_failed: "A required synthetic check fails.",
   unexpected_unconfirmed_usage: "Usage is unexpectedly unconfirmed.",
   fixture_limits_exceeded: "The fixture limits are exceeded.",
@@ -235,7 +235,7 @@ function PilotReviewCheck({ account, publication, canShare }: { account: string;
       else setResult(next);
     } catch (e) {
       if (current()) setError(toPortalError(e).status === 409
-        ? "The service changed. Open a rehearsal for the current service revision."
+        ? "The service changed. Open a rehearsal for the current service version."
         : "Portal did not confirm readiness for this comparison.");
     } finally {
       running.current = false;
@@ -291,8 +291,8 @@ type ServiceRevisionState = "checking" | "current" | "historical" | "unavailable
 const serviceRevisionWords: Record<ServiceRevisionState, string> = {
   checking: "Checking service listing…",
   current: "Current in your directory at this check.",
-  historical: "Historical: your directory lists a newer service revision.",
-  unavailable: "Service revision could not be verified.",
+  historical: "Historical: your directory lists a newer service version.",
+  unavailable: "Service version could not be verified.",
 };
 
 function serviceRevisionStatus(directory: AgentServiceDirectory | undefined, direction: RehearsalDirection, p: RehearsalPublication): ServiceRevisionState {
@@ -343,8 +343,8 @@ function RehearsalServiceRevision({ account, workspace, direction, publication, 
       else setStatus("unavailable");
     } finally { checking.current = false; }
   };
-  return <section aria-label="Service revision">
-    <Button size="sm" disabled={disabled || status === "checking"} onClick={() => void check()}>Check service revision</Button>
+  return <section aria-label="Service version">
+    <Button size="sm" disabled={disabled || status === "checking"} onClick={() => void check()}>Check service version</Button>
     {status && <p class="muted" role="status">{serviceRevisionWords[status]}</p>}
   </section>;
 }
@@ -603,7 +603,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     {page?.rehearsals.length === 0 && <p>No rehearsals in this list.</p>}
     {page && page.rehearsals.length > 0 && <ul class="portal-list gap" aria-label="Saved rehearsals">
       {page.rehearsals.map(row => <li key={row.id}>
-        <Button size="sm" disabled={busy} onClick={() => navigateReviews(() => void open(row))}>Open {row.service.name} · revision {row.service.revision} · {row.id.slice(-8)}</Button>
+        <Button size="sm" disabled={busy} onClick={() => navigateReviews(() => void open(row))}>Open {row.service.name} · version {row.service.revision} · {row.id.slice(-8)}</Button>
         <span class="muted"> {row.otherWorkspaceName} · {fmtTime(row.publishedAt)} · {outcome(row.decision)}
           {usableDigestHint(row.digestHint) && <> · Comparison <code>{row.digestHint}</code></>}</span>
       </li>)}
@@ -691,7 +691,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
 export function RehearsalEvidence({ publication: p }: { publication: RehearsalPublication | RehearsalPreview }) {
   const linked = previousReview(p.previousReview);
   return <>
-    <h3>{p.service.name} · revision {p.service.revision}</h3>
+    <h3>{p.service.name} · version {p.service.revision}</h3>
     <p>{p.published ? `${p.author.name} (${p.providerWorkspace.name})` : p.providerWorkspace.name} → {p.reviewer.name} ({p.reviewerWorkspace.name})</p>
     <p><strong>Offline synthetic replay.</strong> {p.published ? "Portal saved this comparison but did not verify the replay." : "Not shared. Portal checked the preview but did not verify the replay."}</p>
     <p><Pill kind={p.failed ? "danger" : p.incomplete ? "warn" : "neutral"}>
@@ -699,7 +699,7 @@ export function RehearsalEvidence({ publication: p }: { publication: RehearsalPu
     </Pill>{p.failed && p.incomplete && " Some checks were not run."}</p>
     <p class="muted">Comparison digest: <code title={p.comparisonDigest}>{p.comparisonDigest.slice(0, 16)}</code></p>
     {linked && <p class="muted">In response to comparison <code title={linked.comparisonDigest}>{linked.comparisonDigest.slice(0, 12)}</code>
-      {" "}· service revision {linked.serviceRevision} · Changes requested</p>}
+      {" "}· service version {linked.serviceRevision} · Changes requested</p>}
     <p class="muted">Fixture digest: <code title={p.comparison.fixtureDigest}>{p.comparison.fixtureDigest.slice(0, 16)}</code></p>
     {(["current", "candidate"] as const).map(lane => {
       const cfg = p.comparison.configs[lane];

@@ -33,6 +33,11 @@ const row = (id: string) => {
   return el;
 };
 const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
+/** Something in a row's own menu: "Rename", "Remove from this list". */
+const inRowMenu = async (title: string, item: string) => {
+  await act(async () => { [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label") === `More for ${title}`)?.click(); });
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith(item))?.click(); });
+};
 const field = () => root.querySelector<HTMLInputElement>('.session-row input[aria-label="Session title"]');
 const type = (v: string) => act(() => { const el = field(); if (!el) throw new Error("Missing field"); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
 const send = () => act(async () => { field()?.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 0)); });
@@ -40,7 +45,7 @@ const key = (el: Element | null, k: string) => act(async () => { el?.dispatchEve
 
 it("renames in the row, keeps what else the row says, and gives the keyboard back to it", async () => {
   await show();
-  await act(async () => { button("Rename Planning")?.click(); });
+  await inRowMenu("Planning", "Rename");
   expect(field()?.value).toBe("Planning");
   expect(document.activeElement).toBe(field());
   expect(row("s1").querySelector(".kind-chip")?.textContent).toBe("Meeting");
@@ -65,7 +70,7 @@ it("opens with F2 on the row, and Escape leaves the title as it was", async () =
 
 it("waits for a look when someone else renamed it meanwhile", async () => {
   await show();
-  await act(async () => { button("Rename Planning")?.click(); });
+  await inRowMenu("Planning", "Rename");
   await type("Mine");
   rows = rows.map((r) => (r.id === "s1" ? { ...r, value: { ...r.value, title: "Amy's" } } : r));
   await show();
@@ -78,7 +83,7 @@ it("waits for a look when someone else renamed it meanwhile", async () => {
 it("brings the words back and says why when the title was not changed", async () => {
   patch.mockImplementationOnce(async () => { throw new Error("No network"); });
   await show();
-  await act(async () => { button("Rename Planning")?.click(); });
+  await inRowMenu("Planning", "Rename");
   await type("Planning, spring");
   await send();
   expect(field()?.value).toBe("Planning, spring");
@@ -88,7 +93,7 @@ it("brings the words back and says why when the title was not changed", async ()
 
 it("is not offered to someone who can only look", async () => {
   await show(true);
-  expect(button("Rename Planning")).toBeUndefined();
+  expect(button("More for Planning")).toBeUndefined();
   await key(row("s1").querySelector(".session-open"), "F2");
   expect(field()).toBeNull();
 });

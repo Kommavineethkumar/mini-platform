@@ -1,5 +1,5 @@
 /* The day beside the list (palette/GlanceDetail.tsx): times in a column, what is over in quiet ink, no lines between. */
-.pal-glance { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); line-height: 1.4; }
+.pal-glance { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); line-height: var(--lh); }
 .pal-glance :is(h3, ul, p) { margin: 0; padding: 0; }
 .pal-glance h3 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); margin-bottom: var(--sp-1); }
 .pal-glance ul { list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }

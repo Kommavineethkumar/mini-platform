@@ -297,15 +297,15 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   };
 
   return <section aria-label="Prepare rehearsal review">
-    <h4>{followUp ? "Prepare follow-up rehearsal" : "Prepare rehearsal"} · {service.name} · revision {service.revision}</h4>
+    <h4>{followUp ? "Prepare follow-up rehearsal" : "Prepare rehearsal"} · {service.name} · version {service.revision}</h4>
     {followUp && <p>In response to comparison <code>{followUp.previous.comparisonDigest.slice(0, 12)}</code>. The original review stays unchanged.</p>}
     {shareError && <p role="alert">{shareError}</p>}
     {receiptReadError && <div role="alert">{receiptReadError} <Button size="sm" onClick={() => void loadReceipt()}>Retry saved share check</Button></div>}
     {published && <p role="status">{published.previousReview?.publicationId !== respondingTo ? "Recovered a previous share; this preparation was not sent. " : ""}
-      Shared with {published.reviewer.name} for revision {published.service.revision}. Find it in Sent rehearsals.</p>}
+      Shared with {published.reviewer.name} for version {published.service.revision}. Find it in Sent rehearsals.</p>}
     {pending && <section aria-label="Pending rehearsal share">
       <p>{pending.respondingTo !== respondingTo && "This pending share is for a different review. "}
-        Check the exact share for revision {pending.revision}. Checking does not send it again.</p>
+        Check the exact share for version {pending.revision}. Checking does not send it again.</p>
       <Button disabled={shareBusy} onClick={() => checkShare()}>Check exact share</Button>
       {missing && <>
         <p>Dismissing only clears this device’s check. It does not cancel any request still in flight.</p>

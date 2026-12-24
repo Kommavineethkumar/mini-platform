@@ -32,6 +32,7 @@ pub mod login;
 pub mod magnet;
 pub mod unfold_dock; // Unfold from the Dock: the opening's plan, motion and steps (the overlay is unfold_dock_mac.rs)
 pub mod memory_pressure;
+pub mod menubar_files; // files the person picks for the menu bar window's box
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod notifications; // P3d: native OS notifications
 pub mod mackeys;
@@ -103,6 +104,8 @@ mod tray_motion;
 mod app;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod second_launch;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod unsaved;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
 

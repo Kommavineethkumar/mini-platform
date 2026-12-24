@@ -5,10 +5,10 @@ import type { CrossHit, CrossKind } from "../../state/crossSearch";
 import type { PaletteItem } from "../../state/rank";
 import { FILE_TEXT_MAX, gatherHit, sendSource, wordsData } from "./sendContent";
 
-const APP: Partial<Record<CrossKind, string>> = { tab: "dev.mini.browser", bookmark: "dev.mini.browser", history: "dev.mini.browser", note: "dev.mini.notes", file: "dev.mini.files", recent: "dev.mini.editor", chat: "dev.mini.agent", task: "dev.mini.teamboard", bot: "dev.mini.agent", recipe: "dev.mini.recipes" };
+const APP: Partial<Record<CrossKind, string>> = { tab: "dev.mini.browser", bookmark: "dev.mini.browser", teampage: "dev.mini.browser", history: "dev.mini.browser", note: "dev.mini.notes", file: "dev.mini.files", recent: "dev.mini.editor", chat: "dev.mini.agent", task: "dev.mini.teamboard", bot: "dev.mini.agent", recipe: "dev.mini.recipes" };
 const A = (id: string, appId: string, sideEffect = "none") => ({ id, appId, sideEffect }) as ActionInfo;
 const ACTIONS = [
-  A("browser.tabs.list.v1", "dev.mini.browser"), A("browser.kept.about.v1", "dev.mini.browser"), A("browser.history.search.v1", "dev.mini.browser"), A("notes.get.v1", "dev.mini.notes"),
+  A("browser.tabs.list.v1", "dev.mini.browser"), A("browser.kept.about.v1", "dev.mini.browser"), A("browser.team.pages.v1", "dev.mini.browser"), A("browser.history.search.v1", "dev.mini.browser"), A("notes.get.v1", "dev.mini.notes"),
   A("files.read.v1", "dev.mini.files"), A("editor.read.v1", "dev.mini.editor"), A("agent.conversations.read.v1", "dev.mini.agent"), A("teamboard.tasks.list.v1", "dev.mini.teamboard"),
 ];
 const hit = (kind: CrossKind, more: Partial<CrossHit> = {}): CrossHit => ({ id: `${kind}:${APP[kind]}:x1`, kind, title: "Shown title", appId: APP[kind] ?? "", ref: "x1", workspace: "w1", ...more });
@@ -30,9 +30,9 @@ describe("the exact fields that leave", () => {
     expect((await gather(hit("history", { url: "https://a.example/", title: "" }), {})).got).toMatchObject({ data: { url: "https://a.example/", title: "a.example" } });
   });
 
-  it("a note: its title and text, read in the workspace it was found in", async () => {
+  it("a note: its title, text and the way back to it, read in the workspace it was found in", async () => {
     const { got, calls } = await gather(hit("note"), { note: { id: "x1", title: "Trip", text: "Pack\nPassport", kind: "note", pinned: true } });
-    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Trip", text: "Pack\nPassport" } });
+    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Trip", text: "Pack\nPassport", back: { view: "main", params: { noteId: "x1" } } } });
     expect(calls).toEqual([{ action: "notes.get.v1", input: { id: "x1", expectedWorkspace: "w1" }, context: { workspace: "w1" } }]);
   });
 
@@ -53,13 +53,25 @@ describe("the exact fields that leave", () => {
 
   it("a chat: Mini's last answer, not what the person wrote", async () => {
     const { got } = await gather(hit("chat"), { id: "x1", title: "T", text: "You: MY-WORDS", turns: [{ who: "mini", text: "First" }, { who: "you", text: "MY-WORDS" }, { who: "mini", text: "Last" }, { who: "you", text: "MY-WORDS" }] });
-    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Shown title", text: "Last" } });
+    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Shown title", text: "Last", back: { view: "main", params: { conversationId: "x1" } } } });
     expect((await gather(hit("chat"), { turns: [{ who: "you", text: "MY-WORDS" }] })).got).toEqual({ ok: false, message: "That chat has no answer to send yet." });
+  });
+
+  it("an event: its title, when it is and its notes, on the day it was found, without who is on it or its call", async () => {
+    const actions = [A("schedule.events.list.v1", "dev.mini.schedule")];
+    const talk = hit("event", { appId: "dev.mini.schedule", title: "Talk", params: { eventId: "x1", day: "2026-12-28" } });
+    const e = { id: "x1", title: "Talk", start: "2026-12-28T10:00:00", end: "2026-12-28T11:00:00", notes: "Bring figures", people: ["SECRET-NAME"], host: "SECRET-HOST", link: "https://call.example/SECRET" };
+    const { got, calls } = await gather(talk, { events: [e] }, { actions });
+    expect(got).toMatchObject({ ok: true, intent: "share.text", data: { title: "Talk", text: expect.stringMatching(/^Talk\n\n.*2026.* to .*\n\nBring figures$/), back: { view: "main", params: { eventId: "x1", day: "2026-12-28" } } } });
+    expect(JSON.stringify(got)).not.toContain("SECRET");
+    expect(calls[0]?.input).toEqual({ from: "2026-12-28", to: "2026-12-28", limit: 100 });
+    expect((await gather(talk, { events: [{ ...e, private: true }] }, { actions })).got).toMatchObject({ ok: false });
+    expect(sendSource({ id: "e", kind: "event", title: "Talk", data: { ...talk, facts: { private: true } } }, { typed: "", selection: null }, actions)).toBeNull();
   });
 
   it("a board task: its title, notes and due day, without who it is for", async () => {
     const { got } = await gather(hit("task"), { tasks: [{ id: "other", title: "No" }, { id: "x1", title: "Book it", notes: "By train", due: "2026-12-31", assignee: "SOMEONE", createdBy: "SOMEONE" }] });
-    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Book it", text: "Book it\n\nBy train\n\nDue 2026-12-31" } });
+    expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Book it", text: "Book it\n\nBy train\n\nDue 2026-12-31", back: { view: "main", params: { task: "x1", taskId: "x1" } } } });
   });
 
   it("words: a page when they are one web address, else the text alone", () => {
@@ -70,7 +82,7 @@ describe("the exact fields that leave", () => {
 
   it("keeps to the host's limits, in bytes", async () => {
     const { got } = await gather(hit("note"), { note: { title: "é".repeat(600), text: "x" } });
-    expect(new TextEncoder().encode(got.ok ? got.data.title : "é".repeat(600)).length).toBeLessThanOrEqual(500);
+    expect(new TextEncoder().encode(got.ok ? String(got.data.title) : "é".repeat(600)).length).toBeLessThanOrEqual(500);
     expect((await gather(hit("note"), { note: { title: "Long", text: "é".repeat(600_000) } })).got).toEqual({ ok: false, message: "That is too long to send to another app." });
   });
 });
@@ -83,6 +95,12 @@ describe("what never leaves", () => {
     expect((await gather(hit("tab"), { tabs: [] })).got.ok).toBe(false);
   });
 
+  it("a page the team shares, unless it was taken off the list meanwhile", async () => {
+    const t = hit("teampage", { url: "https://a.example/t", title: "Tides" });
+    const there = await gather(t, { pages: [{ url: "https://a.example/t", title: "Tides" }] });
+    expect(there.got).toMatchObject({ ok: true });
+    expect((await gather(t, { pages: [] })).got).toEqual({ ok: false, message: "“Tides” is no longer on the team’s list, so it was not sent." });
+  });
   it("a bookmark the Browser does not share with other apps: one made in a private tab", async () => {
     const b = hit("bookmark", { url: "https://a.example/b", title: "Kept" });
     const shared = await gather(b, { sections: [{ id: "bookmark", items: [{ id: "x1" }] }] });

@@ -116,7 +116,7 @@ function Crew({ desk, board }: { desk: NightCrewDesk; board: CrewBoard }) {
   const night = board.night;
   const live = desk.running;
   return (
-    <ul class="nc-crew" aria-label="The crew">
+    <ul class="nc-crew" aria-label="Your helpers">
       {CREW.map((m) => {
         const on = !board.offDuty.includes(m.id);
         const used = live || night ? night?.spent[m.id] ?? 0 : 0;
@@ -259,7 +259,7 @@ function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView })
           </ul>
         </>
       ) : saysNone ? null : <p>Nothing is waiting on you.</p>}
-      <h4>The crew</h4>
+      <h4>Your helpers</h4>
       <ul class="nc-lines">{s.lines.map((l) => <li title={l.on ? tokensTitle(l.used, l.share) : undefined}>{standupLine(l)}</li>)}</ul>
     </aside>
   );
@@ -277,14 +277,14 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
   const canRun = desk.loaded && !desk.running && !desk.elsewhere && crew.length > 0 && queued > 0;
   const runWhy = !crew.length ? "Put someone on duty first." : !queued ? "Add a task to the queue first." : desk.elsewhere ? "The night is running in another Agent window." : undefined;
   // Turned off while this view is open: the night has been stopped (desk.follow) and nothing here can start or change one.
-  if (desk.off) return <Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />;
+  if (desk.off) return <Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />;
   if (!desk.loaded) return <div class="nc-page"><Spinner size={16} /></div>;
   return (
     <div class="nc-page">
       <header class="nc-head">
         <div>
-          <h2><Icon name="kanban" size={16} /> The night crew</h2>
-          <p class="muted">Three colleagues work through the queue while you are away, then leave you a standup. They only read what you already let the Agent read: anything that needs your yes is not done and waits for you here. Nothing is sent, and the board stays on this device.</p>
+          <h2><Icon name="kanban" size={16} /> Overnight tasks</h2>
+          <p class="muted">Three helpers work through the queue while you are away, then leave you a standup. They only read what you already let the Agent read: anything that needs your yes is not done and waits for you here. Nothing is sent, and the board stays on this device.</p>
         </div>
         <Pill kind="agent">Labs</Pill>
       </header>
@@ -297,7 +297,7 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
         {desk.running
           ? <Button kind="danger" icon="stop" onClick={() => desk.stop()}>Stop the night</Button>
           : <Button kind="primary" icon="play" disabled={!canRun} title={runWhy} onClick={() => void desk.run()}>Run the night</Button>}
-        {desk.running && <span class="muted nc-live"><Spinner size={10} /> The night is running. Keep this view open; Stop ends every colleague at once.</span>}
+        {desk.running && <span class="muted nc-live"><Spinner size={10} /> The night is running. Keep this view open; Stop ends every helper at once.</span>}
       </div>
       <p class="muted nc-note" title="Counted in tokens, the same unit as each run's own limit.">The budget is split evenly between those on duty. A colleague who runs out of its share stops where it is and says why.</p>
       {desk.error && <p class="nc-err" role="alert">{desk.error}</p>}

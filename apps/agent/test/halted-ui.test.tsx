@@ -234,13 +234,24 @@ describe("AGT-09 · the Halted safely card in the thread", () => {
       expect(btn("Look at where it stopped", card)).toBeTruthy();
     });
 
-    it("does not offer Continue for budget, cost or no-progress stops", async () => {
+    it("does not offer Continue for a goal limit or a no-progress stop", async () => {
       const { c } = await setup();
       openChat(c);
-      for (const reason of ["budget", "max_cost", "no_progress"]) {
+      for (const reason of ["max_cost", "no_progress"]) {
         await act(() => render(<RunBody run={run({ reason: reason as never })} c={c} />, root));
         expect(root.querySelector(".halted-card"), reason).not.toBeNull();
         expect(btn("Continue", root), reason).toBeUndefined();
+      }
+    });
+
+    it("offers Continue first after a stop at the run's own spending or token limit, so nothing is paid for twice", async () => {
+      const { c } = await setup();
+      openChat(c);
+      for (const reason of ["cost_budget", "budget"]) {
+        await act(() => render(<RunBody run={run({ reason: reason as never, costBudgetUsd: 0.3 })} c={c} />, root));
+        const card = one(".halted-card");
+        expect(labels(card), reason).toEqual(["Continue", "Retry", "Look at where it stopped"]);
+        expect(need(btn("Continue", card), "Continue").classList.contains("primary"), reason).toBe(true);
       }
     });
 

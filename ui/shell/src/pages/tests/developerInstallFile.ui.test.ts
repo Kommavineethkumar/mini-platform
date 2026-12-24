@@ -67,6 +67,8 @@ describe("Install from file on the Developer page (SET-33)", () => {
   });
   it("goes straight to the install review when the host has no package preview", async () => {
     vi.spyOn(api, "inspectPackage").mockRejectedValue(new HostError(404, { code: "not_found", message: "Not found" } as never));
+    // The host is still reading the package: an answer would turn the title into what came of it.
+    vi.spyOn(api, "install").mockReturnValue(new Promise(() => {}));
     await page();
     await typePath("/tmp/notes-0.3.0.minipkg");
     expect(root.querySelector('[data-testid="package-preview"]')).toBeNull();

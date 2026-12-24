@@ -39,7 +39,7 @@ function ScheduleRow({ c, x }: { c: Controller; x: ChatSchedule }) {
   return (
     <div ref={row} class="ag-sched-row" aria-busy={busy || undefined}>
       <span title={`${x.prompt}\n${x.expression} · ${x.id}`}>
-        <Icon name="clock" size={13} color="var(--muted)" /> <span class="queue-quote">{quote}</span>
+        <Icon name="clock" size={14} color="var(--muted)" /> <span class="queue-quote">{quote}</span>
         <span class="muted"> · {scheduleLine(x)}</span>
       </span>
       {asking ? <div role="alertdialog" aria-label={`Delete schedule: ${quote}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }} onKeyDown={(e) => {

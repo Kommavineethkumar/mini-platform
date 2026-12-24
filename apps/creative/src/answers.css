@@ -6,6 +6,8 @@
 .creative-app .answer-text strong { font-weight: var(--fw-semibold); }
 .creative-app .answer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .creative-app .answer-row { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+/* The line at a card's top: its label and Answered. */
+.creative-app .card-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; }
 .creative-app .answered-mark { display: inline-flex; align-items: center; gap: var(--sp-05); flex: none; color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .creative-app .answer-note { flex: 1 1 100%; display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .creative-app .answer-note > svg { flex: none; margin-top: var(--sp-05); }
@@ -14,6 +16,7 @@
 .creative-app .recap-answers { flex: 1 1 100%; box-sizing: border-box; margin: var(--sp-05) 0 0; padding: 0 0 0 var(--sp-2); border-inline-start: 2px solid var(--hair2); list-style: none; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* What waits in a session, on the list's row (waitingFor.ts): one muted line that ends in "…" rather than wrap. */
 .creative-app .session-waiting { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .session-waiting.quiet { color: var(--ink2); }
 .creative-app .session-row.marked .session-waiting { grid-column: 2; }
 @media (pointer: coarse) { .creative-app .answer-row .btn { min-height: 44px; min-width: 44px; } }
 @media (prefers-reduced-motion: reduce) { .creative-app .answer, .creative-app .session-waiting { animation: none; } }

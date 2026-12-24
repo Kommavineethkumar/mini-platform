@@ -51,7 +51,7 @@ try {
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(`[console] ${m.text()}`); });
   await page.goto(`${host.url}/`);
   await page.getByRole("button", { name: "Quick start" }).first().click();
-  await page.getByRole("button", { name: "Open Dashboard" }).first().click();
+  await page.getByRole("button", { name: "Just look around" }).first().click();
   await page.waitForTimeout(1500);
 
   const row = (id) => page.locator(`[data-setting="lab-${id}"]`);
@@ -109,7 +109,7 @@ try {
 
   // ── Canvas ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   let canvas = await appFrame("Canvas", "dev.mini.canvas");
-  const board = () => canvas.getByRole("img", { name: /^Canvas with/ });
+  const board = () => canvas.getByRole("application", { name: /^Canvas with/ });
   const at = async (x, y) => { const b = await board().boundingBox(); return [b.x + x, b.y + y]; };
   const drag = async (x1, y1, x2, y2) => { await page.mouse.move(...(await at(x1, y1))); await page.mouse.down(); await page.mouse.move(...(await at(x2, y2)), { steps: 4 }); await page.mouse.up(); };
   const click = async (x, y) => page.mouse.click(...(await at(x, y)));

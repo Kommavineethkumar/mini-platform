@@ -41,7 +41,7 @@ const said = () => root.querySelector('[role="status"].tl-said')?.textContent ??
 const pressed = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === label)?.getAttribute("aria-selected");
 
 describe("Replay's note opens the yes a rewind shortened", () => {
-  it("shows a shortened line under Yeses, opened and focused, and says the rewind took it back", async () => {
+  it("shows a shortened line under Allowed, opened and focused, and says the rewind took it back", async () => {
     lines = [line(), line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, decision: "ask", expiresAt: null, leash: shortenedLeash() })];
     await mountAt("rule:r2");
     const row = root.querySelector<HTMLElement>("#tl-line-rule_r2");
@@ -49,8 +49,8 @@ describe("Replay's note opens the yes a rewind shortened", () => {
     expect(row.classList.contains("lit")).toBe(true);
     expect(row.classList.contains("shortened")).toBe(true);
     expect(document.activeElement).toBe(row);
-    expect(pressed("Yeses")).toBe("true");
-    expect(said()).toMatch(/^Your rewind took this yes back: /);
+    expect(pressed("Allowed")).toBe("true");
+    expect(said()).toMatch(/^Your rewind took this permission back: /);
     expect(said()).toContain(BECAUSE);
     expect(said()).not.toMatch(/stopped it|[—–]/);
   });
@@ -58,22 +58,22 @@ describe("Replay's note opens the yes a rewind shortened", () => {
   it("a task yes a rewind struck says the same, and a line shortened by its end says it asks again", async () => {
     lines = [line({ id: "req:t1", ref: { store: "request", id: "t1" } as never, status: "revoked", leash: shortenedLeash({ level: 3 }) })];
     await mountAt("req:t1");
-    expect(said()).toMatch(/^Your rewind took this yes back: /);
+    expect(said()).toMatch(/^Your rewind took this permission back: /);
 
     act(() => { render(null, root); });
     const ended = "Ended 10 Dec. It asks every time again.";
     lines = [line({ id: "rule:r4", ref: { store: "rule", id: "r4" }, decision: "ask", expiresAt: null, leash: shortenedLeash({ because: ended, rewinds: 0, ticks: undefined }) })];
     await mountAt("rule:r4");
-    expect(said()).toMatch(/^This yes asks every time again now: .+\. Ended 10 Dec\. It asks every time again\.$/);
-    expect(pressed("Yeses")).toBe("true");
+    expect(said()).toMatch(/^This permission asks every time again now: .+\. Ended 10 Dec\. It asks every time again\.$/);
+    expect(pressed("Allowed")).toBe("true");
   });
 
   it("links to other lines read as before", async () => {
     lines = [line(), line({ id: "rule:r3", ref: { store: "rule", id: "r3" }, decision: "deny", action: "notes.delete.v1" })];
     await mountAt("rule:r1");
-    expect(said()).toMatch(/^This is the yes that allowed it: /);
+    expect(said()).toMatch(/^This is the permission that allowed it: /);
     act(() => { render(null, root); });
     await mountAt("rule:r3");
-    expect(said()).toMatch(/^This is the line that stopped it: /);
+    expect(said()).toMatch(/^This is the rule that stopped it: /);
   });
 });

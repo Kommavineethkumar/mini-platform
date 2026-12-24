@@ -42,9 +42,9 @@ describe("who may ask", () => {
     r.dispatch({ type: "open", source: "t" });
     r.dispatch({ type: "listening", engine: "server", mode: "toggle" });
     r.dispatch({ type: "heard", text: long });
-    expect(await r.call("dev.mini.voice", "words", { id: "h1" })).toEqual({ text: long });
-    expect(await r.call("dev.mini.voice", "words", {})).toEqual({ text: long });
-    expect(await r.call("dev.mini.voice", "words", { id: "h9" })).toEqual({ text: "" });
+    expect(await r.call("dev.mini.voice", "words", { id: "h1" })).toMatchObject({ text: long });
+    expect(await r.call("dev.mini.voice", "words", {})).toMatchObject({ text: long });
+    expect(await r.call("dev.mini.voice", "words", { id: "h9" })).toMatchObject({ text: "" });
     expect(await r.call("dev.mini.voice", "ask", { text: "Book it" })).toEqual({ sent: true });
     expect(r.written).toEqual(["Book it"]);
   });

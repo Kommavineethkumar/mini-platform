@@ -1,7 +1,7 @@
 // The popup manager (popup.ts): every way a menu ends, exclusivity, focus return. A fake window and document stand in
 // for the browser; events are dispatched on the window with a chosen `target`, as the capture phase would deliver them.
 import { describe, expect, it, vi } from "vitest";
-import { createPopupManager, FOCUS_POLL_MS, OWN_ESCAPE, SWALLOW_CLICK_MS, type FocusableLike, type PopupEnv, type PopupReason } from "./popup";
+import { createPopupManager, FOCUS_POLL_MS, NOTICE_BUTTON, OWN_ESCAPE, SWALLOW_CLICK_MS, type FocusableLike, type PopupEnv, type PopupReason } from "./popup";
 
 class Node_ implements FocusableLike {
   isConnected = true;
@@ -107,6 +107,25 @@ describe("popup manager: every way a menu ends", () => {
     s.fire("pointerdown", {}, a.item);
     expect(a.reasons).toEqual([]);
     s.fire("pointerdown", {}, s.page);
+    expect(a.reasons).toEqual(["outside"]);
+  });
+
+  it("stays open for a press on a message's button under its backdrop, and presses that button (Undo)", () => {
+    const { open, fire, doc: d } = setup();
+    const a = open("menu", true);
+    const pressed = vi.fn();
+    const undo = { contains: () => false, click: pressed, closest: (sel: string) => (sel === NOTICE_BUTTON ? undo : null) };
+    const text = { contains: () => false, closest: () => null };
+    const backdrop = Object.assign(new Node_("backdrop"), { closest: (sel?: string) => (sel === ".mini-menu-backdrop" ? backdrop : null) }) as Node_;
+    Object.assign(d, { elementsFromPoint: (x: number) => [backdrop, x < 50 ? undo : text] });
+    const at = { clientX: 5, clientY: 5 };
+    fire("pointerdown", at, backdrop); fire("mousedown", at, backdrop); fire("click", at, backdrop);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    expect(a.reasons).toEqual([]);
+    // Let go beside it: nothing is pressed. Its words are not a button: a press there closes the menu as anywhere else.
+    fire("pointerdown", at, backdrop); fire("click", { clientX: 60, clientY: 5 }, backdrop);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    fire("pointerdown", { clientX: 60, clientY: 5 }, backdrop);
     expect(a.reasons).toEqual(["outside"]);
   });
 
@@ -499,5 +518,48 @@ describe("popup manager: hearing pop-ups open", () => {
     off();
     s.open("inbox");
     expect(heard).toEqual(["layout", "account"]);
+  });
+});
+
+describe("a menu opened from inside another pop-up", () => {
+  const nested = () => {
+    const s = setup();
+    const card = s.open("card", true);
+    const el = new Node_("row menu");
+    const reasons: PopupReason[] = [];
+    const release = s.m.open({ el, backdrop: true, from: card.item, close: (r) => reasons.push(r) });
+    return { ...s, card, el, reasons, release, row: new Node_("row", el) };
+  };
+
+  it("leaves the pop-up under it open, and Escape and a press beside it close only the menu", () => {
+    const s = nested();
+    expect(s.card.reasons).toEqual([]);
+    expect(s.m.count).toBe(2);
+    s.fire("keydown", { key: "Escape" });
+    expect([s.reasons, s.card.reasons]).toEqual([["escape"], []]);
+    s.fire("keydown", { key: "Escape" });
+    expect(s.card.reasons).toEqual(["escape"]);
+    const t = nested();
+    t.fire("pointerdown", {}, t.card.item);
+    expect([t.reasons, t.card.reasons]).toEqual([["outside"], []]);
+  });
+
+  it("gives focus back to the control that opened it, and ends with the pop-up under it", () => {
+    const s = nested();
+    s.row.focus();
+    s.release();
+    expect(s.card.item.focused).toBe(1);
+    const t = nested();
+    t.m.closeAll("navigation");
+    expect([t.reasons, t.card.reasons]).toEqual([["navigation"], ["navigation"]]);
+  });
+
+  it("replaces another menu of the same pop-up, and everything when it was opened from the page", () => {
+    const s = nested();
+    s.m.open({ el: new Node_("second"), from: s.card.item, close: () => {} });
+    expect([s.reasons, s.card.reasons]).toEqual([["replaced"], []]);
+    s.m.open({ el: new Node_("third"), from: s.trigger, close: () => {} });
+    expect(s.card.reasons).toEqual(["replaced"]);
+    expect(s.m.count).toBe(1);
   });
 });

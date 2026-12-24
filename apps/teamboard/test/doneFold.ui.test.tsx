@@ -41,7 +41,7 @@ document.body.append(root);
 const KEY = personalKey("local:ws_1");
 beforeEach(() => {
   const old = Array.from({ length: 8 }, (_, i) => make(`old${i}`, "done", i, 40)), late = Array.from({ length: 5 }, (_, i) => make(`new${i}`, "done", 8 + i, 1));
-  h.kv.clear(); h.kv.set(KEY, { v: 1, seq: 1, createdAt: 1, comments: [], tasks: [make("a", "todo", 0, 40), ...old, ...late] });
+  h.kv.clear(); h.kv.set(KEY, { v: 1, seq: 1, createdAt: 1, comments: [], tasks: [{ ...make("a", "todo", 0, 40), labels: ["Decision"] }, ...old, ...late] });
 });
 afterEach(async () => { await act(() => render(null, root)); });
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 2)); }); };

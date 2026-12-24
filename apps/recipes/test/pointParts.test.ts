@@ -12,7 +12,7 @@ import { RECIPES_POINT_PARTS, watchPointParts } from "../src/pointParts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (p: string) => readFileSync(resolve(here, p), "utf8");
-const app = read("../src/ui/App.tsx") + read("../src/ui/Week.tsx") + read("../src/ui/Ideas.tsx");
+const app = read("../src/ui/App.tsx") + read("../src/ui/Gallery.tsx") + read("../src/ui/Week.tsx") + read("../src/ui/Ideas.tsx");
 const main = read("../src/main.tsx");
 const manifest = JSON.parse(read("../manifest.json")) as { settings?: { key: string; type: string }[] };
 
@@ -32,7 +32,8 @@ describe("Recipes' part map", () => {
       expect(1 + (def.rows?.length ?? 0)).toBeLessThanOrEqual(POINT_PART_ROWS_MAX);
     }
     const named = new Set(Object.values(RECIPES_POINT_PARTS).flatMap((d) => [d.row, ...(d.rows ?? [])]));
-    expect([...keys].filter((k) => !named.has(k))).toEqual([]);
+    // The row of "Recipes for the app you're in" is in Mini's launcher: nothing in this window is shaped by it.
+    expect([...keys].filter((k) => !named.has(k))).toEqual(["labsRecipesHere"]);
   });
 
   it("hands the map to the SDK only for the full app, after it is drawn, and is harmless without pointing", () => {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // LIB-23, App blocked by an admin or yanked (labs.libblocked). With the lab off the Library is unchanged. With it on, a blocked or
-// yanked app's card says Blocked or Yanked, who did it and when, and a plain line in place of Get says what that means for a copy
+// yanked app's card says Blocked or Yanked, who did it and when, and a plain line in place of Install says what that means for a copy
 // here; Update stays when it moves the copy off the blocked version. The detail sheet says the same and offers no Install, and the
 // Installed tab carries the words. With none of the fields sent, nothing new shows. Nothing is called, stopped or removed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,9 +61,9 @@ describe("the Library card with the lab off", () => {
     mountGrid([OPERATOR, LISTING, YANKED, PLAIN]);
     expect(root.querySelector("[data-block-line]")).toBeNull();
     expect(card("Pie-O-Matic").textContent).toContain("Blocked");
-    expect(labels(card("Pie-O-Matic"))).not.toContain("Get Pie-O-Matic");
-    // An org's listing block is not read without the lab: the card still offers Get, as today.
-    expect(labels(card("Sketch"))).toContain("Get Sketch");
+    expect(labels(card("Pie-O-Matic"))).not.toContain("Install Pie-O-Matic");
+    // An org's listing block is not read without the lab: the card still offers Install, as today.
+    expect(labels(card("Sketch"))).toContain("Install Sketch");
     expect(card("Gauges").textContent).not.toContain("Yanked");
   });
 });
@@ -71,20 +71,20 @@ describe("the Library card with the lab off", () => {
 describe("the Library card with the lab on", () => {
   beforeEach(() => { labLibBlocked.value = true; });
 
-  it("says who blocked it and when, and a plain line stands in place of Get", () => {
+  it("says who blocked it and when, and a plain line stands in place of Install", () => {
     mountGrid([OPERATOR, LISTING, PLAIN]);
     const op = card("Pie-O-Matic");
     expect(op.querySelector("[data-block-line]")?.textContent).toBe(`Blocked by your portal’s operator on ${DAY}. Your copy (1.0.0) keeps working, but it can’t be installed again. The portal doesn’t say why: ask your admin.`);
     expect(op.querySelector(".mini-pill, .pill")?.textContent ?? op.textContent).toContain("Blocked");
-    expect(labels(op).filter((l) => l?.startsWith("Get") || l?.startsWith("Update"))).toEqual([]);
+    expect(labels(op).filter((l) => l?.startsWith("Install ") || l?.startsWith("Update"))).toEqual([]);
 
     const listing = card("Sketch");
     expect(listing.querySelector("[data-block-line]")?.textContent).toBe(`Blocked by Priya Nair on ${DAY}. security review SR-14 It can’t be installed from here.`);
     expect(listing.querySelector("[data-block-line] q")?.textContent).toBe("security review SR-14");
-    expect(labels(listing)).not.toContain("Get Sketch");
+    expect(labels(listing)).not.toContain("Install Sketch");
 
-    // An app nobody blocked keeps Get and has no line.
-    expect(labels(card("Notes"))).toContain("Get Notes");
+    // An app nobody blocked keeps Install and has no line.
+    expect(labels(card("Notes"))).toContain("Install Notes");
     expect(card("Notes").querySelector("[data-block-line]")).toBeNull();
   });
 

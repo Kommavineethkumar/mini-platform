@@ -32,6 +32,9 @@ describe("preferences", () => {
     expect(effectiveView("auto", 0)).toBe("page");
     expect(effectiveView("page", 320)).toBe("page");
     expect(effectiveView("reflow", 1600)).toBe("reflow");
+    // A scan has no text to lay out: only its pages, unless the person asked for the reading view.
+    expect(effectiveView("auto", 320, true)).toBe("page");
+    expect(effectiveView("reflow", 320, true)).toBe("reflow");
   });
   it("line height cycles tight, cosy, airy and wraps", () => {
     expect([1.45, 1.7, 2.0].map(nextLineHeight)).toEqual([1.7, 2.0, 1.45]);

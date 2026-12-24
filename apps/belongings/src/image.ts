@@ -2,6 +2,7 @@
 // the list. All of it happens in this window; the file itself is not kept, nor what a camera writes into it, like the place it was
 // taken.
 import { isPhoto, PHOTO_SIDE, THUMB_MAX, URL_MAX } from "./photos";
+import { PHOTOS_MAX } from "./thing";
 
 export interface Picture { photo: string; thumb: string }
 export const ACCEPT = "image/*,.heic,.heif";
@@ -38,24 +39,41 @@ function draw(from: Source, [x, y, w, h]: readonly [number, number, number, numb
   return canvas.toDataURL("image/jpeg", quality);
 }
 
-export async function readPicture(file: File): Promise<Picture> {
-  const named = file.name ? `“${file.name}”` : "This picture";
-  const cannot = () => new Error(`${named} cannot be read as a picture. Try a JPEG or PNG, or take a screenshot of it and paste that.`);
-  if (file.type && !file.type.startsWith("image/")) throw new Error(`${named} is not a picture. Choose a photo or an image file.`);
+/** The picture made small, or null when this window cannot read the file, like a HEIC photo outside a Mac. */
+async function readPicture(file: File): Promise<Picture | null> {
   const from = await open(file);
-  if (!from) throw cannot();
+  if (!from) return null;
   try {
     const { width, height } = from, long = Math.max(width, height), short = Math.min(width, height);
     const first = <T,>(steps: readonly T[], make: (step: T) => string, max: number) => { for (const s of steps) { const url = make(s); if (isPhoto(url, max)) return url; } return ""; };
     const photo = first(PHOTO_STEPS, ([side, q]) => { const k = Math.min(1, side / long); return draw(from, [0, 0, width, height], width * k, height * k, q); }, URL_MAX);
     const thumb = first(THUMB_STEPS, ([side, q]) => draw(from, [(width - short) / 2, (height - short) / 2, short, short], side, side, q), THUMB_MAX);
-    if (!photo || !thumb) throw cannot();
-    return { photo, thumb };
+    return photo && thumb ? { photo, thumb } : null;
   } finally { from.done(); }
 }
 
-/** Pictures among what was pasted. Text pasted in a field is left to the field. */
-export const pastedPictures = (e: ClipboardEvent): File[] => [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+const NAME_SHOWN = 32;
+/** A long name keeps its end, where cameras write the number and the kind. */
+const shorten = (name: string): string => (name.length > NAME_SHOWN ? `${name.slice(0, NAME_SHOWN - 13)}…${name.slice(-12)}` : name);
+
+/** Reads what was chosen, up to `room` pictures. `left` says in a sentence or two what was left out, and what to do about it. */
+export async function readPictures(files: readonly File[], room: number): Promise<{ pictures: Picture[]; left: string[] }> {
+  const pictures: Picture[] = [], cannot: string[] = [];
+  let over = 0;
+  for (const file of files) {
+    if (pictures.length >= room) { over++; continue; }
+    const picture = await readPicture(file);
+    if (picture) pictures.push(picture); else cannot.push(file.name);
+  }
+  const [first, ...others] = cannot, named = first ? `“${shorten(first)}”` : "The picture";
+  return { pictures, left: [
+    ...(cannot.length ? [`${named}${others.length ? ` and ${others.length} more` : ""} cannot be opened here. Try a JPEG or PNG, or paste a screenshot.`] : []),
+    ...(over ? [`A thing can have ${PHOTOS_MAX} photos, so ${over} ${over === 1 ? "was" : "were"} left out.`] : []),
+  ] };
+}
+
+/** Pictures among what was pasted, and files of a kind this window has no name for, like HEIC. Pasted text is left to the field. */
+export const pastedPictures = (e: ClipboardEvent): File[] => [...(e.clipboardData?.files ?? [])].filter((f) => !f.type || f.type.startsWith("image/"));
 
 /** A kept photo as the bytes of a JPEG file. */
 export const jpegOf = (url: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));

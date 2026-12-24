@@ -52,6 +52,12 @@ it("opens Notes' capture sheet with the selection, its whitespace and its source
   expect(send).not.toHaveBeenCalled();
   expect(call).not.toHaveBeenCalled();
 });
+it("sends the selected words with their page to an app the person picks, for Send to…", async () => {
+  await sharePageAction("a", "sendSelection", "The ferry taught the town to wait.");
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "The ferry taught the town to wait.", title: "Source",
+    url: "https://source.example/", sourceTitle: "Source", app: "Browser", back: { view: "main", params: { url: "https://source.example/" } } } });
+  expect(quietToast).not.toHaveBeenCalled();
+});
 it("opens the sheet with the page's text for Save page to Notes, and says when only its start was read", async () => {
   await sharePageAction("a", "notePage");
   expect(sheet().capture).toEqual({ url: "https://source.example/", title: "Source", text: "Page text", app: "Browser", prefer: "page" });
@@ -213,11 +219,23 @@ it("names a page without a title by its address, and cuts a long title", async (
   expect(titles[1]).toMatch(/^Long x/);
 });
 it("limits Voice requests and reports an unavailable Voice app quietly", async () => {
-  await sharePageAction("a", "speak", "x".repeat(2001)); expect(call).not.toHaveBeenCalled();
+  await sharePageAction("a", "speak", "x".repeat(601)); expect(call).not.toHaveBeenCalled();
   call.mockRejectedValueOnce(new Error("Unavailable"));
   await sharePageAction("a", "speak", "Read this");
   expect(call).toHaveBeenCalledWith("voice.speak.v1", { text: "Read this" });
   expect(quietToast).toHaveBeenLastCalledWith("Voice is unavailable right now.");
+});
+
+it("opens a long selection in Voice, and one that could not be said there and then", async () => {
+  await sharePageAction("a", "speak", "Long words. ".repeat(60).trim());
+  expect(openView).toHaveBeenLastCalledWith({ app: "dev.mini.voice", view: "main", slot: "pane", arrive: "glow", params: { intent: "share.text", from: "dev.mini.browser",
+    data: { text: "Long words. ".repeat(60).trim(), title: "Source", back: { view: "main", params: { url: "https://source.example/" } }, play: expect.any(Number) } } });
+  call.mockResolvedValueOnce({ spoken: true });
+  await sharePageAction("a", "speak", "Said at once");
+  expect(openView).toHaveBeenCalledOnce();
+  call.mockResolvedValueOnce({ spoken: false, reason: "unsupported" });
+  await sharePageAction("a", "speak", "No voice here");
+  expect(openView.mock.lastCall?.[0].params.data.text).toBe("No voice here");
 });
 
 it.each([

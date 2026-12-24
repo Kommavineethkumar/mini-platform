@@ -21,11 +21,11 @@ export function ChromeMenuItems({ item, onClose }: { item: ViewItem; onClose: ()
   const [pick, setPick] = useState(false);
   if (!labChromeOnDemand.value) return null;
   const now = afterFor(chromePrefs.value, item.id);
-  if (!pick) return <MenuItem icon="window" sub={settleLabel(now)} onClick={() => setPick(true)}>Band steps aside…</MenuItem>;
+  if (!pick) return <MenuItem icon="window" sub={settleLabel(now)} onClick={() => setPick(true)}>Hide the top bar…</MenuItem>;
   return (
     <>
       {SETTLE_CHOICES.map((a) => (
-        <MenuItem key={a} icon="window" indent={12} check={a === now} sub={a === 0 ? "The band stays for this pane" : "of typing or reading here"} onClick={() => { onClose(); choosePace(item, a); }}>
+        <MenuItem key={a} icon="window" indent={12} check={a === now} sub={a === 0 ? "The top bar stays for this pane" : "of typing or reading here"} onClick={() => { onClose(); choosePace(item, a); }}>
           {settleLabel(a)}
         </MenuItem>
       ))}

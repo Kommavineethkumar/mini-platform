@@ -1,0 +1,190 @@
+// @vitest-environment happy-dom
+// "Choose what it shows…" (docs/CONTRACT.md § 3.7), rendered: only a widget with options has it; a choice is saved at once, with Undo;
+// the card's title says it, never while Presenting; the same widget is placed twice with different choices and never twice with the same;
+// a choice that is gone is said on the card; the sheet lists what the app answers for the settings as they are.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import "../../frame/AppFrame";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
+import { api, bootstrap } from "../../api/client";
+import { WidgetChoices } from "../../frame/WidgetChoices";
+import { SidebarWidgets } from "../../frame/sidebar/Widgets";
+import { presenting } from "../../state/audience";
+import { apps, toasts } from "../../state/store";
+import { choiceAsk } from "../../state/widgetOptions";
+import { sidebarWidgets, widgetStates } from "../../state/widgets";
+import { instanceKey } from "../../state/widgetsModel";
+import { must } from "../../testSupport";
+import { WidgetsPage } from "../widgets";
+
+const ID = "dev.test.board";
+const OPTIONS = [
+  { id: "project", label: "Board", kind: "choice", choices: [{ value: "", label: "This board" }], from: "board.list.v1" },
+  { id: "label", label: "Label", kind: "choice", choices: [{ value: "", label: "Any label" }], from: "board.labels.v1" },
+  { id: "days", label: "Days ahead", kind: "number", default: 7, min: 1, max: 60 },
+];
+const widget = (id: string, title: string, options?: unknown) => ({ id, title, action: "board.read.v1", sizes: ["s", "m"], defaultSize: "m", placements: ["sidebar"], preview: { kind: "metric", value: 3 }, ...(options ? { options } : {}) });
+const BOARD = {
+  id: ID, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, source: "test", sha256: "", installedAt: 0, dir: "",
+  manifest: { schema: "mini.app/v1", id: ID, name: "Board", version: "1.0.0", entry: { worker: "w.js" }, views: [{ id: "main", title: "Board", slots: ["full-page"] }], capabilities: [],
+    widgets: [widget("open", "My open tasks", OPTIONS), widget("plain", "Today")],
+    actions: ["board.read.v1", "board.list.v1", "board.labels.v1"].map((id) => ({ id, title: id, sideEffect: "none", handler: "worker" })) },
+} as unknown as InstalledApp;
+
+beforeAll(async () => {
+  (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "shell-token", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+  await bootstrap();
+});
+
+let root: HTMLDivElement;
+let save: ReturnType<typeof vi.fn>;
+let invoke: ReturnType<typeof vi.fn>;
+let answers: Record<string, unknown>;
+/** What the widget's data says for its settings. */
+let chosen: (input: Record<string, unknown> | undefined) => unknown;
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+  root = document.createElement("div"); document.body.appendChild(root);
+  apps.value = [BOARD]; sidebarWidgets.value = []; widgetStates.value = {}; toasts.value = []; choiceAsk.value = null; presenting.value = false;
+  answers = { "board.list.v1": { choices: [{ value: "web", label: "Website", hint: "3 open" }] }, "board.labels.v1": { choices: [] } };
+  chosen = (i) => (i?.project ? { text: "Website" } : undefined);
+  save = vi.fn(async () => ({}));
+  invoke = vi.fn(async ({ action }: { action: string }) => ({ status: "ok", output: answers[action] }));
+  vi.spyOn(api, "saveCoreSettings").mockImplementation(save as never);
+  vi.spyOn(api, "invoke").mockImplementation(invoke as never);
+  vi.spyOn(api, "widgetWatch").mockResolvedValue(undefined as never);
+  vi.spyOn(api, "catalog").mockResolvedValue([]);
+  vi.spyOn(api, "contexts").mockResolvedValue({ local: [{ id: "w", name: "W" }], accounts: [], active: { workspace: "w" } } as never);
+  vi.spyOn(api, "widgets").mockResolvedValue(must(BOARD.manifest.widgets).map((w) => ({ key: `${ID}/${w.id}`, appId: ID, appName: "Board", icon: "", description: "", id: w.id, title: w.title, action: "x", sizes: ["s", "m"], defaultSize: "m", refreshSec: 60, placements: ["sidebar"], preview: w.preview })) as unknown as WidgetInfo[]);
+  vi.spyOn(api, "widgetRead").mockImplementation((async (app: string, w: string, input?: Record<string, unknown>) => ({
+    key: instanceKey(app, w, input), appId: app, widget: w, status: "ok", updatedAt: Date.now(), refreshSec: 60, effectiveRefreshSec: 60, throttled: false, visible: true,
+    data: { kind: "metric", value: 3, ...(chosen(input) ? { chosen: chosen(input) } : {}) },
+  } as WidgetState)) as never);
+});
+afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); apps.value = []; sidebarWidgets.value = []; choiceAsk.value = null; presenting.value = false; });
+
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
+const sidebar = async () => { await act(async () => { render(h("div", {}, h(SidebarWidgets, {}), h(WidgetChoices, {})), root); }); await settle(); };
+const gallery = async () => { await act(async () => { render(h("div", {}, h(WidgetsPage, { params: {}, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() } as never), h(WidgetChoices, {})), root); }); await settle(); };
+const click = async (el: HTMLElement | null | undefined) => { await act(async () => { must(el).click(); }); await settle(); };
+const named = (text: string, sel = "button") => [...document.querySelectorAll<HTMLElement>(sel)].filter((b) => b.textContent?.trim() === text);
+const titles = () => [...root.querySelectorAll(".sw-title .t")].map((t) => t.textContent);
+const row = (id: string) => document.querySelector<HTMLElement>(`[data-widget-option="${id}"]`);
+const pick = async (option: string, label: string) => {
+  await click(row(option)?.querySelector<HTMLElement>("button.mini-listbox"));
+  await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.querySelector(".t")?.textContent === label));
+};
+const openMenu = async (i = 0) => click(root.querySelectorAll<HTMLElement>(".sw-more")[i]);
+const inputs = () => sidebarWidgets.value.map((w) => w.input);
+
+describe("choosing what a sidebar widget shows", () => {
+  it("is not there for a widget without options, nor while Presenting", async () => {
+    sidebarWidgets.value = [{ id: "p", app: ID, widget: "plain" }, { id: "a", app: ID, widget: "open" }];
+    await sidebar();
+    await openMenu(0);
+    expect(named("Choose what it shows…", '[role^="menuitem"]')).toHaveLength(0);
+    await click(document.querySelector<HTMLElement>(".mini-menu-backdrop"));
+    await act(async () => { presenting.value = true; });
+    await openMenu(1);
+    expect(named("Choose what it shows…", '[role^="menuitem"]')).toHaveLength(0);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("changes it at once, says it in the title, and takes it back", async () => {
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open", size: "m" }];
+    await sidebar();
+    expect(titles()).toEqual(["My open tasks"]);
+    await openMenu();
+    await click(named("Choose what it shows…", '[role^="menuitem"]')[0]);
+    // A list with nothing to choose from has no row; the others stand under their names.
+    expect(row("label")).toBeNull();
+    expect(row("project")?.textContent).toContain("This board");
+    await pick("project", "Website");
+    expect(inputs()).toEqual([{ project: "web" }]);
+    expect(save).toHaveBeenLastCalledWith({ "sidebar.widgets": expect.objectContaining({ items: [expect.objectContaining({ id: "a", size: "m", input: { project: "web" } })] }) });
+    expect(titles()).toEqual(["My open tasks · Website"]);
+    // The lists are asked for again with the new settings: another board has other labels.
+    expect(invoke).toHaveBeenCalledWith({ action: "board.labels.v1", input: { project: "web" } });
+    const said = toasts.value.at(-1);
+    expect([said?.text, said?.action]).toEqual(["Changed what My open tasks shows", "Undo"]);
+    await act(async () => { said?.onAction?.(); });
+    await settle();
+    expect(inputs()).toEqual([undefined]);
+    expect(titles()).toEqual(["My open tasks"]);
+  });
+
+  it("what was chosen is never in the title while Presenting", async () => {
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open", input: { project: "web" } }];
+    await sidebar();
+    expect(root.textContent).toContain("Website");
+    await act(async () => { presenting.value = true; });
+    expect(root.innerHTML).not.toContain("Website");
+  });
+
+  it("does not make two widgets that show the same", async () => {
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open" }, { id: "b", app: ID, widget: "open", input: { project: "web" } }];
+    await sidebar();
+    await act(async () => { choiceAsk.value = { kind: "placed", place: "sidebar", id: "a" }; });
+    await settle();
+    await pick("project", "Website");
+    expect(inputs()).toEqual([undefined, { project: "web" }]);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("You have one that shows this already.");
+  });
+
+  it("says that a choice is gone, and Choose opens the sheet, which says so too", async () => {
+    chosen = () => ({ gone: "project" });
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open", input: { project: "old" } }];
+    await sidebar();
+    expect(root.textContent).toContain("That board is not here. Showing: This board.");
+    await click(named("Choose")[0]);
+    expect(row("project")?.textContent).toContain("Not here now");
+    await pick("project", "This board");
+    expect(inputs()).toEqual([undefined]);
+  });
+
+  it("a number is taken when the typing rests, and only within its range", async () => {
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open" }];
+    await sidebar();
+    await act(async () => { choiceAsk.value = { kind: "placed", place: "sidebar", id: "a" }; });
+    await settle();
+    const type = async (v: string) => { const i = must(row("days")?.querySelector("input")); await act(async () => { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
+    await type("99");
+    expect(row("days")?.textContent).toContain("From 1 to 60.");
+    await type("1"); await type("14");
+    expect(inputs()).toEqual([undefined]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 560)); });
+    expect(inputs()).toEqual([{ days: 14 }]);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("a list that cannot be read says why, and the other choices still work", async () => {
+    invoke.mockImplementation(async ({ action }: { action: string }) => (action === "board.list.v1" ? { status: "denied", error: { code: "forbidden", message: "Not allowed here." } } : { status: "ok", output: { choices: [] } }));
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open" }];
+    await sidebar();
+    await act(async () => { choiceAsk.value = { kind: "placed", place: "sidebar", id: "a" }; });
+    await settle();
+    expect(row("project")?.textContent).toContain("Could not read the list: Not allowed here.");
+    expect(row("days")).not.toBeNull();
+  });
+});
+
+describe("in the Widget Gallery", () => {
+  it("offers it on the shelf, and places the same widget again with other choices", async () => {
+    sidebarWidgets.value = [{ id: "a", app: ID, widget: "open" }, { id: "p", app: ID, widget: "plain" }];
+    await gallery();
+    const shelf = must(root.querySelector('[aria-label="In your sidebar"]'));
+    expect([...shelf.querySelectorAll("button")].filter((b) => b.textContent === "Choose what it shows…")).toHaveLength(1);
+    expect(named("Add another…")).toHaveLength(1);
+    await click(named("Add another…")[0]);
+    const add = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Add to sidebar"));
+    expect(add().disabled).toBe(true);
+    await pick("project", "Website");
+    expect(inputs()).toEqual([undefined, undefined]);
+    expect(add().disabled).toBe(false);
+    await click(add());
+    expect(inputs()).toEqual([undefined, undefined, { project: "web" }]);
+    expect(choiceAsk.value).toBeNull();
+  });
+});

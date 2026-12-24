@@ -4,8 +4,6 @@
 /* A running action is aria-disabled, not disabled, so it keeps focus and its place in the tab stop; it looks and acts disabled. */
 .tb-act:is(:disabled, [aria-disabled="true"]) { opacity: var(--op-disabled); cursor: default; }
 .tb-act[aria-disabled="true"]:hover { background-color: transparent; }
-/* The count badge on More actions and Controls: on the type scale, so Text size reaches it, and it grows with its text. */
-.tb-act-n { position: absolute; right: 0; top: 0; display: inline-flex; align-items: center; justify-content: center; min-width: var(--sp-35); min-height: var(--sp-35); padding: 0 var(--sp-05); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: var(--fw-medium); line-height: var(--lh-flat); background: var(--accent-fill); color: var(--on-accent); }
 .tb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .tb-cust-row { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-15); border-radius: var(--c-row-r, var(--r-sm)); color: var(--muted); }
 .tb-cust-row:hover { background: var(--c-row-hov-c, var(--hover)); }
@@ -14,7 +12,7 @@
 /* Presenting: private details are hidden everywhere; the chip says so, so it is not forgotten. */
 /* Active chips: Presenting and Do Not Disturb live in the Controls menu while off; on, they say so here, and a press turns them off. Under 1000 px they
    keep the icon and drop the words, so an active state is never hidden. */
-.tb-dnd-chip, .tb-pres-chip { font-size: calc(11.5px * var(--text-scale)); color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); min-height: var(--hit-sm); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tb-dnd-chip, .tb-pres-chip { font-size: var(--fs-meta); color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); min-height: var(--hit-sm); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 @media (max-width: 1000px) { .tb-dnd-chip, .tb-pres-chip { max-width: 28px; overflow: hidden; padding: 3px 7px; } }
 
 /* Widgets placed in the top bar: compact chips (the status items' look) next to the strip. */
@@ -29,6 +27,8 @@
 .tb-peek-h { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .tb-peek-t { flex: none; max-width: 100%; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-peek-s { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name beside a state and a time was down to four letters: the state stays, the time is in the app. */
+.tb-peek .wv-badge ~ .wv-time { display: none; }
 .tb-peek-f { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .tb-peek-said { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .tb-peek-said:empty { flex: none; }

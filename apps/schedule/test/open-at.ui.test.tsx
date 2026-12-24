@@ -40,10 +40,19 @@ describe("opened at an event", () => {
     expect(root.querySelector('[data-event="standup"]')).not.toBeNull();
     expect(root.textContent).toMatch(/Feb 18\s*–\s*24/);
   });
+  it("opens the one another app asks for by its id", async () => {
+    await handOver({ intent: "show.event", data: { id: "review" }, from: "com.example.app" });
+    expect(dialog()).toContain("Budget review");
+  });
   it("says so when the event is no longer on that day, and opens nothing", async () => {
-    await handOver({ eventId: "review", day: "2024-02-28" });
+    await handOver({ eventId: "standup", day: "2024-02-27" });
+    await handOver({ eventId: "gone", day: "2024-02-28" });
     expect(dialog()).toBe("");
     expect(notice()).toContain("That event is no longer on that day. It was moved or deleted.");
+  });
+  it("opens a single event on the day it was moved to", async () => {
+    await handOver({ eventId: "review", day: "2024-02-20" });
+    expect(field("Date").value).toBe("2024-02-27");
   });
   it("does nothing again for a reload, or for an old question of a restored view", async () => {
     await handOver({ eventId: "review", day: "2024-02-27" }, { initial: true, resume: true });

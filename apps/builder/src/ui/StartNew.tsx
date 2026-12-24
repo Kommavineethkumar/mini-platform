@@ -73,7 +73,7 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
       <span class="grow" />
       <button type="button" class="btn" disabled={busy} onClick={() => { setKind(null); setError(undefined); setFailed(undefined); }}>Back</button>
       {made && <button type="button" class="btn primary" disabled={busy} onClick={() => void create()}>{busy ? "Creating…" : "Create"}</button>}
-      {!made && kind !== "livecard" && <button type="button" class={kind === "theme" ? "btn" : "btn primary"} onClick={onClose}>Done</button>}
+      {!made && kind !== "livecard" && <button type="button" class={kind === "addon" ? "btn primary" : "btn"} onClick={onClose}>Done</button>}
     </div>
   );
 

@@ -17,5 +17,5 @@ export function runOnRows(kind: RunOn["kind"], path: string, host: { send(req: {
   if (path && pathSafety(path).blocked) return [];
   // Mini itself says when no app takes it, when it was not delivered, or when it waits for the person: only a send that broke is said here.
   const send = () => { void host.send({ intent: RUN_ON_INTENT, data: runOn(kind, path) }).catch(() => host.failed("Files could not hand this over. Try again.")); };
-  return [{ key: `run-on-${kind}`, label: RUN_ON_LABEL[kind], icon: "play", onSelect: send }];
+  return [{ key: `run-on-${kind}`, label: RUN_ON_LABEL[kind], icon: "wand", onSelect: send }];
 }

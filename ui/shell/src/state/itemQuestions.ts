@@ -1,0 +1,203 @@
+// Questions with answers to pick, the shell's side (docs/design/collaboration-framework.md, "A question with answers"): the core room
+// `picks` of the discussion on screen, kept live for as long as the sheet is up, and what a person does with a question: ask it, pick,
+// close it. Loaded with the sheet. The rules are itemQuestionLogic.ts; the message itself goes the way of any comment (itemThread.ts).
+import { signal } from "@preact/signals";
+import type { Person } from "@mini/sdk/conversations";
+import type { CollabScope, Message, MiniEvent } from "@mini/types";
+import { HostError, explain } from "../api/client";
+import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
+import { eventIn } from "./itemDiscussions";
+import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
+import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
+import { lookUp, newClientId, sendWords, type Said, type Thread } from "./itemThread";
+import { wireBody } from "./itemThreadLogic";
+import { CORE } from "./layout";
+import { selfWindowId } from "./runtimeBus";
+import { eventTaps } from "./store";
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+// ---------------------------------------------------------------- the room, live
+
+export interface Picks { scope: CollabScope; head: number; status: "loading" | "ready" | "failed"; entries: ReadonlyMap<string, Slot> }
+export const picks = signal<Picks | null>(null);
+
+function put(scope: CollabScope, change: Partial<Picks>): void {
+  const cur = picks.peek();
+  if (cur?.scope.key === scope.key) picks.value = { ...cur, ...change };
+}
+
+const reads = new Map<string, Promise<void>>();
+export function loadPicks(scope: CollabScope): Promise<void> {
+  const under = reads.get(scope.key);
+  if (under) return under;
+  const read = (async () => {
+    const have = picks.peek(), since = have?.status === "ready" ? have.head : 0;
+    const lost = () => { const now = picks.peek(); return now?.scope.key === scope.key && startedOver(since, now); };
+    let again = false;
+    try {
+      const doc = await readCoreRoom(scope, "picks", since), cur = picks.peek();
+      again = lost();
+      if (again) return;
+      if (doc && cur?.scope.key === scope.key) put(scope, { status: "ready", ...afterRead(cur, since, doc, parsePickSlot) });
+    } catch (e) {
+      again = lost();
+      if (again) return;
+      // Out of reach: what is known stays. No longer this person's to see: nothing.
+      put(scope, { status: "failed", ...(roomClosed(e) ? { head: 0, entries: new Map() } : {}) });
+    } finally { reads.delete(scope.key); if (again) await loadPicks(scope); }
+  })();
+  reads.set(scope.key, read);
+  return read;
+}
+/** Something changed that a read under way may have missed: read once more after it. */
+const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.then(() => loadPicks(scope)) ?? loadPicks(scope);
+
+function onEvent(ev: MiniEvent): void {
+  const r = picks.peek();
+  if (!r) return;
+  if (ev.type === "portal.resync" || ev.type === "events.lagged") {
+    if (ev.type === "events.lagged" || !ev.account || ev.account === r.scope.account) void readAgain(r.scope);
+    return;
+  }
+  if (ev.type !== "portal.collab.ops" || !isObj(ev.target) || ev.target.id !== `${CORE}/picks` || !eventIn(ev, r.scope)) return;
+  const ops = isObj(ev.data) && Array.isArray(ev.data.ops) ? ev.data.ops : null, doc = parseCoreDoc(ev.data);
+  if (!ops || r.status !== "ready" || missedOps(r.head, doc, ops.length)) { void readAgain(r.scope); return; }
+  put(r.scope, { head: Math.max(r.head, doc.head), entries: patchEntries(r.entries, doc, parsePickSlot) });
+}
+
+/** While a discussion of this place is on screen. Returns the undo. */
+export function followPicks(scope: CollabScope): () => void {
+  if (picks.peek()?.scope.key !== scope.key) picks.value = { scope, head: 0, status: "loading", entries: new Map() };
+  eventTaps.add(onEvent);
+  void loadPicks(scope);
+  return () => { eventTaps.delete(onEvent); picks.value = null; making.value = new Map(); };
+}
+
+// ---------------------------------------------------------------- what is open
+
+/** The open questions of the discussion on screen that wait for this person, newest first; older ones too, once they were found. */
+export function waitingFor(t: Thread, now: number): { m: Message; q: Question }[] {
+  const r = picks.value;
+  if (r?.status !== "ready" || !t.canWrite || r.scope.key !== t.item.scope.key) return [];
+  const older = Object.values(t.looked).filter((m): m is Message => !!m && m !== "unread");
+  return waiting([...older, ...t.messages], r.entries.values(), t.item.scope.self?.id, now);
+}
+/** Open questions further back than the messages on screen that nobody has looked for yet. */
+export function toLookFor(t: Thread, now: number): { id: string; seq: number }[] {
+  const r = picks.value;
+  return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => id in t.looked || t.messages.some((m) => m.id === id), now) : [];
+}
+/** Find them. What belongs to a question the discussion does not have goes, by someone who may write. */
+export async function findAsked(t: Thread, list: readonly { id: string; seq: number }[]): Promise<void> {
+  const gone = await lookUp(t.ref, list), slots = [...(picks.peek()?.entries.values() ?? [])];
+  if (t.canWrite) await write(t.item.scope, list.filter((l) => gone.includes(l.id)).flatMap((l) => goneOps(l, slots))).catch(() => {});
+}
+
+/** The line a question gets among the decisions once it is closed: the question and the answer most people picked. Undefined for anything else. */
+export function answeredLine(m: Message, nameOf: (address: string) => string): string | undefined {
+  const q = parseQuestion(m), t = q && tallyOf(m, q, picks.peek()?.entries.values() ?? [], Date.now()), win = t && !t.open ? winnerOf(t) : null;
+  return q && win !== null ? decidedLine(m, q, win, nameOf) : undefined;
+}
+
+// ---------------------------------------------------------------- writing
+
+const session = `picks-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 100);
+/** The Portal takes this many changes in one request. */
+const OPS = 50;
+
+/** Write, and hold what the Portal took. The head stays: a change between ours and the last one read has still to arrive. */
+async function write(scope: CollabScope, ops: readonly CoreOp[]): Promise<number> {
+  let done = 0;
+  for (let from = 0; from < ops.length; from += OPS) {
+    const part = ops.slice(from, from + OPS), r = await writeCoreRoom(scope, "picks", session, part), cur = picks.peek();
+    if (!r?.applied.length) continue;
+    done += r.applied.length;
+    if (cur?.scope.key !== scope.key) continue;
+    const entries = new Map(cur.entries);
+    for (const { i, seq } of r.applied) {
+      const op = part[i];
+      if (!op || (entries.get(op.id)?.seq ?? 0) >= seq) continue;
+      if (op.op === "del") entries.delete(op.id);
+      else entries.set(op.id, parsePickSlot({ id: op.id, value: op.value, seq, by: scope.self?.id ?? "", at: Date.now() }));
+    }
+    put(scope, { entries });
+  }
+  return done;
+}
+
+const NO_ANSWER = "Mini cannot reach your team right now. Try again when you are connected.";
+function whyNot(e: unknown): string {
+  if (!(e instanceof HostError)) return NO_ANSWER;
+  if (e.status === 403) return "You can read this discussion but not write in it.";
+  if (e.status === 413) return "This place cannot hold more answers. Close some older questions first.";
+  return e.code === "upstream_error" ? NO_ANSWER : explain(e);
+}
+
+/** What this person pressed and the Portal has not answered yet, by question. */
+export const making = signal<ReadonlyMap<string, readonly number[]>>(new Map());
+const setMaking = (id: string, to: readonly number[] | null): void => { const next = new Map(making.peek()); if (to) next.set(id, to); else next.delete(id); making.value = next; };
+const sending = new Map<string, Promise<string | null>>();
+
+/** Pick these answers in place of what was picked before; none takes it back. Quick presses end as the last one. Null when done, else why not. */
+export function pick(t: Thread, m: Message, to: readonly number[]): Promise<string | null> {
+  const scope = t.item.scope, me = scope.self?.id;
+  if (!me) return Promise.resolve(NO_ANSWER);
+  setMaking(m.id, to);
+  const under = sending.get(m.id);
+  if (under) return under;
+  const run = (async () => {
+    try {
+      for (;;) {
+        const want = making.peek().get(m.id);
+        if (!want) return null;
+        if (!(await write(scope, [{ op: "set", id: pickId(m.id, me), value: pickValue(m, want) }]))) return NO_ANSWER;
+        if (making.peek().get(m.id) === want) return null;
+      }
+    } catch (e) { return whyNot(e); } finally { sending.delete(m.id); setMaking(m.id, null); }
+  })();
+  sending.set(m.id, run);
+  return run;
+}
+
+/** Close a question this person asked, as it stands on the Portal now. Null when done, else why not. */
+export async function closeQuestion(t: Thread, m: Message, q: Question): Promise<string | null> {
+  const scope = t.item.scope;
+  try {
+    await readAgain(scope);
+    const r = picks.peek();
+    if (r?.status !== "ready" || r.scope.key !== scope.key) return NO_ANSWER;
+    // First, so that nothing that does not count is left when it is closed. It is no reason not to close.
+    await write(scope, tidyOps(r.entries.values(), Date.now(), { m, q })).catch(() => {});
+    const { people } = tallyOf(m, q, picks.peek()?.entries.values() ?? [], Date.now());
+    return (await write(scope, [{ op: "set", id: askId(m.id), value: askValue(m, { people }) }])) ? null : NO_ANSWER;
+  } catch (e) { return whyNot(e); }
+}
+/** Closed by mistake: open again, with what people had picked. */
+export async function reopenQuestion(t: Thread, m: Message): Promise<string | null> {
+  try { return (await write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m) }])) ? null : NO_ANSWER; } catch (e) { return whyNot(e); }
+}
+
+// ---------------------------------------------------------------- asking, and the words kept for as long as the window lives
+
+export interface AskDraft { text: string; people: Person[]; answers: string[]; several: boolean; /** The send that failed: the same words go again as the same message. */ sent?: { body: string; clientId: string } }
+const drafts = new Map<string, AskDraft>();
+export const askDraft = (ref: string): AskDraft | undefined => drafts.get(ref);
+export function keepAsk(ref: string, d: AskDraft | null): void { if (d && (d.text || d.answers.some(Boolean))) drafts.set(ref, d); else drafts.delete(ref); }
+
+/** Send a question to the discussion. The words stay in the draft when it did not go. */
+export async function ask(t: Thread, d: AskDraft, q: Question): Promise<Said> {
+  const body = questionBody({ ...q, text: wireBody(q.text, d.people) }), clientId = d.sent?.body === body ? d.sent.clientId : newClientId();
+  drafts.set(t.ref, { ...d, sent: { body, clientId } });
+  let made: Message | undefined;
+  const said = await sendWords(t, d.people, body, clientId, (m) => { made = m; drafts.delete(t.ref); }, QUESTION_SUBJECT);
+  if (made && parseQuestion(made)) {
+    const m = made, slots = picks.peek()?.entries.values() ?? [];
+    // Where the question is, so that it is found when many comments have come after it. Without it, it still stands in the discussion.
+    void write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m) }, ...tidyOps(slots, Date.now())]).catch(() => {});
+  }
+  return said;
+}
+
+/** For tests: what this window holds. */
+export function resetQuestionsForTests(): void { picks.value = null; making.value = new Map(); reads.clear(); sending.clear(); drafts.clear(); }

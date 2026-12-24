@@ -169,7 +169,7 @@ impl Bounds {
 /// A validated `host.webview` call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
-    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy> },
+    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String> },
     /// `fence`: the caller's fencing token for this adoption (see `Registry::adopt`).
     Adopt { id: String, fence: Option<u64> },
     SetMuted { id: String, muted: bool },
@@ -215,6 +215,15 @@ pub enum Op {
     PickFiles { multiple: bool, accept: Vec<String>, view_instance: String },
 }
 
+/// `create`'s `startGround` (CONTRACT § 3.1): one opaque colour as `#rrggbb`, which goes into a style sheet as it is.
+fn parse_start_ground(args: &Value) -> MiniResult<Option<String>> {
+    match opt_str(args, "startGround")? {
+        None => Ok(None),
+        Some(c) if c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit()) => Ok(Some(c.to_ascii_lowercase())),
+        Some(_) => Err(MiniError::invalid("startGround must be a colour like #18181b.")),
+    }
+}
+
 impl Op {
     /// Parse `op` + `args` as sent by `POST /api/v1/cap/host.webview/{op}`.
     pub fn parse(op: &str, args: &Value) -> MiniResult<Op> {
@@ -251,7 +260,11 @@ impl Op {
                 validate_label("viewInstance", &view_instance)?;
                 let visible = opt_bool(args, "visible")?.unwrap_or(true);
                 let third_party = crate::automation::parse_create_policy(args)?;
-                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party })
+                let start_ground = parse_start_ground(args)?;
+                if start_ground.is_some() && (private || agent) {
+                    return Err(MiniError::invalid("Only the person's own page can open on a ground."));
+                }
+                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground })
             }
             "clearStore" | "clearStore.check" => match Store::parse_name(req_str(args, "store")?)? {
                 store @ Store::Project(_) => Ok(Op::ClearStore { store, check_only: op == "clearStore.check" }),
@@ -638,6 +651,33 @@ pub fn validate_external_url(url: &str) -> MiniResult<String> {
     }
 }
 
+/// A `mailto:`, `tel:` or `sms:` link a person pressed, for the app the system keeps for it. Each of them only opens
+/// something the person still has to send or confirm there. A mail link may name who it goes to and what it starts with
+/// (`cc`, `bcc`, `subject`, `body`): never a file to attach, which some mail apps read from a link. A number is digits
+/// with the marks numbers are written with, so never `*` or `#`, which make a phone do things.
+pub fn validate_contact_url(url: &str) -> MiniResult<String> {
+    let refused = || MiniError::invalid("That link cannot be opened.");
+    if url.len() > MAX_URL_LEN || url.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '<' | '>' | '`' | '\\' | '#')) {
+        return Err(refused());
+    }
+    let (_, rest) = url.split_once(':').ok_or_else(refused)?;
+    let ok = match scheme_of(url).as_deref() {
+        Some("mailto") => {
+            let (to, query) = rest.split_once('?').unwrap_or((rest, ""));
+            let fields = query.split('&').filter(|f| !f.is_empty());
+            let known = |f: &str| matches!(f.split('=').next().unwrap_or("").to_ascii_lowercase().as_str(), "to" | "cc" | "bcc" | "subject" | "body");
+            to.contains('@') && !to.starts_with(['/', '-']) && fields.into_iter().all(known)
+        }
+        Some("tel") | Some("sms") => {
+            let number = rest.strip_prefix('+').unwrap_or(rest);
+            let digits = number.chars().filter(char::is_ascii_digit).count();
+            (3..=20).contains(&digits) && number.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | '.' | '(' | ')'))
+        }
+        _ => false,
+    };
+    if ok { Ok(url.to_string()) } else { Err(refused()) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -708,7 +748,8 @@ mod tests {
                 store: Store::Personal,
                 view_instance: "vi_1".into(),
                 visible: true,
-                third_party: None
+                third_party: None,
+                start_ground: None
             }
         );
     }
@@ -835,6 +876,20 @@ mod tests {
     }
 
     #[test]
+    fn contact_links_name_a_person_and_nothing_else() {
+        for good in ["mailto:asha@example.com", "MAILTO:asha@example.com", "mailto:a@example.com,b@example.com?subject=Hi%20there&body=x&cc=c@example.com", "tel:+919876555501", "tel:020-7946-0958", "sms:+15555550132"] {
+            assert_eq!(validate_contact_url(good).unwrap(), good);
+        }
+        for bad in [
+            "mailto:", "mailto:asha", "mailto:?to=a@example.com", "mailto://a@example.com", "mailto:-a@example.com", "mailto:a@example.com?attach=/etc/passwd", "mailto:a@example.com?subject=x&Attachment=y",
+            "mailto:a b@example.com", " mailto:a@example.com", "mailto:a@example.com\n", "tel:", "tel:12", "tel:*21*5551234", "tel:%2A21%23", "tel:#31#5551234", "tel:+1555;ext=2", "tel:123456789012345678901",
+            "sms:+15555550132?body=x", "sms:12345&body=x", "facetime:a@example.com", "https://example.com", "file:///etc/passwd", "javascript:alert(1)", "",
+        ] {
+            assert!(validate_contact_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn eval_find_zoom_fill_validation() {
         assert_eq!(code(Op::parse("eval", &json!({"id": "w", "script": "   "}))), ErrorCode::InvalidInput);
         assert_eq!(code(Op::parse("eval", &json!({"id": "w"}))), ErrorCode::InvalidInput);
@@ -908,6 +963,26 @@ mod tests {
         );
         assert_eq!(Op::parse("capture", &json!({"id": "wv_2"})).unwrap().target_id(), Some("wv_2"));
         assert_eq!(code(Op::parse("capture", &json!({}))), ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn create_takes_a_start_ground_that_is_one_plain_colour() {
+        let with = |extra: Value| {
+            let mut a = json!({"url": "https://a.test", "bounds": {"x": 0, "y": 0, "w": 10, "h": 10}, "viewInstance": "v"});
+            for (k, v) in extra.as_object().unwrap() {
+                a[k] = v.clone();
+            }
+            Op::parse("create", &a)
+        };
+        assert!(matches!(with(json!({})).unwrap(), Op::Create { start_ground: None, .. }));
+        assert!(matches!(with(json!({"startGround": "#18181B"})).unwrap(), Op::Create { start_ground: Some(c), .. } if c == "#18181b"));
+        for bad in [json!("red"), json!("#fff"), json!("#18181b;}*{x:y"), json!("#18181g"), json!(4), json!("")] {
+            assert_eq!(with(json!({"startGround": bad})).unwrap_err().code, ErrorCode::InvalidInput);
+        }
+        // What an agent sees is the site, and a private tab carries nothing of the person's.
+        for whose in ["agent", "private"] {
+            assert!(with(json!({"startGround": "#18181b", whose: true})).is_err());
+        }
     }
 
     #[test]

@@ -30,7 +30,7 @@ async function start(...list: ChatSchedule[]) {
 const rows = () => [...labelled("Schedules", root).querySelectorAll(".ag-sched-row")].map((x) => x.querySelector("span")?.textContent?.trim());
 
 it("says how often a schedule runs in words", () => {
-  const at = (h: number, m: number) => new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const at = (h: number, m: number) => new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   for (const [expression, words] of [
     ["every 30m", "Every 30 minutes"], ["every 1h", "Every hour"], ["EVERY 2 d", "Every 2 days"],
     ["*/15 * * * *", "Every 15 minutes"], ["* * * * *", "Every minute"], ["5 * * * *", "Every hour"], ["0 */6 * * *", "Every 6 hours"], ["5,10 * * * *", "At set times"],

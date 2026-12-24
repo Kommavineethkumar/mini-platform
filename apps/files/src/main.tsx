@@ -1,4 +1,4 @@
-import "@mini/kit";
+import { watchProjectHere, watchProjectPick } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -10,6 +10,10 @@ const root = document.getElementById("app")!;
 // Pre-mended (labs): the shell's word on the switch, for a failed save's three-part card (premended.ts). Listen before the
 // handshake, so the first word after ready is heard.
 watchPremended(mini);
+// Projects (labs): what of the project the person is in is Files' own (project/).
+watchProjectHere(mini);
+// Projects (labs): whether "Add to project…" may be offered (toProject.ts).
+watchProjectPick(mini);
 mini.ready().then(
   () => render(<App />, root),
   (e) => { root.textContent = explain(e); root.className = "boot-error"; },

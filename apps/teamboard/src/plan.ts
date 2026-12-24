@@ -169,7 +169,7 @@ export function approvalLabel(s: ApprovalStatus | undefined): string {
   switch (s) {
     case "pending": return "Approval pending";
     case "approved": return "Approved for Agent";
-    case "rejected": return "Approval rejected";
+    case "rejected": return "Sent back";
     default: return "";
   }
 }

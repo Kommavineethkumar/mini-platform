@@ -45,7 +45,7 @@ export interface CableState { team: boolean; readOnly: boolean; conflict: boolea
 
 /** Why Notes cannot take a cable right now, in words the shell lists beside the crossing, or null when it can. */
 export function cableRefusal(s: CableState): string | null {
-  if (s.team) return "Notes is in a team workspace here, and a cable only moves things on this device.";
+  if (s.team) return "Notes is in a team workspace here, and a connection between panes only moves things on this device.";
   if (s.readOnly) return "This note is view only.";
   if (s.trash) return "Notes is showing Trash.";
   if (s.conflict) return "Notes is waiting for you to settle two versions of this note.";

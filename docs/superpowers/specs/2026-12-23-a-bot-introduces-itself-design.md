@@ -26,4 +26,4 @@ If one of the person's bots already does this kind of work, the card offers **As
 
 - Proposing a bot to a team. Publishing to an organisation stays a person's act in the Portal (`docs/PORTAL_API.md`, Shared team
   bots), and repeated tasks are not counted in an organisation's workspace.
-- Suggesting one of the team's published bots here. The Agent does not read that list today.
+- Suggesting one of the team's published bots. Built the day after: `2026-12-24-team-bot-suggestions-design.md`.

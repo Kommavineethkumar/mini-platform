@@ -11,6 +11,8 @@ export interface OpenUrlDeps {
   planFor: (req: LinkRequest) => LinkPlan;
   openIn: (url: string, id: Identity, opts?: { openedBy?: OpenedBy }) => Promise<unknown>;
   peekFromIntent: (url: string, openedBy?: OpenedBy) => Promise<boolean>;
+  /** Bring a page of this computer forward that is open already (refreshOnSave.ts). False: there is none. */
+  showLocal?: (url: string) => Promise<boolean>;
   ask: (dialog: AskDialog) => void;
 }
 
@@ -29,6 +31,7 @@ export async function handleOpenUrlIntent(i: { intent: string; data: unknown }, 
     const peek = (data as { peek?: unknown } | null)?.peek === true;
     // A preview that fails for any reason is not a reason to lose the link: fall through to a normal tab.
     if (peek && plan.open.kind === "personal" && await deps.peekFromIntent(url, openedBy).catch(() => false)) return;
+    if (plan.open.kind === "personal" && await deps.showLocal?.(url).catch(() => false)) return;
     await (openedBy ? deps.openIn(url, plan.open, { openedBy }) : deps.openIn(url, plan.open));
   } else deps.ask({ kind: "ask", url, ask: plan.ask, ...(openedBy ? { openedBy } : {}) });
 }

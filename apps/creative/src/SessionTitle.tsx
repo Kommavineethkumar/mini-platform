@@ -162,7 +162,7 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
   }
   return (
     <div class="title-line">
-      <h1>
+      <h1 tabIndex={-1}>
         {rename ? (
           <button
             ref={button} type="button" class="title-button" title="Rename (F2)" aria-keyshortcuts="F2"

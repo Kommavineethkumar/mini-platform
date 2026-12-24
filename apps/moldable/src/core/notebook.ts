@@ -7,14 +7,19 @@ const rid = (prefix: string): string => `${prefix}_${Math.random().toString(36).
 
 export const newSnippet = (kind: SnippetKind, source = ""): Snippet => ({ id: rid("s"), kind, source });
 export const newPage = (title: string, now = Date.now()): Page => ({ id: rid("p"), title, snippets: [newSnippet("text")], updated: now });
+/** The same words and scripts as a new page, apart from the one it came from. */
+export const copyPage = (page: Page, title: string): Page => ({ ...newPage(title), snippets: page.snippets.map((s) => newSnippet(s.kind, s.source)) });
 
-/** The name of a new page: "Untitled", then "Untitled 2" and on, so that no two read alike and a [[link]] finds the right one. */
-export function untitled(pages: readonly Page[]): string {
-  const taken = (title: string) => pages.some((p) => same(p.title, title));
+/** `title`, or "title 2" and on when a page has it already, so that no two read alike and a [[link]] finds the right one. */
+export function freeTitle(pages: readonly Pick<Page, "title">[], title: string): string {
+  const name = title.trim() || "Untitled";
+  const taken = (t: string) => pages.some((p) => same(p.title, t));
   let n = 1;
-  while (taken(n === 1 ? "Untitled" : `Untitled ${n}`)) n++;
-  return n === 1 ? "Untitled" : `Untitled ${n}`;
+  while (taken(n === 1 ? name : `${name} ${n}`)) n++;
+  return n === 1 ? name : `${name} ${n}`;
 }
+/** The name of a new page. */
+export const untitled = (pages: readonly Page[]): string => freeTitle(pages, "Untitled");
 
 /** The name a copy of `title` takes: "Orders copy", then "Orders copy 2" and so on while that one is taken. */
 export function copyTitle(pages: readonly Page[], title: string): string {
@@ -61,7 +66,11 @@ export type Block =
 // shortcut: no nested emphasis (bold inside italic), no `_italic_`, no reference links; upgrade if pages need richer prose.
 const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|\*([^*\s][^*]*?)\*|\[\[([^\[\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 
+/** A line longer than this shows as it is: a pattern that never closes would be searched for from every one of its characters. */
+const LINE_MOST = 10_000;
+
 function parseInline(s: string): Inline[] {
+  if (s.length > LINE_MOST && s.split("\n").some((l) => l.length > LINE_MOST)) return [{ type: "text", text: s }];
   const out: Inline[] = [];
   let last = 0;
   const text = (t: string) => { if (t) out.push({ type: "text", text: t }); };
@@ -79,6 +88,14 @@ function parseInline(s: string): Inline[] {
   return out;
 }
 
+/** `# Title ##` without its closing marks. Read from the end: a pattern for it can take minutes on a line made of spaces. */
+function headingText(raw: string): string {
+  const text = raw.trimEnd();
+  let end = text.length;
+  while (text[end - 1] === "#") end--;
+  return end > 0 && end < text.length && /\s/.test(text[end - 1]) ? text.slice(0, end).trimEnd() : text;
+}
+
 const LIST_ITEM = /^\s*(?:([-*+])|\d+[.)])\s+(.*)$/;
 
 export function parseBlocks(md: string): Block[] {
@@ -88,7 +105,7 @@ export function parseBlocks(md: string): Block[] {
   while (i < lines.length) {
     const line = lines[i];
     const fence = /^```\s*(\S*)/.exec(line);
-    const heading = /^(#{1,3})\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
+    const heading = /^(#{1,3})\s+(\S.*)?$/s.exec(line);
     const item = LIST_ITEM.exec(line);
     if (!line.trim()) { i++; continue; }
     if (fence) {
@@ -97,7 +114,7 @@ export function parseBlocks(md: string): Block[] {
       i++; // the closing fence (an unclosed one runs to the end of the text)
       blocks.push({ type: "codeFence", lang: fence[1], text: body.join("\n") });
     } else if (heading) {
-      blocks.push({ type: "heading", level: heading[1].length as 1 | 2 | 3, inline: parseInline(heading[2]) });
+      blocks.push({ type: "heading", level: heading[1].length as 1 | 2 | 3, inline: parseInline(headingText(heading[2] ?? "")) });
       i++;
     } else if (item) {
       const ordered = !item[1];

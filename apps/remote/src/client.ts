@@ -161,6 +161,8 @@ export async function fallbackCommand(mini: MiniApi, cmd: RemoteCommand, snap: R
       }
       case "focus_app":
       case "open_view": {
+        // A message for the desktop shell itself (Send to my phone, Say it, land it): only the control plane carries those.
+        if (cmd.appId === "core") return { ok: false, error: { code: "unsupported", message: "This Mini is too old for that control. Update Mini to use it from Remote." } };
         const app = snap?.apps.find((a) => a.id === cmd.appId);
         const view = cmd.viewId ?? app?.views[0]?.id ?? "main";
         mini.ui.openView({ app: cmd.appId, view, ...(cmd.slot ? { slot: cmd.slot as never } : {}), ...(cmd.params !== undefined ? { params: cmd.params } : {}) });

@@ -5,17 +5,17 @@
    Under Liquid Glass --wash and --pill-shadow are the material's own; density reaches the buttons through --hit-sm / --hit. */
 .mini-empty-panel {
   display: flex; flex-direction: column; align-items: center; text-align: center; box-sizing: border-box; min-width: 0;
-  gap: var(--sp-2); padding: var(--sp-8) var(--sp-6); color: var(--ink);
+  gap: var(--sp-2); padding: var(--sp-8) var(--sp-6); color: var(--ink); isolation: isolate;
   animation: mini-line-in var(--dur-enter) var(--ease) backwards;
 }
 /* The slot: an icon tile (data-icon), a picture (data-picture) or the kit's spinner (data-spinner). */
 .mini-empty-panel-art { flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: var(--sp-10); }
 .mini-empty-panel-art[data-picture] { color: var(--muted); }
 .mini-empty-panel-art[data-icon] {
-  width: var(--sp-10); height: var(--sp-10); border-radius: var(--r-xl);
-  background: var(--wash); color: var(--muted); box-shadow: var(--pill-shadow);
+  width: var(--sp-12); height: var(--sp-12); border-radius: var(--r-2xl);
+  background: var(--raised); color: var(--ink2); box-shadow: var(--card-lift);
 }
-.mini-empty-panel-art[data-icon] > svg { width: var(--sp-5); height: var(--sp-5); }
+.mini-empty-panel-art[data-icon] > svg { width: var(--sp-6); height: var(--sp-6); }
 .mini-empty-panel-text { display: flex; flex-direction: column; align-items: inherit; gap: var(--sp-1); min-width: 0; max-width: 44ch; }
 .mini-empty-panel-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); margin-top: var(--sp-1); text-wrap: balance; overflow-wrap: anywhere; }
 .mini-empty-panel-body { font-size: var(--fs-body); color: var(--muted); line-height: var(--lh); letter-spacing: var(--track-body); text-wrap: pretty; overflow-wrap: anywhere; }
@@ -42,14 +42,19 @@
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon] { width: auto; height: auto; border-radius: 0; background: transparent; box-shadow: none; color: var(--faint); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon] > svg { width: var(--sp-35); height: var(--sp-35); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-text { flex: auto; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-1); max-width: none; }
+/* The icon keeps its place before the first line when the words wrap; without a limit the whole text dropped under it. */
+.mini-empty-panel[data-size="inline"] .mini-empty-panel-art[data-icon] { align-self: flex-start; height: calc(var(--fs-sm) * var(--lh-tight)); }
+.mini-empty-panel[data-size="inline"] .mini-empty-panel-art + .mini-empty-panel-text { max-width: calc(100% - var(--sp-35) - var(--sp-2)); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: var(--track-body); color: var(--muted); margin-top: 0; }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-body { font-size: var(--fs-sm); color: var(--faint); }
+/* A sentence to read: --faint is under 4.5:1 in several theme packs. The title above it is told apart by its weight. */
+.mini-empty-panel[data-size="inline"] .mini-empty-panel-body { color: var(--muted); }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-actions { justify-content: flex-start; gap: var(--sp-1); margin-top: 0; }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-extra { flex-basis: 100%; margin-top: 0; }
 
 /* Kinds. Error says so in the title and with a warning sign, not by colour alone. */
 .mini-empty-panel[data-kind="error"] .mini-empty-panel-title { color: var(--danger-ink); }
-.mini-empty-panel[data-kind="error"] .mini-empty-panel-art[data-icon] { background: var(--danger-wash); color: var(--danger-ink); }
+.mini-empty-panel[data-kind="error"] .mini-empty-panel-art[data-icon] { background: linear-gradient(var(--danger-wash) 0 0) var(--raised); color: var(--danger-ink); }
 .mini-empty-panel:is([data-size="compact"], [data-size="inline"])[data-kind="error"] .mini-empty-panel-art[data-icon] { background: transparent; }
 .mini-empty-panel[data-kind="loading"] .mini-empty-panel-title { color: var(--muted); }
 
@@ -59,6 +64,7 @@
 }
 /* Forced colours drop the tile's wash and shadow: an outline keeps its shape. The bare icons have no tile to outline. */
 @media (forced-colors: active) {
+  .mini-empty-panel-art[data-icon]::before, .mini-empty-panel-art[data-icon]::after { display: none; }
   .mini-empty-panel-art[data-icon] { border: var(--bw) solid CanvasText; }
   .mini-empty-panel:is([data-size="compact"], [data-size="inline"]) .mini-empty-panel-art[data-icon] { border: 0; }
 }

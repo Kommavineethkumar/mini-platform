@@ -1,8 +1,11 @@
 // The Dashboard's view of the host, as one typed interface. The real implementation talks HTTP with the app token and the
 // SDK; tests use a fake with the same shape. Everything the person could read as an error is turned into plain words here.
+import type { Context } from "@mini/types";
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
 import { normalizeWidgetData } from "./core/data";
+import { readBack, type Back } from "./core/pins";
+import { appNameFromId } from "@mini/types/appNames";
 
 export class DashError extends Error {
   constructor(public code: string, message: string, public pending?: boolean) { super(message); }
@@ -17,20 +20,40 @@ export interface PendingRequest {
 export interface RequestAgentId { short: string; text: string; outside?: true }
 /** What the row says for an agent outside the server's workspace fence: it gets no agent ID there. */
 export const NO_AGENT_ID = "No agent ID here";
-export interface ActivityRow { id: string; at: number; appId?: string; action?: string; kind: string; summary: string; result: string; actorKind: string }
+export interface ActivityRow { id: string; at: number; appId?: string; action?: string; kind: string; summary: string; result: string; actorKind: string;
+  /** The app that did it, when an app did. */ byApp?: string; /** What the action may change (`none` for a read). */ side?: string;
+  /** Of a hand-off: what was sent, and the ids that open the thing it is about in the sending app (`back`) and what the other app made of it (`made`). */ intent?: string; back?: Back; made?: Back }
 export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | "none"; note?: string }
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
-export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
+/** `beside`: stand next to what was just opened, in a pane added for it, never in its place. `context`: another place the person has, like a project of this workspace; the shell goes there first. */
+export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string; beside?: boolean; context?: Context }
+
+/** Schedule's day with titles. Only `readDay` reads it. */
+export const DAY_ACTION = "schedule.day.v1";
+/** The person's own working hours, as Schedule keeps them. Only `readHours` reads it. */
+export const HOURS_ACTION = "schedule.hours.read.v1";
+/** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
+export interface SentIntent { ok: boolean; status: string; handler?: string | null; /** What the action of the app that took it answered. */ output?: unknown; message?: string }
+/** `onPending`: Mini asks the person first. `onAllowed`: they said yes. `signal`: stop waiting for them. */
+export interface PressOptions { onPending?: () => void; onAllowed?: () => void; signal?: AbortSignal }
 
 export interface HostApi {
   widgets(): Promise<WidgetList>;
   actions(): Promise<ActionDef[]>;
-  /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. */
-  invokeRead(action: string, input: unknown): Promise<unknown>;
-  /** Run an action because the person pressed a button: waits for approvals. */
-  invokePerson(action: string, input: unknown): Promise<unknown>;
+  /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. `at`: in another place the person has; the host refuses one they do not. */
+  invokeRead(action: string, input: unknown, at?: Context): Promise<unknown>;
+  /**
+   * The person's days with the titles of their Only me events (Schedule's `schedule.day.v1`, which answers the Dashboard itself),
+   * for a card the Dashboard draws on its own; null when Schedule has no such action here. No tile may read it: a tile's action can
+   * be chosen by an assistant, and what tiles show is handed to other apps (startPublisher.ts), so the two reads around this refuse it.
+   */
+  readDay?(input: unknown): Promise<unknown>;
+  /** The hours the person works on some days, for the same card and with the same care: no tile may read them. Null when Schedule cannot say. */
+  readHours?(input: unknown): Promise<unknown>;
+  /** Run an action because the person pressed a button: waits for approvals. `o`: told while Mini asks them first, and a way to stop waiting. */
+  invokePerson(action: string, input: unknown, o?: PressOptions): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */
   /** `force`: run the widget now instead of answering from the host's cache (a manual Refresh or Retry). */
   widgetRead?(app: string, widget: string, input?: Record<string, unknown>, force?: boolean): Promise<HostWidget>;
@@ -43,6 +66,11 @@ export interface HostApi {
   openView(a: OpenArgs): void;
   /** `ask.agent`: the intent chooser first; when no one answers, the Agent's own panel. */
   askAgent(prompt: string, attachments?: { kind: string; title: string; label: string; text: string }[]): Promise<"intent" | "view" | "cancelled" | "pending">;
+  /**
+   * Hand something to another app (CONTRACT § 3.8): Mini shows its chooser, or uses the app the person chose for good. `choose`
+   * always asks. Rejects only when no answer came at all.
+   */
+  sendIntent?(intent: string, data: Record<string, unknown>, choose?: boolean): Promise<SentIntent>;
   toast(text: string): void;
   /** The org policy of the current workspace (`GET /api/v1/policy`). Answers "no policy" when there is none or the host cannot say. */
   policy?(): Promise<unknown>;
@@ -140,6 +168,12 @@ export function parseAgentId(v: unknown): RequestAgentId | undefined {
   return { short, text, ...(outside ? { outside: true as const } : {}) };
 }
 
+/** A request's summary: the host writes an app that asks by its id ("dev.mini.checkin wants to …"), which is said by its name here. */
+function askedBy(summary: unknown, actor: Record<string, unknown>): string | undefined {
+  const s = str(summary, 300), id = actor.kind === "app" ? str(actor.appId, 200) : undefined;
+  return s && id && s.startsWith(`${id} `) ? `${appNameFromId(id)}${s.slice(id.length)}` : s;
+}
+
 export function parseRequests(json: unknown): PendingRequest[] {
   const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.requests) ? json.requests : [];
   const out: PendingRequest[] = [];
@@ -150,27 +184,37 @@ export function parseRequests(json: unknown): PendingRequest[] {
     const card = isObj(r.detail) && isObj(r.detail.card) ? r.detail.card : {};
     const risk = [r.risk, card.risk].includes("high") ? "high" : [r.risk, card.risk].includes("medium") ? "medium" : "low";
     const agentId = parseAgentId(card.agentId);
-    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: str(r.summary, 300) ?? "A request needs your decision", risk, appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now(), ...(agentId ? { agentId } : {}) });
+    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: askedBy(r.summary, actor) ?? "A request needs your decision", risk, appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : actor.kind === "app" && str(actor.appId, 200) ? appNameFromId(String(actor.appId)) : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now(), ...(agentId ? { agentId } : {}) });
   }
   return out;
 }
 
-/** Reads another app makes only to draw the Dashboard's own widgets somewhere else (the Browser's new tab page). The host logs each
- *  one; they are not something the person did, and shown as activity they would push out what was. */
-const PLUMBING_ACTIONS: ReadonlySet<unknown> = new Set(["dashboard.widgets.read.v1"]);
+/** Reads another app makes only to draw the Dashboard's own widgets somewhere else (the Browser's new tab page), and Focus looking at
+ *  its own timer. The host logs each one; they are not something the person did, and shown as activity they would push out what was. */
+const PLUMBING_ACTIONS: ReadonlySet<unknown> = new Set(["dashboard.widgets.read.v1", "focus.session.status.v1"]);
+/** One app reading what it shows from another ("List recent PDFs for Notes"): nothing changed, and nobody did anything. */
+const onlyRead = (r: Record<string, unknown>, by: unknown): boolean => by === "app" && r.result === "ok" && isObj(r.detail) && r.detail.sideEffect === "none";
 
 export function parseActivity(json: unknown): ActivityRow[] {
   const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.events) ? json.events : [];
   const out: ActivityRow[] = [];
   for (const r of list) {
-    if (!isObj(r) || typeof r.id !== "string" || PLUMBING_ACTIONS.has(r.action)) continue;
-    const actor = isObj(r.actor) ? r.actor : {};
-    out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user" });
+    // What an app's worker wrote to its own log stands right after the action it belongs to, and says nothing a person did.
+    if (!isObj(r) || typeof r.id !== "string" || PLUMBING_ACTIONS.has(r.action) || r.kind === "worker.log") continue;
+    const actor = isObj(r.actor) ? r.actor : {}, d = isObj(r.detail) ? r.detail : {};
+    if (onlyRead(r, actor.kind)) continue;
+    const byApp = str(actor.appId, 200), side = str(d.sideEffect, 20), intent = str(d.intent, 80), back = readBack(d.back), made = readBack(d.made);
+    out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user", ...(byApp ? { byApp } : {}), ...(side ? { side } : {}), ...(intent ? { intent } : {}), ...(back ? { back } : {}), ...(made ? { made } : {}) });
   }
   return out;
 }
 
-/** Activity summaries often start with "<app id>: …"; show the part a person reads. */
-export function activityTitle(r: ActivityRow): string { return r.summary.replace(/^dev\.[\w.-]+:\s*/, ""); }
-
+/** What an app handed to another, in the words a person uses for it (crates/mini-host/src/intents.rs writes the intent's own name). */
+const HANDED: Record<string, string> = { "share.text": "text", "share.url": "a page", "create.note": "a note", "create.task": "a task", "create.event": "an event", "ask.agent": "a question", "open.url": "a link", "open.file": "a file" };
+/** Activity summaries often start with "<app id>: …" or, for the person's own, "You: …"; show the part a person reads. */
+export function activityTitle(r: Pick<ActivityRow, "summary"> & Partial<Pick<ActivityRow, "actorKind">>): string {
+  const text = r.summary.replace(/^dev\.[\w.-]+:\s*/, "").replace(/^((?:Installed|Updated) .+) \(user\)$/, "$1")
+    .replace(/^(.+?) sent ([a-z]+\.[a-z.]+) to (.+?) \(.*\)$/, (_, from: string, what: string, to: string) => `${from} sent ${HANDED[what] ?? "something"} to ${to}`);
+  return r.actorKind === "user" ? text.replace(/^You:\s*(?=\S)/, "") : text;
+}
 export const asView = (app: string, view?: string, params?: unknown): OpenArgs => ({ app, view: view ?? "main", ...(params !== undefined ? { params } : {}) });

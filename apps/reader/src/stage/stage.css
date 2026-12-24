@@ -1,0 +1,2 @@
+/* Present from your phone (Labs: labsPhonePresent): black over the page and over the presentation's own controls. */
+.stage-black { position: absolute; z-index: 4; inset: 0; background: var(--present-bg); cursor: none; forced-color-adjust: none; } /* style-ok: over the presentation's own controls (2) */

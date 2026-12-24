@@ -4,9 +4,11 @@
 import type { Outline } from "@mini/boardkit";
 import { cableOf, ringsOf, runCables, type CableGroup } from "./cards";
 import { NO_CLIP, clipOf, cornersOf, inClips, sharedClips, shownBounds, type Clip } from "./clip";
-import { boxesOf, connectorPath, distanceTo, type BoxAt, type ConnectorPath } from "./connector";
+import { boxesOf, connectorPath, distanceTo, labelAim, pointAlong, type BoxAt, type ConnectorPath } from "./connector";
 import { buildTree, isBox, isConnector, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
+import { isLocked, offBoard } from "./layerFlags";
 import { mindForest } from "./mindTree";
+import { LINE, TEXT_SIZE } from "./textLayout";
 import type { Handle } from "./tools";
 import { IDENTITY, apply, boxBounds, invert, isTranslation, localMatrix, multiply, placementOf, sameMat, type Box, type Mat, type Pt } from "./transform";
 
@@ -252,8 +254,17 @@ export class Layout implements World {
   private ringed = new Map<ShapeId, readonly Outline[]>();
   private connectorDeps = new Map<ShapeId, { from?: ShapeId; to?: ShapeId; parent?: ShapeId }>();
 
-  /** What a folded mind map branch keeps out of sight (mindTree.ts): in the doc, but not drawn and not hit. */
-  get hidden(): ReadonlySet<ShapeId> { return mindForest(this.doc).hidden; }
+  private offOf: { doc: Doc; off: ReadonlySet<ShapeId>; hidden: ReadonlySet<ShapeId> } | null = null;
+  private outOfSight() {
+    if (this.offOf?.doc === this.doc) return this.offOf;
+    const off = offBoard(this.doc, this.tree), folded = mindForest(this.doc).hidden;
+    this.offOf = { doc: this.doc, off, hidden: off.size ? new Set([...folded, ...off]) : folded };
+    return this.offOf;
+  }
+  /** What was hidden from Layers (layerFlags.ts), with all that goes with it. */
+  get off(): ReadonlySet<ShapeId> { return this.outOfSight().off; }
+  /** What is out of sight, by a folded mind map branch (mindTree.ts) or hidden from Layers: in the doc, but not drawn and not hit. */
+  get hidden(): ReadonlySet<ShapeId> { return this.outOfSight().hidden; }
   /** The shapes whose bounds may touch `r` and that are on show: every hit test and the painter ask here. */
   seen(r: Rect): ShapeId[] {
     return this.index.queryList(r, this.hidden);
@@ -307,9 +318,10 @@ export class Layout implements World {
   under(id: ShapeId, parent: ParentId): readonly Clip[] { return parent === "root" ? this.lifted.get(id) ?? NO_CLIP : this.held.get(parent) ?? NO_CLIP; }
   /**
    * The canvas box around the part of a shape that shows: `bounds` when no frame clips it, undefined when a clipping
-   * frame cuts all of it away. For a connector the box around its line is cut, which can only say too much shows.
+   * frame cuts all of it away or it is hidden. For a connector the box around its line is cut, which can only say too much shows.
    */
   visible(id: ShapeId): Rect | undefined {
+    if (this.off.has(id)) return undefined;
     const clips = this.clips.get(id), b = this.box.get(id);
     if (!clips?.length || !b) return b;
     let v = this.shown.get(id);
@@ -342,7 +354,10 @@ export class Layout implements World {
   /** Where a shape's text is typed: its box, or for a connector a field centred on its label. */
   textRect(id: ShapeId): Rect | undefined {
     const line = this.lines.get(id);
-    return line ? { x: line.mid.x - LABEL.w / 2, y: line.mid.y - LABEL.h / 2, ...LABEL } : this.rectOf(id);
+    if (!line) return this.rectOf(id);
+    // A label being put somewhere along its line is typed there.
+    const aim = labelAim(id), at = aim === undefined ? line.mid : pointAlong(line.points, aim);
+    return { x: at.x - LABEL.w / 2, y: at.y - LABEL.h / 2, ...LABEL };
   }
   readonly boxAt: BoxAt = (id) => boxesOf(this.doc, (i) => this.world.get(i))(id);
 
@@ -539,12 +554,12 @@ export function contains(s: BoxShape, m: Mat, px: number, py: number, slop = 0):
   return true;
 }
 
-/** The topmost shape under a point, by paint rank. */
-export function hitTest(layout: Layout, px: number, py: number, slop = 0): ShapeId | null {
+/** The topmost shape under a point, by paint rank. `free`: a press there, which goes through a locked shape. */
+export function hitTest(layout: Layout, px: number, py: number, slop = 0, free = false): ShapeId | null {
   let best: ShapeId | null = null, top = -1;
   for (const id of layout.seen({ x: px - slop, y: py - slop, w: slop * 2, h: slop * 2 })) {
     const s = layout.doc.get(id), r = layout.tree.rank.get(id) ?? -1;
-    if (!s || r <= top || !inClips(layout.clipOf(id), { x: px, y: py })) continue;
+    if (!s || r <= top || (free && isLocked(s)) || !inClips(layout.clipOf(id), { x: px, y: py })) continue;
     if (isConnector(s)) {
       // A line is thin, so it is hit within a few pixels of it however little `slop` the caller gave.
       const line = layout.path(id);
@@ -555,6 +570,26 @@ export function hitTest(layout: Layout, px: number, py: number, slop = 0): Shape
     if (m && box && contains(box, m, px, py, slop)) { best = id; top = r; }
   }
   return best;
+}
+
+/** Under this zoom a line's label is not drawn (render.ts), so there is none to press. */
+const LABEL_ZOOM = 0.2;
+/**
+ * The line whose label is under a point, when no shape above that line is there; null when there is none, or it is locked. A
+ * cable between cards places its own words. `width` measures at the board's text size.
+ */
+export function labelUnder(layout: Layout, at: Pt, zoom: number, width: (text: string) => number): ShapeId | null {
+  if (zoom < LABEL_ZOOM) return null;
+  const tall = (TEXT_SIZE * LINE) / 2;
+  let best: ShapeId | null = null, top = -1;
+  for (const id of layout.seen({ x: at.x - tall, y: at.y - tall, w: tall * 2, h: tall * 2 })) {
+    const s = layout.doc.get(id), line = layout.path(id), rank = layout.tree.rank.get(id) ?? -1;
+    if (!isConnector(s) || !s.text || s.cable || !line || rank <= top || isLocked(s) || !inClips(layout.clipOf(id), at)) continue;
+    if (Math.abs(at.y - line.mid.y) > tall || Math.abs(at.x - line.mid.x) > width(s.text) / 2 + 4) continue;
+    best = id; top = rank;
+  }
+  const hit = best && hitTest(layout, at.x, at.y, 0, true);
+  return hit && hit !== best && (layout.tree.rank.get(hit) ?? -1) > top ? null : best;
 }
 
 /** The topmost box shape under a point that a connector's end can sit on: not a connector, and not a frame (a press inside a frame means its ground, not the frame). */
@@ -584,20 +619,33 @@ export function handlePoints(r: Rect, m: Mat = IDENTITY): [Handle, number, numbe
   return at.map(([h, x, y]) => { const p = apply(m, { x, y }); return [h, p.x, p.y]; });
 }
 
-/** The handle under a canvas point: each is a square `slop` either way, turned with the shape (`m`, as for `handlePoints`). */
-export function handleAt(r: Rect, px: number, py: number, slop: number, m: Mat = IDENTITY): Handle | null {
+/** A side shorter than this on screen, in pixels, has no handle of its own: the two at its corners fill it. */
+export const HANDLE_ROOM = 24;
+/** Whether a box has room for this handle at `zoom`. One too small both ways keeps only its bottom right corner, so the rest of it can be taken hold of. */
+export function handleShown(r: Pick<Rect, "w" | "h">, h: Handle, zoom: number): boolean {
+  const across = r.w * zoom >= HANDLE_ROOM, down = r.h * zoom >= HANDLE_ROOM;
+  if (!across && !down) return h === "se";
+  return h === "n" || h === "s" ? across : h === "e" || h === "w" ? down : true;
+}
+
+/**
+ * The handle under a canvas point: each is a square `slop` either way, turned with the shape (`m`, as for `handlePoints`). With
+ * `zoom`, only the handles there is room for count.
+ */
+export function handleAt(r: Rect, px: number, py: number, slop: number, m: Mat = IDENTITY, zoom?: number): Handle | null {
   const p = isTranslation(m) ? { x: px - m[4], y: py - m[5] } : apply(invert(m), { x: px, y: py });
-  for (const [h, x, y] of handlePoints(r)) if (Math.abs(p.x - x) <= slop && Math.abs(p.y - y) <= slop) return h;
+  for (const [h, x, y] of handlePoints(r)) if ((zoom === undefined || handleShown(r, h, zoom)) && Math.abs(p.x - x) <= slop && Math.abs(p.y - y) <= slop) return h;
   return null;
 }
 
 /** The box a shape's handles sit on, from its own top-left corner: pass it with the shape's transform. */
 export const ownBox = (s: Pick<BoxShape, "w" | "h">): Rect => ({ x: 0, y: 0, w: s.w, h: s.h });
 
-/** Shapes wholly inside a marquee, by the part of each that shows: one a clipping frame hides altogether is not picked. */
+/** Shapes wholly inside a marquee, by the part of each that shows: one a clipping frame hides altogether is not picked, nor one that is locked. */
 export function within(layout: Layout, r: Rect): ShapeId[] {
   const out: ShapeId[] = [];
   for (const id of layout.seen(r)) {
+    if (isLocked(layout.doc.get(id))) continue;
     const b = layout.visible(id);
     if (b && b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h) out.push(id);
   }

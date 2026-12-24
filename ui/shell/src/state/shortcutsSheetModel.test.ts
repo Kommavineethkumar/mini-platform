@@ -52,7 +52,7 @@ describe("the sheet's groups come from the command registry", () => {
     expect(names(gs, "Notes")).toEqual(["Open Notes"]);
   });
 
-  it("adds the Hyper chord beside the key while the Hyper layer is on", () => {
+  it("adds the Hyper shortcut beside the key while the Hyper layer is on", () => {
     expect(row(sheet("mac"), "Command palette")?.chords).toEqual(["Mod+K"]);
     expect(row(sheet("mac", {}, { hyper: true }), "Command palette")?.chords).toEqual(["Mod+K", "Hyper+Space"]);
     // A Hyper-only command is listed once its name is known.
@@ -62,7 +62,7 @@ describe("the sheet's groups come from the command registry", () => {
   it("leaves out a lab's key while the lab is off, and a command it cannot name", () => {
     const off = sheet("mac", {}, { shown: (cmd) => cmd !== "commons.toggle" });
     expect(off.flatMap(([, rs]) => rs).some((r) => r.cmd === "commons.toggle")).toBe(false);
-    expect(row(sheet("mac"), "Stand in the Commons, or go back to the panes")?.chords).toEqual([canonical(DEFAULT_KEYS["commons.toggle"] ?? "", "mac")]);
+    expect(row(sheet("mac"), "Show panes standing around you, or go back")?.chords).toEqual([canonical(DEFAULT_KEYS["commons.toggle"] ?? "", "mac")]);
     // "lasso.capture" has a default key but no title until the command list has loaded.
     expect(sheet("mac").flatMap(([, rs]) => rs).some((r) => r.cmd === "lasso.capture")).toBe(false);
   });

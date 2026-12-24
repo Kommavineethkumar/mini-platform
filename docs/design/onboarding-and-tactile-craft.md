@@ -6,28 +6,41 @@ Written 2026-11-11. Covers what ships in `ui/shell/src/pages/onboarding/**` with
 
 ### 1.1 Goal
 
-A new person is inside a working Mini, with every built-in app installed and a model connected if one exists on the computer, **in under 15 seconds and one click**. Everything else (engine, permissions, recovery key, routing) moves to where it is needed, not before the first use.
+A new person has done something real, in the app or two it needs, **a few seconds and two presses after the first screen**: Quick start, then what they came to do. The starter pack (13 of the apps that come with Mini) and a model, if the computer has one, arrive meanwhile. Everything else (engine, permissions, recovery key, routing) moves to where it is needed, not before the first use.
 
 ### 1.2 Paths
 
 | Path | Steps (`logic.ts` `FLOWS` / `EXPRESS`) | Clicks to Mini |
 | --- | --- | --- |
-| **For me, Quick start** | `welcome` → `done` | 1 (+1 "Open Dashboard") |
-| For me, Customize setup… | `welcome` → `workspace` → `engine` → `apps` → `model` → `done` | 6 |
+| **For me, Quick start** | `welcome` → `done` | 1 (+1 to pick a goal, or "Just look around") |
+| For me, Choose each step | `welcome` → `workspace` → `team` → `engine` → `apps` → `model` → `done` | 7 |
 | Join my organisation | `welcome` → `account` → `managed` → `engine` → `apps` → `model` → `done` | 7 |
 | Set up a team portal | `welcome` → `portal` → `account` → `managed` → `engine` → `apps` → `model` → `done` | 8 |
 
-> **Current look (D153, 2026-12-24).** Every step has its choices on the left and a drawing of Mini's window on the right (`Preview.tsx`, `stage.css`); below 820 px the drawing is a band above the words. Welcome lists the three ways to use Mini as plain rows. The chosen row opens to show its buttons: for `For me`, **Quick start** (the primary action, and what Enter runs) and **Get started**, which opens the guided steps below. The bento description that follows is the earlier design.
+> **Current look (D153, 2026-12-24).** Every step has its choices on the left and a drawing of Mini's window on the right (`Preview.tsx`, `stage.css`); below 820 px the drawing is a band above the words. Welcome lists the three ways to use Mini as plain rows. The chosen row opens to show its buttons: for `For me`, **Quick start** (the one primary button, and what Enter runs) and, quiet beside it, **Choose each step**, which opens the guided steps below. The bento description that follows is the earlier design.
 
 Welcome is a three-card bento radio group (`For me` is the large lead card). When `For me` is selected the card expands in place with a workspace name field, pre-filled `Personal`, and two actions:
 
 1. **Quick start →** (primary, also on Enter):
    1. rename the active local workspace, or create one (`workspacePlan`), capped at 4 s;
-   2. if no provider is configured, look at what is already usable (`GET /models/detected`): a ready detected tool, or an API key in the environment that has models and no `reason`, counts as a model and Quick start connects nothing for it. Only when none is usable does it `GET /models/providers/discover` (4 s cap), pick with `pickAutoConnect` (a reachable local runtime with models first, then a runtime with no models) and `POST /models/providers/auto-connect`. A key in the environment is never copied: Mini reads it from the variable each time a model is called (`apiKeyEnv`), and nothing is stored in the vault. Failures are silent;
-   3. go to `done`, which installs `defaultSelection(localEntries(catalog))` in batches of 3 with `trustFirstParty: true`.
-2. **Customize setup…** (secondary) walks the streamlined flow.
+   2. go to `done` at once; the rest happens while the person picks what to do first;
+   3. if no provider is configured, look at what is already usable (`GET /models/detected`): a ready detected tool, or an API key in the environment that has models and no `reason`, counts as a model and Quick start connects nothing for it. Only when none is usable does it `GET /models/providers/discover` (4 s cap), pick with `pickAutoConnect` (a reachable local runtime with models first, then a runtime with no models) and `POST /models/providers/auto-connect`. A key in the environment is never copied: Mini reads it from the variable each time a model is called (`apiKeyEnv`), and nothing is stored in the vault. Failures are silent;
+   4. `done` installs `defaultSelection(localEntries(catalog))`, three at a time, with `trustFirstParty: true`.
+2. **Choose each step** (secondary) walks the guided flow.
 
-The recovery key is **no longer a wall**. It is a "Save recovery key · recommended" pill on `done` (shown while `needsRecovery(status)`), opening the same `RecoveryBody` in a dialog. Settings, Privacy and data keeps the full flow.
+#### The finish: "What do you want to do first?"
+
+`done` asks for a goal instead of reporting on the installation. The goals are one shared list, `sdk/types/startGoals.ts` (`START_GOALS`): a thing a person wants to get done ("Plan my week"), a line on what they will have in front of them, and the one or two views that open for it, with `params.startWith` naming the app's own start option. An app that does not know the id opens as usual.
+
+- Six goals are in sight and the rest behind "More things to do" (`FirstGoals.tsx`). The first has the focus, arrows move, Enter picks; the picture beside the list shows the app or two the goal in hand opens. **Just look around** opens the Dashboard.
+- Nobody waits for the installation. A goal can be picked while the starter apps go in: `installQueue.ts` puts that goal's apps first (also ones outside the starter pack, such as Schedule and Reader), the row says "Getting Schedule ready…", and Mini opens it as soon as its own apps are in. The rest go on installing behind it; if one of them fails after the person has left, a toast says which.
+- A goal's app that cannot be added is said in one sentence, and the goal can be pressed again.
+- What can wait is small words under the list: Save recovery key, Set up remote access, Move in from another browser, and "What was set up" (the apps and the model). They hold their space from the start, so the goals never move under the pointer.
+- With a sentence kept from "Fifteen seconds" (labs), or with no goal that can start, `done` is the earlier summary with Open Dashboard.
+
+The same goals are in two more places. The **command bar** finds them by words ("plan week", "read pdf", "sketch"): at most two rows, under "Get something done", never in the empty bar and always below an app or a command named by the same words (`frame/goalCommands.ts`; the matching rule is `searchGoals`). After **Skip for now**, they stand in for the blank first page until something is open (`FirstRunChoice.tsx`). Both add a missing app from the apps that come with Mini first, and say so (`state/startGoals.ts`).
+
+The recovery key is **no longer a wall**. It is "Save recovery key", with the other things that can wait, on `done` (shown while `needsRecovery(status)`), opening the same `RecoveryBody` in a dialog. Settings, Privacy and data keeps the full flow.
 
 ### 1.3 Resume safety
 
@@ -65,14 +78,14 @@ An empty state is a failure of setup, not a design opportunity. Each app must op
 
 | App | Never shows | Shows instead on first open |
 | --- | --- | --- |
-| Dashboard | a blank canvas | the Setup checklist, plus one widget from each installed app that declares a default widget (System Monitor, Team Board, Recipes) |
-| Agent | a bare prompt box | 3 starter prompts that use installed apps ("Summarise my open tabs", "Make a note from this page", "Plan my week on the board"); with no model, the discovery rows and 1-click Connect in place of the prompt |
+| Dashboard | a blank canvas | "What do you want to do first?": four goals that open the right apps, with the setup steps under them, plus one widget from each installed app that declares a default widget (System Monitor, Team Board, Recipes) |
+| Agent | a bare prompt box | 3 starter prompts that use installed apps ("Summarise my open tabs", "Make a note from this page", "Plan my week on the board"); with no model, the ways to one (this computer, a key, the free local app) over a box that already takes the message and sends it once a model is connected |
 | Notes | "No notes" | a "Welcome to Notes" note with markdown, a checklist and a link to the agent |
 | Files | an empty tree | the workspace folder (or Home) with recent files; when there is no folder, one "Choose a folder" action |
 | Recipes | an empty list | 3 built-in recipes (Morning brief, Clean up downloads, Page to note) marked "Sample" |
 | Team Board | an empty board | with `seedDemo`: the sample board; personal: a "My week" board with To do / Doing / Done and two example cards |
 | Vault | "No items" | an explanation of what is stored, "Import from browser" and "Add API key", and any keys the person added themselves |
-| Builder | an empty editor | a gallery of 3 templates (widget, view, service) with a live preview |
+| Builder | an empty editor | the box to describe an app and pictures of what you can make; with no model, ready-made apps to open in one press |
 | Browser | a blank new tab | the Start page: workspace tabs, recent sites, and the top-bar search with a focused caret |
 
 Rules every app follows:

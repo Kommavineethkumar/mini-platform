@@ -2,7 +2,7 @@
 // Agent's own chats go: `model/complete` as the Agent app, so the organization's rules and limits hold and the call is in
 // Activity. `textOnly` has the host refuse tools and coding assistants, so an answer is words and nothing else.
 import { api } from "../../api/client";
-import { ANSWER_SYSTEM, ANSWER_TOKENS, NO_WORDS, isProblem, messagesOf, modelFor, modelProblem, problemOf, type Asked, type Catalog, type Problem, type Turn } from "./answerHere";
+import { ANSWER_TOKENS, NO_WORDS, isProblem, messagesOf, modelFor, modelProblem, problemOf, systemFor, type Asked, type Catalog, type Problem, type Turn } from "./answerHere";
 
 type Chunk = { type?: string; text?: string; message?: string; stopReason?: string };
 export interface Told { text: (all: string) => void; model: (name: string) => void }
@@ -21,7 +21,7 @@ export async function askModel(agentId: string, asked: Asked, turns: readonly Tu
     if (isProblem(model)) return { problem: model };
     if (signal.aborted) return { done: true };
     told.model(model.name);
-    const body = { provider: model.provider, model: model.model, system: ANSWER_SYSTEM, messages: messagesOf(asked, turns), maxTokens: ANSWER_TOKENS, tools: [], textOnly: true, stream: true };
+    const body = { provider: model.provider, model: model.model, system: systemFor(asked), messages: messagesOf(asked, turns), maxTokens: ANSWER_TOKENS, tools: [], textOnly: true, stream: true };
     let cut = false;
     for await (const chunk of host.capStreamAs<Chunk>(token, "model", "complete", body, signal)) {
       if (signal.aborted) break;

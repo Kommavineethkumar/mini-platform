@@ -17,7 +17,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const MAC_ONLY = /[⌘⌥⇧⌃⌫⌦]|\bOption\b|\bReturn\b|\bDock\b|o(n|ff) a Mac\b|elsewhere\)/;
 
-const LABS_WITH_KEYS = ["bar", "copycall", "glide", "reel", "zoomout", "xray", "findnote", "pickseveral", "materials", "sayit", "chromeond", "circleit", "desktab", "commons", "cuesheet", "fledge", "unfold"];
+const LABS_WITH_KEYS = ["bar", "copycall", "glide", "reel", "zoomout", "xray", "findnote", "pickseveral", "materials", "sayit", "chromeond", "circleit", "desktab", "commons", "cuesheet", "fledge", "unfold", "widgetglance"];
 
 describe("on a Linux desktop", () => {
   beforeEach(() => as("linux"));

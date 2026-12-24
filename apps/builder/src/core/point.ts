@@ -29,6 +29,8 @@ export interface Pointed {
   path: string;
   /** The start of its markup, so the model can find it in the file. */
   html: string;
+  /** All of the words in it, where it has one piece of text and no more. */
+  words?: string;
 }
 
 const MAX_TEXT = 40;
@@ -36,7 +38,7 @@ const MAX_HTML = 160;
 
 /** Reads a `pointed` message from the frame; anything malformed is dropped. */
 export function readPointed(data: Record<string, unknown>): Pointed | null {
-  const { kind, text, path, html } = data;
+  const { kind, text, path, html, words } = data;
   if (typeof kind !== "string" || typeof path !== "string" || !kind || !path) return null;
   if (path.length > 600 || kind.length > 20) return null;
   return {
@@ -44,6 +46,7 @@ export function readPointed(data: Record<string, unknown>): Pointed | null {
     text: typeof text === "string" ? clip(text.replace(/\s+/g, " ").trim(), MAX_TEXT) : "",
     path,
     html: typeof html === "string" ? clip(html.replace(/\s+/g, " ").trim(), MAX_HTML) : "",
+    ...(typeof words === "string" && words && words.length <= 300 ? { words } : {}),
   };
 }
 
@@ -164,7 +167,7 @@ export function tweaksFor(kind: string): Tweak[] {
 }
 
 /**
- * Serialised into an html app's preview (`buildAppDoc` with `point`): listens for `point` (on/off), `pins` (paths to number) and
+ * Serialised into an html app's preview (`buildAppDoc` with `point`): listens for `point` (on/off), `pins` (paths to number; `plain` leaves the number out) and
  * `glow` (paths to light once), and posts `pointed` (what was clicked, and whether Shift was held) and `point-off` (Escape). It
  * must not close over anything: it runs from its source text inside the frame.
  */
@@ -229,6 +232,8 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
   let hover: HTMLElement | null = null;
   let tag: HTMLElement | null = null;
   let pins: string[] = [];
+  // Only one part at a time, and no number to tell it from others.
+  let plain = false;
   const box = (style: string) => {
     const d = doc.createElement("div");
     d.setAttribute("data-mini-point", "");
@@ -259,6 +264,7 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
       const ring = box("position:fixed;border:2px solid var(--accent,#4f6bed);border-radius:6px;"); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
       ring.setAttribute("data-pin", "");
       place(ring, r);
+      if (plain) { l.append(ring); return; }
       const n = box(`position:fixed;left:${r.left - 10}px;top:${r.top - 10}px;width:18px;height:18px;border-radius:50%;background:var(--accent,#4f6bed);color:var(--on-accent,#fff);font:700 11px/18px system-ui,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.25);`); // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
       n.setAttribute("data-pin", "");
       n.textContent = String(i + 1);
@@ -301,7 +307,10 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
     const el = pick(e.target);
     if (!el) return;
     const html = el.outerHTML.slice(0, 200);
-    post({ type: "pointed", kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html, add: e.shiftKey });
+    // Its one piece of text; in a row with several, the one that was pressed.
+    const texts = (n: Element) => { const w = doc.createTreeWalker(n, 4), all: string[] = []; for (let t = w.nextNode(); t; t = w.nextNode()) { const s = (t.nodeValue || "").replace(/\s+/g, " ").trim(); if (s) all.push(s); } return all; };
+    const inEl = texts(el), inAt = inEl.length > 1 && e.target instanceof Element ? texts(e.target) : inEl;
+    post({ type: "pointed", kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html, add: e.shiftKey, ...(inAt.length === 1 ? { words: inAt[0] } : {}) });
   };
   const key = (e: KeyboardEvent) => {
     if (on && e.key === "Escape") { e.preventDefault(); post({ type: "point-off" }); }
@@ -321,6 +330,7 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
       if (!on && hover && tag) { hover.style.display = "none"; tag.style.display = "none"; }
     } else if (d.type === "pins" && Array.isArray(d.paths)) {
       pins = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 3);
+      plain = d.plain === true;
       drawPins();
     } else if (d.type === "glow" && Array.isArray(d.paths)) {
       const paths = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 3);

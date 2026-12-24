@@ -56,7 +56,7 @@ export function barPlacement(pane: BarPaneRect | null | undefined, win: { w: num
 export function isOwnItem(item: PaletteItem, appId: string): boolean {
   if (item.kind === "launch") { const data = item.data as { from?: string; appId?: string } | undefined; return data?.from === "app" && data.appId === appId; }
   if (item.kind === "action") return (item.data as ActionInfo | undefined)?.appId === appId;
-  if (item.kind === "verb") return (item.data as { action?: ActionInfo } | undefined)?.action?.appId === appId;
+  if (item.kind === "verb" || item.kind === "typed") return (item.data as { action?: ActionInfo } | undefined)?.action?.appId === appId;
   return false;
 }
 

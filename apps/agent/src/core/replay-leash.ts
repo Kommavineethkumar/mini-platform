@@ -132,7 +132,7 @@ export function leashSub(r: Pick<LeashReport, "shortened"> & Partial<Pick<LeashR
   const one = r.shortened === 1;
   const first = `${one ? "It" : "They"} let a step you took back run without asking. Undo does not change this`;
   // With a line to open, the note's own button leads there; otherwise it says where to look.
-  return leashLedgerParams({ lines: r.lines ?? [] }) ? `${first}.` : `${first}; you can see ${one ? "it" : "them"} in the Trust ledger in Settings.`;
+  return leashLedgerParams({ lines: r.lines ?? [] }) ? `${first}.` : `${first}; you can see ${one ? "it" : "them"} in What you've allowed in Settings.`;
 }
 
 /**
@@ -147,4 +147,4 @@ export function leashLedgerParams(r: Pick<LeashReport, "lines"> | undefined): { 
 }
 
 /** The note's button: the ledger opens at the one line, or at the first of several (each shows its rewind there). */
-export const leashOpenLabel = (r: Pick<LeashReport, "shortened">): string => (r.shortened === 1 ? "Show it in the Trust ledger" : "Show them in the Trust ledger");
+export const leashOpenLabel = (r: Pick<LeashReport, "shortened">): string => (r.shortened === 1 ? "Show it in What you've allowed" : "Show them in What you've allowed");

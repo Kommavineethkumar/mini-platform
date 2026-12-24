@@ -307,7 +307,7 @@ describe("Ask the board, in Canvas (Labs, Trail)", () => {
 
   it("pins the question from Builder on the arrival, says so with Undo, and its replies come home as answers", async () => {
     await putOnBoard();
-    expect(l.served.get("work.feedback.canvas")?.features).toEqual(["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board"]);
+    expect(l.served.get("work.feedback.canvas")?.features).toEqual(["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"]);
     const out = (await ask()) as { ok: boolean; id: string };
     expect(out).toEqual({ ok: true, id: expect.stringMatching(/^n[0-9a-f]{16}$/) });
     const [t] = await threadsNow();

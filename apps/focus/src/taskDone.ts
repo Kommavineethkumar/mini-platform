@@ -4,15 +4,15 @@ import { boardOf, columnAt, str, type BoardColumn } from "./focusTasks";
 
 export const MOVE_ACTION = "teamboard.task.update.v1";
 
-/** Where the task stands now. `done` is the board's done column; a board with a single column has none. */
-export interface Standing { at: BoardColumn; done: BoardColumn }
+/** Where the task stands now. `done` is the board's done column; a board with a single column has none. `onBoard`: a team finishes its tasks on the board itself, so Focus only opens it. */
+export interface Standing { at: BoardColumn; done: BoardColumn; onBoard?: true }
 
 /** The task in what `teamboard.tasks.list.v1` answers, or null when it is not there or the board has no done column. */
 export function standingOf(answer: unknown, taskId: string): Standing | null {
   const board = boardOf(answer);
   const t = board?.tasks.find((x) => str(x.id) === taskId);
   const at = t && board && columnAt(board.columns, t);
-  return at && board.done ? { at, done: board.done } : null;
+  return at && board.done ? { at, done: board.done, ...(board.onBoard ? { onBoard: true as const } : {}) } : null;
 }
 
 export const isDone = (s: Standing): boolean => s.at.id === s.done.id;

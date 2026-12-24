@@ -47,8 +47,8 @@ export function pictureTypeOf(head: readonly number[] | null): PictureType | nul
 
 // Control characters, the invisible ones that turn text around, and what one of the three systems refuses in a file name.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this takes out.
-const NOT_IN_NAMES = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff<>:"|?*\\/]+/g;
-const WINDOWS_DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
+export const NOT_IN_NAMES = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff<>:"|?*\\/]+/g;
+export const WINDOWS_DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 const MAX_STEM = 100;
 
 /** A file name made from whatever a page or an app called the picture, always ending in the right extension for its kind. */

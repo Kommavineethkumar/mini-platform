@@ -50,6 +50,21 @@ export const IDEAS: readonly { place: string; ideas: Idea[] }[] = [
   ]),
 ];
 
+/** For the shared list: what comes round where people work together, before what suits a home. */
+export const SHARED_IDEAS: typeof IDEAS = [
+  group("Office", [
+    ["Empty the dishwasher", "every day"],
+    ["Wipe the whiteboards", "every week"],
+    ["Clean the coffee machine", "every week"],
+    ["Take out the recycling", "every week"],
+    ["Throw out old food from the fridge", "every week"],
+    ["Water the office plants", "every week"],
+    ["Order coffee and tea", "every 2 weeks"],
+    ["Check the first aid kit", "every 3 months"],
+  ]),
+  ...IDEAS,
+];
+
 /** The few the first screen offers. */
 export const STARTERS: readonly Idea[] = ["Change the water filter", "Wash the bed sheets", "Back up the laptop"]
   .flatMap((name) => IDEAS.flatMap((g) => g.ideas).filter((i) => i.name === name));

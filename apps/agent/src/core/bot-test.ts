@@ -73,6 +73,12 @@ export function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform 
     ask: undefined,
     askBudget: undefined,
     endTask: undefined,
+    // Real work on the person's files and skills, whoever asks for it: a sub-agent's own worktree, a command left running.
+    createWorktree: undefined,
+    saveSkill: undefined,
+    updateSkill: undefined,
+    resetSkill: undefined,
+    ...(p.bgStart ? { bgStart: async () => { throw new Error("Dry run: no background command was started."); }, bgKill: async () => { throw new Error("Dry run: no background command was stopped."); } } : {}),
     emit: () => undefined,
     invoke: async (...args: Parameters<AgentPlatform["invoke"]>) => {
       const [action, input] = args;
@@ -152,9 +158,10 @@ function stoppedOutput(base: Omit<BotTestOutput, "status" | "trace" | "proposedM
 /**
  * Run a bot once in the sandbox and report what it would do: the trigger it selects (or why none does), the steps it
  * takes, the writes it would make, how its working memory would change, the handoffs that would fire, whether its
- * triage model escalated, the test case's assertions, and what it cost. Never mutates the real bot.
+ * triage model escalated, the test case's assertions, and what it cost. Never mutates the real bot. `onRun` is given the
+ * run itself, which is kept nowhere, for a caller that judges it (core/bot-check.ts).
  */
-export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, input: BotTestInput, baseOpts: Partial<RunOptions> = {}, signal?: AbortSignal): Promise<BotTestOutput> {
+export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, input: BotTestInput, baseOpts: Partial<RunOptions> = {}, signal?: AbortSignal, onRun?: (run: Run) => void): Promise<BotTestOutput> {
   const now = () => (p.now ? p.now() : Date.now());
   const startedAt = now();
   const clone = copy(conv);
@@ -222,6 +229,7 @@ export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, in
   try {
     const r = await (await loadEngine()).runTurn(sandbox, { text: selected.renderedPrompt, conversationId: conv.id, mustExist: true, options, signal });
     run = r.run;
+    onRun?.(r.run);
     text = r.text ?? runAnswerText(r.run);
     history = r.conversation.history.slice(historyStart);
   } catch (e) {

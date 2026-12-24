@@ -115,7 +115,7 @@ export function StainKept({ c }: { c: Controller }) {
   return (
     <section ref={box} aria-label="Washes and vouches you pressed">
       <div class="menu-head" tabIndex={-1} style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>Washes and vouches you pressed</div>
-      <div class="mem-sub">Kept on this device for Stain (Labs), each for a day. They change what the Agent's card says about a value, never what Mini asks.</div>
+      <div class="mem-sub">Kept on this device for “Warn before web text is sent” (Labs), each for a day. They change what the Agent's card says about a value, never what Mini asks.</div>
       {shown.length > 0 && (
         <ul class="mem-list">
           {shown.map((e, i) => (

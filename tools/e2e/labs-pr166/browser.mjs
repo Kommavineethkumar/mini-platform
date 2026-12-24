@@ -108,7 +108,7 @@ const toLabs = async () => {
   await shellPage.locator('.sb-foot button[aria-label="Settings"]').click({ timeout: 5000 });
   await shellPage.getByRole("button", { name: "Labs", exact: true }).first().click();
   await openLabsMore(shellPage);
-  await shellPage.getByRole("switch", { name: LABS.labsXray }).waitFor({ timeout: 8000 });
+  await shellPage.getByRole("switch", { name: LABS.labsXray }).last().waitFor({ timeout: 8000 });
 };
 const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();
 const waitFor = async (what, fn, ms = 10000) => {
@@ -170,9 +170,9 @@ try {
   await check("lookagain: a page seen before says what changed, in a chip by the address; off, Reload is plain again", async () => {
     await set("labsLookAgain", true);
     await go(`${site}/article`);
-    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    await page.getByRole("button", { name: /^Reload/ }).first().click(); await frame.waitForTimeout(5000);
     version = 2;
-    await page.getByRole("button", { name: /^Look again/ }).first().click();
+    await page.getByRole("button", { name: /^Reload and show what changed/ }).first().click();
     await until("the change chip", async () => (await tid("band-changes").count()) === 1, 15000);
     assert.match((await tid("band-changes").getAttribute("aria-label")) ?? "", /Changed since/);
     await tid("band-changes").click();
@@ -180,7 +180,7 @@ try {
     await shot("lookagain");
     await set("labsLookAgain", false);
     assert.equal(await tid("band-changes").count(), 0, "the chip goes with the switch");
-    assert.equal(await page.getByRole("button", { name: /^Look again/ }).count(), 0, "Reload is not Look again any more");
+    assert.equal(await page.getByRole("button", { name: /^Reload and show what changed/ }).count(), 0, "Reload is not Look again any more");
   });
   await check("askwhere: a site's request is answered in the Browser with a for-this-task choice; off, the choice is not offered", async () => {
     await set("labsAskWhere", true);
@@ -202,9 +202,9 @@ try {
     await set("labsLookAgain", true);
     longVersion = 1;
     await go(`${site}/long`);
-    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    await page.getByRole("button", { name: /^Reload/ }).first().click(); await frame.waitForTimeout(5000);
     longVersion = 2;
-    await page.getByRole("button", { name: /^Look again/ }).first().click();
+    await page.getByRole("button", { name: /^Reload and show what changed/ }).first().click();
     await until("the change chip", async () => (await tid("band-changes").count()) === 1, 15000);
     const label = async () => (await tid("band-changes").getAttribute("aria-label")) ?? "";
         await tid("band-changes").click();
@@ -218,7 +218,7 @@ try {
     await page.keyboard.press("Escape"); await frame.waitForTimeout(500);
     // The next visit: the old baseline stayed, so the chip comes back, and the rows seen last time say Seen.
     await go(`${site}/long`);
-    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    await page.getByRole("button", { name: /^Reload/ }).first().click(); await frame.waitForTimeout(5000);
     await until("the chip on the next visit", async () => (await tid("band-changes").count()) === 1, 15000);
     assert.match(await label(), /not seen yet/, `the count is kept across visits (was: ${first})`);
     await tid("band-changes").click();
@@ -232,7 +232,7 @@ try {
     // On this visit the chip stays (what changed is still listed) but has nothing left to count; the baseline moves on.
     await until("the chip stops counting", async () => !/not seen yet/.test(await label()), 8000);
     await go(`${site}/long`);
-    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    await page.getByRole("button", { name: /^Reload/ }).first().click(); await frame.waitForTimeout(5000);
     assert.equal(await tid("band-changes").count(), 0, "the baseline moved: no chip on the next visit");
     await set("labsLookAgain", false);
     assert.equal(await tid("band-changes").count(), 0);

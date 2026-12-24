@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { criticallyDamped as sdkCurve } from "../../../../../sdk/js/src/island";
 import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
-import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, stageClip } from "./geometry";
+import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, stageClip, titleTaken } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
 import { firstTimeHere, globalShortcut, markRegistered, NO_SYSTEM_KEYS_TOLD, shortcut, watchShortcut } from "./hostState";
 import { DEFAULT_SHORTCUT } from "./shortcut";
@@ -57,6 +57,15 @@ describe("geometry", () => {
     expect(centredRoom({ left: 0, width: 390 }, { left: 108, right: 272 })).toBe(146);
     expect(centredRoom({ left: 252, width: 1188 }, { left: 420, right: 1130 })).toBe(560);
     expect(centredRoom({ left: 0, width: 390 }, { left: 220, right: 272 })).toBe(0);
+  });
+  it("gives the title what the pill leaves of the band's left half, in steps a running clock does not move", () => {
+    // Icon and margins before the title 12 px, its menu 38 px after it, a 213 px pill (106.5 px of it left of the middle).
+    const taken = titleTaken({ lead: 12, after: 38, pill: 213 });
+    expect(taken).toBe(178);
+    expect(titleTaken({ lead: 12, after: 38, pill: 210 })).toBe(taken);
+    // 1280 px with the sidebar open: the title may be 324 px, and ends clear of the pill.
+    const half = 1005 / 2;
+    expect(12 + (half - taken) + 38).toBeLessThan(half - 213 / 2);
   });
   it("keeps the docked pill between the band's buttons in a narrow window; the card below the band is not held to it", () => {
     const g = geometry({ winW: 390, winH: 800, sbw: 0, desktop: false, sidebarFull: false });

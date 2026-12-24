@@ -102,7 +102,7 @@ export const still = (s: Pick<Base, "tabId" | "url" | "visit">) => {
 /** Start Lasso on `tabId`'s page: picture the page area as it is now, then let the person drag. False when it cannot start. */
 export async function startRegionLasso(tabId: string, d: RegionDeps = live): Promise<boolean> {
   const t = tabOf(tabId);
-  if (!t || !canLassoRegion(t)) { d.note("Lasso works on web pages in your own tabs, not in private or agent tabs."); return false; }
+  if (!t || !canLassoRegion(t)) { d.note("Selecting part of a page works on web pages in your own tabs, not in private or agent tabs."); return false; }
   const bounds = d.bounds();
   if (!bounds) return false;
   const s = { tabId, url: t.url, bounds, visit: visitOf(tabId) };

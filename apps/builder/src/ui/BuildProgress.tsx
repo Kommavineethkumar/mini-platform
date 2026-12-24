@@ -1,5 +1,6 @@
 import { Button, Empty, Icon, Skeleton, Spinner } from "@mini/kit";
 import { useRef } from "preact/hooks";
+import { QUIET_LINE } from "../core/app/noAnswer";
 import { planForPeople } from "../core/app/planread";
 import { BUILD_STEPS, type BuildStep, changeWords, type StepsRead } from "../core/planSteps";
 import { useFirstLook, useTicked } from "./motion";
@@ -58,10 +59,10 @@ export function planLines(plan: string | undefined): string[] {
 
 /**
  * The stage while the first version is being made: the honest checklist and, once Builder has worked it out, what the app will
- * do, so a wrong turn is seen before the wait is over. With `press` (Labs, Steps made for each build) the checklist is the
+ * do, so a wrong turn is seen before the wait is over. `quiet`: the AI model has not answered yet, said here where the chat is not in sight. With `press` (Labs, Steps made for each build) the checklist is the
  * press: the model's own steps printing out one by one (Press.tsx).
  */
-export function BuildStage({ step, detail, plan, press }: { step?: BuildStep; detail?: string; plan?: string; press?: StepsRead }) {
+export function BuildStage({ step, detail, plan, press, quiet }: { step?: BuildStep; detail?: string; plan?: string; press?: StepsRead; quiet?: boolean }) {
   const lines = planLines(plan);
   const stage = useRef<HTMLElement>(null);
   useFirstLook(stage);
@@ -75,6 +76,7 @@ export function BuildStage({ step, detail, plan, press }: { step?: BuildStep; de
             <BuildSteps step={step} detail={detail} />
           </div>
         )}
+      {quiet && <p class="bd-build-quiet muted" role="status">{QUIET_LINE}</p>}
       {lines.length > 0 ? (
         <div class="bd-build-plan">
           <p class="bd-build-plan-h">What it will do</p>
@@ -95,9 +97,16 @@ export function BuildStage({ step, detail, plan, press }: { step?: BuildStep; de
   );
 }
 
-/** The stage with nothing to show yet and nothing running. `asked`: Builder is waiting for an answer first. `docked`: the box to ask is under the app, not in a chat beside it. */
-export function EmptyStage({ asked, docked }: { asked?: boolean; docked?: boolean }) {
+/** The stage with nothing to show yet and nothing running. `asked`: Builder is waiting for an answer first. `stopped`: the person stopped the first version. `docked`: the box to ask is under the app, not in a chat beside it. */
+export function EmptyStage({ asked, stopped, docked }: { asked?: boolean; stopped?: boolean; docked?: boolean }) {
   const where = docked ? "below" : "in the chat";
+  if (stopped && !asked) {
+    return (
+      <section class="bd-build" aria-label="Your app">
+        <Empty icon="window" title="You stopped before there was an app" sub="Your words are back in the box. Send them again, or change them first." />
+      </section>
+    );
+  }
   return (
     <section class="bd-build" aria-label="Your app">
       <Empty icon="window" title="Your app will show here" sub={asked ? `Builder has one question first. Answer it ${where}, or let Builder choose.` : `Describe it ${where}. The first version appears in this space, ready to try.`} />
@@ -138,13 +147,13 @@ export function FailedStage({ message, retry, edit }: { message: string; retry: 
  * The line over a live app while a change to it runs: the app stays usable, the line says what is happening. With `press`
  * (Labs, Steps made for each build) it is the compact press: the change's own steps, one at a time (Press.tsx).
  */
-export function StageBusy({ step, watching, press }: { step?: BuildStep; watching?: boolean; press?: StepsRead }) {
+export function StageBusy({ step, watching, press, quiet }: { step?: BuildStep; watching?: boolean; press?: StepsRead; quiet?: boolean }) {
   if (press) return <PressPill read={press} step={step} {...(watching ? { watching } : {})} />;
   const words = changeWords(step);
   return (
     <p class="bd-stage-busy" role="status">
       <Spinner size={12} />
-      <span>{words}. {watching ? "Builder marks each part it is changing below. Leave it keeps one as it is." : "The app below is the last version until the change is ready."}</span>
+      <span>{words}. {quiet ? QUIET_LINE : watching ? "Builder marks each part it is changing below. Leave it keeps one as it is." : "The app below is the last version until the change is ready."}</span>
     </p>
   );
 }

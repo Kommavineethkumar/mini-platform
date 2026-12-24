@@ -39,7 +39,7 @@ export function passwordPageUrl(site: string | undefined): string | null {
 }
 
 /**
- * Pressing step 1 in the main area would put the site where Vault is, and a hidden Vault drops the new password. So Vault
+ * Pressing step 1 in the main area would put the site where Vault is, and the person needs both on screen. So Vault
  * opens again in the side panel and is told which login to go on with: its id and when, never anything about a password.
  */
 export interface ChangeParams { changePassword: string; at: number }
@@ -55,3 +55,28 @@ export function savedId(answer: unknown): string | null {
   const a = answer as { status?: unknown; item?: { id?: unknown } } | null;
   return (a?.status === "updated" || a?.status === "unchanged" || a?.status === "created") && typeof a.item?.id === "string" ? a.item.id : null;
 }
+
+// The copy kept in the vault while a change is under way (changeFlow.ts). It is a secure note that holds the new password and
+// nothing else, so Copy in Settings, Vault gives exactly what the site asks for. A note and not a second login: a login with the
+// same site and username would make `saveLogin` ambiguous. Vault can never read it back; it is found again by its name.
+const KEPT_TAIL = "not saved on the login yet";
+const KEPT_NAME = new RegExp(`: new password(?: \\d+)?, ${KEPT_TAIL}$`);
+const clip = (text: string, max: number) => { const chars = [...text.trim()]; return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : chars.join(""); };
+/** Starts as the login does, so the two are beside each other in a list sorted by name. */
+const keptStart = (login: Item) => `${clip(login.name, 60)}${login.username?.trim() ? ` (${clip(login.username, 40)})` : ""}: new password`;
+
+/** The name for a new kept copy: numbered when an earlier one is still there, early enough to be read in a narrow list. */
+export function keptName(login: Item, items: Item[]): string {
+  const taken = new Set(items.map(item => item.name));
+  for (let n = 1; ; n++) { const name = `${keptStart(login)}${n === 1 ? "" : ` ${n}`}, ${KEPT_TAIL}`; if (!taken.has(name)) return name; }
+}
+export const isKept = (item: Item): boolean => item.kind === "note" && KEPT_NAME.test(item.name);
+/** The kept copies of this login's new passwords. None when another login has the same name and username: they could be that one's. */
+export function keptFor(login: Item, items: Item[]): Item[] {
+  if (login.kind !== "login") return [];
+  const start = keptStart(login);
+  if (items.some(other => other.id !== login.id && other.kind === "login" && keptStart(other) === start)) return [];
+  return items.filter(item => isKept(item) && item.name.replace(KEPT_NAME, ": new password") === start);
+}
+/** The login was changed after the copy was made, so the copy may be saved on it already. Any change counts: Vault cannot tell which. */
+export const changedSince = (login: Item, copy: Item): boolean => (login.updatedAt ?? 0) > (copy.updatedAt ?? Number.POSITIVE_INFINITY);

@@ -59,3 +59,17 @@ it("stays with the part of the pond that Show and Close are about", async () => 
   expect(host.querySelector("#pond-detail")).toBeNull();
   expect((document.activeElement as HTMLElement).dataset.id).toBe("webview");
 });
+
+it("can scroll a table wider than its pane, and Show all processes goes to the filter it cleared", async () => {
+  await mount();
+  await act(() => { const d = host.querySelector<HTMLDetailsElement>("details.sm-disc"); if (d) { d.open = true; d.dispatchEvent(new Event("toggle")); } });
+  await flush();
+  const wraps = () => [...host.querySelectorAll<HTMLElement>(".tbl-wrap")];
+  expect(wraps().map((w) => w.tabIndex)).toEqual([0]);
+  const filter = host.querySelector<HTMLInputElement>(".sm-filter input");
+  if (!filter) throw new Error("Missing the filter");
+  await act(async () => { filter.value = "zzzz"; filter.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press(button("Show all processes"));
+  expect(filter.value).toBe("");
+  expect(document.activeElement).toBe(filter);
+});

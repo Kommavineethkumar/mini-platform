@@ -173,7 +173,7 @@ function redactData(d: Json, whole: boolean): Json {
         return r;
       }
       const r: Json = {};
-      for (const [k, v] of Object.entries(src)) if (k !== "action" && k !== "private") r[k] = v;
+      for (const [k, v] of Object.entries(src)) if (k !== "action" && k !== "more" && k !== "private") r[k] = v;
       return r;
     });
   }

@@ -30,6 +30,8 @@ export interface AskDeps {
   explain(e: unknown): string;
   chat: { value: GlanceChat | null };
   made: { value: GlanceMade | null };
+  /** A chat with Mini was put away here; the Agent keeps it, and may not have listed it yet. Not said of a bot's chat, or on a lock. */
+  putAway?(chat: { id: string; title: string; at: number }): void;
 }
 
 export interface Asker {
@@ -59,6 +61,8 @@ const firstLine = (t: string) => (t.split("\n").find((l) => l.trim()) ?? "").rep
 
 export function createAsker(d: AskDeps): Asker {
   let conversationId = "";
+  /** The words the conversation here began with. */
+  let began = "";
   let madeId = "";
   let runId = "";
   let turnId = "";
@@ -112,8 +116,9 @@ export function createAsker(d: AskDeps): Asker {
   const askAgent = async (text: string, bot?: GlanceBot, files: readonly GlanceFile[] = []) => {
     if (d.chat.value?.busy) return;
     // Someone else is meant now: what is on screen stays in the Agent, and this starts with an empty window.
-    if (d.chat.value && d.chat.value.with?.id !== bot?.id) clearChat();
+    if (d.chat.value && d.chat.value.with?.id !== bot?.id) putAway();
     if (bot) conversationId = bot.id;
+    if (!d.chat.value) began = firstLine(text);
     const at = era, id = `run_${d.newId()}`;
     runId = id; turnId = `t_${id}`; stopping = false; before = "";
     const turns: GlanceTurn[] = [
@@ -182,7 +187,7 @@ export function createAsker(d: AskDeps): Asker {
       return text && (t.who === "you" || t.who === "mini") ? [{ id: `r_${id}_${i}`, who: t.who, text, ...(t.who === "mini" ? { state: "done" as const } : {}) }] : [];
     });
     if (!turns.length) throw new Error(ASK_WORDS.failed);
-    clearChat();
+    putAway();
     conversationId = id;
     d.chat.value = { turns: turns.slice(-GLANCE_TURNS_MAX), at: d.now(), canOpen: true };
   };
@@ -207,7 +212,12 @@ export function createAsker(d: AskDeps): Asker {
     ];
     d.chat.value = { ...chat, turns: turns.slice(-GLANCE_TURNS_MAX), at: d.now() };
   };
-  const clearChat = () => { era++; endPoll(); conversationId = ""; runId = ""; turnId = ""; stopping = false; d.chat.value = null; };
+  const clearChat = () => { era++; endPoll(); conversationId = ""; began = ""; runId = ""; turnId = ""; stopping = false; d.chat.value = null; };
+  const putAway = () => {
+    const c = d.chat.value;
+    if (c && !c.with && conversationId && began) d.putAway?.({ id: conversationId, title: began, at: c.at });
+    clearChat();
+  };
   const clearMade = () => { madeEra++; madeId = ""; d.made.value = null; };
   return {
     ask(to, text, bot, files) { if (to === "agent") void askAgent(text, bot, files); else void make(to, text); },
@@ -221,7 +231,7 @@ export function createAsker(d: AskDeps): Asker {
     },
     resume,
     steer,
-    clearChat() { if (!d.chat.value?.busy) clearChat(); },
+    clearChat() { if (!d.chat.value?.busy) putAway(); },
     clearMade() { if (!d.made.value?.busy) clearMade(); },
     forget() { clearChat(); clearMade(); },
     chatPlace: () => (conversationId ? { conversationId } : null),

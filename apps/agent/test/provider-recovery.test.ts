@@ -170,3 +170,20 @@ it("allows a bot to use a child's completed provider reply and release its claim
   expect(result.botAcknowledged).toBe(true);
   expect(await p.store.get(K.lock("bot"))).toBeUndefined();
 });
+
+it("asks again by itself for a reply an ordinary model lost, but not one of an outside agent", async () => {
+  for (const [provider, asks] of [["anthropic", 0], ["acp_claude", 1]] as const) {
+    const { p, runId, store } = await lostTurn(async () => {}, true);
+    const run = await store.getRun(runId);
+    if (!run?.resume?.providerAttempt) throw new Error("Expected a dispatched attempt");
+    run.resume.providerAttempt.provider = provider;
+    await p.store.set(K.run(runId), run);
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.complete = FakePlatform.prototype.complete;
+    p.requests = [];
+    p.script = [[text("Here it is."), done()]];
+    const result = await resumeRun(p, runId);
+    expect(result.text).toBe("Here it is.");
+    expect(p.asked).toHaveLength(asks);
+  }
+});

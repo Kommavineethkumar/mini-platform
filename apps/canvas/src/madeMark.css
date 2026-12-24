@@ -4,7 +4,7 @@
    drops in, and with reduced motion or in a hidden frame it simply appears. */
 .canvas-app .made-mark {
   position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 18rem; margin-top: var(--sp-1);
-  padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-xl); background: var(--mat-thin, var(--pop));
+  padding: calc(var(--sp-05) + 1px) calc(var(--sp-15) + 1px); border: 0; border-radius: var(--r-xl); background: var(--mat-thin, var(--pop)); box-shadow: var(--pill-shadow);
   -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter);
   color: var(--muted); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; pointer-events: auto;
   transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
@@ -21,3 +21,6 @@
 :root[data-motion="reduced"] .canvas-app .made-mark, :root[data-frame-hidden] .canvas-app .made-mark { transition: none; animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app .made-mark { transition: none; animation: none; } }
 @media print { .canvas-app .made-pins { display: none; } }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .canvas-app .made-mark { border: 1px solid CanvasText; } }

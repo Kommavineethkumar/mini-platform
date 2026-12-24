@@ -13,7 +13,7 @@ import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { denialTarget, readDenial } from "./denial";
 import { DenialCard } from "./DenialCard";
 import { useKeepPlace } from "./keepPlace";
-import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
+import { fallbackIcon, iconSource, isLineIcon, svgDataUrl } from "./svg";
 import "./pages.css";
 import "./techDetails.css";
 
@@ -27,7 +27,9 @@ export function Page({ children, ownFocus }: { children?: ComponentChildren; /**
 /** Scrolling content column. */
 export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }: { children?: ComponentChildren; max?: number; pad?: string; gap?: number }) {
   return (
-    <div data-page-scroll="" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+    // Positioned, so what is placed out of the flow inside (the lines only a screen reader hears) scrolls with the page. Else it made the
+    // page under this one taller than its pane, and a jump to a row near the end slid the whole page up, leaving an empty band.
+    <div data-page-scroll="" style={{ position: "relative", flex: 1, minHeight: 0, overflow: "auto" }}>
       <div style={{ maxWidth: max, margin: "0 auto", padding: pad, display: "flex", flexDirection: "column", gap }}>{children}</div>
     </div>
   );
@@ -549,15 +551,19 @@ function usePackLayers(appId: string | undefined, wanted: boolean): readonly str
  * files are the shell's own, and at 28 px or more the icon parts its layers on hover and focus (the kit's IconStack).
  * Otherwise the package's icon, validated as a safe SVG data URL (see svg.ts) and drawn via <img>, in one piece.
  */
-export function AppIcon({ icon, appId, name, category, size = 40 }: { icon?: string; appId?: string; name?: string; category?: string; size?: number }) {
-  const packed = appId ? packIcon(appId) : undefined;
+export function AppIcon({ icon, appId, packId = appId, name, category, size = 40 }: { icon?: string; appId?: string; /** The id of an app that is not installed: the icon pack may draw it, the host has no icon to give. */ packId?: string; name?: string; category?: string; size?: number }) {
+  const packed = packId ? packIcon(packId) : undefined;
   const inline = packed ? undefined : iconSource(icon);
   const remote = packed ? undefined : inline?.kind === "url" ? inline.url : !inline && appId ? api.iconUrl(appId) : undefined;
   const fetched = useIconData(remote);
   const src = packed ?? (inline?.kind === "data" ? inline.url : fetched ?? undefined);
-  const layers = usePackLayers(appId, !!packed && size >= ICON_STACK_MIN);
+  const layers = usePackLayers(packId, !!packed && size >= ICON_STACK_MIN);
   const radius = Math.round(size * 0.225);
   if (packed && size >= ICON_STACK_MIN) return <IconStack flat={packed} layers={layers} size={size} />;
+  if (src && !packed && isLineIcon(src)) {
+    const mask = `url("${src}") center / contain no-repeat`;
+    return <span aria-hidden="true" class="mini-app-icon" style={{ width: size, height: size, display: "inline-block", background: "currentColor", WebkitMask: mask, mask } as JSX.CSSProperties} />;
+  }
   if (src) {
     return (
       <img

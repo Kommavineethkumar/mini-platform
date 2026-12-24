@@ -18,6 +18,7 @@ const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Erro
 const T = (a: string, b = "") => `Costs\n\n| Item | Who |\n| --- | --- |\n| ${a} | ${b} |\n\nAfter`;
 
 describe("finding the table and the cell", () => {
+  it("a note that starts with an empty line is read to its start, and no further", () => { expect(spot("\na | b^ | c")).toBeNull(); expect(spot("\n| a | b^ |\n| --- | --- |")?.col).toBe(1); });
   it("knows the row and the column, the ruled line, and the words", () => {
     expect(spot(T("Br^ead", "Theo"))).toMatchObject({ row: 1, col: 0, onRule: false });
     expect(spot(T("Bread", "Theo^"))).toMatchObject({ row: 1, col: 1, table: { rows: [["Item", "Who"], ["Bread", "Theo"]] } });

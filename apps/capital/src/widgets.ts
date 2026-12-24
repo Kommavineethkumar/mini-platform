@@ -16,10 +16,13 @@ const span = (min: number) => (min < 60 ? `${min} min` : min % 60 ? `${Math.floo
 /** Tick an hour off as done. It keeps no ratings, so none are made up; opening the hour first is how to give them. */
 const done = (id: string): WidgetAction => ({ id: "capital.hour.done.v1", label: "Done", icon: "check", input: { id }, done: "Hour closed", undo: { id: "capital.hour.reopen.v1", input: { id } } });
 
+/** "16:00", on the device's own clock. */
+const clock = (ms: number): string => { const at = new Date(ms); return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`; };
+
 /** The start of the next hour to plan: when the one running now ends, else now. None once that is tomorrow. */
 export function nextStart(liveStart: number | null, now: number): { date: string; startTime: string } | null {
   const at = new Date(liveStart === null ? now : liveStart + HOUR_MS), date = dayOf(at);
-  return date === dayOf(new Date(now)) ? { date, startTime: `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` } : null;
+  return date === dayOf(new Date(now)) ? { date, startTime: clock(at.getTime()) } : null;
 }
 
 export function nextHourWidget(hours: Row[], backlog: Row[], now: number): WidgetData {
@@ -35,7 +38,7 @@ export function nextHourWidget(hours: Row[], backlog: Row[], now: number): Widge
   // Nothing on the plan: what is on the backlog and fits in an hour is one press away.
   const fits = live || ahead.length || !plan ? [] : filterBacklog(backlog, "60", "All").slice(0, 3);
   const rows: WidgetItem[] = [
-    ...(live ? [{ id: live.hour.id, title: line(live.hour.intention, "This hour"), subtitle: `Now · ${live.remaining} min left`, tint: "accent" as const, action: done(live.hour.id), open: open(live.hour.id) }] : []),
+    ...(live && liveStart !== null ? [{ id: live.hour.id, title: line(live.hour.intention, "This hour"), subtitle: `Now, until ${clock(liveStart + HOUR_MS)}`, tint: "accent" as const, action: done(live.hour.id), open: open(live.hour.id) }] : []),
     ...ahead.slice(0, 3).map(({ h, at }) => ({ id: h.id, title: line(h.intention, "Planned hour"), subtitle: `${String(h.startTime)} · in ${span(Math.max(1, Math.round((at - now) / 60_000)))}`, icon: "clock", open: open() })),
     ...over.slice(-3).reverse().map(({ h }) => ({ id: h.id, title: line(h.intention, "Planned hour"), subtitle: `${String(h.startTime)} · Over, not closed yet`, tint: "warn" as const, action: done(h.id), open: open(h.id) })),
     ...fits.map((b) => ({ id: b.id, title: line(b.title, "Opportunity"), subtitle: `From your backlog · ${span(Number(b.minutes) || 60)}`, icon: "flag",
@@ -44,6 +47,8 @@ export function nextHourWidget(hours: Row[], backlog: Row[], now: number): Widge
   const next = ahead[0], wait = next ? Math.max(1, Math.round((next.at - now) / 60_000)) : 0;
   const base = {
     title, updatedAt: now, private: true, footer: { text: "Open Capital", open: open() },
+    // Mini counts the figure down by itself: to the end of the hour that is on, else to the start of the next one.
+    ...(liveStart !== null ? { endsAt: liveStart + HOUR_MS } : next ? { endsAt: next.at } : {}),
     ...(plan ? { add: { id: "capital.hour.plan.v1", label: live ? "Plan the hour after this" : "Plan an hour from now", field: "intention", placeholder: live ? "Then what?" : "What is the next hour for?", input: plan, done: `Planned for ${plan.startTime}` } } : {}),
     glance: live ? { text: `${live.remaining} min left`, icon: "clock", tint: "accent" as const } : next ? { text: `Next in ${span(wait)}`, icon: "clock" } : over.length ? { text: `${over.length} to close`, icon: "clock", tint: "warn" as const } : { text: "Nothing planned", icon: "clock" },
   };

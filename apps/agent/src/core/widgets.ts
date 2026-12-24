@@ -36,8 +36,8 @@ const noAvatars: AvatarLookup = () => undefined;
 const GLYPH_MAX = 16;
 
 /**
- * What a row sends of a bot's look (`BotRuntimeState.look`, the one the bots list sends too): the seed, and a hue and a
- * glyph only when it has them. Never the picture. Nothing when there is no usable seed, so no row has a face without one.
+ * What a row sends of a bot's look (`BotRuntimeState.look`, the one the bots list sends too): the seed, and a hue, a
+ * glyph and an icon only when it has them. Never the picture. Nothing when there is no usable seed, so no row has a face without one.
  */
 export function avatarOfLook(look: BotRuntimeState["look"], fallbackSeed: string): WidgetAvatar | undefined {
   const seed = look?.seed || fallbackSeed;
@@ -48,6 +48,7 @@ export function avatarOfLook(look: BotRuntimeState["look"], fallbackSeed: string
     seed,
     ...(typeof hue === "number" && Number.isInteger(hue) && hue >= 0 && hue < BOT_HUES ? { hue } : {}),
     ...(glyph && Array.from(glyph).length <= GLYPH_MAX ? { glyph } : {}),
+    ...(look?.icon ? { icon: look.icon } : {}),
   };
 }
 
@@ -150,7 +151,10 @@ function lapses(s: Step, now: number): string {
  * Everything a waiting run waits for: a question, an action to allow, or something in its chat (a budget to agree to). What runs
  * out first is on top, then the longest wait. A row leads to where the whole request is shown; nothing is decided here.
  */
-export function needsYouWidget(waiting: Run[], input: { limit?: number } | undefined, now = Date.now(), avatarOf: AvatarLookup = noAvatars): AgentWidget {
+/** Something a bot brought its person by itself, still open (core/bot-updates.ts). */
+export interface BroughtRow { botId: string; bot: string; id: string; title: string; at: number }
+
+export function needsYouWidget(waiting: Run[], input: { limit?: number } | undefined, now = Date.now(), avatarOf: AvatarLookup = noAvatars, brought: readonly BroughtRow[] = []): AgentWidget {
   const limit = clampInt(input?.limit, 5, 1, 20);
   const face = (r: Run) => withAvatar((r.rootConversationId && avatarOf(r.rootConversationId)) || avatarOf(r.conversationId));
   const rows = waiting.filter((r) => r.status === "waiting").flatMap((r) => {
@@ -163,11 +167,17 @@ export function needsYouWidget(waiting: Run[], input: { limit?: number } | undef
       until: s.requestExpiresAt ?? Infinity, at: s.startedAt,
       item: {
         id: s.request ?? s.id, title: line(s.ask?.prompt || s.title, 140), subtitle: [lapses(s, now), line(name, 60)].filter(Boolean).join(" · "), badge: s.ask ? "Answer" : "Decide",
-        tint: "warn" as const, time: s.startedAt, icon: "hand", ...face(r),
+        // No time beside the badge: a small card needs that room for the question.
+        tint: "warn" as const, icon: "hand", ...face(r),
         open: s.request ? { app: "core", view: "requests", params: { id: s.request } } : chatOf(r.conversationId),
       },
     }));
   }).sort((a, b) => (a.until === b.until ? a.at - b.at : a.until - b.until));
+  // what a bot found comes after what stands still without an answer, newest first; it opens where it can be read whole
+  rows.push(...[...brought].sort((a, b) => b.at - a.at).map((u) => ({
+    until: Infinity, at: u.at,
+    item: { id: u.id, title: line(u.title, 140), subtitle: line(`${u.bot} found this`, 80), badge: "Read", tint: "warn" as const, icon: "agent", ...withAvatar(avatarOf(u.botId)), open: chatOf(u.botId) },
+  })));
   if (!rows.length) return { kind: "empty", title: "Needs you", updatedAt: now, empty: { text: "Nothing is waiting for you." }, glance: { text: "Nothing waiting", icon: "check" } };
   return {
     kind: "list", title: "Needs you", updatedAt: now, value: rows.length, subtitle: "waiting",
@@ -211,7 +221,7 @@ function botWords(b: FleetBot): { badge: string; tint: Tint; subtitle: string } 
 export function botsWidget(bots: readonly FleetBot[], input: { limit?: number } | undefined, now = Date.now()): AgentWidget {
   const limit = clampInt(input?.limit, 5, 1, 20);
   const agent = { app: APP_ID, view: "main" };
-  if (!bots.length) return { kind: "empty", title: "Bots", updatedAt: now, empty: { text: "No bots yet. A bot does a job for you by itself. Make one in Bot Studio." }, footer: { text: "Open the Agent", open: agent }, glance: { text: "No bots yet", icon: "agent" } };
+  if (!bots.length) return { kind: "empty", title: "Bots", updatedAt: now, empty: { text: "No bots yet. A bot does a job for you by itself. Make one in Bots." }, footer: { text: "Open the Agent", open: agent }, glance: { text: "No bots yet", icon: "agent" } };
   const list = [...bots].sort((a, b) => botRank(a) - botRank(b) || b.updatedAt - a.updatedAt);
   const attention = list.filter(needsAttention).length;
   const active = list.filter((b) => b.enabled && !b.paused).length;

@@ -55,7 +55,7 @@ const order = () => rows().map((r) => r.id);
 const said = () => root.querySelector('[role="status"].tl-said')?.textContent ?? "";
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 const tab = (text: string) => must([...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === text));
-const search = (q: string) => act(() => { const el = must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]')); el.value = q; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const search = (q: string) => act(() => { const el = must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]')); el.value = q; el.dispatchEvent(new Event("input", { bubbles: true })); });
 
 describe("filter the Trust ledger by source", () => {
   it("shows only the picked source's lines, says so, and goes back to all", async () => {
@@ -67,7 +67,7 @@ describe("filter the Trust ledger by source", () => {
     expect(must(sourceList()).value).toBe("task");
     expect(order()).toEqual(["tl-line-req_t1", "tl-line-req_t2"]);
     expect(rows().every((r) => r.querySelector(".tl-chip")?.textContent === "Task")).toBe(true);
-    expect(said()).toBe("Showing 2 yeses marked Task.");
+    expect(said()).toBe("Showing 2 permissions marked Task.");
     // The Pi row belongs to no source, so it goes with a pick.
     expect(root.querySelector("li.tl-row.static")).toBeNull();
     pick("all");
@@ -97,11 +97,11 @@ describe("filter the Trust ledger by source", () => {
     await mount();
     pick("task");
     await flush();
-    act(() => { tab("Blocks").click(); });
+    act(() => { tab("Blocked").click(); });
     await flush();
     expect(rows()).toHaveLength(0);
     expect(options()).toEqual(["All sources", "You (1)", "Task (0)"]);
-    expect(root.querySelector(".tl-elsewhere")?.textContent).toContain("Nothing under Blocks is marked Task.");
+    expect(root.querySelector(".tl-elsewhere")?.textContent).toContain("Nothing under Blocked is marked Task.");
     act(() => { must(button("Show all sources")).click(); });
     await flush(); await flush();
     expect(order()).toEqual(["tl-line-rule_b1"]);
@@ -117,11 +117,11 @@ describe("filter the Trust ledger by source", () => {
     await flush();
     search("mini-docs");
     await flush();
-    expect(root.querySelector(".tl-elsewhere")?.textContent).toContain("Nothing marked Task under Yeses matches “mini-docs”.");
+    expect(root.querySelector(".tl-elsewhere")?.textContent).toContain("Nothing marked Task under Allowed matches “mini-docs”.");
     act(() => { must(button("Show all sources")).click(); });
     await flush(); await flush();
     expect(order()).toEqual(["tl-line-rule_r1"]);
-    expect(must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]')).value).toBe("mini-docs");
+    expect(must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]')).value).toBe("mini-docs");
     expect(document.activeElement).toBe(rows()[0]);
   });
 
@@ -156,10 +156,10 @@ describe("the words for a pick with no match, while the person types", () => {
     const heard = () => root.querySelector(".tl-elsewhere-said")?.textContent ?? "";
     search("mini-docs");
     await flush();
-    expect(root.querySelector(".tl-elsewhere")?.textContent).toContain("Nothing marked Task under Yeses matches “mini-docs”.");
+    expect(root.querySelector(".tl-elsewhere")?.textContent).toContain("Nothing marked Task under Allowed matches “mini-docs”.");
     expect(heard()).toBe("");
     await flush(SUMMARY_SAY_MS + 50);
-    expect(heard()).toBe("Nothing marked Task under Yeses matches “mini-docs”.");
+    expect(heard()).toBe("Nothing marked Task under Allowed matches “mini-docs”.");
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
   });

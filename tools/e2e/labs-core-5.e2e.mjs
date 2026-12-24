@@ -112,7 +112,7 @@ const quickStyle = async (open) => {
 };
 const inviteForm = async () => {
   await settings("Accounts and organisations");
-  await page.getByRole("button", { name: "Connect a portal", exact: true }).first().click();
+  await page.getByRole("button", { name: "Join an organisation", exact: true }).first().click();
   await page.locator('[aria-label="How to connect"]').getByText("I have an invite", { exact: true }).click();
   await page.locator('input[name="invite"]').fill(INVITE);
   await page.locator('input[name="name"]').fill("Ana Ruiz");
@@ -339,7 +339,7 @@ try {
   // ------------------------------------------------------------------ lanes
   await check("lanes: a room can be shown as lanes; off puts the room's list back", async () => {
     await settings("Look");
-    await page.locator('[aria-label="Sidebar layout"]').getByText("Rooms", { exact: true }).click();
+    await page.locator('select[aria-label="Sidebar layout"]').selectOption({ label: "Rooms" });
     await page.getByRole("button", { name: "Save as room" }).click();
     await wait(600);
     if (await count(".rm-rename, input.rm-rename")) await page.keyboard.press("Enter");

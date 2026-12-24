@@ -36,6 +36,12 @@ export function findSpans(text: string, query: string, limit = MAX_FOUND): [numb
 /** The next one to stand on, round and round: past the last comes the first. */
 export const stepTo = (at: number, by: number, count: number): number => count > 0 ? (((at + by) % count) + count) % count : 0;
 
+/** The next part with a match in it, from `at` on or back and round: `at` itself when it is the only one, -1 when there is none. */
+export function partWith(each: readonly number[], at: number, by: number): number {
+  for (let i = 1; i <= each.length; i++) { const part = stepTo(at, by * i, each.length); if (each[part]) return part; }
+  return -1;
+}
+
 /** "3 of 14", "No matches": what the bar says beside the words. Empty while nothing is typed. */
 export function foundWords(query: string, at: number, count: number): string {
   if (!query.trim()) return "";

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { DataProtectionStatus } from "../../api/client";
 import {
-  advance, backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, idleLabel, levelNote, lockDecision, CLEAR_RANGES, clearSince, clearTitle, restoreRows, restoreSummary, sizeLabel, storeName, ownerCheckFirst, ownerCheckHelp, unlockHint, unlockText, SLEEP_GAP_MS, TICK_MS,
+  advance, backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, idleLabel, levelNote, lockDecision, CLEAR_RANGES, clearSince, clearTitle, sizeLabel, storeName, ownerCheckFirst, ownerCheckHelp, unlockHint, unlockText, SLEEP_GAP_MS, TICK_MS,
 } from "../settings/privacyModel";
 
 type S = Pick<DataProtectionStatus, "state" | "reason" | "unlockedBy" | "keystore" | "hasOsSlot">;
@@ -109,11 +109,6 @@ describe("backup helpers", () => {
     expect(backupNeeds({ version: 1, createdAt: 0, wrap: "passphrase", producer: "mini 0.1.0" })).toContain("passphrase");
     expect(backupNeeds({ version: 1, createdAt: 0, wrap: "recovery", recoveryFingerprint: "1CE1-6CFB", producer: "mini 0.1.0" })).toContain("key check 1CE1-6CFB");
   });
-  it("sums up a restore in one sentence", () => {
-    expect(restoreSummary({ kv: { restored: 3, skipped: 1 }, history: { restored: 2, skipped: 0 }, vault: { restored: 1, skipped: 0 } })).toBe("Added 3 items, 2 history entries, 1 vault items. 1 already here and left as they are.");
-    expect(restoreSummary({ kv: { restored: 0, skipped: 4 } })).toBe("Nothing new was added. 4 already here and left as they are.");
-    expect(restoreSummary({})).toBe("Nothing new was added.");
-  });
   it("formats sizes", () => {
     expect(sizeLabel(900)).toBe("900 bytes");
     expect(sizeLabel(2048)).toBe("2.0 KB");
@@ -136,17 +131,5 @@ describe("Delete browsing data reaches back as far as the chosen range", () => {
     expect(CLEAR_RANGES.map((r) => r.label)).toEqual(["Last hour", "Last day", "Last 7 days", "All time"]);
     expect(clearTitle("all")).toBe("Delete all browsing history?");
     expect(clearTitle("week")).toBe("Delete browsing history from the last 7 days?");
-  });
-});
-
-describe("the restore report counts what was added, skipped and changed", () => {
-  it("adds up every section and never reports a change", () => {
-    const rows = restoreRows({ kv: { restored: 3, skipped: 2 }, history: { restored: 41, skipped: 7 }, vault: { restored: 0, skipped: 0 } });
-    expect(rows).toEqual([
-      { label: "Added", detail: "3 items, 41 history entries", count: "+44" },
-      { label: "Skipped", detail: "Already here with the same id", count: "9" },
-      { label: "Changed", detail: "Nothing was overwritten", count: "0" },
-    ]);
-    expect(restoreRows({})[0]).toEqual({ label: "Added", detail: "Nothing new", count: "0" });
   });
 });

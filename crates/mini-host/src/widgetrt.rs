@@ -532,6 +532,9 @@ impl HostEnv for SurfaceEnv {
     fn personal_workspace_unbound(&self, c: &Context) -> bool {
         self.inner.personal_workspace_unbound(c)
     }
+    fn downloads_dir(&self) -> Option<std::path::PathBuf> {
+        self.inner.downloads_dir()
+    }
     fn emit(&self, event: Event) {
         self.inner.emit(event)
     }

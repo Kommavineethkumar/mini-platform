@@ -28,8 +28,8 @@ export function PlatformTools({ navigate, row }: { navigate: PageProps["navigate
         control={!status && words.button ? <Button kind="primary" onClick={open}>{words.button}</Button> : undefined} />
       {!status && state === "on" && <>
         <MoreOptions name="agent-abilities" summary="Show what agents can do" open={row === ABILITIES_LIST_ROW}>
-          <ul data-setting="agent-abilities-list" data-testid="agent-abilities-list" style={{ margin: "var(--sp-2) 0 var(--sp-3)", paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>
-            {abilities.map((a) => <li key={a.id} title={a.exact} style={{ padding: "var(--sp-05) 0" }}><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.title}</b> <span class="muted">{a.sentence}</span></li>)}
+          <ul data-setting="agent-abilities-list" data-testid="agent-abilities-list" class="set-terms">
+            {abilities.map((a) => <li key={a.id} title={a.exact}><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.title}</b> <span class="muted">{a.sentence}</span></li>)}
           </ul>
         </MoreOptions>
         <Setting id="agent-abilities-rules" title="Mini asks first" sub={ASKS_FIRST}

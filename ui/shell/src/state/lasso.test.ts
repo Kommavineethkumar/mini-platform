@@ -19,7 +19,7 @@ const ok = (output: unknown): InvokeResponse => ({ status: "ok", output, invocat
 
 function deps(over: Partial<LassoDeps> = {}): LassoDeps & { [k in "copy" | "toast" | "openUrl" | "sendIntent" | "invoke" | "agentInstalled"]: ReturnType<typeof vi.fn> } {
   return {
-    copy: vi.fn(async () => {}), toast: vi.fn(), openUrl: vi.fn(() => true), sendIntent: vi.fn(async () => ({ ok: true })),
+    copy: vi.fn(async () => {}), toast: vi.fn(), openUrl: vi.fn(() => true), sendIntent: vi.fn(async () => ({ ok: true })), words: vi.fn(async () => null),
     invoke: vi.fn(async () => ok({ text: "An answer", conversationId: "c1", status: "done" })), agentInstalled: vi.fn(() => true), timeoutMs: 1000, ...over,
   } as never;
 }
@@ -218,6 +218,34 @@ describe("runLasso", () => {
     await runLasso(act("save-note"), d);
     expect(d.sendIntent).toHaveBeenCalledWith("dev.mini.notes", "share.text", { text: "Hello brave world", title: "A page", sourceTitle: "A page", url: "https://example.com/a", app: "Notes" }, "dev.mini.notes/view:capture");
     expect(lassoSelection.value).toBeNull();
+  });
+  it("Send to… always asks which app, with the words and where they came from", async () => {
+    const d = deps();
+    await runLasso(act("send-to"), d);
+    expect(d.sendIntent).toHaveBeenCalledExactlyOnceWith("dev.mini.notes", "share.text", { text: "Hello brave world", title: "A page", sourceTitle: "A page", url: "https://example.com/a", app: "Notes" }, undefined, undefined, undefined, true);
+    expect(lassoSelection.value).toBeNull();
+  });
+  it("Send to… sends the words as their app keeps them, with the way back, and the plain ones when it has nothing to say", async () => {
+    setLassoSelection(sel({ item: "n1" }));
+    const own = { text: "- [ ] Hello **brave** world", title: "Trip", back: { view: "main", params: { noteId: "a" } } };
+    const d = deps({ words: vi.fn(async () => own) });
+    await runLasso(act("send-to"), d);
+    expect(d.words).toHaveBeenCalledExactlyOnceWith("n1", "dev.mini.notes");
+    expect(d.sendIntent).toHaveBeenCalledExactlyOnceWith("dev.mini.notes", "share.text", { ...own, url: "https://example.com/a", app: "Notes" }, undefined, "n1", undefined, true);
+    setLassoSelection(sel({ item: "n1" }));
+    const quiet = deps({ words: vi.fn(async () => { throw new Error("gone"); }) });
+    await runLasso(act("send-to"), quiet);
+    expect(quiet.sendIntent.mock.calls[0]?.[2]).toMatchObject({ text: "Hello brave world", title: "A page" });
+  });
+  it("asks no app for its words before Send to… is pressed, and sends nothing when the card was closed meanwhile", async () => {
+    setLassoSelection(sel({ item: "n1" }));
+    const d = deps({ words: vi.fn(async () => { closeLasso(); return null; }) });
+    await runLasso(act("save-note"), d);
+    expect(d.words).not.toHaveBeenCalled();
+    setLassoSelection(sel({ item: "n1" }));
+    d.sendIntent.mockClear();
+    await runLasso(act("send-to"), d);
+    expect(d.sendIntent).not.toHaveBeenCalled();
   });
   it("Save to Notes never makes a title up from the text", async () => {
     setLassoSelection(sel({ url: undefined, title: undefined }));

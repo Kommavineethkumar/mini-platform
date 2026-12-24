@@ -9,7 +9,7 @@ import type { Actions } from "./worker";
 const actions = mini.typed<Actions>();
 export const explain = (e: unknown): string => (e as { message?: string } | null)?.message || "Mini did not answer. Try again.";
 
-export interface Lists { date: string; habits: HabitView[]; stopped: HabitView[] }
+export interface Lists { date: string; habits: HabitView[]; stopped: HabitView[]; /** How many can still be brought back. */ deleted: number }
 type Input<K extends keyof Actions> = Actions[K]["input"];
 /** The actions that change one habit and answer it as it is now. */
 type Change = "habits.tick.v1" | "habits.skip.v1" | "habits.update.v1";

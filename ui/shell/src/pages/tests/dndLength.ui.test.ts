@@ -28,7 +28,7 @@ beforeEach(async () => {
   vi.spyOn(api, "proactive").mockResolvedValue({ dnd: false, policy: { allowed: true }, apps: [] } as never);
   vi.spyOn(api, "saveCoreSettings").mockImplementation(async (s: Record<string, unknown>) => { saved.push(s); return {} as never; });
   applyProactiveSettings({});
-  await act(() => { render(h(TopbarAlerts, {}), root); });
+  await act(() => { render(h(TopbarAlerts, { toast: vi.fn() }), root); });
   await settle();
 });
 afterEach(() => {

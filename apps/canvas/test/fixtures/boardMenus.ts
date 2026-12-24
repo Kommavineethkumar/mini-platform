@@ -87,10 +87,13 @@ export async function pickShape(label: string, root: ParentNode = document): Pro
   await settle();
 }
 
-/** Opens Arrange for the selection and returns the row with these words. */
+/** Opens Arrange for the selection, shows the rows behind "More…" when asked, and returns the row with these words. */
 export async function arrangeRow(label: string, root: ParentNode = document): Promise<HTMLButtonElement | null> {
+  const found = () => menuRows("Arrange selected shapes").find((b) => rowLabel(b) === label) ?? null;
   await openFrom(root, "Arrange", "Arrange selected shapes");
-  return menuRows("Arrange selected shapes").find((b) => rowLabel(b) === label) ?? null;
+  const fold = menuRows("Arrange selected shapes").find((b) => rowLabel(b) === "More…");
+  if (!found() && fold) await act(async () => { fold.click(); });
+  return found();
 }
 
 /**

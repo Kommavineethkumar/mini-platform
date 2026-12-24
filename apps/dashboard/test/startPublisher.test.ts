@@ -80,10 +80,11 @@ describe("watchStart", () => {
   });
 
   const activity = (over: Partial<Instance> = {}): Instance => ({ id: "act", ref: { t: "builtin", id: "activity" }, size: "m", ...over });
-  const rows = [
+  const log = [
     { id: "r1", at: Date.now() - 60_000, appId: "dev.mini.notes", kind: "action", summary: "dev.mini.notes: Made a note", result: "ok", actorKind: "user" },
     { id: "r2", at: Date.now() - 120_000, kind: "action", summary: "Ran a task", result: "ok", actorKind: "agent" },
   ];
+  const rows = { log, rows: [{ id: "n1", at: Date.now(), title: "A note only the Dashboard names", what: "Written in Notes", open: { app: "dev.mini.notes" } }] };
 
   it("gives a row for a default Dashboard: its Recent activity, in its own place among the built-ins", async () => {
     const builtin = (id: string, size: Instance["size"] = "m"): Instance => ({ id, ref: { t: "builtin", id }, size });
@@ -99,6 +100,7 @@ describe("watchStart", () => {
     expect(note.widgets[0]).toMatchObject({ title: "Recent activity", privacy: "private" });
     expect(note.widgets[0]?.data.kind).toBe("list");
     expect(note.widgets[0]?.data.items.map((i) => i.title)).toEqual(["Made a note", "Ran a task"]);
+    expect(JSON.stringify(note)).not.toContain("only the Dashboard names");
   });
 
   it("keeps the Dashboard's order: Recent activity first when it is first, app widgets after it", async () => {
@@ -110,7 +112,7 @@ describe("watchStart", () => {
   });
 
   it("leaves out Recent activity when it has nothing to say, and when it is still loading it does not blank the note", async () => {
-    const f = fake([activity(), app("a")], { act: { status: "ok", data: [], at: Date.now() } as unknown as WState, a: ok(metric(1)) });
+    const f = fake([activity(), app("a")], { act: { status: "ok", data: { log: [], rows: [] }, at: Date.now() } as unknown as WState, a: ok(metric(1)) });
     const { set } = setup(f);
     await vi.advanceTimersByTimeAsync(150);
     const note = (set.mock.calls[0] as unknown as [string, { widgets: { id: string }[] }])[1];

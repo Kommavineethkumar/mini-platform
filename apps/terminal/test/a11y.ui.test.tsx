@@ -55,6 +55,7 @@ it("offers to put the output where a screen reader can read it, and turns xterm'
   await mount();
   const button = () => [...root.querySelectorAll<HTMLElement>("main > button")].find((b) => b.textContent === "Let a screen reader read the terminal output");
   expect(button()?.getAttribute("aria-pressed")).toBe("false");
+  expect(button()?.tabIndex).toBe(0); // a reader that follows Tab comes to it first
   await act(async () => { button()?.click(); });
   expect(button()?.getAttribute("aria-pressed")).toBe("true");
   expect(fx.apply.mock.lastCall?.[0]).toMatchObject({ screenReader: true });

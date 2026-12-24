@@ -28,7 +28,7 @@ export function noteItem(n: Found): LauncherItem {
     ...(subtitle ? { subtitle } : {}),
     icon: n.pinned ? "pin" : "note",
     tags: [...(n.kind === "note" ? [] : [{ text: KIND_LABEL[n.kind] }]), ...tagsOf(n.text, 2).map((t) => ({ text: `#${t}` }))],
-    detail: { text: text.length > DETAIL_MAX ? `${text.slice(0, DETAIL_MAX)}…` : text, facts: [{ label: "Edited", value: new Date(n.updatedAt).toISOString().slice(0, 10) }] },
+    detail: { markdown: text.length > DETAIL_MAX ? `${text.slice(0, DETAIL_MAX)}…` : text, facts: [{ label: "Edited", value: new Date(n.updatedAt).toISOString().slice(0, 10) }] },
     actions: [
       { do: "open", title: "Open note", icon: "note", view: "main", params: { noteId: n.id } },
       ...withText,
@@ -41,6 +41,6 @@ export function noteItem(n: Found): LauncherItem {
 export function searchScreen(notes: readonly Found[], query: string): LauncherAnswer {
   return {
     screen: "list", placeholder: "Search notes", search: "app", items: notes.map(noteItem),
-    empty: query ? { title: "No notes match", text: "Try fewer words." } : { title: "No notes yet", text: "Save a quick note to start." },
+    empty: query ? { title: "No notes match", text: "Try fewer words.", icon: "search" } : { title: "No notes yet", text: "What you write in Notes shows here.", icon: "note", action: { do: "open", title: "Open Notes", view: "main" } },
   };
 }

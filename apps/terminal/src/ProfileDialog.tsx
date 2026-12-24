@@ -1,6 +1,6 @@
 // Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Disclosure, LinkButton, examplePath, textPx, useListMotion } from "@mini/kit";
+import { Button, Dialog, Disclosure, LinkButton, examplePath, useListMotion } from "@mini/kit";
 import { DEFAULT_PROFILE, isSshHost, readProfile, sshArgs, sshHost, splitArgs, type Profile } from "./profiles";
 import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
 
@@ -165,7 +165,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
               <LinkButton tone="danger" class="pdel" disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>
             </div>
           ))}
-          {!list.length && <p class="muted" style={{ fontSize: textPx(12.5) }}>No custom profiles yet.</p>}
+          {!list.length && <p class="muted" style={{ fontSize: "var(--fs-sm)" }}>No custom profiles yet.</p>}
         </div>
       )}
     </Dialog>

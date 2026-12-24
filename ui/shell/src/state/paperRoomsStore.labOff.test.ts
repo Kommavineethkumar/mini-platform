@@ -211,7 +211,7 @@ describe("a give while the lab goes off", () => {
     turnOff();
     const before = record();
     must(t.onAction)();
-    expect(must(toasts.value.at(-1)).text).toBe("Passing paper is off.");
+    expect(must(toasts.value.at(-1)).text).toBe("“Lend or copy a pane” is off.");
     expect(onScreen()).toEqual(["agent"]);
     expect(savedApps(birch)).toEqual(["term", "notes"]);
     expect(record()).toBe(before);
@@ -329,18 +329,18 @@ describe("what is reachable while the lab is off", () => {
     const said = () => must(toasts.value.at(-1)).text;
 
     expect(askBackHere(pass.id)).toBe(false);
-    expect(said()).toBe("Passing paper is off.");
+    expect(said()).toBe("“Lend or copy a pane” is off.");
     expect(keepHere(pass.id)).toBe(false);
-    expect(said()).toBe("Passing paper is off.");
+    expect(said()).toBe("“Lend or copy a pane” is off.");
     expect(giveBackHere(pass.id)).toBe(false);
-    expect(said()).toBe("Passing paper is off.");
+    expect(said()).toBe("“Lend or copy a pane” is off.");
     expect(callOffHere(waiting.id)).toBe(false);
-    expect(said()).toBe("Passing paper is off.");
+    expect(said()).toBe("“Lend or copy a pane” is off.");
     const item = { itemId: notesItem().id, title: "Notes" };
-    expect(passToRoom({ ...item, mode: "copy", roomId: birch })).toEqual({ ok: false, message: "Passing paper is off." });
-    expect(passToWindow({ ...item, windowId: "win_2" })).toEqual({ ok: false, message: "Passing paper is off." });
-    expect(lendToWindow({ ...item, windowId: "win_2" })).toEqual({ ok: false, message: "Passing paper is off." });
-    expect(passProblem({ ...item, mode: "copy", roomId: birch })).toBe("Passing paper is off.");
+    expect(passToRoom({ ...item, mode: "copy", roomId: birch })).toEqual({ ok: false, message: "“Lend or copy a pane” is off." });
+    expect(passToWindow({ ...item, windowId: "win_2" })).toEqual({ ok: false, message: "“Lend or copy a pane” is off." });
+    expect(lendToWindow({ ...item, windowId: "win_2" })).toEqual({ ok: false, message: "“Lend or copy a pane” is off." });
+    expect(passProblem({ ...item, mode: "copy", roomId: birch })).toBe("“Lend or copy a pane” is off.");
 
     expect(record()).toBe(before);
     expect(JSON.stringify(roomsState.value)).toBe(rooms);

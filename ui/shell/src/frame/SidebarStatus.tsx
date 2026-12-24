@@ -96,7 +96,7 @@ function StatusRows({ p, close }: { p: Placed; close: () => void }) {
  *  left out of the rail, so the rail's menu carries it. Each live lab shows once. */
 function liveLabs(rail: boolean): { id: string; label: string; icon: string; run: () => void }[] {
   const out: { id: string; label: string; icon: string; run: () => void }[] = [];
-  if (rail && labTape.value) out.push({ id: "tape", label: "Tape", icon: "clock", run: openTape });
+  if (rail && labTape.value) out.push({ id: "tape", label: "Desk history", icon: "clock", run: openTape });
   return out;
 }
 

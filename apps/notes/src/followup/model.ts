@@ -18,6 +18,8 @@ export interface FollowLine {
   person: string | null;
   /** The line this one was indented under. */
   under: string | null;
+  /** Where it is in the note, 0-based. */
+  line: number;
 }
 export interface FollowUp { title: string; lines: Record<PartId, FollowLine[]> }
 /** One line of the message; `id` says what it is, so a later version can be put into a message the person has changed. */
@@ -118,16 +120,18 @@ const labelOf = (s: string): string | null => {
 export function readFollowUp(markdown: string): FollowUp {
   const lines: Record<PartId, FollowLine[]> = { decided: [], doing: [], open: [] };
   const seen = new Set<string>();
+  let row = -1;
   const add = (part: PartId, raw: string, person: string | null, under: string | null): string | null => {
     const text = noNoteLinks(raw).replace(LINK, (whole, _i, label: string, to: string) => (isAddress(to) ? whole : label)).trim(), words = plainLine(text), key = `${part}:${person ?? ""}:${words}`;
     if (!words) return null;
-    if (!seen.has(key)) { seen.add(key); lines[part].push({ key, text, person, under }); }
+    if (!seen.has(key)) { seen.add(key); lines[part].push({ key, text, person, under, line: row }); }
     return key;
   };
   // The part the heading above puts a line in, and how that heading ends: a heading by the next as big, a label by a gap.
   let part: PartId | null = null, level = 0, gap = false, titled = false;
   let above: Above | null = null;
   for (const { text: line, code } of scanLines(markdown)) {
+    row++;
     if (code) { above = null; continue; }
     const words = line.trim();
     if (!words) { gap = true; continue; }

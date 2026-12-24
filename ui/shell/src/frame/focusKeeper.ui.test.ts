@@ -67,6 +67,19 @@ describe("focus keeper", () => {
     expect(document.activeElement).toBe(byId("hide"));
   });
 
+  it("goes to the home page's question when the last view was closed from the keyboard, and not after a press", async () => {
+    const home = el('<div class="home"><textarea class="home-ask-input"></textarea><button class="home-app">Notes</button></div>');
+    for (const [e, to] of [[new KeyboardEvent("keydown", { key: "w", ctrlKey: true }), ".home-ask-input"], [new Event("pointerdown"), "#hide"]] as const) {
+      const pane = byId("pane-a"), at = pane.parentElement;
+      byId("opts").focus();
+      document.dispatchEvent(e);
+      pane.replaceWith(home);
+      await settle();
+      expect(document.activeElement).toBe(document.querySelector(to));
+      home.remove(); at?.append(pane);
+    }
+  });
+
   it("goes to the view in front when the whole sidebar goes away", async () => {
     byId("search").focus();
     must(shell.querySelector(".sidebar")).remove();

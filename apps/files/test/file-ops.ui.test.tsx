@@ -7,7 +7,7 @@ import { App } from "../src/App";
 import { SORT_KEY, TRASH_DIR } from "../src/core";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
-import { menuItem, moreRow, openMore, press } from "./menus";
+import { closeMore, menuItem, moreRow, openMore, press } from "./menus";
 
 const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
 const calls = vi.hoisted(() => ({ emptyTrash: 0, trashItem: 0 }));
@@ -41,14 +41,15 @@ vi.mock("../src/api", () => {
     },
   };
 });
-const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), heard: new Map<string, Set<(data: unknown) => void>>() }));
+const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn(), heard: new Map<string, Set<(data: unknown) => void>>(), send: vi.fn(), toastError: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "fixture" },
   cap: (capability: string, op: string, args: unknown) => disk.fake.ctx.cap(capability, op, args),
   view: { params: {}, slot: "full-page" },
   on: (event: string, fn: (data: unknown) => void) => { const all = sdk.heard.get(event) ?? new Set(); sdk.heard.set(event, all.add(fn)); return () => { all.delete(fn); }; },
   handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
-  ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {} },
+  ui: { setTitle: () => {}, toast: sdk.toast, toastError: sdk.toastError },
+  intents: { send: sdk.send },
   kv: {
     get: async (key: string, workspace?: string) => sdk.saved.get(`${workspace}:${key}`),
     set: async (key: string, value: unknown, workspace?: string) => { sdk.kvSet(key, value, workspace); sdk.saved.set(`${workspace}:${key}`, value); },
@@ -98,7 +99,7 @@ it("moves a file to Trash from its More menu and puts it back from Trash", async
   await settle();
   const sheet = modal("Trash") ?? document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Trash"]');
   expect(sheet?.textContent).toContain("README.md");
-  expect(sheet?.textContent).toContain("From the workspace folder");
+  expect(sheet?.textContent).toContain("from the workspace folder");
   await press(buttonIn(sheet, "Put back README.md"));
   await settle();
   expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
@@ -281,6 +282,42 @@ it("sorts by name, date and size, folders first, and remembers the choice", asyn
   await act(() => render(<App />, root));
   await vi.waitFor(() => expect(rows()).toEqual(["alpha", "zeta", "c.md", "b.md", "a.md"]));
   expect(moreRow(root, "Sort by date")?.getAttribute("aria-current")).toBe("true");
+});
+
+it("sends a text file's words with Send to…, prose as written and code as a block, and offers it for text and pictures only", async () => {
+  sdk.send.mockReset().mockResolvedValue({ ok: true, handler: "x" });
+  await mount({ "README.md": "# Trip\n\n- [ ] Book", "src.ts": "let a;", "photo.png": "\u0000\u0001", "empty.txt": "" });
+  await enter("README.md");
+  await opened("README.md");
+  expect(moreRow(root, "Send to…")).not.toBeNull();
+  const names = [...document.body.querySelectorAll('[role="menuitem"] .t')].map((el) => el.textContent);
+  expect(names[names.indexOf("Send to…") - 1]).toBe("Ask the Agent about this file");
+  await press(menuItem("Send to…"));
+  await settle();
+  expect(sdk.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "# Trip\n\n- [ ] Book", title: "README.md", back: { view: "main", params: { path: "README.md" } } } });
+  await enter("src.ts");
+  sdk.send.mockResolvedValueOnce({ ok: false, handler: null, status: "cancelled" });
+  await press(moreRow(root, "Send to…"));
+  await settle();
+  expect(sdk.send.mock.calls[1]?.[0].data.text).toBe("```ts\nlet a;\n```");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("More for src.ts");
+  expect(sdk.toastError).not.toHaveBeenCalled();
+  // A picture goes as a small copy (@mini/sdk/picture); one that cannot be read is said and not sent.
+  await enter("photo.png");
+  await opened("photo.png");
+  await press(moreRow(root, "Send to…"));
+  await vi.waitFor(() => expect(sdk.toastError).toHaveBeenCalledOnce());
+  expect(sdk.send).toHaveBeenCalledTimes(2);
+  for (const name of ["empty.txt"]) {
+    await enter(name);
+    await opened(name);
+    expect(moreRow(root, "Send to…")).toBeNull();
+    expect(menuItem("Duplicate")).not.toBeNull();
+    await closeMore(root);
+  }
+  await enter("src.ts");
+  await press(buttonIn(root, "Edit"));
+  expect(moreRow(root, "Send to…")).toBeNull();
 });
 
 const field = (scope: ParentNode | null, label: string) => scope?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) ?? null;
@@ -572,4 +609,87 @@ it("offers no find while a file is edited, and none for a file without text", as
   await enter("x.pdf");
   await key(document.body, { key: "f", ctrlKey: true });
   expect(findField()).toBeNull();
+});
+
+it("says where a file is only when it is not in the folder on screen, and lists headings only when there are several", async () => {
+  await mount({ "Trip/plan.md": "# Plan\n\nPack light", "Trip/days.md": "# One\n\n## Two", "a.md": "a" });
+  await enter("Trip");
+  await enter("plan.md");
+  const where = () => root.querySelector(".preview-path");
+  expect(where()?.textContent).toBe("Trip/plan.md");
+  expect(where()?.hasAttribute("hidden")).toBe(true);
+  expect(root.querySelector(".outline")).toBeNull();
+  await enter("days.md");
+  expect(root.querySelectorAll(".outline span")).toHaveLength(2);
+  await press(buttonIn(root.querySelector("nav"), "Workspace"));
+  await settle();
+  const field = root.querySelector<HTMLInputElement>('[role="combobox"]');
+  if (!field) throw new Error("no search field");
+  await act(() => { field.value = "pack"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(root.querySelector(".file-sub mark")?.textContent).toBe("Pack"));
+  await enter("plan.md");
+  expect(where()?.hasAttribute("hidden")).toBe(false);
+  expect(where()?.firstChild?.textContent).toBe("Trip");
+});
+
+const dragRow = async (name: string, over: Element | null | undefined, drop = true) => {
+  const data = new Map<string, string>();
+  const dataTransfer = { setData: (type: string, value: string) => { data.set(type, value); }, get types() { return [...data.keys()]; }, files: [], items: [], effectAllowed: "all", dropEffect: "none" };
+  const send = async (type: string, target: Element | null | undefined) => {
+    const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer });
+    await act(() => { target?.dispatchEvent(event); });
+    return event;
+  };
+  // happy-dom has no `ondragstart`, so Preact listens there for the name as it is written in the view.
+  await send("ondragstart" in root ? "dragstart" : "DragStart", optionRow(name));
+  const taken = (await send("dragover", over)).defaultPrevented;
+  const words = root.querySelector(".drag-move")?.textContent;
+  if (drop) await send("drop", over);
+  await send("dragend", optionRow(name));
+  await settle();
+  return { taken, words, data };
+};
+
+it("moves a file by dragging its row onto a folder, and Undo brings it back", async () => {
+  await mount({ "README.md": "# Hello", "notes.md": "n", "Plans/a.md": "a" });
+  const { taken, words, data } = await dragRow("notes.md", optionRow("Plans")?.querySelector(".file-name"));
+  expect(taken).toBe(true);
+  expect(words).toBe("Move to Plans");
+  expect(JSON.stringify([...data])).not.toContain("notes");
+  expect(disk.fake.files.has("notes.md")).toBe(false);
+  expect(disk.fake.files.get("Plans/notes.md")?.content).toBe("n");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Moved to Plans/notes.md", "Undo");
+  expect(root.querySelector(".drag-move")).toBeNull();
+  await pressUndo();
+  expect(disk.fake.files.get("notes.md")?.content).toBe("n");
+});
+
+it("moves a file up by dragging it onto a folder's name in the path", async () => {
+  await mount({ "Plans/a.md": "a", "Plans/b.md": "b" });
+  await enter("Plans");
+  const { words } = await dragRow("a.md", buttonIn(root.querySelector("nav"), "Workspace"));
+  expect(words).toBe("Move to the workspace folder");
+  expect(disk.fake.files.get("a.md")?.content).toBe("a");
+  expect(rows()).toEqual(["b.md"]);
+});
+
+it("takes no drop on a file, on the folder itself or where the item is already", async () => {
+  await mount({ "README.md": "# Hello", "notes.md": "n", "Plans/a.md": "a" });
+  expect((await dragRow("notes.md", optionRow("README.md"))).taken).toBe(false);
+  expect((await dragRow("Plans", optionRow("Plans"))).taken).toBe(false);
+  expect((await dragRow("notes.md", buttonIn(root.querySelector("nav"), "Workspace"))).taken).toBe(false);
+  expect([...disk.fake.files.keys()].sort()).toEqual(["Plans/a.md", "README.md", "notes.md"]);
+  expect(sdk.toast).not.toHaveBeenCalled();
+});
+
+it("asks about unsaved edits before a dragged file is moved", async () => {
+  await mount({ "README.md": "# Hello", "Plans/a.md": "a" });
+  await opened("README.md");
+  await press(buttonIn(root, "Edit"));
+  await write(root.querySelector<HTMLTextAreaElement>("textarea"), "# Changed");
+  await dragRow("README.md", optionRow("Plans"));
+  expect(document.body.textContent).toContain("Discard unsaved changes?");
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  await press(buttonIn(document.body, "Keep editing"));
+  expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
 });

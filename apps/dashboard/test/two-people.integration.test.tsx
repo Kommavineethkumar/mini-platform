@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Team today with three real people: one Portal, a Mini host for each, and the Dashboard's own page as each of them.
+// Team today, the shared lists, notices, questions and goals with real people: one Portal, a Mini host for each, and the Dashboard's own page as each of them.
 // Runs only with MINI_E2E_BINARY (tools/e2e/two-people.ts); it needs `pnpm build` first.
 import type { Mini } from "@mini/sdk";
 import { expect, it, vi } from "vitest";
@@ -185,14 +185,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it 
     // The page loads its notices on its own; the next page's modules must not take over before that.
     const { notices } = await import("../src/noticesState");
     await until(`${who}'s notices`, () => notices(p.store).rows.value);
-    if (who === "Asha") { await press("More for Team today"); await press("Put up a notice…", '[role="menuitem"]'); await until("the sheet", () => p.root.querySelector("textarea")); }
+    if (who === "Asha") { await press("More for Team today"); await press("Put up a notice…", '[role="menuitem"]'); await until("the sheet", () => p.root.querySelector(".nd textarea")); }
     return { m, p, box, by, press, text: () => box()?.textContent ?? "" };
   };
   try {
     const a = await open("Asha"), b = await open("Ben"), v = await open("Vic");
     for (const x of [a, b, v]) expect(x.box()).toBeNull(); // no notice, nothing there
 
-    const area = await until("the box", () => a.p.root.querySelector<HTMLTextAreaElement>("textarea"));
+    const area = await until("the box", () => a.p.root.querySelector<HTMLTextAreaElement>(".nd textarea"));
     area.value = "Freeze starts Tuesday 6 PM"; area.dispatchEvent(new Event("input", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 50));
     await a.press("Put it up");
@@ -225,7 +225,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it 
 
     // Changed: it is back for Ben, and asks anew.
     await a.press("More for your notice"); await a.press("Edit…", '[role="menuitem"]');
-    const again = await until("the box again", () => a.p.root.querySelector<HTMLTextAreaElement>("textarea"));
+    const again = await until("the box again", () => a.p.root.querySelector<HTMLTextAreaElement>(".nd textarea"));
     expect(again.value).toBe("Freeze starts Tuesday 6 PM");
     again.value = "Freeze starts Wednesday"; again.dispatchEvent(new Event("input", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 50));
@@ -310,3 +310,298 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("dates: Asha adds one, everyone counts t
     await until("the dates again", () => again.lines() === "yesterday: Retro, in 3 days: Release 2.4");
   } finally { for (const p of pages) p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("ask the team: everyone's counts move as people answer, a mind can change, words stay once answered, and the outcome is the same for all", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cy", { name: "Vic", role: "viewer" }], apps: [DASH] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m);
+    pages.push(p);
+    const box = () => p.root.querySelector<HTMLElement>('[data-testid="questions"]');
+    const by = (name: string, sel = "button") => [...document.querySelectorAll<HTMLButtonElement>(sel)].find((b) => (p.root.contains(b) || b.closest(".mini-portal, .mini-menu")) && (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled);
+    const press = async (name: string, sel?: string) => (await until(`${name} for ${who}`, () => by(name, sel))).click();
+    const field = (name: string) => until(name, () => p.root.querySelector<HTMLInputElement>(`[name="question-${name}"]`));
+    // The page loads its questions on its own; the next page's modules must not take over before that. The sheet as well.
+    const { questions } = await import("../src/questionsState");
+    await until(`${who}'s questions`, () => questions(p.store).rows.value);
+    if (who === "Asha") { await press("More for Team today"); await press("Ask the team…", '[role="menuitem"]'); await field("ask"); }
+    return {
+      m, p, box, by, press, field, text: () => box()?.textContent ?? "",
+      answer: async (words: string) => (await until(`${words} for ${who}`, () => [...(box()?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find((r) => r.querySelector(".qs-t")?.textContent === words))).click(),
+      /** "Thai 1: Ben, Pizza 0" */
+      counts: () => [...(box()?.querySelectorAll(".qs-a") ?? [])].map((a) => { const who = [...a.querySelectorAll(".qs-who bdi")].map((x) => x.textContent).sort().join(" "); return `${a.querySelector(".qs-t")?.textContent} ${Number.parseInt(a.querySelector(".qs-n")?.textContent ?? "0", 10)}${who && `: ${who}`}`; }).join(", "),
+      async type(name: string, v: string) { const i = await field(name); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); },
+    };
+  };
+  try {
+    const a = await open("Asha"), b = await open("Ben"), c = await open("Cy"), v = await open("Vic");
+    for (const x of [a, b, c, v]) expect(x.box()).toBeNull(); // no question, nothing there
+
+    await a.type("ask", "Where for lunch on Friday?"); await a.type("answer-0", "Thai"); await a.type("answer-1", "Pizza"); await a.press("Ask");
+    await until("everyone reads it", () => [a, b, c, v].every((x) => x.counts() === "Thai 0, Pizza 0"));
+    expect(b.text()).toContain("Asha asks. Open until the end of tomorrow. Everyone sees who chose what.");
+    expect(v.box()?.querySelector('[role="radio"]')).toBeNull();
+    expect(v.text()).toContain("Only members can answer.");
+
+    // Ben and Cy answer at the same moment, and Ben changes his mind at once.
+    await Promise.all([b.answer("Thai"), c.answer("Thai")]);
+    await b.answer("Pizza");
+    await until("the counts everywhere", () => a.counts() === "Thai 1: Cy, Pizza 1: Ben" && v.counts() === a.counts() && b.counts() === "Thai 1: Cy, Pizza 1: You" && c.counts() === "Thai 1: You, Pizza 1: Ben");
+
+    // Answered: Asha can change when it closes, and nothing else.
+    await a.press("More for your question"); await a.press("Change…", '[role="menuitem"]');
+    await until("why", () => a.p.root.textContent?.includes("Somebody has answered, so the question and its answers stay as they are."));
+    expect(a.p.root.querySelector('[name="question-ask"]')).toBeNull();
+    await a.press("Cancel");
+
+    // An answer for Vic, or a question as Asha, from another hand shows nowhere; a viewer can write nothing.
+    const raw = await b.m.collab.room<Record<string, unknown>>("questions", { presenceMs: 0 }), look = await v.m.collab.room("questions", { presenceMs: 0 });
+    const asked = raw.entries().find((e) => e.id.startsWith("ask."));
+    if (!asked) throw new Error("no question");
+    const key = asked.id.split(".")[1], forVic = `answer.${key}.${t.of("Vic").id}`, value = { to: asked.by, rev: 1, picks: [0], name: "Vic" };
+    expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["answer", "answer", "ask"]);
+    await raw.update(forVic, value); await raw.update(`ask.fake.${asked.by}`, { ...asked.value, ask: "Not from Asha" });
+    await until("it reaches Asha's host", async () => (await a.m.collab.room("questions", { presenceMs: 0 })).get(`ask.fake.${asked.by}`));
+    for (const x of [a, b, c, v]) { expect(x.text()).not.toContain("Not from Asha"); expect(x.text()).not.toContain("Vic"); }
+    await expect(look.update(forVic, value)).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+    expect(raw.presence()).toEqual([]);
+
+    // Cy leaves and comes back, and his answer is there. He takes it back.
+    c.p.leave();
+    const again = await open("Cy");
+    await until("his answer", () => again.counts() === "Thai 1: You, Pizza 1: Ben");
+    await again.press("Take back my answer");
+    await until("one answer left", () => [a, v].every((x) => x.counts() === "Thai 0, Pizza 1: Ben"));
+
+    // Asha closes it: the same outcome for everyone, and nobody can answer any more. Undone, it is open with its answers.
+    await a.press("More for your question"); await a.press("Close it now", '[role="menuitem"]');
+    await until("the outcome", () => [a, b, again, v].every((x) => x.box()?.querySelector(".qs-out")?.textContent === "Pizza, 1 of 1"));
+    expect(b.box()?.querySelector('[role="radio"]')).toBeNull();
+    await a.press("Undo");
+    await until("open again", () => b.counts() === "Thai 0, Pizza 1: You" && b.box()?.querySelector('[role="radio"]'));
+    await a.press("More for your question"); await a.press("Take down for everyone", '[role="menuitem"]');
+    await until("gone everywhere", () => [a, b, again, v].every((x) => x.box() === null));
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("team goals: presses at the same moment all count, offline and coming back too, a typed number is one number, and adding up old steps moves nothing", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m);
+    pages.push(p);
+    const card = () => p.root.querySelector<HTMLElement>('[data-testid="team-goals"]');
+    const by = (name: string, sel = "button") => [...document.querySelectorAll<HTMLButtonElement>(sel)].find((b) => (p.root.contains(b) || b.closest(".mini-portal, .mini-menu")) && (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled);
+    const press = async (name: string, sel?: string) => (await until(`${name} for ${who}`, () => by(name, sel))).click();
+    const field = (name: string) => until(name, () => p.root.querySelector<HTMLInputElement>(`[name="goal-${name}"]`));
+    // The page loads its card on its own; the next page's modules must not take over before that. Each sheet is opened once as well.
+    const [{ teamGoals }, { modal }] = await Promise.all([import("../src/goalsState"), import("../src/ui/ctx")]);
+    const goals = teamGoals(p.store);
+    await until(`${who}'s goals`, () => goals.rows.value);
+    modal.value = { t: "goal", key: "none" };
+    await until("the goal's sheet", () => p.root.textContent?.includes("This goal is no longer there."));
+    modal.value = { t: "goal-edit" };
+    await field("title");
+    modal.value = null;
+    const flat = (e: Element | null | undefined) => { const c = e?.cloneNode(true) as HTMLElement | undefined; for (const x of c?.querySelectorAll('[aria-hidden="true"]') ?? []) x.remove(); return (c?.textContent ?? "").replace(/\s+/g, " ").trim(); };
+    return {
+      m, p, goals, card, by, press, field, flat,
+      item: (name: string) => press(name, '[role="menuitem"]'),
+      where: () => flat(card()?.querySelector(".gl-where")), meta: () => flat(card()?.querySelector(".gl-meta")), text: () => flat(card()),
+      alert: () => p.root.querySelector('[role="dialog"] [role="alert"]')?.textContent,
+      steps: () => [...p.root.querySelectorAll(".gp-step")].map(flat),
+      async type(name: string, v: string) { const i = await field(name); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); },
+    };
+  };
+  try {
+    const a = await open("Asha"), b = await open("Ben"), v = await open("Vic"), all = [a, b, v];
+    for (const x of all) expect(x.card()).toBeNull(); // no goal, nothing there
+    const everywhere = (what: string, says: string) => until(`${what}: ${says}`, () => all.every((x) => x.where() === says));
+
+    await a.press("More for Team today"); await a.item("Add a goal for the team…");
+    await a.type("title", "Customers interviewed"); await a.type("target", "20"); await a.type("unit", "customers"); await a.type("at", "4"); await a.press("Add");
+    await everywhere("the new goal", "4 of 20 customers");
+    expect(v.by("One more")).toBeUndefined();
+    expect(v.text()).toContain("Added by Asha");
+
+    // Both press in the same moment, three times over: all six count, for everyone.
+    for (let i = 0; i < 3; i++) await Promise.all([a.press("One more"), b.press("One more")]);
+    await everywhere("six presses", "10 of 20 customers");
+    expect(v.meta()).toMatch(/^(Asha|Ben), /);
+    const raw = await b.m.collab.room<Record<string, unknown>>("goals", { presenceMs: 0 }), look = await v.m.collab.room("goals", { presenceMs: 0 });
+    const goal = await until("the goal's entry", () => raw.entries().find((e) => e.id.startsWith("goal.")));
+    const key = goal.id.slice(5);
+
+    // Asha types 15 and Ben 16 at the same moment: it is one of the two, not 21. Only one of them was first, and the other is told.
+    for (const [x, n] of [[a, "15"], [b, "16"]] as const) { await x.press("Customers interviewed"); await x.type("to", n); }
+    await a.type("note", "The panel day");
+    await Promise.all([a.press("Save"), b.press("Save")]);
+    const second = await until("one is told", () => [a, b].find((x) => x.alert())), was = second === a ? "16" : "15";
+    expect(second.alert()).toBe(`${second === a ? "Ben" : "Asha"} just typed a number, and it is at ${was} of 20 customers now. Save again to use yours.`);
+    await until("the other one's sheet is closed", () => !(second === a ? b : a).p.root.querySelector('[role="dialog"]'));
+    // Whoever was second may still save theirs. From here on it is 15.
+    if (was === "16") { await second.type("to", "15"); await second.press("Save"); } else await second.press("Cancel");
+    await everywhere("the typed number", "15 of 20 customers");
+
+    // The Portal is away. Both go on, each on their own; it comes back, and everything they did counts.
+    await t.portal.stop();
+    for (let i = 0; i < 2; i++) await a.press("One more");
+    for (let i = 0; i < 3; i++) await b.press("One more");
+    // A Mini finds out when it next has something to send.
+    await until("both are told they are offline", () => [a, b].every((x) => x.text().includes("What you do is sent when Mini is back online.")), 45_000);
+    await until("each sees their own", () => a.where() === "17 of 20 customers" && b.where() === "18 of 20 customers");
+    expect(a.meta()).toContain("not sent yet");
+    // Asha also types a number, over what she sees: Ben's presses, on their way, count on top of it.
+    await a.press("Customers interviewed"); await a.type("to", "17.5"); await a.press("Save");
+    await until("hers", () => a.where() === "17.5 of 20 customers");
+    await t.portal.start();
+    await until("everything counts", () => all.every((x) => x.where().startsWith("20.5 of 20 customers") && !x.text().includes("Offline")), 45_000);
+    expect(v.where()).toBe("20.5 of 20 customers Reached, and 0.5 past it");
+
+    // Away once more, and both type a number: one of the two is the number for everyone, and the other person is told.
+    await t.portal.stop();
+    for (const [x, n] of [[a, "8"], [b, "9"]] as const) { await x.press("Customers interviewed"); await x.type("to", n); await x.press("Save"); await until("their own", () => x.where() === `${n} of 20 customers`, 45_000); }
+    await t.portal.start();
+    const kept = await until("one number", () => { const [first = "", ...rest] = all.map((x) => x.where()); return rest.every((w) => w === first) && all.every((x) => !x.text().includes("Offline")) ? first : ""; }, 45_000);
+    expect(["8 of 20 customers", "9 of 20 customers"]).toContain(kept);
+    const loser = kept.startsWith("8") ? b : a;
+    await until("the other is told", () => loser.p.root.textContent?.includes("Someone else set “Customers interviewed” while you were offline, so theirs was kept."));
+    await loser.press("Customers interviewed"); await loser.type("to", "20.5"); await loser.press("Save");
+    await until("set again", () => all.every((x) => x.where().startsWith("20.5 ")));
+
+    // A press taken back is taken back for everyone.
+    await b.press("One more");
+    await until("one more", () => v.where().startsWith("21.5 "));
+    // Undo is offered once the Portal has the press: until then the Undo of what came before may still be there.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Customers interviewed: 21.5 of 20 customers."));
+    await b.press("Undo");
+    await until("and back", () => all.every((x) => x.where().startsWith("20.5 ")));
+
+    // Leaving and coming back finds it, with who did what.
+    a.p.leave();
+    const again = await open("Asha"); all[0] = again;
+    await until("the goal again", () => again.where().startsWith("20.5 "));
+    await again.press("Customers interviewed");
+    const steps = await until("the last steps", () => (again.steps().length ? again.steps() : null));
+    expect(steps.some((s) => /^(You|Ben) From \d+ to \d+/.test(s))).toBe(true);
+    await again.press("Cancel");
+
+    // Many presses later the older ones are added up, by whoever made them, while the other goes on pressing. On nobody's page
+    // does the number ever go back on the way.
+    const mine = await again.m.collab.room<Record<string, unknown>>("goals", { presenceMs: 0 });
+    for (let i = 0; i < 30; i++) await mine.update(`step.${key}.old${i}`, { d: 1000, name: "Asha" }, { ifSeq: 0 });
+    await until("thirty more", () => all.every((x) => x.where().startsWith("50.5 ")));
+    const seen = [again, b, v].map(() => [] as number[]), watch = setInterval(() => { [again, b, v].forEach((x, i) => { seen[i]?.push(Number.parseFloat(x.where())); }); }, 5);
+    Object.assign(again.goals, { now: () => Date.now() + 3_600_000 });
+    again.goals.tick();
+    for (let i = 0; i < 5; i++) await b.press("One more");
+    await until("the older ones are cleared", () => { const at = raw.entries(); return at.some((e) => e.id === `sum.${key}.${t.of("Asha").id}`) && !raw.get(`step.${key}.old0`); });
+    await until("five more", () => all.every((x) => x.where().startsWith("55.5 ")));
+    clearInterval(watch);
+    for (const s of seen) { expect(Math.max(...s)).toBeLessThanOrEqual(55.5); expect(s).toEqual([...s].sort((x, y) => x - y)); }
+    expect(raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Asha").id).length).toBeLessThanOrEqual(20);
+
+    // Nobody can add up for somebody else, and a viewer can write nothing.
+    await mine.update(`sum.${key}.${t.of("Ben").id}`, { n: -99_000, in: raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Ben").id).map((e) => e.id.split(".")[2]), upto: 9999 });
+    await until("it reaches Vic's host", () => look.get(`sum.${key}.${t.of("Ben").id}`));
+    for (const x of all) expect(x.where()).toMatch(/^55\.5 /);
+    await expect(look.update(`step.${key}.vic`, { d: 1000, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+    expect(raw.presence()).toEqual([]);
+
+    // Removed for everyone, and back for everyone with everything that was counted.
+    await b.press("More for Customers interviewed"); await b.item("Remove for everyone");
+    await until("gone everywhere", () => all.every((x) => x.card() === null));
+    await until("its own Undo", () => b.p.root.textContent?.includes("Customers interviewed is removed for everyone."));
+    await b.press("Undo");
+    await until("back everywhere", () => all.every((x) => x.where().startsWith("55.5 ")));
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 200_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a goal that counts itself: a task finished on Board moves it for everyone, a removed project leaves a sentence, and without the Portal the last number stays with its time", async () => {
+  const BOARD = "dev.mini.teamboard", t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH, BOARD] });
+  const pages: { leave(): void }[] = [];
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m);
+    pages.push(p);
+    const flat = (e: Element | null | undefined) => { const c = e?.cloneNode(true) as HTMLElement | undefined; for (const x of c?.querySelectorAll('[aria-hidden="true"]') ?? []) x.remove(); return (c?.textContent ?? "").replace(/\s+/g, " ").trim(); };
+    const by = (name: string, sel = "button") => [...document.querySelectorAll<HTMLButtonElement>(sel)].find((b) => (p.root.contains(b) || b.closest(".mini-portal, .mini-menu")) && (b.getAttribute("aria-label") ?? b.textContent) === name && !b.disabled);
+    const press = async (name: string, sel?: string) => (await until(`${name} for ${who}`, () => by(name, sel))).click();
+    const field = (name: string) => until(name, () => p.root.querySelector<HTMLInputElement>(`[name="goal-${name}"]`));
+    const select = (label: string) => until(label, () => { const l = [...p.root.querySelectorAll("label")].find((x) => x.textContent === label); return l && (document.getElementById(l.htmlFor) as HTMLSelectElement | null); });
+    const [{ teamGoals }, { modal }] = await Promise.all([import("../src/goalsState"), import("../src/ui/ctx")]);
+    const goals = teamGoals(p.store);
+    await until(`${who}'s goals`, () => goals.rows.value);
+    modal.value = { t: "goal", key: "none" };
+    await until("the goal's sheet", () => p.root.textContent?.includes("This goal is no longer there."));
+    modal.value = { t: "goal-edit" };
+    await field("title");
+    modal.value = null;
+    const row = (title: string) => [...p.root.querySelectorAll(".gl-row")].find((r) => r.querySelector(".tt-text")?.textContent === title);
+    return {
+      m, p, goals, modal, press, field, select, by,
+      where: (title: string) => flat(row(title)?.querySelector(".gl-where")), meta: (title: string) => flat(row(title)?.querySelector(".gl-meta")), sheet: () => flat(p.root.querySelector('[role="dialog"]')),
+      async type(name: string, v: string) { const i = await field(name); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); },
+      async choose(label: string, option: string) { const o = await until(option, async () => [...(await select(label)).options].find((x) => x.textContent === option)), s = await select(label); s.value = o.value; s.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); },
+    };
+  };
+  try {
+    const site: string = (await t.admin("POST", `/workspaces/${t.workspace}/projects`, { name: "Website" })).project.id;
+    const add = async (path: string, title: string, labels: string[] = []): Promise<string> => (await t.admin("POST", `${path}/tasks`, { title, labels })).task.id;
+    const on = `/projects/${site}`, copy = await add(on, "Write the copy", ["Launch"]), art = await add(on, "Choose the pictures", ["launch"]);
+    await add(on, "Tidy the drawer"); await add(`/workspaces/${t.workspace}`, "Pay the invoice");
+    const move = (id: string, column: string) => t.admin("POST", `/tasks/${id}/move`, { column });
+
+    const a = await open("Asha"), b = await open("Ben"), v = await open("Vic"), all = [a, b, v];
+    const everywhere = (what: string, title: string, says: string | RegExp, ms?: number) => until(`${what}: ${says}`, () => all.every((x) => (typeof says === "string" ? x.where(title) === says : says.test(x.where(title)))), ms);
+
+    // Asha makes a goal of the project's tasks with a label, and reads what it comes to before she adds it.
+    a.modal.value = { t: "goal-edit" };
+    await a.type("title", "Launch the site");
+    (await until("the box", () => a.p.root.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]'))).click();
+    await a.choose("Tasks in", "Website");
+    await until("all of them", () => a.sheet().includes("Now: 0 of 3 tasks."));
+    await a.choose("With the label", "Launch");
+    await until("two of them", () => a.sheet().includes("Now: 0 of 2 tasks."));
+    await a.press("Add");
+    await everywhere("the new goal", "Launch the site", "0 of 2 tasks");
+    expect(v.meta("Launch the site")).toBe("Tasks with the label “Launch” in Website");
+    const raw = await b.m.collab.room<Record<string, unknown>>("goals", { presenceMs: 0 });
+    const kept = await until("its entry", () => raw.entries().find((e) => e.id.startsWith("goal.")));
+    expect(kept.value).toMatchObject({ tasks: { project: site, label: "Launch" } });
+    expect(JSON.stringify(raw.entries())).not.toMatch(/Website|Write the copy/);
+
+    // Somebody finishes one on Board: it moves for all three, the viewer too, and nobody pressed anything here.
+    const columns: { id: string }[] = (await t.admin("GET", `${on}/board`)).board.columns, done = columns[columns.length - 1].id, first = columns[0].id;
+    await move(copy, done);
+    await everywhere("one finished", "Launch the site", "1 of 2 tasks", 45_000);
+    await v.press("Launch the site");
+    await until("Vic reads what is left", () => /Left ?Choose the pictures Nobody yet.*changed in the last 7 days ?Write the copy just now/.test(v.sheet()));
+    expect(v.sheet()).not.toMatch(/Tidy the drawer|Pay the invoice/);
+    await v.press("Close");
+    await move(art, done);
+    await everywhere("reached", "Launch the site", "2 of 2 tasks Reached", 45_000);
+    await move(art, first);
+    await everywhere("reopened", "Launch the site", "1 of 2 tasks", 45_000);
+    expect(raw.get(kept.id)?.seq).toBe(kept.seq); // all of it without a word in the shared entry
+
+    // Without the Portal: the last number and when it was read, never a 0. Back again it goes on.
+    await t.portal.stop();
+    for (const x of all) x.goals.tasks.again(site);
+    await until("the last known", () => all.every((x) => x.where("Launch the site") === "1 of 2 tasks" && x.meta("Launch the site").startsWith("As last read ")), 45_000);
+    await t.portal.start();
+    await until("read again", async () => { for (const x of all) if (x.meta("Launch the site").startsWith("As last read ")) x.goals.tasks.again(site); await new Promise((r) => setTimeout(r, 500)); return all.every((x) => x.meta("Launch the site").startsWith("Tasks with the label")); }, 45_000);
+
+    // The project goes: one sentence for everyone, with no number and no name, also not from before.
+    await t.admin("DELETE", `/projects/${site}`);
+    await until("gone", () => all.every((x) => x.where("Launch the site") === "No number to show"), 45_000);
+    for (const x of all) {
+      expect(x.meta("Launch the site")).toBe("You can't see the tasks this goal counts, or their project was removed.");
+      expect(x.p.root.querySelector('[data-testid="team-goals"]')?.textContent).not.toMatch(/Website|label|of 2/);
+      await until("nothing of it is kept", async () => { const c = await x.m.kv.get("dashboard.goals.counts.last") as { counts?: object } | null; return Object.keys(c?.counts ?? {}).length === 0; });
+    }
+
+    // Ben, who may change goals, lets it count the workspace's own board instead.
+    await b.press("Launch the site"); await b.press("Choose other tasks…"); await b.choose("Tasks in", "Studio"); await b.choose("With the label", "Any label"); await b.press("Save");
+    await everywhere("the other board", "Launch the site", "0 of 1 task");
+  } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 240_000);

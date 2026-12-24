@@ -72,9 +72,16 @@ export function groupSteps(steps: readonly Step[]): StepGroup[] {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** What a batch of reads looked at: "5 files, 2 searches". A page that did not open was not looked at: "1 page not opened". */
+/** Reads one note (`notes.get`), as against its other reads (open to-dos, tags, history). */
+const NOTE_READ = /^notes\.(get|read|open)$/;
+/** Reads a file: the action of an app of files, or any read that was given a path. */
+const FILE_READ = /^(files|editor)\./;
+/** What a batch of reads looked at: "5 files, 2 searches". Only a file is called a file and a note a note; a read of anything
+ *  else is "1 other read" beside them, and "2 reads" when there is nothing else to name. A page that did not open was not looked at: "1 page not opened". */
 export function exploreCounts(steps: readonly Step[]): string {
   let files = 0;
+  let notes = 0;
+  let others = 0;
   let searches = 0;
   let pages = 0;
   let missed = 0;
@@ -90,9 +97,13 @@ export function exploreCounts(steps: readonly Step[]): string {
       else pages++;
     }
     else if (SEARCH_ACTION.test(a)) searches++;
-    else files++;
+    else if (NOTE_READ.test(a)) notes++;
+    else if (FILE_READ.test(a) || typeof rec(s.input).path === "string") files++;
+    else others++;
   }
-  return [files ? plural(files, "file") : "", chats ? plural(chats, "chat") : "", searches ? plural(searches, "search", "searches") : "", pages ? plural(pages, "page") : "", opening ? `${plural(opening, "page")} opening` : "", missed ? `${plural(missed, "page")} not opened` : ""].filter(Boolean).join(", ");
+  const named = [files ? plural(files, "file") : "", notes ? plural(notes, "note") : "", chats ? plural(chats, "chat") : "", searches ? plural(searches, "search", "searches") : "", pages ? plural(pages, "page") : "", opening ? `${plural(opening, "page")} opening` : "", missed ? `${plural(missed, "page")} not opened` : ""].filter(Boolean);
+  if (others) named.push(plural(others, named.length ? "other read" : "read"));
+  return named.join(", ");
 }
 
 /** How long a set of steps took, from the first start to the last end (`now` for one still going). */

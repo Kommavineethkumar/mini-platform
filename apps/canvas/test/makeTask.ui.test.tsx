@@ -148,7 +148,8 @@ it("makes a task from a sticky with the person who has it named first, and shows
 
 it("offers a viewer no task to make, nor anyone one from an empty shape or without the Board app", async () => {
   const vic = await person("usr_vic", "Vic", "viewer");
-  expect((await vic.menu(50, 50)).filter((r) => /task/i.test(r))).toEqual([]);
+  // Linking the board to a task writes nothing here, so that stays: the Board says who may.
+  expect((await vic.menu(50, 50)).filter((r) => /task/i.test(r))).toEqual(["Add to a task…"]);
   vic.close(); opened.pop();
   const asha = await person("usr_asha", "Asha");
   expect(await asha.menu(250, 50)).not.toContain("Make a task");

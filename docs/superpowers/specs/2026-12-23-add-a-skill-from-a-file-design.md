@@ -23,5 +23,5 @@ Nothing in the host or its contract changed.
 
 ## Left out
 
-- `.skill` and `.zip` packages: unpack them and drop the folder.
+- `.skill` and `.zip` packages were left out here. They were added on 2026-12-24: `2026-12-24-skill-packages-design.md`.
 - Saving in an organisation's workspace or over a remote session: the host refuses both, and the message says where to do it.

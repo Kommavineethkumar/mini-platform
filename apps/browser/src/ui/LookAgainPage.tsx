@@ -129,8 +129,8 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   const site = siteOf(tab.url);
 
   return (
-    <section ref={section} class="la-page" aria-label="Look again">
-      <div class="sec-title la-page-title">Look again</div>
+    <section ref={section} class="la-page" aria-label="What changed">
+      <div class="sec-title la-page-title">What changed</div>
       {readState && <>
         {readState === "failed"
           ? <span class="la-page-note" role="alert">Couldn’t check what Mini kept of this page.</span>

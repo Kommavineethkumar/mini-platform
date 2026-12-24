@@ -10,6 +10,8 @@ import type { CustomWidget, Doc, Instance, WidgetDecl, WidgetRef } from "./types
 export const INBOX_KEY = "dashboard.inbox.v1";
 export const INBOX_PREFIX = "dashboard.inbox.v2.";
 export const MAX_INBOX = 20;
+/** The id of a queued tile, which the tile on the Dashboard keeps, so the way back finds it. */
+const QUEUED_TILE = /^t_[\w-]{1,98}$/;
 
 /** A tile for the Dashboard from the shell's Widget Gallery or the Agent: an app's widget, or a pinned action (AK8). */
 export type TileSpec = { kind: "widget"; app: string; widget: string; size?: string } | { kind: "action"; app: string; action: string; label?: string; input?: Record<string, unknown>; size?: string };
@@ -44,6 +46,13 @@ export function queueTile(inbox: unknown, spec: unknown): { inbox: unknown[]; en
   return { inbox: [...list, entry], entry };
 }
 
+/** Queue the way back from `queueTile` (worker side): the ids it answered. The Dashboard takes out those tiles and no other. */
+export function queueTileRemoval(input: unknown): { entry?: Record<string, unknown>; error?: string } {
+  const ids = (input as { ids?: unknown } | null)?.ids;
+  const queued = Array.isArray(ids) ? [...new Set(ids.filter((x): x is string => typeof x === "string" && QUEUED_TILE.test(x)))].slice(0, MAX_INBOX) : [];
+  return queued.length ? { entry: { id: uid("r"), untile: queued, at: Date.now() } } : { error: 'Removing needs "ids": the ids that adding the tiles answered.' };
+}
+
 /** Queue a shared layout's Dashboard part (worker side; shareable layouts). It replaces the widgets when the Dashboard next opens. */
 export function queueLayout(input: unknown): { entry?: Record<string, unknown>; error?: string } {
   const o = input as Record<string, unknown> | null;
@@ -74,8 +83,8 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
     return { doc: layoutAdded.length ? { ...rest.doc, edited: true } : rest.doc, added: [...layoutAdded, ...rest.added], consumed: [...layoutUsed, ...rest.consumed].sort((a, b) => a - b) };
   }
   const customs = { ...doc.customs };
-  const items: Instance[] = doc.items.slice();
-  const added: string[] = [];
+  let items: Instance[] = doc.items.slice();
+  const added: string[] = [], addedIds: (string | undefined)[] = [];
   const consumed: number[] = [];
   for (const [index, raw] of inbox.entries()) {
     const e = raw as { id?: string; custom?: Record<string, unknown>; size?: string; tile?: Record<string, unknown> };
@@ -89,7 +98,8 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
       if (items.some((i) => refKey(i.ref) === key && JSON.stringify(i.ref) === JSON.stringify(ref))) { consumed.push(index); continue; }
       if (items.length >= MAX_ITEMS) continue;
       consumed.push(index);
-      items.push({ id: uid(), ref, size: ref.t === "action" ? (sz === "s" || sz === "m" ? sz : "s") : sz });
+      items.push({ id: QUEUED_TILE.test(e.id) && !items.some((i) => i.id === e.id) ? e.id : uid(), ref, size: ref.t === "action" ? (sz === "s" || sz === "m" ? sz : "s") : sz });
+      addedIds.push(items[items.length - 1]?.id);
       added.push(ref.t === "action" ? ref.label : `${(ref as { widget: string }).widget}`);
       continue;
     }
@@ -103,7 +113,19 @@ export function applyInbox(doc: Doc, inbox: unknown, available: WidgetDecl[] = [
     customs[c.id] = c;
     const size = (["s", "m", "l", "xl"] as const).find((z) => z === e.size) ?? KIND_DEFAULT_SIZE[c.template] ?? "m";
     items.push({ id: uid(), ref: { t: "custom", id: c.id }, size });
+    addedIds.push(items[items.length - 1]?.id);
     added.push(c.title);
   }
-  return added.length ? { doc: { ...doc, customs, items, edited: true }, added, consumed } : { doc, added, consumed };
+  // Last, so a tile that was added and taken back while the Dashboard was closed never shows.
+  let gone = 0;
+  for (const [index, raw] of inbox.entries()) {
+    const ids = (raw as { untile?: unknown } | null)?.untile;
+    if (!Array.isArray(ids)) continue;
+    consumed.push(index);
+    const left = items.filter((i) => !(QUEUED_TILE.test(i.id) && ids.includes(i.id)));
+    gone += items.length - left.length;
+    items = left;
+  }
+  const kept = gone ? added.filter((_, i) => items.some((x) => x.id === addedIds[i])) : added;
+  return kept.length || gone ? { doc: { ...doc, customs, items, edited: true }, added: kept, consumed: consumed.sort((a, b) => a - b) } : { doc, added, consumed };
 }

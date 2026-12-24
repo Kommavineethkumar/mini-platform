@@ -76,7 +76,7 @@ try {
     await frame.waitForSelector(".cm-content");
     assert.match(await text(frame), /pub enum Slot/);
     await frame.waitForFunction(() => document.querySelectorAll(".cm-line span[class]").length > 3, null, { timeout: 5000 });
-    assert.equal(await frame.locator('.tab[aria-selected="true"]').innerText(), "lib.rs");
+    assert.equal(await frame.locator('.tab[data-on="true"]').innerText(), "lib.rs");
     await snap(page, "editor-rust-light");
   });
 
@@ -84,11 +84,11 @@ try {
     await frame.click(".cm-content");
     await page.keyboard.press("ControlOrMeta+End");
     await page.keyboard.type("\n// edited by test");
-    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await frame.waitForSelector('.tab[data-on="true"] .dirty');
     await frame.waitForSelector("text=Unsaved");
     await page.keyboard.press("ControlOrMeta+s");
     await frame.waitForSelector('text="Saved"');
-    assert.equal(await frame.locator('.tab[aria-selected="true"] .dirty').count(), 0);
+    assert.equal(await frame.locator('.tab[data-on="true"] .dirty').count(), 0);
     assert.match(readFileSync(join(ws, "src/lib.rs"), "utf8"), /\/\/ edited by test$/);
   });
 
@@ -132,7 +132,7 @@ try {
     await frame.click('.tab button.name:has-text("manifest.rs")');
     await frame.click(".cm-content");
     await page.keyboard.type("// unsaved");
-    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await frame.waitForSelector('.tab[data-on="true"] .dirty');
     await frame.click('button[aria-label="Close manifest.rs"]');
     await frame.waitForSelector('[role="dialog"]');
     await snap(page, "editor-close-dialog-light");
@@ -155,7 +155,7 @@ try {
   await check("a dirty tab whose file changed on disk shows a banner instead of overwriting", async () => {
     await frame.click(".cm-content");
     await page.keyboard.type("// mine ");
-    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await frame.waitForSelector('.tab[data-on="true"] .dirty');
     await api("editor.write.v1", { path: "src/main.rs", content: "fn main() {}\n" });
     await page.evaluate(() => window.__shell.send({ type: "visibility", visible: true }));
     await frame.waitForSelector('.mini-banner-text[aria-live="assertive"]:has-text("changed on disk")');

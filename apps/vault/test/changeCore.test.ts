@@ -1,7 +1,7 @@
 // What "Change password" may offer to save. Mini's `saveLogin` finds the login by site and sign-in name (vault_cap.rs), so each
 // case that could reach another login, or make a second one, is refused here.
 import { describe, expect, it } from "vitest";
-import { changeFromParams, passwordPageUrl, savedId, saveTarget, siteHost } from "../src/changeCore";
+import { changeFromParams, changedSince, isKept, keptFor, keptName, passwordPageUrl, savedId, saveTarget, siteHost } from "../src/changeCore";
 import type { Item } from "../src/core";
 
 const login = (id: string, site: string | undefined, username?: string): Item => ({ id, name: `Login ${id}`, kind: "login", site, username, hasTotp: false });
@@ -59,5 +59,31 @@ describe("Mini's answer to a save", () => {
   it("names the login it changed, or nothing when it is not such an answer", () => {
     for (const status of ["updated", "unchanged", "created"]) expect(savedId({ status, item: { id: "v1" } })).toBe("v1");
     for (const a of [null, undefined, {}, { status: "updated" }, { status: "odd", item: { id: "v1" } }, { status: "updated", item: { id: 1 } }]) expect(savedId(a), JSON.stringify(a)).toBeNull();
+  });
+});
+
+describe("the copy of a new password kept in the vault", () => {
+  const mine = login("1", "example.com", "ava");
+  const note = (id: string, name: string, updatedAt = 5): Item => ({ id, name, kind: "note", hasTotp: false, updatedAt });
+  const numbered = (n: string) => `Login 1 (ava): new password${n}, not saved on the login yet`;
+  const base = numbered("");
+  it("is named after the login, and numbered while an earlier one is there", () => {
+    expect(keptName(mine, [mine])).toBe(base);
+    expect(keptName(mine, [mine, note("a", base), note("b", numbered(" 2"))])).toBe(numbered(" 3"));
+    expect(keptName({ ...mine, name: "x".repeat(300), username: "y".repeat(300) }, []).length).toBeLessThan(150);
+  });
+  it("is found again by that name, and by no other", () => {
+    const items = [mine, note("a", base), note("b", numbered(" 2")), note("c", "Login 1 (ava): door code"), note("d", "Login 2 (ava): new password, not saved on the login yet"), { ...note("e", base), kind: "api_key" }];
+    expect(keptFor(mine, items).map(i => i.id)).toEqual(["a", "b"]);
+    expect(items.filter(isKept).map(i => i.id)).toEqual(["a", "b", "d"]);
+    expect(keptFor(note("a", base), items)).toEqual([]);
+  });
+  it("is given to neither of two logins it could belong to", () => {
+    expect(keptFor(mine, [mine, { ...login("9", "other.example", "ava"), name: "Login 1" }, note("a", base)])).toEqual([]);
+  });
+  it("may be on the login already when the login was changed after it", () => {
+    expect(changedSince({ ...mine, updatedAt: 6 }, note("a", base))).toBe(true);
+    expect(changedSince({ ...mine, updatedAt: 5 }, note("a", base))).toBe(false);
+    expect(changedSince({ ...mine, updatedAt: 6 }, { ...note("a", base), updatedAt: undefined })).toBe(false);
   });
 });

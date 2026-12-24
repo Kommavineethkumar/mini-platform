@@ -51,7 +51,7 @@ describe("rowFacts", () => {
     const e: SbEntry = { appId: "a", id: "1", kind: "item", title: "Bare" };
     expect(rowFacts(e)).toEqual({
       key: keyOf(e), appId: "a", kind: "item", title: "Bare", detail: "", engine: null, enginesMixed: false, agent: false, loading: false, audible: false, sharing: false,
-      unread: false, badge: null, asking: null, spark: null, children: 0, selected: false, redacted: false,
+      unread: false, pinned: false, badge: null, asking: null, spark: null, children: 0, selected: false, redacted: false,
     });
   });
 
@@ -130,10 +130,10 @@ describe("rowView with the default toggles draws what rows always drew", () => {
   it("everything else is drawn but the live chart, and the engine only while two are open, the spinner in the Agent's colour only on an Agent row", () => {
     const e = tab({ badge: "Chromium", spark: SPARK, state: { agent: true, loading: true, audible: true } });
     expect(rowView(facts(e), DEFAULT_ROW_SHOW, "left")).toEqual({
-      detail: "", engine: null, agentMark: true, spinner: true, spinnerAgent: true, audible: true, sharing: false, ask: null, badge: null, unreadDot: false, spark: null, pane: "left",
+      detail: "", engine: null, agentMark: true, spinner: true, spinnerAgent: true, audible: true, sharing: false, ask: null, badge: null, unreadDot: false, pin: false, spark: null, pane: "left",
     });
     expect(rowView(mixed(e), { ...DEFAULT_ROW_SHOW, spark: true }, "left")).toEqual({
-      detail: "", engine: "Chromium", agentMark: true, spinner: true, spinnerAgent: true, audible: true, sharing: false, ask: null, badge: null, unreadDot: false, spark: SPARK, pane: "left",
+      detail: "", engine: "Chromium", agentMark: true, spinner: true, spinnerAgent: true, audible: true, sharing: false, ask: null, badge: null, unreadDot: false, pin: false, spark: SPARK, pane: "left",
     });
     expect(rowView(facts(session({ state: { loading: true } })), DEFAULT_ROW_SHOW)).toMatchObject({ spinner: true, spinnerAgent: false, agentMark: false, pane: null });
     expect(rowView(facts(tab()), DEFAULT_ROW_SHOW, null).pane).toBeNull();
@@ -181,7 +181,7 @@ describe("rowView toggles", () => {
 
   it("no toggle hides a waiting permission", () => {
     expect(rowView(facts(asking()), ALL_OFF)).toEqual({
-      detail: "", engine: null, agentMark: false, spinner: false, spinnerAgent: false, audible: false, sharing: false, ask: ASK, badge: null, unreadDot: false, spark: null, pane: null,
+      detail: "", engine: null, agentMark: false, spinner: false, spinnerAgent: false, audible: false, sharing: false, ask: ASK, badge: null, unreadDot: false, pin: false, spark: null, pane: null,
     });
   });
 });
@@ -226,7 +226,7 @@ describe("usesTwoEngines", () => {
 });
 
 describe("primaryMark", () => {
-  const none: RowView = { detail: "", engine: null, agentMark: false, spinner: false, spinnerAgent: false, audible: false, sharing: false, ask: null, badge: null, unreadDot: false, spark: null, pane: null };
+  const none: RowView = { detail: "", engine: null, agentMark: false, spinner: false, spinnerAgent: false, audible: false, sharing: false, ask: null, badge: null, unreadDot: false, pin: false, spark: null, pane: null };
   const all: RowView = { ...none, ask: ASK, spinner: true, unreadDot: true, audible: true, badge: 3, engine: "Chromium" };
 
   it("draws one mark at rest: needs, then activity, then unread, then audio, then the badge, then the engine", () => {
@@ -342,5 +342,21 @@ describe("a row whose page shares the screen", () => {
     const b = rowView(facts(tab({ state: { audible: true, loading: true, sharing: true } })), DEFAULT_ROW_SHOW);
     expect({ ...b, sharing: false }).toEqual(a);
     expect(ROW_FACTS_VERSION).toBe(1);
+  });
+});
+
+describe("the pin of a row the person pinned in its app", () => {
+  const UNPIN = [{ id: "unpin", label: "Unpin" }];
+  const note = (o: Partial<SbEntry> = {}) => rowFacts({ appId: "notes", id: "n", kind: "item", title: "Reading list", actions: UNPIN, ...o });
+  it("is drawn when nothing else needs the place, and always said", () => {
+    expect(primaryMark(rowView(note(), DEFAULT_ROW_SHOW))).toBe("pin");
+    expect(rowLabel(note(), DEFAULT_ROW_SHOW)).toBe("Reading list, pinned");
+    const news = rowView(note({ state: { unread: true } }), DEFAULT_ROW_SHOW);
+    expect(primaryMark(news)).toBe("unread");
+    expect(otherMarks(news)).toEqual(["Pinned"]);
+  });
+  it("is not on a row that is not pinned, or one hidden from view", () => {
+    expect(primaryMark(rowView(note({ actions: [{ id: "pin", label: "Pin" }] }), DEFAULT_ROW_SHOW))).toBeNull();
+    expect(note({ redacted: true }).pinned).toBe(false);
   });
 });

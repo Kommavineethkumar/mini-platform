@@ -1,5 +1,6 @@
+import { launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import { describe, expect, it } from "vitest";
-import { checkWidgetData } from "@mini/sdk";
+import { checkLauncherScreen, checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
@@ -125,6 +126,27 @@ describe("Canvas widget worker", () => {
   });
 });
 
+describe("the team's other boards in the widget", () => {
+  const at = "collab/v1/t/w:a/o/ws", id = "canvas.team.abc123";
+  const listed = (title: string, gone?: object) => ({ value: { title, by: { id: "u", name: "Asha" }, at: 5, ...(gone ? { gone } : {}) }, seq: 1, by: "u", at: 5 });
+  const stored = {
+    [`${at}/canvas/e/x:1`]: entry("rect", 500),
+    [`${at}/canvas.boards/e/${id}`]: listed("Launch"), [`${at}/${id}/e/x:2`]: entry("rect", 900),
+    [`${at}/canvas.boards/e/canvas.team.gone12`]: listed("Old plan", { id: "u", name: "Asha", at: 9 }), [`${at}/canvas.team.gone12/e/x:3`]: entry("rect", 950),
+    [`${at}/canvas.boards/e/canvas.team.never1`]: listed("Never opened here"),
+  };
+  it("shows one by its name and opens it there; a removed one, or one this device never opened, is not shown", async () => {
+    const w = await worker["canvas.widget.boards.v1"](undefined, fakeKv(stored).ctx);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items?.map((i) => i.title)).toEqual(["Launch", "Team canvas"]);
+    expect(linkOfParams(w.items?.[0]?.open.params)).toMatchObject({ board: id });
+  });
+  it("only opens Canvas when two teams are kept on this device, for it may be the other one's", async () => {
+    const w = await worker["canvas.widget.boards.v1"](undefined, fakeKv({ ...stored, "collab/v1/t/j:a/o/ws/p1/canvas/e/x:1": entry("rect", 100) }).ctx);
+    expect(w.items?.find((i) => i.title === "Launch")?.open).toEqual({ app: "dev.mini.canvas", view: "main" });
+  });
+});
+
 describe("the person's own boards in the widget", () => {
   const list = { v: 1, boards: [{ id: "canvas.copy.a1", title: "Kitchen plan", at: 50 }, { id: "canvas.copy.b2", title: "Empty one", at: 90 }, { id: "notes", title: "x", at: 1 }], gone: [{ id: "canvas.copy.c3", title: "Deleted", at: 95 }] };
   const stored = {
@@ -159,6 +181,16 @@ describe("the person's own boards in the widget", () => {
     expect(w.items?.map((i) => i.open.params)).toEqual([undefined, undefined]);
     expect(boardsWidget([]).footer?.open).toEqual({ app: "dev.mini.canvas", view: "main" });
   });
+});
+
+it("answers the launcher's search with the names of every board on the list of the workspace in front, and never a deleted one", async () => {
+  const boards = Array.from({ length: 6 }, (_, i) => ({ id: `canvas.copy.b${i}`, title: `Plan ${i}`, at: i }));
+  const store: Record<string, unknown> = { [boardsKey("local:ws_1")]: { v: 1, boards, gone: [{ id: "canvas.copy.x", title: "Plan gone", at: 9 }] }, [boardsKey("local:ws_2")]: { v: 1, boards: [{ id: "canvas.copy.e", title: "Plan elsewhere", at: 1 }], gone: [] } };
+  const ctx = { context: { workspace: "local:ws_1" }, cap: async (_c: string, _op: string, a: { key: string }) => ({ value: store[a.key] }) } as unknown as WorkerCtx;
+  const out = await worker["canvas.launcher.boards.v1"]({ query: "plan" }, ctx) as { items: LauncherItem[] };
+  expect([launcherSearchOf(manifest)?.action, checkLauncherScreen(out)]).toEqual(["canvas.launcher.boards.v1", null]);
+  expect(out.items.map((i) => i.title)).toEqual(["Plan 5", "Plan 4", "Plan 3", "Plan 2", "Plan 1", "Plan 0"]);
+  expect(out.items[0]?.actions).toMatchObject([{ do: "open", view: "main", params: { board: "canvas.copy.b5", listed: true } }]);
 });
 
 describe("forgetting a deleted chat's board", () => {

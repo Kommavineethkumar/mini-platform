@@ -65,25 +65,25 @@ describe("two Trust ledgers open in the same window", () => {
     await open(settings);
     await open(sheet, NOTES);
     expect(openLedgersForTest()).toBe(2);
-    await act(async () => { must(rowIn(sheet, "rule_n1").querySelector<HTMLButtonElement>(".tl-strike"), "Strike").click(); });
+    await act(async () => { must(rowIn(sheet, "rule_n1").querySelector<HTMLButtonElement>(".tl-strike"), "Remove").click(); });
     await settle();
     expect(revoke).toHaveBeenCalledTimes(1);
-    expect(said(sheet)).toBe(`Struck: ${NOTES_LINE} It will ask next time.`);
+    expect(said(sheet)).toBe(`Removed: ${NOTES_LINE} It will ask next time.`);
     await hostSaysChanged();
     expect(said(settings)).toBe("");
     expect(said(settings)).not.toContain("elsewhere");
     expect(rowIn(settings, "rule_n1").querySelector(".tl-restore")).toBeTruthy();
     expect(rowIn(settings, "rule_n1").querySelector(".tl-strike")).toBeNull();
-    expect(said(sheet)).toBe(`Struck: ${NOTES_LINE} It will ask next time.`);
+    expect(said(sheet)).toBe(`Removed: ${NOTES_LINE} It will ask next time.`);
   });
 
   it("says a strike in Settings only in Settings, the sheet over it silent", async () => {
     await open(settings);
     await open(sheet, NOTES);
-    await act(async () => { must(rowIn(settings, "rule_n1").querySelector<HTMLButtonElement>(".tl-strike"), "Strike").click(); });
+    await act(async () => { must(rowIn(settings, "rule_n1").querySelector<HTMLButtonElement>(".tl-strike"), "Remove").click(); });
     await settle();
     await hostSaysChanged();
-    expect(said(settings)).toBe(`Struck: ${NOTES_LINE} It will ask next time.`);
+    expect(said(settings)).toBe(`Removed: ${NOTES_LINE} It will ask next time.`);
     expect(said(sheet)).toBe("");
     expect(rowIn(sheet, "rule_n1").querySelector(".tl-restore")).toBeTruthy();
   });
@@ -92,19 +92,19 @@ describe("two Trust ledgers open in the same window", () => {
     await open(settings);
     await open(sheet, NOTES);
     await hostSaysChanged(lines.map((l) => (l.id === "rule:n1" ? struck(l) : l)));
-    expect(said(settings)).toBe(`Struck elsewhere: ${NOTES_LINE}`);
-    expect(said(sheet)).toBe(`Struck elsewhere: ${NOTES_LINE}`);
+    expect(said(settings)).toBe(`Removed elsewhere: ${NOTES_LINE}`);
+    expect(said(sheet)).toBe(`Removed elsewhere: ${NOTES_LINE}`);
     // A press on one line leaves another line's change, made by neither, said as elsewhere.
     await act(async () => { must(rowIn(sheet, "rule_n1").querySelector<HTMLButtonElement>(".tl-restore"), "Restore").click(); });
     await settle();
     await hostSaysChanged(lines.map((l) => (l.id === "rule:n1" ? restored(l) : l.id === "rule:m1" ? struck(l) : l)));
-    expect(said(settings)).toBe("Struck elsewhere: Let the agent do anything in Mail.");
+    expect(said(settings)).toBe("Removed elsewhere: Let the agent do anything in Mail.");
   });
 
   it("keeps the press of a sheet closed before Settings reads again, and keeps nothing once every ledger is closed", async () => {
     await open(settings);
     await open(sheet, NOTES);
-    await act(async () => { must(rowIn(sheet, "rule_n1").querySelector<HTMLButtonElement>(".tl-strike"), "Strike").click(); });
+    await act(async () => { must(rowIn(sheet, "rule_n1").querySelector<HTMLButtonElement>(".tl-strike"), "Remove").click(); });
     await settle();
     close(sheet);
     expect(openLedgersForTest()).toBe(1);

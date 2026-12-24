@@ -125,13 +125,15 @@ export const untilChoices = (now: number): { value: Until; label: string }[] => 
 
 // ---------------------------------------------------------------- words
 
-/** How long it stays, for whoever reads it: the writer's midnight can be the middle of the reader's day, and then the time is said. */
-export function untilWords(until: number, now: number): string {
+/** "the end of tomorrow", for whoever reads it: the writer's midnight can be the middle of the reader's day, and then the time is said. */
+export function endWords(until: number, now: number): string {
   const d = new Date(until), whole = d.getHours() === 0 && d.getMinutes() === 0, last = whole ? until - 1 : until;
   const day = dayValue(last), name = day === dayValue(now) ? "today" : day === dayValue(endOfDay(now, 1) - 1) ? "tomorrow"
     : last < endOfDay(now, 6) ? new Date(last).toLocaleDateString(undefined, { weekday: "long" }) : new Date(last).toLocaleDateString(undefined, { day: "numeric", month: "long" });
-  return whole ? `Shown until the end of ${name}.` : `Shown until ${name} at ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`;
+  return whole ? `the end of ${name}` : `${name} at ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
+/** How long it stays. */
+export const untilWords = (until: number, now: number): string => `Shown until ${endWords(until, now)}.`;
 
 export const nameOf = (w: Pick<Who, "name">) => w.name || "A teammate";
 /** Who put it up, and when. Whose it is comes from `by`, the name is what they go by. */

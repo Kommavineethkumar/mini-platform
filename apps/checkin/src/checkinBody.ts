@@ -1,6 +1,7 @@
 // Reads back the text this app writes for a check-in (`markdown()` in core.ts): "## Completed", "## Up next", "## Blockers",
-// with "None" for an empty part. A body in any other shape is not a check-in from this form and reads as null.
-import { bare, type Update } from "./core";
+// with "None" for an empty part. One with answers to the project's own questions begins with "# Check-in", and after the blockers
+// each question is a heading of its own. A body in any other shape is not a check-in from this form and reads as null.
+import { bare, WITH_ANSWERS, type Update } from "./core";
 
 /** One thing a person wrote: its first line, and any indented lines that belong to it. */
 export interface Entry { text: string; more: string[]; lines: string[] }
@@ -17,13 +18,22 @@ export const saysNothing = (line: string): boolean => NOTHING.has(sameWords(line
 /** A line without its bullet, number or checkbox. */
 export const bareLine = (line: string): string => line.replace(BULLET, "").trim();
 
-/** The words of a line, for telling whether two lines say the same thing: no bullet, case or punctuation. */
+/** What this app adds after a task's name when it writes the line: a date that has passed, or what the task waits on. */
+const NOTE = /\s*\((?:was due|waiting on) [^()]*(?:\([^()]*\)[^()]*)*\)\s*$/i;
+/** A line's own words, without that note. */
+export const withoutNote = (line: string): string => line.replace(NOTE, "").trimEnd() || line;
+
+/** The words of a line, for telling whether two lines say the same thing: no bullet, case, punctuation or added note. */
 export function sameWords(line: string): string {
-  const text = bareLine(line).normalize("NFKC").toLowerCase();
+  const text = withoutNote(bareLine(line)).normalize("NFKC").toLowerCase();
   return text.replace(/\p{P}+/gu, " ").replace(/\s+/g, " ").trim() || text;
 }
 
-function entries(part: string[]): Entry[] {
+/** Whether a text already has a line with these words. */
+export const hasLine = (text: string, line: string): boolean => { const words = sameWords(line); return text.split("\n").some(l => l.trim() && sameWords(l) === words); };
+
+/** `all`: lines that only say that there is nothing count too: "Nothing" is an answer. */
+function entries(part: string[], all = false): Entry[] {
   const out: Entry[] = [], seen = new Set<string>();
   let last: Entry | undefined;
   for (const raw of part) {
@@ -31,7 +41,7 @@ function entries(part: string[]): Entry[] {
     if (!line.trim()) { last = undefined; continue; }
     if (/^\s/.test(line) && last) { last.more.push(bareLine(line)); last.lines.push(line); continue; }
     const text = bareLine(line), words = sameWords(line);
-    if (!text || /^[-*•+]$/.test(text) || NOTHING.has(words) || seen.has(words)) { last = undefined; continue; }
+    if (!text || /^[-*•+]$/.test(text) || (!all && NOTHING.has(words)) || seen.has(words)) { last = undefined; continue; }
     seen.add(words);
     last = { text, more: [], lines: [line.trim()] };
     out.push(last);
@@ -39,9 +49,32 @@ function entries(part: string[]): Entry[] {
   return out;
 }
 
+/** One answer: the question as it was asked, the answer as it was written, and the things it lists. */
+export interface AnswerPart { asked: string; lines: string[]; entries: Entry[] }
+const HEADING = /^## (?=\S)/;
+/** Takes back what `markdown()` put before a person's own line that reads like a heading. */
+const plain = (line: string): string => line.replace(/^\\(?=\\*#{1,6}(?:\s|$))/, "");
+
+/** The parts of a check-in with answers, or null when it is not one. The usual three come first and in order, so a question may read like one of them. */
+function withAnswers(lines: string[]): { parts: Record<keyof CheckinParts, string[]>; answers: AnswerPart[] } | null {
+  if (lines[0]?.trimEnd() !== WITH_ANSWERS) return null;
+  const at = lines.flatMap((l, i) => (HEADING.test(l) ? [i] : [])), [first = -1] = at;
+  if (HEADS.some((h, i) => lines[at[i] ?? -1]?.trimEnd() !== h) || lines.slice(1, first).some(l => l.trim())) return null;
+  const [done = [], next = [], blockers = [], ...rest] = at.map((from, i) => lines.slice(from + 1, at[i + 1]).map(plain));
+  const answers = rest.flatMap((part, i): AnswerPart[] => {
+    const own = part.join("\n").replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
+    return own ? [{ asked: (lines[at[i + HEADS.length] ?? 0] ?? "").slice(3).trim(), lines: own.split("\n"), entries: entries(own.split("\n"), true) }] : [];
+  });
+  return { parts: { done, next, blockers }, answers };
+}
+const linesOf = (body: string): string[] => body.replace(/\r\n?/g, "\n").trim().split("\n");
+/** The answers in a check-in, in their order; none in one without, or in a body of another shape. */
+export const answersIn = (body: string): AnswerPart[] => withAnswers(linesOf(body))?.answers ?? [];
+
 /** The lines under each heading, as they were written, or null when the body is in another shape (or its headings are repeated, so the parts are not certain). */
 export function writtenParts(body: string): Record<keyof CheckinParts, string[]> | null {
-  const lines = body.replace(/\r\n?/g, "\n").trim().split("\n");
+  const lines = linesOf(body), more = withAnswers(lines);
+  if (more) return more.parts;
   const at = HEADS.map(h => lines.flatMap((l, i) => (l.trimEnd() === h ? [i] : [])));
   const [done, next, blockers] = at.map(found => (found.length === 1 ? found[0] : undefined));
   if (done !== 0 || next === undefined || blockers === undefined || next < done || blockers < next) return null;

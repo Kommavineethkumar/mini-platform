@@ -27,8 +27,22 @@ pub const LAUNCHER_MODES: &[&str] = &["run", "screen", "open"];
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherBlock {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<LauncherSearch>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<LauncherCommand>,
+}
+
+/// The package's own things among the launcher's results. `action` (side effect none) is asked `{query}` and answers a list, as a
+/// `screen` command does. An app that did not come with Mini is asked only once the person chooses it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherSearch {
+    #[serde(default)]
+    pub action: String,
+    /// What the things are listed under; absent: the app's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// One row of the launcher.
@@ -58,6 +72,9 @@ pub struct LauncherCommand {
     /// Shown from the start (default). `false`: starts hidden, the person can show it.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub default: bool,
+    /// Offered for anything typed. Its first argument, which takes text, gets what was typed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fallback: bool,
 }
 
 /// A box beside the command's name. Its value reaches the action's input (or the view's params) under `name`.
@@ -120,6 +137,7 @@ impl Manifest {
     /// Ids, words, modes, own actions and views, arguments. Errors name the path (`launcher.commands[1].action`).
     pub(crate) fn validate_launcher(&self) -> MiniResult<()> {
         let Some(block) = &self.launcher else { return Ok(()) };
+        self.validate_launcher_search(block)?;
         if block.commands.len() > LAUNCHER_COMMANDS_MAX {
             return Err(MiniError::invalid(format!("launcher.commands: a package may declare at most {LAUNCHER_COMMANDS_MAX} commands")));
         }
@@ -151,6 +169,26 @@ impl Manifest {
                     return Err(MiniError::invalid(format!("{at}.input must be an object of at most {LAUNCHER_INPUT_MAX_BYTES} bytes")));
                 }
             }
+            if c.fallback && !c.arguments.first().is_some_and(|a| a.options.is_empty()) {
+                return Err(MiniError::invalid(format!("{at}.fallback needs a first argument that takes text, not a choice")));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_launcher_search(&self, block: &LauncherBlock) -> MiniResult<()> {
+        let Some(s) = &block.search else { return Ok(()) };
+        if s.action.is_empty() {
+            return Err(MiniError::invalid("launcher.search.action must name one of this package's actions"));
+        }
+        let Some(a) = self.action(&s.action) else {
+            return Err(MiniError::invalid(format!("launcher.search.action names `{}`, which is not one of this package's actions", s.action)));
+        };
+        if a.side_effect != SideEffect::None {
+            return Err(MiniError::invalid(format!("launcher.search.action `{}` answers as the person types, so its sideEffect must be none", s.action)));
+        }
+        if s.title.as_deref().is_some_and(|t| !line_ok(t, LAUNCHER_TITLE_MAX)) {
+            return Err(MiniError::invalid(format!("launcher.search.title must be one line of 1 to {LAUNCHER_TITLE_MAX} visible characters")));
         }
         Ok(())
     }
@@ -207,8 +245,15 @@ impl Manifest {
 pub fn launcher_schema() -> Value {
     json!({
         "type": "object",
-        "description": "Commands this package adds to Mini's launcher (developer/launcher.md).",
-        "properties": { "commands": { "type": "array", "maxItems": LAUNCHER_COMMANDS_MAX, "items": {
+        "description": "What this package adds to Mini's launcher (developer/launcher.md).",
+        "properties": { "search": {
+            "type": "object", "required": ["action"],
+            "description": "The package's own things among the launcher's results.",
+            "properties": {
+                "action": { "type": "string", "description": "One of the package's own actions, with sideEffect none. It is asked {query} and answers a list screen." },
+                "title": { "type": "string", "minLength": 1, "maxLength": LAUNCHER_TITLE_MAX, "description": "What the things are listed under. Default: the app's name." }
+            }
+        }, "commands": { "type": "array", "maxItems": LAUNCHER_COMMANDS_MAX, "items": {
             "type": "object", "required": ["id", "title", "mode"],
             "properties": {
                 "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$" },
@@ -231,7 +276,8 @@ pub fn launcher_schema() -> Value {
                     }
                 } },
                 "input": { "type": "object", "description": "Fixed input of the action, or fixed params of the view." },
-                "default": { "type": "boolean", "description": "Shown from the start (default true)." }
+                "default": { "type": "boolean", "description": "Shown from the start (default true)." },
+                "fallback": { "type": "boolean", "description": "Offered for anything typed. Needs a first argument that takes text, which gets what was typed." }
             }
         } } }
     })

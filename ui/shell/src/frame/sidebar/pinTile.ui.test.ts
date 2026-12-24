@@ -8,9 +8,10 @@ import { entries, sidebarEntries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { must } from "../../testSupport";
 import { PinButton, usePins } from "./Arc";
+import { PinFirst } from "./PinFirst";
 import { EntryMenu, EntryRow } from "./rows";
 import { sidebarCommand } from "./commands";
-import { dropOnPinStrip, overPinStrip, planDrop, sbAnnounce, sbDrag, sbDragAll } from "./dnd";
+import { dropOnPinStrip, endDrag, overPinStrip, planDrop, sbAnnounce, sbDrag, sbDragAll } from "./dnd";
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => ({ ok: true })) }));
 
 const B = "dev.mini.browser";
@@ -130,5 +131,37 @@ describe("dragging", () => {
     expect(planDrop([by("C")], by("Q"), "after", l)).toEqual([{ src: by("C"), pin: "pin" }]);
     expect(planDrop([by("Q")], by("A"), "before", l)).toEqual([{ src: by("Q"), pin: "unpin" }]);
     expect(planDrop([by("P")], by("T"), "before", l)).toEqual([{ src: by("P"), pin: "unpin", args: { order: 2, groupId: "g1" } }]);
+  });
+});
+
+describe("with nothing pinned", () => {
+  const spot = () => root.querySelector<HTMLElement>(".sb-pinfirst");
+  beforeEach(async () => {
+    sidebarEntries.value = [tab("A", 0), tab("B", 1), tab("R", 2, { actions: [] })];
+    act(() => render(h(Fragment, null, h(PinFirst, {}), h(Host, {})), root));
+    await settle();
+  });
+
+  it("a place to pin shows only while a tab that can be pinned is dragged, and pins what is dropped there", async () => {
+    expect(spot()).toBeNull();
+    drag("dragstart", row("A"));
+    expect(spot()?.textContent).toBe("Drop here to pin");
+    expect(drag("dragover", must(spot())).defaultPrevented).toBe(true);
+    expect(spot()?.dataset.drop).toBe("into");
+    drag("drop", must(spot()));
+    await settle();
+    expect(sent()).toEqual([["A", "action", { action: "pin" }]]);
+    expect(sbAnnounce.value).toBe("Pinned A.");
+    expect(spot()).toBeNull();
+  });
+
+  it("no place shows for a tab its app does not pin, or once the drag ends", () => {
+    drag("dragstart", row("R"));
+    expect(spot()).toBeNull();
+    act(() => endDrag());
+    drag("dragstart", row("B"));
+    expect(spot()).not.toBeNull();
+    act(() => endDrag());
+    expect(spot()).toBeNull();
   });
 });

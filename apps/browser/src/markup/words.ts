@@ -179,6 +179,19 @@ export function numberKind(s: string): DetailKind | null {
   return null;
 }
 
+/** Where in a line of text its personal details are: e-mail addresses, phone numbers, card, account and other long numbers. */
+export function detailsIn(text: string): { kind: DetailKind; from: number; to: number }[] {
+  const out: { kind: DetailKind; from: number; to: number }[] = [];
+  const take = (m: RegExpMatchArray, kind: DetailKind) => {
+    const from = m.index ?? 0, to = from + m[0].length;
+    if (!out.some((t) => from < t.to && to > t.from)) out.push({ kind, from, to });
+  };
+  for (const m of text.matchAll(EMAIL)) take(m, "email");
+  for (const m of text.matchAll(IBAN)) if ((m[0].match(/\d/g)?.length ?? 0) >= 10) take(m, "number");
+  for (const m of text.matchAll(DIGITS)) { const kind = numberKind(m[0]); if (kind) take(m, kind); }
+  return out;
+}
+
 /** The personal details among the words and fields: e-mail addresses, phone numbers, card, account and other long numbers, filled fields. */
 export function findDetails(words: readonly Word[], fields: readonly Filled[]): Detail[] {
   const out: Detail[] = [];
@@ -187,17 +200,10 @@ export function findDetails(words: readonly Word[], fields: readonly Filled[]): 
     // One block's words as a line of text, with where each word is in it.
     let text = "";
     const placed = run.map((w) => { if (w.gap && text) text += " "; const from = text.length; text += w.t; return { from, to: text.length, r: w.r }; });
-    const taken: { from: number; to: number }[] = [];
-    const take = (m: RegExpMatchArray, kind: DetailKind) => {
-      const from = m.index ?? 0, to = from + m[0].length;
-      if (taken.some((t) => from < t.to && to > t.from)) return;
-      taken.push({ from, to });
+    for (const { kind, from, to } of detailsIn(text)) {
       const rects = lines(placed.filter((p) => p.from < to && p.to > from).map((p) => p.r));
       if (rects[0]) out.push({ id: idOf(kind, rects[0]), kind, rects });
-    };
-    for (const m of text.matchAll(EMAIL)) take(m, "email");
-    for (const m of text.matchAll(IBAN)) if ((m[0].match(/\d/g)?.length ?? 0) >= 10) take(m, "number");
-    for (const m of text.matchAll(DIGITS)) { const kind = numberKind(m[0]); if (kind) take(m, kind); }
+    }
   }
   for (const f of fields) out.push({ id: idOf("field", f.r), kind: "field", rects: [{ ...f.r, x: f.r.x + 2, y: f.r.y + 2, w: Math.max(1, f.r.w - 4), h: Math.max(1, f.r.h - 4) }] });
   return out;
@@ -210,7 +216,7 @@ function blocksOf(words: readonly Word[]): Word[][] {
   return out;
 }
 /** Words' boxes as one box per line they are on, with a little room around. */
-function lines(rs: readonly Rect[]): Rect[] {
+export function lines(rs: readonly Rect[]): Rect[] {
   const out: Rect[] = [];
   for (const r of rs) {
     const last = out.at(-1);

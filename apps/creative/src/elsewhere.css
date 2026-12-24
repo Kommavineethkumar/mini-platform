@@ -1,0 +1,37 @@
+/* Sessions in your other projects (Labs, ElsewhereList.tsx). The section and its rows are the list's own (styles.css); this is
+   the quiet button's row, the section's header, and each place's heading. */
+
+.creative-app.home :is(.elsewhere-offer, .elsewhere) { flex: none; box-sizing: border-box; max-width: var(--home-measure); margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
+.creative-app .elsewhere-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); margin-block: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
+
+.creative-app .elsewhere-head { display: flex; align-items: center; gap: var(--sp-1); }
+.creative-app .elsewhere-head .grow { flex: 1; }
+.creative-app .elsewhere-head h2 { min-width: 0; border-radius: var(--r-sm); }
+.creative-app .elsewhere-head h2:focus { outline: none; }
+.creative-app .elsewhere-head h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .elsewhere-head :is(.btn, .ib) { flex: none; }
+.creative-app .elsewhere-head .btn[aria-busy="true"] { opacity: .6; }
+.creative-app :is(.elsewhere-hint, .elsewhere-line, .elsewhere-foot) { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
+.creative-app .elsewhere-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); margin: var(--sp-2) 0 0; }
+.creative-app .elsewhere-wait { display: grid; gap: var(--sp-15); }
+
+/* A place: its name, where that is, and at the end what is happening there. Quiet until it is pointed at or holds the
+   keyboard; where nothing can point (touch), and for screen readers, the words are always there. */
+.creative-app .other-place + .other-place { margin-top: var(--sp-3); }
+.creative-app .other-place-head { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; margin-bottom: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .other-place-head h3 { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; color: inherit; font-size: inherit; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; transition: color var(--dur-base) var(--ease); }
+.creative-app .other-place-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .other-place-moment { flex: none; margin-inline-start: auto; font-variant-numeric: tabular-nums; white-space: nowrap; transition: opacity var(--dur-base) var(--ease); }
+.creative-app .other-place:is(:hover, :focus-within) .other-place-head h3 { color: var(--ink); }
+@media (hover: hover) {
+  .creative-app .other-place:not(:hover, :focus-within) .other-place-moment:not(.live) { opacity: 0; }
+}
+
+/* The places come in a beat apart (the kit's stagger is 0 under reduced motion). */
+.creative-app .other-place.arrive { animation: creative-in var(--dur-enter) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 5); }
+:root[data-motion="reduced"] .creative-app .other-place.arrive { animation: none; }
+:root[data-motion="reduced"] .creative-app :is(.other-place-head h3, .other-place-moment) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app .other-place.arrive { animation: none; }
+  :root:not([data-motion="full"]) .creative-app :is(.other-place-head h3, .other-place-moment) { transition: none; }
+}

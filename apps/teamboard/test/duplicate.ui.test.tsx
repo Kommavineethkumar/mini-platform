@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Duplicate task, in the sheet's More menu: the copy is made and open, or the first one stays open and the board says why.
+// The sheet's More menu, Duplicate task: the copy is made and open, or the first one stays open and the board says why.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,11 +7,12 @@ import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import type { Ctx } from "../src/core";
 import { type PersonalState, personalApi, personalKey } from "../src/personal";
 
-const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), kv: new Map<string, unknown>(), broken: false }));
+const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), kv: new Map<string, unknown>(), broken: false, actions: [] as string[], openView: vi.fn() }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { workspace: "local:ws_1" }, settings: {},
   kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { if (h.broken) throw new Error("The disk is full."); h.kv.set(k, structuredClone(v)); }, delete: async () => {} },
-  call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
+  call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView: h.openView },
+  cap: async () => ({ actions: h.actions.map((id) => ({ id })) }),
   on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: async () => ({}) }, request: async () => ({ comments: [] }),
 } }));
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
@@ -74,4 +75,17 @@ it("waits for edits to be saved first, since it copies the task as saved", async
   await act(async () => { box.value = "Send it"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   await more();
   expect(must(row("Duplicate task")).getAttribute("aria-disabled") ?? String(must(row("Duplicate task")).disabled)).toBe("true");
+});
+
+it("Run a recipe on this… opens Recipes with the task's id and title alone, and is there only while Recipes is", async () => {
+  await openReport();
+  await more();
+  expect(row("Run a recipe on this…")).toBeUndefined();
+  await act(async () => render(null, root));
+  h.actions = ["recipes.run.v1"];
+  const t = await openReport();
+  await more();
+  await press(row("Run a recipe on this…"));
+  expect(h.openView).toHaveBeenCalledWith({ app: "dev.mini.recipes", view: "main", params: { forThing: { kind: "task", id: t.id, title: "Send the report" } } });
+  h.actions = [];
 });

@@ -3,10 +3,10 @@
 import type { CallWith } from "./call";
 import type { AgentStatus, Engine, Face, Phase, Session, VoiceError } from "./types";
 
-export const initial = (): Session => ({ phase: "off", muted: false, source: "", mode: null, engine: null, interim: "", heard: "", reply: "", replyKind: null, agent: null, error: null, call: null, leaving: null, follow: "", n: 0 });
+export const initial = (): Session => ({ phase: "off", muted: false, source: "", mode: null, engine: null, interim: "", heard: "", reply: "", replyKind: null, agent: null, error: null, call: null, leaving: null, dictating: false, follow: "", n: 0 });
 
 export type Event =
-  | { type: "open"; source: string; call?: CallWith; leaving?: CallWith; follow?: string }
+  | { type: "open"; source: string; call?: CallWith; leaving?: CallWith; dictating?: true; follow?: string }
   | { type: "picked"; at: number }                        // a call: it stops ringing and the talk begins
   | { type: "ready" }                                     // open, not recording (wake = tap, after an error, after a reply)
   | { type: "listening"; engine: Engine; mode: "hold" | "toggle" }
@@ -37,7 +37,7 @@ export function reduce(s: Session, e: Event): Session {
     case "open":
       // A session already open is kept (the shortcut pressed twice is not a second session); an error is replaced.
       if (isOpen(s) && s.phase !== "error") return s;
-      return { ...initial(), phase: "starting", source: e.source, n: s.n + 1, muted: false, ...(e.call ? { call: { ...e.call, since: 0 } } : {}), ...(e.leaving ? { leaving: e.leaving } : {}), ...(e.follow ? { follow: e.follow } : {}) };
+      return { ...initial(), phase: "starting", source: e.source, n: s.n + 1, muted: false, ...(e.call ? { call: { ...e.call, since: 0 } } : {}), ...(e.leaving ? { leaving: e.leaving } : {}), ...(e.dictating ? { dictating: true } : {}), ...(e.follow ? { follow: e.follow } : {}) };
     case "picked":
       return s.call && !s.call.since ? { ...s, call: { ...s.call, since: e.at } } : s;
     case "ready":

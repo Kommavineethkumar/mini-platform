@@ -97,6 +97,15 @@ export function plain(raw: unknown, max: number): string {
   const one = out.replace(/\s+/g, " ").trim();
   return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
 }
+/** Words somebody wrote on the phone, for others to read: their lines, spaces and emoji stay, and only what hides or turns text around goes. */
+export function written(raw: unknown, max: number): string {
+  if (typeof raw !== "string") return "";
+  const kept = [...raw.replace(/\r\n?/g, "\n").replaceAll("\t", " ")].filter((ch) => {
+    const c = ch.codePointAt(0) ?? 0;
+    return c === 0x0a || !(c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x200b || c === 0x200e || c === 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff);
+  });
+  return kept.slice(0, max).join("").trim();
+}
 
 // ---------------------------------------------------------------- what the card says
 

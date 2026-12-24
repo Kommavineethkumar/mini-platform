@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-// Replay (labs, app setting `labsReplay`): "Rewind to here" on a message, through the apps too. A step of the set-aside
-// turns with no kept copy whose app named its own way back (here a note Notes made) is listed in the check with a ticked
-// box instead of under "Can't be taken back"; nothing runs until the press, which sets the turns aside, puts the files
-// back and moves the note to Trash through Notes. "Undo rewind" brings the note back through Notes, also after a reload.
+// Going back in a chat, through the apps too. A step of the messages that leave with no kept copy whose app named its own
+// way back (here a note Notes made) is listed in the Go back window with a ticked box, not under "This can't be undone";
+// nothing runs until the press, which takes the messages out, puts the files back and moves the note to Trash through
+// Notes. Undo brings the note back through Notes, also after a reload. On whatever the Replay lab says.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import { checkTurnApps, turnInverseIds } from "../src/core/replay-turn-apps";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
-import { rewindLabel, rewoundAppsLine } from "../src/ui/Replay";
+import { rewoundAppsLine } from "../src/ui/Replay";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -37,6 +37,7 @@ function stub(settings: Record<string, unknown>) {
   const listeners = new Map<string, Set<(v: unknown) => void>>();
   /** Actions that wait for the person's OK in Requests. */
   const pending = new Set<string>();
+  const toasts: string[] = [];
   const invoke = async (action: string, input: EditorInput) => {
     if (pending.has(action)) return { status: "pending", request: "q1", expiresAt: 1 };
     if (action === "editor.read.v1") return files.has(input.path) ? { status: "ok", output: { content: files.get(input.path) } } : { status: "denied", error: { code: "not_found", message: "no such file" } };
@@ -70,10 +71,10 @@ function stub(settings: Record<string, unknown>) {
     capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => ACTIONS },
     activity: { list: async () => [] },
-    ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
+    ui: { setTitle() {}, island() {}, toast(t: string) { toasts.push(t); }, openView() {} },
     invoke,
   };
-  return { mini, files, writes, notes, pending };
+  return { mini, files, writes, notes, pending, toasts };
 }
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -135,23 +136,23 @@ const settle = async (ms = 20) => { await act(async () => { await new Promise((r
 /** Settles until `ready` holds (a fixed wait flakes when the full suite loads the machine). */
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
 
-const rewindButtons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label")?.startsWith("Rewind to here"));
-const panel = () => document.querySelector<HTMLElement>(".ag-replay");
-const inPanel = (text: string) => [...(panel()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim().startsWith(text));
+const panel = () => document.querySelector<HTMLElement>(".ag-back");
+const inPanel = (text: string) => [...(panel()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
 const toastText = () => document.querySelector(".mini-toasts")?.textContent ?? "";
+const rows = () => [...(panel()?.querySelectorAll<HTMLElement>('[aria-label="What changes"] > li') ?? [])];
+const box = (row: string) => must(rows().find((li) => li.textContent?.includes(row))?.querySelector<HTMLInputElement>('input[type="checkbox"]'), `${row}'s box`);
 const ids = (c: Controller) => must(c.state.conv, "conv").items.map((i) => i.id);
-/** Open Rewind to here on the message "Rewrite it" and wait for its check. */
-const openPanel = async (c: Controller, ready: string) => {
+/** Open the Go back window for the message "Rewrite it" and wait for its check. */
+const openPanel = async (c: Controller) => {
   await show(c);
-  await settleUntil(() => rewindButtons().length === 2);
-  await click(rewindButtons()[1]);
-  await settleUntil(() => !!inPanel(ready));
+  await act(() => c.askGoBack("m2"));
+  await settleUntil(() => rows().length > 0);
 };
+const undoButton = () => [...document.querySelectorAll<HTMLButtonElement>(".mini-toasts button")].find((b) => b.textContent?.trim() === "Undo");
 
-describe("Replay: rewind to here through the apps, the check", () => {
+describe("Going back through the apps: the check", () => {
   it("names the steps of the set-aside turns whose app named a way back, and reads only", async () => {
     const conv = chat();
     const byId = Object.fromEntries(runs().map((r) => [r.id, r]));
@@ -168,40 +169,33 @@ describe("Replay: rewind to here through the apps, the check", () => {
     expect(replayScope(conv, "m2", byId, { except: new Set(["r2:n1"]) })).toMatchObject({ scope: { outside: [] } });
   });
 
-  it("words the press and the toast", () => {
-    expect(rewindLabel(1, 1, 0)).toBe("Rewind and restore 1 file");
-    expect(rewindLabel(0, 1, 0)).toBe("Rewind and keep the files");
-    expect(rewindLabel(0, 0, 0)).toBe("Rewind");
-    expect(rewindLabel(2, 2, 1)).toBe("Rewind, restore 2 files, take back 1 step");
-    expect(rewindLabel(0, 0, 2)).toBe("Rewind and take back 2 steps");
+  it("words what the apps did", () => {
     expect(rewoundAppsLine(undefined, undefined)).toBe("");
     expect(rewoundAppsLine(undefined, { id: "x", title: "Make “Plan”", turn: 2, why: "pending", reason: "" }))
-      .toBe("Stopped at “Make “Plan”” in turn 2: waiting for your OK in Requests. Earlier steps were left as they are. ");
+      .toBe("“Make “Plan”” stays: it waits for your OK in Requests. ");
+    expect(rewoundAppsLine(undefined, undefined, [{ id: "x", title: "Make “Plan”", turn: 2, why: "refused", reason: "That note changed since." }]))
+      .toBe("“Make “Plan”” stays: That note changed since. ");
   });
 });
 
-describe("Replay: rewind to here through the apps", () => {
-  it("lists the note with a ticked box, takes it back with the files on the press, and Undo after a reload puts both back", async () => {
-    const s = await setup();
-    await openPanel(s.c, "Rewind, restore 1 file, take back 1 step");
-    const text = panel()?.textContent ?? "";
-    expect(text).toContain("Taken back through their apps, newest first.");
-    expect(text).toContain("“Make “Plan”” in turn 2");
-    expect(text).toContain("Notes takes it back with its own action, Move a note to Trash: Move “Plan” to Trash.");
-    expect(text).toContain("It removes or overwrites something in Notes.");
-    // Listed once: not also as something that can't be taken back.
-    expect(text).not.toContain("Can't be taken back");
-    expect(panel()?.querySelector<HTMLInputElement>('ul[aria-label="Steps their apps take back"] input[type="checkbox"]')?.checked).toBe(true);
+describe("Going back through the apps", () => {
+  it.each([true, false])("lists the note with a ticked box, takes it back with the files on the press, and Undo after a reload puts both back (Replay lab %s)", async (labsReplay) => {
+    const s = await setup({ labsReplay });
+    await openPanel(s.c);
+    expect(rows().map((li) => li.textContent)).toEqual(["src/a.tsGoes back to how it was", "Move “Plan” to TrashIn Notes, undoing “Make “Plan””"]);
+    // Listed once: not also as something that can't be undone.
+    expect(panel()?.textContent).not.toContain("This can't be undone");
+    expect(box("Plan").checked).toBe(true);
     // The check only read.
     expect(s.writes).toEqual([]);
 
-    await click(inPanel("Rewind, restore 1 file, take back 1 step"));
-    await settleUntil(() => s.notes.get("n_plan") === "trash" && toastText().includes("Took back 1 step"));
+    await click(inPanel("Go back"));
+    await settleUntil(() => s.notes.get("n_plan") === "trash" && toastText().includes("Undid 1 change"));
     expect(s.files.get("src/a.ts")).toBe("v1");
     expect(ids(s.c)).toEqual(["m1", "i1"]);
     // Files first, then the note through Notes.
     expect(s.writes.map(([a]) => a)).toEqual(["editor.write.v1", "notes.delete.v1"]);
-    expect(toastText()).toContain("Put back 1 file. Took back 1 step through its app.");
+    expect(toastText()).toContain("Put back 1 file. Undid 1 change in Notes.");
     const stored = must(await s.c.store.getConversation("conv_1"), "stored");
     expect(stored.replayUndo?.apps?.map((d) => [d.id, d.again?.action])).toEqual([["r2:n1", "notes.restore.v1"]]);
 
@@ -212,95 +206,97 @@ describe("Replay: rewind to here through the apps", () => {
     await c.load();
     await act(async () => { await c.open("conv_1"); });
     await show(c);
-    await settleUntil(() => !!btn("Undo rewind"));
-    expect(toastText()).toContain("Took back 1 step through its app.");
+    await settleUntil(() => !!undoButton());
+    expect(toastText()).toContain("Undid 1 change in Notes.");
     s.writes.length = 0;
-    await click(btn("Undo rewind"));
-    await settleUntil(() => toastText().includes("Rewind undone"));
+    await click(undoButton());
+    await settleUntil(() => toastText().includes("The chat is back"));
     expect(s.notes.get("n_plan")).toBe("live");
     expect(s.files.get("src/a.ts")).toBe("v3");
     expect(ids(c)).toEqual(["m1", "i1", "m2", "i2"]);
-    // Notes first, then the file: the reverse of the rewind.
+    // Notes first, then the file: the reverse of going back.
     expect(s.writes.map(([a]) => a)).toEqual(["notes.restore.v1", "editor.write.v1"]);
-    expect(toastText()).toContain("1 step put back through its app.");
+    expect(toastText()).toContain("The chat is back, with 1 file and 1 change as before.");
     expect(must(await c.store.getConversation("conv_1"), "stored").replayUndo).toBeUndefined();
   });
 
   it("unticked, the note stays and only the files go back, with nothing to put back through Notes", async () => {
     const s = await setup();
-    await openPanel(s.c, "Rewind, restore 1 file, take back 1 step");
-    const box = must(panel()?.querySelector<HTMLInputElement>('ul[aria-label="Steps their apps take back"] input[type="checkbox"]'), "box");
-    await act(async () => { box.click(); await Promise.resolve(); });
-    await settleUntil(() => !!inPanel("Rewind and restore 1 file"));
-    await click(inPanel("Rewind and restore 1 file"));
-    await settleUntil(() => !!btn("Undo rewind"));
+    await openPanel(s.c);
+    await act(async () => { box("Plan").click(); await Promise.resolve(); });
+    expect(rows()[1]?.textContent).toContain("Stays as it is now");
+    await click(inPanel("Go back"));
+    await settleUntil(() => !!undoButton());
     expect(s.notes.get("n_plan")).toBe("live");
     expect(s.writes.map(([a]) => a)).toEqual(["editor.write.v1"]);
     expect(must(s.c.state.conv, "conv").replayUndo?.apps).toBeUndefined();
-    expect(toastText()).not.toContain("Took back");
+    expect(toastText()).not.toContain("Undid");
   });
 
-  it("stops where Notes asks for an OK, says so, and runs nothing it was not told to", async () => {
+  it("runs nothing through the apps that it was not told to", async () => {
     const s = await setup();
-    // Not named: nothing runs through Notes.
     expect((await s.c.rewindToMessage("m2")).ok).toBe(true);
     expect(s.writes.map(([a]) => a)).toEqual(["editor.write.v1"]);
-    expect((await s.c.undoRewind()).ok).toBe(true);
-    s.writes.length = 0;
-
-    // Waiting for an OK in Requests: the toast says where it stopped, and there is nothing to put back through Notes.
-    s.pending.add("notes.delete.v1");
-    const r = await s.c.rewindToMessage("m2", { apps: ["r2:n1"] });
-    expect(r.ok && r.apps?.stopped).toMatchObject({ id: "r2:n1", why: "pending" });
-    expect(s.notes.get("n_plan")).toBe("live");
-    const u = must(s.c.state.conv, "conv").replayUndo;
-    expect([u?.apps, u?.appsStopped?.why]).toEqual([undefined, "pending"]);
-    await show(s.c);
-    await settleUntil(() => !!btn("Undo rewind"));
-    expect(toastText()).toContain("Stopped at “Make “Plan”” in turn 2: waiting for your OK in Requests.");
   });
 
-  it("off: the controller refuses and nothing runs through Notes", async () => {
-    const s = await setup({});
-    expect(await s.c.rewindToMessage("m2", { apps: ["r2:n1"] })).toEqual({ ok: false, error: "Replay is off." });
-    expect(s.writes).toEqual([]);
+  it.each(["allowed", "denied"] as const)("where one of the person's rules asks first, it waits for the answer and goes by it: %s", async (status) => {
+    const s = await setup();
+    s.pending.add("notes.delete.v1");
+    const waits: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      waits.push(url);
+      s.pending.clear();
+      return { ok: true, status: 200, json: async () => ({ request: { status, decidedBy: "user" } }) };
+    });
+    try {
+      const r = await s.c.rewindToMessage("m2", { apps: ["r2:n1"] });
+      expect(waits).toHaveLength(1);
+      expect(s.toasts).toEqual(["One of your rules asks first. Answer in Requests and this goes on."]);
+      expect(s.files.get("src/a.ts")).toBe("v1");
+      if (status === "allowed") {
+        expect(r.ok && r.apps?.done.map((d) => d.id)).toEqual(["r2:n1"]);
+        expect(s.notes.get("n_plan")).toBe("trash");
+      } else {
+        expect(r.ok && r.apps?.refused).toMatchObject([{ id: "r2:n1", why: "refused" }]);
+        expect(s.notes.get("n_plan")).toBe("live");
+        await show(s.c);
+        await settleUntil(() => !!undoButton());
+        expect(toastText()).toContain("“Make “Plan”” stays: Denied in Requests.");
+      }
+    } finally { vi.unstubAllGlobals(); }
   });
 });
 
-it("honors the latest Rewind exclusions and applies one action on a rapid confirm", async () => {
+it("honors the latest boxes and goes back once on a rapid confirm", async () => {
   const s = await setup();
-  const label = "Rewind, restore 1 file, take back 1 step";
-  await openPanel(s.c, label);
-  const rewind = vi.spyOn(s.c, "rewindToMessage");
-  const confirm = must(inPanel(label), "confirm");
-  const files = must(panel()?.querySelector<HTMLInputElement>('ul[aria-label="Files this takes back"] input[type="checkbox"]'), "file");
-  const note = must(panel()?.querySelector<HTMLInputElement>('ul[aria-label="Steps their apps take back"] input[type="checkbox"]'), "note");
+  await openPanel(s.c);
+  const go = vi.spyOn(s.c, "goBack");
+  const confirm = must(inPanel("Go back"), "confirm");
+  const files = box("src/a.ts"), note = box("Plan");
   await act(() => { files.click(); note.click(); confirm.click(); confirm.click(); });
-  await settleUntil(() => !!btn("Undo rewind"));
-  expect(rewind).toHaveBeenCalledExactlyOnceWith("m2", { keep: ["src/a.ts"], apps: [] });
+  await settleUntil(() => !!undoButton());
+  expect(go).toHaveBeenCalledExactlyOnceWith("m2", { keep: ["src/a.ts"], apps: [] });
   expect(s.files.get("src/a.ts")).toBe("v3");
   expect(s.notes.get("n_plan")).toBe("live");
   expect(s.writes).toEqual([]);
   expect(ids(s.c)).toEqual(["m1", "i1"]);
 });
 
-it.each(["Cancel", "opener"] as const)("closing a Rewind review with %s retires its old Confirm", async (via) => {
+it("closing the Go back window retires its button, and asking again starts afresh", async () => {
   const s = await setup();
-  const label = "Rewind, restore 1 file, take back 1 step";
-  await openPanel(s.c, label);
-  const rewind = vi.spyOn(s.c, "rewindToMessage");
-  const old = must(inPanel(label), "confirm");
-  const trigger = must(rewindButtons()[1], "rewind opener");
-  const close = via === "opener" ? trigger : must(inPanel("Cancel"), "cancel");
-  await act(() => { close.click(); old.click(); });
-  expect(rewind).not.toHaveBeenCalled();
+  await openPanel(s.c);
+  const go = vi.spyOn(s.c, "goBack");
+  const old = must(inPanel("Go back"), "confirm");
+  await click(inPanel("Cancel"));
+  await act(() => { old.click(); });
+  expect(go).not.toHaveBeenCalled();
   expect(ids(s.c)).toEqual(["m1", "i1", "m2", "i2"]);
   expect(s.writes).toEqual([]);
 
-  await click(trigger);
-  await settleUntil(() => !!inPanel(label));
-  await click(inPanel(label));
-  await settleUntil(() => !!btn("Undo rewind"));
-  expect(rewind).toHaveBeenCalledTimes(1);
+  await act(() => s.c.askGoBack("m2"));
+  await settleUntil(() => rows().length > 0);
+  await click(inPanel("Go back"));
+  await settleUntil(() => !!undoButton());
+  expect(go).toHaveBeenCalledTimes(1);
   expect(ids(s.c)).toEqual(["m1", "i1"]);
 });

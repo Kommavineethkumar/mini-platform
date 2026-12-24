@@ -29,7 +29,7 @@
 .cs-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .cs-grow { flex: 1 1 auto; min-width: 0; }
 .cs-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.cs-h { margin: var(--sp-1) 0 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cs-h { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .cs-empty { display: grid; gap: var(--sp-2); }
 .cs-empty p { margin: 0; color: var(--ink2); }
 
@@ -58,7 +58,7 @@
 .cs-detail[data-replay] { padding: var(--sp-15); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--accent); }
 .cs-badge { margin: 0; justify-self: start; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--sel); color: var(--accent-text); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
 .cs-mini { flex: none; }
-.cs-field { display: grid; gap: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); }
+.cs-field { display: grid; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }
 .cs-field input, .cs-compose input, .cs-edit input, .cs-find input, .cs-brief-in, .cs-pick {
   box-sizing: border-box; min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm);
   background: var(--field); color: var(--ink); font: inherit; font-size: var(--fs-body); box-shadow: inset 0 0 0 1px var(--hair2); }
@@ -74,7 +74,7 @@
 .cs-src, .cs-text { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); text-align: start; overflow-wrap: anywhere; }
 .cs-src { border: 0; background: none; color: var(--ink); font: inherit; cursor: default; box-shadow: inset 0 0 0 1px var(--hair); }
 .cs-src:hover { background: var(--hover); }
-.cs-src small, .cs-text small, .cs-cue button small { color: var(--muted); font-size: var(--fs-micro); }
+.cs-src small, .cs-text small, .cs-cue button small { color: var(--muted); font-size: var(--fs-meta); }
 .cs-acts { flex: none; display: inline-flex; gap: var(--sp-05); }
 .cs-drafts li { padding-inline-start: var(--sp-1); border-inline-start: 2px dashed var(--agent-line); /* style-ok: a drafted line, not yet a minute */ }
 .cs-find { display: grid; gap: var(--sp-1); }
@@ -86,7 +86,7 @@
 /* Looking ahead: each pane a cue would open, keep or leave out, and what it would park, in words beside the miniature. */
 .cs-panes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-05); flex: 1; min-width: 0; }
 .cs-panes li { display: flex; align-items: baseline; gap: var(--sp-1); font-size: var(--fs-sm); }
-.cs-panes .cs-where { flex: none; min-width: calc(var(--sp-12) + var(--sp-2)); color: var(--muted); font-size: var(--fs-micro); }
+.cs-panes .cs-where { flex: none; min-width: calc(var(--sp-12) + var(--sp-2)); color: var(--muted); font-size: var(--fs-meta); }
 .cs-panes b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .cs-panes li small { color: var(--ink2); }
 .cs-panes li[data-fate="opens"] small { color: var(--accent-text); }

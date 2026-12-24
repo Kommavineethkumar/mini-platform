@@ -67,7 +67,7 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
                   </span>
                   {m.status === "closed" && <Pill kind="ok" icon="check">Closed</Pill>}
                   <ProgressMark done={p.done} total={p.total} />
-                  <Icon name="right" size={13} />
+                  <Icon name="right" size={14} />
                 </button>
               </li>
             );

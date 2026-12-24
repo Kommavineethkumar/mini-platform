@@ -13,6 +13,7 @@ import { mini, type CollabEntry } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { cardOf } from "./cards";
 import { isBox, textOf, type Shape, type ShapeId } from "./model";
+import { thingOf } from "./things";
 
 export const TASKS_ROOM = "canvas-tasks";
 export const BOARD_APP = "dev.mini.teamboard";
@@ -60,8 +61,8 @@ const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 /** Never ends in half a character. */
 const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
-/** Whether a task can come from this shape: a frame, or anything with a box that has words. */
-export const canBeTask = (s: Shape | undefined): boolean => isBox(s) && (s.kind === "frame" || !!oneLine(textOf(s) ?? "") || !!cardOf(s));
+/** Whether a task can come from this shape: a frame, or anything with a box that has words of its own. A card of another app's thing (things.ts) has none. */
+export const canBeTask = (s: Shape | undefined): boolean => isBox(s) && !thingOf(s, false) && (s.kind === "frame" || !!oneLine(textOf(s) ?? "") || !!cardOf(s));
 
 /** The first line is the task, and what follows, or did not fit, its notes. */
 export function taskWords(s: Shape | undefined): { title: string; notes: string } {
@@ -77,7 +78,7 @@ export function taskWords(s: Shape | undefined): { title: string; notes: string 
 
 // ------------------------------------------------------------------ what the Board says
 
-export interface TaskState { id: string; title: string; /** The column's own name. */ column: string; done: boolean; holder?: string }
+export interface TaskState { id: string; title: string; /** The column's own name. */ column: string; done: boolean; holder?: string; /** `YYYY-MM-DD`. */ due?: string }
 /** One look at the Board. `whole`: it listed every task it has. `asked`: the tasks somebody wanted to know of when it was read. */
 export interface BoardRead { tasks: ReadonlyMap<string, TaskState>; whole: boolean; asked: ReadonlySet<string> }
 
@@ -101,8 +102,8 @@ export function readBoard(answer: unknown, asked: Iterable<string> = []): BoardR
   for (const x of r.tasks) {
     const t = rec(x), id = str(t?.id);
     if (!t || !id) continue;
-    const column = columns.find((c) => (str(t.columnId) ? c.id === str(t.columnId) : c.name === str(t.column))), holder = holderOf(t.assignee);
-    tasks.set(id, { id, title: str(t.title), column: column?.name || str(t.column), done: !!column && column.id === done, ...(holder ? { holder } : {}) });
+    const column = columns.find((c) => (str(t.columnId) ? c.id === str(t.columnId) : c.name === str(t.column))), holder = holderOf(t.assignee), due = str(t.due);
+    tasks.set(id, { id, title: str(t.title), column: column?.name || str(t.column), done: !!column && column.id === done, ...(holder ? { holder } : {}), ...(due ? { due } : {}) });
   }
   return { tasks, whole: r.tasks.length < LIST_MAX, asked: new Set(asked) };
 }
@@ -157,7 +158,7 @@ const refused = (why: string): Outcome => ({ is: "refused", why });
 const OFFLINE = "You are offline, so no task was made. Try again when you are back online.";
 /** Failures after which the task may be there all the same: only the answer was lost. */
 const UNSURE = new Set(["timeout", "network_error", "upstream_error"]);
-const codeOf = (e: unknown): string => String((e as { collabCode?: unknown; code?: unknown } | null)?.collabCode ?? (e as { code?: unknown } | null)?.code ?? "");
+export const codeOf = (e: unknown): string => String((e as { collabCode?: unknown; code?: unknown } | null)?.collabCode ?? (e as { code?: unknown } | null)?.code ?? "");
 const sentence = (e: unknown): string => { const s = oneLine(e instanceof Error ? e.message : String(e)); return !s ? "" : /[.?!]$/.test(s) ? s : `${s}.`; };
 const sameWords = (a: string, b: string): boolean => oneLine(a).toLowerCase() === oneLine(b).toLowerCase();
 
@@ -222,16 +223,16 @@ export interface TaskPlace { account?: string; org?: string; workspace: string; 
 export const taskPlace = (scope: CollabScope | undefined): TaskPlace | undefined => (!scope || scope.kind === "personal" || !scope.account ? undefined : {
   account: scope.account, ...(scope.orgId ? { org: scope.orgId } : {}), workspace: scope.workspaceId, ...(scope.projectId ? { project: scope.projectId } : {}),
 });
-const samePlace = (a: TaskPlace, b: Partial<TaskPlace> | null): boolean => !!b && a.account === b.account && a.org === b.org && a.workspace === b.workspace && a.project === b.project;
-const contextNow = (): Partial<TaskPlace> | null => { try { return mini.context as Partial<TaskPlace>; } catch { return null; /* not hosted yet */ } };
+export const samePlace = (a: TaskPlace, b: Partial<TaskPlace> | null): boolean => !!b && a.account === b.account && a.org === b.org && a.workspace === b.workspace && a.project === b.project;
+export const contextNow = (): Partial<TaskPlace> | null => { try { return mini.context as Partial<TaskPlace>; } catch { return null; /* not hosted yet */ } };
 
-/** Opens the task on its Board. Says why when it could not, else null. */
-export function openTask(place: TaskPlace, task: string): string | null {
-  try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task }, ...(samePlace(place, contextNow()) ? {} : { context: { ...place } }) }); return null; }
+/** Opens the task on its Board: the one at `place`, or where Canvas is now. Says why when it could not, else null. */
+export function openTask(place: TaskPlace | undefined, task: string): string | null {
+  try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task }, ...(!place || samePlace(place, contextNow()) ? {} : { context: { ...place } }) }); return null; }
   catch (e) { return `The Board could not be opened. ${sentence(e)}`; }
 }
 
-const READ_MS = 15_000;
+export const READ_MS = 15_000;
 export async function boardNow(place: TaskPlace, asked: Iterable<string> = []): Promise<BoardRead> {
   const read = readBoard(await mini.call<unknown>(LIST_TASKS, { limit: LIST_MAX }, { context: { ...place }, timeoutMs: READ_MS }), asked);
   if (!read) throw new Error("The Board answered something Canvas cannot read.");
@@ -239,7 +240,7 @@ export async function boardNow(place: TaskPlace, asked: Iterable<string> = []): 
 }
 
 /** The actions installed apps offer, or null when that cannot be told. */
-async function offered(): Promise<ReadonlySet<string> | null> {
+export async function offered(): Promise<ReadonlySet<string> | null> {
   try {
     const list = rec(await mini.cap<unknown>("actions.invoke", "list", {}))?.actions;
     return Array.isArray(list) ? new Set(list.map((a) => str(rec(a)?.id))) : null;
@@ -257,7 +258,7 @@ export interface BoardReads {
 const AGAIN_MS = 3000;
 /** Answers that say this person may not read the Board (any more): what it said before is not shown either. */
 const REFUSED = new Set(["forbidden", "not_found", "unauthenticated", "capability_not_granted"]);
-const onScreen = (): boolean => { try { return (mini as { visible?: boolean }).visible !== false && !(typeof document !== "undefined" && document.hidden); } catch { return true; } };
+export const onScreen = (): boolean => { try { return (mini as { visible?: boolean }).visible !== false && !(typeof document !== "undefined" && document.hidden); } catch { return true; } };
 
 /**
  * Where these tasks stand on the Board at `place`: read once for all of them when it opens, when there is one it has not read

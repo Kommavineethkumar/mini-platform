@@ -17,7 +17,7 @@
 /* The count sits below the pane headers, beside the stretch of divider people grab, never over the whole of it. */
 .seam-badge { position: absolute; top: var(--sp-12); left: 0; translate: -50% 0; pointer-events: auto; display: inline-flex; align-items: center; gap: var(--sp-05);
   min-width: 22px; height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-pill); border: 1px solid var(--hair); background: var(--raised); box-shadow: var(--pill-shadow);
-  color: var(--ink2); font: inherit; font-size: var(--fs-micro); line-height: 1; cursor: default; white-space: nowrap; }
+  color: var(--ink2); font: inherit; font-size: var(--fs-micro); line-height: var(--lh-flat); cursor: default; white-space: nowrap; }
 .seam-badge:hover, .seam-badge[data-open] { color: var(--ink); }
 .seam-badge:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* The pill is 20px tall; the press reaches 24px (40px under a finger). */
@@ -25,38 +25,38 @@
 .seam-badge .n { font-variant-numeric: tabular-nums; }
 
 .seam-ledger { position: absolute; top: var(--sp-12); left: var(--sp-4); width: max-content; max-width: 300px; pointer-events: auto;
-  padding: var(--sp-2) var(--sp-25); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
+  padding: var(--sp-2) var(--sp-25); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); }
 .seam-ledger[hidden] { display: none; }
 .seam-ledger .lg-sub { color: var(--ink2); }
-.seam-ledger .lg-note { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-micro); }
+.seam-ledger .lg-note { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
 
 /* Round fifteen: the latest crossings, each with a way back to where it came from, the session's total and Clear seams. */
 .seam-ledger .lg-rows { list-style: none; margin: var(--sp-1) 0 0; padding: var(--sp-1) 0 0; border-top: 1px solid var(--hair); display: grid; gap: var(--sp-05); }
 .seam-ledger .lg-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-15); }
 .seam-ledger .lg-what { color: var(--ink2); }
-.seam-ledger .lg-go, .seam-ledger .lg-undo, .seam-ledger .lg-clear { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.seam-ledger .lg-go, .seam-ledger .lg-undo, .seam-ledger .lg-clear { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-meta); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
 .seam-ledger .lg-go:hover, .seam-ledger .lg-undo:hover, .seam-ledger .lg-clear:hover { color: var(--ink); }
 .seam-ledger .lg-go:focus-visible, .seam-ledger .lg-undo:focus-visible, .seam-ledger .lg-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
 /* Earlier crossings (round fifty-eight): a quiet button unfolds every crossing the log still holds, in a list that scrolls. */
-.seam-ledger .lg-more { display: block; margin-top: var(--sp-05); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--accent-text);
+.seam-ledger .lg-more { display: block; margin-top: var(--sp-05); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-meta); color: var(--accent-text);
   cursor: default; text-decoration: underline; text-underline-offset: 2px; }
 .seam-ledger .lg-more:hover { color: var(--ink); }
 .seam-ledger .lg-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
 .seam-ledger .lg-rows[data-all] { max-height: min(320px, calc(var(--vvh) / 2)); overflow-y: auto; overscroll-behavior: contain; }
 /* Undo one item: a crossing its receiving app can take back out; the answer shows beside it. */
 .seam-ledger .lg-undo[aria-disabled="true"], .seam-ledger .lg-undo[aria-disabled="true"]:hover { color: var(--muted); cursor: default; text-decoration: none; }
-.seam-ledger .lg-done { color: var(--muted); font-size: var(--fs-micro); }
-.seam-ledger .lg-undo-note { flex-basis: 100%; color: var(--muted); font-size: var(--fs-micro); }
+.seam-ledger .lg-done { color: var(--muted); font-size: var(--fs-meta); }
+.seam-ledger .lg-undo-note { flex-basis: 100%; color: var(--muted); font-size: var(--fs-meta); }
 /* A living source: what crossed changed where it came from since. A dot on the count, a line on the row, and
    "Take the change" where the receiving app can swap it. */
 .seam-mark[data-changed] .seam-badge::after { content: ""; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--sys-accent); }
-.seam-ledger .lg-changed { color: var(--ink2); font-size: var(--fs-micro); }
-.seam-ledger .lg-take { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.seam-ledger .lg-changed { color: var(--ink2); font-size: var(--fs-meta); }
+.seam-ledger .lg-take { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-meta); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
 .seam-ledger .lg-take:hover { color: var(--ink); }
 .seam-ledger .lg-take:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
 .seam-ledger .lg-take[aria-disabled="true"], .seam-ledger .lg-take[aria-disabled="true"]:hover { color: var(--muted); cursor: default; text-decoration: none; }
 .seam-ledger .lg-foot { margin-top: var(--sp-1); padding-top: var(--sp-1); border-top: 1px solid var(--hair); display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--sp-2);
-  color: var(--muted); font-size: var(--fs-micro); }
+  color: var(--muted); font-size: var(--fs-meta); }
 
 /* A quiet seam (nothing new for a while) fades toward the plain hairline; hover, focus or a new crossing brings it back. */
 .seam-line { transition: opacity var(--dur-slow) var(--ease); }

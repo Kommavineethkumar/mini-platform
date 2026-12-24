@@ -18,8 +18,10 @@ export const labelPad = (w: number): number => Math.min(12, w / 8);
 /**
  * Lines of `text` wrapped to `width`: a line breaks at white space when the next word would not fit, a word longer than
  * the width stays whole on its own line, and every "\n" starts a new line. `measure` gives a piece of text's width.
+ * `edge` is the width of the box the lines are cut off at, for whoever draws them in one: a word longer than that is
+ * broken where the line is full, as a text field breaks it, so none of its letters are lost at the box's sides.
  */
-export function wrapLines(text: string, width: number, measure: (text: string) => number): string[] {
+export function wrapLines(text: string, width: number, measure: (text: string) => number, edge = Infinity): string[] {
   const lines: string[] = [];
   for (const para of text.split("\n")) {
     let line = "";
@@ -30,10 +32,25 @@ export function wrapLines(text: string, width: number, measure: (text: string) =
         if (line.trim()) lines.push(line.trimEnd());
         line = word.trimStart();
       } else line = next;
+      while (edge < Infinity && measure(line) > edge) {
+        const n = lettersIn(line, width, measure);
+        if (!n) break;
+        lines.push(line.slice(0, n));
+        line = line.slice(n);
+      }
     }
     lines.push(line);
   }
   return lines;
+}
+
+/** How many UTF-16 units of `word` fit `width`, or 0 when it is too narrow for a few letters and the word is better left whole. */
+function lettersIn(word: string, width: number, measure: (text: string) => number): number {
+  let lo = 0, hi = word.length;
+  while (lo < hi) { const n = Math.ceil((lo + hi) / 2); if (measure(word.slice(0, n)) <= width) lo = n; else hi = n - 1; }
+  // Never between the two halves of one character.
+  if (/[\uD800-\uDBFF]/.test(word.charAt(lo - 1))) lo--;
+  return lo < 3 ? 0 : lo;
 }
 
 /**

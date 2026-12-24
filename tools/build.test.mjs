@@ -199,6 +199,39 @@ test("buildJs stat-accelerated cache skips unchanged builds and catches edits & 
   }
 });
 
+test("an edit in one app rebuilds the apps it shares a runtime with, and no others", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "mini-buildjs-group-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "packages"), { recursive: true });
+  for (const [name, mini] of [["a", { runtime: "small" }], ["b", { runtime: "small" }], ["c", undefined]]) {
+    mkdirSync(join(root, "apps", name, "src"), { recursive: true });
+    writeFileSync(join(root, "apps", name, "package.json"), JSON.stringify({ name: `@mini-app/${name}`, scripts: { build: "echo ok" }, mini }));
+    writeFileSync(join(root, "apps", name, "manifest.json"), JSON.stringify({ id: `dev.test.${name}` }));
+    writeFileSync(join(root, "apps", name, "src", "main.ts"), "export const v = 1;\n");
+  }
+  const opts = {
+    root,
+    quiet: true,
+    runCheckCase: () => {},
+    runBuild: async (_root, pkgs) => {
+      for (const pkg of pkgs) {
+        mkdirSync(join(pkg.dir, "dist"), { recursive: true });
+        copyFileSync(join(pkg.dir, "manifest.json"), join(pkg.dir, "dist", "manifest.json"));
+      }
+    },
+    runPack: ({ outDir }) => {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(join(outDir, "catalog.json"), "[]\n");
+      return { packed: [], catalog: [], problems: [] };
+    },
+  };
+  assert.deepEqual((await buildJs(opts)).rebuilt, ["apps/a", "apps/b", "apps/c"]);
+  writeFileSync(join(root, "apps", "a", "src", "main.ts"), "export const v = 22;\n");
+  assert.deepEqual((await buildJs(opts)).rebuilt, ["apps/a", "apps/b"]);
+  writeFileSync(join(root, "apps", "c", "src", "main.ts"), "export const v = 22;\n");
+  assert.deepEqual((await buildJs(opts)).rebuilt, ["apps/c"]);
+});
+
 test("formatters render compact human-readable durations and sizes", () => {
   assert.equal(formatDuration(42), "42ms");
   assert.equal(formatDuration(1850), "1.85s");

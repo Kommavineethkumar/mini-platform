@@ -7,6 +7,9 @@ import type { ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
 import type { BotPrecheck } from "../core/bot-precheck";
 import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
+import type { BotLooks } from "../core/bot-looks";
+import type { BotUpdate } from "../core/bot-updates";
+import type { LookActions } from "./controllerLooks";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
@@ -14,6 +17,7 @@ import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
+import { answerParam } from "../core/usedIn";
 import { SEAM_CHAT_GONE, SEAM_ITEM_GONE, seamItemOf, showSeamItem } from "./chatPlace";
 import type { ProjectDraftReview } from "./ProjectDraftChoice";
 import type { ReviewFixOutcome } from "./PlanReviewCards";
@@ -32,13 +36,13 @@ import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mi
 import { besideChipId, besideRows, noteChip } from "./besideChips";
 import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
-import { estimateTokens, shouldCompact } from "../core/compact";
+import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { noteFileChange, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -46,7 +50,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { pageFrom, pdfFrom } from "../core/sources";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
-import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { MAX_ATTACHMENTS, MAX_PREFILL, NEW_CHAT, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, currentPage, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, videoChipText, videoReadError, PAGE_SUMMARY_PROMPT, VIDEO_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
 import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
@@ -67,8 +71,10 @@ import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossi
 import { copyText, setStainClipSource } from "./copy";
 import type { ImportSummary, MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { importWords } from "../core/memory/importText";
-import { readSettings, type FollowUpChoice } from "../core/settings";
+import { pickEasyModel } from "../core/easy-steps";
+import { easyOptions, readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
+import type { LiveBoardOptions } from "../core/liveboard/types";
 import { boardForgetter } from "../core/liveboard/forget";
 import { boardStatus } from "../core/liveboard/view";
 import { boardPane, CANVAS_APP, choiceOf, CONTINUE_TEXT, hasChoice, runLive, stripRun, type BoardChoice } from "./boardModel";
@@ -81,14 +87,19 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
+import { CATCH_UP, CATCH_UP_CHARS, carryChat } from "../core/team/carry";
+import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
-import { parseGoalCommand } from "../core/templates";
+import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
+import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
+import { restOf } from "../core/plan-check";
+import { editedSteps, planFirstFor } from "../core/plan-first";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
-import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
+import { asActions, asModels, asProviderGroups, modelFor, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
@@ -96,9 +107,14 @@ import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
+import { HookActions } from "./controllerHooks";
 import type { ModelCheckActions } from "./controllerModelCheck";
+import type { DiagnoseActions } from "./controllerDiagnose";
+import type { TeamBotActions } from "./controllerTeamBots";
 import { prices, type PriceTable } from "../core/pricing";
 import { usageAdvice, usageQuestion, type UsageAdvice } from "../core/usage-advice";
+import { makeRoom } from "../core/context-fill";
+import { sessionWaste, type WasteReport } from "../core/session-waste";
 import { BOT_NAME_MAX } from "../core/bot-limits";
 import { botOffer, type BotMatch, type BotProposal } from "../core/bot-offer";
 import type { Setup } from "../core/setups";
@@ -108,7 +124,7 @@ import type { IssueChange } from "../core/run-health-issues";
 import { teamScope } from "./workScope";
 import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
-import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
+import { EFFORT_INFO, EFFORT_KEY, EFFORT_LEVELS, effortFor, isEffort, thinkingFor } from "./effort";
 // Bot actions load with their first use (a bot in the list, the Studio), so a chat-only boot does not carry them.
 import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
@@ -134,7 +150,8 @@ import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, t
 import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackDone, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
-import { snapshotLabel, type ReapplyResult } from "../core/replay";
+import { byThePerson, type UndoPlatform } from "../core/going-back";
+import { reapplyScopeFiles, snapshotLabel, type ReapplyResult } from "../core/replay";
 import { leashLedgerParams, reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
 import { RUN_WORDS, chatOfRun, parseReplayRunLaunch, placeOfRun, topRun } from "../core/replay-ledger";
 import { PEEK_RUNS_READ, PEEK_WORDS, branchRunIds, branchView } from "../core/replay-peek";
@@ -162,6 +179,8 @@ import { answerStainMoved, watchStainMoved, type StainMoved } from "./stainMoved
 import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
+import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
+import { teamChatsFor } from "./team/look";
 import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
@@ -219,6 +238,8 @@ const ADMITTED_SEND = "A run had already started on this message, so it may have
 
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
+/** The answers the person kept (core/kept-answers.ts). */
+const KEPT_ANSWERS_KEY = "ui:keptAnswers";
 const MAX_TEMPLATES = 50;
 const MAX_PINS = 20;
 const MAX_RULES = 100;
@@ -408,6 +429,8 @@ export class Controller {
   private sessionWaiters: (() => void)[] = [];
   /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
   private navSeq = 0;
+  /** The chat the page brings on screen itself, not the person: the last one, at the start or in another workspace (no id: none yet). */
+  broughtBack?: { id?: string };
   private skillListSeq = 0;
   /** Bumped when the skill offer's card appears, moves on or goes away: a draft that finishes after that does not show. */
   private skillOfferSeq = 0;
@@ -478,6 +501,9 @@ export class Controller {
   private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** "Move to another model" (controllerModelCheck.ts), once loaded. */
   private modelCheckLoaded: ModelCheckActions | undefined;
+  /** "What went wrong?" about a finished run (controllerDiagnose.ts), once loaded. */
+  private diagnoseLoaded: DiagnoseActions | undefined;
+  private teamBotsLoaded: TeamBotActions | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
   private playbooksLoading: Promise<PlaybookActions> | undefined;
@@ -509,6 +535,8 @@ export class Controller {
   private readonly skillAdd: SkillAddActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
+  readonly hooks: HookActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -619,8 +647,11 @@ export class Controller {
     const workspace = mini.context?.workspace;
     this.selWorkspace = workspace;
     this.progressPreviewScope = this.graphContextKey();
-    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
+    const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort,
+      chatOnScreen: (run) => (this.isViewVisible() && this.state.conv?.id === run.conversationId ? this.state.conv.title : undefined) });
     platform.stainWashes = (runId) => this.stainRecord(runId);
+    platform.projectNames = { offered: projectNamesOn, look: askProjectNames, pair: (o, signal) => askPair(o, signal) };
+    platform.teamChats = teamChatsFor(mini, init.app.id);
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
@@ -788,6 +819,11 @@ export class Controller {
       defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
       newId: () => partId("su"),
     });
+    this.hooks = new HookActions({
+      kv: platform.store, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      setting: () => this.mini.settings?.hooks, saveSetting: (hooks) => this.mini.updateSettings({ hooks }),
+      scope: () => ({ workspace: this.state.conv?.projectWorkspace ?? this.mini.context?.workspace, project: this.state.conv?.projectId ?? this.mini.context?.project }),
+    });
     const skillHost = {
       platform,
       getState: () => this.state, set: (patch: Partial<UiState>) => this.set(patch),
@@ -844,17 +880,20 @@ export class Controller {
       // Round one hundred and fifty-eight: and the Agent's other views of this origin hear it too (`stainKept`).
       ...(cfg.labsStain ? { onStainKept: (workspace: string) => this.stainKept(workspace) } : {}),
       labsGenUi: cfg.labsGenUi,
+      labsCompare: cfg.labsCompare,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
-      ...(liveBoard ? { liveBoard } : {}),
+      ...(liveBoard ? { liveBoard: { ...liveBoard, model: modelFor(this.state.models, pm.provider, pm.model)?.id } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
+      ...(cfg.goOn ? { goOn: true } : {}),
       thinking: picked.thinking,
       contextWindow: reviewedModelRoute
         ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
         : windowFor(this.state.models, pm.provider, pm.model),
       costBudgetUsd: cfg.costBudgetUsd,
       modelPrices: cfg.modelPrices,
+      ...easyOptions(cfg),
       tokenBudget: cfg.tokenBudget,
       memory: cfg.memory,
       memoryConfig: cfg.memoryConfig,
@@ -923,6 +962,8 @@ export class Controller {
 
   /** The permission each session's last message was sent with, so a run that starts after the person moved on keeps to it. */
   private readonly sentPermission = new WeakMap<AgentSession, Mode>();
+  /** And, for a new chat left before its first run began, whether it was to show a plan before a big job. */
+  private readonly sentPlanFirst = new WeakMap<AgentSession, boolean | undefined>();
 
   /** A session's permission now: what is on screen while its chat is, else what its last message was sent with, else the chat's own. */
   private sessionPermission(sess: AgentSession, conversationId?: string): Mode | undefined {
@@ -931,10 +972,40 @@ export class Controller {
     return onScreen ? this.state.mode : this.sentPermission.get(sess);
   }
 
+  /** Labs (Live board): a chat's own session answers what the person sends, so asking for a drawing there may move the chat to Canvas. */
+  private asked<O extends { liveBoard?: LiveBoardOptions; mode: Mode; interactionMode?: InteractionMode }>(o: O, sess: AgentSession, conversationId = sess.snapshot.conversationId): O & { planFirst?: true; keepPlanFirst?: boolean } {
+    // A plan before a big job, too: only here is the person the one who asks, and there to start it (core/plan-first.ts).
+    const conv = this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId);
+    const chosen = conversationId ? conv?.planFirst : this.shows(sess) ? this.state.newChatPlan : this.sentPlanFirst.get(sess);
+    return {
+      ...o,
+      ...(o.liveBoard ? { liveBoard: { ...o.liveBoard, asks: true } } : {}),
+      ...(!conv?.bot && planFirstFor({ chat: chosen, setting: readSettings(this.mini.settings).planFirst, mode: o.mode, interactionMode: o.interactionMode }) ? { planFirst: true } : {}),
+      ...(!conversationId && chosen !== undefined ? { keepPlanFirst: chosen } : {}),
+    };
+  }
+
+  /**
+   * Whether the open chat shows a plan before a big job. Undefined where that cannot be: a bot's chat, a mode that changes
+   * nothing or always plans, or an outside agent, whose changes Mini does not see before they are made.
+   */
+  planFirst(): boolean | undefined {
+    const s = this.state;
+    if (s.conv?.bot || s.mode === "read" || (s.interactionMode ?? "act") !== "act" || parseModelKey(s.model).provider?.startsWith("acp_")) return undefined;
+    return planFirstFor({ chat: s.conv ? s.conv.planFirst : this.state.newChatPlan, setting: readSettings(this.mini.settings).planFirst, mode: s.mode });
+  }
+
+  /** On or off for this chat; it stays with the chat. A run at work goes on as it began. */
+  async setPlanFirst(on: boolean): Promise<void> {
+    const id = this.state.conv?.id;
+    if (!id) { this.set({ newChatPlan: on }); return; }
+    await this.patchConv(id, { planFirst: on });
+  }
+
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess)),
+      (reviewedModelRoute) => this.asked(this.runOptions(conversationId, reviewedModelRoute, this.sessionPermission(sess, conversationId), conversationId ? undefined : !this.shows(sess)), sess, conversationId),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -1223,13 +1294,17 @@ export class Controller {
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
       this.loadTemplates(),
+      this.loadKeptAnswers(),
       this.setups.load(),
       this.startSchedules(),
       this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
     ]);
     let id = opts.conversationId;
     if (!id && opts.openLast && convs && !this.disposed && nav === this.navSeq) id = await this.restoredConv(convs);
-    if (id && !this.disposed && nav === this.navSeq) await this.open(id);
+    if (id && !this.disposed && nav === this.navSeq) {
+      if (!opts.conversationId) this.broughtBack = { id };
+      await this.open(id);
+    }
     this.startLiveSync();
     await bgBoot;
   }
@@ -1268,6 +1343,7 @@ export class Controller {
     this.chatCache.clear();
     this.seenInSession.clear();
     this.enterNewChat(false);
+    this.broughtBack = {};
     const reading = { phase: "checking" } as const;
     this.set({ conv: undefined, runs: {}, convs: [], error: undefined, chatListRead: reading,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
@@ -1279,7 +1355,9 @@ export class Controller {
     const current = () => !this.disposed && this.selWorkspace === next && nav === this.navSeq;
     if (!convs || !current()) return;
     const id = await this.restoredConv(convs);
-    if (id && current()) await this.open(id, () => !this.disposed && this.selWorkspace === next);
+    if (!id || !current()) return;
+    this.broughtBack = { id };
+    await this.open(id, () => !this.disposed && this.selWorkspace === next);
   }
 
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
@@ -1436,7 +1514,28 @@ export class Controller {
     if ((!can && !bot) || !open()) return;
     this.skillOfferSeq++;
     this.set({ skillOffer: { convId, hintId: offer.hintId, title: offer.title, count: offer.count, runIds: offer.runIds, phase: "offer", ...(bot ? { bot } : {}), ...(can ? {} : { canSkill: false }) } });
+    if (bot?.kind === "new") void this.lookForTeamBot().catch(() => undefined); // the card is up: this can only add to it
   }
+
+  /** A team's published bot that does this already (controllerTeamBots.ts), loaded and asked for only when a new bot is on offer. */
+  private async lookForTeamBot(): Promise<void> {
+    const { TeamBotActions } = await import("./controllerTeamBots");
+    this.teamBotsLoaded ??= new TeamBotActions({
+      mini: this.mini,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      isDisposed: () => this.disposed,
+      ownBots: async () => (await Promise.all(this.state.convs.filter((b) => b.bot).map((b) => this.store.getConversation(b.id)))).filter((b): b is Conversation => !!b),
+      taken: (hintId) => this.markHint(hintId, "saved"),
+      show: async (id, suggest) => {
+        await this.chatsChanged();
+        if (id && suggest) this.set({ botSuggestion: { convId: id, ...suggest } });
+        if (id) await this.open(id);
+      },
+    });
+    await this.teamBotsLoaded.look();
+  }
+  /** A press on the card that introduces a team's bot. */
+  teamBotAct(act: (a: TeamBotActions) => void | Promise<void>): void { if (this.teamBotsLoaded) void act(this.teamBotsLoaded); }
 
   /** The bot this repeated task could be, worked out from its runs with no model call (core/bot-offer.ts). */
   private async botFor(offer: SkillOffer): Promise<BotProposal | BotMatch | undefined> {
@@ -1824,6 +1923,24 @@ export class Controller {
     }
     const chip: ContextAttachment = { kind: "page", label: tabText(p.title, 40) || p.host, refId, text: linkChipText(p) };
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "page" && a.refId === refId)), chip] });
+  }
+
+  /**
+   * Adds the one chip `read` gives (yourwork/: the last errors, what changed, a place in a file), read at the press. The same thing
+   * pressed again takes the place of its older chip, also of one that another app handed over (Terminal's "Ask the Agent about it").
+   * What `read` throws is said as it is: whoever reads writes plain words.
+   */
+  async attachRead(kind: AttachSource["kind"], read: () => Promise<ContextAttachment>): Promise<void> {
+    const reading = this.startAttachmentRead(kind);
+    let error: string | undefined;
+    try {
+      const chip = await read();
+      if (reading.current()) this.set({ attachments: [...this.state.attachments.filter((a) => (a.refId ? a.refId !== chip.refId : a.kind !== chip.kind || a.label !== chip.label)), chip] });
+    } catch (e) {
+      error = errMessage(e);
+    } finally {
+      reading.finish(error);
+    }
   }
 
   /**
@@ -2257,7 +2374,48 @@ export class Controller {
       void this.send(l.prefill, { literal: true });
       return;
     }
-    this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+    // Asked to be sent, and there is no model yet: the box holds it, and it goes once there is one.
+    const send = l.send && this.state.modelsLoaded && !this.state.models.length && !this.state.modelsError;
+    this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
+  }
+
+  /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
+  async chatOfLaunch(l: Launch): Promise<string | undefined> {
+    if (!l.chat || l.chat === NEW_CHAT) return undefined;
+    const conv = await this.store.getConversation(l.chat).catch(() => undefined);
+    return conv && !conv.archived ? conv.id : undefined;
+  }
+
+  /** What is said when the chat a hand-off names can no longer take it. */
+  sayNewChat(l: Launch) {
+    if (l.chat && l.chat !== NEW_CHAT) this.set({ info: "The chat that worked on this is archived or gone, so this is a new one." });
+  }
+
+  /** What was last said of a command in a chat's box ("It still fails: …"), so the next word on it is not added under the old one. */
+  private readonly saidOf = new Map<string, string>();
+
+  /** How a command went, as a draft in the open chat. */
+  applyResult(l: Launch) {
+    const id = this.state.conv?.id ?? "", before = this.saidOf.get(id);
+    this.applyLaunch(l);
+    if (l.prefill) this.saidOf.set(id, l.prefill);
+    if (before && before !== l.prefill && this.state.prefill?.text === l.prefill) this.set({ prefill: { ...this.state.prefill, instead: before } });
+  }
+
+  /** A hand-off for one chat (`ask.agent` with `chat`): opens that chat with the draft after what is typed there, or starts a new one. */
+  private async launchInChat(l: Launch): Promise<void> {
+    const id = await this.chatOfLaunch(l);
+    if (!id) {
+      this.enterNewChat(false);
+      void this.loadTemplates();
+      void this.restoreReview(undefined);
+      this.applyLaunch(l);
+      this.sayNewChat(l);
+      return;
+    }
+    const shown = this.state.conv?.id === id || (await this.open(id, undefined, { fresh: true }).catch(() => false));
+    if (shown && this.state.conv?.id === id) this.applyResult(l);
+    else this.set({ error: "The chat this was for could not be opened, so nothing was added." });
   }
 
   /**
@@ -2322,6 +2480,7 @@ export class Controller {
 
   /** Add a skill from a file: shown in the Skills sheet to read first, saved on the person's press (see `SkillAddActions`). */
   addSkillFile(found: Parameters<SkillAddActions["open"]>[0]): Promise<void> { return this.skillAdd.open(found); }
+  pickSkillAdd(index: number): void { this.skillAdd.pick(index); }
   cancelSkillAdd(): void { this.skillAdd.cancel(); }
   saveSkillAdd(name: string, steps: string, replace?: boolean): Promise<void> { return this.skillAdd.save(name, steps, replace); }
 
@@ -2466,18 +2625,19 @@ export class Controller {
             if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
-            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
+            if (shown && this.state.conv?.id === id) { this.showAnswer(args.params); this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
         } else if (parseReplayRunLaunch(args.params)) {
           // Replay (labs): the Trust ledger's "See it in Replay" names a run, not a chat; the Agent finds its chat.
           void this.openReplayRun(args.params);
-        } else if (launch.source === "customs") {
+        } else if (launch.source === "customs" || launch.source === "project") {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
           // (No message kept aside is restored into it: the question is the draft.)
           // Round fifty-nine: a crossing is used once; a fresh start (no question) opens an empty new chat the same way.
           // A hand-off with no crossing (an older shell) is taken at once, as before.
+          // Projects (labs): "New chat" inside a project is a new chat too, whatever chat this view shows.
           const take = (l: Launch) => {
             if (!hasLaunch(l)) return;
             this.enterNewChat(false);
@@ -2487,7 +2647,8 @@ export class Controller {
           };
           if (launch.crossing) void this.claimArrival(launch).then(take);
           else take(launch);
-        } else this.applyLaunch(launch);
+        } else if (launch.chat) void this.launchInChat(launch);
+        else this.applyLaunch(launch);
       }
     });
   }
@@ -2883,6 +3044,23 @@ export class Controller {
   }
   modelCheckAct(act: (a: ModelCheckActions) => void | Promise<void>): void { if (this.modelCheckLoaded) void act(this.modelCheckLoaded); }
   closeModelCheck(): void { this.modelCheckLoaded?.close(); }
+  /** Open "What went wrong?" on a finished run. It reads and shows; a model is asked only on its own press. */
+  async openDiagnose(runId: string): Promise<void> {
+    try {
+      const { DiagnoseActions } = await import("./controllerDiagnose");
+      if (this.disposed) return;
+      this.diagnoseLoaded ??= new DiagnoseActions({
+        mini: this.mini, store: this.store, kv: this.platform.store, complete: (req, signal) => this.platform.complete(req, signal),
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+        loadModels: () => this.loadModels(), runNotice: (run) => this.runNotice(run), background: () => this.loadBackground(),
+        openBotStudio: (id) => this.openBotStudio(id, "builder"),
+      });
+      await this.diagnoseLoaded.open(runId);
+    } catch (e) {
+      this.set({ error: `Could not open this: ${errMessage(e)}` });
+    }
+  }
+  diagnoseAct(act: (a: DiagnoseActions) => unknown): void { if (this.diagnoseLoaded) void act(this.diagnoseLoaded); }
 
   /** Run a bot action once the actions are loaded. */
   private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
@@ -2895,6 +3073,38 @@ export class Controller {
     this.bots(act).catch(() => undefined);
   }
 
+  // A bot that looks around by itself (controllerLooks.ts), loaded on first use.
+  private looksLoaded: LookActions | undefined;
+  private looksLoading: Promise<LookActions> | undefined;
+  private loadLooks(): Promise<LookActions> {
+    if (this.looksLoaded) return Promise.resolve(this.looksLoaded);
+    const ctl = this;
+    this.looksLoading ??= import("./controllerLooks").then(({ LookActions }) => (this.looksLoaded = new LookActions({
+      mini: this.mini, store: this.store, kv: this.platform.store,
+      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+      set: (patch) => this.set(patch), open: (id) => this.open(id), send: (text, attachments) => this.send(text, { literal: true, attachments }),
+      patchConv: (id, patch) => this.patchConv(id, patch),
+    })), (e: unknown) => { this.looksLoading = undefined; throw e; });
+    return this.looksLoading;
+  }
+  loadBotLooks(): Promise<void> { return this.loadLooks().then((l) => l.load(), () => undefined); }
+  /** The terms a new Start offers; undefined until the models are read, or with none that may be used. */
+  offerBotLooks(): BotLooks | undefined { return this.looksLoaded?.offer(); }
+  saveBotLooks(id: string, terms: BotLooks): Promise<void> { return this.loadLooks().then((l) => l.save(id, terms)); }
+  onlyWhenAsked(id: string): Promise<void> { return this.loadLooks().then((l) => l.stop(id)); }
+  quietBot(id: string, until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quiet(id, until)); }
+  quietAllBots(until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quietAll(until)); }
+  tellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.tell(id, text)); }
+  untellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.untell(id, text)); }
+  stopBotJob(id: string, jobId: string): Promise<void> { return this.loadLooks().then((l) => l.stopJob(id, jobId)); }
+  lookNow(id: string): Promise<string | undefined> { return this.loadLooks().then((l) => l.lookNow(id)); }
+  laterBotUpdate(id: string, uid: string): Promise<number> { return this.loadLooks().then((l) => l.later(id, uid)); }
+  doneBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.done(id, uid)); }
+  usefulBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.useful(id, uid)); }
+  lessLikeThis(id: string, u: BotUpdate): Promise<void> { return this.loadLooks().then((l) => l.lessLikeThis(id, u)); }
+  answerBotUpdate(id: string, u: BotUpdate, answer: string): Promise<boolean> { return this.loadLooks().then((l) => l.answer(id, u, answer)); }
+  setBackgroundCap(usd: number): Promise<void> { return this.loadLooks().then((l) => l.setCap(usd)); }
+
   createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots((b) => b.createBot(...a)); }
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots((b) => b.configureBot(...a)); }
   updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots((b) => b.updateBot(...a)); }
@@ -2905,6 +3115,9 @@ export class Controller {
   loadBotPastChats(...a: Parameters<BotActions["loadBotPastChats"]>) { return this.bots((b) => b.loadBotPastChats(...a)); }
   readBotPastChat(...a: Parameters<BotActions["readBotPastChat"]>) { return this.bots((b) => b.readBotPastChat(...a)); }
   deleteBotPastChat(...a: Parameters<BotActions["deleteBotPastChat"]>) { return this.bots((b) => b.deleteBotPastChat(...a)); }
+  setDrawnBotIcon(...a: Parameters<BotActions["setDrawnBotIcon"]>) { return this.bots((b) => b.setDrawnBotIcon(...a)); }
+  drawBotIcon(...a: Parameters<BotActions["drawBotIcon"]>) { return this.bots((b) => b.drawBotIcon(...a)); }
+  drawNewBotIcon(...a: Parameters<BotActions["drawNewBotIcon"]>) { return this.bots((b) => b.drawNewBotIcon(...a)); }
   setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots((b) => b.setBotPicture(...a)); }
   /** What the bots handed to each other; with no bot listed and nothing shown, there is nothing to read or load. */
   loadBotStarted(): Promise<void> {
@@ -3185,6 +3398,7 @@ export class Controller {
       conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined,
       // A new chat starts in the person's defaults, not in the mode of the chat they came from; a new chat asked for again keeps its pick.
       ...(fromChat ? { mode: this.permissionOf(undefined), interactionMode: readSettings(this.mini.settings).interactionMode } : {}),
+      ...(fromChat || started ? { newChatPlan: undefined } : {}),
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
       ...(skillContextChanged ? { skills: [] } : {}),
     });
@@ -3333,6 +3547,8 @@ export class Controller {
     // Stain (labs): the chat's kept washes and vouches go with it, from storage too (lab on or off).
     this.stainKeptStore.update((l) => forgetStainKeptChat(l, id));
     this.set({ stainKept: this.stainKeptStore.list });
+    // Its kept answers go too: their first words must not outlast it.
+    void this.changeKeptAnswers((l) => dropChatAnswers(l, id)).catch((e: unknown) => console.warn("[agent] a deleted chat's kept answers could not be removed", e));
   }
 
   // ---------------------------------------------------------------- the chat list (H1c)
@@ -3464,6 +3680,9 @@ export class Controller {
   projects(): string[] {
     return [...new Set(this.state.convs.map((c) => c.project).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b));
   }
+
+  /** Set by the full view while it shows a page other than the chat (Tasks, Bots…): brings the chat back. */
+  leavePage: (() => void) | undefined;
 
   startRename(id: string | undefined) {
     this.set({ renaming: id });
@@ -4033,11 +4252,14 @@ export class Controller {
   // ---- the checklist the model keeps (H19)
 
   todoItems(): TodoItem[] {
+    return this.todoRun()?.todo ?? this.state.conv?.todo ?? [];
+  }
+  /** The open chat's run at work, or else its last one. */
+  todoRun(): Run | undefined {
     const conv = this.state.conv;
-    if (!conv) return [];
+    if (!conv) return undefined;
     const live = this.state.sessions[conv.id]?.runId;
-    const run = (live && this.state.runs[live]) || (conv.lastRunId ? this.state.runs[conv.lastRunId] : undefined);
-    return run?.todo ?? conv.todo ?? [];
+    return (live && this.state.runs[live]) || (conv.lastRunId ? this.state.runs[conv.lastRunId] : undefined);
   }
 
   /**
@@ -4302,6 +4524,7 @@ export class Controller {
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
     this.sentPermission.set(sess, sendPermission);
+    if (!convId) this.sentPlanFirst.set(sess, this.state.newChatPlan);
     const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && choice) this.set({ boardChoice: undefined });
@@ -4680,16 +4903,67 @@ export class Controller {
     this.botEdits.delete(conv.id); // the summary is made from the chat as stored
     try {
       const pm = parseModelKey(this.state.model);
-      const { compactChat } = await loadEngine();
-      const r = await this.store.withBotLock(conv.id, () => compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined }));
+      const { compactChat } = await loadEngine(), cfg = readSettings(this.mini.settings);
+      const r = await this.store.withBotLock(conv.id, () => compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined, ...easyOptions(cfg), modelPrices: cfg.modelPrices }));
       this.set({
-        info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
+        info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}${r.writer ? ` with ${this.state.models.find((m) => m.id === r.writer)?.name ?? r.writer}` : ""}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
       });
     } catch (e) {
       this.set({ error: `Could not summarize the chat: ${errMessage(e)}` });
     } finally {
       this.set({ compacting: false });
     }
+  }
+
+  /** Mini sums up older messages by itself when the memory is nearly full (a setting; on by default). */
+  compactsItself(): boolean {
+    return readSettings(this.mini.settings).autoCompact;
+  }
+
+  /** Where the open chat's tokens were wasted and what would save some (core/session-waste.ts). Reads only what the view holds. */
+  waysToSave(): WasteReport | undefined {
+    const { conv, runs, effort } = this.state;
+    if (!conv) return undefined;
+    let table: PriceTable = {};
+    try { table = prices(readSettings(this.mini.settings).modelPrices); } catch { /* estimates */ }
+    const shown = conv.items.flatMap((i) => (i.kind === "run" && runs[i.runId] ? [runs[i.runId]] : []));
+    return sessionWaste({ conv, runs: shown, prices: table, canLowerEffort: !conv.bot && !!effort && effort !== "low" });
+  }
+
+  /** Shorten old results in the open chat's memory. The chat still shows them in full; only what the model is sent again gets shorter. */
+  async shortenResults(ids: readonly string[]): Promise<void> {
+    const conv = this.state.conv;
+    if (!conv || !ids.length) return;
+    if (this.state.session.running) {
+      this.set({ error: "Wait for the agent to finish before making room." });
+      return;
+    }
+    this.set({ compacting: true, error: undefined, info: undefined });
+    this.botEdits.delete(conv.id); // made from the chat as stored, as `compact` does
+    try {
+      const saved = await this.store.withBotLock(conv.id, async () => {
+        const stored = await this.store.getConversation(conv.id);
+        if (!stored || stored.lastStatus === "running" || stored.lastStatus === "waiting") return undefined;
+        const n = makeRoom(stored, new Set(ids), Date.now());
+        if (n) this.platform.emit({ type: "conversation", conversation: await this.store.saveConversation(stored) });
+        return n;
+      }, true);
+      const now = this.state.conv?.id === conv.id ? this.contextMeter() : undefined;
+      this.set({ info: saved === undefined ? "This chat is still working somewhere else. Try again when it has finished." : !saved ? "There was nothing left to shorten." : `Made room.${now ? ` The memory is now about ${Math.min(100, Math.round(now.ratio * 100))}% full.` : ""}` });
+    } catch (e) {
+      this.set({ error: `Could not make room: ${errMessage(e)}` });
+    } finally {
+      this.set({ compacting: false });
+    }
+  }
+
+  /** One step less effort, for this chat and the next new one. */
+  lowerEffort(): void {
+    const now = this.state.effort ?? effortFor(this.state.thinking);
+    const next = EFFORT_LEVELS[EFFORT_LEVELS.indexOf(now) - 1];
+    if (!next) return;
+    this.setEffort(next);
+    this.set({ info: `Effort is now ${EFFORT_INFO[next].label}. Change it beside the model at any time.` });
   }
 
   setThinking(thinking: Thinking) {
@@ -4794,7 +5068,7 @@ export class Controller {
 
   closeMemory() {
     this.memoryRead = undefined;
-    this.set({ memory: { ...this.state.memory, open: false, focus: undefined, importing: false, importBusy: false } });
+    this.set({ memory: { ...this.state.memory, open: false, focus: undefined, importing: false, importBusy: false, undo: undefined, notice: undefined } });
   }
 
   /** Memory > Import: opens the sheet (if it is not open) with the paste form showing. */
@@ -4933,7 +5207,8 @@ export class Controller {
     const pm = parseModelKey(this.state.model);
     this.set({ memory: { ...this.state.memory, tidying: true, error: undefined, notice: undefined } });
     const [{ runDream }, engine] = await Promise.all([import("../core/memory/dream-run"), this.memory.ready()]);
-    const out = await runDream(engine, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: pm.provider, model: pm.model, force: true });
+    const easy = () => pickEasyModel(this.platform, { ...easyOptions(cfg), modelPrices: cfg.modelPrices, provider: pm.provider, model: pm.model });
+    const out = await runDream(engine, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: pm.provider, model: pm.model, easy, force: true });
     await this.loadMemory();
     if (out.error) return say(`The tidy pass did not finish: ${out.error}`);
     if (out.skipped === "busy") return say(undefined, "A tidy pass is already running.");
@@ -4942,7 +5217,7 @@ export class Controller {
     const { applied, proposed, pages } = out.result;
     const parts = [
       applied.length ? `${plural(applied.length, "change")} made` : "",
-      proposed.length ? `${plural(proposed.length, "suggestion")} waiting under Suggested` : "",
+      proposed.length ? `${plural(proposed.length, "suggestion")} waiting under To check` : "",
       pages.length ? "the summary was rewritten" : "",
     ].filter(Boolean);
     say(undefined, parts.length ? `Tidied: ${parts.join(", ")}.` : "Tidied. Nothing needed changing.");
@@ -5000,19 +5275,58 @@ export class Controller {
     }
   }
 
+  /**
+   * One change the person makes to their notes, with Undo. What the notes said before is held in this view only, and goes
+   * when the sheet closes: a forgotten note is not stored anywhere for the sake of Undo.
+   */
+  private async changeMemory<T>(change: () => Promise<T>, words: string): Promise<T | undefined> {
+    try {
+      const { result, undo } = await this.memory.tracked(this.memoryContext(), change);
+      await this.loadMemory();
+      const m = this.state.memory;
+      this.set({ memory: { ...m, error: undefined, notice: undo ? words : undefined, undo: undo && m.open ? { text: words, back: undo } : undefined } });
+      return result;
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      return undefined;
+    }
+  }
+
   async pinMemory(id: string, on: boolean) {
-    await this.memory.pin(id, on, this.memoryContext());
-    await this.loadMemory();
+    await this.changeMemory(() => this.memory.pin(id, on, this.memoryContext()), on ? "Pinned. The agent keeps this in mind in every chat it applies to." : "Unpinned.");
   }
 
   async forgetMemory(id: string) {
-    try {
-      await this.memory.remove(id, this.memoryContext());
-      await this.loadMemory();
-      this.set({ memory: { ...this.state.memory, undo: undefined } });
-    } catch (e) {
-      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
-    }
+    const it = this.state.memory.items.find((m) => m.id === id);
+    const chat = it && it.source.kind !== "sheet" && this.state.convs.some((c) => c.id === it.source.chatId);
+    await this.changeMemory(() => this.memory.remove(id, this.memoryContext()), it?.type === "episode"
+      ? "Forgotten. The agent no longer recalls this task."
+      : `Forgotten. The agent will not use it, or save it again on its own.${chat ? " The chat it came from still has the words." : ""}`);
+  }
+
+  /** The person says these notes are right as they are ("Still true", "Keep"). */
+  async confirmMemory(ids: string[]) {
+    await this.changeMemory(() => this.memory.confirm(ids, this.memoryContext()), ids.length === 1 ? "Kept. The agent now treats it as confirmed by you." : `Kept ${plural(ids.length, "note")}. The agent now treats them as confirmed by you.`);
+  }
+
+  /** Of notes that disagree, keep this one. */
+  async settleMemory(id: string) {
+    await this.changeMemory(() => this.memory.settle(id, this.memoryContext()), "Kept that one. The agent no longer uses the other.");
+  }
+
+  async bothRightMemory(id: string) {
+    await this.changeMemory(() => this.memory.bothRight(id, this.memoryContext()), "Kept both. You will not be asked about these again.");
+  }
+
+  /** Bring back a note that had faded or been replaced. */
+  async useMemoryAgain(id: string) {
+    await this.changeMemory(() => this.memory.useAgain(id, this.memoryContext()), "The agent uses this again.");
+  }
+
+  /** Open the chat a note came from. */
+  openMemoryChat(id: string) {
+    this.closeMemory();
+    void this.open(id);
   }
 
   /**
@@ -5024,7 +5338,7 @@ export class Controller {
       const text = this.state.memory.items.find((m) => m.id === id)?.text ?? "";
       const undo = await this.memory.strike(id, on, this.memoryContext());
       await this.loadMemory();
-      this.set({ memory: { ...this.state.memory, error: undefined, notice: undo ? (on ? "Struck out. The agent no longer uses this line." : "Back in. The agent may use this line again.") : undefined, undo: undo ? { id: undo, text } : undefined } });
+      this.set({ memory: { ...this.state.memory, error: undefined, notice: undo ? (on ? "The agent no longer uses this. It stays here for you." : "The agent uses this again.") : undefined, undo: undo ? { id: undo, text } : undefined } });
       return !!undo;
     } catch (e) {
       this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
@@ -5047,13 +5361,11 @@ export class Controller {
   }
 
   async acceptMemory(id: string) {
-    await this.memory.accept(id, this.memoryContext());
-    await this.loadMemory();
+    await this.changeMemory(() => this.memory.accept(id, this.memoryContext()), "Kept. The agent can use this from now on.");
   }
 
   async declineMemory(id: string) {
-    await this.memory.decline(id, this.memoryContext());
-    await this.loadMemory();
+    await this.changeMemory(() => this.memory.decline(id, this.memoryContext()), "Left out. The agent will not suggest it again for a while.");
   }
 
   async keepTask(id: string, kept: boolean) {
@@ -5062,7 +5374,10 @@ export class Controller {
   }
 
   async moveMemory(id: string, to: ScopeKind): Promise<boolean> {
-    return this.afterMemory(await this.memory.move(id, to, this.memoryContext()));
+    const where = { person: "everywhere you work", workspace: "this workspace", project: "this project", chat: "this chat" }[to];
+    const r = await this.changeMemory(() => this.memory.move(id, to, this.memoryContext()), `Moved. It now applies to ${where}.`);
+    if (r?.status === "refused") this.set({ memory: { ...this.state.memory, error: r.reason } });
+    return r?.status === "saved";
   }
 
   /**
@@ -5417,8 +5732,8 @@ export class Controller {
    * only when they typed it here: not a mail's or a task's chat, not a worker's run), the addresses they allowed a send to
    * before in this chat (`sentRecipients`) and, kept on this device, in other chats of this workspace, and in a team
    * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts), and any marked
-   * address of a waiting stained step the host said is their own (`askHostOwn`). Mini has no contact book the Agent can
-   * read, so contacts stay empty.
+   * address of a waiting stained step the host said is their own (`askHostOwn`). People is no source: it
+   * answers only what the person asks for (`people.lookup.v1`), so contacts stay empty.
    */
   stainKnown(runId: string): KnownRecipients {
     const runs = this.state.runs;
@@ -6721,9 +7036,13 @@ export class Controller {
   async undoMemory() {
     const u = this.state.memory.undo;
     if (!u) return;
-    await this.memory.undo(u.id, this.memoryContext());
-    await this.loadMemory();
-    this.set({ memory: { ...this.state.memory, undo: undefined, notice: undefined } });
+    try {
+      const done = u.back ? (await this.memory.putBack(u.back, this.memoryContext())) > 0 : await this.memory.undo(u.id ?? "", this.memoryContext());
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, undo: undefined, error: undefined, notice: done ? undefined : "This was changed again since, so it was left as it is." } });
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+    }
   }
 
   /** Everything the sheet shows, as text to keep (Markdown or JSON). */
@@ -6742,6 +7061,7 @@ export class Controller {
   private boardOptions(choice: BoardChoice | undefined) {
     if (!hasChoice(choice)) return undefined;
     return liveBoardOptions(readSettings(this.mini.settings), {
+      asks: true,
       ...(choice.draw ? { draw: true } : {}),
       ...(choice.draw !== undefined && !choice.chat ? { canvas: choice.draw } : {}),
       ...(choice.board ? { board: choice.board } : {}),
@@ -7066,51 +7386,77 @@ export class Controller {
     }
   }
 
-  /** Decide only the draft shown on the review card, even if another pane last saved this chat. */
-  private async decidePlan(chatId: string, reviewed: PlanArtifact, status: "approved" | "revised", message: string, modeOverride?: Mode): Promise<boolean> {
+  /**
+   * Change only the plan the person sees on the card, even if another pane last saved this chat, then send `message` when
+   * there is one. `next` gives the plan as it is to be kept.
+   */
+  private async decidePlan(chatId: string, reviewed: PlanArtifact, next: (plan: PlanArtifact) => PlanArtifact, o: { message?: string; mode?: Mode; interactionMode?: InteractionMode } = {}): Promise<boolean> {
     const nav = this.navSeq, scope = this.goalWorkspaceScope();
     const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === chatId && this.goalWorkspaceScope() === scope;
     const changed = "The plan changed. Review the current draft before deciding.";
     const key = stableStringify(reviewed);
-    if (!current() || reviewed.status !== "draft" || stableStringify(this.state.conv?.activePlan) !== key) {
+    if (!current() || stableStringify(this.state.conv?.activePlan) !== key) {
       this.note(changed);
       return false;
     }
     let savedDecision = false;
     await this.editConv(latest => {
-      const draft = latest.activePlan;
+      const plan = latest.activePlan;
       // The store calls this again with a newer chat if another pane wins the compare-and-swap.
-      savedDecision = current() && !this.state.session.running && !!draft && stableStringify(draft) === key;
-      if (!savedDecision || !draft) return false;
-      latest.activePlan = { ...draft, status, ...(status === "approved" ? { approvedAt: Date.now() } : {}) };
+      savedDecision = current() && !this.state.session.running && !!plan && stableStringify(plan) === key;
+      if (!savedDecision || !plan) return false;
+      latest.activePlan = next(plan);
     }, chatId);
     if (!current()) {
-      if (!this.disposed) this.note(savedDecision
-        ? "The plan decision was saved in the original chat, but its message was not sent because the chat changed."
-        : "The chat changed. The plan decision was not sent.");
+      if (!this.disposed) this.note(!savedDecision ? "The chat changed. The plan decision was not sent."
+        : o.message ? "The plan decision was saved in the original chat, but its message was not sent because the chat changed."
+          : "The change to the plan was saved in the original chat.");
       return false;
     }
     if (!savedDecision) {
       this.note(changed);
       return false;
     }
+    if (!o.message) return true;
     if (this.state.session.running) {
       this.note("The plan decision was saved, but another turn started before its message could be sent.");
       return false;
     }
-    this.set({ interactionMode: status === "approved" ? "act" : "plan", ...(modeOverride ? { mode: modeOverride } : {}) });
-    return await this.send(message, { literal: true }) === true;
+    this.set({ ...(o.interactionMode ? { interactionMode: o.interactionMode } : {}), ...(o.mode ? { mode: o.mode } : {}) });
+    return await this.send(o.message, { literal: true }) === true;
   }
 
-  /** Approve the displayed draft and start carrying it out (in act mode, and in `modeOverride` when given). */
-  approvePlan(chatId: string, plan: PlanArtifact, modeOverride?: Mode): Promise<boolean> {
-    return this.decidePlan(chatId, plan, "approved", "Execute the approved plan step by step.", modeOverride);
+  /** Start the displayed draft (in act mode, and in `modeOverride` when given). */
+  async approvePlan(chatId: string, plan: PlanArtifact, modeOverride?: Mode): Promise<boolean> {
+    return plan.status === "draft" && this.decidePlan(chatId, plan, (p) => ({ ...p, status: "approved", approvedAt: Date.now() }),
+      { message: "Start the plan.", interactionMode: "act", ...(modeOverride ? { mode: modeOverride } : {}) });
   }
 
-  /** Send feedback on the displayed draft, not on a plan that replaced it. */
+  /** Send feedback on the displayed draft, not on a plan that replaced it. The next run only looks until it has shown a new one. */
   async revisePlan(chatId: string, plan: PlanArtifact, feedback: string): Promise<boolean> {
     const text = feedback.trim();
-    return !!text && this.decidePlan(chatId, plan, "revised", text);
+    return !!text && plan.status === "draft" && this.decidePlan(chatId, plan, (p) => ({ ...p, status: "revised" }), { message: text, interactionMode: this.planFirst() ? "act" : "plan" });
+  }
+
+  /** The person's own words on the steps, kept with the draft; nothing is started. */
+  async editPlan(chatId: string, plan: PlanArtifact, rows: readonly { id?: string; text: string }[]): Promise<boolean> {
+    const steps = editedSteps(plan.steps, rows);
+    if (!steps.length || plan.status !== "draft") return false;
+    return this.decidePlan(chatId, plan, (p) => ({ ...p, steps, edited: true }));
+  }
+
+  /** Not now: a draft that is not wanted, or a started plan that is not to go on. Nothing it did is taken back. */
+  async dropPlan(chatId: string, plan: PlanArtifact): Promise<boolean> {
+    if (plan.status !== "draft" && plan.status !== "approved" && plan.status !== "executing") return false;
+    if (!await this.decidePlan(chatId, plan, (p) => ({ ...p, status: "dropped" }))) return false;
+    if (this.state.interactionMode === "plan") this.setInteractionMode("act");
+    return true;
+  }
+
+  /** Start again with the steps of a checked plan that were not done. */
+  async finishPlan(chatId: string, plan: PlanArtifact): Promise<boolean> {
+    const at = Date.now(), rest = restOf(plan, { id: `plan_${globalThis.crypto.randomUUID()}`, now: at });
+    return !!rest && plan.status === "completed" && this.decidePlan(chatId, plan, () => ({ ...rest, status: "approved", approvedAt: at }), { message: "Do what is left of the plan.", interactionMode: "act" });
   }
 
   /** Have the agent fix a review finding: act mode, and the finding's fix prompt as the message. */
@@ -7637,16 +7983,40 @@ export class Controller {
    * `paths` or `targets` narrow it to selected files. `restored` counts everything put back (rewritten or removed).
    */
   async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
+    if (opts.dryRun) return this.putFilesBack(checkpointId, opts);
+    return this.oneUndo(() => this.putFilesBack(checkpointId, opts), (error) => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] }));
+  }
+
+  /** Chats an Undo, Redo or Go back is writing files for right now. */
+  private readonly undoing = new Set<string>();
+
+  /** Undo, Redo and Go back run one at a time in a chat: two at once could put the same file back and forth. */
+  private async oneUndo<T>(run: () => Promise<T>, busy: (error: string) => T): Promise<T> {
+    const id = this.state.conv?.id;
+    if (!id) return run();
+    if (this.undoing.has(id)) return busy("Wait for the last undo to finish first.");
+    this.undoing.add(id);
+    try { return await run(); } finally { this.undoing.delete(id); }
+  }
+
+  private async putFilesBack(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
     const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
-      const r = await rewindFiles(this.platform, conv, checkpointId, opts);
+      const r = await rewindFiles(this.byPress(), conv, checkpointId, opts);
       const result = { ...r, restored: r.restored + r.deleted, steps: r.plan };
       if (!opts.dryRun && r.changed.length) {
         try {
-          await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
+          await this.editConv((c) => {
+            noteFileChange(c, "back", r.changed);
+            noteMine(c, r.mine);
+            // Kept with the chat, so Redo is still there after a reload.
+            const cp = c.checkpoints?.find((x) => x.id === checkpointId);
+            const mine = [...new Set([...(cp?.undone?.mine ?? []), ...(r.mine ?? []).map((m) => m.path)])];
+            if (cp) cp.undone = { at: Date.now(), files: [...new Set([...(cp.undone?.files ?? []), ...r.changed])], ...(mine.length ? { mine } : {}) };
+          }, conv.id);
         } catch {
           // A failed chat write or missing acknowledgement does not undo a confirmed file change.
           return { ...result, recordWarning: "Mini could not confirm that this chat was updated. Recheck the affected files before relying on earlier Agent output." };
@@ -7658,14 +8028,60 @@ export class Controller {
     }
   }
 
+  /**
+   * Redo: write the files Undo put back again as the run left them (or as the person had them, for one they chose to
+   * replace), each only while it is still as Undo left it. One changed since is left alone and named.
+   */
+  redoCheckpointFiles(checkpointId: string): Promise<ReapplyResult> {
+    return this.oneUndo(() => this.writeFilesAgain(checkpointId), (error) => ({ changed: [], skipped: [], errors: [error] }));
+  }
+
+  private async writeFilesAgain(checkpointId: string): Promise<ReapplyResult> {
+    const none = (error: string): ReapplyResult => ({ changed: [], skipped: [], errors: [error] });
+    const conv = this.state.conv;
+    const cp = conv?.checkpoints?.find((c) => c.id === checkpointId);
+    if (!conv || !cp?.undone) return none("There is nothing to redo.");
+    if (this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
+    let r: ReapplyResult;
+    try {
+      r = await reapplyScopeFiles(this.byPress(), conv, cp.files, cp.undone.files, checkpointId, cp.undone.mine);
+    } catch (e) {
+      return none(errMessage(e));
+    }
+    try {
+      await this.editConv((c) => {
+        noteFileChange(c, "again", r.changed);
+        const at = c.checkpoints?.find((x) => x.id === checkpointId);
+        if (!at?.undone) return;
+        // One that failed (or waits for an OK) can still be redone; one written again or changed since is settled.
+        const left = at.undone.files.filter((f) => !r.changed.includes(f) && !r.skipped.some((x) => x.path === f));
+        if (left.length) at.undone = { ...at.undone, files: left };
+        else delete at.undone;
+      }, conv.id);
+    } catch {
+      // The files are written again all the same; the row offers Undo or Redo by what it finds next time.
+    }
+    return r;
+  }
+
   // ---------------------------------------------------------------- Replay (labs): rewind to a message, and undo it
+
+  /** The platform for one press of Undo, Redo or Go back (core/going-back.ts `byThePerson`), saying once when a rule makes Mini ask. */
+  private byPress(): UndoPlatform {
+    let said = false;
+    return byThePerson(this.platform, () => {
+      if (said) return;
+      said = true;
+      try { this.mini.ui.toast?.("One of your rules asks first. Answer in Requests and this goes on."); } catch { /* outside the shell */ }
+    });
+  }
 
   private replayHost(): ReplayHost {
     const self = this;
     return {
       get state() { return self.state; },
       mini: this.mini as { settings?: Record<string, unknown> | null },
-      platform: this.platform,
+      platform: this.byPress(),
       set: (patch) => this.set(patch),
       editConv: (fn) => this.editConv(fn),
       open: (id) => this.open(id),
@@ -7727,12 +8143,12 @@ export class Controller {
    * ones the person chose to keep as they are (`choice.keep`).
    */
   rewindToMessage(itemId: string, choice?: RewindChoice): Promise<RewindOutcome> {
-    return rewindToMessage(this.replayHost(), itemId, choice);
+    return this.oneUndo<RewindOutcome>(() => rewindToMessage(this.replayHost(), itemId, choice), (error) => ({ ok: false, error }));
   }
 
   /** Take the last rewind back (until a message is sent): the turns it set aside and the files as the runs left them. */
   undoRewind(): Promise<UndoOutcome> {
-    return undoRewind(this.replayHost());
+    return this.oneUndo<UndoOutcome>(() => undoRewind(this.replayHost()), (error) => ({ ok: false, error }));
   }
 
   /** Forget the open chat's rewind record: Undo is no longer offered for it (the set-aside turns stay in its branches). */
@@ -7740,25 +8156,43 @@ export class Controller {
     return forgetRewind(this.replayHost());
   }
 
-  // ---------------------------------------------------------------- AGT-22: the checkpoint picker (on; files only)
+  // ---------------------------------------------------------------- Go back (ui/GoBack.tsx, ui/Checkpoints.tsx)
 
-  /** Show or hide the open chat's checkpoint picker (its turns, "Rewind to here", "Add a checkpoint"). */
+  /** Show or hide the list of the open chat's messages to go back to, and the points the person saved. */
   toggleCheckpoints(open?: boolean): void {
     this.set({ checkpointsOpen: open ?? !this.state.checkpointsOpen });
   }
 
-  /** What rewinding to just before message `itemId` would do to the files, checked without changing anything. */
-  previewTurnRewind(itemId: string): Promise<ReplayPreview> {
-    return previewReplay(this.replayHost(), itemId, { files: true });
+  /**
+   * Ask about going back to before message `itemId` of the open chat: the window that says what would change opens, and
+   * nothing changes until the person presses Go back in it. `label` names the saved point it was picked from. Without an
+   * item the window closes.
+   */
+  askGoBack(itemId?: string, label?: string): void {
+    const convId = this.state.conv?.id;
+    this.set({ goBack: itemId && convId ? { convId, itemId, ...(label ? { label } : {}) } : undefined });
   }
 
-  /**
-   * The picker's "Rewind to here": the turns from message `itemId` on are set aside as a kept branch and the files their
-   * runs wrote are put back, except the ones in `choice.keep` and any changed since. Only files: no step goes back
-   * through its app. "Undo rewind" takes it back until the next message is sent.
-   */
-  rewindToTurn(itemId: string, choice: Pick<RewindChoice, "keep"> = {}): Promise<RewindOutcome> {
-    return rewindToMessage(this.replayHost(), itemId, choice.keep ? { keep: choice.keep } : {}, { files: true });
+  /** Go back to before message `itemId`, and put its words back in the message box when that is empty. */
+  async goBack(itemId: string, choice?: RewindChoice): Promise<RewindOutcome> {
+    const convId = this.state.conv?.id;
+    const item = this.state.conv?.items.find((i) => i.id === itemId);
+    const r = await this.rewindToMessage(itemId, choice);
+    // One sent with files or pictures is not half brought back: its words alone could go out without them.
+    if (r.ok && item?.kind === "user" && !item.attachments?.length && this.state.conv?.id === convId && !(await this.draftOf(convId).catch(() => "x")).trim()) {
+      this.set({ prefill: { text: item.text, n: (this.state.prefill?.n ?? 0) + 1 } });
+    }
+    return r;
+  }
+
+  /** Undo the last going back; the words it put in the message box come out again if they still stand there alone. */
+  async undoGoBack(): Promise<UndoOutcome> {
+    const itemId = this.state.conv?.replayUndo?.itemId;
+    const r = await this.undoRewind();
+    const conv = this.state.conv;
+    const item = r.ok ? conv?.items.find((i) => i.id === itemId) : undefined;
+    if (item?.kind === "user" && (await this.draftOf(conv?.id).catch(() => "")).trim() === item.text.trim()) await this.lookInBox({ text: item.text });
+    return r;
   }
 
   /**
@@ -7776,7 +8210,7 @@ export class Controller {
       return { ok: false, error: errMessage(e) };
     }
     const r = res as AddMarkResult | undefined;
-    if (!r?.ok) return { ok: false, error: "Send a first message, then add a checkpoint." };
+    if (!r?.ok) return { ok: false, error: "Send a first message, then save the point." };
     return r;
   }
 
@@ -8338,6 +8772,21 @@ export class Controller {
     });
   }
 
+  /**
+   * Changes what a chat keeps of its summarized messages: a line gets `text`, goes without it, or `text` alone is added.
+   * `was` is the line as the person saw it, so that a summary made since is never changed by mistake.
+   */
+  async changeKeptLine(id: string, o: { line?: number; was?: string; text?: string }): Promise<void> {
+    const text = o.text?.replace(/\s+/g, " ").trim().slice(0, 500);
+    if (o.line === undefined && !text) return;
+    await this.editConv((c) => {
+      if (o.line !== undefined && keptLines(c.history)?.[o.line] !== o.was) throw new Error("These notes have changed since. Look at them again.");
+      const own = editKept(c.history, o.line === undefined ? { add: [text!] } : text ? { change: [{ line: o.line, text }] } : { drop: [o.line] }, c.tune?.own);
+      if (!own) return false;
+      c.tune = { ...c.tune, own };
+    }, id);
+  }
+
   async unpinContext(id: string): Promise<void> {
     await this.editConv((c) => {
       if (!c.pinnedContext?.some((p) => p.id === id)) return false;
@@ -8685,6 +9134,85 @@ export class Controller {
     this.set({ templates });
   }
 
+  /** Keep a message to send again: it leads the "/" list under its first words. Resolves to its name there. */
+  async savePrompt(text: string): Promise<string> {
+    const kept = savedPromptOf(text, this.state.templates);
+    if (kept) return kept.name;
+    const taken = [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...this.state.templates, ...(this.state.skills ?? [])].map((x) => x.name);
+    const prompt = savedPrompt(text, taken);
+    await this.saveTemplate(prompt);
+    return prompt.name;
+  }
+
+  /** Remove a saved prompt, with Undo: it comes back as it was, in its place in the "/" list. */
+  async removePrompt(id: string): Promise<void> {
+    const at = this.state.templates.findIndex((t) => t.id === id);
+    const was = this.state.templates[at];
+    if (!was) return;
+    await this.deleteTemplate(id);
+    this.offerUndo("Removed from saved prompts", async () => {
+      if (this.state.templates.some((t) => t.name === was.name)) throw new Error("Another prompt has that name now, so this one was not put back.");
+      const templates = [...this.state.templates.slice(0, at), was, ...this.state.templates.slice(at)];
+      await this.mini.kv.set(TEMPLATES_KEY, templates.filter((t) => !t.id.startsWith("file:")));
+      this.set({ templates });
+    });
+  }
+
+  // ---------------------------------------------------------------- kept answers (core/kept-answers.ts)
+
+  private undoCount = 0;
+  private offerUndo(text: string, undo: () => Promise<void>) {
+    this.set({ undoNote: { id: ++this.undoCount, text, undo } });
+  }
+
+  private async loadKeptAnswers(): Promise<void> {
+    try {
+      this.set({ keptAnswers: readKeptAnswers(await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY)) });
+    } catch { /* The list is read again before it is changed. */ }
+  }
+
+  private keptWork: Promise<unknown> = Promise.resolve();
+  /** One change at a time, each on the list as stored now: another window of the Agent may have changed it. */
+  private changeKeptAnswers(change: (list: KeptAnswer[]) => KeptAnswer[]): Promise<void> {
+    const work = this.keptWork.catch(() => {}).then(async () => {
+      const was = readKeptAnswers(await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY));
+      const next = change(was);
+      if (next.length !== was.length) await this.mini.kv.set(KEPT_ANSWERS_KEY, next);
+      this.set({ keptAnswers: next });
+    });
+    this.keptWork = work;
+    return work;
+  }
+
+  /** Mark an answer of the open chat to find it again under Kept in the chat list. */
+  async keepAnswer(item: string, plain: string): Promise<void> {
+    const chat = this.state.conv?.id;
+    if (!chat) throw new Error("Open the chat first.");
+    await this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text: keptWords(plain), at: Date.now() }));
+  }
+
+  /** Take the mark off, with Undo. The answer stays in its chat. */
+  async unkeepAnswer(k: Pick<KeptAnswer, "chat" | "item">): Promise<void> {
+    const was = this.state.keptAnswers?.find((x) => x.chat === k.chat && x.item === k.item);
+    if (!was) return;
+    await this.changeKeptAnswers((l) => dropAnswer(l, was));
+    const { chat, item, text, at } = was;
+    this.offerUndo("Removed from kept answers", () => this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text, at })));
+  }
+
+  /** Opened from "Used in" (view param `answer`, core/usedIn.ts): the thread of the chat on screen goes to that answer. */
+  showAnswer(params: unknown): void {
+    const at = answerParam(params);
+    if (at && this.state.conv?.id === at.chat) this.set({ keptOpen: at });
+  }
+
+  /** Open the chat a kept answer is in; the thread then scrolls to it (Chat.tsx). */
+  async openKeptAnswer(k: Pick<KeptAnswer, "chat" | "item">): Promise<void> {
+    if (!this.state.convs.some((x) => x.id === k.chat)) throw new Error("That chat is no longer here.");
+    if (this.state.conv?.id !== k.chat && !(await this.open(k.chat))) return;
+    this.set({ keptOpen: { chat: k.chat, item: k.item } });
+  }
+
   async deleteTemplate(id: string): Promise<void> {
     const templates = this.state.templates.filter((t) => t.id !== id);
     if (templates.length === this.state.templates.length) return;
@@ -8718,6 +9246,48 @@ export class Controller {
     const chip: ContextAttachment = { kind: "chat", label: brought.label, refId: chatId, text: brought.text, untrusted: true };
     if (brought.cut) this.cutAttachments.set(chip, brought.length);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chatId)), chip] });
+  }
+
+  /**
+   * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
+   * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
+   */
+  async continueShared(chat: SharedChat, copy: SharedCopy, /** One of this person's own chats to put it in, in place of a new one. */ into?: string): Promise<void> {
+    if (this.disposed) return;
+    if (into === undefined) { if (this.openId()) this.newChat(); }
+    else {
+      if (this.openId() !== into) await this.open(into);
+      if (this.disposed || this.openId() !== into) return;
+    }
+    const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
+    if (cutFrom) this.cutAttachments.set(chip, cutFrom);
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
+  }
+
+  /** Several shared chats in one new chat, with the question about them in its message box. Nothing is sent until the person sends it. */
+  catchUp(chats: readonly { chat: SharedChat; copy: SharedCopy }[]): void {
+    if (this.disposed || !chats.length) return;
+    if (this.openId()) this.newChat();
+    const max = Math.min(ATTACH_MAX_CHARS, Math.floor(CATCH_UP_CHARS / chats.length));
+    const chips = chats.map(({ chat, copy }) => {
+      const { chip, cutFrom } = carryChat(chat, copy, max);
+      if (cutFrom) this.cutAttachments.set(chip, cutFrom);
+      return chip;
+    }), refs = new Set(chips.map((c) => c.refId));
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && refs.has(a.refId))), ...chips] });
+    this.applyLaunch({ prefill: CATCH_UP, attachments: [], send: false, source: "team" });
+  }
+
+  /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */
+  async useSuggestion(chatId: string, text: string): Promise<void> {
+    if (this.openId() !== chatId) await this.open(chatId);
+    if (this.disposed || this.openId() !== chatId) return;
+    this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
+  }
+
+  /** Put a prompt the team shares in the open chat's message box, after what is typed there. It is never sent from here. */
+  usePrompt(text: string): void {
+    this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
   }
 
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */
@@ -9205,13 +9775,17 @@ export class Controller {
   }
 
   toggleInspector(open?: boolean, tab?: InspectorTab) {
+    // The details stand beside a chat: asked for on Tasks, Bots or another page, they bring the chat back with them.
+    const back = this.leavePage;
     // Asking for another tab of an open inspector shows that tab instead of closing it.
-    const next = open ?? (tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    const next = open ?? (back || tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    if (next) back?.();
     this.set({ inspectorOpen: next, ...(tab ? { inspectorTab: tab } : {}) });
   }
 
   /** Open the inspector on the Agents tab: the open run's sub-agents, or (with a focus) one of a run's opened in place. */
   openAgents(focus?: AgentFocus) {
+    this.leavePage?.();
     this.set({ inspectorOpen: true, inspectorTab: "agents", agentFocus: focus });
   }
 
@@ -9240,7 +9814,7 @@ export class Controller {
   }
 
   closeBotStudio() {
-    this.set({ studioOpen: false });
+    this.set({ studioOpen: false, studioFix: undefined });
   }
 
   /** Open a bot's profile: who it is, what it can do, what makes it run and how it is doing. */
@@ -10214,6 +10788,7 @@ export class Controller {
       out.projectId = cur.projectId;
       out.projectWorkspace = cur.projectWorkspace;
       out.memoryOff = cur.memoryOff;
+      if (cur.planFirst !== undefined) out.planFirst = cur.planFirst;
       if (cur.canvas !== undefined) out.canvas = cur.canvas;
       if (cur.titleSet) {
         out.title = cur.title;
@@ -10282,6 +10857,11 @@ export class Controller {
           if (c.lastStatus !== "running" && c.lastStatus !== "waiting") void this.markSeen(c);
         }
         this.tasksChanged();
+        break;
+      }
+      case "canvas": {
+        const moved = <T extends { id: string; canvas?: boolean }>(x: T): T => (x.id === ev.conversationId ? { ...x, canvas: true } : x);
+        this.set({ convs: this.state.convs.map(moved), ...(this.state.conv ? { conv: moved(this.state.conv) } : {}) });
         break;
       }
       case "queue": {

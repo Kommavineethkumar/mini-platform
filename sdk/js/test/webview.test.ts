@@ -37,6 +37,14 @@ describe("mini.webview.create", () => {
     expect("holdDownloads" in (d.cap.mock.calls.at(-1)?.[2] as Record<string, unknown>)).toBe(false);
   });
 
+  it("passes the ground a page opens on, and leaves it out when none is asked (Dark websites)", async () => {
+    const { d } = deps();
+    await makeWebview(d).create({ url: "https://a.test/", bounds, startGround: "#18181b" });
+    expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ startGround: "#18181b" }));
+    await makeWebview(d).create({ url: "https://a.test/", bounds });
+    expect("startGround" in (d.cap.mock.calls.at(-1)?.[2] as Record<string, unknown>)).toBe(false);
+  });
+
   it("keeps the host's full answer", async () => {
     const { d } = deps({ id: 7, engine: "chromium", navigationError: "dns" });
     const w = await makeWebview(d).create({ url: "https://a.test/", bounds });

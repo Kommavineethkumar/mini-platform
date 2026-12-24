@@ -1,0 +1,44 @@
+/* "Reword the words you choose" (labs). What floats stands where the format bar does; the before and after stands on the words. */
+.reword-beside { position: fixed; z-index: 6; /* style-ok: as the format bar: over the text and a table's bar, under the kit's menus and dialogs */ box-sizing: border-box; max-width: calc(100vw - var(--sp-2)); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
+.reword-pick { width: min(calc(336px * var(--text-scale)), calc(100vw - var(--sp-4))); box-sizing: border-box; padding: var(--sp-1); max-height: calc(100vh - var(--sp-4)); overflow: auto; }
+.reword-own { padding: var(--sp-2) var(--sp-2) 0; margin-top: var(--sp-1); border-top: 1px solid var(--hair); }
+.reword-own label { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.reword-wish { display: flex; align-items: center; gap: var(--sp-15); }
+.reword-wish .inp { flex: 1; min-width: 0; }
+.reword-sent { margin: 0; padding: var(--sp-2); font-size: var(--fs-meta); line-height: var(--lh); color: var(--muted); text-wrap: pretty; }
+.reword-wait { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }
+.reword-said { width: min(calc(320px * var(--text-scale)), calc(100vw - var(--sp-4))); box-sizing: border-box; padding: var(--sp-3); }
+.reword-said p { margin: 0 0 var(--sp-25); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; text-wrap: pretty; }
+
+/* As large as the text box, and cut off where it ends. */
+.reword-stage { position: fixed; z-index: 5; /* style-ok: over the note's text, under what floats beside chosen words */ overflow: hidden; pointer-events: none; }
+.reword-held { position: absolute; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.reword-card { --pad: var(--sp-3); position: absolute; display: flex; flex-direction: column; box-sizing: content-box; margin-inline-start: calc(-1 * var(--pad)); padding-inline: var(--pad); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); pointer-events: auto; animation: mini-fade var(--dur-enter) var(--ease); }
+.reword-head { flex: none; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-2); padding-block: var(--sp-25) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.reword-head strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); color: var(--ink); }
+.reword-scroll { flex: 0 1 auto; min-height: 0; overflow: auto; margin: calc(-1 * var(--sp-05)) calc(-1 * var(--pad)); padding: var(--sp-05) var(--pad); }
+/* The note's own letters and lines (textarea.body in styles.css); their size is the text box's, set on the card. */
+.reword-text { white-space: pre-wrap; overflow-wrap: break-word; font-family: var(--font); line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: -0.003em; tab-size: 2; unicode-bidi: plaintext; }
+.reword-around { color: var(--muted); }
+.reword-text del { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--danger); text-decoration-thickness: from-font; background: var(--danger-wash); border-radius: var(--r-2xs); }
+.reword-text ins { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ok); text-decoration-thickness: 1.5px; text-underline-offset: 3px; background: var(--ok-wash); border-radius: var(--r-2xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.reword-text .doubt :is(ins, del) { outline: 1px dashed var(--warn); outline-offset: 1px; }
+.reword-text .look { animation: reword-look var(--dur-loop-fast) var(--ease); }
+@keyframes reword-look { 30% { background: var(--warn-wash); } }
+.reword-fix { display: inline; padding: 0 var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); border: 0; border-radius: var(--r-xs); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; white-space: pre-wrap; cursor: pointer; }
+.reword-fix:hover { background: var(--hover); box-shadow: 0 0 0 1px var(--hair2); }
+.reword-fix del + ins { margin-inline-start: var(--sp-1); }
+.reword-fix.off del { color: var(--ink); text-decoration: underline dotted; text-decoration-color: var(--faint); text-underline-offset: 3px; background: transparent; }
+.reword-fix.off ins { color: var(--faint); text-decoration: underline dotted; text-decoration-color: var(--faint); background: transparent; }
+.reword-facts { flex: none; display: flex; gap: var(--sp-15); margin: var(--sp-2) 0 0; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.reword-facts svg { flex: none; margin-top: var(--sp-05); }
+.reword-facts button { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--fw-semibold); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.reword-acts { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.reword-card .reword-acts { padding-block: var(--sp-25) var(--sp-3); }
+.reword-away { position: absolute; top: var(--sp-2); left: 0; right: 0; display: flex; justify-content: center; }
+.reword-away.under { top: auto; bottom: var(--sp-2); }
+.reword-away .btn { pointer-events: auto; background: var(--pop); }
+@media (forced-colors: active) {
+  .reword-held { background: none; outline: 1px solid Highlight; }
+  .reword-card, .reword-beside { border: 1px solid CanvasText; }
+}

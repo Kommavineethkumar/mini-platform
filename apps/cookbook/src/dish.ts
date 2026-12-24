@@ -13,7 +13,11 @@ export interface Dish {
   tags: string[]; at: number;
 }
 /** What is known of a dish without opening it: one line of the list. */
-export interface DishRow { id: string; name: string; serves: number; minutes: number | null; tags: string[]; /** What it is made of, for searching. */ items: string[] }
+export interface DishRow {
+  id: string; name: string; serves: number; minutes: number | null; tags: string[]; /** What it is made of, for searching. */ items: string[];
+  /** The web page it came from, "" without one. Not there in a row kept before version 0.2.0: then only the dish itself knows. */
+  page?: string;
+}
 /** What can be written about a dish. `null` empties a field that may be empty. */
 export interface DishFields { name?: string; serves?: number; minutes?: number | null; ingredients?: string[]; steps?: string[]; notes?: string | null; source?: string | null; tags?: string[] }
 
@@ -26,14 +30,14 @@ export const oneLine = (s: string): string => s.replace(/[\s\u00a0\u200b]+/g, " 
 /** Several lines, each tidy, with at most one empty line between them. */
 const manyLines = (s: string): string => s.replace(/\r\n?/g, "\n").split("\n").map((l) => oneLine(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 
+/** A web address in its parts: how it is read, where, and the rest. Written out, because the worker has no `URL`. */
+const ADDRESS = /^(https?):\/\/([\p{L}\p{N}](?:[\p{L}\p{N}.-]*[\p{L}\p{N}])?)(:\d{1,5})?(?:([/?#])([^\s\\<>"`{}|^]*))?$/iu;
 /** "example.com/dal" is meant as a web page; anything that is not http or https is refused. */
 export function readLink(text: string): string | null {
-  const t = text.trim();
-  const url = /^https?:\/\//i.test(t) ? t : /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(t) ? `https://${t}` : "";
-  try {
-    const u = new URL(url);
-    return (u.protocol === "https:" || u.protocol === "http:") && u.hostname.includes(".") && !u.username && !u.password && !/\s/.test(t) ? u.href : null;
-  } catch { return null; }
+  const t = text.trim(), m = ADDRESS.exec(/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(t) ? `https://${t}` : t), host = m?.[2]?.toLowerCase() ?? "";
+  if (!m || !host.includes(".") || host.includes("..")) return null;
+  const [, scheme = "", , port = "", mark = "", rest = ""] = m;
+  return `${scheme.toLowerCase()}://${host}${port}/${mark === "/" ? "" : mark}${rest}`;
 }
 
 /** Tags as typed, with commas between, each once. */
@@ -105,12 +109,12 @@ export function readDish(v: unknown): Dish | null {
 
 export function readRow(v: unknown): DishRow | null {
   if (!isObj(v) || typeof v.id !== "string" || typeof v.name !== "string" || !v.name) return null;
-  return { id: v.id, name: v.name, serves: whole(v.serves, LIMITS.serves) ?? SERVES, minutes: whole(v.minutes, LIMITS.minutes) ?? null, tags: texts(v.tags, LIMITS.tags), items: texts(v.items, LIMITS.ingredients) };
+  return { id: v.id, name: v.name, serves: whole(v.serves, LIMITS.serves) ?? SERVES, minutes: whole(v.minutes, LIMITS.minutes) ?? null, tags: texts(v.tags, LIMITS.tags), items: texts(v.items, LIMITS.ingredients), ...(typeof v.page === "string" ? { page: v.page } : {}) };
 }
 
 export function rowOf(d: Dish): DishRow {
   const items = [...new Set(d.ingredients.map(readIngredient).filter((i) => !i.head).map((i) => shopName(i.item).toLowerCase().slice(0, 40)))];
-  return { id: d.id, name: d.name, serves: d.serves, minutes: d.minutes ?? null, tags: d.tags, items };
+  return { id: d.id, name: d.name, serves: d.serves, minutes: d.minutes ?? null, tags: d.tags, items, page: d.source ?? "" };
 }
 
 // ------------------------------------------------------------------ finding

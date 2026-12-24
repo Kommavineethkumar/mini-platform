@@ -170,7 +170,7 @@ try {
     await f.getByText("Queued:").waitFor({ timeout: 5000 });
     // waiting for you: the request card appears before the approver allows it
     process.env.APPROVE_DELAY_MS = "2500";
-    await f.getByRole("button", { name: "Review" }).waitFor({ timeout: 20000 }).catch(() => log("(request card not seen; approver may have been quicker)"));
+    await f.getByRole("button", { name: "Review to allow or deny" }).waitFor({ timeout: 20000 }).catch(() => log("(request card not seen; approver may have been quicker)"));
     await page.screenshot({ path: join(out, "agent-chat-waiting.png") });
     await f.getByText("Saved it as a new note").waitFor({ timeout: 30000 });
     await f.getByText("Hello! I'm Mini's agent").waitFor({ timeout: 30000 });

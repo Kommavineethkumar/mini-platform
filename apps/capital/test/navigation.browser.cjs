@@ -16,6 +16,7 @@ const assert = require('node:assert/strict');
         call: async () => ({ hours: [], backlog: [], tasks: [] }) };
     ` }));
     await page.goto(process.env.TEST_BASE_URL);
+    await page.getByRole('button', { name: 'More', exact: true }).click(); // nothing kept yet: the rarer sections wait here
     for (const dark of [false, true]) {
       await page.evaluate((dark) => { document.documentElement.dataset.material = 'liquid'; document.documentElement.classList.toggle('dark', dark); }, dark);
       const within = await page.locator('nav.sections').evaluate((nav) => {

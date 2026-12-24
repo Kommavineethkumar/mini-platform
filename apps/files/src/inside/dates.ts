@@ -17,7 +17,8 @@ export const realTime = (h: number, min: number, s: number): Time | undefined =>
 
 let months: Map<string, number> | undefined;
 /** Month names in the languages Mini meets most, asked of the browser rather than listed here; short ones in English. */
-function monthOf(word: string): number | undefined {
+/** Which month a word is, in the languages names are often written in. */
+export function monthOf(word: string): number | undefined {
   if (!months) {
     months = new Map();
     for (const lang of ["en", "es", "fr", "de", "it", "pt", "nl"]) for (let m = 0; m < 12; m++) {

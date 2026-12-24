@@ -1,11 +1,11 @@
 /* The Suggested shelf (AK10). Tokens only; same card as the Widget Gallery's, a little lighter. */
 .sg-shelf { display: flex; flex-direction: column; gap: var(--sp-25); }
-.sg-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
+.sg-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .sg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--sp-35); }
-.sg-card { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-md)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.sg-card { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-3xl)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .sg-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.sg-head .tt { margin: 0; font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); }
-.sg-head .st { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-head .tt { margin: 0; font-weight: var(--fw-semibold); font-size: var(--fs-title); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.sg-head .st { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; } /* where a suggestion comes from is said whole, on a second line where it needs one */
 .sg-from { color: var(--muted); display: inline-flex; flex: none; }
-.sg-why { margin: 0; font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
+.sg-why { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .sg-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: auto; }

@@ -12,7 +12,7 @@ import { apps, focusedId, layout, sidebarCollapsed, toasts, winW } from "../stat
 import { entries, lensFor, sidebarEntries, sidebarLayoutEntries } from "../state/sidebar";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { PASTE_MAX_SHELL, addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
-import { PILL_ICON_ONLY, parseToolbarState } from "@mini/types/toolbar";
+import { PILL_ICON_ONLY, parseSuggestions, parseToolbarState } from "@mini/types/toolbar";
 import { backdropHeld, occlusionReasons } from "../state/occlusion";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -291,6 +291,85 @@ it("the pill opens an address field; typing asks the app for suggestions; Return
   expect(q('[data-testid="band-address"]')).toBeNull(); // closed
 });
 
+describe("searching one site from the address field", () => {
+  const site = (over: Record<string, unknown> = {}) => ({ kind: "site", title: "Search Wikipedia", url: "https://en.wikipedia.org/", label: "Press Tab", scope: { id: "wikipedia", name: "Wikipedia", tab: true, ...over } });
+  const web1 = { kind: "search", title: "wiki", url: "https://s.test/?q=wiki", label: "Search the web", complete: "wikitravel.test/" };
+  const open = () => {
+    show({ mode: 1, items: [web] });
+    publish("b1");
+    act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+    return must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  };
+  const input = () => must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const put = (value: string) => act(() => { input().value = value; input().dispatchEvent(new Event("input", { bubbles: true })); });
+  const key = (k: string, over: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over });
+    act(() => { input().dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  const chip = () => q<HTMLButtonElement>(".bb-scope");
+
+  it("Tab on the site's word starts it, the words go with its id, and Backspace at the start ends it", async () => {
+    open();
+    suggestRows = [web1, site()];
+    put("wiki"); await tick();
+    // Offered, not started: the text is still the person's own.
+    expect(chip()).toBeNull();
+    expect(must(q(".bb-foot")).textContent).toContain("search Wikipedia");
+    suggestRows = [{ kind: "history", title: "red pandas", url: "https://en.wikipedia.org/?s=red%20pandas", label: "Searched before" }];
+    expect(key("Tab")).toBe(true);
+    expect(must(chip()).textContent).toBe("Wikipedia");
+    expect([input().value, input().getAttribute("aria-label"), input().placeholder]).toEqual(["", "Search Wikipedia", "Search Wikipedia"]);
+    await tick();
+    expect(must(calls("toolbar.suggest").at(-1)).args).toEqual({ text: "", scope: "wikipedia" });
+    expect(root.querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(key("Backspace")).toBe(true);
+    expect([chip(), input().value]).toEqual([null, "wiki"]);
+    suggestRows = [site()]; await tick();
+    key("Tab"); suggestRows = []; put("red pandas");
+    act(() => input().setSelectionRange(3, 3));
+    expect(key("Backspace")).toBe(false);
+    key("Enter");
+    expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "red pandas", row: null, scope: "wikipedia", alt: false, meta: false });
+  });
+
+  it("Tab pressed before the rows came back waits for them, and only an exact word takes it", async () => {
+    open();
+    suggestRows = [web1, site()];
+    put("wiki");
+    expect(key("Tab")).toBe(true);
+    expect(chip()).toBeNull();
+    await tick();
+    expect(chip()?.textContent).toBe("Wikipedia");
+    act(() => must(chip()).click());
+    expect(chip()).toBeNull();
+    // A site the text only begins: Tab finishes the address, as before.
+    suggestRows = [web1, site({ tab: false })];
+    put("wik"); await tick();
+    key("Tab");
+    expect([chip(), input().value]).toEqual([null, "wikitravel.test/"]);
+  });
+
+  it("picking the row starts it with the words already typed, and an ordinary commit says nothing of a site", async () => {
+    open();
+    suggestRows = [web1, site({ tab: false, text: "red pandas" })];
+    put("wiki red pandas"); await tick();
+    act(() => must([...root.querySelectorAll<HTMLElement>('[role="option"]')].at(-1)).click());
+    expect(calls("toolbar.commit")).toHaveLength(0);
+    expect([chip()?.textContent, input().value]).toEqual(["Wikipedia", "red pandas"]);
+    act(() => must(chip()).click());
+    expect(input().value).toBe("red pandas");
+    key("Enter");
+    expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "red pandas", row: null, alt: false, meta: false });
+  });
+
+  it("takes a site only in the shape it knows", () => {
+    const parse = (scope: unknown) => parseSuggestions({ rows: [{ ...web1, scope }] })[0]?.scope;
+    expect(parse({ id: "h:shop.test:8080", name: "Shop", text: "ink", tab: true, more: 1 })).toEqual({ id: "h:shop.test:8080", name: "Shop", text: "ink", tab: true });
+    for (const bad of [null, "wikipedia", { id: "wikipedia" }, { id: "a b", name: "x" }, { id: 4, name: "x" }, { id: "x", name: " " }]) expect(parse(bad)).toBeUndefined();
+  });
+});
+
 it("a row the app gave a note wears it, and the footer says what Return does there", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
@@ -410,6 +489,19 @@ it("completes a suggestion only with plain Tab and leaves tab switching to the s
   }
   tab({});
   expect(input.value).toBe("a.test");
+});
+
+it("a page the team collected has the team's sign, not the globe of a plain address", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "url", title: "a.test", url: "https://a.test/", label: "Open" }, { kind: "team", title: "Tide tables", url: "https://b.test/", label: "From the team" }];
+  act(() => { input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  const signs = [...document.querySelectorAll('[data-testid="band-address"] [role="option"] svg')].map((e) => e.innerHTML);
+  expect(signs).toHaveLength(2);
+  expect(signs[1]).not.toBe(signs[0]);
 });
 
 it("moving the highlight commits that row; Escape closes, and gives the page the keyboard back", async () => {
@@ -1438,12 +1530,14 @@ describe("the address dropdown keeps the page live: a backdrop hold and a click 
   });
 });
 
-it("writes the page's colour as three variables on the root while a Browser is hosted, and removes them after", () => {
+it("writes the page's colour as three variables on the shell, never the root, while a Browser is hosted, and removes them after", () => {
   const vars = ["--card-strip", "--card-ink", "--card-ink-muted"];
-  const read = () => vars.map((v) => document.documentElement.style.getPropertyValue(v));
+  const on = (el: HTMLElement) => vars.map((v) => el.style.getPropertyValue(v));
+  const read = () => on(must(must(q(".topband")).closest<HTMLElement>(".shell")));
   show({ mode: 1, items: [web] });
   publish("b1", state({ color: "#f1f3f4" }));
   expect(read().every((v) => v !== "")).toBe(true);
+  expect(on(document.documentElement)).toEqual(["", "", ""]);
   show({ mode: 1, items: [notes] });
   expect(read()).toEqual(["", "", ""]);
 });

@@ -100,7 +100,7 @@ export function byAgent(recent: AgentIdGrant[]): { sub: string; name: string; co
 export function nextStep(s: Pick<AgentIdsStatus, "enabled" | "issuer">, wagServers: number): string | undefined {
   if (!s.enabled) return undefined;
   if (!s.issuer) return "Add the address where you will publish Mini's keys.";
-  if (wagServers === 0) return "Edit an MCP server and choose \"Sign agents in with their own ID\".";
+  if (wagServers === 0) return "Edit a server above and choose \"Sign agents in with their own ID\".";
   return undefined;
 }
 

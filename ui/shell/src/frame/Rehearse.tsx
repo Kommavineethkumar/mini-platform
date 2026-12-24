@@ -64,7 +64,7 @@ export function completeStep(id: StepId): void {
 
 /** The palette's "Getting started": bring the list back, even after it was put away. */
 export function openRehearsal(): void {
-  if (!labRehearse.value) { announce("Rehearsal is off. Turn it on in Settings, Labs."); return; }
+  if (!labRehearse.value) { announce("“Getting started list” is off. Turn it on in Settings › Labs."); return; }
   if (rehearseMemory.peek().hidden) remember({ ...rehearseMemory.peek(), hidden: false });
   requestAnimationFrame(() => { rehearseOpen.value = true; });
 }

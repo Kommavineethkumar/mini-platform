@@ -105,24 +105,24 @@ export function TapeList() {
   return (
     <div class="tp-body">
       <header class="tp-head">
-        <span class="tp-title">Mini · Tape</span>
+        <span class="tp-title">Desk history</span>
         <span class="tp-pill"><Icon name="lock" size={10} />{device() === "this Mac" ? "This Mac only" : "This computer only"}</span>
         <span class="grow" />
-        <button type="button" class="tp-ib" aria-label="Fold to ribbon" title="Fold to ribbon" onClick={foldTape}><Icon name="down" size={14} /></button>
+        <button type="button" class="tp-ib" aria-label="Fold away" title="Fold away" onClick={foldTape}><Icon name="down" size={14} /></button>
       </header>
-      <div class="tp-legend" role="note" aria-label="What is on the tape">
+      <div class="tp-legend" role="note" aria-label="What the desk history keeps">
         <p><b>{TAPE_ON}</b></p>
         <p>{TAPE_OFF} {tapeKept(device())}</p>
       </div>
       <div class="tp-acts">
-        <button type="button" class="tp-chip" onClick={() => { rewindOpen.value = true; }}><Icon name="history" size={11} />Rewind the desk</button>
+        <button type="button" class="tp-chip" onClick={() => { rewindOpen.value = true; }}><Icon name="history" size={12} />Rewind the desk</button>
         <button type="button" class="tp-chip" onClick={() => forgetTapeSpan("hour")}>Forget this hour</button>
         <button type="button" class="tp-chip" onClick={() => forgetTapeSpan("today")}>Forget today</button>
       </div>
       {list.length ? (
         <>
           {passing && <div class="tp-when" aria-hidden="true"><b>{passing}</b></div>}
-          <p class="tp-help" id="tp-help">Arrow keys move between frames. Enter shows that moment on the panes; Enter again puts the desk back like it. Escape comes back.</p>
+          <p class="tp-help" id="tp-help">Arrow keys move between moments. Enter shows that moment on the panes; Enter again puts the desk back like it. Escape comes back.</p>
           <ol ref={film} class="tp-film" aria-label="Desk moments, newest first" aria-describedby="tp-help" onPointerLeave={() => { tapePreview.value = selected; }}>
             {list.map((m, k) => {
               const d = startOfDay(m.at);
@@ -147,7 +147,7 @@ export function TapeList() {
                   </button>
                   {on && (
                     restorable(m)
-                      ? <button type="button" class="tp-step" onClick={() => step(m)}><Icon name="history" size={11} />Put the desk back like this</button>
+                      ? <button type="button" class="tp-step" onClick={() => step(m)}><Icon name="history" size={12} />Put the desk back like this</button>
                       : <p class="tp-note">Every pane here was private, so there is nothing to put back.</p>
                   )}
                 </li>
@@ -156,7 +156,7 @@ export function TapeList() {
           </ol>
         </>
       ) : (
-        <p class="tp-empty">Nothing on the tape yet. Mini adds a frame once the desk has stood still for a few seconds.</p>
+        <p class="tp-empty">Nothing kept yet. Mini adds a moment once the desk has stood still for a few seconds.</p>
       )}
     </div>
   );
@@ -177,9 +177,9 @@ function Ribbon() {
   const span = r.to - r.from;
   const pct = (t: number) => `${Math.max(0, Math.min(100, ((t - r.from) / span) * 100))}%`;
   const n = r.marks.length;
-  const label = `Time ribbon: ${n === 0 ? "nothing on the tape" : n === 1 ? "one moment" : `${n} moments`} today. Open Tape`;
+  const label = `Desk history: ${n === 0 ? "nothing kept" : n === 1 ? "one moment" : `${n} moments`} today. Open it`;
   return (
-    <button type="button" class="tp-ribbon" aria-label={label} title="Tape" onClick={openTape} data-testid="time-ribbon">
+    <button type="button" class="tp-ribbon" aria-label={label} title="Desk history" onClick={openTape} data-testid="time-ribbon">
       <span class="tp-hair" aria-hidden="true">
         {r.hours.map((h) => <span key={h} class="tp-hour" style={{ left: pct(h) }} />)}
         {r.marks.map((m) => <span key={m.id} class="tp-mark" style={{ left: `${m.pos * 100}%` }} />)}

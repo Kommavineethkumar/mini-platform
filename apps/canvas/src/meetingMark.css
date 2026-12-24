@@ -1,0 +1,8 @@
+/* A meeting's frame says when the meeting is (MeetingBoard.tsx): the quiet pill of the "Made in Builder" mark (madeMark.css) on the
+   frame's top-left corner, above its name, which the board itself draws there at one size whatever the zoom. */
+.canvas-app .meeting-way { display: flex; align-items: center; gap: var(--sp-1); padding-bottom: var(--sp-5); }
+.canvas-app .meeting-mark { margin-top: 0; font-variant-numeric: tabular-nums; }
+/* On a frame drawn too small for the words the icon stays, and the button's name says the rest. */
+.canvas-app .meeting-way[data-small] .meeting-mark { padding: var(--sp-05); }
+.canvas-app .meeting-way[data-small] .meeting-mark > span { display: none; }
+@media (pointer: coarse) { .canvas-app .meeting-way:not([data-small]) .meeting-mark { min-height: 28px; } }

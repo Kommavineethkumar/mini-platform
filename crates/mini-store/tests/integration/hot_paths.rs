@@ -3,7 +3,7 @@
 //! `data_version` poll and sealed reads.
 
 use mini_contract::{new_id, ActivityEvent, Actor};
-use mini_store::{ActivityQuery, HistoryActor, HistoryEntry, HistoryQuery, Store};
+use mini_store::{ActivityQuery, HistoryActor, HistoryEntry, HistoryQuery, RestoreInput, RestoreOptions, RestoreRow, Store};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -299,13 +299,20 @@ fn an_import_replaces_cached_values() {
     let later = mini_contract::now_ms() + 60_000;
     let (old, gone) = (json!("from the backup"), json!("back again"));
     let rows = [
-        ("app:x:", "old", &old, later),
-        ("app:x:", "gone", &gone, later),
+        RestoreRow { namespace: "app:x:", key: "old", value: &old, updated_at: later },
+        RestoreRow { namespace: "app:x:", key: "gone", value: &gone, updated_at: later },
     ];
-    assert_eq!(s.workspace_data_import([], rows).unwrap(), (0, 2));
+    let options = RestoreOptions { newer_wins: true, now: later, ..Default::default() };
+    s.restore_apply(RestoreInput { kv: rows.to_vec(), ..Default::default() }, &options).unwrap();
     assert_eq!(s.kv_get("app:x:", "old").unwrap(), Some(old));
     assert_eq!(s.kv_get("app:x:", "gone").unwrap(), Some(gone));
     assert!(s.kv_core_revision() > revision);
+
+    // and so does taking it back
+    let last = s.restore_undo_records(later).unwrap().remove(0);
+    s.restore_undo(&last, &|_| false, &|_| false).unwrap();
+    assert_eq!(s.kv_get("app:x:", "old").unwrap(), Some(json!("before")));
+    assert_eq!(s.kv_get("app:x:", "gone").unwrap(), None);
 }
 
 /// A retention delete removes rows by age, without naming their keys: a value read before it must not outlive it.

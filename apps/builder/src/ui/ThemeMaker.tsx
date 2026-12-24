@@ -93,9 +93,9 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
         <div class="stack" data-testid="theme-preview">
           <div class="row-gap">
             <b>{made.name}</b><span class="grow" />
-            <Segmented label="Preview" value={mode} onChange={setMode} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+            <Segmented kind="choice" label="Preview" value={mode} onChange={setMode} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
           </div>
-          <img class="tm-preview" src={windowUrl(paintedOf(t), made.radius)} alt={`A small Mini window in ${made.name}, ${mode}`} width={WINDOW[0]} height={WINDOW[1]} draggable={false} />
+          <img class="tm-preview" src={windowUrl(paintedOf(made, mode), made)} alt={`A small Mini window in ${made.name}, ${mode}`} width={WINDOW[0]} height={WINDOW[1]} draggable={false} />
           <div class="row-gap">
             <button type="button" class="btn" disabled={busy} onClick={() => { setRefining(true); setAsk(""); }}>Try another way</button>
             <button type="button" class="btn primary" disabled={busy || sent === "sending" || sent === "applied"} onClick={apply}>

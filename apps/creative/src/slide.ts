@@ -109,7 +109,7 @@ export function closeNotice(el: HTMLElement | null): HTMLElement | null {
   setTimeout(done, exitMs(el) + 120);
   queueMicrotask(() => {
     const near = [ghost.previousElementSibling, ghost.nextElementSibling];
-    if (near.some((n) => n?.matches(".creative-notice, .creative-notice-slot"))) done();
+    if (near.some((n) => n?.matches(".creative-notice, .creative-notice-slot, .start.slim"))) done();
   });
   return ghost;
 }

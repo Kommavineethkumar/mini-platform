@@ -152,6 +152,9 @@ export const labIslandControls = signal(false);
 /** The run on the phone (labs.runcard): the Mac publishes a card for each running Agent run to the paired phone, with Stop and Steer chips (state/runCardStore.ts). */
 export const labRunCard = signal(false);
 
+/** Today on your phone (labs.phonetoday): the computer gives the paired phone the next events and what is due today, to tick there (state/phoneTodayStore.ts). */
+export const labPhoneToday = signal(false);
+
 /** A street, not a store (labs.street): Library › Apps as a street of shopfronts, approved apps on the high street (pages/library/Street.tsx). */
 export const labStreet = signal(false);
 
@@ -169,11 +172,16 @@ export const labEngineSites = signal(false);
 export const labClosedTabs = signal(false);
 /** Roll back a new version (labs.librollback, flow LIB-10): an app on probation shows Roll back in the Library (pages/library/ProbationNotes.tsx). Off: the note only. */
 export const labLibRollBack = signal(false);
+/** Where things went (labs.wentto): which app a note, a task or an event was sent to, on this device, so what was made can be opened from it (state/wentTo.ts). */
+export const labWentTo = signal(false);
+
 /** Typed fields in app settings (labs.typedfields, flow SET-34): an app setting of type json is edited as JSON with its parse error, and a number with min and max shows its range ("2 to 60") and is checked against it (pages/library/AppSettings.tsx). Off: a number is a plain field (the host still checks its range), and a json setting is named but not edited. */
 export const labTypedFields = signal(false);
 
 /** Projects (labs.projects): named groups of things from any app, in the sidebar (state/projectsStore.ts; docs/design/projects.md). Off: none is shown, and what was saved is kept. */
 export const labProjects = signal(false);
+/** Your events from other workspaces (labs.otherSchedules): Schedule shows the person's own events of their other workspaces beside this one's (frame/otherScheduleFrames.ts; docs/design/other-schedules.md). Off: nothing is read or told. */
+export const labOtherSchedules = signal(false);
 /** Preview cards for tabs (labs.tabcards): a tab row at rest in the sidebar opens a small card with its title, site and picture. Off: the row's own title only. */
 export const labTabCards = signal(false);
 /** Live cards for websites (labs.sitecards): resting on a web tab shows a card of facts from its open page, made by the person or ready-made (frame/sidebar/siteCard.tsx; docs/design/live-cards.md). Off: no page is read for a card. */
@@ -184,5 +192,12 @@ export const labMolt = signal(false);
 export const labUnfold = signal(false);
 /** Tilt (labs.tilt): pinned tiles in the launcher lean toward the pointer with a soft glare and spring back (frame/launcher/tilt.ts). */
 export const labTilt = signal(false);
+/** Screen pictures on Windows (labs.winpicture): the + of the menu bar window's box offers a picture of a window, a part of the screen or the whole screen on Windows too (state/screenPictureLab.ts). Off: files and what you copied, as without it. macOS and Linux do not ask it. */
+export const labWinPicture = signal(false);
 /** Fledge (labs.fledge): a pane's menu has Open as an app, which gives the app its own window and its own icon in the Dock, taskbar or launcher (state/fledge.ts; docs/design/fledge.md). Desktop app only. */
 export const labFledge = signal(false);
+/** Widgets at a glance (labs.widgetglance): one key opens every sidebar and top bar widget as a sheet of cards (state/widgetGlance.ts). Off: the key is left alone. */
+export const labWidgetGlance = signal(false);
+
+/** Sites that wait while you focus (labs.siteswait): during a focus block the Browser keeps the sites the person chose in Focus for later (frame/sitesWait.ts tells both apps). Off: neither hears of it. */
+export const labSitesWait = signal(false);

@@ -107,7 +107,7 @@ it("does not promise a safety checkpoint when the restore may recreate the file"
 it("says a new file can't be taken away by Undo", async () => {
   await mount();
   await ask("files.create.v1", { path: "plan.md", content: "a\n" });
-  expect(strip()?.querySelector(".bar-dry-undo")?.textContent).toBe("Undo in the bar can't take a new file away.");
+  expect(strip()?.querySelector(".bar-dry-undo")?.textContent).toBe("For 10 minutes, Undo in the bar can move the new file to Trash, if nothing else changes it first.");
   untouched();
 });
 

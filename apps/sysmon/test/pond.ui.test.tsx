@@ -58,14 +58,14 @@ describe("System Monitor as a pond (Labs)", () => {
     expect(q(".pond, .pond-list")).toBeNull();
     expect(qa(".tile")).toHaveLength(4);
     await again(true);
-    expect(qa("[role=tablist] [role=tab]").map((t) => t.textContent)).toEqual(["Pond", "List", "Numbers"]);
+    expect(qa("[role=tablist] [role=tab]").map((t) => t.textContent)).toEqual(["Picture", "List", "Numbers"]);
     expect(qa(".tile")).toHaveLength(0);
   });
 
   it("opens on the pond, with List and Numbers one press away", async () => {
     await mount(true);
     const tabs = qa("[role=tablist] [role=tab]");
-    expect(tabs.map((t) => t.textContent)).toEqual(["Pond", "List", "Numbers"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(["Picture", "List", "Numbers"]);
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
     expect(qa(".tile")).toHaveLength(0);
     // a calm sentence leads, before the picture
@@ -83,7 +83,7 @@ describe("System Monitor as a pond (Labs)", () => {
 
   it("says what a creature is using when it is pointed at or focused", async () => {
     await mount(true);
-    expect(q(".pond-say")?.textContent).toMatch(/Point at or focus a creature/);
+    expect(q(".pond-say")?.textContent).toMatch(/Point at or focus a shape/);
     await act(() => { creature("terminal").dispatchEvent(new Event("mouseenter")); });
     expect(q(".pond-say")?.textContent).toContain("Terminals are using 50 MB of memory");
     expect(q(".pond-say")?.textContent).toContain("A build, a test run or a server");

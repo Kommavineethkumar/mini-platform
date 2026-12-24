@@ -137,6 +137,14 @@ describe("a closed hour's way back", () => {
   });
 });
 
+describe("a record from an old backup", () => {
+  it("offers no way back for a record it could not put back", async () => {
+    const {store, run} = fake();
+    store.set("capital.hours.old", {id: "old", date: "2026-01-01", intention: "From an old backup", status: "planned"});
+    expect(await run("capital.hour.delete.v1", {id: "old"})).toEqual({deleted: true});
+  });
+});
+
 describe("a backlog opportunity's way back", () => {
   it("covers add, update, complete and delete", async () => {
     const {store, run, back} = fake();

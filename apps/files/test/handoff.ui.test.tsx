@@ -21,11 +21,11 @@ vi.mock("../src/api", () => {
     trashItem: (path: string) => worker["files.trash.v1"]({ path }, ctx()),
   } };
 });
-const sdk = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, toast: vi.fn(), toastError: vi.fn(), send: vi.fn() }));
+const sdk = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, toast: vi.fn(), toastError: vi.fn(), send: vi.fn(), read: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "fixture" }, view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {},
   get settings() { return sdk.settings; },
-  ui: { setTitle: () => {}, toast: sdk.toast, toastError: sdk.toastError }, intents: { send: sdk.send },
+  ui: { setTitle: () => {}, toast: sdk.toast, toastError: sdk.toastError }, intents: { send: sdk.send }, fs: { read: sdk.read },
   kv: { get: async () => undefined, set: async () => {} },
 } }));
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -33,7 +33,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const root = document.body.appendChild(document.createElement("div"));
 const writeText = vi.fn(async () => {});
 beforeEach(() => { sdk.settings = {}; sdk.send.mockResolvedValue({ ok: true, handler: "x" }); Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true }); });
-afterEach(async () => { await act(() => render(null, root)); for (const mock of [sdk.toast, sdk.toastError, sdk.send, writeText]) mock.mockClear(); });
+afterEach(async () => { await act(() => render(null, root)); for (const mock of [sdk.toast, sdk.toastError, sdk.send, sdk.read, writeText]) mock.mockClear(); });
 
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
 const list = () => root.querySelector<HTMLElement>('[aria-label="Files and folders"]') as HTMLElement;
@@ -94,7 +94,7 @@ it("keeps the file menu to about ten rows, folding the rarer ones", async () => 
   await mount({ "a.ts": "x" }); await open("a.ts");
   await openMore(root, "file");
   expect(names()).toHaveLength(10);
-  expect(names()).toEqual(expect.arrayContaining(["Open in Editor", "Open a terminal here", "Find in this file", "More…"]));
+  expect(names()).toEqual(expect.arrayContaining(["Open in Editor", "Open a terminal here", "Send to…", "Find in this file", "Move to…", "More…"]));
   await act(() => render(null, root));
   sdk.settings = { labsCompare: true };
   await mount({ "a.ts": "x" }); await open("a.ts");
@@ -102,7 +102,7 @@ it("keeps the file menu to about ten rows, folding the rarer ones", async () => 
   expect(names()).toHaveLength(11);
   expect(names()).toContain("Compare with…");
   await press(menuItem("More…"));
-  expect(names()).toEqual(expect.arrayContaining(["Copy file name", "Duplicate"]));
+  expect(names()).toEqual(expect.arrayContaining(["Copy file name", "Duplicate", "Copy to…"]));
 });
 
 it("opens a terminal in the folder on screen, the workspace folder included", async () => {
@@ -120,13 +120,13 @@ it("a right-click on a row opens its menu without opening the file", async () =>
   await mount({ "a.ts": "x", "b.ts": "y", "lib/c.ts": "z" });
   await open("a.ts");
   expect((await rightClick("b.ts")).defaultPrevented).toBe(true);
-  expect(names()).toEqual(["Open", "Open in Editor", "Open a terminal here", "Copy path", "Rename", "Move to Trash"]);
+  expect(names()).toEqual(["Open", "Open in Editor", "Open a terminal here", "Copy path", "Run a recipe on this…", "Rename", "Move to Trash"]);
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("a.ts");
   await press(menuItem("Copy path")); await settle();
   expect(writeText).toHaveBeenCalledExactlyOnceWith("b.ts");
   expect(sdk.toast).toHaveBeenLastCalledWith("Copied the path");
   await rightClick("lib");
-  expect(names()).toEqual(["Open", "Open a terminal here", "Copy path", "Rename", "Move to Trash"]);
+  expect(names()).toEqual(["Open", "Open a terminal here", "Copy path", "Run a recipe on this folder…", "Rename", "Move to Trash"]);
   await press(menuItem("Open a terminal here"));
   expect(sdk.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/lib` } });
   await rightClick("b.ts");
@@ -191,4 +191,34 @@ it("says a lost answer, and leaves a refusal to Mini", async () => {
   sdk.send.mockRejectedValueOnce(new Error("timeout"));
   await choose("file", "Open in Editor");
   expect(sdk.toastError).toHaveBeenCalledExactlyOnceWith("Files could not open the file in the Editor. Try again.");
+});
+
+it("sends a contacts file or a table with what is in it, by name only, and no other kind of file", async () => {
+  await mount({ "lists/friends.vcf": "x", "lists/friends.csv": "Name\nAsha Rao\n", "lists/a.ts": "x" });
+  await press(row("lists")); await settle();
+  sdk.read.mockResolvedValueOnce("QkVHSU4=");
+  await rightClick("lists/friends.vcf");
+  await press(menuItem("Send to another app…")); await settle();
+  expect(sdk.read).toHaveBeenCalledExactlyOnceWith(`${WORKSPACE}/lists/friends.vcf`, { encoding: "base64" });
+  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "share.file", data: { name: "friends.vcf", mime: "text/vcard", base64: "QkVHSU4=" } });
+  await open("lists/friends.csv");
+  sdk.read.mockResolvedValueOnce("TmFtZQ==");
+  await choose("file", "Send to another app…");
+  expect(sdk.send).toHaveBeenLastCalledWith({ intent: "share.file", data: { name: "friends.csv", mime: "text/csv", base64: "TmFtZQ==" } });
+  await rightClick("lists/a.ts");
+  expect(names()).not.toContain("Send to another app…");
+});
+
+it("sends nothing of a file that is too large, empty or cannot be read, and says why", async () => {
+  await mount({ "friends.csv": "Name\n" });
+  const go = async () => { await rightClick("friends.csv"); await press(menuItem("Send to another app…")); await settle(); };
+  sdk.read.mockResolvedValueOnce("A".repeat(3 * 1024 * 1024)); await go();
+  expect(sdk.toastError).toHaveBeenLastCalledWith("The file is larger than 2 MB, so it cannot be sent to another app.");
+  sdk.read.mockRejectedValueOnce(new Error("file is larger than 10 MB")); await go();
+  expect(sdk.toastError).toHaveBeenLastCalledWith("The file is larger than 2 MB, so it cannot be sent to another app.");
+  sdk.read.mockResolvedValueOnce(""); await go();
+  expect(sdk.toastError).toHaveBeenLastCalledWith("The file is empty, so there is nothing to send.");
+  sdk.read.mockRejectedValueOnce(new Error("gone")); await go();
+  expect(sdk.toastError).toHaveBeenLastCalledWith("Files could not send the file. Try again.");
+  expect(sdk.send).not.toHaveBeenCalled();
 });

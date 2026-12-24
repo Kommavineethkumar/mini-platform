@@ -308,7 +308,7 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   );
 }
 
-const rowStyle = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" };
+const rowStyle = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--sp-2)", minHeight: "var(--hit-sm)", fontSize: "var(--fs-sm)" };
 /** A row whose buttons are wide beside its words: they go under the words, at the end, when both don't fit on one line. */
 const wrapRowStyle = { ...rowStyle, flexWrap: "wrap", gap: "var(--sp-05) var(--sp-2)" } as const;
 const actsStyle = { display: "flex", alignItems: "center", gap: "var(--sp-1)", marginInlineStart: "auto" };

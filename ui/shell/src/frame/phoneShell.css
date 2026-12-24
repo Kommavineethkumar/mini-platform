@@ -12,8 +12,13 @@ html:root[data-phone-shell] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ico
 .pane-switch.phone-strip .ph-btn:disabled:hover { background: transparent; }
 .phone-strip .ph-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: var(--sp-05); overflow-x: auto; scrollbar-width: none; }
 .phone-strip .ph-tabs::-webkit-scrollbar { display: none; }
-.pane-switch.phone-strip .ph-tabs button { min-width: 56px; }
-.pane-switch.phone-strip .ph-tabs button[aria-selected="true"] { flex: 2 1 auto; }
+/* The name on screen is whole and the others take what they need, up to a point: sharing the row evenly cut all of them ("Feed…"). */
+.pane-switch.phone-strip .ph-tabs button { flex: 1 0 auto; min-width: 56px; max-width: 96px; }
+.pane-switch.phone-strip .ph-tabs button[aria-selected="true"] { flex: 2 0 auto; max-width: 100%; }
+/* A long name gives way before the place it is in ("Quarterly Pl… · 1 of 3"). */
+.phone-strip .ps-title:has(> .ph-on-at) { display: flex; min-width: 0; }
+.phone-strip .ph-on-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.phone-strip .ph-on-at { flex: none; white-space: pre; }
 /* The narrowest phones keep the Rooms button's icon only; its name stays for assistive tech. */
 @media (max-width: 379px) { .phone-strip .ph-rooms span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 
@@ -21,13 +26,18 @@ html:root[data-phone-shell] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ico
    dialogs (which take the screen when the bar stop opens the palette). */
 .phone-fan { position: fixed; right: calc(var(--sp-4) + var(--safe-right)); bottom: calc(var(--sp-4) + var(--bottom-inset)); z-index: 30; } /* style-ok: over the panes, under the sheets (44) and the palette */
 .phone-fan[data-hand="left"] { right: auto; left: calc(var(--sp-4) + var(--safe-left)); }
+/* Notices stand above the button instead of on it: their Review lay over the one way to the commands. */
+:root[data-phone-shell]:has(.phone-fan) { --toast-bottom: calc(52px + 2 * var(--sp-4)); }
 .pf-button { position: relative; z-index: 1; width: 52px; height: 52px; border: 0; border-radius: var(--r-round); background: var(--accent-fill); color: var(--on-accent); box-shadow: var(--pop-shadow); display: grid; place-items: center; cursor: default; touch-action: manipulation; } /* style-ok: above the fan's own scrim inside its layer */
 .phone-fan[data-open] .pf-button { background: var(--ink-fill); color: var(--on-ink); }
 .pf-scrim { position: fixed; inset: 0; background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease) both; }
 .pf-box { position: absolute; inset: 0; }
 .pf-stops { position: absolute; left: 50%; top: 50%; width: 0; height: 0; min-width: 0; margin: 0; padding: 0; border: 0; }
 .pf-stop, .pf-hand { position: absolute; left: 0; top: 0; transform: translate(calc(var(--pf-dx) - 50%), calc(var(--pf-dy) - 50%)); }
-.pf-stop { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 44px; max-width: 168px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--sheet); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-body); white-space: nowrap; cursor: default; touch-action: manipulation; animation: pf-out var(--dur-enter) var(--ease) both; }
+.pf-stop { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 44px; max-width: 232px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--sheet); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-body); white-space: nowrap; cursor: default; touch-action: manipulation; animation: pf-out var(--dur-enter) var(--ease) both; }
+/* As wide as its words, and stopped 8 px short of the screen's edge on the thumb's side (the button's centre is 42 px from it). */
+.phone-fan:not([data-hand="left"]) .pf-stop { transform: translate(min(calc(var(--pf-dx) - 50%), calc(34px - 100%)), calc(var(--pf-dy) - 50%)); }
+.phone-fan[data-hand="left"] .pf-stop { transform: translate(max(calc(var(--pf-dx) - 50%), -34px), calc(var(--pf-dy) - 50%)); }
 .pf-stop[data-kind="bar"] { background: var(--accent-fill); color: var(--on-accent); }
 .pf-stop:focus-visible, .pf-hand:focus-visible, .pf-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pf-name { overflow: hidden; text-overflow: ellipsis; }
@@ -46,9 +56,14 @@ html:root[data-phone-shell] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ico
    fan (30), under the sidebar sheet (44), the dialogs and the approval card's sheet (40, 41). */
 .ph-home { position: fixed; inset: 0; z-index: 38; display: flex; flex-direction: column; gap: var(--sp-3); padding: calc(var(--sp-4) + max(var(--safe-top), var(--traffic-clear))) calc(var(--sp-4) + var(--safe-right)) calc(var(--sp-4) + var(--bottom-inset)) calc(var(--sp-4) + var(--safe-left)); overflow-y: auto; background: var(--ground); color: var(--ink); animation: mini-fade var(--dur-enter) var(--ease) both; } /* style-ok: over the fan (30), under the dialogs (40) and the sheets (44) */
 .ph-home-head { display: flex; align-items: center; gap: var(--sp-2); }
-.ph-home-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.ph-home-head h2 { flex: 1 0 auto; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .ph-home-sub { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ph-home-btn { min-height: 44px; min-width: 44px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--pill); box-shadow: var(--pill-shadow); color: var(--ink); display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); cursor: default; touch-action: manipulation; }
+/* A long room name ends in an ellipsis; without a limit "Back to …" grew over the screen's title. */
+.ph-home-btn { max-width: 100%; box-sizing: border-box; }
+.ph-home-btn > svg { flex: none; }
+.ph-home-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-home-head > .ph-home-btn { flex: 0 1 auto; min-width: 44px; }
 .ph-home-btn:hover { box-shadow: var(--hover-shadow); }
 .ph-home-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .ph-cards { list-style: none; margin: 0; padding: var(--sp-05); display: flex; flex-direction: column; gap: var(--sp-3); }

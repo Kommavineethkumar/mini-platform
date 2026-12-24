@@ -2,7 +2,7 @@
 // Lab "What it can touch", round fifty-three: "Undo for 10 minutes (tick it again)" (portal.html#touch, Installed). A tile
 // revoked from an installed app's map, whose every grant the Trust ledger struck, stays pressable for 10 minutes, and a
 // press on it puts back exactly what that press took (the same Trust line, never a new or wider grant). The toast's Undo
-// still lasts 10 seconds. A revoke with no undo (an install grant) offers no put-back and goes after 10 seconds. A tile
+// still lasts 10 seconds. A revoke of an install grant offers no put-back and goes after 10 seconds. A tile
 // held again by a newer yes drops its put-back, so a press can never add a second grant.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -129,7 +129,7 @@ describe("tick it again", () => {
     await act(async () => { tile("host.pty").click(); });
     await ticks(); draw();
     expect(tile("host.pty").tagName).toBe("DIV");
-    expect(root.querySelector('[data-testid="cmap-undo"]')?.textContent).toContain("no undo here");
+    expect(root.querySelector('[data-testid="cmap-undo"]')?.textContent).toContain("You can allow it again");
     expect(foot()).not.toContain("put it back");
     act(() => { vi.advanceTimersByTime(TOUCH_UNDO_MS + 10); });
     draw();

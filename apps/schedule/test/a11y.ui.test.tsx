@@ -130,3 +130,16 @@ it("ties a refused time to the fields it is about", async () => {
   const ids = must(field().getAttribute("aria-describedby")).split(" ");
   expect(ids.map((id) => document.getElementById(id)?.textContent).join(" ")).toMatch(/An event lasts at/);
 });
+
+it("offers the kind of an event, who sees it and which dates change as radio buttons, not as tabs", async () => {
+  const chosen = () => Object.fromEntries([...document.querySelectorAll('[role="radiogroup"]')].map((g) => [g.getAttribute("aria-label"), g.querySelector('[aria-checked="true"]')?.textContent]));
+  await act(() => render(<EventDialog mode="new" initial={{ ...newDraft(at(9)), title: "Talk" }} host={host} known={[]} audienceOf={() => "Everyone"} chooseVisibility readOnly={false}
+    hour12={false} onSave={async () => {}} onClose={() => {}} />, root));
+  expect(Object.keys(chosen())).toEqual(["Kind", "Who can see it"]);
+  await act(() => tab("Only me").click());
+  expect(chosen()["Who can see it"]).toBe("Only me");
+  await start("Week");
+  await act(async () => must(root.querySelector<HTMLButtonElement>('button[aria-label^="Standup"]')).click());
+  await vi.waitFor(() => expect(chosen().Change).toBe("Every time"));
+  expect(document.querySelectorAll('[role="dialog"] [role="tab"]')).toHaveLength(0);
+});

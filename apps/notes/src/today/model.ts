@@ -34,6 +34,15 @@ export function dayName(day: string, today: string, locale?: string): string {
   return dateOf(day).toLocaleDateString(locale, { day: "numeric", month: "long", ...(ago < 300 ? {} : { year: "numeric" }) });
 }
 
+/** The strip's word for the day of the note under it. Only a team's note can be ahead: a teammate's date may be tomorrow's here. */
+export function dayWord(day: string, today: string, locale?: string): string {
+  const ago = daysBetween(day, today);
+  if (ago === 0) return "Today";
+  if (ago === -1) return "Tomorrow";
+  const name = ago > 0 ? dayName(day, today, locale) : dateOf(day).toLocaleDateString(locale, { day: "numeric", month: "long" });
+  return name.charAt(0).toLocaleUpperCase() + name.slice(1);
+}
+
 export interface DayNote { day: string; id: string }
 
 /**
@@ -92,11 +101,13 @@ export function takeTodos(markdown: string, to: string): { text: string; moved: 
   return { text: lines.join("\n"), moved };
 }
 
+/** Whether `body` ends in a list under its title, so that a line added goes right under it. */
+export const underList = (body: string): boolean => body.includes("\n") && /^\s*(?:[-*+]|\d{1,9}[.)])\s/.test(body.slice(body.lastIndexOf("\n") + 1));
+
 /** Today's note with the lines at its end: right under a list, else after an empty line. */
 export function addTodos(markdown: string, added: readonly string[]): string {
   const body = markdown.trimEnd();
-  const last = body.slice(body.lastIndexOf("\n") + 1);
-  return `${body}${/^\s*(?:[-*+]|\d{1,9}[.)])\s/.test(last) && body.includes("\n") ? "\n" : "\n\n"}${added.join("\n")}\n`;
+  return `${body}${underList(body) ? "\n" : "\n\n"}${added.join("\n")}\n`;
 }
 
 /** The line of `lines` that is exactly `want`, nearest to `near`; -1 when none is. */

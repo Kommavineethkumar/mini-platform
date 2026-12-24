@@ -47,6 +47,7 @@ const GLOBAL_INPUTS = [
   ".npmrc",
   "node_modules/.pnpm/lock.yaml",
   "tools/build-js.mjs",
+  "tools/build-esbuild.mjs",
 ];
 const REQUIRED_OUTPUT = { "sdk/js": "layout-edit.iife.js", "ui/shell": "index.html" };
 
@@ -161,6 +162,7 @@ function discoverAndHashInputs(root, prevStats, nextStats, dirtyFlag) {
         buildScript: json.scripts?.build ?? null,
         hasBuild: Boolean(json.scripts?.build),
         rawDeps: { ...json.dependencies, ...json.devDependencies },
+        runtime: json.mini?.runtime ?? null,
       });
     }
   }
@@ -186,6 +188,13 @@ function discoverAndHashInputs(root, prevStats, nextStats, dirtyFlag) {
     const extra = assets.size ? hashFiles(root, [...assets].sort(), {}, {}) : "";
     ownHashes.set(pkg.relDir, tree + extra);
     pkg.deps = [...deps].sort();
+  }
+
+  // Apps that share a runtime (build-esbuild.mjs) are built from what all of them import, so each depends on the others' sources.
+  for (const group of new Set(pkgs.map((p) => p.runtime).filter(Boolean))) {
+    const members = pkgs.filter((p) => p.runtime === group);
+    const together = createHash("sha256").update(members.map((p) => `${p.relDir}\0${ownHashes.get(p.relDir)}`).join("\0")).digest("hex");
+    for (const p of members) ownHashes.set(p.relDir, ownHashes.get(p.relDir) + together);
   }
 
   // Release builds set VITE_MINI_RELEASE_REPO, which is embedded in About.

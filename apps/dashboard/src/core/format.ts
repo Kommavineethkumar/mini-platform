@@ -56,4 +56,7 @@ export function clock(now: number): { time: string; date: string; part: "morning
   };
 }
 
+/** A time of day as this person's clock says it, "3:05 PM" or "15:05". */
+export const timeOfDay = (ms: number): string => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
 export function clip(s: string, n: number): string { return s.length > n ? s.slice(0, n - 1) + "…" : s; }

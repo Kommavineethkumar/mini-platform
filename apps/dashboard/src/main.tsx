@@ -12,6 +12,8 @@ import { watchSuggestions, wireSuggestions } from "./ui/Suggested";
 import { watchCopyCall } from "./ui/copyCall";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { wirePastedTile } from "./ui/pastedTile";
+import { wirePins } from "./pinState";
+import { DOC_KEY } from "./core/doc";
 import { watchPointParts } from "./pointParts";
 import { watchStart } from "./startPublisher";
 import "./styles.css";
@@ -76,8 +78,13 @@ mini.ready().then(async () => {
   mini.on("access", (c) => store.access(c));
   mini.on("apps.changed", () => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
   // A dropped event or a reconnect may have hidden an apps change: look again.
-  mini.onResync?.(() => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
+  mini.onResync?.(() => { store.docOwed = true; if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
   mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard" && !store.hidden) void store.pullInbox(); });
+
+  wirePins({ view: mini.view, initial: () => mini.intents?.initial() ?? null, onIntent: (fn) => { mini.on("intent", fn); }, onParams: (fn) => { mini.on("params", fn); }, store });
+
+  // Another view of this Dashboard wrote it. The event names the key, never a value; a hidden one reads when it is shown.
+  mini.on("storage.changed", (e) => { const c = e as { appId?: string; key?: string }; if (c.appId === "dev.mini.dashboard" && c.key === DOC_KEY) { if (store.hidden) store.docOwed = true; else void store.adopt(); } });
 
   await store.load();
   if (store.hidden) store.scheduler.pause();

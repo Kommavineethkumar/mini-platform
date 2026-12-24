@@ -408,7 +408,7 @@ export async function makeRewrite(blocks: readonly Block[], ask: RewriteAsk, con
     const r = await condenser.text({ text: clip.text, level: "short", kind: "article", ...(keep.length ? { keep } : {}) });
     const parts = [
       clip.clipped ? `Your model saw the first ${wordsOf(clip.text)} words of the page.` : "",
-      keep.length ? `It kept the ${keep.length === 1 ? "passage" : `${keep.length} passages`} that match your goal word for word.` : "",
+      keep.length ? `It kept the ${keep.length === 1 ? "passage that matches" : `${keep.length} passages that match`} your goal word for word.` : "",
       r.unchanged ? "Your model gave the page back as it was." : "",
     ].filter(Boolean);
     const rewrite = groundAnswer(blocks, r.text, ask, parts.join(" ") || undefined);

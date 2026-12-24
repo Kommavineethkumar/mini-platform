@@ -25,7 +25,7 @@ Use a widget for something worth a glance. Use a [status line](surfaces.md) for 
 ```
 
 - **`placements`** says where the widget may go: `sidebar`, `dashboard` or `topbar`. Without it the widget is for the Dashboard only. The Widget Gallery will not place a widget where it lists no placement. In the top bar a widget is a chip with its `glance`; pressing the chip opens a card with the whole widget, its buttons and its box.
-- **`preview`** is sample `WidgetData` of up to 8 KB. The Widget Gallery shows it, also for an app the person has not installed yet, so it must be static and believable. Mini never calls your action to draw a gallery card.
+- **`preview`** is sample `WidgetData` of up to 8 KB. The Widget Gallery shows it, also for an app the person has not installed yet, so it must be static and believable. Mini never calls your action to draw a gallery card. The gallery also reads from it what a person can do in place ("Tick off, add a task") and offers that as a filter, so a preview without the `action`, `actions` or `add` your widget returns hides its best part.
 - **`detail`** (`{"view": "main", "params": {}}`) opens a view of your app when the widget is clicked; **`detailAction`** names a second `none` action that returns `WidgetData` for a sheet. Give at most one.
 - **`needs`** lists capabilities a run of this widget may use. It can only be a subset of what your app declares. A widget with no `needs` can use whatever the app has.
 
@@ -66,11 +66,77 @@ return {
 ```
 
 - **`items[].action`** is one button for the row.
-- **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first and keep its label to 24 characters. The row cannot show what a button is about to act on, so that one should make sense on its own: "Pause", not "Done".
+- **`items[].more`** are at most four other things to do with the row, such as "Move to tomorrow". They sit in a menu behind the row's "More" button (and a right click), so keep the one thing most people came for in `action`. Give each an `icon`, a `done` and an `undo`, offer only what the person may do with that row, and leave out what would change nothing (a row that is due tomorrow already). When a label names a time in words, say which day it is in a short `hint` ("Mon 28 Dec", at most 24 characters): it stands quietly after "Move to next week".
+- **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first and keep its label to 24 characters. Pressing that row opens up to four of the widget's rows, its other buttons and its `add` box right there; rows you mark `private: true` are counted there and never named. The row cannot show what a button is about to act on, so that one should make sense on its own: "Pause", not "Done".
 - **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it.
 - **`done`** is what Mini says once the action worked (at most 80 characters), and **`undo`** names the action that takes it back. Give `undo` for anything that makes a row disappear.
 
+What `add` made is only known once it is made, so there the action itself says how to take it back. Answer with `undo`, the same field Mini's command bar reads:
+
+```ts
+"board.create.v1": async (ctx, { title }) => {
+  const task = await create(ctx, title);
+  return { task, undo: { action: "board.delete.v1", input: { id: task.id }, title: "Remove the task again" } };
+},
+```
+
+Mini offers Undo beside `done` when `action` is one of your own app's actions and is not `external`. This works for buttons and tick boxes too; an `undo` on the button itself comes first. Without a `done` nothing is said, so there is no Undo either.
+
+An action may take its time (asking a model, fetching a page). After about two seconds the box clears by itself, says that it was sent, and takes the next line while yours goes on. If it fails later, Mini says why and gives the words back.
+
 Each one names an action **your own app** declares. It runs as the person who pressed it, with the usual approvals, and the widget refreshes after it. Mini draws none of them while it is locked or Presenting. Do not offer an action that deletes something without a way back.
+
+## Let a time count down
+
+Say when it ends with `endsAt` (milliseconds) and Mini counts down by itself, each minute and each second in the last one, without running your action again:
+
+```js
+return { kind: "progress", subtitle: "12 min left", progress: { value: 13, max: 25, label: "12 min left" }, glance: { text: "12 min left" }, endsAt };
+```
+
+Write the words as they are now; Mini changes only the time in them. It knows "12 min left", "8 min to go" and "Next in 8 min" in `subtitle`, `caption`, `progress.label` and `glance.text`, a number in `value` with a `unit` or `subtitle` that starts with "min", and a ring whose label says the time left (`max` in minutes). A row's own words are not changed: say "until 16:00" there. Leave `endsAt` out while the thing is paused. An older Mini shows your words as you wrote them.
+
+## Let people choose what it shows
+
+"To-dos in notes" may mean one note, "Days until" one trip. Say what there is to choose and Mini puts "Choose what it shows…" in the widget's menu, draws the sheet and keeps the answer; a widget without `options` has none of it.
+
+```json
+"options": [
+  { "id": "note", "label": "Note", "kind": "choice", "choices": [{ "value": "", "label": "Every note" }], "from": "notes.widget.todoNotes.v1" },
+  { "id": "days", "label": "Days ahead", "kind": "number", "default": 7, "min": 1, "max": 60 }
+]
+```
+
+- At most four options, and most widgets need one. `kind` is `choice`, `number` or `switch`. The first of `choices` is what your widget shows by itself.
+- **`from`** names one of your own `none` actions that lists the rest when the sheet opens: `{ choices: [{ value: "n_12", label: "Launch plan", hint: "3 open" }] }`, at most 100. It gets the widget's settings as they are, so labels can depend on the board that was chosen. An option that turns out to have only one choice is not shown.
+- The answers are your action's input, under each option's `id`: `{ note: "n_12" }`. What was left alone is not sent. Do not list the keys in the action's own `input` schema: the command bar draws a box for each, and nobody can type a note's id. Do not name an option `url`, `href`, `path`, `cwd`, `domain` or `host`: Mini refuses undeclared keys with those names.
+- **Say what was chosen** with `chosen: { text: "Launch plan" }` in your data, and Mini puts it after the title: "To-dos in notes · Launch plan". It is only shown where your widget is shown in full, so a private title may stand there; keep it out of `glance` and `done`.
+- **When the chosen thing is gone** (deleted, over, in another workspace) answer what you show by default, with `chosen: { gone: "note" }`. Mini says so on the card and offers to choose again. A list that could not be read is an error, not something gone.
+- Let `add` and the buttons follow the choice: what is typed into the to-dos of one note belongs in that note.
+
+The same widget can be in the sidebar twice with different choices.
+
+## Say it the way the other widgets do
+
+A person sees your widget beside others, so the same thing has the same name everywhere. Mini's own apps use these words:
+
+| For | Say | Not |
+| --- | --- | --- |
+| Something past its day | "Overdue 3 days", "Overdue 1 day", "Overdue 2 weeks" | "Was due 22 Dec", "3 d late" |
+| Something for today or later | "Due today", "Due tomorrow", "Due Mon", "Due 29 Dec" | "Today", "Due Dec 29", "2026-12-29" |
+| Finishing a task, a to-do, a chore, a habit | the tick "Mark done", then "Marked done" | "Done", "Tick", "Ticked in the note" |
+| Another kind of finishing | its own word both times: "Mark as paid", "Marked as paid" | "Marked done" |
+| The box to add one | "Add a task", "Add a to-do", "Write a note" | "New…", "Type here" |
+| What waits for the person | "1 needs you", "2 need you"; when it went wrong, "1 needs a look" | "Pending", "Attention" |
+| Nothing there | what is so, and the next step: "No bills yet. Open Bills to add the first one." | "Empty", "No data" |
+
+- **The large figure** is `value` with the word for it in `subtitle` (up to 15 characters, or the smallest card drops it) or `unit`. Without them Mini counts your rows and calls them "items". Do not say the title again: "Recent files" and "3 files", not "3 recent files".
+- When how many there are says nothing (four settings), send `value: ""`. Mini then draws no figure: `subtitle` stands in its place ("Your settings") and the smallest card shows your first row.
+- **A row's title comes first.** Where a `badge`, a `time` or a button would cut a title, Mini moves them to the second line for the whole list, so keep them to a word or two. A row with no `icon` gets a small point; give it an icon when it has a kind.
+- When the figure does **not** count your rows ("7 cards" over two decks, "14 shapes" on one board), put its word in `unit`. With a `subtitle` Mini takes it for the number of rows and adds "+5 more" under them.
+- **The footer** leads somewhere the rows do not, or says something new ("Review 7 cards", "5 things to buy"). Mini counts the rows it left out, so a footer need not.
+- A row has room for a title and one more thing. Leave out what is true of every row, and the time when there is a badge.
+- An app that keeps numbers out on purpose (unread counts, amounts on a locked screen) keeps them out of `glance` too.
 
 ## Suggest your widget
 
@@ -124,8 +190,10 @@ The host runs widgets under budgets so one widget cannot slow Mini down. They ar
 
 The first overrun slows the widget to one refresh every 5 minutes. The third in a row **pauses** it: the person sees "Paused: used too much" and a Resume button, and Settings, Diagnostics lists every running widget with its measured cost. A clean run lifts the slowing. Pulls are made only while the widget is on screen.
 
+**A large worker costs a widget more than its own work does.** Every call loads the whole of `worker.js` before your action runs: 1 ms or more for each 100 KB, and several times that on a busy machine. Keep heavy code out of its top level. When the worker is far larger than its widgets need (several hundred KB), give them one of their own: put their actions in `src/widget-worker.ts` (a default export like the worker's, importing only what a widget reads), spread it into the worker's own table (`...widgetActions`), and add `"widgetWorker": "widget-worker.js"` to the manifest's `entry`. Mini then runs your widgets' actions from that file; an older Mini goes on with `worker.js`, which has them too.
+
 A widget is always in one of these states: loading, ok, **stale** (older than two refresh periods: the last data stays, with "Updated 14 min ago"), error (with the message), paused, or off (your app is not installed or is switched off; the widget keeps its place). Write `empty` data with a plain sentence for "nothing yet" instead of failing.
 
 ## Check it
 
-`mini app check` validates `placements`, `preview`, `detail`, `source` and `needs`, with the path of the problem, and notes a widget that ships no preview. Test your widget action as a pure function from your data to `WidgetData`, and check the result with `checkWidgetData` from `@mini/sdk`; test `preview` the same way, so the gallery never shows a card Mini cannot draw.
+`mini app check` validates `placements`, `preview`, `detail`, `source`, `needs` and `options`, with the path of the problem, and notes a widget that ships no preview. Test your widget action as a pure function from your data to `WidgetData`, and check the result with `checkWidgetData` from `@mini/sdk`; test `preview` the same way, so the gallery never shows a card Mini cannot draw.

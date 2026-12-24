@@ -118,7 +118,7 @@ describe("the Export button and its menu", () => {
     world();
     mount(board(), []);
     await click(button());
-    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG", "Download PowerPoint, 1 slide", "Copy as text"]);
+    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG, 2064 × 1564 px", "Download SVG", "Copy as PNG", "Download PowerPoint, 1 slide", "Copy as text"]);
     expect(document.querySelectorAll('[role="separator"]')).toHaveLength(1);
     expect(item("Download PNG").disabled).toBe(false);
   });
@@ -133,7 +133,7 @@ describe("the Export button and its menu", () => {
     expect(item("Selection").disabled).toBe(true);
     expect(item("Download PNG").disabled).toBe(true);
     await click(item("Whole board"));
-    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG", "Download PowerPoint, 1 slide", "Copy as text"]);   // the whole board is implied again
+    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG, 2064 × 1564 px", "Download SVG", "Copy as PNG", "Download PowerPoint, 1 slide", "Copy as text"]);   // the whole board is implied again
     expect(item("Download PNG").disabled).toBe(false);
   });
 
@@ -183,6 +183,27 @@ describe("downloading", () => {
     expect(bytes).toContain("<a:t>Plan</a:t>");
     expect(bytes).toContain("&lt;b&gt;hi&lt;/b&gt;");
     expect(say).toHaveBeenCalledWith("Saved as canvas-board.pptx", true);
+  });
+
+  it("says how large the PNG will be, for what is chosen, before it is saved", async () => {
+    const PNG = () => [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Download PNG"))?.querySelector(".mi-sub")?.textContent ?? "";
+    world();
+    mount(board(), [id(3)]);
+    await click(button());
+    const picked = PNG();
+    expect(picked).toMatch(/^, \d+ × \d+ px$/);
+    await click(item("Frame"));
+    expect(PNG()).toBe(", 864 × 696 px");
+    await click(item("Whole board"));
+    expect(PNG()).toBe(", 2064 × 1564 px");
+    expect(picked).not.toBe(PNG());
+  });
+
+  it("says no size when there is nothing to draw", async () => {
+    world();
+    mount(new Map(), []);
+    await click(button());
+    expect(item("Download PNG").querySelector(".mi-sub")).toBeNull();
   });
 
   it("Download SVG hands over the selection as an SVG file, the teammate's text escaped, and closes the menu", async () => {

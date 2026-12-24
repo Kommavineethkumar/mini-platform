@@ -118,10 +118,20 @@ export function resultWords(marks: readonly VoteMark[], name: (id: ShapeId) => s
   return `Votes shown. ${top.map((m) => `${name(m.id)}, ${dot(m.count)}`).join("; ")}.`;
 }
 
+/** "2 dots left", "No dots left": how many of my dots I still have. */
+export function dotsLeft(run: Pick<Running, "dots">, mine: number): string {
+  const left = Math.max(0, run.dots - mine);
+  return left === 0 ? "No dots left" : left === 1 ? "1 dot left" : `${left} dots left`;
+}
+
+/** The dots a person may know are on a shape, as it is drawn for them: their own while the vote runs, everyone's once shown. */
+export function dotsOn(run: Pick<Running, "shown">, mark: Pick<VoteMark, "count" | "lead"> | undefined): string {
+  if (!run.shown) return mark ? "with your dot" : "";
+  return mark ? `${mark.count === 1 ? "1 dot" : `${mark.count} dots`}${mark.lead ? ", in the lead" : ""}` : "no dots";
+}
+
 /** The note's middle words: how many dots I have left before the votes are shown, and how many have voted. */
 export function voteWords(run: Running, mine: number, voted: number): string {
   if (run.shown) return voted === 1 ? "1 person voted" : `${voted} people voted`;
-  const left = Math.max(0, run.dots - mine);
-  const dots = left === 0 ? "No dots left" : left === 1 ? "1 dot left" : `${left} dots left`;
-  return `${dots} · ${voted === 1 ? "1 person" : `${voted} people`} voted`;
+  return `${dotsLeft(run, mine)} · ${voted === 1 ? "1 person" : `${voted} people`} voted`;
 }

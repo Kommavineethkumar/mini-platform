@@ -8,6 +8,7 @@ import { mini } from "@mini/sdk";
 import { BUILTIN } from "../src/core";
 import type { RoutineRow } from "../src/ui/api";
 import { App } from "../src/ui/App";
+import { Editor } from "../src/ui/Editor";
 
 const data = vi.hoisted(() => ({ recipes: [] as unknown[], routines: [] as unknown[] }));
 vi.mock("../src/ui/parts", async (load) => {
@@ -60,4 +61,13 @@ it("reads a routine's schedule with its row, and names its switch by what on mea
   const sw = must(root.querySelector('[role="switch"]'));
   expect(sw.getAttribute("aria-label")).toBe("Run Daily build on its schedule");
   expect(sw.getAttribute("aria-checked")).toBe("true");
+});
+
+it("offers a recipe's mode as one choice of three, not as tabs", async () => {
+  await act(() => render(<Editor recipe={{ ...must(BUILTIN[0]), mode: "ask" }} actions={[]} onClose={() => {}} onSaved={() => {}} />, root));
+  const mode = must(root.querySelector('[role="radiogroup"][aria-label="Mode"]'));
+  const all = [...mode.querySelectorAll('[role="radio"]')];
+  expect(all).toHaveLength(3);
+  expect(all.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+  expect(mode.querySelector('[role="tab"]')).toBeNull();
 });

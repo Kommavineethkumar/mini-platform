@@ -350,7 +350,7 @@ describe("Stacks", () => {
   it("writes a Tidy prompt that names the loose tabs and the existing piles", () => {
     const s = buildStacks(entries, NOW);
     const p = tidyPrompt(s.loose, [s.active!, ...s.piles]);
-    expect(p).toContain("2 loose tabs");
+    expect(p).toContain("2 ungrouped tabs");
     expect(p).toContain("Hacker News (https://news.ycombinator.com)");
     expect(p).toContain('"Quiet interface essay"');
     expect(p).toContain("Do not close any tab.");

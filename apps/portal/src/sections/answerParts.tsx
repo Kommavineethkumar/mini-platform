@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, Icon } from "@mini/kit";
 import { useArrive } from "../moves";
 import { keepPlace, type Kept, type Me } from "../answerHere";
-import { setAnswer, type Answer } from "../answerStore";
+import { setAnswer, type Answer } from "@mini/briefs/answer-store";
 import type { Session } from "../session";
 import { bare } from "../util";
 import "./answerHere.css";
@@ -60,7 +60,7 @@ export function useFollow(...of: Answer[]): { at: RefObject<HTMLSpanElement>; pr
 
 /** The buttons of an answer, beside the row's own Open. It draws no box, so the row lays them out itself. */
 export const Actions = ({ at, children }: { at: RefObject<HTMLSpanElement>; children?: ComponentChildren }) => <span ref={at} class="pt-answer-actions">{children}</span>;
-export const Done = ({ children }: { children: ComponentChildren }) => <span class="pt-answer-done" role="status" tabIndex={-1}><Icon name="check" size={13} />{children}</span>;
+export const Done = ({ children }: { children: ComponentChildren }) => <span class="pt-answer-done" role="status" tabIndex={-1}><Icon name="check" size={14} />{children}</span>;
 
 /** A box under the row; Escape closes it and what was typed stays. */
 export function Under({ label, onClose, children }: { label: string; onClose?: (() => void) | undefined; children: ComponentChildren }) {

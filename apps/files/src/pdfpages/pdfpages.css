@@ -1,0 +1,74 @@
+/* Arrange PDF pages (Labs, labsPdfPages). The cards are the ones of papers/; here is what is told apart, picked and offered. */
+/* It stays in sight while the pages scroll: what can be done with the picked ones is in it. */
+.pdfp-bar { position: sticky; top: calc(var(--sp-4) * -1); z-index: 3; /* style-ok: over the cards of this list, the one in the hand too */ display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit); margin: calc(var(--sp-15) * -1) 0; padding: var(--sp-15) 0; border: 0; background: var(--sheet); }
+/* The sheet fades what goes out of sight at the top; there it is this bar, which stays. */
+.mini-sheet .db[data-more-top]:has(> .pdfp-bar) { -webkit-mask-image: none; mask-image: none; }
+.pdfp-bar > strong { margin-inline-end: var(--sp-1); font-weight: var(--fw-semibold); }
+.pdfp-grow { flex: 1; }
+.pdfp-files { display: flex; flex: 1; flex-wrap: wrap; gap: var(--sp-05); min-width: 0; margin: 0 0 0 calc(var(--sp-15) * -1); padding: 0; list-style: none; }
+.pdfp-files > li { min-width: 0; max-width: 100%; }
+.pdfp-file { display: flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font-size: var(--fs-sm); }
+.pdfp-file:hover:not(:disabled) { background: var(--hover); }
+.pdfp-file:disabled { color: var(--muted); }
+.pdfp-file > span { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdfp-file > small { color: var(--muted); font-size: var(--fs-meta); }
+/* A file's mark: the same short bar by its name and under each of its pages. */
+.pdfp-file > i, .pdfp-mark { flex: none; width: 4px; height: 14px; border-radius: var(--r-2xs); background: var(--peer); }
+.pdfp-file > i:not([data-peer-hue]) { display: none; }
+
+.pdfp-opening { display: grid; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.pdfp-hint { display: flex; flex: none; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-sm); line-height: 1.4; animation: mini-fade var(--dur-enter) var(--ease); }
+.pdfp-hint > svg { flex: none; color: var(--muted); }
+.pdfp-hint > span { flex: 1; min-width: 0; }
+.pdfp-hint small { color: var(--muted); font-size: inherit; }
+
+/* One page, large. */
+.pdfp-look { display: grid; place-items: center; outline: none; }
+.pdfp-large { position: relative; display: grid; place-items: center; width: min(100%, calc((100vh - 190px) * var(--shape))); aspect-ratio: var(--shape); container-type: size; border-radius: var(--r-2xs); box-shadow: var(--card-lift); overflow: hidden; }
+.pdfp-large > .mini-skel { width: 100%; height: 100%; }
+.pdfp-large > img { grid-area: 1 / 1; width: 100cqw; height: 100cqh; transform: rotate(var(--turn)); }
+.pdfp-large > img[data-across] { width: 100cqh; height: 100cqw; }
+
+.pdfp-pages .papers-page { padding: var(--sp-25, 10px); background: transparent; }
+.pdfp-pages[data-cut] .papers-page { cursor: default; }
+.pdfp-pages[data-cut="marks"] .papers-page { cursor: pointer; }
+.pdfp-pages .papers-page:hover:not(:disabled) { background: var(--hover); }
+.pdfp-pages .papers-blank { width: 100%; height: 100%; background: none; box-shadow: none; }
+.pdfp-pages .papers-blank > .mini-skel { width: auto; height: auto; max-width: 100%; max-height: 100%; min-width: 60%; border-radius: var(--r-2xs); }
+.pdfp-pages .papers-card[data-about] > .papers-page { background: var(--fill2); outline: 1.5px dashed var(--hair3); outline-offset: -2px; }
+.pdfp-pages .papers-card[data-on] > .papers-page { background: var(--sel); outline: 2px solid var(--sys-accent); outline-offset: -2px; }
+.pdfp-pages .papers-card[data-on] > .papers-page:focus-visible { outline-width: 3px; }
+.pdfp-pages .papers-card[data-held] .papers-page { background: var(--raised); }
+.pdfp-tick, .pdfp-count { position: absolute; left: var(--sp-15); top: var(--sp-15); display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: var(--r-round); }
+.pdfp-tick { background: var(--raised); box-shadow: var(--card-lift); color: var(--faint, var(--muted)); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.papers-card[data-on] .pdfp-tick, .pdfp-count { background: var(--accent-fill); color: var(--on-accent); opacity: 1; }
+.papers-page:hover:not(:disabled) > .pdfp-tick { opacity: 1; }
+.pdfp-count { padding: 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.pdfp-pages .papers-under { position: relative; gap: var(--sp-15); }
+.pdfp-pages .papers-note { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What one page can do comes with the pointer or the keyboard, over the name, so forty pages are not a hundred buttons. */
+.pdfp-tools { position: absolute; right: 0; top: 0; display: flex; background: var(--sheet); visibility: hidden; }
+.papers-card:hover .pdfp-tools, .papers-card:focus-within .pdfp-tools { visibility: visible; }
+.pdfp-pages[data-moving] .pdfp-tools { visibility: hidden; }
+.pdfp-pages[data-cut] [data-gone] img { opacity: .4; }
+.pdfp-pages[data-cut] .papers-card { position: relative; }
+.pdfp-pages[data-cut] [data-starts]::before { content: ""; position: absolute; left: calc(var(--sp-3) / -2); top: 0; bottom: 0; border-inline-start: 2px dashed var(--sys-accent); }
+
+.pdfp-notes { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
+.pdfp-notes > li { display: flex; gap: var(--sp-15); }
+.pdfp-notes svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.pdfp-leave { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-height: var(--field-h); }
+.pdfp-leave > span { flex: 1 1 220px; }
+
+@media (hover: none) { .pdfp-tools { position: static; visibility: visible; } .pdfp-tick { opacity: 1; } }
+@media (max-width: 620px) {
+  .pdfp-hint { flex-wrap: wrap; }
+  .pdfp-hint > span { flex-basis: calc(100% - 40px); }
+  .pdfp-hint > .btn { margin-inline-start: auto; }
+  .pdfp-bar:has(.pdfp-files) { flex-wrap: nowrap; align-items: flex-start; }
+  /* How many and the way out on the first line, what to do with them on the second. */
+  fieldset.pdfp-bar > .btn { order: 1; }
+  fieldset.pdfp-bar > .pdfp-grow { flex-basis: calc(100% - 140px); }
+  .pdfp-look { align-items: start; }
+}
+@media (forced-colors: active) { .papers-card[data-on] > .papers-page { outline-color: Highlight; } .pdfp-mark, .pdfp-file > i { forced-color-adjust: none; } }

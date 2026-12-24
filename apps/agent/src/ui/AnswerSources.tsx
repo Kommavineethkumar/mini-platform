@@ -17,7 +17,7 @@ const CHIPS = 8;
 /** Most rows the "Also came up" list draws: a run that read many pages passed hundreds of links. */
 const ALSO_ROWS = 40;
 
-const ICON = { document: "book", note: "note", chat: "chat" } as const;
+const ICON = { document: "book", file: "image", note: "note", chat: "chat" } as const;
 
 /** Open a PDF at its page, a note or a chat. A page is a link and never comes here. */
 export function openSource(c: Pick<Controller, "mini"> | undefined, s: Source): void {

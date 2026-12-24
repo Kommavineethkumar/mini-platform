@@ -93,7 +93,13 @@ export const isRunKey = (v: unknown): v is RunKey => typeof v === "string" && (R
  * frame needs no key table of its own, and the frame answers with `key` alone: `shell.run {key}`. `key` is the chord as
  * the shell writes it ("Mod+Shift+Y"), a name only the shell reads; the shell runs it only if it told that frame.
  */
-export interface RunChord { key: string; code: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
+export interface RunChord {
+  key: string; code: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean;
+  /** The key to a notification: a frame that shows one of its own takes it there first (`TOAST_EVENT`), and says nothing to the shell. */
+  toast?: true;
+}
+/** What the runtime fires on the app's window for that key. The kit's `ToastStack` answers with `preventDefault` when it had a toast to go to. */
+export const TOAST_EVENT = "mini:toast";
 export const isRunChord = (v: unknown): v is RunChord => {
   if (!v || typeof v !== "object") return false;
   const c = v as Record<string, unknown>;

@@ -149,6 +149,39 @@ fn url_ok(data: &Value, intent: &str) -> MiniResult<()> {
     Ok(())
 }
 
+/// Largest `back` (serialised JSON): ids that open the thing again, never its content.
+pub const MAX_BACK_BYTES: usize = 4096;
+/// The intents whose `data` may say how to open the thing again in the sending app (`back`).
+const WITH_BACK: &[&str] = &["share.text", "share.url", "create.note", "create.task", "create.event", "ask.agent", "focus.start"];
+
+/// `back: {view, params}`: view params of the SENDING app. Which app that is comes from the host (`from`), never from `back`.
+fn back_ok(data: &Value, intent: &str) -> MiniResult<()> {
+    let back = match data.get("back") {
+        None | Some(Value::Null) => return Ok(()),
+        Some(b @ Value::Object(_)) => b,
+        Some(_) => return Err(MiniError::invalid(format!("{intent}: back must be {{view, params}}"))),
+    };
+    if !back.get("view").and_then(Value::as_str).is_some_and(|v| !v.trim().is_empty() && v.len() <= 64) {
+        return Err(MiniError::invalid(format!("{intent}: back.view must be 1–64 characters")));
+    }
+    if !back.get("params").is_some_and(Value::is_object) {
+        return Err(MiniError::invalid(format!("{intent}: back.params must be an object")));
+    }
+    if serde_json::to_vec(back).map(|v| v.len()).unwrap_or(usize::MAX) > MAX_BACK_BYTES {
+        return Err(MiniError::invalid(format!("{intent}: back is larger than 4 KB")));
+    }
+    Ok(())
+}
+
+/// A moment in an event: unix ms, or a local ISO string.
+fn opt_time(data: &Value, k: &str, intent: &str) -> MiniResult<()> {
+    match data.get(k) {
+        None | Some(Value::Null) | Some(Value::Number(_)) => Ok(()),
+        Some(Value::String(s)) if !s.trim().is_empty() && s.len() <= 64 => Ok(()),
+        _ => Err(MiniError::invalid(format!("{intent}: {k} must be a date string or a time in milliseconds"))),
+    }
+}
+
 /// Check `data` against the standard intent's shape (custom intents only need an object).
 pub fn validate_data(intent: &str, data: &Value) -> MiniResult<()> {
     if !data.is_object() {
@@ -156,6 +189,9 @@ pub fn validate_data(intent: &str, data: &Value) -> MiniResult<()> {
     }
     if serde_json::to_vec(data).map(|v| v.len()).unwrap_or(usize::MAX) > MAX_DATA_BYTES {
         return Err(MiniError::invalid("data is larger than 3 MB"));
+    }
+    if WITH_BACK.contains(&intent) {
+        back_ok(data, intent)?;
     }
     const TEXT: usize = 1024 * 1024;
     match intent {
@@ -190,6 +226,19 @@ pub fn validate_data(intent: &str, data: &Value) -> MiniResult<()> {
                 None | Some(Value::Null) | Some(Value::String(_)) | Some(Value::Number(_)) => Ok(()),
                 _ => Err(MiniError::invalid("create.task: due must be a date string or a time in milliseconds")),
             }
+        }
+        "create.event" => {
+            need_str(data, "title", intent, 500)?;
+            opt_str(data, "notes", intent, 20_000)?;
+            opt_time(data, "start", intent)?;
+            opt_time(data, "end", intent)?;
+            if data.get("url").is_some_and(|u| !u.is_null()) {
+                url_ok(data, intent)?;
+                if !matches!(data["url"].as_str().and_then(scheme_of).as_deref(), Some("http" | "https")) {
+                    return Err(MiniError::invalid("create.event: url must start with http:// or https://"));
+                }
+            }
+            Ok(())
         }
         "ask.agent" => {
             need_str(data, "prompt", intent, 100_000)?;
@@ -268,18 +317,39 @@ fn fill_template(t: &str, data: &Value) -> String {
 /// The action input for `data`: `data` itself, or the handler's `map` applied to it.
 pub fn map_input(def: &IntentDef, data: &Value) -> Value {
     let Some(map) = &def.map else { return data.clone() };
-    let mut out = Map::new();
-    for (k, spec) in map {
-        let v = match spec {
-            Value::String(s) if s.starts_with('$') => at_path(data, s).cloned(),
-            Value::String(s) if s.contains("{$") => Some(Value::String(fill_template(s, data))).filter(|v| v.as_str() != Some("")),
-            other => Some(other.clone()),
-        };
-        if let Some(v) = v.filter(|v| !v.is_null()) {
-            out.insert(k.clone(), v);
-        }
+    Value::Object(map.iter().filter_map(|(k, spec)| Some((k.clone(), resolve(spec, data)?))).collect())
+}
+
+/// One `map` value against `data`: a `$.path`, a `{$.path}` template, or the literal itself. Missing, null and empty are `None`.
+fn resolve(spec: &Value, data: &Value) -> Option<Value> {
+    let v = match spec {
+        Value::String(s) if s.starts_with('$') => at_path(data, s).cloned(),
+        Value::String(s) if s.contains("{$") => Some(Value::String(fill_template(s, data))).filter(|v| v.as_str() != Some("")),
+        other => Some(other.clone()),
+    };
+    v.filter(|v| !v.is_null())
+}
+
+/// What opens the thing the action made (`IntentDef.result` read from the action's `output`): `{appId, view, params}`. None when
+/// the handler names no view, when any of its params is not in the output (the view would open on something else), or when they
+/// are too big to be ids.
+fn open_made(app: &InstalledApp, def: &IntentDef, output: &Value) -> Option<Value> {
+    let r = def.result.as_ref()?;
+    if app.manifest.entry.ui.is_none() || !app.manifest.views.iter().any(|v| v.id == r.view) {
+        return None;
     }
-    Value::Object(out)
+    let params = r.params.iter().map(|(k, spec)| Some((k.clone(), resolve(spec, output)?))).collect::<Option<Map<String, Value>>>()?;
+    (serde_json::to_vec(&params).ok()?.len() <= MAX_BACK_BYTES).then(|| json!({ "appId": app.id, "view": r.view, "params": params }))
+}
+
+/// What the log keeps of a way back or of what was made, so a page about what the person did can name the thing (it asks the thing's own
+/// app, which may say no) and open it: the view and its ids. Never a title, a text, an address or a file's path: when any value is not
+/// a plain id nothing is kept, since half a way back opens something else.
+fn ids_only(way: &Value) -> Option<Value> {
+    let plain = |s: &str| !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':'));
+    let (view, params) = (way.get("view")?.as_str().filter(|v| plain(v))?, way.get("params")?.as_object()?);
+    let ok = params.len() <= 8 && params.iter().all(|(k, v)| plain(k) && (v.is_number() || v.is_boolean() || v.as_str().is_some_and(plain)));
+    ok.then(|| json!({ "view": view, "params": params }))
 }
 
 // ---------------------------------------------------------------- delivery
@@ -292,7 +362,8 @@ pub struct Delivery<'a> {
     pub relay_session: Option<&'a str>,
 }
 
-/// Deliver an intent to the handler the person picked. Returns `{ok, handler, status, output?, error?, request?}`.
+/// Deliver an intent to the handler the person picked. Returns `{ok, handler, status, output?, open?, error?, request?}`. `open` says
+/// what opens the thing just made; it is for the shell alone and must not be passed on to the sending app.
 pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Value> {
     let sender = apps::visible_app(state, ctx, d.from)?.ok_or_else(|| MiniError::not_found("The sending app is not installed here."))?;
     if !sender.enabled {
@@ -308,7 +379,10 @@ pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Va
     }
     let actor = Actor::App { app_id: sender.id.clone() };
     let summary = format!("{} sent {} to {} ({})", sender.manifest.name, d.intent, app.manifest.name, def.title);
-    let base = json!({ "intent": d.intent, "from": sender.id, "handler": d.handler });
+    let mut base = json!({ "intent": d.intent, "from": sender.id, "handler": d.handler });
+    if let Some(back) = d.data.get("back").and_then(ids_only) {
+        base["back"] = back;
+    }
 
     if let Some(view_id) = &def.view {
         let params = json!({ "intent": d.intent, "data": d.data, "from": sender.id });
@@ -321,8 +395,17 @@ pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Va
     let input = map_input(&def, d.data);
     let req = InvokeRequest { action: action.clone(), input, context: Some(ctx.clone()), task: None, wait_ms: APPROVAL_WAIT_MS, stain: None, claim: None, idempotency_key: None };
     let res = dispatch::invoke_for_intent(state, actor.clone(), req).await;
+    let mut made = None;
     let (body, result) = match res {
-        Ok(InvokeResponse::Ok { output, .. }) => (json!({ "ok": true, "status": "ok", "handler": d.handler, "appId": app.id, "output": output }), "ok"),
+        Ok(InvokeResponse::Ok { output, .. }) => {
+            let open = open_made(&app, &def, &output);
+            let mut b = json!({ "ok": true, "status": "ok", "handler": d.handler, "appId": app.id, "output": output });
+            if let Some(open) = open {
+                made = ids_only(&open);
+                b["open"] = open;
+            }
+            (b, "ok")
+        }
         Ok(InvokeResponse::Pending { request, .. }) => {
             (json!({ "ok": false, "status": "pending", "handler": d.handler, "appId": app.id, "request": request, "error": { "code": "timeout", "message": "Still waiting for your approval in Requests." } }), "pending")
         }
@@ -331,6 +414,9 @@ pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Va
     };
     let mut detail = base;
     detail["action"] = json!(action);
+    if let Some(made) = made {
+        detail["made"] = made;
+    }
     state.log(&actor, Some(&app.id), "intent.delivered", Some(&action), summary, result, detail, None, Some(ctx));
     Ok(body)
 }
@@ -373,6 +459,84 @@ mod tests {
         assert!(validate_data("share.file", &json!({"name": "a.txt"})).is_err());
         assert!(validate_data("acme.custom", &json!({"anything": 1})).is_ok());
         assert!(validate_data("acme.custom", &json!("text")).is_err());
+    }
+
+    #[test]
+    fn events_are_checked() {
+        let ok = |v: Value| validate_data("create.event", &v).is_ok();
+        assert!(ok(json!({"title": "Dentist"})));
+        assert!(ok(json!({"title": "Dentist", "notes": "Bring the card", "start": "2026-12-28T10:00", "end": 1798452000000i64, "url": "https://a.example/x", "back": {"view": "main", "params": {"noteId": "n1"}}})));
+        assert!(ok(json!({"title": "Dentist", "start": null, "url": null, "back": null, "later": 1})));
+        for bad in [
+            json!({}), json!({"title": " "}), json!({"title": "x".repeat(501)}), json!({"title": "T", "notes": "x".repeat(20_001)}), json!({"title": "T", "start": [1]}),
+            json!({"title": "T", "end": ""}), json!({"title": "T", "start": "x".repeat(65)}), json!({"title": "T", "url": "file:///tmp/a"}), json!({"title": "T", "url": "javascript:alert(1)"}),
+            json!({"title": "T", "url": "a.example"}), json!({"title": "T", "url": format!("https://a.example/{}", "x".repeat(8192))}),
+        ] {
+            assert!(!ok(bad.clone()), "{bad}");
+        }
+    }
+
+    #[test]
+    fn back_is_checked_and_names_the_field() {
+        let with = |back: Value| validate_data("share.text", &json!({"text": "hi", "back": back}));
+        assert!(with(json!({"view": "main", "params": {"noteId": "n1"}})).is_ok());
+        assert!(with(json!({"view": "main", "params": {}, "app": "dev.mini.other"})).is_ok(), "unknown keys pass; the sender is `from`");
+        for (bad, says) in [
+            (json!("main"), "back must be"),
+            (json!({"params": {}}), "back.view"),
+            (json!({"view": "", "params": {}}), "back.view"),
+            (json!({"view": "x".repeat(65), "params": {}}), "back.view"),
+            (json!({"view": "main"}), "back.params"),
+            (json!({"view": "main", "params": [1]}), "back.params"),
+            (json!({"view": "main", "params": {"t": "x".repeat(4096)}}), "4 KB"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput);
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
+        for (intent, mut data) in [
+            ("share.url", json!({"url": "https://a.example"})), ("create.note", json!({"text": "x"})), ("create.task", json!({"title": "x"})),
+            ("create.event", json!({"title": "x"})), ("ask.agent", json!({"prompt": "x"})), ("focus.start", json!({})),
+        ] {
+            assert!(validate_data(intent, &data).is_ok());
+            data["back"] = json!(1);
+            assert!(validate_data(intent, &data).is_err(), "{intent}");
+        }
+        assert!(validate_data("acme.custom", &json!({"back": 1})).is_ok(), "an app's own intent keeps its own words");
+    }
+
+    #[test]
+    fn the_log_keeps_ids_and_nothing_else() {
+        assert_eq!(ids_only(&json!({"view": "main", "params": {"noteId": "n_1", "at": 4}, "app": "x"})), Some(json!({"view": "main", "params": {"noteId": "n_1", "at": 4}})));
+        assert_eq!(ids_only(&json!({"view": "main", "params": {"eventId": "e:1", "day": "2026-12-28"}})), Some(json!({"view": "main", "params": {"eventId": "e:1", "day": "2026-12-28"}})));
+        for no in [
+            json!({"view": "main", "params": {"url": "https://bank.example/me"}}), json!({"view": "main", "params": {"path": "Taxes/2026.pdf"}}), json!({"view": "main", "params": {"title": "Lunch with Ama"}}),
+            json!({"view": "main", "params": {"noteId": "n_1", "quote": "two words"}}), json!({"view": "main", "params": {"noteId": "n".repeat(200)}}), json!({"view": "main", "params": {"a": {"b": 1}}}),
+            json!({"view": "", "params": {}}), json!({"params": {}}), json!(null),
+        ] {
+            assert_eq!(ids_only(&no), None, "{no}");
+        }
+    }
+
+    #[test]
+    fn what_the_action_made_can_be_opened() {
+        let app = |ui: bool| -> InstalledApp {
+            serde_json::from_value(json!({
+                "id": "acme.tasks", "version": "1.0.0", "manifest": { "schema": "mini.app/v1", "id": "acme.tasks", "name": "Tasks", "version": "1.0.0", "publisher": {"id": "acme", "name": "Acme"}, "description": "",
+                    "entry": if ui { json!({"ui": "ui/index.html"}) } else { json!({}) }, "views": [{"id": "main", "title": "Tasks", "slots": ["pane"]}] },
+                "scope": {"kind": "user"}, "enabled": true, "source": "file", "sha256": "x", "installedAt": 0, "dir": "/tmp/acme.tasks"
+            }))
+            .unwrap()
+        };
+        let d = |result: Value| def(json!({"intent": "create.task", "title": "Add", "action": "acme.add.v1", "result": result}));
+        let output = json!({"task": {"id": "t1", "title": "Call"}});
+        let shows = d(json!({"view": "main", "params": {"task": "$.task.id", "tab": "board", "q": "is:{$.task.id}"}}));
+        assert_eq!(open_made(&app(true), &shows, &output), Some(json!({"appId": "acme.tasks", "view": "main", "params": {"task": "t1", "tab": "board", "q": "is:t1"}})));
+        assert_eq!(open_made(&app(true), &shows, &json!({"task": {}})), None, "nothing to open without the id");
+        assert_eq!(open_made(&app(true), &shows, &json!({"task": {"id": "x".repeat(5000)}})), None, "ids only");
+        assert_eq!(open_made(&app(false), &shows, &output), None, "no screen to open");
+        assert_eq!(open_made(&app(true), &d(json!({"view": "gone"})), &output), None);
+        assert_eq!(open_made(&app(true), &def(json!({"intent": "create.task", "title": "Add", "action": "acme.add.v1"})), &output), None);
     }
 
     #[test]

@@ -94,10 +94,10 @@ it.skipIf(!fixture.base)("preserves a stale draft, refreshes read-only and submi
   expect(button("Remove Archive")).toBeUndefined();
   const reads = fixture.calls.length;
   await click("Refresh current template");
-  await vi.waitFor(() => expect(button("Keep my draft against this revision")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button("Keep my draft against this version")?.disabled).toBe(false));
   expect(fixture.calls.slice(reads).map(call => call.method)).toEqual(["GET"]);
   expect(root.querySelector('[aria-label="Current Portal template"]')?.textContent).toContain("dev.fixture.notes · Required");
-  await click("Keep my draft against this revision");
+  await click("Keep my draft against this version");
   expect(writes()).toHaveLength(2);
   const required = [...root.querySelectorAll('[aria-label="Notes availability"] button')].find(b => b.textContent === "Required") as HTMLButtonElement;
   await act(() => { expect(required).toBeTruthy(); required.click(); });

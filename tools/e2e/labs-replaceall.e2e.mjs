@@ -107,7 +107,7 @@ try {
     const { page, frame } = await t.open(APP, { w: 1100, h: 720, fresh: true, theme: "dark", settings: on, params: { path: "plan/week-1.md" } });
     await frame.waitForSelector(".cm-content");
     await frame.click('.trow:has-text("README.md")');
-    await frame.waitForSelector('.tab[aria-selected="true"]:has-text("README.md")');
+    await frame.waitForSelector('.tab[data-on="true"]:has-text("README.md")');
     await frame.click('.cm-line:has-text("Ask Priya")'); await page.keyboard.press("End"); await page.keyboard.type(" Thanks.");
     await page.keyboard.press("ControlOrMeta+Shift+F");
     await search(frame, "stall");
@@ -129,7 +129,7 @@ try {
     assert.match(await doc(), /Each stall gets[\s\S]*move a stall\. Thanks\./);
     await frame.click('.tab:has-text("week-1.md")');
     assert.match(await doc(), /Print the booth map/);
-    assert.equal(await frame.locator('.tab[aria-selected="true"] .dot, .status .unsaved').count(), 0);
+    assert.equal(await frame.locator('.tab[data-on="true"] .dot, .status .unsaved').count(), 0);
     await frame.click(".cm-content"); await page.keyboard.press("ControlOrMeta+z");
     assert.equal(await doc(), FILES["plan/week-1.md"]);
     await page.close();

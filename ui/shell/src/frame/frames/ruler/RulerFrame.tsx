@@ -130,6 +130,7 @@ function Ruler() {
   const nav = useRef<HTMLElement>(null);
   const cover = useRef<HTMLButtonElement>(null);
   const run = useRef<HTMLDivElement>(null);
+  const base = useRef<HTMLElement>(null);
   const noMark = useRef<HTMLElement>(null);
   const listsId = useId();
   const lens = useLens(nav);
@@ -150,6 +151,9 @@ function Ruler() {
 
   // Rows hidden below the run's end mark it (data-more), so ruler.css fades the last row instead of cutting it silently.
   useScrollMore(run, [lists], "attr", true);
+  // The apps scroll too when there are more than fit: the current one is brought into view, and a cut end fades the same way.
+  useIndicator(base, noMark, '.ruler-hit[aria-current="true"]', appId, { axis: "y", scrollMargin: SCROLL_MARGIN });
+  useScrollMore(base, [apps.length], "attr", true);
 
   // While open: a press outside closes it, and so does focus landing outside it, except in a menu its own keys opened
   // (the Layout and account menus are drawn in the overlay layer, not inside the ruler: the ruler stays open under them).
@@ -218,7 +222,7 @@ function Ruler() {
             <ListSection key={l.kind} list={l} currentKey={currentKey} add={l.kind === addTo ? add : null} onPick={pick} />
           ))}
         </div>
-        <section class="ruler-sec ruler-base" data-kind="app">
+        <section ref={base} class="ruler-sec ruler-base" data-kind="app">
           <h3 class="ruler-h"><span>Apps</span></h3>
           <ul aria-label="Apps">
             {apps.map((a) => <AppRow key={a.app.id} entry={a} onPick={() => send({ type: "pick" })} />)}

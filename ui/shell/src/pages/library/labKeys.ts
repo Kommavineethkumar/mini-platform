@@ -3,6 +3,7 @@
 // setting, so a lab's value is never dropped by a save from the Library.
 import type { SettingDef } from "@mini/types";
 import { LABS, type Lab } from "../../state/labs";
+import { RUN_COST_KEYS } from "../settings/runCostsModel";
 import { TAB_KEYS } from "../settings/tabsModel";
 
 /** True when `key` in `appId`'s settings is the switch of a lab registered in state/labs.ts. */
@@ -11,10 +12,13 @@ export function isAppLabKey(appId: string, key: string, labs: readonly Lab[] = L
 }
 
 /**
- * Settings another page of Settings already owns, so the app's own page leaves them out: the Browser's tab rows are Settings › Tabs.
+ * Settings another page of Settings already owns, so the app's own page leaves them out: the Browser's tab rows are Settings › Tabs,
+ * and what an Agent run may cost is Settings › Agent › Models.
  * A setting shows in one place, and Settings search finds it there.
  */
-const OWNED_ELSEWHERE: Readonly<Record<string, ReadonlySet<string>>> = { "dev.mini.browser": new Set<string>(TAB_KEYS) };
+const OWNED_ELSEWHERE: Readonly<Record<string, ReadonlySet<string>>> = {
+  "dev.mini.browser": new Set<string>(TAB_KEYS), "dev.mini.agent": new Set<string>(RUN_COST_KEYS),
+};
 
 /** Rows an app's page keeps behind "More options": the ones nobody needs on a first visit. */
 const FOLDED: Readonly<Record<string, ReadonlySet<string>>> = {

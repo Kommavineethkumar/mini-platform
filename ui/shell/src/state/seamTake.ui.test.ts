@@ -110,7 +110,7 @@ describe("a change where it came from", () => {
     await first;
     expect(call).toHaveBeenCalledTimes(1);
     labSeams.value = false;
-    expect(await takeChange(row, names, { call })).toEqual({ ok: false, note: "Living seams is off." });
+    expect(await takeChange(row, names, { call })).toEqual({ ok: false, note: "“Remember what moved between panes” is off." });
     expect(call).toHaveBeenCalledTimes(1);
   });
 });

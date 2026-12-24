@@ -637,5 +637,1138 @@
       "server"
     ],
     "minHost": "0.1.0"
+  },
+  "app/tables": {
+    "schema": "mini.app/v1",
+    "id": "com.acme.tasks",
+    "name": "Tasks",
+    "version": "0.1.0",
+    "publisher": {
+      "id": "acme",
+      "name": "Acme"
+    },
+    "description": "A task list.",
+    "icon": "icon.svg",
+    "category": "developer",
+    "entry": {
+      "ui": "ui/index.html",
+      "worker": "worker.js"
+    },
+    "views": [
+      {
+        "id": "main",
+        "title": "Tasks",
+        "slots": [
+          "pane",
+          "full-page",
+          "window"
+        ],
+        "default": "pane"
+      }
+    ],
+    "actions": [
+      {
+        "id": "com.acme.tasks.customers.list.v1",
+        "title": "List customers in Tasks",
+        "description": "The customers kept in Tasks, with name, email, since, stage. Narrow them with the filters; \"total\" says how many match.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "find": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Words to look for in any field"
+            },
+            "sinceFrom": {
+              "type": "string",
+              "description": "Since: only on or after this date, YYYY-MM-DD"
+            },
+            "sinceTo": {
+              "type": "string",
+              "description": "Since: only on or before this date, YYYY-MM-DD"
+            },
+            "stage": {
+              "type": "string",
+              "enum": [
+                "New",
+                "Regular"
+              ],
+              "description": "Stage"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Only this customer, with its full text"
+            },
+            "sort": {
+              "type": "string",
+              "enum": [
+                "name",
+                "email",
+                "since",
+                "stage",
+                "createdAt",
+                "updatedAt"
+              ],
+              "description": "What to sort by. Without it: oldest first"
+            },
+            "descending": {
+              "type": "boolean",
+              "description": "Largest or latest first"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "How many to return. Without it: 50"
+            },
+            "skip": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many to pass over, to read the next page"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "since": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "stage": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "total": {
+              "type": "integer"
+            },
+            "note": {
+              "type": "string",
+              "description": "Said when the records are shared with the workspace: how fresh they are"
+            }
+          }
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.customers.add.v1",
+        "title": "Add a customer to Tasks",
+        "description": "Keeps a new customer in Tasks. It shows there at once.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "email": {
+              "type": "string",
+              "description": "Email: an email address"
+            },
+            "since": {
+              "type": "string",
+              "format": "date",
+              "description": "Since: a date, YYYY-MM-DD"
+            },
+            "stage": {
+              "type": "string",
+              "enum": [
+                "New",
+                "Regular"
+              ],
+              "description": "Stage"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false,
+          "x-order": [
+            "name",
+            "email",
+            "since",
+            "stage"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stage": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.customers.update.v1",
+        "title": "Change a customer in Tasks",
+        "description": "Changes the fields given and leaves the rest of the customer as it is.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The customer: its id from com.acme.tasks.customers.list.v1, or its exact name when only one has it"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "email": {
+              "type": "string",
+              "description": "Email: an email address"
+            },
+            "since": {
+              "type": "string",
+              "format": "date",
+              "description": "Since: a date, YYYY-MM-DD"
+            },
+            "stage": {
+              "type": "string",
+              "enum": [
+                "New",
+                "Regular"
+              ],
+              "description": "Stage"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false,
+          "x-order": [
+            "name",
+            "email",
+            "since",
+            "stage"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stage": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.customers.remove.v1",
+        "title": "Remove a customer from Tasks",
+        "description": "Deletes one customer from Tasks. The answer holds what was removed.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The customer: its id from com.acme.tasks.customers.list.v1, or its exact name when only one has it"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "removed": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stage": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "destructive",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.customers.import.v1",
+        "title": "Bring many customers into Tasks",
+        "description": "Keeps up to 500 customers in one call: for a list or a spreadsheet, instead of adding them one by one. A record that does not fit is left out and said in \"problems\", with its place in the list.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "description": "Name (needed)"
+                  },
+                  "email": {
+                    "description": "Email: an email address"
+                  },
+                  "since": {
+                    "description": "Since: a date, YYYY-MM-DD"
+                  },
+                  "stage": {
+                    "description": "Stage: one of New, Regular"
+                  }
+                }
+              },
+              "description": "The customers"
+            },
+            "match": {
+              "type": "string",
+              "enum": [
+                "name",
+                "email",
+                "since",
+                "stage"
+              ],
+              "description": "The field that says a customer is here already. Such a one is changed, not added again. Without it, all are added"
+            }
+          },
+          "required": [
+            "records"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "integer"
+            },
+            "updated": {
+              "type": "integer"
+            },
+            "skipped": {
+              "type": "integer",
+              "description": "Already here with the same values"
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "row": {
+                    "type": "integer",
+                    "description": "Its place in the list, from 1"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.orders.list.v1",
+        "title": "List orders in Tasks",
+        "description": "The orders kept in Tasks, with what, customer, price. Narrow them with the filters; \"total\" says how many match.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "find": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Words to look for in any field"
+            },
+            "customer": {
+              "type": "string",
+              "description": "Customer: the exact name of a customer, or its id"
+            },
+            "priceMin": {
+              "type": "number",
+              "description": "Price: at least this"
+            },
+            "priceMax": {
+              "type": "number",
+              "description": "Price: at most this"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Only this order, with its full text"
+            },
+            "sort": {
+              "type": "string",
+              "enum": [
+                "what",
+                "customer",
+                "price",
+                "createdAt",
+                "updatedAt"
+              ],
+              "description": "What to sort by. Without it: oldest first"
+            },
+            "descending": {
+              "type": "boolean",
+              "description": "Largest or latest first"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "How many to return. Without it: 50"
+            },
+            "skip": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many to pass over, to read the next page"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "what": {
+                    "type": "string"
+                  },
+                  "customer": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "customerName": {
+                    "type": "string"
+                  },
+                  "price": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "total": {
+              "type": "integer"
+            },
+            "note": {
+              "type": "string",
+              "description": "Said when the records are shared with the workspace: how fresh they are"
+            }
+          }
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.orders.add.v1",
+        "title": "Add an order to Tasks",
+        "description": "Keeps a new order in Tasks. It shows there at once.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "what": {
+              "type": "string",
+              "description": "What"
+            },
+            "customer": {
+              "type": "string",
+              "description": "Customer: the exact name of a customer, or its id"
+            },
+            "price": {
+              "type": "number",
+              "description": "Price"
+            }
+          },
+          "additionalProperties": false,
+          "x-order": [
+            "what",
+            "customer",
+            "price"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "customer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "customerName": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.orders.update.v1",
+        "title": "Change an order in Tasks",
+        "description": "Changes the fields given and leaves the rest of the order as it is.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The order: its id from com.acme.tasks.orders.list.v1, or its exact what when only one has it"
+            },
+            "what": {
+              "type": "string",
+              "description": "What"
+            },
+            "customer": {
+              "type": "string",
+              "description": "Customer: the exact name of a customer, or its id"
+            },
+            "price": {
+              "type": "number",
+              "description": "Price"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false,
+          "x-order": [
+            "what",
+            "customer",
+            "price"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "customer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "customerName": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.orders.remove.v1",
+        "title": "Remove an order from Tasks",
+        "description": "Deletes one order from Tasks. The answer holds what was removed.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The order: its id from com.acme.tasks.orders.list.v1, or its exact what when only one has it"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "removed": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "customer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "customerName": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "destructive",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.orders.import.v1",
+        "title": "Bring many orders into Tasks",
+        "description": "Keeps up to 500 orders in one call: for a list or a spreadsheet, instead of adding them one by one. A record that does not fit is left out and said in \"problems\", with its place in the list.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "what": {
+                    "description": "What"
+                  },
+                  "customer": {
+                    "description": "Customer: the exact name of a customer, or its id"
+                  },
+                  "price": {
+                    "description": "Price: a number"
+                  }
+                }
+              },
+              "description": "The orders"
+            },
+            "match": {
+              "type": "string",
+              "enum": [
+                "what",
+                "customer",
+                "price"
+              ],
+              "description": "The field that says a order is here already. Such a one is changed, not added again. Without it, all are added"
+            }
+          },
+          "required": [
+            "records"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "integer"
+            },
+            "updated": {
+              "type": "integer"
+            },
+            "skipped": {
+              "type": "integer",
+              "description": "Already here with the same values"
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "row": {
+                    "type": "integer",
+                    "description": "Its place in the list, from 1"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "local",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.customers.change-shared.v1",
+        "title": "Add or change a customer shared in Tasks",
+        "description": "Only while the customers are shared with the workspace. Everyone in it sees the change. With an id it changes the fields given; without one it adds a new customer.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The customer: its id from com.acme.tasks.customers.list.v1, or its exact name when only one has it"
+            },
+            "name": {
+              "type": "string",
+              "description": "Name"
+            },
+            "email": {
+              "type": "string",
+              "description": "Email: an email address"
+            },
+            "since": {
+              "type": "string",
+              "format": "date",
+              "description": "Since: a date, YYYY-MM-DD"
+            },
+            "stage": {
+              "type": "string",
+              "enum": [
+                "New",
+                "Regular"
+              ],
+              "description": "Stage"
+            }
+          },
+          "additionalProperties": false,
+          "x-order": [
+            "name",
+            "email",
+            "since",
+            "stage"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stage": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "external",
+        "handler": "ui",
+        "view": "main"
+      },
+      {
+        "id": "com.acme.tasks.customers.remove-shared.v1",
+        "title": "Remove a customer shared in Tasks",
+        "description": "Only while the customers are shared with the workspace. It is deleted for everyone in it. The answer holds what was removed.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The customer: its id from com.acme.tasks.customers.list.v1, or its exact name when only one has it"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "removed": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stage": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "destructive",
+        "handler": "ui",
+        "view": "main"
+      },
+      {
+        "id": "com.acme.tasks.orders.change-shared.v1",
+        "title": "Add or change an order shared in Tasks",
+        "description": "Only while the orders are shared with the workspace. Everyone in it sees the change. With an id it changes the fields given; without one it adds a new order.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The order: its id from com.acme.tasks.orders.list.v1, or its exact what when only one has it"
+            },
+            "what": {
+              "type": "string",
+              "description": "What"
+            },
+            "customer": {
+              "type": "string",
+              "description": "Customer: the exact name of a customer, or its id"
+            },
+            "price": {
+              "type": "number",
+              "description": "Price"
+            }
+          },
+          "additionalProperties": false,
+          "x-order": [
+            "what",
+            "customer",
+            "price"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "customer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "customerName": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "external",
+        "handler": "ui",
+        "view": "main"
+      },
+      {
+        "id": "com.acme.tasks.orders.remove-shared.v1",
+        "title": "Remove an order shared in Tasks",
+        "description": "Only while the orders are shared with the workspace. It is deleted for everyone in it. The answer holds what was removed.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "The order: its id from com.acme.tasks.orders.list.v1, or its exact what when only one has it"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "removed": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "customer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "customerName": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "sideEffect": "destructive",
+        "handler": "ui",
+        "view": "main"
+      },
+      {
+        "id": "com.acme.tasks.launcher.records.v1",
+        "title": "Find in Tasks",
+        "description": "Answers Mini's own launcher and search with the customers, orders of Tasks. To read them, use the list actions.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Words to look for in any field"
+            },
+            "table": {
+              "type": "string",
+              "enum": [
+                "customers",
+                "orders"
+              ],
+              "description": "Only these. Without it: all of them"
+            },
+            "cursor": {
+              "type": "string",
+              "maxLength": 12,
+              "description": "The next page, as the last answer gave it"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object"
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      }
+    ],
+    "launcher": {
+      "commands": [
+        {
+          "id": "search-customers",
+          "title": "Search customers",
+          "icon": "search",
+          "keywords": [
+            "find customer"
+          ],
+          "mode": "screen",
+          "action": "com.acme.tasks.launcher.records.v1",
+          "input": {
+            "table": "customers"
+          }
+        },
+        {
+          "id": "add-customers",
+          "title": "Add a customer",
+          "icon": "plus",
+          "keywords": [
+            "new customer",
+            "create customer"
+          ],
+          "mode": "run",
+          "action": "com.acme.tasks.customers.add.v1"
+        },
+        {
+          "id": "search-orders",
+          "title": "Search orders",
+          "icon": "search",
+          "keywords": [
+            "find order"
+          ],
+          "mode": "screen",
+          "action": "com.acme.tasks.launcher.records.v1",
+          "input": {
+            "table": "orders"
+          }
+        },
+        {
+          "id": "add-orders",
+          "title": "Add an order",
+          "icon": "plus",
+          "keywords": [
+            "new order",
+            "create order"
+          ],
+          "mode": "run",
+          "action": "com.acme.tasks.orders.add.v1",
+          "arguments": [
+            {
+              "name": "what",
+              "title": "What",
+              "required": true
+            },
+            {
+              "name": "price",
+              "title": "Price"
+            }
+          ]
+        }
+      ],
+      "search": {
+        "action": "com.acme.tasks.launcher.records.v1",
+        "title": "Tasks"
+      }
+    },
+    "capabilities": [
+      {
+        "id": "storage.kv",
+        "reason": "Keep your settings and what you add."
+      }
+    ],
+    "roles": [
+      "desktop",
+      "server"
+    ],
+    "minHost": "0.1.0"
   }
 }

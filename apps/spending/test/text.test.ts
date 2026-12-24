@@ -103,6 +103,27 @@ describe("the entry line", () => {
     expect(line("Rs 1,200.50 Bigbasket", INR)).toBe("1200.5|Bigbasket|2026-12-24");
     expect(line("120 rsvp gift", INR)).toBe("120|rsvp gift|2026-12-24");
   });
+  it("takes a small count in front for what was bought, where hardly anything costs so little", () => {
+    expect(line("2 coffees 340", INR)).toBe("340|2 coffees|2026-12-24");
+    expect(line("3 samosas 60 yesterday", INR)).toBe("60|3 samosas|2026-12-23");
+    expect(line("2 ramen 1800", JPY)).toBe("1800|2 ramen|2026-12-24");
+    expect(line("12 bus 42", INR)).toBe("12|bus 42|2026-12-24");
+    expect(line("₹5 parking 42", INR)).toBe("5|parking 42|2026-12-24");
+    expect(line("2.50 bus 42", INR)).toBe("2.5|bus 42|2026-12-24");
+    expect(line("2 coffees 340", USD)).toBe("2|coffees 340|2026-12-24");
+  });
+  it("asks for the whole amount instead of taking 2 lakh for 2", () => {
+    for (const t of ["2 lakh car", "1.5 lakh deposit", "car 2 lakhs", "3 lac", "₹2 crore flat", "5 thousand sofa", "1.5k shoes", "shoes 2K", "₹3k"]) expect(line(t, INR), t).toBe("Write the whole amount in figures, like 150000.");
+    expect(readMoney("2 lakh", INR)).toEqual({ help: "Write the whole amount in figures, like 150000." });
+    expect(line("500 10k run", INR)).toBe("500|10k run|2026-12-24");
+    expect(line("900 crocs", INR)).toBe("900|crocs|2026-12-24");
+  });
+  it("knows money that came back by its words", () => {
+    const back = (t: string) => { const r = readEntry(t, INR, TODAY); return r.ok && r.back; };
+    expect(["500 refund shoes", "Refunded 500", "80 cashback yesterday", "500 money back"].map(back)).toEqual([true, true, true, true]);
+    expect(["500 shoes", "500 non-refundable ticket"].map(back)).toEqual([false, false]);
+    expect(line("-500 shoes", INR)).toBe("Leave out the plus or minus. For money back, write refund, like 500 refund shoes.");
+  });
   it("reads single letters only when they touch the number", () => {
     const ZAR: Cash = { code: "ZAR", scale: 2 };
     expect(line("R120 petrol", ZAR)).toBe("120|petrol|2026-12-24");

@@ -84,7 +84,7 @@ export const scenarios: Scenario[] = [
     expect(r.run.bgTasks?.[0]).toMatchObject({ state: "killed", tail: "progress" });
   } },
   { name: "background / persisted task lost after host reload", run: async e => {
-    const p = Object.assign(new FakePlatform({ script: [[tool("start", "bash_background", { command: "worker" }), done("tool_use")], [text("Started"), done()]] }), {
+    const p = Object.assign(new FakePlatform({ script: [[tool("start", "bash_background", { command: "worker" }), done("tool_use")], [text("Started"), done()], [text("Started, and it keeps running"), done()]] }), {
       bgStart: async () => ({ taskId: "bg-lost" }), bgStatus: async () => ({ state: "running" as const, startedAt: 1 }),
       bgRead: async () => ({ data: "", cursor: 0, truncatedBefore: false }),
     });

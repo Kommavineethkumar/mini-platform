@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { BG_SPECS, execBg, pollBg } from "../src/core/bg-tasks";
+import { BG_SPECS, bgOperation, execBg, pollBg } from "../src/core/bg-tasks";
 import { prepareToolCall, virtualActionId } from "../src/core/gate";
-import { runTurn } from "../src/core/loop";
+import { runTurn, virtualApprovalPrompt } from "../src/core/loop";
 import type { AgentPlatform, Run } from "../src/core/types";
 import { FakePlatform, done, opts, tool } from "./fake";
 
@@ -67,4 +67,21 @@ it("routes model background calls through the permission gate", async () => {
   const p = Object.assign(new FakePlatform({ script: [[tool("b", "bash_background", { command: "sh" }), done("tool_use")], [done()]] }), { bgStart: vi.fn(async () => ({ taskId: "x" })) });
   await runTurn(p, { text: "go", options: opts({ mode: "read" }) });
   expect(p.bgStart).not.toHaveBeenCalled();
+});
+it("holds a background command in unless the model asks for more, and refuses a reach it does not know", async () => {
+  const { p, run } = await fixture();
+  const start = vi.fn(async (_input: unknown) => ({ taskId: "bg-9" }));
+  Object.assign(p, { bgStart: start });
+  await execBg(p, run, "bash_background", { command: "sh" });
+  await execBg(p, run, "bash_background", { command: "sh", access: "internet" });
+  await execBg(p, run, "bash_background", { command: "sh", access: "computer" });
+  expect(start.mock.calls.map(([i]) => bgOperation(i as Parameters<typeof bgOperation>[0]).op)).toEqual(["startClosed", "startOnline", "start"]);
+  await expect(execBg(p, run, "bash_background", { command: "sh", access: "everything" })).rejects.toThrow("access must be one of");
+  expect(start).toHaveBeenCalledTimes(3);
+  // The host is told how far by the operation, so a rule for one never covers another; nothing else is passed on.
+  expect(bgOperation({ command: "sh", access: "closed" })).toEqual({ op: "startClosed", input: { command: "sh" } });
+});
+it("tells the person how far a background command reaches", () => {
+  const ask = (access?: string) => virtualApprovalPrompt("bash_background", { command: "npm", args: ["test"], ...(access ? { access } : {}) });
+  expect([ask(), ask("internet"), ask("computer")]).toEqual(["Run in the background: npm test?", "Run in the background, with the internet: npm test?", "Run in the background, with full access to this computer: npm test?"]);
 });

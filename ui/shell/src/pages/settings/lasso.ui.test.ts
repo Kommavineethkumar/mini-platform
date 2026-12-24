@@ -59,3 +59,11 @@ it("opens the editor on Add shortcut and keeps Save enabled for the starting sho
   click("Save");
   expect(last().actions.length).toBe(lassoPrefs.value.actions.length + 1);
 });
+
+it("lists Add to People like the other built-ins: what it does in plain words, and a switch of its own", () => {
+  const row = btn("More for Add to People")?.closest(".set-row");
+  expect(row?.textContent).toContain("Built-in");
+  expect(row?.textContent).toContain("Shows when the text has an email address or a phone number, and People is on.");
+  click("Add to People enabled");
+  expect((last().actions.find((a) => a.id === "add-person") as { enabled?: boolean } | undefined)?.enabled).toBe(false);
+});

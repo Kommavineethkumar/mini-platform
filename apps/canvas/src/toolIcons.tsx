@@ -18,6 +18,15 @@ const PATHS: Record<ToolEntry["value"], JSX.Element> = {
   connector: <path d="M2.5 13.5l11-11M9 2.5h4.5V7" />,
 };
 
+/** A lock standing open, for what can be locked and for unlocking: the kit's closed lock with its shackle let go. */
+export function OpenLock({ size = 14 }: { size?: number }) {
+  return (
+    <svg class="open-lock" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+      <rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 9.6-2" />
+    </svg>
+  );
+}
+
 /** The glyph of a tool, 16 px square; of a kind this build does not know, a dashed box, as the board draws it. */
 export function ToolIcon({ tool }: { tool: ToolEntry["value"] | (string & {}) }) {
   return (

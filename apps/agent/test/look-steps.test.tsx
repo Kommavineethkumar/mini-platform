@@ -130,10 +130,10 @@ describe("the block's head line", () => {
     render(null, root);
     toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2" }, { ...sub, id: "d3" }], "done");
     // No "3 steps" before the kinds (it would only say their sum again), and no comma beside the dots.
-    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 file · 2 sub-tasks");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 note · 2 sub-tasks");
     render(null, root);
     toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2", status: "error", error: "No." }], "done");
-    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 file · 1 sub-task · 1 failed");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 note · 1 sub-task · 1 failed");
     // The pieces sit in one line of text: no flex gap adds to the space before a separator.
     expect([...(toggle.querySelector(".steps-sum")?.children ?? [])].map((el) => el.className)).toEqual(["steps-label", "steps-failed"]);
   });
@@ -143,7 +143,7 @@ describe("the block's head line", () => {
     const other = (id: string) => step({ id, action: "weather.now.v1", title: "Weather" });
     expect(headFamilies([other("a"), other("b")])).toBe("2 steps");
     expect(headFamilies([other("a")])).toBe("1 step");
-    expect(headFamilies([step({ id: "r", action: "notes.read.v1" }), other("a")])).toBe("1 file · 1 other step");
+    expect(headFamilies([step({ id: "r", action: "notes.read.v1" }), other("a")])).toBe("1 note · 1 other step");
   });
 
   it("names reads in the words of the row under it: the head and Explored agree", async () => {
@@ -154,7 +154,7 @@ describe("the block's head line", () => {
     expect(root.querySelector(".explore-head .t")?.textContent).toMatch(/^Explored 2 searches/);
     render(null, root);
     const mixed = [step({ id: "f", action: "notes.read.v1" }), step({ id: "q", action: "notes.search.v1" }), step({ id: "p", action: "browser.read.v1" }), step({ id: "e", action: "notes.create.v1" })];
-    expect(headFamilies(mixed)).toBe("1 file · 1 search · Looked at 1 page · 1 edit");
+    expect(headFamilies(mixed)).toBe("1 note · 1 search · Looked at 1 page · 1 edit");
   });
 
   it("keeps the same words in a narrow block: no rule hides the kinds or a fan-out child's task", () => {

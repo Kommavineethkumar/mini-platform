@@ -100,7 +100,7 @@ const n = (count: number, one: string, many: string) => `${count} ${count === 1 
 export function importWords(s: ImportSummary): string {
   if (s.stopped === "too_long") return "That is too long to read at once. Paste it in parts.";
   if (s.stopped === "empty") return "Nothing in that looked like a note to keep. Paste one note per line.";
-  const out: string[] = [s.added > 0 ? `Added ${n(s.added, "note", "notes")} to Suggested. Check each one before Mini keeps it.` : "Nothing new was added."];
+  const out: string[] = [s.added > 0 ? `Added ${n(s.added, "note", "notes")} under To check. Look at each one before Mini keeps it.` : "Nothing new was added."];
   const l = s.leftOut;
   const left: string[] = [];
   if (s.already) left.push(`${s.already} already in Memory`);

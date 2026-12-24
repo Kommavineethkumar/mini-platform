@@ -21,3 +21,5 @@ export async function bytesModel(bytes: Uint8Array) {
   const doc = await pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: false, verbosity: 0, useWorkerFetch: false, disableFontFace: true }).promise;
   return { doc, model: await extractModel(doc) };
 }
+export const openBytes = (bytes: Uint8Array): Promise<PdfDocument> =>
+  pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, enableXfa: false, useSystemFonts: false, verbosity: 0, useWorkerFetch: false, disableFontFace: true }).promise;

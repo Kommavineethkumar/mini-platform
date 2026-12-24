@@ -3,13 +3,14 @@
 // running. The rules are state/closeAsk.ts. Loaded on the press (frame/closeMain.ts), so the frame's chunk keeps its graph.
 import { api } from "../api/client";
 import { backgroundOf, type BackgroundInfo } from "../state/backgroundLogic";
-import { closeOrAsk } from "../state/closeAsk";
+import { closeOrAsk, closeQuestion, closeQuits } from "../state/closeAsk";
 import { activityNow } from "../state/islandActivities";
 import { presented } from "../state/islandPresented";
 import { runsFrom } from "../state/pointerTail";
 import { runningWorkFrom } from "../state/quitAsk";
 import { entries } from "../state/sidebar";
-import { confirmDlg, isRuntimeWindow, peerWindows } from "../state/store";
+import { askUnsaved, confirmDlg, isRuntimeWindow, peerWindows } from "../state/store";
+import { unsavedViews } from "../state/unsaved";
 import { closeThisWindow, isDesktop } from "../state/popWindows";
 
 /** How long the close waits for `GET /api/v1/background` before it closes without asking. */
@@ -24,9 +25,12 @@ async function readBackground(): Promise<BackgroundInfo | null> {
 export async function closeWindowOrAsk(close: () => void = closeThisWindow): Promise<"closed" | "asked"> {
   if (isRuntimeWindow || !isDesktop()) { close(); return "closed"; }
   const work = runningWorkFrom(presented(), runsFrom(entries.peek()), activityNow.peek());
-  if (!work.length) { close(); return "closed"; }
-  const background = await readBackground();
-  return closeOrAsk(work, { isMain: true, background, otherWindows: peerWindows.peek().length }, close, (q) => {
+  if (!work.length && !unsavedViews.peek().size) { close(); return "closed"; }
+  const facts = { isMain: true, background: await readBackground(), otherWindows: peerWindows.peek().length };
+  // Hidden, the window keeps its pages and what is in them. Whether it hides is not always known: then it asks too.
+  const quits = closeQuits(facts);
+  if (quits !== false && askUnsaved(quits ? "quit" : "window", close, { also: quits ? closeQuestion(work) : null })) return "asked";
+  return closeOrAsk(work, facts, close, (q) => {
     confirmDlg.value = { title: q.title, body: q.body, list: q.list, confirm: q.confirm, danger: q.danger, run: close };
   });
 }

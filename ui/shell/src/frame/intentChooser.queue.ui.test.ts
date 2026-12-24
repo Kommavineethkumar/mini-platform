@@ -42,7 +42,7 @@ const key = (name: string, opts: KeyboardEventInit = {}) => act(async () => {
 });
 /** The keyboard is in the chooser's one field, and the row it is on is told by its id. */
 const active = () => { const f = document.activeElement; return f?.getAttribute("role") === "combobox" ? root.querySelector(`#${f.getAttribute("aria-activedescendant")}`) : null; };
-const send = (id: string, title: string) => onIntentSend(origin, { id, intent: "share.url", choose: true, data: { title, url: `https://fixture.invalid/${id}` } });
+const send = (id: string, title: string) => onIntentSend(origin, { id, intent: "share.url", choose: false, data: { title, url: `https://fixture.invalid/${id}` } });
 
 it("Escape cancels only the first share; the queued share starts with fresh choice and focus", async () => {
   const first = send("first", "First reference");

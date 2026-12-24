@@ -141,7 +141,7 @@ describe("keyboard on cards", () => {
     const stops = [...root.querySelectorAll<HTMLElement>(".card")].filter(c => c.tabIndex === 0).map(c => must(c.querySelector(".card-text"), "card text").textContent);
     expect(stops).toEqual(["First idea", "Short one"]);
     expect(card("Second idea").tabIndex).toBe(-1);
-    expect(card("First idea").title).toBe("Arrow keys move between cards. V votes, E edits, L labels, 1 to 3 pick the lane");
+    expect(card("First idea").title).toBe("Arrow keys move between cards. V votes, E edits, L labels, X selects, 1 to 3 pick the lane");
   });
 
   it("moves down and up within a lane, and the Tab stop follows", async () => {
@@ -313,7 +313,7 @@ describe("keyboard on cards", () => {
     await act(() => { card("First idea").blur(); });
     await focus(card("First idea"));
     expect(line()?.textContent).toBe(CARD_KEYS);
-    expect(CARD_KEYS).toBe("Arrow keys move between cards. V votes, E edits, L labels, 1 to 3 pick the lane");
+    expect(CARD_KEYS).toBe("Arrow keys move between cards. V votes, E edits, L labels, X selects, 1 to 3 pick the lane");
     await act(() => { document.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(line()).toBeNull();
   });

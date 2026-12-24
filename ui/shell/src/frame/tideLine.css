@@ -23,19 +23,19 @@
 .tide-count:hover, .tide.open .tide-count { color: var(--ink); }
 /* Urgency (TideLine.tsx `tideTone`): the count, and the line under it, take the tone of the most urgent missed notice. */
 .tide[data-tone="act"] .tide-count { color: var(--accent-text); }
-.tide[data-tone="warn"] .tide-count { color: var(--danger); }
+.tide[data-tone="warn"] .tide-count { color: var(--danger-ink); }
 .tide[data-tone="warn"] .tide-line { background: color-mix(in srgb, var(--danger) 55%, transparent); }
 .tide-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .tide-tray {
-  position: absolute; left: 50%; bottom: calc(var(--tide-h) + var(--hit-sm) + var(--sp-1)); transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: calc(var(--tide-h) + var(--hit-sm) + var(--sp-1)); translate: -50%; /* not transform: the box cut from a live page for it reads a transform as an entrance */
   box-sizing: border-box; width: min(380px, calc(100vw - 32px)); max-height: min(420px, calc(60 * var(--dvh))); overflow-y: auto; pointer-events: auto;
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2);
   border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   animation: mini-fade var(--dur-base) var(--ease);
 }
 /* Above the count when that is in the footer, from the sidebar's own side of the window. */
-.tide[data-foot] .tide-tray { left: auto; inset-inline-start: var(--sp-2); bottom: calc(var(--tide-foot) + var(--hit-sm)); transform: none; }
+.tide[data-foot] .tide-tray { left: auto; inset-inline-start: var(--sp-2); bottom: calc(var(--tide-foot) + var(--hit-sm)); translate: none; }
 .tide-tray:focus { outline: none; }
 /* Until the native pages under it have made way (TideLine.tsx), so it is never seen behind one. */
 .tide-tray[data-waiting] { visibility: hidden; }
@@ -46,7 +46,7 @@
 .tide-ic { display: flex; flex: none; color: var(--muted); }
 .tide-item.warn .tide-ic { color: var(--danger); }
 .tide-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.tide-text { color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+.tide-text { color: var(--ink); line-height: var(--lh); overflow-wrap: anywhere; }
 .tide-when, .tide-why { color: var(--muted); font-size: var(--fs-meta); }
 .tide-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tide-x, .tide-keep { flex: none; width: var(--hit-sm); height: var(--hit-sm); color: var(--muted); }

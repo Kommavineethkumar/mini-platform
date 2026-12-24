@@ -209,7 +209,7 @@ describe("a session started from a sketch", () => {
   it("offers a review with no cards, keeps the sketch, and shows it open in the session", async () => {
     const { sessions, session } = await mount();
     await send(arrival());
-    expect(dialog()?.querySelector('[aria-selected="true"]')?.textContent).toBe("Review");
+    expect(dialog()?.querySelector('[aria-checked="true"]')?.textContent).toBe("Review");
     expect(dialog()?.querySelector(".offer-count")?.textContent).toBe("The session starts with no cards. Creative tries to add the sketch from Canvas separately.");
     expect(session.update).not.toHaveBeenCalled();
     await start();

@@ -92,9 +92,13 @@ it("points the message box at the suggestion Enter takes, and at none while the 
 
 it("names the model button by the words on it", async () => {
   const c = await setup();
+  const picker = () => [...root.querySelectorAll('button[aria-haspopup="dialog"]')].find((x) => x.getAttribute("aria-label")?.startsWith("Model:"));
+  await act(() => c.set({ models: [{ alias: "large", ref: "a/large", name: "Large", provider: "a" }], model: "large" } as never));
+  expect(picker()?.getAttribute("aria-label")).toContain(must(must(picker()).querySelector(".pick-label")).textContent);
+  // With no model there is nothing to pick: the button's own words are its name, and say what a press does.
   await act(() => c.set({ models: [], model: "" } as never));
-  const b = [...root.querySelectorAll('button[aria-haspopup="dialog"]')].find((x) => x.getAttribute("aria-label")?.startsWith("Model:"));
-  expect(b?.getAttribute("aria-label")).toContain(must(must(b).querySelector(".pick-label")).textContent);
+  expect(picker()).toBeUndefined();
+  expect([...root.querySelectorAll("button")].filter((x) => x.textContent?.trim() === "Connect a model").length).toBeGreaterThan(0);
 });
 
 it("says on a run's own page what the run comes to", async () => {

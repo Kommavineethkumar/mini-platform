@@ -6,7 +6,10 @@
 import { Button, Icon, LinkButton, Pill, Spinner, ago } from "@mini/kit";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
+import { AfterChanges } from "../afterChanges";
+import { UseAnswer } from "../answerBack";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
 import { reviewRequest } from "../askBridge";
@@ -15,6 +18,7 @@ import { starterLive } from "../bots/startedWork";
 import { botName } from "../bots/Thread";
 import { answeredLine, childRequest, shownRunStatus, type ChildRequest } from "../childRequests";
 import { dur } from "../common";
+import { ReplyWithTable } from "../CompareCard";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
@@ -234,7 +238,7 @@ export function Activity({ c, run, open: shown, onOpen, omit }: { c: Controller;
       {others.length ? (
         <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${now} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
           {inner}
-          <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+          <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
         </button>
       ) : (
         <div class="pn-act-line">{inner}</div>
@@ -263,7 +267,8 @@ export function ReplyBy({ s, conv, live }: { s: UiState; conv: Conversation | un
 export function StreamingReply({ c, run }: { c: Controller; run: Run }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => (typeof c.subscribeRun === "function" ? c.subscribeRun(run.id, () => redraw(undefined)) : undefined), [c, run.id]);
-  const text = liveReply(c.state?.runs?.[run.id] ?? run);
+  const now = c.state?.runs?.[run.id] ?? run;
+  const text = now.comparing ? withoutBlock(liveReply(now), true) : liveReply(now);
   const shown = useFlowedText(text, true);
   if (!text) return null;
   return <div class="msg-agent pn-reply" data-live=""><Markdown text={shown} caret /></div>;
@@ -368,7 +373,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       {writing && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {writing && <StreamingReply c={c} run={run} />}
       {pieces.map((p, i) => ("text" in p
-        ? <div key={i} class="msg-agent pn-reply"><Markdown text={p.text} /></div>
+        ? <div key={i} class="msg-agent pn-reply"><ReplyWithTable run={run} text={run.comparing ? withoutBlock(p.text, false) : p.text} c={c} words={(t) => <Markdown text={t} />} /></div>
         : <Fragment key={p.stepId}><Answered lines={answered.get(p.stepId)} />{p.stepId === agentAt && used}</Fragment>))}
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
@@ -421,7 +426,7 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
         {/* How long it took is read out; on screen it waits for the opened turn's activity line, at every width. */}
         {took && <span class="pn-past-dur visually-hidden">Took {took}</span>}
         <time class="pn-past-at num" dateTime={new Date(turn.at).toISOString()}>{ago(turn.at)}</time>
-        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+        <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-past-body">
@@ -517,7 +522,7 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
         <Icon name="shield" size={12} />
         <span class="pn-allowed-t">Allowed for this task</span>
         <span class="pn-allowed-n num">{n ? n : "Nothing extra"}</span>
-        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+        <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-allowed-body">
@@ -590,6 +595,8 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
+      <AfterChanges c={c} s={s} runIds={current.runIds} />
+      <UseAnswer c={c} s={s} runIds={current.runIds} />
       {!inTurn && handoff}
       {run && <AllowedLine c={c} run={run} request={waiting?.request ?? child?.step.request ?? leftOpen} />}
       {leftOpen && (

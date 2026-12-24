@@ -1,7 +1,8 @@
 // The app's one screen: the entry line, a month (its numbers and its entries), and search in place of the month. App holds
 // what is on screen; every change goes through the worker's actions, and what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
-import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack } from "@mini/kit";
+import { Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, ToastStack, useKeepFocus } from "@mini/kit";
+import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
 import { MONTH_MAX } from "./book";
@@ -14,10 +15,11 @@ import { EntryList } from "./EntryList";
 import { ImportDialog } from "./ImportDialog";
 import { entriesWord } from "./importPlan";
 import { MonthSide } from "./MonthSide";
+import { Figures, useSettled } from "./motion";
 import { SearchView } from "./SearchView";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
 import { starters } from "./money";
-import { moneyIn } from "./viewMoney";
+import { moneyIn, spokenMoney } from "./viewMoney";
 
 /** How long a message with a way back stays. */
 const TOAST_MS = 8000;
@@ -55,6 +57,13 @@ function useToday(): string {
   return today;
 }
 
+/** What stands under the entry line. A button that goes or turns off (a month with none before it, "This month") hands the keyboard to the
+ *  nearest one left. A part of its own, so that `box` is there from its first render. */
+function Under({ box, children }: { box: RefObject<HTMLDivElement>; children: ComponentChildren }) {
+  useKeepFocus(box);
+  return <div ref={box}>{children}</div>;
+}
+
 export function App() {
   const today = useToday();
   const [chosen, setChosen] = useState<string | null>(null);
@@ -71,6 +80,7 @@ export function App() {
   const [asked, setAsked] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [told, setTold] = useState<Told | null>(null);
+  const [said, setSaid] = useState("");
   const messages = useRef(0);
   const line = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLSpanElement>(null);
@@ -131,6 +141,14 @@ export function App() {
   const total = data && money ? money.say(minorOf(data.total, money)) : null;
   useEffect(() => { mini.ui.setTitle("Spending", total && data?.count ? `${total} in ${monthName(data.month, today)}` : undefined); }, [total, data?.count, data?.month, today]);
 
+  // The same words can be said again after the next panel.
+  useEffect(() => { if (panel) setSaid(""); }, [panel]);
+
+  const blank = setup?.months.length === 0;
+  const only = filter !== null && data?.byCategory.some((c) => c.name === filter && c.count > 0) ? filter : null;
+  const whole = useRef<HTMLDivElement>(null), monthBox = useRef<HTMLDivElement>(null), entriesBox = useRef<HTMLDivElement>(null);
+  useSettled({ mode: !setup || !data ? "" : searching ? "search" : blank ? "first" : "month", month: data ? `${data.month} ${data.count > 0}` : "", filter: only ?? "" }, whole, monthBox, entriesBox);
+
   if (!setup || !data || !money) {
     return (
       <main class="page mini-root" aria-busy={!error}><div class="column">
@@ -145,12 +163,12 @@ export function App() {
   const showMonth = (m: string): void => { setChosen(m === thisMonth ? null : m); setFilter(null); setNewest(null); };
   const amountOf = (e: EntryOut): string => money.say(minorOf(e.amount, money));
   const desk: Desk = {
-    setup, money, today, tell, fail, refresh, edit: setEditing,
+    setup, money, today, tell, say: setSaid, fail, refresh, edit: setEditing,
     remove: (e) => {
       spending.call("spending.delete.v1", { id: e.id }).then((r) => { tell(`Deleted ${amountOf(e)}${e.what ? ` for ${e.what}` : ` in ${e.category}`}.`, r.undo); return refresh(); }, fail);
     },
     again: (e) => {
-      spending.call("spending.add.v1", { amount: e.amount, what: e.what, category: e.category, moneyBack: e.moneyBack, ...(e.note ? { note: e.note } : {}) }).then((r) => {
+      spending.call("spending.add.v1", { amount: e.amount, what: e.what, ...(setup.categories.some((c) => c.hidden && c.name === e.category) ? {} : { category: e.category }), moneyBack: e.moneyBack, ...(e.note ? { note: e.note } : {}) }).then((r) => {
         tell(`Added ${amountOf(e)} for ${nameOf(e)} again, today.`, r.undo, month === thisMonth ? undefined : { label: "Show this month", run: () => showMonth(thisMonth) });
         setNewest(r.entry.id);
         return refresh();
@@ -175,11 +193,9 @@ export function App() {
   const closeSearch = (): void => { setSearching(false); setTimeout(() => searchButton.current?.querySelector("button")?.focus(), 0); };
   const pick = (run: () => void) => (): void => { setMenu(null); run(); };
 
-  const blank = setup.months.length === 0;
   const oldest = setup.months[setup.months.length - 1] ?? thisMonth, latest = setup.months[0] && setup.months[0] > thisMonth ? setup.months[0] : thisMonth;
-  const only = filter !== null && data.byCategory.some((c) => c.name === filter && c.count > 0) ? filter : null;
   const entries = only ? data.entries.filter((e) => e.category === only) : data.entries;
-  const onlySum = only ? money.say(entries.reduce((n, e) => n + signedOf(e, money), 0)) : "";
+  const onlyMinor = entries.reduce((n, e) => n + signedOf(e, money), 0), onlySum = only ? money.say(onlyMinor) : "", onlySaid = spokenMoney(money, onlyMinor);
 
   const more = <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 4 }); }} />;
   return (
@@ -187,6 +203,8 @@ export function App() {
       <h1 class="sr-only">Spending</h1>
       <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} showMonth={showMonth} onAdded={setNewest} />
       <ErrorNote error={error} />
+      <p class="sr-only" role="status">{only && !searching ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
+      <Under box={whole}>
       {searching ? <SearchView desk={desk} version={version} onClose={closeSearch} /> : blank ? (
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
           actions={starters(setup.currency.code).map((s) => <Chip key={s} onClick={() => { setText(s); line.current?.focus(); }}>{s}</Chip>)}>
@@ -204,17 +222,18 @@ export function App() {
             <span ref={searchButton}><IconButton icon="search" label="Search all months" onClick={() => setSearching(true)} /></span>
             {more}
           </div>
-          <div class="month">
+          <div ref={monthBox} class="month">
             {(data.count > 0 || (data.limit !== null && month === thisMonth)) && <MonthSide desk={desk} data={data} filter={only} setFilter={setFilter} />}
-            <div class="list">
-              {only && <p class="filter-line"><Chip pressed onRemove={() => setFilter(null)} removeLabel="Show all categories">{only}</Chip> <span class="muted num">{`${entriesWord(entries.length)}, ${onlySum}`}</span></p>}
+            <div ref={entriesBox} class="list">
+              {only && <p class="filter-line"><Chip pressed onRemove={() => setFilter(null)} removeLabel="Show all categories">{only}</Chip> <span class="muted num"><Figures key={`${data.month} ${only}`} text={`${entriesWord(entries.length)}, ${onlySum}`} /></span></p>}
               {data.count > 0
-                ? <EntryList key={`${month} ${only ?? ""}`} desk={desk} entries={entries} newest={newest} plainCategory={only !== null} />
+                ? <EntryList key={`${data.month} ${only ?? ""}`} desk={desk} entries={entries} newest={newest} plainCategory={only !== null} />
                 : <EmptyPanel size="compact" icon="note" title={`Nothing written down in ${monthName(month, today)}`} body={month === thisMonth ? "Type an amount and what it was for in the line at the top." : undefined} />}
             </div>
           </div>
         </>
       )}
+      </Under>
 
       {menu && (
         <Popover label="More" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>

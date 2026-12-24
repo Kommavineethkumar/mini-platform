@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // "Change it by pointing" (settings.html#point): the hub's Top band panel and its pane names. Pointing at the whole top bar now lists
-// what shows in it first (Search entry, Relay chip, Voice button), as the hub's band panel does, not only on its inner controls. With
+// what shows in it first (Search button, Remote access button, Voice button), as the hub's band panel does, not only on its inner controls. With
 // pointing alone each row only opens Settings on its row; with Change it in place (labs.pointlive) each is an On and Off control with
 // Undo. And a pane's parts are named by the pane, as the hub names them ("Notes pane", "Notes pane header"), with two panes of one app
 // told apart by their number in reading order ("Notes pane 2").
@@ -87,7 +87,7 @@ afterEach(() => {
 });
 
 describe("the whole top bar lists what shows in it", () => {
-  it("leads with Search entry, Relay chip and Voice button, in the hub's order, then its look, and keeps to six", () => {
+  it("leads with Search button, Remote access button and Voice button, in the hub's order, then its look, and keeps to six", () => {
     const rows = must(PARTS["shell.topband"], "Top bar").settings.map((s) => s.row);
     expect(rows.slice(0, 3)).toEqual(["topbar-search", "topbar-relay", "topbar-voice"]);
     expect(rows).toContain("look");
@@ -132,7 +132,7 @@ describe("the whole top bar lists what shows in it", () => {
       act(() => { tab("topbar-relay", "Off").click(); });
       act(() => { stopPointing(); });
       const notice = must(kept().at(-1), "the notice");
-      expect(notice.text).toBe("Changed from pointing: Search entry and Relay chip.");
+      expect(notice.text).toBe("Changed from pointing: Search button and Remote access button.");
       act(() => { must(notice.onAction, "Undo")(); });
       await flush();
       expect(topbarSearchEntry.value).toBe(false);

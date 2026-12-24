@@ -10,6 +10,7 @@
 // 3. Anything left now was added; anything left from before was taken off (listed in the order it had).
 // So a button added above a renamed button reads as one added and one taken off: wrong guesses cost more than a missed rename.
 // The first look (nothing kept) marks nothing.
+import { onDevice } from "./kept";
 import { isScreenWords, type ScreenWords } from "./model";
 
 type Part = ScreenWords[number];
@@ -19,7 +20,7 @@ const KEY = (session: string) => `creative.screenPeek.seen.v1.${session}`;
 /** The screen this person last saw in the session on this device, read strictly; null for the first look (or no storage). */
 export function lastLooked(session: string): ScreenWords | null {
   try {
-    const raw = localStorage.getItem(KEY(session));
+    const raw = onDevice.getItem(KEY(session));
     if (raw === null || raw.length > 8000) return null;
     const v: unknown = JSON.parse(raw);
     return isScreenWords(v) ? v.map((p) => ({ k: p.k, t: p.t })) : null;
@@ -28,7 +29,7 @@ export function lastLooked(session: string): ScreenWords | null {
 
 /** Keeps `screen` as what this person last saw in the session (only its kinds and words). */
 export function markLooked(session: string, screen: ScreenWords): void {
-  try { localStorage.setItem(KEY(session), JSON.stringify(screen.map((p) => ({ k: p.k, t: p.t })))); } catch { /* no storage: every look is a first */ }
+  onDevice.setItem(KEY(session), JSON.stringify(screen.map((p) => ({ k: p.k, t: p.t }))));
 }
 
 /** What happened to one part now: added, renamed from `was`, or unchanged. */

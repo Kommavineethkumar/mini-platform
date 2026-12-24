@@ -1,13 +1,16 @@
 // The live sections of the menu bar popover, drawn from the glance model (state/glanceModel.ts). Each section draws
 // nothing when it has nothing. A press is sent to the main shell and the row waits for its answer.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ago, Chip, Icon, ListRow } from "@mini/kit";
-import type { GlanceAct, GlanceLine, GlanceModel, GlanceRequest, GlanceWidget } from "../../state/glanceModel";
+import { ago, Chip, Icon, ListRow, useCountdown } from "@mini/kit";
+import type { GlanceAct, GlanceActivity, GlanceLine, GlanceModel, GlanceRecent, GlanceRequest, GlanceWidget } from "../../state/glanceModel";
 import type { GlanceBot } from "../../state/glanceChat";
-import { menubarActivities } from "../../state/glanceModel";
+import { menubarActivities, widgetKey } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
 import { CLICK_GUARD_MS, UNDO_GLYPH } from "../../state/trustModel";
 import { StainHint } from "../common/StainHint";
+import { rowWhen } from "../../state/rowTime";
+import { visibleInterval } from "../../state/visibleInterval";
+import { UnfoldMark, Unfolded, unfoldedId } from "./WidgetUnfold";
 
 /**
  * The click-through guard (TRUST-SPEC 5.10, safety rule 11): a button that grants stays disabled for 500 ms after its row
@@ -138,18 +141,30 @@ export function NeedsYou({ model }: { model: GlanceModel }) {
 }
 
 /**
- * A running focus session's own line. It says how long was left when the session started and does not move, so where the Focus
- * widget's row says how long is left now, that row says it alone.
+ * A running focus session's own entry (`@island` from an older Focus, whose line does not move). Where the Focus widget's row says
+ * how long is left and has the same button, that row says it alone.
  */
-const FOCUS_ENTRY = "dev.mini.focus/@island";
+const FOCUS_ENTRIES: readonly string[] = ["dev.mini.focus/block", "dev.mini.focus/@island"];
 const activitiesOf = (m: GlanceModel, withRows?: boolean) => {
   const row = withRows && m.widgets.some((w) => w.appId === "dev.mini.focus" && w.widget === "active" && w.text);
-  return menubarActivities(m).shown.filter((a) => !row || a.ended || a.key !== FOCUS_ENTRY);
+  return menubarActivities(m).shown.filter((a) => !row || a.ended || !FOCUS_ENTRIES.includes(a.key));
 };
+
+/** The time left of one that counts down ("12 min left"), else its own second line, else whose it is. */
+const lineOf = (a: GlanceActivity, now: number): string =>
+  a.endsAt === undefined || a.ended ? a.subtitle ?? a.appName : a.endsAt - now <= 60_000 ? "Under a minute left" : `${Math.ceil((a.endsAt - now) / 60_000)} min left`;
+
+/** The time, for words that count minutes: looking twice a minute is enough, and nothing ticks when nothing `counts`. */
+function useMinutes(counts: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { if (!counts) return; setNow(Date.now()); return visibleInterval(() => setNow(Date.now()), 30_000); }, [counts]);
+  return now;
+}
 
 /** What is running besides the Agent's runs (a copy, a timer), as rows of Working now. */
 function Activities({ list }: { list: ReturnType<typeof activitiesOf> }) {
   const { busy, failed, run } = useActs();
+  const now = useMinutes(list.some((a) => a.endsAt !== undefined && !a.ended));
   return (
     <>
       {list.map((a) => (
@@ -158,7 +173,7 @@ function Activities({ list }: { list: ReturnType<typeof activitiesOf> }) {
             <span class="mb-act-ico" style={a.tint ? { color: `var(--${a.tint})` } : undefined}><Icon name={a.icon ?? "zap"} size={15} /></span>
             <span class="mb-act-text">
               <span class="ttl">{a.title}</span>
-              <span class="sub">{a.subtitle ?? a.appName}</span>
+              <span class="sub">{lineOf(a, now)}</span>
             </span>
           </button>
           {a.actions.length > 0 && (
@@ -211,6 +226,12 @@ export function WorkingNow({ model, withRows }: { model: GlanceModel; withRows?:
   );
 }
 
+/** "On now · 12 min left" while a session is on, else how long ago the row was left off. */
+function recentWhen(r: GlanceRecent, now: number): string {
+  const w = rowWhen(r, now), at = r.time?.end ?? r.at;
+  return w && w.phase !== "over" ? [w.words, w.left].filter(Boolean).join(" · ") : at === undefined ? "" : ago(at);
+}
+
 /**
  * Chats and sessions to go back to. One of the Agent's chats goes on right here (`onHere`); one that has to stay in the Agent (a bot's,
  * a private one) opens there instead, as does everything else.
@@ -228,16 +249,17 @@ export function PickUp({ model, onHere, onBot }: { model: GlanceModel; onHere: (
     if (r.ok) onHere(); else open({ recent: key });
   };
   const recent = model.recent ?? [];
+  const now = useMinutes(recent.some((r) => r.time));
   if (!recent.length) return null;
   return (
     <section class="mb-sec" aria-label="Pick up where you left off">
       <h2 class="mb-h">Pick up where you left off</h2>
       <div class="mb-rows">
-        {recent.map((r) => (
-          <button type="button" class="mb-row" key={r.key} aria-label={`${r.title}, ${r.appName}${r.at ? `, ${ago(r.at)}` : ""}`} aria-busy={going === r.key ? "true" : undefined} onClick={() => { void press(r.key, r.here); }}>
+        {recent.map((r) => ({ r, when: recentWhen(r, now) })).map(({ r, when }) => (
+          <button type="button" class="mb-row" key={r.key} aria-label={[r.title, r.appName, when].filter(Boolean).join(", ")} aria-busy={going === r.key ? "true" : undefined} onClick={() => { void press(r.key, r.here); }}>
             <Icon name={rowIcon(r.appId)} size={15} />
             <span class="t">{r.title}</span>
-            {r.at !== undefined && <span class="when num">{ago(r.at)}</span>}
+            {when && <span class="when num">{when}</span>}
           </button>
         ))}
       </div>
@@ -247,10 +269,14 @@ export function PickUp({ model, onHere, onBot }: { model: GlanceModel; onHere: (
 
 /**
  * A widget's row: its glance, and its one button beside it ("Pause"), which works without opening Mini. A press just after the button
- * became another one (Pause, now Resume) was meant for the one before it, so it is let go.
+ * became another one (Pause, now Resume) was meant for the one before it, so it is let go. A row with more under it (`opens`) opens in
+ * place, and folds when it is pressed again; any other opens its app.
  */
-function WidgetRow({ w, busy, failed, run }: { w: GlanceWidget; busy: boolean; failed?: string; run: (act: GlanceAct) => void }) {
+function WidgetRow({ w, model, opens, busy, failed, run }: { w: GlanceWidget; model: GlanceModel; opens: boolean; busy: boolean; failed?: string; run: (act: GlanceAct) => void }) {
+  const under = opens && model.unfolded && widgetKey(model.unfolded) === widgetKey(w) ? model.unfolded : undefined;
+  const more = opens ? { "aria-expanded": !!under, "aria-controls": under && unfoldedId(w), "data-unfolds": "", trail: <UnfoldMark open={!!under} /> } : {};
   const label = w.button?.label;
+  const { subtitle: text } = useCountdown({ subtitle: w.text, endsAt: w.endsAt });
   const seen = useRef({ label, at: 0 });
   if (seen.current.label !== label) seen.current = { label, at: Date.now() };
   const press = () => { if (w.button && Date.now() - seen.current.at >= CLICK_GUARD_MS) run({ kind: "widget", appId: w.appId, widget: w.widget, id: w.button.id, label: w.button.label }); };
@@ -259,7 +285,9 @@ function WidgetRow({ w, busy, failed, run }: { w: GlanceWidget; busy: boolean; f
     : label ? <button type="button" class="btn sm" aria-label={`${label}: ${w.title}`} disabled={busy} onClick={press}>{label}</button> : undefined;
   return (
     <>
-      <ListRow class="mb-wg" icon={rowIcon(w.appId)} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })} actions={button} />
+      <ListRow class="mb-wg" icon={rowIcon(w.appId)} title={w.title} meta={text} actions={button} {...more}
+        onClick={() => { if (opens) run({ kind: "unfold", appId: w.appId, widget: w.widget, on: !under }); else open({ appId: w.appId }); }} />
+      {under && <Unfolded u={under} title={w.title} onRow={w.button} />}
       {failed && <div class="mb-err" role="alert">{failed}</div>}
     </>
   );
@@ -278,8 +306,8 @@ export function StatusRow({ model }: { model: GlanceModel }) {
         </div>
       )}
       {model.widgets.map((w) => {
-        const key = `${w.appId}/${w.widget}`;
-        return <WidgetRow key={key} w={w} busy={busy.has(key)} failed={failed[key]} run={(act) => { void run(key, act); }} />;
+        const key = widgetKey(w);
+        return <WidgetRow key={key} w={w} model={model} opens={!!model.unfolds?.includes(key)} busy={busy.has(key)} failed={failed[key]} run={(act) => { void run(key, act); }} />;
       })}
     </section>
   );

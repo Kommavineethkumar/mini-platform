@@ -160,7 +160,7 @@ function parseCue(v: unknown): Cue | null {
   const desk = parseSavedLayout(v.desk);
   if (desk?.kind !== "bundle") return null;
   const objects = (Array.isArray(v.objects) ? v.objects : []).map(cleanObject).filter((o): o is CueObject => !!o).slice(0, MAX_OBJECTS);
-  return { id: v.id, title: clean(v.title, MAX_TITLE) || "Cue", desk, objects, brief: cleanBlock(v.brief, MAX_BRIEF) };
+  return { id: v.id, title: clean(v.title, MAX_TITLE) || "Step", desk, objects, brief: cleanBlock(v.brief, MAX_BRIEF) };
 }
 
 function parseMinute(v: unknown): Minute | null {
@@ -176,7 +176,7 @@ function parseStop(v: unknown): Stop | null {
   const desk = parseSavedLayout(v.desk);
   if (!desk) return null;
   const objects = (Array.isArray(v.objects) ? v.objects : []).map(cleanObject).filter((o): o is CueObject => !!o).slice(0, MAX_OBJECTS);
-  return { cue: v.cue, title: clean(v.title, MAX_TITLE) || "Cue", desk, objects, brief: cleanBlock(v.brief, MAX_BRIEF), at: num(v.at) ?? 0 };
+  return { cue: v.cue, title: clean(v.title, MAX_TITLE) || "Step", desk, objects, brief: cleanBlock(v.brief, MAX_BRIEF), at: num(v.at) ?? 0 };
 }
 
 const list = <T>(v: unknown, f: (x: unknown) => T | null, max: number): T[] => (Array.isArray(v) ? v.map(f).filter((x): x is T => !!x).slice(-max) : []);
@@ -190,7 +190,7 @@ export function parseSheet(v: unknown): Sheet | null {
   const mids = new Set<string>();
   const uniq = (m: Minute) => !mids.has(m.id) && !!mids.add(m.id);
   return {
-    title: clean(v.title, MAX_TITLE) || "Cue sheet",
+    title: clean(v.title, MAX_TITLE) || "Meeting plan",
     cues,
     live: live !== null && Number.isInteger(live) && live >= 0 && live < cues.length ? live : null,
     stops: list(v.stops, parseStop, MAX_STOPS),
@@ -220,7 +220,7 @@ export function parseBook(raw: string | null): Book {
 // ------------------------------------------------------------------ editing
 
 export function emptySheet(title: string, now: number): Sheet {
-  return { title: clean(title, MAX_TITLE) || "Cue sheet", cues: [], live: null, stops: [], minutes: [], drafts: [], updatedAt: now };
+  return { title: clean(title, MAX_TITLE) || "Meeting plan", cues: [], live: null, stops: [], minutes: [], drafts: [], updatedAt: now };
 }
 
 const touch = (s: Sheet, now: number, patch: Partial<Sheet>): Sheet => ({ ...s, ...patch, updatedAt: now });
@@ -229,7 +229,7 @@ const touch = (s: Sheet, now: number, patch: Partial<Sheet>): Sheet => ({ ...s, 
 export function addCue(s: Sheet, c: { id: string; title: string; desk: SavedLayout; objects?: readonly CueObject[]; brief?: string }, now: number): Sheet {
   if (s.cues.length >= MAX_CUES || s.cues.some((x) => x.id === c.id) || c.desk.kind !== "bundle") return s;
   const cue: Cue = {
-    id: c.id, title: clean(c.title, MAX_TITLE) || `Cue ${s.cues.length + 1}`, desk: c.desk,
+    id: c.id, title: clean(c.title, MAX_TITLE) || `Step ${s.cues.length + 1}`, desk: c.desk,
     objects: (c.objects ?? []).slice(0, MAX_OBJECTS), brief: cleanBlock(c.brief ?? "", MAX_BRIEF),
   };
   return touch(s, now, { cues: [...s.cues, cue] });
@@ -384,7 +384,7 @@ export function previewWords(p: CuePreview): string {
   const opens = of("opens"), stays = of("stays"), missing = of("missing");
   const parts = [opens.length ? `opens ${andList(opens)}` : "", stays.length ? `keeps ${andList(stays)}` : "", p.parks.length ? `parks ${andList(p.parks)}` : ""].filter(Boolean).join(", ");
   // Nothing of the cue can open: going there leaves the desk as it is (as `bundleLayout` does).
-  const said = !opens.length && !stays.length ? "Nothing in this cue can open here; the desk would stay as it is." : `${parts.charAt(0).toUpperCase()}${parts.slice(1)}.`;
+  const said = !opens.length && !stays.length ? "Nothing in this step can open here; the desk would stay as it is." : `${parts.charAt(0).toUpperCase()}${parts.slice(1)}.`;
   return missing.length ? `${said} Not installed here: ${andList(missing)}.` : said;
 }
 
@@ -472,8 +472,8 @@ const objectLine = (o: CueObject, n: number) => `[${n}] ${KIND_NAME[o.kind]}: ${
 /** The draft the Agent's message box gets on "Hand the brief to the Agent". The person reads it and sends it, or not. */
 export function briefPrompt(sheet: Pick<Sheet, "title">, c: Cue, number: number): string {
   const lines = [
-    `We are at cue ${number} of the meeting “${sheet.title}”: ${c.title}.`,
-    c.brief ? `For this cue: ${c.brief}` : "There is no brief for this cue yet.",
+    `We are at step ${number} of the meeting “${sheet.title}”: ${c.title}.`,
+    c.brief ? `For this step: ${c.brief}` : "There is no brief for this step yet.",
   ];
   if (c.objects.length) lines.push("", "What is on the desk for it:", ...c.objects.map((o, k) => objectLine(o, k + 1)));
   return lines.join("\n");
@@ -485,11 +485,11 @@ export function briefPrompt(sheet: Pick<Sheet, "title">, c: Cue, number: number)
  */
 export function draftPrompt(sheet: Pick<Sheet, "title">, c: Cue, number: number, minutes: readonly Minute[]): string {
   const lines = [
-    `Draft up to ${DRAFT_LINES} short lines of meeting minutes for cue ${number} of “${sheet.title}”: ${c.title}.`,
+    `Draft up to ${DRAFT_LINES} short lines of meeting minutes for step ${number} of “${sheet.title}”: ${c.title}.`,
     "Only read. Do not create, change, send or post anything.",
     `Answer with the lines only, one per line, no heading. End a line with [n] when it comes from source n below.`,
   ];
-  if (c.brief) lines.push("", `What you were told for this cue: ${c.brief}`);
+  if (c.brief) lines.push("", `What you were told for this step: ${c.brief}`);
   if (c.objects.length) lines.push("", "Sources:", ...c.objects.map((o, k) => objectLine(o, k + 1)));
   const mine = minutes.filter((m) => m.cue === c.id);
   if (mine.length) lines.push("", "Minutes written so far (do not repeat them):", ...mine.map((m) => `- ${m.text}`));

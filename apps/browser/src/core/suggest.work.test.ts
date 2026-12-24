@@ -133,8 +133,8 @@ describe("address bar work", () => {
     }
     const digest = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(all))).toString("hex").slice(0, 16);
     console.log(`[measure] ranking fingerprint ${digest} (${all.length} chars)`);
-    // Recorded with the uncached scan this replaced; change it only with a deliberate ranking change.
-    expect(digest).toBe("e9fc8c7d6f596bec");
+    // Recorded with at most half of the rows from one site (mixSites); change it only with a deliberate ranking change.
+    expect(digest).toBe("81ec23d1bb05be76");
   });
 
   it("scans at most the newest 5000 entries", () => {

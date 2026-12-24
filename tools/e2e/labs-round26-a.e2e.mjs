@@ -160,8 +160,8 @@ try {
     }, reset);
     /** The command itself, by its title (the Labs page's own row for the lab quotes the command's name, and is not it). */
     const unfurlRows = async (keepOpen = false) => {
-      await rowsFor("Unfurl the pointer tail");
-      const titles = (await palette.locator("button.pal-item span.a").allTextContents()).filter((t) => t.trim() === "Unfurl the pointer tail");
+      await rowsFor("Show running work beside the pointer");
+      const titles = (await palette.locator("button.pal-item span.a").allTextContents()).filter((t) => t.trim() === "Show running work beside the pointer");
       if (!keepOpen) await closePalette();
       return titles;
     };
@@ -270,8 +270,8 @@ try {
       await delay(400);
       assert.equal(await menu.count(), 0, "Escape folds it");
       const rows = await unfurlRows(true);
-      assert.equal(rows.length, 1, "the command bar lists Unfurl once");
-      await palette.locator("button.pal-item", { has: page.locator("span.a", { hasText: /^Unfurl the pointer tail$/ }) }).first().click();
+      assert.equal(rows.length, 1, "the command bar lists the running work command once");
+      await palette.locator("button.pal-item", { has: page.locator("span.a", { hasText: /^Show running work beside the pointer$/ }) }).first().click();
       await menu.waitFor();
       await page.keyboard.press("Shift+Escape");
       await delay(400);

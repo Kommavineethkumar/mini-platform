@@ -1,0 +1,13 @@
+/* A time this person set aside for a shape (PlanTime.tsx): the quiet pill of the task mark, below the shape's bottom-right corner, and
+   one row lower where a task mark stands there already. Never coloured: the board's own shapes are what is looked at. */
+.canvas-app .plan-mark { max-width: 16rem; font-variant-numeric: tabular-nums; }
+.canvas-app .plan-pins .pin-at, .canvas-app .made-pins .pin-at:has(> .mark-room) { flex-direction: column; }
+.canvas-app .plan-pins .pin-at { align-items: flex-end; }
+.canvas-app .made-pins:not(.plan-pins) .pin-at:has(> .mark-room) { align-items: flex-start; }
+.canvas-app .made-mark.mark-room { visibility: hidden; pointer-events: none; }
+@media (pointer: coarse) { .canvas-app .made-mark.mark-room { min-height: 28px; } }
+/* Under another mark the gap is the pill's own, not the wider one that clears the resize handle. */
+.canvas-app .plan-pins .mark-room + .plan-mark, .canvas-app .mark-room + .mark-room { margin-top: var(--sp-1); }
+/* Zoomed far out both are icons, side by side, so the shapes below stay clear. */
+.canvas-app .plan-pins[data-small] .pin-at { flex-direction: row-reverse; gap: var(--sp-05); }
+.canvas-app .plan-pins[data-small] .mark-room + .plan-mark { margin-top: var(--sp-2); }

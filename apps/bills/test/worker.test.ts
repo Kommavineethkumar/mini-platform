@@ -1,7 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker, { type Actions } from "../src/worker";
@@ -35,6 +35,21 @@ describe("the manifest", () => {
   });
   it("says that cancelling here tells nobody", () => {
     expect(manifest.actions.find((a) => a.id === "bills.cancel.v1")?.description).toContain("does not contact the company");
+  });
+});
+
+describe("the coming payments as text", () => {
+  it("lists them with their total and what to cancel in time, and says nothing when there is nothing", async () => {
+    expect(await run("bills.upcoming.v1", { days: 7 })).toMatchObject({ count: 0, text: "" });
+    await add("Music", 119);
+    await run("bills.add.v1", { name: "Power", amount: 900, howOften: "1 month", next: "2026-12-24", payMyself: true, changesEachTime: true });
+    const r = await run("bills.upcoming.v1", { days: 7 });
+    expect(r.count).toBe(2);
+    expect(r.text).toBe("- Power: about ₹900, today\n- Music: ₹119, in 3 days, 27 Dec\n\nAbout ₹1,019 together.");
+    await run("bills.add.v1", { name: "Films", amount: 499, howOften: "1 month", next: "2027-01-05", cancelDaysBefore: 3 });
+    const d = await run("bills.upcoming.v1", { days: 7 });
+    expect(d.count).toBe(3);
+    expect(d.text).toMatch(/\n\n- Films: cancel by 2 Jan if you do not want to pay ₹499$/);
   });
 });
 
@@ -159,11 +174,34 @@ describe("what is asked", () => {
   it("draws a widget without amounts or names in its glance, and says so when there is nothing", async () => {
     const w = await run("bills.widget.upcoming.v1", {});
     expect(checkWidgetData(w)).toBeNull();
-    expect(w).toMatchObject({ kind: "list", glance: { text: "3 bills this week" }, items: [{ title: "Rent", subtitle: "Was due 20 Dec · ₹25,000", action: { id: "bills.paid.v1" } }, { title: "Tea" }, { title: "Music" }, { title: "Car insurance" }] });
+    expect(w).toMatchObject({ kind: "list", unit: "bills", footer: { text: expect.stringMatching(/still to come in December$/) }, glance: { text: "1 to pay" }, items: [{ title: "Rent", subtitle: "Overdue 4 days · ₹25,000", action: { id: "bills.paid.v1" } }, { title: "Tea" }, { title: "Music" }, { title: "Car insurance" }] });
     expect(checkWidgetData(manifest.widgets[0]?.preview)).toBeNull();
     const empty = await createTestHost({ manifest }).run(worker, "bills.widget.upcoming.v1", {});
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty).toMatchObject({ kind: "empty", empty: { text: "No bills yet. Open Bills to add the first one." } });
+  });
+  it("marks one payment from the widget, and Undo takes back that one", async () => {
+    const press = (a: { id: string; input?: unknown } | undefined) => host.run(worker, a?.id ?? "", a?.input);
+    const first = async () => (await run("bills.widget.upcoming.v1", {})).items?.find((i) => i.title === "Water");
+    await add("Water", 300, { next: "2026-12-12", howOften: "1 week", payMyself: true });
+    host.clock.advance(14 * 86_400_000);
+    const before = await run("bills.widget.upcoming.v1", {}), water = await first();
+    expect(water).toMatchObject({ title: "Water", action: { label: "Mark the oldest as paid", icon: "check", done: "Marked the oldest one as paid" } });
+    const waiting = async () => (await list()).bills.find((b) => b.name === "Water")?.waiting ?? 0, n = await waiting();
+    expect(n).toBeGreaterThan(1);
+    await press(water?.action);
+    expect(await waiting()).toBe(n - 1);
+    await press(water?.action?.undo);
+    expect(await run("bills.widget.upcoming.v1", {})).toEqual(before);
+    expect(JSON.stringify([water?.action?.done, water?.action?.label])).not.toContain("Water");
+  });
+
+  it("finds a bill for the launcher's search, and Return opens it", async () => {
+    expect(launcherSearchOf(manifest)?.action).toBe("bills.launcher.find.v1");
+    const s = await run("bills.launcher.find.v1", { query: "x" }), items: LauncherItem[] = "items" in s ? s.items : [];
+    expect(checkLauncherScreen(s)).toBeNull();
+    expect(items.length).toBeGreaterThan(0);
+    for (const i of items) expect(i.actions?.[0]).toMatchObject({ do: "open", params: { bill: i.id } });
   });
   it("answers the launcher with a screen whose actions are its own", async () => {
     const s = await run("bills.launcher.upcoming.v1", {});

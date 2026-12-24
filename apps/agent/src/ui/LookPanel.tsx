@@ -1,5 +1,6 @@
 // The look, changed where it is seen: an Appearance panel off the top bar, and a drag handle on the edge of each side
 // column. Both write the app's `look*` settings (ui/look.ts), so Settings and this panel always agree.
+import { useFocusScope } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { DEFAULT_LOOK, LOOK_ACCENTS, LOOK_BACKDROPS, LOOK_COLUMNS, LOOK_DENSITIES, LOOK_DICTATION, LOOK_MESSAGES, LOOK_SIDES, LOOK_STEPS, LOOK_WIDTHS, type Look, type LookColumn, clampColumn } from "../core/look";
 import { type LookMini, defaultLookPatch, lookColumnWidth, openThemeSettings, previewColumn, saveLook, useLook } from "./look";
@@ -20,6 +21,8 @@ const name = (v: string) => v[0].toUpperCase() + v.slice(1);
 export function LookPanel({ mini, onClose }: { mini: LookMini; onClose: () => void }) {
   const look = useLook();
   const ref = useRef<HTMLDivElement>(null);
+  // Tab goes round in it: past its end it left the pane, with the panel still open and Escape no longer heard.
+  useFocusScope(ref, { trap: true, autofocus: false, restore: false });
   const opener = useRef<HTMLElement>();
   useLayoutEffect(() => {
     const from = document.activeElement;

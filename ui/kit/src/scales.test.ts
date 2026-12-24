@@ -149,7 +149,14 @@ describe("nothing declared before the scales has changed", () => {
       // Glass reads as glass: the overlay blur went from 12-16px to 20-30px, the range the design-system vision screens
       // use (docs/design/mini-vision/screens/mini-ui.css); the opaque fills above keep text legible with no blur.
       "--mat-thin-filter: blur(14px) saturate(1.5)", "--mat-regular-filter: blur(16px) saturate(1.6)",
-      "--mat-chrome-filter: blur(12px) saturate(1.3)", "--ns-glass-filter: blur(16px) saturate(1.4)"]);
+      "--mat-chrome-filter: blur(12px) saturate(1.3)", "--ns-glass-filter: blur(16px) saturate(1.4)",
+      // The six elevations are each a cut edge, a contact shadow and a soft one under it (elevation.test.ts holds their shape).
+      "--pill-shadow: 0 0 0 .5px rgba(0,0,0,.18),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight)",
+      "--hover-shadow: 0 0 0 .5px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight)",
+      "--card-shadow: 0 0 0 .5px rgba(0,0,0,.16),0 1px 2px rgba(0,0,0,.06)", "--card-shadow: 0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.045)",
+      "--pop-shadow: 0 0 0 .5px rgba(0,0,0,.15),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26)",
+      "--win-shadow: 0 0 0 .5px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28)",
+      "--canvas-shadow: 0 0 0 .5px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.06)"]);
     const lost = [...old].filter(([k, c]) => !changed.has(k) && (now.get(k) ?? 0) < c).map(([k]) => k);
     expect(lost).toEqual([]);
   });
@@ -174,6 +181,8 @@ describe("nothing declared before the scales has changed", () => {
     more["--focus-ring"] = (more["--focus-ring"] ?? 0) - 4;
     // Below a 2x screen the raised surfaces are drawn once more with a whole-pixel ring: a half pixel one loses its top and left.
     for (const k of ["--pill-shadow", "--hover-shadow", "--ns-pill-shadow", "--card-shadow", "--pop-shadow", "--win-shadow", "--canvas-shadow", "--ns-card-rim"]) more[k] = (more[k] ?? 0) + 1;
+    // On a 2x screen the dark edges are drawn once more, as one device pixel (elevation.test.ts).
+    for (const k of ["--pill-shadow", "--hover-shadow", "--card-shadow", "--pop-shadow", "--win-shadow", "--canvas-shadow"]) more[k] = (more[k] ?? 0) + 1;
     // Linux gets the three materials as solid colours (Settings says "a tinted solid"): the web view there may draw no blur.
     for (const k of ["--mat-thin", "--mat-regular", "--mat-chrome"]) more[k] = (more[k] ?? 0) + 1;
     const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);

@@ -58,7 +58,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 it("formats a JSON file from the More menu, without saving it", async () => {
   await open("data.json");
   await openMore();
-  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in files", "Go to line", "Format document", "New file", "Rename file", "Copy path", "Copy line or name…", "Show in Files", "Open a terminal here", "Keyboard shortcuts"]);
+  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in this file", "Find in files", "Go to line", "Format document", "Rename file", "Copy path or name…", "Show in Files", "Open a terminal here", "Send to…", "More…"]);
   expect(rows().length).toBeLessThanOrEqual(10); // the menu budget
   await pressRow("Format document");
   expect(rows()).toHaveLength(0); // the menu closes on a press

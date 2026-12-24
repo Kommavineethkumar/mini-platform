@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem, type LauncherSection } from "@mini/types/launcher";
 import manifest from "../manifest.json";
 import worker from "./worker";
-import { LAUNCHER_PAGES, LAUNCHER_TABS, pagesScreen, tabsScreen } from "./launcherScreen";
+import { LAUNCHER_LATER, LAUNCHER_PAGES, LAUNCHER_TABS, pagesScreen, tabsScreen } from "./launcherScreen";
 import { KV, type Bookmark, type HistoryEntry, type Tab } from "./core/types";
 
 const checked = (answer: unknown): LauncherItem[] => {
@@ -53,10 +53,18 @@ describe("the Browser in the launcher", () => {
     expect(checked(await worker["browser.launcher.pages.v1"]({}, ctx(stored, "user", "run_1")))).toEqual([]);
   });
 
+  it("puts pages waiting on Read later first, for the person only", async () => {
+    const later = { v: 1, items: [{ id: "l1", url: "https://tides.example/", title: "Tides", addedAt: 3 }, { id: "l2", url: "https://done.example/", title: "Done", addedAt: 2, readAt: 4 }] };
+    const stored = { [KV.readLater]: later, [KV.bookmarks]: { folders: [], items: [mark("docs")] } };
+    expect(titles(checked(await worker["browser.launcher.pages.v1"]({}, ctx(stored))))).toEqual(["Tides", "DOCS"]);
+    expect(titles(checked(await worker["browser.launcher.pages.v1"]({}, ctx(stored, "agent"))))).toEqual(["DOCS"]);
+    expect(titles(checked(await worker["browser.launcher.pages.v1"]({}, ctx(stored, "user", "run_1"))))).toEqual(["DOCS"]);
+  });
+
   it("stays a screen Mini can draw whole with long titles and addresses", () => {
     const long = (id: number) => ({ url: `https://a.example/${id}/${"x".repeat(1_400)}`, title: `題\t${"漢".repeat(400)}` });
     const many = Array.from({ length: 150 }, (_, i) => i);
     expect(checked(tabsScreen({ activeId: null, groups: [], tabs: many.map((i) => tab(`t${i}`, long(i))) }))).toHaveLength(LAUNCHER_TABS);
-    expect(checked(pagesScreen(many.map((i) => mark(`b${i}`, long(i))), many.map((i) => visit(`h${i}`, long(i + 1000))), ""))).toHaveLength(2 * LAUNCHER_PAGES);
+    expect(checked(pagesScreen(many.map((i) => mark(`b${i}`, long(i))), many.map((i) => visit(`h${i}`, long(i + 1000))), "", many.map((i) => ({ id: `l${i}`, addedAt: 1, ...long(i + 5000) }))))).toHaveLength(2 * LAUNCHER_PAGES + LAUNCHER_LATER);
   });
 });

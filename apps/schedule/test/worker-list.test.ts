@@ -2,10 +2,13 @@
 // schedule. The shaping itself is in agent-events.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import { collabScopeKey } from "@mini/types";
+import { personKey } from "../src/openTime";
 import { ME_KEY } from "../src/reminders";
 import { READ_CAP } from "../src/widgets";
+import { ALL_CAP } from "../src/worker";
 import { dayKey, type Person, type ScheduleEvent } from "../src/model";
 import { replyId, type Reply } from "../src/replies";
+import { swapId, turnsId } from "../src/turns";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
 const rico: Person = { id: "u1", name: "Rico" };
@@ -17,13 +20,15 @@ const PERSONAL = "collab/v1/p/schedule";
 const teamContext = { account: "acc", org: "org", workspace: "ws1" };
 const teamPrefix = (workspace = "ws1") => `collab/v1/t/${collabScopeKey("workspace", { account: "acc", orgId: "org", workspaceId: workspace })}/schedule`;
 
-function harness(opts: { settings?: Record<string, unknown>; context?: Record<string, unknown>; kv?: Record<string, unknown> } = {}) {
+function harness(opts: { settings?: Record<string, unknown>; context?: Record<string, unknown>; kv?: Record<string, unknown>; /** A host from before it could read many keys at once. */ old?: boolean } = {}) {
   const kv = new Map<string, unknown>(Object.entries(opts.kv ?? {}));
   const reads: string[] = [];
   const cap = async (c: string, op: string, args: Record<string, unknown>) => {
     if (c !== "storage.kv") return {};
     if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(String(args.prefix))) };
     if (op === "get") { reads.push(String(args.key)); return { value: kv.get(String(args.key)) }; }
+    if (op === "getMany" && opts.old) throw Object.assign(new Error("storage.kv has no operation `getMany`"), { code: "invalid_input" });
+    if (op === "getMany") { const keys = args.keys as string[]; if (keys.length > 500) throw new Error("too many keys"); reads.push(...keys); return { values: Object.fromEntries(keys.flatMap((k) => (kv.has(k) ? [[k, kv.get(k)]] : []))) }; }
     return {};
   };
   const ctx = { context: opts.context ?? { workspace: "local:home" }, settings: opts.settings ?? {}, cap, invoke: async () => undefined, log: () => {} } as never;
@@ -38,6 +43,13 @@ const run = async (h: ReturnType<typeof harness>, input: unknown = { from: "2024
 };
 
 describe("the list action in the worker", () => {
+  it("tells the person which shared events are theirs with reminders off too, and nobody else more than before", async () => {
+    const self = personKey(collabScopeKey("workspace", { account: "acc", orgId: "org", workspaceId: "ws1" }));
+    const kv = { [`${teamPrefix()}/e/a`]: saved({ title: "Mine" }), [`${teamPrefix()}/e/b`]: saved({ title: "Theirs", host: { id: "u9", name: "Ben" }, start: at(5, 12), end: at(5, 13) }), [self]: { id: "u1", name: "Rico" } };
+    const as = async (more: object) => { const h = harness({ context: teamContext, kv }); return (await run({ ...h, ctx: { ...(h.ctx as object), ...more } as never })).events.map((e) => e.yours); };
+    expect(await as({ actor: { kind: "user" } })).toEqual([true, false]);
+    for (const other of [{ actor: { kind: "agent" } }, { actor: { kind: "app", id: "x" } }, { actor: { kind: "user" }, task: { id: "t" } }]) expect(await as(other)).toEqual([undefined, undefined]);
+  });
   it("lists an event with a join link where there is no URL, as in Mini's workers", async () => {
     const h = harness({ settings: { chatReadsPrivate: true }, kv: { [`${PERSONAL}/e/call`]: saved({ title: "Design review", link: "https://meet.example.com/abc?x=1" }), [`${PERSONAL}/e/bad`]: saved({ title: "Not a link", link: "https://" }) } });
     await worker();
@@ -98,12 +110,21 @@ describe("the list action in the worker", () => {
 
   it("readEvents says when a room hit the cap", async () => {
     const kv: Record<string, unknown> = {};
-    for (let i = 0; i < READ_CAP + 5; i++) kv[`${ONLY_ME}/e/m${String(i).padStart(3, "0")}`] = saved({ title: `E${i}` });
+    for (let i = 0; i < ALL_CAP + 5; i++) kv[`${ONLY_ME}/e/m${String(i).padStart(4, "0")}`] = saved({ title: `E${i}` });
     const over = await run(harness({ kv }), { from: "2024-02-05", to: "2024-02-05", limit: 100 });
     expect(over.incomplete).toBe(true);
     const exact: Record<string, unknown> = {};
-    for (let i = 0; i < READ_CAP; i++) exact[`${ONLY_ME}/e/m${String(i).padStart(3, "0")}`] = saved();
+    for (let i = 0; i < ALL_CAP; i++) exact[`${ONLY_ME}/e/m${String(i).padStart(4, "0")}`] = saved();
     expect((await run(harness({ kv: exact }))).incomplete).toBeUndefined();
+  });
+
+  it("finds the one event of today among many that an import brought in, on an older host too", async () => {
+    const kv: Record<string, unknown> = Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`${ONLY_ME}/e/ics-${String(i).padStart(4, "0")}`, saved({ title: `Old ${i}`, start: at(5, 10) - 400 * 86_400_000, end: at(5, 11) - 400 * 86_400_000 })]));
+    kv[`${ONLY_ME}/e/zz-last`] = saved({ title: "Dentist" });
+    for (const old of [false, true]) {
+      const seen = await run(harness({ kv, settings: { chatReadsPrivate: true }, old }));
+      expect(seen.events.map((e) => e.title)).toEqual(["Dentist"]);
+    }
   });
 
   it("never throws: a refused read is one plain sentence", async () => {
@@ -184,6 +205,47 @@ describe("the list action in the worker", () => {
       expect(out.events).toHaveLength(1);
       expect(out.events[0]).not.toHaveProperty("answers");
       expect(h.reads.some((k) => k.startsWith(WHICH))).toBe(false);
+    });
+  });
+
+  describe("who leads", () => {
+    const TALK = `${teamPrefix()}-talk`, ORDER = "00000000-0000-0000-0000-000000000001";
+    const sam: Person = { id: "u2", name: "Sam" }, kim: Person = { id: "u3", name: "Kim" };
+    const series = { repeat: "daily" as const, attendees: [sam, kim] };
+    const turns = (event: string, people: Person[] = [rico, sam, kim]) =>
+      [`${TALK}/e/${turnsId(event)}`, { value: { name: "Rico", at: 0, orders: [{ key: ORDER, start: at(5, 10), of: at(5, 10), first: 0, people }] }, by: "u1", seq: 2 }] as const;
+    const swapped = (from: Person, to: Person, a: number, b: number, by = from.id) =>
+      [`${TALK}/e/${swapId("00000000-0000-0000-0000-000000000009", by)}`, { value: { turns: ORDER, a, b, from, to, name: from.name, at: 0 }, by, seq: 3 }] as const;
+    const days = { from: "2024-02-05", to: "2024-02-08" };
+    const shared = { [`${teamPrefix()}/e/t1`]: saved(series), [`${TALK}/meta`]: {} };
+    const leads = async (kv: Record<string, unknown>, input: unknown = days) => (await run(harness({ context: teamContext, kv }), input)).events.map((e) => e.leads);
+
+    it("names who leads each date, with the swaps, and only a swap its own person made", async () => {
+      expect(await leads({ ...shared, ...Object.fromEntries([turns("t1")]) })).toEqual(["Rico", "Sam", "Kim", "Rico"]);
+      expect(await leads({ ...shared, ...Object.fromEntries([turns("t1"), swapped(sam, kim, 1, 2)]) })).toEqual(["Rico", "Kim", "Sam", "Rico"]);
+      expect(await leads({ ...shared, ...Object.fromEntries([turns("t1"), [swapped(sam, kim, 1, 2)[0], { ...swapped(sam, kim, 1, 2)[1], by: "u3" }]]) })).toEqual(["Rico", "Sam", "Kim", "Rico"]);
+    });
+
+    it("says nothing where nobody takes turns, of a date whose leader is not on it, or of bad data", async () => {
+      expect(await leads(shared)).toEqual([undefined, undefined, undefined, undefined]);
+      const h = harness({ context: teamContext, kv: { ...shared, [`${TALK}/e/p~a~u1`]: { value: { text: "Hiring" }, by: "u1", seq: 1 } } });
+      expect((await run(h, days)).events[0]).not.toHaveProperty("leads");
+      expect(h.reads.some((k) => k.startsWith(TALK))).toBe(false);
+      expect(await leads({ ...shared, [turns("t1")[0]]: { value: { name: "Rico", at: 0, orders: "all" }, by: "u1", seq: 2 } })).toEqual([undefined, undefined, undefined, undefined]);
+      expect(await leads({ ...shared, [turns("t1")[0]]: { tomb: true, by: "u1", seq: 2 } })).toEqual([undefined, undefined, undefined, undefined]);
+    });
+
+    it("never says it of an Only me event, not even one that is shown in full", async () => {
+      const kv = { ...shared, ...Object.fromEntries([turns("t1"), turns("m1")]), [`${ONLY_ME}/e/m1`]: saved({ ...series, title: "Therapy", start: at(5, 11), end: at(5, 12) }) };
+      const out = await run(harness({ context: teamContext, kv, settings: { chatReadsPrivate: true } }));
+      expect(out.events.map((e) => [e.title, e.leads])).toEqual([["Standup", "Rico"], ["Therapy", undefined]]);
+    });
+
+    it("says nothing rather than the wrong name when there is more than one refresh reads", async () => {
+      const links = Object.fromEntries(Array.from({ length: READ_CAP }, (_, i) => [`${TALK}/e/l~e${i}`, { value: { event: "t1", start: at(5, 10), of: at(5, 10) }, by: "u1", seq: 1 }]));
+      expect(await leads({ ...shared, ...Object.fromEntries([turns("t1")]), ...links })).toEqual([undefined, undefined, undefined, undefined]);
+      const many = Object.fromEntries(Array.from({ length: ALL_CAP + 1 }, (_, i) => [`${teamPrefix()}/e/x${i}`, saved({ start: at(20, 10), end: at(20, 11) })]));
+      expect((await leads({ ...many, ...shared, ...Object.fromEntries([turns("t1")]) })).every((x) => x === undefined)).toBe(true);
     });
   });
 

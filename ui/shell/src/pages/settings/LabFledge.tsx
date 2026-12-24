@@ -2,7 +2,7 @@
 // (state/fledge.ts, docs/design/fledge.md step 6), each with its icon, whether its window is open, Open and Remove. Remove
 // closes the app's own window and takes its icon out of the Dock, the taskbar or the app launcher; the app stays in Mini.
 import { useState } from "preact/hooks";
-import { AppIcon, Button, dockName } from "@mini/kit";
+import { Dot, AppIcon, Button, dockName } from "@mini/kit";
 import { onLinux } from "../../state/desktopWords";
 import { api } from "../../api/client";
 import { listOwnApps, openOwnApp, removeOwnApp, type OwnApp } from "../../state/fledge";
@@ -45,7 +45,7 @@ export function FledgeApps({ toast }: { toast: (text: string) => void }) {
             <AppIcon src={api.iconUrl(a.appId)} size={20} fallback="box" />
             <span style={{ flex: 1, minWidth: 0 }}>
               {nameOf(a)}
-              {a.running && <span class="muted" data-running> · <span aria-hidden="true" style={{ color: "var(--ok)" }}>●</span> Running</span>}
+              {a.running && <span class="muted" data-running> · <Dot size={6} color="var(--ok)" /> Running</span>}
             </span>
             <Button size="sm" disabled={busy === a.appId} onClick={() => void act(a, () => openOwnApp(a.appId), a.running ? `${nameOf(a)} is in front.` : `${nameOf(a)} is opening in its own window.`)}>Open</Button>
             <Button size="sm" kind="ghost" disabled={busy === a.appId} onClick={() => remove(a)}>Remove</Button>

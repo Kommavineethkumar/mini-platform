@@ -17,7 +17,7 @@ vi.mock("../src/ui/parts", async (load) => {
 });
 
 const URL_RECIPE = "summarise-page";
-const OTHER = "watch-page";
+const OTHER = "read-later-digest";
 const store = new Map<string, unknown>();
 const rows = new Map<string, SidebarEntry>();
 const openView = vi.fn();

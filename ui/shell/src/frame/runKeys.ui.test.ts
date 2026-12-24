@@ -31,8 +31,10 @@ const makeStackCmd = "makeStack";
 const LAST: RunChord = { key: mac ? "Ctrl+`" : "Mod+`", code: "Backquote", ctrl: true, alt: false, shift: false, meta: false };
 /** So does the key into the sidebar and back. */
 const SIDE: RunChord = { ...LAST, key: mac ? "Ctrl+Shift+`" : "Mod+Shift+`", shift: true };
-/** The chords beside those two. */
-const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key && c.key !== SIDE.key);
+/** And the key to the newest notification. */
+const TOAST: RunChord = { key: "Mod+Shift+,", code: "Comma", ctrl: !mac, alt: false, shift: true, meta: mac, toast: true };
+/** The chords beside those. */
+const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key && c.key !== SIDE.key && c.key !== TOAST.key);
 const regs: { unregister(): void }[] = [];
 type Desktop = Window & { __MINI__?: { desktop?: boolean; platform?: string } };
 
@@ -155,14 +157,14 @@ describe("which run keys a frame forwards", () => {
     expect(moved(runChordsFor(TERMINAL))).toEqual([]);
   });
 
-  it("Back to the last app and Go to the sidebar go to every app on their own keys, the Terminal too, and follow a move", () => {
+  it("Back to the last app, Go to the sidebar and Go to the notification go to every app on their own keys, the Terminal too, and follow a move", () => {
     const o = { os: shortcutOs, hyper: false };
-    for (const id of [NOTES, TERMINAL, CAPITAL]) expect(runChordsFor(id)).toEqual([SIDE, LAST]);
+    for (const id of [NOTES, TERMINAL, CAPITAL]) expect(runChordsFor(id)).toEqual([TOAST, SIDE, LAST]);
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", o) };
-    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual(["Mod+Shift+Y", SIDE.key]);
-    expect(runChordsFor(TERMINAL)).toEqual([SIDE]); // any other key is the program's
+    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual([TOAST.key, "Mod+Shift+Y", SIDE.key]);
+    expect(runChordsFor(TERMINAL)).toEqual([TOAST, SIDE]); // any other key is the program's
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", null, o) };
-    expect(runChordsFor(NOTES)).toEqual([SIDE]);
+    expect(runChordsFor(NOTES)).toEqual([TOAST, SIDE]);
   });
 
   it("Capital still keeps Alt+digit, whether it is a default or a chord the person moved a jump to", () => {
@@ -211,17 +213,18 @@ describe("a forwarded run key", () => {
     vi.stubGlobal("ipc", { postMessage: (m: string) => { posted.push(m); } });
     (window as Desktop).__MINI__ = { desktop: true, platform: "linux" };
     const told = () => posted.splice(0).map((m) => JSON.parse(m)).filter((m) => m.type === "pageKeys").map((m) => m.keys.map((c: RunChord) => c.key));
-    expect(pageKeysOn.value).toEqual([]);
+    // The key to a notification is the one default a page does not know: it is told with the moved ones.
+    expect(pageKeysOn.value).toEqual([TOAST]);
     const o = { os: shortcutOs, hyper: false };
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, SIDEBAR_GO, "key", "Mod+Shift+Y", o) };
-    expect(told()).toEqual([["Mod+Shift+Y"]]);
+    expect(told()).toEqual([[TOAST.key, "Mod+Shift+Y"]]);
     expect(runPageRunKey("Mod+Shift+Y")).toBe(true);
     expect(run.mock.calls.map((c) => c[0])).toEqual([SIDEBAR_GO]);
     expect(runPageRunKey("Ctrl+Shift+`")).toBe(false);
     expect(told()).toEqual([]);
     // Onto another run key's default: a page names that one already.
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, SIDEBAR_GO, "key", jump(4), o) };
-    expect(told()).toEqual([[]]);
+    expect(told()).toEqual([[TOAST.key]]);
     expect(runPageRunKey(jump(4))).toBe(true);
     expect(run.mock.calls.at(-1)?.[0]).toBe(SIDEBAR_GO);
     shortcutPrefs.value = EMPTY_PREFS;

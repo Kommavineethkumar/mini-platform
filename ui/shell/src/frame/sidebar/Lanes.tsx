@@ -139,7 +139,7 @@ export function Lanes({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           aria-label={`Open ${lane.name}: its items side by side`} onClick={() => { openLane(room.id, lane.id, (e) => sidebarCommand(e, "activate")); }}>
           <Icon name="beside" size={12} />Open
         </button>
-        <button type="button" class="rm-ghost rm-lane-more" aria-label={`${lane.name} lane menu`} aria-haspopup="menu"
+        <button type="button" class="rm-ghost rm-lane-more" aria-label={`${lane.name} lane menu`} title={`${lane.name} lane menu`} aria-haspopup="menu"
           onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ lane, x: r.left, y: r.bottom + 4 }); }}>
           <Icon name="more" size={12} />
         </button>

@@ -94,7 +94,7 @@ export function leashOpensSheet(lines: readonly TrustLine[], lineId: string, app
 
 /** The glyph's words for a screen reader, naming where the press goes. */
 export const paneLeashLabel = (p: Pick<PaneLeashInfo, "label" | "ends">, sheetFor?: string): string =>
-  `Earned leash: ${p.label}. ${p.ends}. Open it in the Trust ledger${sheetFor ? ` for ${sheetFor}` : ""}`;
+  `More room for the Agent: ${p.label}. ${p.ends}. Open it in What you've allowed${sheetFor ? ` in ${sheetFor}` : ""}`;
 
 export function PaneLeash({ item }: { item: ViewItem }) {
   const app = item.appId === CORE ? undefined : appById.value.get(item.appId);

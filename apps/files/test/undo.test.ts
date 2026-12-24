@@ -79,13 +79,41 @@ describe("Files' actions answer with an undo that takes the change back", () => 
     await expect(runUndo(u, ctx)).rejects.toThrow(/changed since/);
     expect(files.get("a.md")?.content).toBe("three");
   });
-  it("offers none for a new file, a write with no checkpoint, or a write that changed nothing", async () => {
+  it("offers none for a write over a file with no checkpoint, or a write that changed nothing", async () => {
     const { ctx } = fakeCtx({ "a.md": "same" });
-    expect((await worker["files.write.v1"]({ path: "new.md", content: "x" }, ctx)).undo).toBeUndefined();
     expect((await worker["files.write.v1"]({ path: "a.md", content: "other", checkpoint: false }, ctx)).undo).toBeUndefined();
     expect((await worker["files.write.v1"]({ path: "a.md", content: "other" }, ctx)).undo).toBeUndefined();
-    expect("undo" in (await worker["files.create.v1"]({ path: "b.md" }, ctx))).toBe(false);
     expect("undo" in (await worker["files.checkpoint.create.v1"]({ path: "a.md" }, ctx))).toBe(false);
+  });
+  it("a new file: the undo moves it to Trash, only while it holds what was written, and can itself be undone", async () => {
+    const { ctx, files } = fakeCtx({ "a.md": "same" });
+    for (const make of [() => worker["files.write.v1"]({ path: "new/n.md", content: "zebra", createDirs: true }, ctx), () => worker["files.create.v1"]({ path: "new/m.md" }, ctx)]) {
+      const out = await make();
+      const u = checkHint(out.undo);
+      expect(JSON.stringify(u)).not.toContain("zebra");
+      const away = await runUndo(u, ctx) as { undo?: FilesUndo };
+      expect(files.has(out.path)).toBe(false);
+      await runUndo(checkHint(away.undo), ctx);
+      expect(files.has(out.path)).toBe(true);
+    }
+    const u = checkHint((await worker["files.write.v1"]({ path: "b.md", content: "one" }, ctx)).undo);
+    files.set("b.md", { content: "two", kind: "file", mtime: 1 });
+    await expect(runUndo(u, ctx)).rejects.toMatchObject({ code: "conflict", message: "“b.md” changed since, so it was left as it is." });
+    expect(files.get("b.md")?.content).toBe("two");
+  });
+  it("a copy, of a file or a folder, takes words in its name, and goes to Trash only while nothing in it changed", async () => {
+    const { ctx, files } = fakeCtx({ "docs/a.md": "a", "docs/in/b.md": "b", "docs/pic": "p" });
+    const folder = await worker["files.copy.v1"]({ path: "docs", addToName: "2026-12-24" }, ctx);
+    expect(folder.path).toBe("docs 2026-12-24");
+    expect((await worker["files.copy.v1"]({ path: "docs/a.md", addToName: "2026-12-24" }, ctx)).path).toBe("docs/a 2026-12-24.md");
+    const again = await worker["files.copy.v1"]({ path: "docs", addToName: "2026-12-24" }, ctx);
+    expect(again.path).toBe("docs 2026-12-24 2");
+    await expect(worker["files.copy.v1"]({ path: "docs", addToName: "a/b" }, ctx)).rejects.toThrow(/cannot contain/);
+    files.set(`${again.path}/in/new.md`, { content: "mine", kind: "file", mtime: 1 });
+    await expect(runUndo(checkHint(again.undo), ctx)).rejects.toMatchObject({ code: "conflict" });
+    await runUndo(checkHint(folder.undo), ctx);
+    expect([...files.keys()].some((k) => k.startsWith("docs 2026-12-24/"))).toBe(false);
+    expect(files.get("docs/in/b.md")?.content).toBe("b");
   });
   it("a restore: the undo puts back what the restore replaced, under the same check", async () => {
     const { ctx, files } = fakeCtx({ "a.md": "v1" });

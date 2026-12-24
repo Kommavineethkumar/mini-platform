@@ -213,7 +213,7 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
         : `Share the checked sum (${staged.result!.sum}) and test completion time with ${requesting.name}? Private runner details are not included.`}</p>
       {staged.action === "share-result" && <p>Test completed {fmtTime(staged.result!.observedAt)}.</p>}
       {staged.replacesGoalRevision !== undefined && <p>
-        Goal revision {staged.goalReview?.proposalRevision} replaces revision {staged.replacesGoalRevision} for this job review only.
+        Goal version {staged.goalReview?.proposalRevision} replaces version {staged.replacesGoalRevision} for this job review only.
       </p>}
       {staged.action === "re-review" && <p>
         {staged.pool!.name} · {staged.poolPolicy!.maxQueued} queued · {staged.poolPolicy!.maxConcurrent} concurrent ·

@@ -8,8 +8,9 @@ import { tick } from "./harness";
 const lead = (id: string, name: string, at = 5): PageRecord => ({ id, name, createdAt: 1, updatedAt: at });
 function setup(rows: RecordRow[] = []) {
   const kept = new Map<string, PageRecord>([["mine", lead("mine", "Mine")]]);
+  const before: PageRecord[] = [];
   let ownTell: (t?: string, id?: string, r?: unknown) => void = () => {};
-  const own: PageStore = { load: async () => [...kept.values()], put: (_t, r) => { kept.set(r.id, r); }, drop: (_t, id) => { kept.delete(id); }, flush: vi.fn(async () => {}), watch: (fn) => { ownTell = fn; } };
+  const own: PageStore = { load: async () => [...kept.values()], put: (_t, r, from) => { kept.set(r.id, r); if (from) before.push(from); }, drop: (_t, id) => { kept.delete(id); }, flush: vi.fn(async () => {}), watch: (fn) => { ownTell = fn; } };
   const shared = new Map(rows.map((r) => [r.id, r])), subs = new Set<() => void>();
   const calls: { op: string; id: string; value?: unknown; base?: unknown }[] = [];
   let refuse = "";
@@ -21,13 +22,16 @@ function setup(rows: RecordRow[] = []) {
   };
   const state = { using: "mine" as TeamState["using"], offline: false }, say = vi.fn();
   const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
-  return { page: pageStore(own, team, ["leads"]), kept, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
+  return { page: pageStore(own, team, ["leads"]), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
 }
 
 describe("the page's store", () => {
   it("is the app's own until records are shared, and nothing goes to the team", async () => {
     const s = setup();
     s.page.put("leads", lead("a", "Acme"));
+    // The app's own store hears what the record was, so it can keep what another open copy changed on it meanwhile.
+    s.page.put("leads", lead("a", "Acme"), lead("a", "Was"));
+    expect(s.before).toEqual([lead("a", "Was")]);
     s.page.drop("leads", "mine");
     expect([...s.kept.keys()]).toEqual(["a"]);
     expect(await s.page.load("leads")).toEqual([lead("a", "Acme")]);

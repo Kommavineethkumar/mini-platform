@@ -17,6 +17,8 @@ desktop = ["dep:mini-desktop"]
 
 [dependencies]
 mini-assets = { workspace = true }
+# `mini app try` holds itself to the project (src/apptry.rs); mini-host links it already.
+mini-caps = { workspace = true }
 mini-contract = { workspace = true }
 mini-host = { workspace = true }
 mini-portal = { workspace = true }
@@ -37,6 +39,7 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 base64 = { workspace = true }
 include_dir = { workspace = true }
+flate2 = "1"
 # `mini app sign` (src/appsign.rs): the Ed25519 signature `mini-trust` verifies.
 ed25519-dalek = { workspace = true }
 # Size only (docs/research/browser-perf-2026-12-05/impl-binary-size.md): nothing installs a `log` logger (Mini logs through
@@ -49,7 +52,6 @@ log = { version = "0.4", features = ["release_max_level_off"] }
 libc = "0.2"
 
 [dev-dependencies]
-mini-caps = { workspace = true }
 semver = { workspace = true }
 # tests/app_release.rs checks what `mini app sign` writes with the verifier itself.
 mini-trust = { path = "../mini-trust" }

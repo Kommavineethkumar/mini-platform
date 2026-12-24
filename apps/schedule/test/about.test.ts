@@ -2,7 +2,7 @@
 // another app can open Schedule with.
 import { describe, expect, it, vi } from "vitest";
 import { CollabConflictError } from "@mini/sdk";
-import { aboutSaid, dayAsked, mayAskAbout, planAsked, planDraft, plannedFor } from "../src/about";
+import { aboutThing, aboutSaid, dayAsked, mayAskAbout, mayAskToday, planAsked, planDraft, plannedFor, plannedToday } from "../src/about";
 import { aboutRefused, bindUndoer, createAsked, eventFromAsk, runUndo, undoAsked, type AskDeps, type UndoRoom } from "../src/askedEvent";
 import { draftOf, eventOf } from "../src/form";
 import { parseIcs, planImport, toIcs } from "../src/ics";
@@ -79,6 +79,27 @@ describe("plannedFor", () => {
   });
 });
 
+describe("plannedToday", () => {
+  const own = (id: string, task: string, start: number, end: number, more: Partial<ScheduleEvent> = {}) => ({ id, value: { ...block, about: { ...about, task }, start, end, ...more }, private: true, readOnly: false });
+  it("names the Board tasks whose time today is over, with the last such time", () => {
+    const events = [own("a", "t1", at(5, 9), at(5, 10)), own("b", "t1", at(5, 11), at(5, 11, 30)), own("c", "t2", at(5, 8), at(5, 9))];
+    expect(plannedToday(events, at(5, 17))).toEqual({ tasks: [{ task: "t2", start: "2024-02-05T08:00", end: "2024-02-05T09:00" }, { task: "t1", start: "2024-02-05T11:00", end: "2024-02-05T11:30" }] });
+    expect(plannedToday(events, at(5, 17), true).incomplete).toBe(true);
+  });
+  it("leaves out a task with a time still on or to come, other days, other apps and a shared schedule", () => {
+    const over = own("a", "t1", at(5, 9), at(5, 10));
+    expect(plannedToday([over, own("b", "t1", at(7, 9), at(7, 10))], at(5, 17)).tasks).toEqual([]);
+    expect(plannedToday([over], at(5, 9, 30)).tasks).toEqual([]);
+    expect(plannedToday([own("y", "t1", at(4, 9), at(4, 10)), own("d", "t2", at(1, 9), at(1, 10), { repeat: "daily" })], at(5, 17)).tasks).toEqual([]);
+    expect(plannedToday([own("n", "t1", at(5, 9), at(5, 10), { about: { ...about, app: "dev.mini.notes" } }), { ...over, private: false }], at(5, 17)).tasks).toEqual([]);
+  });
+  it("is for the Dashboard and the person", () => {
+    expect(mayAskToday({ kind: "app", appId: "dev.mini.dashboard" })).toBe(true);
+    expect(mayAskToday({ kind: "user" })).toBe(true);
+    for (const [who, task] of [[{ kind: "app", appId: BOARD }], [{ kind: "app", appId: "dev.mini.agent" }], [{ kind: "agent" }], [{ kind: "user" }, "run_1"], [{ kind: "app", appId: "dev.mini.dashboard" }, "run_1"], [undefined]] as const) expect(mayAskToday(who, task)).toBe(false);
+  });
+});
+
 describe("adding one for a task", () => {
   const NOW = at(5, 9, 30);
   const ask = { title: "Write the launch post", date: "2024-02-06", time: "14:00", minutes: 60, about };
@@ -138,11 +159,21 @@ describe("taking it back", () => {
     const off = { ...room(), remove: vi.fn(async () => { throw new Error("secret /Users/me"); }) };
     expect((await undoAsked({ id: "e1", version: 7 }, BOARD, off)).message).toBe("Could not take that event off your schedule. Try again.");
   });
-  it("is answered to an app only, once the screen is ready", async () => {
-    expect((await runUndo({ id: "e1", version: 7 }, { kind: "user" })).message).toContain("Only the app");
+  it("the person takes back one that is for nobody's task, and none that an app keeps", async () => {
+    const mine = room(7, { value: withoutAbout(block) });
+    expect(await undoAsked({ id: "e1", version: 6 }, null, mine)).toMatchObject({ removed: false, message: expect.stringContaining("changed after it was added") });
+    expect(await undoAsked({ id: "e1", version: 7 }, null, mine)).toEqual({ removed: true });
+    expect(await undoAsked({ id: "e1", version: 7 }, null, room())).toMatchObject({ removed: false });
+  });
+  it("is answered to an app and to the person, never to an assistant, once the screen is ready", async () => {
+    expect((await runUndo({ id: "e1", version: 7 }, { kind: "agent" })).message).toContain("Only you, or the app");
+    expect((await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1, "t1")).message).toContain("Only you, or the app");
+    expect((await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1)).message).toContain("still opening");
     expect((await runUndo({ id: "e1", version: 7 }, { kind: "app", appId: BOARD }, 5, 1)).message).toContain("still opening");
     bindUndoer(async (_input, app) => ({ removed: app === BOARD }));
     expect(await runUndo({ id: "e1", version: 7 }, { kind: "app", appId: BOARD }, 5, 1)).toEqual({ removed: true });
+    bindUndoer(async (_input, app) => ({ removed: app === null }));
+    expect(await runUndo({ id: "e1", version: 7 }, { kind: "user" }, 5, 1)).toEqual({ removed: true });
     bindUndoer(null);
   });
 });
@@ -166,8 +197,14 @@ describe("what Schedule is opened with", () => {
   });
   it("names the app only when it knows it", () => {
     expect(aboutSaid(about)).toBe("For a task on Board:");
+    expect(aboutSaid({ ...about, app: "dev.mini.canvas" })).toBe("For a note on Canvas:");
     expect(aboutSaid({ ...about, app: "dev.other.app" })).toBeNull();
     expect(aboutSaid(undefined)).toBeNull();
+    // Reader's are told apart by how their id begins.
+    expect(aboutSaid({ ...about, app: "dev.mini.reader", task: "pass:p0123456789" })).toBe("For words in Reader:");
+    expect(aboutSaid({ ...about, app: "dev.mini.reader", task: "sit:abcdefghij12" })).toBe("For reading in Reader:");
+    expect([aboutThing({ app: "dev.mini.reader" }), aboutThing(about), aboutThing(undefined)]).toEqual(["PDF", "task", "task"]);
+    for (const task of ["t1", "other:1", ":p1", "toString:1"]) expect(aboutSaid({ ...about, app: "dev.mini.reader", task }), task).toBeNull();
     expect(dayKey(addDays(at(5, 0), 1))).toBe("2024-02-06");
   });
 });

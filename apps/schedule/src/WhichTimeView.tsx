@@ -3,9 +3,10 @@
 // personal workspace has none of this.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Button, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, Pill, useCollabRoom } from "@mini/kit";
+import { addName, Button, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, PickContact, Pill, useCollabRoom } from "@mini/kit";
 import type { SharedBusy } from "./busy";
 import { LOOK_DAYS, clashSaid, slotLabel, timesThatSuit, type Clash } from "./findTime";
+import type { WorkHours } from "./workHours";
 import { dateInput, dayOfInput, minuteOfInput, parsePeople, timeInput, type Draft } from "./form";
 import { shortLength } from "./lengths";
 import { LIMITS, addDays, atMinute, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
@@ -414,13 +415,15 @@ export interface AskTimesProps {
   shared: readonly SharedBusy[];
   now: number;
   hour12: boolean;
+  /** The person's own working hours (workHours.ts), for the times it starts out with. */
+  hours?: WorkHours | undefined;
   busyThen: (people: Person[], span: Span) => Clash[];
   onAsk: (value: TimeQuestion) => Promise<void>;
   /** Back to the event form, with what was typed here. */
   onBack: (typed: Pick<Draft, "title" | "people">) => void;
 }
 
-export function AskTimesDialog({ draft, chosen, me, known, audience, stored, shared, now, hour12, busyThen, onAsk, onBack }: AskTimesProps) {
+export function AskTimesDialog({ draft, chosen, me, known, audience, stored, shared, now, hour12, hours, busyThen, onAsk, onBack }: AskTimesProps) {
   const length = chosen.end - chosen.start;
   const [title, setTitle] = useState(draft.title);
   const [names, setNames] = useState(draft.people);
@@ -428,7 +431,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
   /** The next times nobody asked is known to be busy, from a day on. */
   const openFrom = (day: number) => {
     const from = Math.max(startOfDay(now), day);
-    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, people: [me, ...invited], me, length, fromDay: from, now });
+    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, people: [me, ...invited], me, length, fromDay: from, now, hours });
   };
   const nextKey = useRef(0);
   const rowOf = (start: number): Row => ({ key: nextKey.current++, date: dateInput(start), start: timeInput(start) });
@@ -498,7 +501,8 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
       <form class="event-form which-form" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <Field label="Title" value={title} onInput={(v) => { setTitle(v); setFailure(null); }} placeholder="What is it?" error={tried ? titleProblem : undefined} disabled={asking} />
         <Field label="People" value={names} onInput={(v) => { setNames(v); setFailure(null); }} placeholder="Names, separated by commas"
-          hint={invited.length ? "They can answer in Schedule" : "Leave this empty to ask everyone here"} disabled={asking} />
+          hint={invited.length ? "They can answer in Schedule" : "Leave this empty to ask everyone here"} disabled={asking}
+          trailing={<PickContact disabled={asking} onPick={(name) => { setNames((v) => addName(v, name)); setFailure(null); }} />} />
         <div class="which-offer">
           <h3 class="lbl" id="which-offer">Times to offer</h3>
           <p class="which-say">Each lasts {shortLength(length)}. Suggested from what looks open on this schedule. Change any of them.</p>

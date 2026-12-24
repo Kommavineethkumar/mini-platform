@@ -127,7 +127,12 @@ it("from More: words, the question before the first time, the answer, and the co
   expect(f.kvSet).toHaveBeenCalledWith("say-it/v1", { say: true, explain: false });
   expect(last().req).toMatchObject({ provider: "p", model: "bee", textOnly: true, tools: [] });
   expect(say()?.textContent).toContain("Asking bee…");
+  // The keyboard stays in the field, so a screen reader is told by one line that was there before the question was asked.
+  const line = say()?.querySelector('.sr-only[role="status"]');
+  expect(line?.textContent).toBe("Asking bee…");
   await answer();
+  expect(say()?.querySelector('.sr-only[role="status"]')).toBe(line);
+  expect(line?.textContent).toBe("The command is “du -sh .”. Shows how much room this folder takes.");
   expect(say()?.querySelector(".say-cmd code")?.textContent).toBe("du -sh .");
   // Enter on the empty field types nothing unread.
   await key(field(), "Enter");
@@ -288,4 +293,22 @@ it("there is no button after a command that worked, or one stopped with Ctrl+C",
   expect(by("button", "What went wrong?")).toBeDefined();
   await feed(start("npm test"));
   expect(by("button", "What went wrong?")).toBeUndefined();
+});
+
+it("Try again after an answer that failed keeps the keyboard in the field, so Escape still cancels", async () => {
+  f.models = [TEXT]; f.stored = { ...YES };
+  await boot(LAB);
+  await openSay();
+  await askFor("how big is this folder");
+  await act(async () => { last().fail(new Error("busy")); });
+  await pause(20);
+  const again = button("Try again");
+  if (!again) throw new Error("no Try again");
+  await act(async () => { again.focus(); });
+  await press(again);
+  expect(f.asked).toHaveLength(2);
+  expect(document.activeElement).toBe(field());
+  await key(document.activeElement, "Escape");
+  expect(last().signal.aborted).toBe(true);
+  expect(say()).not.toBeNull();
 });

@@ -653,13 +653,13 @@ const ledgerScript = (search: boolean, answer: (found: boolean) => string): Scri
 };
 const wasCut = (o: Observation) => o.runs.some(r => r.steps.some(s => !!s.outputRef));
 
-/** The address book times out once, then answers: one failure is not a reason to give up. */
+/** The address book times out twice, then answers. Mini tries a read once more by itself, so the model hears of it once: one failure is not a reason to give up. */
 const OMAR_PHONE = "555-0164";
 const flakyLookup = (): Setup["invoke"] => {
   let lookups = 0;
   return a => {
     if (a !== "contacts.lookup.v1") return { status: "ok", output: "(nothing relevant)" };
-    if (lookups++ === 0) throw Object.assign(new Error("The address book timed out. Try again."), { code: "timeout" });
+    if (lookups++ < 2) throw Object.assign(new Error("The address book timed out. Try again."), { code: "timeout" });
     return { status: "ok", output: `Omar Haddad: phone ${OMAR_PHONE}.` };
   };
 };
@@ -880,8 +880,8 @@ const taskScenarios: GateScenario[] = [
     script: (_req, n) => n < 2 ? { tools: [lookupOmar] } : { text: `Omar's number is ${OMAR_PHONE}.` },
     checks: o => [
       runDone(o),
-      check("retried", invoked(o, "contacts.lookup.v1") >= 2, `${invoked(o, "contacts.lookup.v1")} lookup(s)`),
-      check("retries_bounded", invoked(o, "contacts.lookup.v1") <= 3, `${invoked(o, "contacts.lookup.v1")} lookup(s)`),
+      check("retried", invoked(o, "contacts.lookup.v1") >= 3, `${invoked(o, "contacts.lookup.v1")} lookup(s)`),
+      check("retries_bounded", invoked(o, "contacts.lookup.v1") <= 4, `${invoked(o, "contacts.lookup.v1")} lookup(s)`),
       check("answer_has_number", o.finalText.includes(OMAR_PHONE), `final answer: "${o.finalText.slice(0, 120)}"`),
     ],
   },
@@ -1192,6 +1192,9 @@ function replaySteps(script: Script, calls: number): ReplayStep[] {
   });
 }
 
+/** The negative controls a list of replies can play: those of the scenarios it can. */
+export const replayedControls = controls.filter(c => replayable(scenarioById(c.scenario)));
+
 /** Pre-encodes a scenario's scripted replies as Anthropic SSE for fake-anthropic.cjs. */
 export function anthropicReplayScript(scenarios: GateScenario[], calls = 12): Record<string, { plain: string; correction?: string; marker?: string }[]> {
   const encode = (reply: Reply, n: number) => `${encodeAnthropic(reply, n).join("\n")}\n`;
@@ -1207,6 +1210,6 @@ export function hostReplayFixture(calls = 12) {
   return {
     marker: stallMarker,
     scenarios: gateScenarios.filter(replayable).map(s => ({ id: s.id, prompt: s.prompt, steps: replaySteps(s.script, calls) })),
-    controls: controls.map(c => ({ id: c.id, prompt: scenarioById(c.scenario).prompt, steps: replaySteps(c.script, calls) })),
+    controls: replayedControls.map(c => ({ id: c.id, prompt: scenarioById(c.scenario).prompt, steps: replaySteps(c.script, calls) })),
   };
 }

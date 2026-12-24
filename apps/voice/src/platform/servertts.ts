@@ -35,13 +35,24 @@ export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFai
     f?.(r);
   };
 
+  // One piece asked for ahead (`prepare`): the sentence after the one being read. A different ask takes its place.
+  let ahead: { key: string; clip: Promise<Clip> } | null = null;
+  const clipFor = (part: string, provider: string, speed: number) => {
+    const key = JSON.stringify([provider, speed, part]);
+    const kept = ahead?.key === key ? ahead.clip : null;
+    ahead = null;
+    return kept ?? fetchClip(part, { provider, speed });
+  };
+
   const viaProvider = (provider: string, text: string, o: SpeakOptions, playClip: Play) => {
     const mine = ++token;
     const parts = chunkSpeech(text, SPEAK_CHUNK);
-    const get = (part: string) => fetchClip(part, { provider, speed: o.rate });
+    const get = (part: string) => clipFor(part, provider, o.rate);
     // The rest of the reply in the browser's voice; the caller's `done` moves over with it.
     const fail = (i: number, e: unknown) => {
-      onFail?.(e instanceof Error && e.message ? e.message : "The voice provider could not speak.");
+      const why = e instanceof Error && e.message ? e.message : "The voice provider could not speak.";
+      if (o.onError) { o.onError(why); return end("error"); }
+      onFail?.(why);
       if (!browser) return end("error");
       const f = finish;
       finish = null;
@@ -65,6 +76,7 @@ export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFai
           const playing = await playClip(clip);
           if (mine !== token) return playing.stop();
           current = playing;
+          if (i === 0) o.onStart?.();
           await playing.done;
         } catch (e) {
           if (mine === token) fail(i, e);
@@ -88,6 +100,16 @@ export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFai
       if (browser) return browser.speak(text, o, done);
       done("error");
     },
+    prepare(text, o) {
+      const provider = o.provider || (browser ? undefined : spareProvider?.());
+      const part = provider && play ? chunkSpeech(text, SPEAK_CHUNK)[0] : undefined;
+      if (!provider || !part) return;
+      const key = JSON.stringify([provider, o.rate, part]);
+      if (ahead?.key === key) return;
+      const clip = fetchClip(part, { provider, speed: o.rate });
+      clip.catch(() => { if (ahead?.clip === clip) ahead = null; }); // asked again, and reported, when it is spoken
+      ahead = { key, clip };
+    },
     cancel() {
       token++;
       current?.stop();
@@ -100,18 +122,35 @@ export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFai
   };
 }
 
+const STUCK = Symbol("stuck");
+/** Waking a context and decoding a sentence take milliseconds. */
+export const CONTEXT_STUCK_MS = 4000;
+
 /** Plays a clip with Web Audio (no media element, so the app's content policy does not come into it). */
 export function createPlayer(win: Window = window): Play | null {
   const w = win as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
   const Ctx = w.AudioContext ?? w.webkitAudioContext;
   if (typeof Ctx !== "function") return null;
   let shared: AudioContext | null = null;
-  return async (clip) => {
+  // An audio context can stop answering (seen in WebKit during a long text): neither step ever settles. It is given up for a new one.
+  const inTime = <T,>(p: Promise<T>) => new Promise<T | typeof STUCK>((yes, no) => {
+    const t = win.setTimeout(() => yes(STUCK), CONTEXT_STUCK_MS);
+    p.then(yes, no).finally(() => win.clearTimeout(t));
+  });
+  const ready = async (audio: string, again = false): Promise<{ ctx: AudioContext; buffer: AudioBuffer }> => {
     shared ??= new Ctx();
     const ctx = shared;
-    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
-    const bytes = Uint8Array.from(win.atob(clip.audio), (c) => c.charCodeAt(0));
-    const buffer = await ctx.decodeAudioData(bytes.buffer);
+    const woke = ctx.state === "suspended" ? await inTime(ctx.resume().catch(() => {})) : undefined;
+    // Decoding takes the bytes away, so each try has its own.
+    const buffer = woke === STUCK ? STUCK : await inTime(ctx.decodeAudioData(Uint8Array.from(win.atob(audio), (c) => c.charCodeAt(0)).buffer));
+    if (buffer !== STUCK) return { ctx, buffer };
+    if (shared === ctx) shared = null;
+    void ctx.close?.().catch(() => {});
+    if (again) throw new Error("The sound could not be played on this device.");
+    return ready(audio, true);
+  };
+  return async (clip) => {
+    const { ctx, buffer } = await ready(clip.audio);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(ctx.destination);

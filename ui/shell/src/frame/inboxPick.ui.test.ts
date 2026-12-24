@@ -1,0 +1,119 @@
+// @vitest-environment happy-dom
+// A teammate's question with answers to pick: the row shows the question and its answers as buttons, a press picks one as a press in
+// the discussion does, and nothing is picked of a question that is closed or is not what it was.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { OrgNotification } from "@mini/types";
+import type { CoreEntry } from "@mini/types/coreRoom";
+import { discussionTitle } from "@mini/types/itemDiscussion";
+import { HostError, api } from "../api/client";
+import { resetAnswersForTests } from "../state/inboxAnswer";
+import { inboxItems, inboxOpen } from "../state/inbox";
+import { toItems } from "../state/inboxLogic";
+import { apps, contexts } from "../state/store";
+import { must } from "../testSupport";
+import { InboxButton } from "./Inbox";
+
+const room = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
+vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<typeof import("../state/coreRooms")>()), readCoreRoom: room.read, writeCoreRoom: room.write }));
+
+const ONE = "@{user:u} Blue or green?\n1. Blue\n2. Green", MANY = `${ONE}\nPick one or several.`;
+let count = 0;
+const note = (body: string): OrgNotification => ({ id: `m${++count}`, sender: "Ana", kind: "message", conversationId: "cv_1", messageId: "ms_1", title: discussionTitle("dev.mini.canvas", "c_1"), body, question: true, workspaceId: "ws_1", projectId: null, createdAt: Date.now(), readAt: null });
+const at = { account: "a", org: "o", workspace: "a/ws_1" };
+const entry = (id: string, by: string, value: unknown, seq = 1): CoreEntry => ({ id, seq, by, at: Date.now(), value }) as unknown as CoreEntry;
+
+let root: HTMLElement, sent: string, gets: string[];
+const panel = () => must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Inbox"]'));
+const maybe = (words: string) => [...panel().querySelectorAll("button")].find((b) => b.textContent === words);
+const press = (words: string) => act(() => must(maybe(words)).click());
+const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 4)); });
+const show = async (n: OrgNotification) => {
+  sent = n.body; gets = [];
+  vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string) => {
+    if (method === "GET") gets.push(path);
+    if (path.includes("/messages")) return { messages: [{ id: "ms_1", conversation: "cv_1", seq: 7, from: "user:ana", subject: "question", body: sent, mentions: [], hops: 0, at: Date.now() }] };
+    return method === "GET" ? { notifications: [n] } : {};
+  }) as unknown as typeof api.portal);
+  inboxItems.value = toItems("a", "o", "Acme", [n]);
+  act(() => render(h(InboxButton, {}), root));
+  act(() => { inboxOpen.value = true; });
+  await settle();
+};
+const team = (role: string) => {
+  contexts.value = { local: [], active: at, accounts: [{ id: "a", portalUrl: "", user: { id: "u", email: "", name: "U" }, orgs: [{ id: "o", name: "Acme", role, workspaces: [{ id: "a/ws_1", name: "Design", role, projects: [] }] }] }] } as never;
+};
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  vi.spyOn(api, "coreSettings").mockImplementation(async () => ({}));
+  room.read.mockReset().mockResolvedValue({ entries: [] });
+  room.write.mockReset().mockImplementation(async (_s: unknown, _r: unknown, _x: unknown, ops: unknown[]) => ({ applied: ops }));
+  team("member");
+});
+afterEach(() => { act(() => { inboxOpen.value = false; render(null, root); }); root.remove(); resetAnswersForTests(); contexts.value = null; apps.value = []; inboxItems.value = []; vi.restoreAllMocks(); });
+
+it("shows the question with its answers as buttons, and a press picks one", async () => {
+  await show(note(ONE));
+  const words = panel().textContent ?? "";
+  expect(words).toContain("Waiting on you");
+  expect(words).toContain("Blue or green?");
+  expect(words).not.toMatch(/1\. Blue|@you|Got it/);
+  expect(words).toContain("Everyone in Design sees who picked what.");
+  press("Green");
+  await settle();
+  expect(room.write).toHaveBeenCalledTimes(1);
+  expect(room.write.mock.calls[0]).toEqual([expect.objectContaining({ kind: "workspace", key: "w:a/o/a/ws_1" }), "picks", expect.stringMatching(/^inbox-[\w-]+$/), [{ op: "set", id: "pick:ms_1:u", value: { v: 1, conversation: "cv_1", place: 7, picks: [1] } }]]);
+  expect(panel().textContent).toContain("You picked Green");
+  expect(maybe("Blue")).toBeUndefined();
+  expect(inboxItems.value[0].note.readAt).not.toBeNull();
+});
+
+it("chooses several first and sends them together", async () => {
+  await show(note(MANY));
+  expect(must(maybe("Send")).disabled).toBe(true);
+  press("Green"); press("Blue");
+  expect(must(maybe("Blue")).getAttribute("aria-pressed")).toBe("true");
+  expect(room.write).not.toHaveBeenCalled();
+  press("Send");
+  await settle();
+  expect(room.write.mock.calls[0][3][0].value.picks).toEqual([0, 1]);
+  expect(panel().textContent).toContain("You picked Blue and Green");
+});
+
+it("says what came of a question that was closed, and picks nothing", async () => {
+  room.read.mockResolvedValue({ entries: [entry("pick:ms_1:ben", "ben", { v: 1, conversation: "cv_1", place: 7, picks: [0] }), entry("ask:ms_1", "ana", { v: 1, conversation: "cv_1", place: 7, closed: 1 }, 2)] });
+  await show(note(ONE));
+  press("Green");
+  await settle();
+  expect(gets.some((g) => g.endsWith("messages?since=6&limit=1"))).toBe(true);
+  expect(room.write).not.toHaveBeenCalled();
+  expect(panel().textContent).toContain("This question is closed. Blue has the most: 1 of 1 person.");
+  expect(maybe("Green")).toBeUndefined();
+  // It stays where it was, to be read.
+  expect(inboxItems.value[0].note.readAt).toBeNull();
+  expect(document.activeElement?.getAttribute("data-inbox-row")).toBe(inboxItems.value[0].key);
+});
+
+it("picks nothing of a question that changed, and says when a pick did not go", async () => {
+  await show(note(ONE));
+  sent = ONE.replace("Green", "Red");
+  press("Green");
+  await settle();
+  expect(room.write).not.toHaveBeenCalled();
+  expect(panel().textContent).toContain("The question is not what it was.");
+  sent = ONE;
+  room.write.mockRejectedValue(new HostError(403, { code: "forbidden", message: "Not allowed." } as never));
+  press("Green");
+  await settle();
+  expect(panel().textContent).toContain("Not picked.");
+  expect(must(maybe("Green")).disabled).toBe(false);
+});
+
+it("leaves the whole question as text for whoever may only read", async () => {
+  team("viewer");
+  await show(note(ONE));
+  expect(maybe("Green")).toBeUndefined();
+  expect(panel().textContent).toContain("2. Green");
+});

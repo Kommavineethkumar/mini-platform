@@ -382,7 +382,7 @@ function Preview({ kit, mode, setMode, tab, scene }: { kit: BoardKit; mode: Mode
   const src = useMemo(() => { try { last.current = asImage(kitPicture(board, kit, { dark: mode === "dark" })); } catch { /* the last one stays */ } return last.current; }, [board, kit, mode]);
   return (
     <div class="stack">
-      <div class="row-gap"><b>{tab === "scenes" && scene ? scene.name : "How it looks"}</b><span class="grow" /><Segmented label="Preview" items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} value={mode} onChange={setMode} /></div>
+      <div class="row-gap"><b>{tab === "scenes" && scene ? scene.name : "How it looks"}</b><span class="grow" /><Segmented kind="choice" label="Preview" items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} value={mode} onChange={setMode} /></div>
       <div class={`km-preview ${mode}`} data-testid="kit-preview"><img src={src} alt={tab === "scenes" && scene ? `The scene ${scene.name}: ${scene.board.picture.parts.map((p) => p.title).join(", ")}` : "A sample board drawn with this kit"} /></div>
     </div>
   );

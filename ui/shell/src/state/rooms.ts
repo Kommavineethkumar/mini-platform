@@ -559,7 +559,8 @@ export function roomRows(room: Room, entries: readonly SbEntry[], piles: readonl
 
 /** Entries in no room and no pile: the hallway, newest first. Private entries stay listed (they are only never stored). */
 export function hallway(rooms: readonly Room[], entries: readonly SbEntry[], appName: (appId: string) => string = (a) => a): { loose: SbEntry[]; piles: Pile[] } {
-  const { piles, loose } = pilesOf(entries, appName);
+  // Pinned tabs stand in the strip above the rooms (ROOMS-SPEC.md, E13), as they do in the other layouts.
+  const { piles, loose } = pilesOf(entries.filter((e) => !(e.pinned && e.kind === "tab")), appName);
   const inRoom = (e: SbEntry) => !!roomOfEntry(rooms, e);
   return {
     loose: loose.filter((e) => !inRoom(e)).sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)),

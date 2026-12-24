@@ -17,17 +17,7 @@ pub(super) struct Download {
 }
 
 pub(super) fn directory(root: &std::path::Path) -> PathBuf {
-    let os = crate::os::Os::current();
-    let known = if os.is_linux() {
-        // The desktop's own folder: its name may be in the person's language, or somewhere else.
-        crate::linux_desktop::downloads_dir()
-    } else {
-        std::env::var_os("XDG_DOWNLOAD_DIR")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os(if os.is_windows() { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join("Downloads")))
-    };
-    known.unwrap_or_else(|| root.parent().and_then(|p| p.parent()).unwrap_or(root).join("downloads"))
+    crate::env::known_downloads_dir().unwrap_or_else(|| root.parent().and_then(|p| p.parent()).unwrap_or(root).join("downloads"))
 }
 
 fn filename(name: &str) -> String {

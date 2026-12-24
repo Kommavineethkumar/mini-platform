@@ -3,6 +3,7 @@
 import { render, h } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { commit, withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import { App, type Host } from "../src/ui/App";
@@ -53,9 +54,8 @@ const name = (el: Element): string =>
 describe("first open", () => {
   it("is alive at once: a blueprint, a live manifest, a preview and no empty state", async () => {
     await open();
-    expect(root.querySelector('[role="radiogroup"]')).toBeTruthy();
-    expect(root.querySelectorAll('[role="radio"]').length).toBe(6);
-    expect(root.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toContain("Focus timer and notes");
+    expect(root.querySelectorAll('[aria-label="Blueprint"] [role="radio"]').length).toBe(6);
+    expect(root.querySelector('[role="radiogroup"][aria-label="Blueprint"] [aria-checked="true"]')!.textContent).toContain("Focus timer and notes");
     await go("Code");
     await vi.waitFor(() => { expect(root.querySelector("textarea.code")).toBeTruthy(); expect(root.querySelector("iframe")).toBeTruthy(); });
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("mini.ready()");
@@ -254,6 +254,15 @@ describe("Copy and Copied", () => {
 });
 
 describe("the side nav", () => {
+  it("says the version the person knows for an app made in the chat, not the package's own", async () => {
+    const page = (n: string) => `<!doctype html><html lang="en"><head><title>T</title></head><body><h1>${n}</h1></body></html>`;
+    let app = await commit(undefined, { html: page("One"), header: { name: "Tally", description: "", icon: "check", permissions: [] }, ask: "A tally", status: "done", at: 1 });
+    app = await commit(app, { html: page("Two"), ask: "Call it two", status: "done", at: 2 });
+    await act(async () => { render(h(App, { initial: { ...withApp(draftOf("focus"), app) }, host: host(), forceOpen: "code" }), root); });
+    await settle();
+    expect(root.querySelector(".bd-me")?.textContent).toBe("DraftVersion 2");
+  });
+
   it("names the app and its package, and lists every tool as a button that says which one is open", async () => {
     await open();
     const nav = root.querySelector('nav[aria-label="Builder tools"]')!;

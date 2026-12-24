@@ -10,13 +10,13 @@ import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), params: {} as unknown,
-  listeners: new Map<string, Set<(data: unknown) => void>>(), openView: vi.fn(), apps: [] as unknown,
+  listeners: new Map<string, Set<(data: unknown) => void>>(), openView: vi.fn(), apps: [] as unknown, send: vi.fn(async (_: unknown) => ({ ok: true })),
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "local:ws_1" }; },
-    get seam() { return undefined; }, get view() { return { params: mocks.params }; }, settings: {},
+    get seam() { return undefined; }, get view() { return { params: mocks.params, instance: "v_1" }; }, settings: {}, intents: { send: (r: unknown) => mocks.send(r) },
     on: (event: string, cb: (data: unknown) => void) => {
       const set = mocks.listeners.get(event) ?? new Set();
       set.add(cb); mocks.listeners.set(event, set);
@@ -108,7 +108,7 @@ describe("Put on a board, arriving in Canvas", () => {
     await tick(60);
   };
 
-  beforeEach(() => { mocks.toast.mockReset(); mocks.openView.mockReset(); mocks.listeners.clear(); mocks.params = {}; mocks.apps = [{ id: "dev.mini.builder", enabled: true }, { id: "dev.mini.creative", enabled: true }]; });
+  beforeEach(() => { mocks.toast.mockReset(); mocks.openView.mockReset(); mocks.send.mockClear(); mocks.listeners.clear(); mocks.params = {}; mocks.apps = [{ id: "dev.mini.builder", enabled: true }, { id: "dev.mini.creative", enabled: true }]; });
   afterEach(() => { render(null, host); });
 
   it("puts the session on the board as one frame per lane beside what is there, selected, with where it came from", async () => {
@@ -238,5 +238,110 @@ describe("Put on a board, arriving in Canvas", () => {
     await tick(40);
     expect(mocks.openView).not.toHaveBeenCalled();
     expect(host.textContent).toContain("Builder is not installed here. Install it from the Library, then try again.");
+  });
+
+  // -------------------------------------------------------- words and pages from any app (sentBoard.ts)
+  const note = (o: Record<string, unknown> = {}, from = "dev.mini.notes") => ({ intent: "share.text", from, data: { title: "Launch plan", text: "- Pick a date\n- Book the room", back: { view: "main", params: { noteId: "n1" } }, ...o } });
+  const notice = () => host.querySelector<HTMLElement>(".toast-wrap:not([data-leaving]) .handoff-notice");
+  const press = async (label: string, within: ParentNode = host) => { await act(async () => { must(button(label, within), label).click(); }); await tick(60); };
+
+  it("puts words from any app on the board, says who sent them, and leads back to them", async () => {
+    await mount();
+    await viewParams(note());
+    await tick(60);
+    expect(shapes().filter((s) => s.kind === "sticky").map((s) => s.text)).toEqual(["Pick a date", "Book the room"]);
+    // Each note keeps the way back to the note it came from, as everything put on a board from Notes does (shapeSource.ts).
+    expect(shapes().filter((s) => s.kind === "sticky").map((s) => s.source)).toEqual(Array(2).fill({ kind: "note", id: "n1", title: "Launch plan" }));
+    expect(notice()?.textContent).toContain("From Notes: Launch plan");
+    expect(notice()?.textContent).toContain("2 sticky notes are on the board.");
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 5 shapes, 4 selected");
+    await press("Open in Notes");
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } });
+    await press("Undo", must(notice(), "notice"));
+    expect(shapes().length).toBe(1);
+  });
+
+  it("puts a page on the board as the card a pasted link makes, with the board's own way back to it", async () => {
+    await mount();
+    await viewParams({ intent: "share.url", from: "acme.crm", data: { url: "https://example.com/post", title: "A post" } });
+    await tick(60);
+    expect(shapes().filter((s) => s.source).map((s) => [s.kind, s.text, s.source])).toEqual([["sticky", "A post\nexample.com", { kind: "page", url: "https://example.com/post", title: "A post" }]]);
+    expect(notice()?.textContent).toContain("From another app: A post");
+    expect([...must(notice(), "notice").querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Undo", ""]);
+    await press("Open example.com", must(host.querySelector(".source-way"), "the card's own button"));
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.browser", view: "main", slot: "pane", params: { url: "https://example.com/post" } });
+  });
+
+  it("names an app from the installed ones", async () => {
+    mocks.apps = [{ id: "acme.crm", name: "Acme CRM", enabled: true }];
+    await mount();
+    await viewParams(note({ back: undefined }, "acme.crm"));
+    await tick(60);
+    expect(notice()?.textContent).toContain("From Acme CRM: Launch plan");
+    expect(button("Open in Acme CRM")).toBeUndefined();
+  });
+
+  it("lands once when a restored layout brings the same params back, and again when the person sends again", async () => {
+    mocks.params = note();
+    await mount();
+    await tick(60);
+    expect(shapes().length).toBe(5);
+    render(null, host);
+    await act(async () => { render(<App />, host); });
+    await tick(560);
+    expect(shapes().length).toBe(5);
+    await viewParams(note());
+    await tick(60);
+    expect(shapes().length).toBe(9);
+  });
+
+  it("waits for a yes on a board other people see, and Dismiss leaves the board alone", async () => {
+    await mount();
+    const collab = mocks.collab as MiniCollab, open = collab.room.bind(collab);
+    // The same board as a workspace's: only what the room says of its scope matters here.
+    mocks.collab = { ...collab, room: async (...a: Parameters<MiniCollab["room"]>) => { const r = await open(...a); return new Proxy(r, { get: (t, k) => { const v = k === "scope" ? { ...t.scope, kind: "workspace" } : Reflect.get(t, k, t); return typeof v === "function" ? v.bind(t) : v; } }); } };
+    render(null, host);
+    await act(async () => { render(<App />, host); });
+    await tick(60);
+    await viewParams(note());
+    await tick(60);
+    expect(shapes().length).toBe(1);
+    expect(notice()?.textContent).toContain("From Notes: Launch plan");
+    expect(notice()?.textContent).toContain("Everyone on this board will see it.");
+    expect(button("Undo", must(notice(), "notice"))).toBeUndefined();
+    await press("Dismiss", must(notice(), "notice"));
+    expect(shapes().length).toBe(1);
+    await viewParams(note({ title: "Again" }));
+    await tick(60);
+    await press("Put on this board", must(notice(), "notice"));
+    expect(shapes().length).toBe(5);
+    expect(notice()?.textContent).toContain("2 sticky notes are on the board.");
+  });
+
+  it("changes nothing for a send it cannot use, in words", async () => {
+    await mount();
+    await viewParams({ intent: "share.url", from: "dev.mini.notes", data: { url: "javascript:alert(1)" } });
+    await tick(60);
+    expect(host.textContent).toContain("Canvas takes web pages only, so what Notes sent was not added.");
+    render(null, host);
+    await mount(true);
+    await viewParams(note());
+    await tick(60);
+    expect(host.textContent).toContain("This board is view only, so what Notes sent was not added.");
+    expect(shapes().length).toBe(1);
+  });
+
+  it("sends a selection's words to an app the person picks, from More", async () => {
+    await mount();
+    await viewParams(note());
+    await tick(60);
+    await act(async () => { must(host.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]'), "More").click(); });
+    await tick(20);
+    const rows = [...document.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemcheckbox]")];
+    expect(rows.length).toBeLessThanOrEqual(10);
+    expect(rows.slice(0, 4).map((r) => r.textContent?.trim())).toEqual(["Make an app from this", "Start a session about this", "Ask the Agent about this", "Send to…"]);
+    await act(async () => { rows[3]?.click(); });
+    await tick(20);
+    expect(mocks.send).toHaveBeenCalledWith({ intent: "share.text", choose: true, data: { text: "- Pick a date\n- Book the room", title: "Launch plan", back: { view: "main", params: { go: expect.stringMatching(/^[a-z0-9:,]+$/) } } } });
   });
 });

@@ -1,6 +1,7 @@
 // Controls and read-outs for the board's custom fields. One control per field type; the same file draws the chips on cards.
 import { useRef, useState } from "preact/hooks";
 import { Checkbox, Chip, DateField, Icon, NumberField } from "@mini/kit";
+import { pickName } from "./boardPeople";
 import { colorHue, dueInfo, hostOf, isEmptyValue, isWebUrl, optionById, valueWords } from "./core";
 import type { FieldDef, FieldOption, FieldValue, Person } from "./core";
 
@@ -9,7 +10,7 @@ export function OptionChip({ option, pressed, onClick, small }: { option: Pick<F
   const style = { "--hue": colorHue(option.color) } as Record<string, string>;
   const cls = `opt${small ? " sm" : ""}${pressed ? " on" : ""}`;
   if (!onClick) return <span class={cls} style={style}>{option.label}</span>;
-  return <button type="button" class={cls} style={style} aria-pressed={!!pressed} onClick={onClick}>{pressed && <Icon name="check" size={11} />}{option.label}</button>;
+  return <button type="button" class={cls} style={style} aria-pressed={!!pressed} onClick={onClick}>{pressed && <Icon name="check" size={12} />}{option.label}</button>;
 }
 
 interface ControlProps {
@@ -70,7 +71,7 @@ export function FieldControl(p: ControlProps) {
       return (
         <select id={id} class="inp" {...wrong} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange((e.target as HTMLSelectElement).value || undefined)}>
           <option value="">No one</option>
-          {p.people.map((x) => <option value={x.id}>{x.id === p.meId ? `${x.name} (you)` : x.name}</option>)}
+          {p.people.map((x) => <option value={x.id}>{pickName(x, p.meId)}</option>)}
           {typeof value === "string" && value && !known && <option value={value}>Someone who left</option>}
         </select>
       );

@@ -63,7 +63,14 @@ shell test suite.
 
 ## The next thing (`start.html#next`, CRITIQUE row "start | The next thing")
 - Switch: Settings › Labs › The next thing (`labs.nextthing`), off by default. Built as its own lab although the hub marks it
-  superseded by Mise en place; when Mise en place has a desk to offer, its card stands alone, so the page never shows two.
+  superseded by Mise en place.
+- One suggestion at a time on the page, whichever labs are on (`suggesting` in state/nextThingStore.ts): a meeting about to
+  start, then the season the schedule offers, then Mise en place's desk for a usual room, then the next thing. The palette
+  says the same one. After any of them is turned away nothing but a meeting is suggested for ten minutes. The season chip
+  in the top bar keeps its offer either way. Tests: frame/emptyPaneOneSuggestion.ui.test.ts.
+- One thing, one row on that page (`listedAbove` in state/deskHourStore.ts): the tab or stone the card names, and the kept stone
+  in the day's list, are not in "Pick up where you left off" as well, and the season's quiet line gives way to its row in the
+  day's list. Tests: frame/homeStartLabs.ui.test.ts, with every "Start page and history" lab on.
 - The first empty pane (the shell's start page) shows one dashed card, never a list: the single next thing, a because line
   and what the press opens ("Nothing is sent or run."). The palette has the same one row ("The next thing: …") and Not now.
 - Local signals only, no network and no model; each source is read only while its own lab is on. Strongest first: a
@@ -241,7 +248,8 @@ shell test suite.
   behind it ("Because your schedule has Work on weekdays 9:00 to 18:00.", "Because you chose it at 9:12. It stays until
   Friday 18:00, when your schedule brings Weekend."), and a quiet line in the first empty pane.
 - The schedule asks first: when a season's time comes the chip, the empty pane and one toast offer it ("It is Friday
-  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch). The
+  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch).
+  While the start page shows another suggestion, the chip's own words hold the offer back and its menu still has it. The
   person can let it change without asking; it then changes and says so, with Go back. A season chosen by hand, or gone
   back to, holds until the schedule's next change. Nothing is offered or changed while locked or presenting.
 - Changing season: the room through `enterRoom` (one undo step, old views parked, not closed), the pins through
@@ -332,8 +340,8 @@ shell test suite.
   kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
   turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
 - The key inside an app: ⌘⇧D is one of the lab keys an app frame forwards while its lab is on (`LAB_KEYS`, frame/labKeys.ts; "Keys that
-  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split), the Agent (changes), the Browser
-  (its own ⌘D, bookmark, ignores Shift) and the Canvas (⌘D, duplicate, likewise) keep it for themselves while the keyboard is in them.
+  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split) and the Agent (changes) keep
+  it for themselves while the keyboard is in them. The Browser's ⌘D (bookmark) and the Canvas' (duplicate) are not taken with Shift.
 - Missing: the native macOS menu has no key equivalent for ⌘⇧D, so on a Mac it does nothing while the keyboard is in a web page (the
   palette works everywhere); pop-out windows, saved layouts and the launcher strip
   from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
@@ -1177,7 +1185,8 @@ sentence and keeps every number one press away.
 - Voice side: a new shell command `voice.sayit {on}` (sdk/types/sayIt.ts). While on, Voice publishes the words as `heard` in its
   `voice.session` state and rests in "ready": no Agent hand-off, no headless ask, nothing said aloud. Off again when the bar closes,
   and forgotten when Voice's session ends, so ordinary voice goes to the Agent as before. Only the Voice app's own session frame is
-  told; the retired Voice Island app (which would send the words on) never is.
+  told; the retired Voice Island app (which would send the words on) never is. `{on, recorded: true}` is the menu bar window's talk (D159):
+  the words come from a recording made there, never from the browser's recogniser.
 - Matching is a few word rules on this device (state/sayIt.ts): number words and "half an hour", "open/launch/show <app> [beside/
   next to <pane>]", focus phrases, then Mini's command list and the apps' actions scored by how much of what was said their names
   explain. Talk and point (`labs.talkpoint`) is unchanged; marks made during a spoken command are dropped, not sent.
@@ -1475,7 +1484,15 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   title, a blank first line left out) is never sent back as an edit. Text longer than a sticky holds (4000 characters) is
   refused, never cut. No new network calls, no manifest change, nothing from the Rust host, and nothing an agent can call (the
   shell → app commands `surface.state` and `surface.take` stay shell-only).
-- Two places changed at once: both versions are kept. The newest shows everywhere; the shell keeps the one it overtook and says
+- Two places changed at once, clearly apart (different lines with an untouched line between them, or one line with at least three
+  untouched words between the two changes): Mini joins them, every place follows the joined text, and one toast says so once
+  ("Your note and its sticky both changed, so Mini joined them.") with Undo, which puts the choice between the two versions
+  back. It uses the word-by-word laying together that Baton uses in Notes, moved to the shared types (`textMerge.ts`), under
+  stricter rules because nobody looks at the result first. The shell knows what each place wrote from by keeping the text each
+  place that is behind last showed, on this device, forgotten with the lab. When the open note takes a joined text, the caret
+  stays with the words it was at.
+- Two places changed at once in the same or neighbouring words or lines (or joined text over 4,000 characters, or while a choice
+  already waits): both versions are kept. The newest shows everywhere; the shell keeps the one it overtook and says
   so once ("“Launch plan” was changed in two places at once. Both versions are kept: open it to choose one."), and the note, the
   selected sticky and the card's sheet show one line with one press, "Choose a version", which opens both whole ("Shown now",
   "From Launch canvas"; the kit's `VersionsPrompt`). A renamed workspace renames its canvas in every "Also on"; a deleted
@@ -1501,12 +1518,12 @@ admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on
   survive turning the lab off, an agent edit reaching the other places before the
   app it edited is next open (an agent's edit to a linked card does reach the note and sticky once the board reads it, as an
   agent's edit to a linked note already reached the canvas), and a look in a running Mini.
-- Code: sdk/types/oneSurface.ts (`surfaceTargets`, `SURFACE_PUT_WORDS`); sdk/js/src/oneSurface.ts (`mini.surface`);
+- Code: sdk/types/oneSurface.ts (`surfaceTargets`, `SURFACE_PUT_WORDS`), textMerge.ts (`joinTexts`); sdk/js/src/oneSurface.ts (`mini.surface`);
   ui/shell/src/state/oneSurface.ts (pure: `leave` with a held delete, `restored`, `expire`), state/oneSurfaceStore.ts (wired in
   frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts (`takeRefusal`) and App.tsx (the "Also on…" menu, taking a
   sticky or card); apps/canvas/src/surface.ts and App.tsx ("Put in Notes", the Undo's restore); apps/teamboard/src/surface.ts
   (pure), BoardSurface.tsx (`useBoardSurface`, the column question, the sheet's strip and "Put in Notes"), Board.tsx,
-  TableView.tsx, TimelineView.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts, state/oneSurface.test.ts,
+  TableView.tsx, TimelineView.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts, textMerge.test.ts, state/oneSurface.test.ts,
   state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
   apps/teamboard/test/surface.test.ts, surface.ui.test.tsx and surface-views.ui.test.tsx.
 
@@ -1692,6 +1709,11 @@ change to that spec, previewed on the same value the Tools surface already previ
   link tag says "offline: captures wait here"; each item reads Waiting, Sent, Waiting for <Room>, Landed, Held (with the Mac's
   reason) or Undone, with Undo and Clear. Waiting items go when the link is live; a Sent item not acknowledged in 30 s goes again
   and the Mac drops the repeat by id.
+- A link (added 2026-12-24): a thought that is only an http(s) address is kept whole (up to 2,000 characters, no capital, no date, no
+  Room guessed from its words). When the computer's Browser is installed the digest says `can: ["open"]`, and the phone offers
+  "Open on your computer" first; pressing it sends `to: "browser"`, and the shell opens that address as a tab in the Browser, once,
+  and says so. The shell refuses `to: "browser"` for anything but a web address. An older computer never says `can`, so there it
+  stays a line in Notes.
 - Wire: the only path is the existing relay link. The Mac publishes a small digest (`core.sayland` status item: Room names, the
   current Room, up to 30 recent-item words a Room, results of the last 12 captures; no words while the Mac is locked, private
   entries never). The phone sends a core `focus_app` command (`viewId: "sayland"`, `openIfClosed: false`), which the host already
@@ -2044,7 +2066,7 @@ the open note; the person's first keystroke takes the pen back.
 Same switch (`labs.baton`), still off by default; the Agent may do nothing new, and nothing is sent anywhere.
 
 - Word by word: when a held edit shares lines with the person's change, the stretch is laid together line by line with a word
-  diff (`mergeLine`/`mergeLines` in baton.ts: words, the spaces between them and each mark are the units; an LCS diff of each
+  diff (`mergeLine`/`mergeLines` in sdk/types/textMerge.ts: words, the spaces between them and each mark are the units; an LCS diff of each
   side against the line as it was, insertions and deletions slid right so the same change seen from two texts sits in one
   place). Two changes to different words merge; the same change made by both counts once. It stays a clash, with both versions,
   when both changed the same words, when one added words right beside the other's change, when both added the same words in two
@@ -3862,48 +3884,42 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   back gets a new id, so what other stores keep under the old id (its journal, for one) does not follow it, and apps that were installed only for it are not reinstalled. The kept copies live in this window's
   storage, so a Relay browser or another device does not see them. Not looked at in a running Mini window.
 
-## Flow AGT-22: Checkpoint and rewind, the turn picker (`agent.html#flow=AGT-22`; on by default, no Labs entry)
+## Flow AGT-22: Go back in a chat, and undo what the agent changed (`agent.html#flow=AGT-22`; on by default, no Labs entry)
 
-- Already on main: the per-run "Rewind files" panel under a run (preview, conflict handling, "Overwrite the files changed
-  since"), the Inspector's Checkpoints list, and, only behind the Replay lab (`labsReplay`, off), a message's "Rewind to
-  here", the scrubber and the "Undo rewind" toast. Missing for the flow: a turn picker, a manual checkpoint, and an Undo
-  that works without the lab.
-- Built, the picker: a flag button in the chat header (or "Rewind to a turn…" in the palette) opens a panel under the
-  header, "Rewind · Pick a turn to go back to". It lists the chat's turns ("Turn 2 · Fix q3.csv"), each with the files its
-  runs wrote from the kept run checkpoints ("Changed q3.csv, budgets.md and 2 more", or that some changes have no kept
-  copy), and the newest marked "Now". "Rewind to here" on a turn marks the later turns "Later" and shows Replay's own check
-  under the list, files only: each file that goes back (Restore / Remove, with a box to keep it as it is now), each file
-  changed since the run and left alone, how many turns are set aside, and what was done outside Mini that stays done.
-  Nothing changes until "Rewind and restore N files": the later turns are set aside as a kept branch ("Rewound") and the
-  files go back through the conflict-checked restore (core/rewind-files.ts). The picker then says what happened ("Rewound;
-  put back 2 files. q3.csv was changed since and left as it is.").
-- Built, "Add a checkpoint": names the point the chat is at now (the name box suggests "After turn 3"); it is kept with the
-  chat (`Conversation.marks`, on this device, nothing else changes), listed under its turn in the picker with its own
-  "Rewind to here" ("You're here" at the newest point) and a Forget button, and in the Inspector's timeline. A second one at
-  the same point renames it; a chat keeps at most 50. A checkpoint on another branch is hidden, not dropped; Start fresh
-  clears them.
-- Built, "Undo rewind": the picker's rewind keeps the same undo record as Replay's, marked `via: "picker"`, so "Undo rewind"
-  shows in the picker and in the toast with the Replay lab off, until the next message is sent and after a reload. It
-  switches back to the set-aside turns and writes each file again only while it is still as the rewind left it. Replay's
-  own rewinds keep their Undo behind the lab, as before.
-- On by default: it fully works inside the Agent, needs nothing from the Rust host, sends nothing off the device and gives
-  the agent nothing new. It reuses the rewind that is already on for single runs: the picker path (`rewindToTurn`,
-  `previewTurnRewind`) acts only on files the runs wrote, never takes a step back through its app (Replay's app take-backs
-  stay in the lab), and is refused while a run goes.
-- Code: apps/agent/src/core/checkpoints.ts (`checkpointPicker`, `addMark`, `removeMark`, `visibleMarks`), ui/Checkpoints.tsx
-  (`CheckpointPicker`, `CheckpointsControl`), ui/replayModel.ts (`previewReplay` and `rewindToMessage` with `files`,
-  `undoOffered`), ui/Replay.tsx (`ReplayPanel` with `turn`, `ReplayUndoToast` with `lab`, `undoneLine`), ui/controller.ts
-  (`toggleCheckpoints`, `previewTurnRewind`, `rewindToTurn`, `addCheckpoint`, `forgetCheckpoint`), ui/CommandPalette.tsx,
-  ui/timeline.ts, ui/Chat.tsx, core/types.ts (`ChatMark`, `ReplayUndoRecord.via`), core/store.ts (Start fresh), ui/agent.css.
-  Tests: apps/agent/test/checkpoints.test.ts (turns, files, where checkpoints sit, add/rename/cap/forget, timeline) and
-  test/checkpoints-ui.test.tsx (picker with the lab off, Later, preview then rewind then Undo, a file changed since, locked
-  while running, files only, Undo after a reload, Add a checkpoint, rewinding to a named checkpoint, the palette).
-- Left: tab restore. The Agent counts the tabs a run opened but keeps no record of which tabs were open at a turn and has no
-  path to reopen a closed one, so a rewind restores files only. The picker's rewind has no "Overwrite the files changed
-  since" box: a file changed after its run is left alone and named, because Undo could not then give back that newer edit
-  (the per-run "Rewind files" panel still has the box). The mock's "Add a checkpoint" in Files and an automatic checkpoint
-  "before the agent edits" are not built; the Agent keeps its run checkpoints as before. Not looked at in a running Mini
-  window.
+One way for everyone since Agent 1.55.0. It replaces the "Checkpoints" panel, which was files only and spoke of rewinding,
+turns and checkpoints; the Replay lab keeps its scrubber and world view, over the same path. Words people see: Undo, Redo, Go
+back, Saved point. Never rewind, turn, checkpoint or run.
+
+- Undo what one reply changed: under a reply, "2 files and 1 note · Undo · Review". Undo asks once. Then the line reads
+  "Undone · Redo", also after a reload. Review lists what goes back, what is removed and what stays, and can replace a file
+  changed since when its box is ticked. The run details ("Changes you can undo") use the same control.
+- Go back to an earlier point: "Go back to before this…" in the menu of any message of the person's, **More > Go back** in the chat
+  (their messages, newest first, each with what its reply changed), or the command bar ("Go back in this chat…"). All open one
+  window (`ui/GoBack.tsx`), which only reads until Go back is pressed. In this order: what changes, each with a ticked box
+  (files, notes, and changes their app can undo itself, in that app's words); what was changed again later, which stays unless
+  ticked; what stays and why; what can't be undone (sent or posted, commands that ran, work another assistant did by itself,
+  done on websites, changes in Mini with no undo).
+- Going back can be undone: the note over the message box and the list have Undo until the next message is sent, also after a
+  reload. The messages that left are kept as another version of the chat, and the words of the message gone back to return to
+  an empty message box.
+- The person's own edits: every file is read again and compared with what the agent left. One changed since is left alone and
+  named. If they choose to replace it, their version is kept first (`FileSnapshot.mineRef`) and Undo or Redo brings it back;
+  when it can't be kept (over 256 KB) it is not replaced.
+- Whose press it is: these changes go out as the Agent app's own call, with no `task` (`byThePerson` in `core/going-back.ts`),
+  because the person pressed a button after seeing the list. With a task the host took them for the agent's work and asked about
+  each file, and an approval given later never ran the change. A rule with `actorKind: "any"` or an app rule still decides; one that
+  asks is waited for. One Undo, Redo or Go back runs at a time in a chat.
+- What is kept: the last 20 replies that changed something (a reply that changed nothing gives way first), at most 40 copies a
+  reply. Over that the versions in between go first, so a file never goes back to the middle of a reply; then whole files, which
+  the window names. Files written with the Files app count as the Editor's do. A file the agent made goes to Trash through
+  Files, a note through Notes; undoing brings the note back out of Trash and writes the file again.
+- "Save this point" names where the chat is now (`Conversation.marks`, at most 50, on this device), and the list goes back to it.
+- Left: the tabs that were open at a point are not brought back. What an outside assistant (Claude Code, Codex) changes by itself
+  and what a command changed have no copy and are listed as staying. A part of a chat that was summarised can't be gone back into.
+- Code: apps/agent/src/core/{going-back,snapshots,rewind-files,replay,replay-to-step-apps,checkpoints,branch}.ts,
+  ui/{GoBack,Checkpoints,Replay,RunReceipt}.tsx, ui/replayModel.ts, ui/controller.ts. Tests: apps/agent/test/going-back.test.ts,
+  checkpoints.test.ts, checkpoints-ui.test.tsx, replay.test.tsx, replay-turn-apps.test.tsx. Looked at in a running Mini window on
+  Linux.
 
 ## Flows TAB-25 and TAB-22: the Sites fold, and agent presence in the sidebar (`sidebar.html#flow=TAB-25`, `#flow=TAB-22`; on by default, no Labs entry)
 

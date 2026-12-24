@@ -182,7 +182,7 @@ try {
     const panel = page.locator("section.cs-panel[role=dialog]");
     const inPanel = (name) => panel.getByRole("button", { name, exact: true });
 
-    await check("cue sheet, off: in a Room there is no group, no palette entry and nothing kept", async () => {
+    await check("meeting plan, off: in a Room there is no group, no palette entry and nothing kept", async () => {
       await openApp("Notes");
       await sidebarLayout(/^Rooms/);
       await page.locator("aside.sidebar button.rm-save, aside.sidebar button.rm-add").first().click();
@@ -191,48 +191,48 @@ try {
       await page.keyboard.press("Enter");
       await settle(900);
       assert.equal(await page.locator('section.rm-here[aria-label="In Planning"]').count(), 1, "in the room");
-      assert.equal(await group.count(), 0, "no cue sheet group with the lab off");
-      assert.equal(await paletteFinds("cue sheet", "Open the cue sheet"), 0, "no palette entry with the lab off");
+      assert.equal(await group.count(), 0, "no meeting plan group with the lab off");
+      assert.equal(await paletteFinds("meeting plan", "Open the meeting plan"), 0, "no palette entry with the lab off");
       assert.deepEqual(await stored("mini.cuesheet"), []);
       await snap(page, "r26b-cuesheet-off");
     });
 
-    await check("cue sheet, on: the group appears in the Room and the sheet opens empty with one way in", async () => {
+    await check("meeting plan, on: the group appears in the Room and the sheet opens empty with one way in", async () => {
       await setLab("cuesheet", true);
       await openApp("Notes");
       await group.waitFor();
       assert.equal(await group.getAttribute("role"), "group");
-      assert.equal(await group.getAttribute("aria-label"), "Cue sheet");
-      assert.deepEqual(await stored("mini.cuesheet"), [], "nothing is written until a cue is made");
+      assert.equal(await group.getAttribute("aria-label"), "Meeting plan");
+      assert.deepEqual(await stored("mini.cuesheet"), [], "nothing is written until a step is made");
       await chip.focus();
       await page.keyboard.press("Enter");
       await panel.waitFor();
-      assert.match(await panel.getAttribute("aria-label"), /^Cue sheet for Planning$/);
-      assert.match(await panel.textContent(), /Add a cue from this desk/);
+      assert.match(await panel.getAttribute("aria-label"), /^Meeting plan for Planning$/);
+      assert.match(await panel.textContent(), /Add a step from this desk/);
       await snap(page, "r26b-cuesheet-empty");
     });
 
-    await check("cue sheet: two cues from two desks; Next cue sets each desk and says so; the scrub replays without moving the desk", async () => {
+    await check("meeting plan: two cues from two desks; Next step sets each desk and says so; the scrub replays without moving the desk", async () => {
       await panel.locator(".cs-start").click();
       await settle(600);
-      assert.equal(await panel.locator("ol.cs-cues li").count(), 1, "one cue from the desk");
+      assert.equal(await panel.locator("ol.cs-cues li").count(), 1, "one step from the desk");
       // A second desk: the Browser beside nothing else, then a second cue from it.
       await page.keyboard.press("Escape");
       await openApp("Browser");
       await chip.click();
       await panel.waitFor();
-      await inPanel("Add a cue from this desk").click();
+      await inPanel("Add a step from this desk").click();
       await settle(600);
       assert.equal(await panel.locator("ol.cs-cues li").count(), 2, "two cues");
       const desk = () => page.evaluate(() => [...document.querySelectorAll("iframe[title]")].filter((f) => { const r = f.getBoundingClientRect(); return r.width > 50 && r.height > 50 && r.right > 0 && r.left < innerWidth && f.checkVisibility({ visibilityProperty: true, opacityProperty: true }); }).map((f) => f.title).sort().join(","));
       const before = await desk();
-      await inPanel("Start at cue 1").click();
+      await inPanel("Start at step 1").click();
       await settle(1200);
-      assert.match(await toastText(), /Cue 1: /);
+      assert.match(await toastText(), /Step 1: /);
       const first = await desk();
-      await inPanel("Next cue").click();
+      await inPanel("Next step").click();
       await settle(1200);
-      assert.match(await toastText(), /Cue 2: /);
+      assert.match(await toastText(), /Step 2: /);
       const second = await desk();
       assert.equal(first, "Notes", `cue 1 put the first desk back (${first})`);
       assert.equal(second, "Browser", `cue 2 set the second desk (${second})`);
@@ -253,7 +253,7 @@ try {
       void before;
     });
 
-    await check("cue sheet: a minute is kept; with no Agent installed, drafting says so under that cue and keeps nothing", async () => {
+    await check("meeting plan: a minute is kept; with no Agent installed, drafting says so under that step and keeps nothing", async () => {
       const write = panel.getByPlaceholder("Write a minute…").or(panel.locator("input[aria-label^='Write a minute for']")).first();
       await write.fill("Agreed to ship on Friday.");
       await page.keyboard.press("Enter");
@@ -269,13 +269,13 @@ try {
       assert.doesNotMatch(await panel.textContent(), /The Agent app is not installed/);
     });
 
-    await check("cue sheet: kept on this device across a reload; narrow, the sheet stays inside the window", async () => {
+    await check("meeting plan: kept on this device across a reload; narrow, the sheet stays inside the window", async () => {
       await page.reload();
       await boot();
       await group.waitFor();
       await chip.click();
       await panel.waitFor();
-      assert.equal(await panel.locator("ol.cs-cues li").count(), 2, "the cues came back");
+      assert.equal(await panel.locator("ol.cs-cues li").count(), 2, "the steps came back");
       assert.match(await panel.textContent(), /Agreed to ship on Friday\./);
       assert.equal(await panel.locator('ol.cs-cues [aria-current="step"]').count(), 1, "the live cue came back");
       await page.setViewportSize({ width: 720, height: 700 });
@@ -289,11 +289,11 @@ try {
       await settle(600);
     });
 
-    await check("cue sheet: Close ends the meeting and offers the desk from before; Escape closes the sheet and returns focus", async () => {
+    await check("meeting plan: Close ends the meeting and offers the desk from before; Escape closes the sheet and returns focus", async () => {
       if (!(await panel.count())) { await chip.click(); await panel.waitFor(); }
       await inPanel("Close").click();
       await settle(700);
-      assert.match(await toastText(), /Cue sheet closed\. The minutes stay here/);
+      assert.match(await toastText(), /Meeting plan closed\. The minutes stay here/);
       assert.equal(await inPanel("Put my desk back").count(), 1, "Put my desk back is offered");
       await inPanel("Put my desk back").click();
       await settle(900);
@@ -305,7 +305,7 @@ try {
       assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-cuesheet-chip") ?? false), true, "focus went back to the chip");
     });
 
-    await check("cue sheet, turned off with the sheet open: it goes, the palette forgets it, and what was kept stays kept", async () => {
+    await check("meeting plan, turned off with the sheet open: it goes, the palette forgets it, and what was kept stays kept", async () => {
       await chip.click();
       await panel.waitFor();
       const kept = await stored("mini.cuesheet");
@@ -314,7 +314,7 @@ try {
       assert.equal(await panel.count(), 0, "the sheet closed");
       await openApp("Notes");
       assert.equal(await group.count(), 0, "the group is gone");
-      assert.equal(await paletteFinds("cue sheet", "Open the cue sheet"), 0);
+      assert.equal(await paletteFinds("meeting plan", "Open the meeting plan"), 0);
       assert.deepEqual(await stored("mini.cuesheet"), kept, "turning it off changes nothing that was kept");
       await page.reload();
       await boot();

@@ -69,6 +69,23 @@ describe("running a Dream pass", () => {
     expect(m.seen[0].model).toBe("small-model");
   });
 
+  it("uses the cheaper model for easy steps, asked for only when there is something to tidy, and the chat's when it fails", async () => {
+    const m = make(), easy = vi.fn(async () => ({ provider: "anthropic", model: "cheap" }));
+    expect(await runDream(m.e, m.model(() => "{}"), m.ctx, { model: "chat-model", easy, now: m.now })).toMatchObject({ skipped: expect.any(String) });
+    expect(easy).not.toHaveBeenCalled();
+    await m.seed();
+    await runDream(m.e, m.model(() => "{}"), m.ctx, { provider: "anthropic", model: "chat-model", easy, now: m.now });
+    expect(m.seen.map((r) => r.model)).toEqual(["cheap"]);
+    m.advance(25);
+    const out = await runDream(m.e, m.model((r) => (r.model === "cheap" ? new Error("no such model") : "{}")), m.ctx, { provider: "anthropic", model: "chat-model", easy, now: m.now });
+    expect(out.error).toBeUndefined();
+    expect(m.seen.slice(1).map((r) => r.model)).toEqual(["cheap", "chat-model"]);
+    const named = make({ dreamModel: "small-model" });
+    await named.seed();
+    await runDream(named.e, named.model(() => "{}"), named.ctx, { model: "chat-model", easy, now: named.now });
+    expect(named.seen[0].model).toBe("small-model");
+  });
+
   it("does not call the model when it is off, when there is nothing to tidy, or when there are only a few notes", async () => {
     const off = make({ dream: "off" });
     await off.seed();

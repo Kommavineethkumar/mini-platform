@@ -2,8 +2,9 @@
 //!
 //! `activity` (CONTRACT § 3.11): Live-Activity-style entries for the top band, `{op: "start" | "update" | "end", id, …}`.
 //! The host is a validating router: it checks every field, normalises the shape and emits
-//! `island.activity {v, appId, op, id, activity | patch | final, dismissAfterMs?}`. It keeps no state; the shell owns the registry
-//! (ordering, limits, expiry), so a restart of any one app, the Island or the host cannot leave two copies that disagree.
+//! `island.activity {v, appId, op, id, activity | patch | final, dismissAfterMs?}`. This keeps no state: the shell owns the registry
+//! the person sees (ordering, limits, expiry), and the host keeps what is up (`notify_live`) only to give it to a shell that starts
+//! or comes back.
 //! The same cases are checked here and in `sdk/js/src/activities.ts` against `sdk/js/contract/island-activities.cases.json`.
 //! `status` (CONTRACT § 5, "Top-bar status items"): one small item per app in the top band's right side,
 //! `{icon, text?, tooltip?, progress?, tint?, menu?}` or `{clear: true}`. Emits `status {appId, item}`
@@ -103,6 +104,7 @@ const ACTIVITY_TITLE_MAX: usize = 80;
 const ACTIVITY_SUBTITLE_MAX: usize = 120;
 const ACTIVITY_ACTIONS_MAX: usize = 3;
 const ACTIVITY_ACTION_LABEL_MAX: usize = 24;
+const ACTIVITY_ACTION_NAME_MAX: usize = 128;
 const ACTIVITY_COMPACT_TEXT_MAX: usize = 24;
 const ACTIVITY_BODY_MAX: usize = 300;
 const ACTIVITY_ROWS_MAX: usize = 4;
@@ -187,7 +189,22 @@ fn activity_actions(v: &Value) -> MiniResult<Value> {
         }
         let label = activity_text(a.get("label").unwrap_or(&Value::Null), "label", ACTIVITY_ACTION_LABEL_MAX)?
             .ok_or_else(|| MiniError::invalid("every action needs a `label`"))?;
-        out.push(json!({ "id": id, "label": label }));
+        let mut one = json!({ "id": id, "label": label });
+        // An action of the app that the press runs as the person, without opening the app. Whether it is the app's own is checked
+        // by the call (`own_activity_actions`); a host that does not know the two fields drops them and the press goes to the app.
+        match a.get("action") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(s)) if !s.is_empty() && s.chars().count() <= ACTIVITY_ACTION_NAME_MAX => {
+                one["action"] = json!(s);
+                match a.get("input") {
+                    None | Some(Value::Null) => {}
+                    Some(v) if v.is_object() => one["input"] = v.clone(),
+                    Some(_) => return Err(MiniError::invalid("an action's `input` must be an object")),
+                }
+            }
+            Some(_) => return Err(MiniError::invalid("an action's `action` must name one of the app's own actions")),
+        }
+        out.push(one);
     }
     Ok(json!(out))
 }
@@ -347,6 +364,24 @@ pub fn activity_event(args: &Value) -> MiniResult<(Value, Vec<String>)> {
 /// The host overwrites whatever the manifest says, so an app cannot name actions it does not own.
 pub const OWN_ACTIONS: &str = "ownActions";
 
+/// The ids of the actions the calling app declares, as the host gave them.
+fn own_actions(constraints: &Value) -> Vec<String> {
+    constraints.get(OWN_ACTIONS).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+/// A button of a live entry may only run an action of the app that shows it, for the reason `toast_undo` gives: the press runs with
+/// the person's authority.
+fn own_activity_actions(payload: &Value, own: &[String]) -> MiniResult<()> {
+    let list = payload.pointer("/activity/actions").or_else(|| payload.pointer("/patch/actions")).and_then(Value::as_array);
+    for action in list.into_iter().flatten().filter_map(|a| a["action"].as_str()) {
+        if !own.iter().any(|o| o == action) {
+            return Err(MiniError::forbidden("A button on a live entry can only run an action of the app that shows it.")
+                .with_detail(json!({ "reason": "activity_action_not_own", "action": action })));
+        }
+    }
+    Ok(())
+}
+
 /// `undo {action, input?}`: clicking the toast button invokes that action as the person (CONTRACT § 7 `toast`).
 /// Only an action of the app that shows the toast is accepted: the click runs with the person's authority, so
 /// naming another app's action would let any app borrow it (a confused deputy). The click still goes through
@@ -467,12 +502,7 @@ impl Capability for NotifyCap {
                     let text = text_of(&call.args)?;
                     let action = call.args.get("action").cloned().unwrap_or(Value::Null);
                     let mut payload = json!({ "appId": app, "text": text, "action": action });
-                    let own: Vec<String> = call
-                        .constraints
-                        .get(OWN_ACTIONS)
-                        .and_then(Value::as_array)
-                        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
-                        .unwrap_or_default();
+                    let own = own_actions(&call.constraints);
                     if let Some(undo) = toast_undo(&call.args, &own)? {
                         payload["undo"] = undo;
                     }
@@ -516,6 +546,7 @@ impl Capability for NotifyCap {
                 }
                 "activity" => {
                     let (mut payload, ignored) = activity_event(&call.args)?;
+                    own_activity_actions(&payload, &own_actions(&call.constraints))?;
                     payload["appId"] = json!(app);
                     call.env.emit(Event::new("island.activity", payload).for_app(&app));
                     return json(json!({ "ok": true, "v": ACTIVITY_VERSION, "ignored": ignored }));

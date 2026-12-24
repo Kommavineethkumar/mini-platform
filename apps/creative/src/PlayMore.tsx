@@ -176,7 +176,7 @@ export function PlaySays({ live, room, me, host }: { live: LiveSession; room: Pl
       if (announced.current.has(k)) continue;
       announced.current.add(k);
       setSaid((w) => ({ seq: (w?.seq ?? 0) + 1, text: `${s.name} says: ${s.say.text}` }));
-      cue(sayCue(s.hue));
+      cue(sayCue(s.hue), "say");
     }
   });
 
@@ -220,8 +220,9 @@ export function PlaySays({ live, room, me, host }: { live: LiveSession; room: Pl
 /** The few entries a moment needs to read: cards and votes, and who wrote them. */
 type Readable = { value: unknown };
 const byOf = (v: unknown): string | null => {
-  const by = (v as { by?: { id?: unknown } }).by;
-  return typeof by?.id === "string" ? by.id : null;
+  const { by, last } = v as { by?: { id?: unknown }; last?: unknown };
+  // An action brought in from last time carries a name, but nobody wrote it now.
+  return !last && typeof by?.id === "string" ? by.id : null;
 };
 
 /** How many small cards pop out of a moment's line. */
@@ -264,7 +265,7 @@ export function PlayMoments({ entries, cards, here, hues, veiled, ready, base = 
     const key = ++keyRef.current;
     setNow({ ...first, key, still: motionLevel() !== "full", hues: [...l.hues] });
     setSaid((w) => ({ seq: (w?.seq ?? 0) + 1, text: first.text }));
-    cue(momentCue(l.hues));
+    cue(momentCue(l.hues), "celebrate");
     tellShown(first);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { timer.current = null; setNow((w) => (w?.key === key ? null : w)); }, MOMENT_MS);

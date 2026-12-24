@@ -70,11 +70,11 @@ const back = async (ev: "visibilitychange" | "focus") => {
 };
 const openFromLabs = async () => {
   act(() => render(h(StainKeptOpener, {}), root));
-  act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+  act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
   await flush();
 };
 
-describe("What Stain kept from Settings › Labs, as the view comes back (Labs Stain)", () => {
+describe("What Mini kept from web pages from Settings › Labs, as the view comes back (Labs Stain)", () => {
   it("shown again, it marks a note moved to Trash and then restored, keeping the keyboard and opening nothing", async () => {
     await openFromLabs();
     expect(words()).toEqual(["Open note “Ferry refund”", "Open refund.md"]);
@@ -151,7 +151,7 @@ describe("What Stain kept from Settings › Labs, as the view comes back (Labs S
 
   it("a stained card's sheet shows no places and asks nothing as the view comes back", async () => {
     act(() => render(h(StainKeptCardOpener, { onClose: () => {} }), root));
-    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
     await flush();
     shift = 6_000;
     await back("focus");

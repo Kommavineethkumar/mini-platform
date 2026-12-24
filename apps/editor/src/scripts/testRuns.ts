@@ -1,0 +1,205 @@
+// The line that runs one test, one group or one file of tests, worked out from the file and from the project files above it: which
+// runner the project has, what starts it, and the folder it has to start in. Two steps, because the first asks for files and the
+// second follows every edit: `testRunsFor` looks at the project once and gives back a reader of the text. Nothing is run here, and
+// what is not certain (two runners that could be meant, a name only the program knows, a word the shell can't take) is left out.
+import { foldersUp, type NodeManager, nodeManagerOf, PROJECT_FILE_MAX, type Quote, quoteWord } from "@mini/kit/src/projectScripts";
+import { hasTable, NODE_EXEC, type PackageJson, type ProjectReader, PY_MARKS, pythonOf, pytestIn, readPackageJson } from "../../../terminal/src/projectCommands";
+import { basename, dirname, join } from "../paths";
+import { mayHoldTests, PLAINLY_JS } from "./testFiles";
+import { goTests, jsTests, pythonTests, rustTests, type TestAt } from "./testsIn";
+
+export interface TestRun {
+  /** From 1. */
+  line: number;
+  /** The last line of the test or the group. */
+  end: number;
+  what: "test" | "group" | "file";
+  /** What a person calls it: the test's own name, or the file's. */
+  name: string;
+  /** The groups around it. */
+  path?: readonly string[];
+  /** The whole line, as it is typed. */
+  command: string;
+  /** The folder it runs in, inside the workspace folder; "" is that folder itself. */
+  folder: string;
+}
+type Reader = (text: string) => TestRun[];
+
+/** Folders looked at above the file's; the workspace folder itself always is. */
+const MAX_UP = 12;
+const MAX_COMMAND = 2000, MAX_RUNS = 1000;
+
+interface Folder { path: string; names: readonly string[] }
+const under = (path: string, folder: string) => (folder && path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : path);
+/** Every sign a pattern would read as its own. */
+const literal = (s: string) => s.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+
+export async function testRunsFor(path: string, io: ProjectReader, o: { quote?: Quote; windows?: boolean } = {}): Promise<Reader | null> {
+  if (!mayHoldTests(path)) return null;
+  const all = foldersUp(dirname(path)), wanted = all.length > MAX_UP ? [...all.slice(0, MAX_UP - 1), ""] : all;
+  const folders = (await Promise.all(wanted.map(async (f): Promise<Folder | null> => { const names = await io.names(f).catch(() => null); return names && { path: f, names }; }))).filter((f): f is Folder => f !== null);
+  const read = async (f: Folder, name: string) => { const t = f.names.includes(name) ? await io.read(join(f.path, name)).catch(() => null) : null; return t !== null && t.length <= PROJECT_FILE_MAX ? t : null; };
+  const quote = o.quote ?? quoteWord;
+  /** `start` is this module's own words; every one of `words` is quoted. Null when one can't be typed safely. */
+  const line = (start: string, words: readonly string[]): string | null => {
+    const quoted = words.map((w) => quote(w));
+    const command = quoted.includes(null) ? "" : [start, ...quoted].join(" ");
+    return command && command.length <= MAX_COMMAND ? command : null;
+  };
+  const project: Project = { path, folders, read, line, windows: o.windows === true };
+  const found = /\.[mc]?[jt]sx?$/.test(path) ? await javascript(project) : path.endsWith(".py") ? await python(project) : path.endsWith(".go") ? go(project) : await rust(project);
+  return found && ((text) => {
+    if (text.length > PROJECT_FILE_MAX) return [];
+    const lines = new Set<number>();
+    return found(text).filter((r) => !lines.has(r.line) && lines.add(r.line)).slice(0, MAX_RUNS);
+  });
+}
+
+interface Project {
+  path: string;
+  /** The file's folder first, the workspace folder last. */
+  folders: readonly Folder[];
+  read(f: Folder, name: string): Promise<string | null>;
+  line(start: string, words: readonly string[]): string | null;
+  windows: boolean;
+}
+
+/** The whole file on its first line, then each test. A test on that very line has it to itself. */
+function runs(p: Project, folder: string, tests: readonly TestAt[], file: string | null, one: (t: TestAt) => string | null): TestRun[] {
+  if (!tests.some((t) => t.kind === "test")) return [];
+  const each = tests.flatMap((t): TestRun[] => { const command = one(t); return command === null ? [] : [{ line: t.line, end: t.end, what: t.kind, name: t.name, ...(t.path.length ? { path: t.path } : {}), command, folder }]; });
+  return [...each, ...(file === null ? [] : [{ line: 1, end: 1, what: "file" as const, name: basename(p.path), command: file, folder }])];
+}
+
+// ------------------------------------------------------------------ JavaScript and TypeScript
+
+type Runner = "vitest" | "jest" | "mocha" | "@playwright/test" | "node";
+const CONFIG: Record<Exclude<Runner, "node">, RegExp> = { vitest: /^vite(?:st)?\.config\./, jest: /^jest\.config\./, mocha: /^\.mocharc/, "@playwright/test": /^playwright(?:-ct)?\.config\./ };
+const WORDS: Record<Runner, readonly string[]> = {
+  vitest: ["test", "it", "describe", "suite"], jest: ["test", "it", "describe"], node: ["test", "it", "describe", "suite"], "@playwright/test": ["test"],
+  mocha: ["it", "specify", "describe", "context", "suite", "test"],
+};
+const MODULES: readonly [RegExp, Runner | null][] = [["vitest", "vitest"], ["@jest\\/globals", "jest"], ["(?:node:)?test", "node"], ["@playwright\\/test", "@playwright/test"], ["mocha", "mocha"], ["(?:bun:test|jsr:[^\"']*|@std\\/testing[^\"']*)", null]]
+  .map(([name, runner]) => [new RegExp(`^[ \\t]*(?:import\\b[^'"\`;]*|(?:const|let|var)\\b[^'"\`;]*\\brequire\\s*\\(\\s*)["']${name}["']`, "m"), runner as Runner | null]);
+
+interface Package extends PackageJson { at: Folder }
+const packageOf = (at: Folder, text: string | null): Package => ({ deps: new Set(), keys: new Set(), ...(text === null ? null : readPackageJson(text)), at });
+
+/** Which runner the text says it is for, or the one kind the project has; null when that is not certain. */
+function runnerOf(text: string, pkgs: readonly Package[]): { runner: Runner; home: Package } | null {
+  const said = MODULES.filter(([re]) => re.test(text)).map(([, r]) => r);
+  if (said.length > 1 || said[0] === null) return null;
+  if (said[0] === "node") return pkgs[0] ? { runner: "node", home: pkgs[0] } : null;
+  // Its words come from a file of the project's own (Playwright's fixtures, a helper), or are simply there (jest, mocha, vitest's globals).
+  const own = /import\s*(?:type\s*)?\{[^}]*\b(?:test|it|describe)\b[^}]*\}\s*from/.test(text);
+  const may: readonly Exclude<Runner, "node">[] = said[0] ? [said[0]] : own ? ["vitest", "jest", "mocha", "@playwright/test"] : ["vitest", "jest", "mocha"];
+  const has = may.filter((r) => pkgs.some((p) => p.deps.has(r)));
+  for (const home of pkgs) {
+    const here = has.filter((r) => home.deps.has(r) || home.at.names.some((n) => CONFIG[r].test(n)) || home.keys.has(r));
+    if (here.length) return here.length === 1 && here[0] ? { runner: here[0], home } : null;
+  }
+  return null;
+}
+
+async function javascript(p: Project): Promise<Reader | null> {
+  const homes = p.folders.filter((f) => f.names.includes("package.json"));
+  const texts = await Promise.all(homes.map((f) => p.read(f, "package.json")));
+  const pkgs = homes.map((f, n) => packageOf(f, texts[n] ?? null)), top = p.folders.at(-1);
+  if (!pkgs.length && top) pkgs.push(packageOf(top, null)); // Node's own tests need no package.json
+  const managerOf = (home: Folder): NodeManager => {
+    for (const f of p.folders.slice(p.folders.indexOf(home))) { const said = nodeManagerOf(f.names, texts[homes.indexOf(f)] ?? undefined); if (said) return said; }
+    return "npm";
+  };
+  const typed = /\.[mc]?tsx?$/.test(p.path), tags = /x$/.test(p.path);
+  return (text) => {
+    const got = runnerOf(text, pkgs);
+    if (!got) return [];
+    const { runner, home } = got, folder = home.at.path, file = under(p.path, folder), exec = NODE_EXEC[managerOf(home.at)];
+    if (file.startsWith("-") || ((runner === "vitest" || runner === "@playwright/test") && !PLAINLY_JS.test(file))) return []; // they look at such names only
+    const tests = jsTests(text, WORDS[runner]), full = (t: TestAt) => literal([...t.path, t.name].join(" "));
+    // A group's words are followed by those of its tests, so "cart" is not "carton".
+    const pattern = (t: TestAt) => `^${full(t)}${t.kind === "group" ? " " : "$"}`;
+    const make = (start: string, words: readonly string[], flag: string, how = pattern) => runs(p, folder, tests, p.line(start, words), (t) => p.line(start, [...words, flag, how(t)]));
+    switch (runner) {
+      // Older versions put a space before the first name.
+      case "vitest": return make(`${exec} vitest run`, [file], "-t", (t) => `^ ?${pattern(t).slice(1)}`);
+      case "jest": return make(`${exec} jest`, ["--runTestsByPath", file], "-t");
+      case "mocha": return typed && !home.keys.has("mocha") && !home.at.names.some((n) => CONFIG.mocha.test(n)) ? [] : make(`${exec} mocha`, [file], "-g");
+      case "node": {
+        if (tags) return [];
+        const tsx = pkgs.some((k) => k.deps.has("tsx"));
+        if (typed && !tsx && pkgs.some((k) => k.deps.has("ts-node") || k.deps.has("@swc-node/register"))) return [];
+        const start = typed && tsx ? `${exec} tsx --test` : "node --test";
+        // Node wants its options before the file. A group's own name runs all that is in it.
+        return runs(p, folder, tests, p.line(start, [file]), (t) => p.line(start, ["--test-name-pattern", `^${full(t)}$`, file]));
+      }
+      // It reads the file as a pattern, and finds a test by its line.
+      case "@playwright/test": { const as = file.replace(/[\\^$*+?()[\]{}|]/g, "\\$&"); return runs(p, folder, tests, p.line(`${exec} playwright test`, [as]), (t) => p.line(`${exec} playwright test`, [`${as}:${t.line}`])); }
+    }
+  };
+}
+
+// ------------------------------------------------------------------ Python
+
+async function python(p: Project): Promise<Reader | null> {
+  const home = p.folders.find((f) => PY_MARKS.some((m) => f.names.includes(m))) ?? p.folders.at(-1);
+  if (!home) return null;
+  const file = under(p.path, home.path), has = new Set(home.names), run = pythonOf(has, p.windows), project = await pytestIn(has, (name) => p.read(home, name));
+  if (file.startsWith("-") || project.custom) return null; // the project says itself which names are tests
+  const parts = file.replace(/\.py$/, "").split("/");
+  // Python has a package called "test" of its own, which comes first unless the folder is a package too.
+  const module = parts.every((w) => /^[A-Za-z_]\w*$/.test(w)) && parts[0] !== "test" ? parts.join(".") : null;
+  return (text) => {
+    if (project.pytest || /^\s*(?:import|from)\s+pytest\b/m.test(text)) {
+      const tests = pythonTests(text, (name, bases) => name.startsWith("Test") || /TestCase\b/.test(bases));
+      return runs(p, home.path, tests, p.line(`${run} -m pytest`, [file]), (t) => p.line(`${run} -m pytest`, [[file, ...t.path, t.name].join("::")]));
+    }
+    if (!module || !/^\s*(?:import|from)\s+unittest\b/m.test(text) || /^\s*(?:import|from)\s+django\b/m.test(text)) return [];
+    const tests = pythonTests(text, (_, bases) => /TestCase\b/.test(bases)).filter((t) => t.kind === "group" || t.path.length > 0);
+    return runs(p, home.path, tests, p.line(`${run} -m unittest`, [module]), (t) => p.line(`${run} -m unittest`, [[module, ...t.path, t.name].join(".")]));
+  };
+}
+
+// ------------------------------------------------------------------ Go
+
+function go(p: Project): Reader | null {
+  const home = p.folders.find((f) => f.names.includes("go.mod"));
+  if (!home) return null;
+  const file = under(p.path, home.path), dir = file.includes("/") ? `./${dirname(file)}` : ".";
+  return (text) => {
+    const tests = goTests(text), names = tests.map((t) => t.name);
+    const pick = (words: string) => p.line("go test", [dir, "-run", `^${words}$`]);
+    return runs(p, home.path, tests, names.length > 1 && names.length <= 20 ? pick(`(${names.join("|")})`) : null, (t) => pick(t.name));
+  };
+}
+
+// ------------------------------------------------------------------ Rust
+
+async function rust(p: Project): Promise<Reader | null> {
+  const homes = p.folders.filter((f) => f.names.includes("Cargo.toml")), crate = homes[0];
+  if (!crate) return null;
+  const toml = await Promise.all(homes.map((f) => p.read(f, "Cargo.toml"))), own = toml[0] ?? "", file = under(p.path, crate.path);
+  const name = /^\s*\[package\][^[]*?^\s*name\s*=\s*["']([\w-]+)["']/m.exec(own)?.[1];
+  const place = placeInCrate(file);
+  // A crate that lays out its own targets: which module a file is, only cargo knows.
+  if (!name || !place || /^\s*path\s*=\s*["'](?:\.\/)?src\//m.test(own) || (place.target === "--test" && hasTable(own, "test"))) return null;
+  // From the workspace's own folder, because cargo names files from there in what it prints.
+  const at = toml.findIndex((t) => t !== null && hasTable(t, "workspace")), member = at > 0 && !/^\s*exclude\s*=/m.test(toml[at] ?? "");
+  const folder = member ? homes[at]?.path ?? "" : crate.path;
+  const words = [...(member ? ["-p", name] : []), ...(place.target ? [place.target, place.name] : [])];
+  return (text) => runs(p, folder, rustTests(text), place.target === "--test" ? p.line("cargo test", words) : null, (t) => {
+    const full = [...place.modules, ...t.path, t.name].join("::");
+    return t.kind === "test" ? p.line("cargo test", [...words, full, "--", "--exact"]) : p.line("cargo test", [...words, `${full}::`]);
+  });
+}
+
+/** Which of a crate's programs a file belongs to, and the module it is there; null for a file cargo does not find by its place. */
+export function placeInCrate(file: string): { target: "" | "--bin" | "--test"; name: string; modules: string[] } | null {
+  const alone = /^(src\/bin|tests)\/([\w-]+)(?:\.rs|\/main\.rs)$/.exec(file);
+  if (alone) return { target: alone[1] === "tests" ? "--test" : "--bin", name: alone[2] ?? "", modules: [] };
+  if (!file.startsWith("src/") || file.startsWith("src/bin/")) return null;
+  const parts = file.slice(4, -3).split("/");
+  if (parts.length === 1 && /^(?:lib|main)$/.test(parts[0] ?? "")) return { target: "", name: "", modules: [] };
+  if (parts.at(-1) === "mod") parts.pop();
+  return parts.length && parts.every((w) => /^[A-Za-z_]\w*$/.test(w)) ? { target: "", name: "", modules: parts } : null;
+}

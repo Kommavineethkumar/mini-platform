@@ -53,6 +53,19 @@ describe("Capital Agent queue filters", () => {
     expect(titles()).toEqual(["Sort mail", "Draft notes"]);
   });
 
+  it("puts what is over under what is still to do, in the filters' own words", async () => {
+    await act(() => render(view([...tasks].reverse()), host));
+    expect(titles()).toEqual(["Draft notes", "Sort mail", "Old"]);
+    expect([...host.querySelectorAll("article p")].map(p => p.textContent)).toEqual(["Waiting", "Waiting", "Completed"]);
+  });
+
+  it("draws no chips while every task is in one group, and says what to do with none", async () => {
+    await act(() => render(view(tasks.slice(0, 2)), host));
+    expect(host.querySelector(".aq-chips")).toBeNull();
+    await act(() => render(view([]), host));
+    expect(host.textContent).toContain("No tasks yet. Write one down here");
+  });
+
   it("draws no chips with no tasks", async () => {
     await act(() => render(view([]), host));
     expect(host.querySelector(".aq-chips")).toBeNull();

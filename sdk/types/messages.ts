@@ -60,6 +60,10 @@ interface StoredMessage {
    * (docs/design/company-and-federation.md § 3). Absent for the org's own messages.
    */
   origin?: string;
+  /** When its writer last corrected it. */
+  edited?: number;
+  /** When its writer took it back. The body then says so, and nothing it said is left. */
+  removed?: number;
   pending?: false;
 }
 
@@ -156,7 +160,7 @@ export function parseMessage(x: unknown): Message | null {
     id: x.id, conversation: x.conversation, seq: x.seq, body: x.body, mentions, hops: x.hops, at: x.at,
     ...(str(x.via) ? { via: x.via } : {}), ...(str(x.subject) ? { subject: x.subject } : {}),
     ...(str(x.replyTo) ? { replyTo: x.replyTo } : {}), ...(str(x.clientId) ? { clientId: x.clientId } : {}),
-    ...(str(x.origin) ? { origin: x.origin } : {}),
+    ...(str(x.origin) ? { origin: x.origin } : {}), ...(num(x.edited) ? { edited: x.edited } : {}), ...(num(x.removed) ? { removed: x.removed } : {}),
   };
   const notice = parseNotice(x.notice);
   if (notice) return { ...base, from: isSystemAddress(x.from) ? x.from : "system:federation", notice };

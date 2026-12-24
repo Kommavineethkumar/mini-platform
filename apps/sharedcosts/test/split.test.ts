@@ -30,22 +30,17 @@ describe("sharing out", () => {
     expect(shareOut(5, [])).toEqual([]);
   });
   it("always adds up to the total, is never a unit off, and is the same every time", () => {
-    const roll = dice(7);
+    const roll = dice(7), wrong: string[] = []; // one expect at the end: a hundred thousand of them are too slow on a busy computer
     for (let i = 0; i < 4000; i++) {
       const total = roll(i % 3 === 0 ? 50 : i % 3 === 1 ? 10_000_000 : 1_000_000_000_000);
       const weights = Array.from({ length: 1 + roll(30) }, () => (roll(5) === 0 ? 0 : 1 + roll(i % 2 ? 4 : 1_000_000_000_000)));
       const turn = roll(1000), parts = shareOut(total, weights, turn), all = add(weights);
       if (all === 0) continue;
-      expect(add(parts)).toBe(total);
-      expect(shareOut(total, weights, turn)).toEqual(parts);
-      parts.forEach((p, k) => {
-        const w = weights[k] ?? 0;
-        if (w === 0) expect(p).toBe(0);
-        // p is the true part rounded down or up: |p·all − total·w| < all
-        const off = BigInt(p) * BigInt(all) - BigInt(total) * BigInt(w);
-        expect(off < BigInt(all) && -off < BigInt(all)).toBe(true);
-      });
+      // Each is its true part rounded down or up: |part·all − total·weight| < all
+      const near = (p: number, w: number): boolean => { const off = BigInt(p) * BigInt(all) - BigInt(total) * BigInt(w); return w === 0 ? p === 0 : off < BigInt(all) && -off < BigInt(all); };
+      if (add(parts) !== total || String(shareOut(total, weights, turn)) !== String(parts) || !parts.every((p, k) => near(p, weights[k] ?? 0))) wrong.push(`${total} by ${weights}`);
     }
+    expect(wrong).toEqual([]);
   });
   it("shares the extra cents fairly over many turns", () => {
     const got = [0, 0, 0];

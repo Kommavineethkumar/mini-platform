@@ -118,7 +118,7 @@ it.each([
 
 it("asks for a project outside one", async () => {
   await act(async () => { render(<CheckPanel ctx={{ workspace: "local:me" }} />, host); });
-  expect(host.textContent).toContain("needs a project");
+  expect(host.textContent).toContain("is for a shared project");
 });
 
 it("does not carry a Weekly Check or a late approval into another signed-in account", async () => {

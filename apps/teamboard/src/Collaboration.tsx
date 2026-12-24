@@ -257,7 +257,7 @@ export function BoardMentions({
       const opened = await onOpen(item.taskId, active);
       if (!active() || opened === false) return;
       if (opened === "routed") {
-        if (!item.readAt) setNotice("Asked Mini to open the other board. This stays unread until you open the mention from that board.");
+        if (!item.readAt) setNotice("Asked Mini to show the other board beside this one. This stays unread until you open the mention from that board.");
         return;
       }
       if (item.readAt || readUpdateSent(item)) return;
@@ -289,7 +289,7 @@ export function BoardMentions({
           <span aria-hidden="true"><Avatar name={notificationWords(item).who || "?"} size={20} /></span>
           <span class="tb-mention-text">
             <b>{notificationWords(item).who}</b>
-            {item.kind === "message" ? " mentioned you in a message: " : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
+            {item.kind === "message" ? ` ${notificationWords(item).action} a message: ` : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
             <MentionText text={item.body ?? ""} people={people} />
             {!item.readAt && <span class="tb-mention-new">{readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread"}</span>}
           </span>

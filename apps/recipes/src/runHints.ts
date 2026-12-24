@@ -12,6 +12,7 @@
 import { cardNumbersIn } from "@mini/sdk/stain-number";
 import type { RunOutput, RunRecord, StepResult } from "./core";
 import { type ListedAction, listedOf, practiceRight } from "./practice";
+import { QUESTION } from "./question";
 import { itemTitle, maskSecrets, secretKey, secretPair } from "./readable";
 
 /** The largest undo input kept, as JSON (the contract's 8 KB), and the most one run keeps in all. */
@@ -137,7 +138,7 @@ export function madeOf(action: string, output: unknown, undo?: StepUndo): StepMa
 // ---------------------------------------------------------------- keeping it with the run
 
 /** Mini's own actions that are listed as changing something, though they only answer how things are. */
-const ONLY_LOOKS: ReadonlySet<string> = new Set(["focus.session.status.v1"]);
+const ONLY_LOOKS: ReadonlySet<string> = new Set(["focus.session.status.v1", QUESTION]);
 /** Is this one of Mini's own actions known to only read? For a step whose app is not listed (any more), and to skip work. */
 export const knownRead = (action: string): boolean => ONLY_LOOKS.has(action) || practiceRight(action, { side: "none", app: `dev.mini.${rootOf(action)}` }) === "read";
 

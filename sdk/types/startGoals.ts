@@ -1,0 +1,101 @@
+// "Start by goal": the short list of things a person wants to get done, and which app or two apps open for each. First run
+// asks with it, the command bar finds it by words, and the Dashboard offers it. One list, so the words are the same everywhere.
+//
+// Pure: no DOM, no host. A goal's `open` is what `openView` takes. `params.startWith` names a start option inside the app; an
+// app that does not know the id ignores it and opens as usual, so a goal is never worse than opening the app.
+
+/** One view to open for a goal. The first of a goal's `open` is the one with focus; the second opens beside it. */
+export interface StartGoalOpen { app: string; view: string; params?: Record<string, unknown> }
+
+export interface StartGoal {
+  id: string;
+  /** The thing a person wants to get done, as a plain verb. */
+  title: string;
+  /** What they have in front of them right after. */
+  sub: string;
+  /** Kit icon name. */
+  icon: string;
+  /** The words that mean this goal when typed, in their plain form (`week`, not `weeks`). */
+  words: readonly string[];
+  open: readonly [StartGoalOpen] | readonly [StartGoalOpen, StartGoalOpen];
+}
+
+const main = (app: string, startWith?: string): StartGoalOpen => ({ app: `dev.mini.${app}`, view: "main", ...(startWith ? { params: { startWith } } : {}) });
+
+/** The goals, most common first. A screen shows the first few (`GOALS_IN_SIGHT`) and keeps the rest behind "More". */
+export const START_GOALS: readonly StartGoal[] = [
+  { id: "write", title: "Write something down", sub: "A new note, ready to type in.", icon: "note",
+    words: ["write", "writing", "note", "jot", "draft", "list"], open: [main("notes", "note")] },
+  { id: "week", title: "Plan my week", sub: "Your week on one page, ready to fill in.", icon: "cal",
+    words: ["plan", "planning", "week", "weekly", "schedule", "agenda"], open: [main("schedule", "week")] },
+  { id: "project", title: "Keep track of a project", sub: "A board for what is next, under way and done.", icon: "kanban",
+    words: ["project", "track", "tracking", "task", "todo", "board", "kanban"], open: [main("teamboard", "project")] },
+  { id: "read", title: "Read a PDF and keep notes", sub: "A document to try, with your notes beside it.", icon: "reader",
+    words: ["read", "reading", "pdf", "document", "paper", "highlight"], open: [main("reader", "sample"), main("notes")] },
+  { id: "research", title: "Look something up and keep what matters", sub: "The web, with your notes beside it.", icon: "globe",
+    words: ["research", "compare", "study"], open: [main("browser"), main("notes")] },
+  { id: "focus", title: "Get an hour of quiet work", sub: "A timer set for one hour, ready to start.", icon: "clock",
+    words: ["focus", "quiet", "hour", "timer", "concentrate", "deep"], open: [main("focus", "hour")] },
+  { id: "idea", title: "Sketch out an idea", sub: "A blank canvas, ready for your first thoughts.", icon: "edit",
+    words: ["sketch", "idea", "draw", "drawing", "brainstorm", "diagram", "canvas", "whiteboard", "mind"], open: [main("canvas", "brainstorm")] },
+  { id: "code", title: "Work on code", sub: "An editor, with a terminal beside it.", icon: "code",
+    words: ["code", "coding", "program", "programming", "develop", "script"], open: [main("editor"), main("terminal")] },
+  { id: "tool", title: "Make a small app of my own", sub: "Describe it in your own words, then try it.", icon: "wand",
+    words: ["make", "making", "build", "tool"], open: [main("builder")] },
+];
+
+/** How many goals a screen shows before "More". */
+export const GOALS_IN_SIGHT = 6;
+
+export const startGoal = (id: string | null | undefined): StartGoal | undefined => START_GOALS.find((g) => g.id === id);
+
+/** The app ids a goal needs, in the order they open. */
+export const goalApps = (g: StartGoal): string[] => [...new Set(g.open.map((o) => o.app))];
+
+/** The apps to install before a goal can open, in the order they open. Empty: it can open now. */
+export function goalMissing(g: StartGoal, installed: Iterable<string>): string[] {
+  const have = new Set(installed);
+  return goalApps(g).filter((id) => !have.has(id));
+}
+
+/** The goals that can start here: each app is installed, or is in the catalogue that comes with Mini. */
+export function goalsHere(installed: Iterable<string>, local: Iterable<string> = [], goals: readonly StartGoal[] = START_GOALS): StartGoal[] {
+  const reach = [...installed, ...local];
+  return goals.filter((g) => goalMissing(g, reach).length === 0);
+}
+
+/** Words that say nothing about which goal is meant. */
+const SMALL = new Set("a an the my me i id of and or to on in for with some something want need how do can let lets go start new please it this that".split(" "));
+const split = (s: string): string[] => s.normalize("NFKD").replace(/[\u0300-\u036f']/g, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const ENDINGS = ["s", "es", "ing", "ed", "d"];
+
+/** 3 for the word itself (or a plain ending of it), 2 for the start of it (three letters or more), else 0. */
+function wordScore(typed: string, word: string): number {
+  if (typed === word || ENDINGS.some((e) => typed === word + e)) return 3;
+  return typed.length >= 3 && word.startsWith(typed) ? 2 : 0;
+}
+
+/**
+ * The goals someone means by what they typed, best first. Strict on purpose, because the answer sits among a person's own things:
+ * every word that says something must fit the goal, and one of them must be one of its `words` (or two must be in its title).
+ * Small words ("my", "a", "how do I") are left out, and a query of nothing else finds nothing.
+ */
+export function searchGoals(query: string, goals: readonly StartGoal[] = START_GOALS, max = 2): StartGoal[] {
+  const typed = split(query).filter((w) => !SMALL.has(w));
+  if (!typed.length) return [];
+  const best = (w: string, list: readonly string[]) => list.reduce((n, x) => Math.max(n, wordScore(w, x)), 0);
+  const scored = goals.map((goal, at) => {
+    const rest = split(goal.title);
+    let named = typed.length > 1;
+    let score = 0;
+    for (const w of typed) {
+      const strong = best(w, goal.words);
+      const any = strong || best(w, rest) - 1;
+      if (any <= 0) return { goal, at, score: 0 };
+      if (strong) named = true;
+      score += any;
+    }
+    return { goal, at, score: named ? score : 0 };
+  });
+  return scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, max).map((s) => s.goal);
+}

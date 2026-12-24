@@ -1,6 +1,6 @@
 /* A task handed from one person to another (HandOver.tsx) and the comment box that names teammates (MentionBox.tsx). */
 .ho { outline: none; min-width: 0; }
-.ho-card { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-body); }
+.ho-card { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid transparent; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-body); }
 .ho-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .ho-title { font-weight: var(--fw-semibold); min-width: 0; overflow-wrap: anywhere; }
 .ho-words { margin: 0; overflow-wrap: anywhere; }

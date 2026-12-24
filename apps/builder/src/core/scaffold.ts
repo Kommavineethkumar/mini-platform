@@ -51,7 +51,10 @@ export function nameFromPrompt(prompt: string): string {
   let words = head.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}-]/gu, "")).filter(Boolean);
   while (words.length && STOP.has(words[0]!.toLowerCase())) words = words.slice(1);
   while (words.length > 1 && STOP.has(words[words.length - 1]!.toLowerCase())) words = words.slice(0, -1);
-  const name = titleCase(words.slice(0, 4).join(" ")).slice(0, 40).trim();
+  // Four words may end in the middle of a thought ("Count my cups of coffee"): what cannot end a name goes.
+  words = words.slice(0, 4);
+  while (words.length > 1 && STOP.has(words[words.length - 1]?.toLowerCase() ?? "")) words.pop();
+  const name = titleCase(words.join(" ")).slice(0, 40).trim();
   return name || "My app";
 }
 

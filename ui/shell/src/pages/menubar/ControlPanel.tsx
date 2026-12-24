@@ -27,7 +27,7 @@ export function Apps({ apps }: { apps: NonNullable<GlanceModel["apps"]> }) {
       <h2 class="mb-h">Your apps</h2>
       <div class="mb-apps">
         {apps.map((a) => {
-          const src = packIcon(a.appId);
+          const src = packIcon(a.appId) ?? packIcon(a.appId, "jelly"); // Classic keeps its pictures on the host, out of reach here: one of Mini's own beats a letter
           return (
             <button type="button" key={a.appId} class="mb-app" aria-label={`Open ${a.name}`} title={a.name} onClick={() => { void sendGlanceAct({ kind: "open", target: { appId: a.appId } }); }}>
               {src ? <img src={src} alt="" aria-hidden="true" draggable={false} width={32} height={32} class="mini-app-icon" /> : <span class="mb-app-letter" aria-hidden="true">{[...a.name][0]?.toUpperCase()}</span>}
@@ -62,21 +62,24 @@ export interface ControlPanelProps {
   modes: readonly GlanceAskTo[];
   /** Go to the box, ready for this. */
   onWrite: (to: GlanceAskTo) => void;
+  /** Talk here, or in Mini where this window cannot listen. Answers with why it could not begin, or nothing. */
+  onTalk: () => Promise<string | undefined> | void;
 }
 
-export function ControlPanel({ model, paused, modes, onWrite }: ControlPanelProps) {
+export function ControlPanel({ model, paused, modes, onWrite, onTalk }: ControlPanelProps) {
   const { busy, failed, run } = useActs();
   const sw = model.switches;
   // Turned on from here, Do Not Disturb asks how long, once, without holding anything up: it is on already.
   const [ask, setAsk] = useState(false);
+  const [mute, setMute] = useState("");
   const starts: { key: string; icon: string; label: string; go: () => void }[] = [
     ...START_IN.filter((x) => modes.includes(x.to)).map((x) => ({ key: x.to, icon: x.icon, label: x.label, go: () => onWrite(x.to) })),
-    ...(model.voice ? [{ key: "voice", icon: "mic", label: "Talk", go: () => { sendMenubarAction("voice"); } }] : []),
+    ...(model.voice ? [{ key: "voice", icon: "mic", label: "Talk", go: () => { setMute(""); void Promise.resolve(onTalk()).then((why) => { if (why) setMute(why); }); } }] : []),
     { key: "search", icon: "search", label: "Search", go: () => { sendMenubarAction("palette"); } },
     { key: "running", icon: "server", label: "Background tasks", go: () => { sendMenubarAction("running"); } },
     ...model.actions.map((a) => { const key = `${a.appId}/${a.id}`; return { key, icon: a.icon ?? "zap", label: a.label, go: () => { void run(key, { kind: "action", appId: a.appId, id: a.id }); } }; }),
   ];
-  const error = Object.values(failed).find(Boolean);
+  const error = Object.values(failed).find(Boolean) || mute;
   return (
     <>
       <section class="mb-sec" aria-label="Switches">

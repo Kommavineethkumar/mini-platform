@@ -3,13 +3,11 @@
 import { EmptyPanel } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { formatBytes, previewOf } from "../core";
+import { NumberedCode } from "../NumberedCode";
 import { jsonNode } from "../previews/jsonTree";
 import { PageView } from "../previews/PageView";
 import { pictureMime } from "../previews/pictures";
 import { type SharedFile, textOf } from "./shelf";
-
-/** 1, 2, 3 … beside the text, one for each line. */
-const numberedLines = (text: string) => Array.from({ length: text.split("\n").length }, (_, i) => i + 1).join("\n");
 
 function Picture({ name, bytes }: { name: string; bytes: Uint8Array<ArrayBuffer> }) {
   const [url, setUrl] = useState("");
@@ -40,5 +38,5 @@ export function SharedView({ file, bytes }: { file: SharedFile; bytes: Uint8Arra
     return <EmptyPanel size="compact" icon="file" title="No preview for this file" body={`${preview.kind === "pdf" ? "It is a PDF" : preview.kind === "oversize" ? "It is a long file" : "It isn't text or a picture"}, ${formatBytes(bytes.length)}. Save a copy to open it.`} />;
   const text = preview.content ?? "";
   // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
-  return <section class="text-preview" aria-label="File text" tabIndex={0}><div class="numbered-code"><pre class="line-numbers" aria-hidden="true">{numberedLines(text)}</pre><pre class="code">{text}</pre></div></section>;
+  return <section class="text-preview" aria-label="File text" tabIndex={0}><div class="numbered-code"><NumberedCode text={text} /></div></section>;
 }

@@ -4,6 +4,7 @@
 // A reference is a Term whose one definition is its target, so the card, the marks and the way back are those of Terms explained
 // (TermLayer.tsx), and the two tools share one card. Pure: no DOM, no SDK.
 import type { Block, ReadingModel, Span } from "../reading/model";
+import { chapterOfLaw, chapterSigns } from "./chapters";
 import { indexFrom, type Definition, type Term, type TermIndex, type TermUse } from "./terms";
 import { breather, clipRound, partAt, unitsOf, type Unit, type WorkOptions } from "./units";
 
@@ -177,8 +178,14 @@ export async function findReferences(model: ReadingModel, opts: WorkOptions = {}
   for (const [name, all] of worded) make(name, theOne(all));
   // A bare number is a section only in a run of them: "4.2 GHz" at the start of a line has no 4.1, 4.3, 4 or 4.2.1 beside it.
   const run = (n: string) => [stepped(n, -1), stepped(n, 1), n.replace(/\.?[^.]+$/, ""), `${n}.1`].some((x) => x !== "" && bare.has(x));
+  const signs = chapterSigns(), whole = [...bare.keys()].filter((n) => !n.includes("."));
+  if (whole.length && units.some((u) => /\bchapters?\s+\d/i.test(u.text))) for (const u of units) {
+    const wait = breathe(); if (wait) await wait;
+    signs.read(u.text, () => referencesIn(u.text).map((r) => r.names[0] as string));
+  }
+  const chapters = signs.chapters(new Set(whole));
   for (const [n, all] of bare) if (run(n)) for (const kind of NUMBERED) {
-    if ((kind === "Chapter" && n.includes(".")) || worded.has(`${kind} ${n}`)) continue;
+    if ((kind === "Chapter" && (n.includes(".") || !chapters)) || worded.has(`${kind} ${n}`)) continue;
     const one = theOne(all);
     make(`${kind} ${n}`, one?.inPart && plainly.has(n) ? null : one);
   }
@@ -234,9 +241,12 @@ function othersAct(after: string, kind: string): boolean {
   return false;
 }
 
+/** `law`: "Chapter 11 case", which may be the bankruptcy code's (chapters.ts). */
+interface Reference { start: number; end: number; names: string[]; law?: true }
+
 /** The references in `text`, each with the label it names, whether or not this document has it. */
-export function referencesIn(text: string): { start: number; end: number; names: string[] }[] {
-  const out: { start: number; end: number; names: string[] }[] = [];
+export function referencesIn(text: string): Reference[] {
+  const out: Reference[] = [];
   let foreign = { kind: "", end: 0 };
   for (const m of text.matchAll(LABEL)) {
     const word = (m[1] ?? m[2] as string).toLowerCase(), kind = KIND.get(word) as string, end = m.index + m[0].length;
@@ -257,7 +267,7 @@ export function referencesIn(text: string): { start: number; end: number; names:
       const run = MANY.has(word) ? /^(\d+)-(\d+)$/.exec(r.n) : null;
       const names = [r.n, r.n.replace(/(?<=\d)[a-z]$/, ""), run && Number(run[1]) < Number(run[2]) ? run[1] as string : r.n];
       // "Appendix A.2" is headed "A.2".
-      out.push({ start: r.start, end: r.end, names: [...new Set([...names.map((n) => `${kind} ${n}`), ...(/^[A-Z]\.\d/.test(r.n) ? [`Section ${r.n}`] : [])])] });
+      out.push({ start: r.start, end: r.end, names: [...new Set([...names.map((n) => `${kind} ${n}`), ...(/^[A-Z]\.\d/.test(r.n) ? [`Section ${r.n}`] : [])])], ...(kind === "Chapter" && chapterOfLaw(before, r.n, after) ? { law: true as const } : {}) });
     }
   }
   for (const m of text.matchAll(CITED)) {
@@ -289,6 +299,8 @@ export function indexReferences(targets: readonly Term[]): TermIndex {
     for (const r of referencesIn(text)) {
       const name = r.names.find((n) => by.has(n)), term = name === undefined ? undefined : by.get(name);
       const d = term?.definitions[0];
+      // A heading that says "Chapter 11" itself is this document's; a plain "11 Remedies" is not what a Chapter 11 case is about.
+      if (r.law && d && !/^chapter\b/i.test(d.on)) continue;
       if (term && d && !isTarget(text, r, d)) out.push({ start: r.start, end: r.end, term });
     }
     return out;

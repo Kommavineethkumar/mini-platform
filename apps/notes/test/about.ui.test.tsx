@@ -115,7 +115,7 @@ describe("the panel for a web page", () => {
     sources.lookupAbout.mockImplementation(only([]));
     await mount();
     expect(text(".mini-empty .et")).toEqual(["No items were returned for this page"]);
-    expect(text(".mini-empty .es")).toEqual(["Clips you save from this page, notes that cite it and other things kept from this site show here."]);
+    expect(text(".mini-empty .es")).toEqual(["Notes that quote this page, boards with something from it and chats that read it show here."]);
     expect(host.querySelector(".about-sec")).toBeNull();
     expect(host.querySelector(".about-foot textarea")).toBeTruthy();
   });

@@ -16,7 +16,7 @@ const history = signal<HistoryEntry[]>([]);
 const bookmarks = signal<unknown>({ items: [], folders: [] });
 const searchChoice = computed(() => settings.value.customSearch ?? settings.value.searchEngine);
 vi.mock("../state", () => ({ settings, searchChoice, tabs, ready, history, bookmarks }));
-vi.mock("../mini", () => ({ mini: { kv: {} } }));
+vi.mock("../mini", () => ({ mini: { kv: {} }, standalone: false, isVisible: () => true, viewInstance: () => "pane", viewId: () => "main", viewParams: () => ({}) }));
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 vi.mock("./common", () => ({ SiteTile: () => null }));
 vi.mock("./AskMarks", () => ({ TaskMarks: () => null }));

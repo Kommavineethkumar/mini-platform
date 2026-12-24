@@ -106,9 +106,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answers in the row reach the person who
     await page.press("Review what Ben asks");
     await page.says("To everyone");
     await page.says("Asked by Ben");
-    await B("PATCH", `/tasks/${risky.id}`, { labels: ["mail"] });
+    await B("PATCH", `/tasks/${risky.id}`, { due: "2030-01-15" });
     await page.press("Approve");
     await page.says("This task changed after you opened it, so nothing was recorded.");
+    // What she decides on next is the task as it is now, so it must be there before she presses.
+    await page.says("Due 2030-01-15");
     await page.press("Send back");
     await page.says("Ben is told, and everyone on the board can read your reason.");
     await page.type("Only to customers, please");

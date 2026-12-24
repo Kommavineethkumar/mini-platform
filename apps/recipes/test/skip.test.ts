@@ -104,6 +104,34 @@ describe("the worker", () => {
     expect(m.invoked).toHaveLength(1);
     expect(m.store.get(KEY.routine + m.id)).toMatchObject({ enabled: true });
   });
+  it("the widget's row skips the next run once, however often it is pressed, and its answer takes that back", async () => {
+    const m = await made();
+    const row = async () => (await worker["recipes.widget.next.v1"](undefined, m.ctx)).items?.[0];
+    const was = await row(), skip = was?.more?.find((a) => a.label === "Skip the next run");
+    expect(was?.more?.map((a) => a.label)).toEqual(["Run now", "Skip the next run", "Pause"]);
+    expect(was?.time).toBe(ist(25, 9));
+    const press = (input: unknown) => worker["recipes.routine.skip.v1"](input as { id: string }, m.ctx);
+    vi.setSystemTime(NOW + 1000);
+    const out = await press(skip?.input);
+    expect(out.routine.skipUntil).toBe(ist(25, 9) + 1);
+    expect(out.undo.title).toMatch(/as planned$/);
+    await expect(press(skip?.input)).rejects.toThrow("changed since");
+    const now = await row();
+    expect([now?.time, now?.more?.[1]?.label]).toEqual([ist(26, 9), "Do not skip"]);
+    await press(out.undo.input);
+    expect((await row())?.time).toBe(ist(25, 9));
+    expect(m.sched.get(m.id)?.enabled).toBe(true);
+  });
+  it("skips until a time, puts back a skip that was taken away, and refuses a paused routine and a time that is no use", async () => {
+    const m = await made(), press = (x: object) => worker["recipes.routine.skip.v1"]({ id: m.id, ...x }, m.ctx);
+    await press({ until: ist(31, 0) });
+    const off = await press({ skip: false });
+    expect(off.routine).not.toHaveProperty("skipUntil");
+    expect((await press(off.undo.input)).routine.skipUntil).toBe(ist(31, 0));
+    for (const until of [NOW, NOW + 400 * 86_400_000, "soon"]) await expect(press({ until })).rejects.toThrow('"until"');
+    await worker["recipes.routine.pause.v1"]({ id: m.id }, m.ctx);
+    await expect(press({})).rejects.toThrow("paused");
+  });
   it("many skipped runs keep one line in the history, so the real ones stay", async () => {
     const m = await made({ every: "30m" });
     await m.fire(ist(24, 15, 30));

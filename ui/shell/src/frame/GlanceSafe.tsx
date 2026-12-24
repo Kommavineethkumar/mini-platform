@@ -48,7 +48,7 @@ export function GlanceChip() {
             <div class="gl-menu-why" key={r.kind}><span class="gl-why-tag">{r.detected ? "Noticed" : "You set"}</span>{r.text}</div>
           ))}
           <MenuSep />
-          <MenuItem icon="gear" onClick={() => { setAt(null); navigate("settings/privacy"); }}>Glance-safe settings…</MenuItem>
+          <MenuItem icon="gear" onClick={() => { setAt(null); navigate("settings/privacy"); }}>Settings for hiding details…</MenuItem>
         </Popover>
       )}
     </span>

@@ -1620,7 +1620,8 @@ describe("Checkpoints rewind", () => {
     await type(must(host.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]')), "kickoff");
     await vi.waitFor(() => expect(host.querySelectorAll(".file-row.with-sub")).toHaveLength(2));
     const subs = [...host.querySelectorAll(".file-sub")].map(el => el.textContent);
-    expect(subs).toEqual(["notes · the kickoff is on Monday", "Workspace"]);
+    // Found by its name first, then by the words in it.
+    expect(subs).toEqual(["Workspace", "notes · the kickoff is on Monday"]);
   });
 
   it("keeps Files search when parent navigation is canceled or confirmed", async () => {
@@ -1944,7 +1945,7 @@ describe("Checkpoints rewind", () => {
     await type(must(host.querySelector<HTMLInputElement>('input[aria-label="Name"]')), to);
     await click(byText("Rename"));
     await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe(relocated));
-    expect(host.textContent).toContain("Temporary failure listing the renamed folder");
+    await vi.waitFor(() => expect(host.textContent).toContain("Temporary failure listing the renamed folder")); // the listing is read after the preview has moved
     expect(host.querySelector("textarea")).toBe(editor);
     expect(editor.value).toBe(draft);
     const lists = apiMocks.list.mock.calls.length;

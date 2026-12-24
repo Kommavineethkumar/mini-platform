@@ -23,6 +23,8 @@ export interface Split {
   series: ScheduleEvent;
   /** The date that leaves it, `YYYY-MM-DD`. */
   day: string;
+  /** What the series is without what leaves it, when that is more than the one date (laterDates.ts). */
+  rest?: ScheduleEvent;
   /** What that date becomes, and the id it is kept under. */
   value: ScheduleEvent;
   newId: string;
@@ -33,7 +35,7 @@ export interface Split {
  * the new event is refused, the date is put back into the series.
  */
 export async function splitDate(room: OneDateRoom, s: Split): Promise<{ seq: number; made: number; queued: boolean }> {
-  const rest = skipDay(s.series, s.day);
+  const rest = s.rest ?? skipDay(s.series, s.day);
   if (!rest) throw new Error("Too many dates of this event were changed or deleted one at a time. Change every time instead.");
   const saved = await room.update(s.id, rest, { ifSeq: s.seq });
   try {
@@ -41,7 +43,7 @@ export async function splitDate(room: OneDateRoom, s: Split): Promise<{ seq: num
     return { seq: saved.seq, made: made.seq, queued: !!(saved.pending || made.pending) };
   } catch (e) {
     try { await room.update(s.id, s.series, { ifSeq: saved.seq }); }
-    catch { throw new Error(`The date was taken out of the repeating event, but could not be saved by itself. Add it again as a new event. ${e instanceof Error ? e.message : ""}`.trim()); }
+    catch { throw new Error(`${s.rest ? "The repeating event now ends before this date, but the dates from here on could not be saved. Add them again as a new event." : "The date was taken out of the repeating event, but could not be saved by itself. Add it again as a new event."} ${e instanceof Error ? e.message : ""}`.trim()); }
     throw e;
   }
 }

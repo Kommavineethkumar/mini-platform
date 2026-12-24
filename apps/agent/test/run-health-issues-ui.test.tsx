@@ -279,7 +279,7 @@ it("lists the section under More sections with the open count, marks More sectio
   expect(c.toggleInspector).toHaveBeenCalledWith(true, "issues");
   await inspect(c, "run", [view({ fp: "c", group: "muted" })]);
   expect(await sections()).toContain("Issues");
-  expect(sectionsButton()?.getAttribute("title")).toBe("More sections");
+  expect(sectionsButton()?.title).toBe("More sections"); // nothing to say beside the name
   expect(root.querySelector(".ag-more-dot")).toBeNull();
 });
 
@@ -312,4 +312,12 @@ it("has no Issues tab on a controller without run health, and falls back to Run"
 it("sits before Bot on a bot chat", async () => {
   await inspect(fake(), "run", [], {}, conv(true));
   expect((await sections()).slice(-4)).toEqual(["Issues", "Rules", "Health", "Bot"]);
+});
+
+it("offers What went wrong? on an open Issue, for its latest run, by a name that says which", async () => {
+  const c = { ...fake(), openDiagnose: vi.fn(async () => {}) };
+  await draw(c as never, state([view(), view({ fp: "fp2", group: "muted", key: "files.read.v1" }), view({ fp: "fp3", signal: "empty_answer", key: undefined, runIds: [] })]));
+  expect(buttons().filter((b) => b.textContent === "What went wrong?")).toHaveLength(1);
+  await press(`What went wrong? The latest run: ${TITLE}`);
+  expect(c.openDiagnose).toHaveBeenCalledExactlyOnceWith("r2");
 });

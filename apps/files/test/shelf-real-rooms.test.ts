@@ -7,6 +7,7 @@ import { deviceFor } from "../src/shelf/device";
 import { openRoom } from "../src/shelf/rooms";
 import { type Desk, type ListRoom, shareFile, stopSharing, sweep, updateCopy } from "../src/shelf/jobs";
 import { checkFile, copyRoom, SHELF_ROOM, shelfRows } from "../src/shelf/shelf";
+import { VERSIONS_ROOM } from "../src/shelf/versions";
 
 const box = vi.hoisted(() => ({ kv: undefined as unknown, collab: undefined as unknown }));
 vi.mock("@mini/sdk", () => ({ mini: { get kv() { return box.kv; }, get collab() { return box.collab; } } }));
@@ -40,16 +41,22 @@ it("shares, opens, updates and stops, and leaves no bytes in a room or on this d
   await desk.device.forget(copyRoom(first.copy));
   expect(kv.keys().filter((k) => k.includes("shelf-copy-"))).toEqual([]);
 
+  const second = await updateCopy(desk, first.id, file("c"), { note: "New dates" });
+  await calm();
+  expect(second?.version).toBe(2);
+  expect(holds(copyRoom(first.copy))).toBe(first.pieces); // The version before stays,
   const next = await updateCopy(desk, first.id, file("b"));
   await calm();
-  expect(next?.version).toBe(2);
-  expect(holds(copyRoom(first.copy))).toBe(0);
+  expect(next?.version).toBe(3);
+  expect(holds(copyRoom(second?.copy ?? ""))).toBe(second?.pieces);
+  expect(holds(copyRoom(first.copy))).toBe(0); // and the one before that goes.
+  expect(Object.values(portals.get(VERSIONS_ROOM)?.entries ?? {})[0]?.value).toMatchObject({ versions: [{ version: 3 }, { version: 2, note: "New dates" }] });
   expect(await fetchCopy(open, copyRoom(next?.copy ?? ""), scope.key, next ?? first)).toEqual(file("b").bytes);
 
   await stopSharing(desk, next ?? first);
   await calm();
   expect(shelfRows(list.entries())).toEqual([]);
-  expect(holds(copyRoom(next?.copy ?? ""))).toBe(0);
+  expect(holds(copyRoom(next?.copy ?? "")) + holds(copyRoom(second?.copy ?? "")) + holds(VERSIONS_ROOM)).toBe(0);
   expect(await desk.device.read("loose")).toEqual({});
 });
 

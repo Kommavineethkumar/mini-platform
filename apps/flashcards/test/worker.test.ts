@@ -1,5 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
+import { parseKeptList } from "@mini/sdk/kept";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { checkLauncherScreen, launcherActionAllowed, launcherSearchOf } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { SAMPLE, SAMPLE_NAME } from "../src/sample";
@@ -27,7 +29,7 @@ function wrong(s: Schema, v: unknown, at = "output"): string | null {
 async function run<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], caller?: Caller): Promise<Actions[K]["output"]> {
   const out = await host.run<Actions[K]["output"]>(worker, action, input, caller);
   const def = manifest.actions.find((a) => a.id === action);
-  if (action !== "flashcards.widget.due.v1") expect(wrong(def?.output as unknown as Schema, JSON.parse(JSON.stringify(out)))).toBeNull();
+  if (!action.includes("widget") && !action.includes("launcher")) expect(wrong(def?.output as unknown as Schema, JSON.parse(JSON.stringify(out)))).toBeNull();
   return out;
 }
 const pairs = (n: number, from = 1) => Array.from({ length: n }, (_, i) => ({ front: `front ${i + from}`, back: `back ${i + from}` }));
@@ -36,10 +38,60 @@ const list = () => run("flashcards.decks.list.v1", {});
 const review = (deck?: string) => run("flashcards.review.list.v1", deck ? { deck } : {}).then((r) => r.cards);
 const kvWrites = () => host.calls.filter((c) => c.op === "compareExchangeMany").map((c) => Object.keys(c.args.entries));
 
+describe("a deck shared with a workspace", () => {
+  const to = { name: "Spanish", place: "w:1", where: "Studio", id: "abc123" };
+  const sync = (deck: string, more: object = {}) => run("flashcards.team.sync.v1", { deck, id: to.id, cards: [], all: { ids: [], name: "Spanish" }, write: true, ...more });
+  it("never gets a card that named no deck, however lately it was used", async () => {
+    const own = await add("Mine", 1), shared = await add("Spanish", 1);
+    await run("flashcards.team.link.v1", { ...to, deck: shared.deck.id });
+    expect((await list()).latest).toBe(own.deck.id);
+    expect(await run("flashcards.cards.add.v1", { front: "a", back: "b" })).toMatchObject({ deck: { name: "Mine" } });
+    await run("flashcards.deck.delete.v1", { deck: "Mine" });
+    expect(await run("flashcards.cards.add.v1", { front: "a", back: "b" })).toMatchObject({ deck: { created: true } });
+  });
+  it("is joined once, sends its cards, and ends without losing any", async () => {
+    const { deck } = await add("Spanish", 2);
+    await run("flashcards.team.link.v1", { ...to, deck: deck.id });
+    await expect(run("flashcards.team.link.v1", { ...to, deck: deck.id })).rejects.toThrow("already shared");
+    expect((await run("flashcards.team.link.v1", to)).deck.id).toBe(deck.id);
+    const first = await sync(deck.id);
+    expect(first.set.map(({ front }) => front)).toEqual(["front 1", "front 2"]);
+    expect([...first.set].sort((a, b) => (a.id < b.id ? -1 : 1))).toEqual(first.set);
+    // Asked again before the room has them, they are the same cards.
+    expect(await sync(deck.id)).toEqual(first);
+    expect(await sync(deck.id, { cards: first.set, all: { ids: first.set.map((c) => c.id), name: "Spanish" } })).toEqual({ set: [], del: [], here: 0 });
+    await run("flashcards.team.unlink.v1", { deck: deck.id });
+    await expect(sync(deck.id)).rejects.toThrow("not shared any more");
+    expect((await list()).decks[0]).toMatchObject({ cards: 2 }); expect((await list()).decks[0]).not.toHaveProperty("team");
+  });
+  it("comes back with its link after Undo, and its cards say what they are", async () => {
+    const { deck } = await add("Spanish", 2); await run("flashcards.team.link.v1", { ...to, deck: deck.id }); await sync(deck.id);
+    await run("flashcards.deck.delete.v1", { deck: deck.id }); await run("flashcards.deck.restore.v1", { deck: deck.id });
+    const { deck: row, cards } = await run("flashcards.deck.get.v1", { deck: deck.id });
+    expect(row.team).toMatchObject({ id: to.id, where: "Studio" }); expect(cards.every((c) => c.shared)).toBe(true);
+    const { removed } = await run("flashcards.cards.delete.v1", { deck: deck.id, cards: [cards[0]?.id ?? ""] });
+    await run("flashcards.cards.restore.v1", { deck: deck.id, cards: removed });
+    expect((await run("flashcards.deck.get.v1", { deck: deck.id })).cards.find((c) => c.front === removed[0]?.front)?.shared?.id).toBe(cards[0]?.shared?.id);
+  });
+  it("is joined and brought up to date only in Flashcards itself, not by the Agent", async () => {
+    const { deck } = await add("Spanish", 1);
+    await expect(run("flashcards.team.link.v1", { ...to, deck: deck.id }, { actor: { kind: "agent" } } as unknown as Caller)).rejects.toThrow();
+  });
+});
+
 describe("the manifest and the worker", () => {
   it("name the same actions, and every action that changes something says so", () => {
     expect(Object.keys(worker).sort()).toEqual(manifest.actions.map((a) => a.id).sort());
     for (const a of manifest.actions) if (a.sideEffect !== "none") expect(["local", "destructive"]).toContain(a.sideEffect);
+  });
+  it("finds decks and cards for the launcher's search, and never shows a card's back on its row", async () => {
+    await run("flashcards.cards.add.v1", { deck: "Spanish", cards: [{ front: "hola\namigo", back: "hello friend" }, { front: "adiós", back: "goodbye" }] });
+    expect(launcherSearchOf(manifest)?.action).toBe("flashcards.launcher.find.v1");
+    const find = async (query: string) => { const s = await run("flashcards.launcher.find.v1", { query }); expect(checkLauncherScreen(s)).toBeNull(); return "items" in s ? s.items : []; };
+    expect(await find("friend")).toMatchObject([{ title: "hola amigo", subtitle: "Spanish", detail: { text: "hello friend" }, actions: [{ do: "open", title: "Open deck" }, { do: "copy", text: "hello friend" }] }]);
+    expect(await find("spanish")).toMatchObject([{ title: "Spanish", subtitle: "2 cards", actions: [{ do: "open", view: "main" }, { title: "Review this deck" }] }]);
+    expect(await find("")).toEqual([]);
+    for (const a of (await find("a")).flatMap((i) => i.actions ?? [])) expect(launcherActionAllowed(manifest, a)).toBe(true);
   });
   it("the launcher opens the review, and adds a card with what was typed", async () => {
     const [open, addCard] = manifest.launcher.commands;
@@ -249,6 +301,22 @@ describe("reviewing", () => {
     expect((await list()).ready).toBe(10);
     await expect(run("flashcards.review.undo.v1", undo)).rejects.toThrow("That card changed since, so it was left as it is.");
   });
+  it("tells how much was answered on each of the last 7 days, and in which decks, but never how it went", async () => {
+    const at0 = async () => (await run("flashcards.answered.v1", {})).days;
+    expect((await at0()).map((d) => d.answers)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    await add("A", 3); await add("B", 1);
+    const [item] = await review("A");
+    if (!item) throw new Error("nothing to review in A");
+    const { card } = await answer(item, "again");
+    for (const other of (await review("B")).slice(0, 1)) await answer(other, "easy");
+    expect((await at0())[0]).toMatchObject({ date: "2026-12-24", answers: 2, decks: [{ name: "A", answers: 1 }, { name: "B", answers: 1 }] });
+    await run("flashcards.review.undo.v1", { deck: item.deck, card: item.card.id, before: item.card.plan, after: card.plan });
+    expect((await at0())[0]).toMatchObject({ answers: 1, decks: [{ name: "B" }] });
+    host.clock.advance(3 * DAY);
+    expect((await at0()).map((d) => d.answers)).toEqual([0, 0, 0, 1, 0, 0, 0]);
+    host.clock.advance(4 * DAY);
+    expect((await at0()).every((d) => d.answers === 0)).toBe(true);
+  });
   it("two windows do not answer the same card twice", async () => {
     await add("A", 1);
     const item = await first();
@@ -299,7 +367,7 @@ describe("what is due, for the Agent and the widget", () => {
     const widget = async () => { const w = await run("flashcards.widget.due.v1", {}); expect(checkWidgetData(w)).toBeNull(); expect(w.glance?.text?.length).toBeLessThanOrEqual(24); return w; };
     expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "No cards yet. Make your first deck in Flashcards." } });
     await add("A", 2); await add("B", 12);
-    expect(await widget()).toMatchObject({ kind: "list", glance: { text: "12 cards" }, items: [{ title: "B", badge: "10" }, { title: "A", badge: "2" }] });
+    expect(await widget()).toMatchObject({ kind: "list", glance: { text: "12 cards" }, footer: { text: "Review 12 cards", open: { params: { review: true } } }, items: [{ title: "B", badge: "10" }, { title: "A", badge: "2" }] });
     for (const i of await review()) await run("flashcards.review.answer.v1", { deck: i.deck, card: i.card.id, answer: "easy", reps: 0 });
     expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "Nothing to review now. 2 cards tomorrow." } });
   });
@@ -309,5 +377,29 @@ describe("what is due, for the Agent and the widget", () => {
     expect((await list()).decks).toHaveLength(1);
     expect((await run("flashcards.deck.get.v1", { deck: "Y" })).cards).toEqual([]);
     expect(await review()).toEqual([]);
+  });
+});
+
+describe("on Notes' shelf", () => {
+  const shelf = async (input = {}) => { const r = await run("flashcards.kept.list.v1", input); expect(parseKeptList(JSON.parse(JSON.stringify(r)))).toEqual(r); return r; };
+  it("lists the decks, the one used last first, and never a card", async () => {
+    expect(await shelf()).toEqual({ sources: [{ id: "decks", label: "Flashcard decks", icon: "layers", count: 0 }], items: [], total: 0 });
+    await add("Spanish", 1); host.clock.advance(1000); await add("French", 12);
+    const { items } = await shelf();
+    expect(items).toMatchObject([{ title: "French", snippet: "12 cards, 10 to review" }, { title: "Spanish", snippet: "1 card, 1 to review" }]);
+    expect(items[0]?.open).toEqual({ view: "main", params: { deck: items[0]?.id } });
+    expect(JSON.stringify(items)).not.toContain("front 1");
+    expect((await shelf({ query: "span" })).items.map((i) => i.title)).toEqual(["Spanish"]);
+    expect(await shelf({ limit: 1 })).toMatchObject({ total: 2, nextCursor: "1" });
+    expect((await shelf({ limit: 1, cursor: "1" })).items.map((i) => i.title)).toEqual(["Spanish"]);
+    expect((await shelf({ source: "cards" })).items).toEqual([]);
+    await expect(run("flashcards.kept.list.v1", { limit: 101 })).rejects.toThrow("limit must be");
+  });
+  it("says which deck was used last", async () => {
+    expect((await list()).latest).toBeNull();
+    const a = await add("B", 1); host.clock.advance(1000); const b = await add("A", 1);
+    expect((await list()).latest).toBe(b.deck.id);
+    host.clock.advance(1000); await add("B", 1, 5);
+    expect((await list()).latest).toBe(a.deck.id);
   });
 });

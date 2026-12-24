@@ -51,7 +51,7 @@ afterEach(() => {
 
 it("draws the launcher strip: the full sidebar, a way back, and a stage that is named so CSS can take it away", () => {
   expect(shell().dataset.stage).toBe("full-shell");
-  expect(root.querySelector('button[aria-label="Open workspace"]')).toBeNull();
+  expect(root.querySelector('button[aria-label="Show the rest of the window"]')).toBeNull();
   act(() => { enterStrip(); });
   expect(shell().dataset.stage).toBe("launcher-strip");
   expect(shell().hasAttribute("data-skin")).toBe(false);
@@ -61,7 +61,7 @@ it("draws the launcher strip: the full sidebar, a way back, and a stage that is 
   // The band and the stage stay mounted (nothing is re-parented); styles.css hides them by `data-stage`.
   expect(root.querySelector(".topband")).not.toBeNull();
   expect(root.querySelector("main#main")).not.toBeNull();
-  expect(root.querySelector('button[aria-label="Open workspace"]')).not.toBeNull();
+  expect(root.querySelector('button[aria-label="Show the rest of the window"]')).not.toBeNull();
   expect(root.querySelector(".skin-exit")).toBeNull();
 });
 
@@ -86,12 +86,12 @@ it("opens an app from the strip through openOnStage, which attaches the full she
   expect(shellStageMode.value).toBe("full-shell");
   expect(shell().dataset.stage).toBe("full-shell");
   expect(layout.value.items.some((i) => i.appId === APP)).toBe(true);
-  expect(root.querySelector('button[aria-label="Open workspace"]')).toBeNull();
+  expect(root.querySelector('button[aria-label="Show the rest of the window"]')).toBeNull();
 });
 
 it("leaves the strip from its own button", () => {
   act(() => { enterStrip(); });
-  act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Open workspace"]')!.click());
+  act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Show the rest of the window"]')!.click());
   expect(shell().dataset.stage).toBe("full-shell");
 });
 
