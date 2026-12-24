@@ -21,6 +21,7 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 | Tabs | open, close, activate, pin, group, move, sleep, snooze, private, agent tabs with a control state | `src/core/tabs.ts` (reducer), `src/core/types.ts` |
 | Sleep | idle tabs sleep after the setting; click wakes them | `tabsToSleep` in `src/core/tabs.ts`; `sleepTab` in `src/pages.ts` |
 | Snooze | Tonight, Tomorrow, Next week; a per-minute schedule wakes tabs even with the view closed | `src/core/snooze.ts`, `src/worker.ts` |
+| Pages at a set time | A tab group's pages open by themselves at a time, loaded just before ([page-sets.md](../../design/page-sets.md)) | `src/core/pageSets.ts`, `src/pageSets.ts`, `src/ui/PageSetDialog.tsx` |
 | Omnibox | suggestions from open tabs, bookmarks, history, search; Enter opens, Alt+Enter opens beside, Cmd/Ctrl+Enter asks the Agent | `src/ui/Omnibox.tsx`, `src/core/suggest.ts` |
 | Ask the Agent | opens the Agent panel with the page or article as params (a view open, not an intent) | `src/ui/Main.tsx` (`ask`) |
 | Find | Cmd+F with count and next/previous | `src/pages.ts` (`findIn`), `src/ui/Main.tsx` |
