@@ -95,6 +95,28 @@ export function caretBox(ta: HTMLTextAreaElement, pos: number, end = pos): { lef
   return { left: box.left + ta.clientLeft + glyph.left - ta.scrollLeft, top, bottom: top + glyph.height };
 }
 
+/**
+ * The boxes the words `from`..`to` stand in, one or more for each line, measured from the start of the whole text: add
+ * `textOrigin` for where they are in the window now. Measured once, they hold while the box scrolls.
+ */
+export function rangeBoxes(ta: HTMLTextAreaElement, from: number, to: number): { left: number; top: number; right: number; bottom: number }[] {
+  const m = mirrorOf(ta, ta.value.slice(0, from)), cs = getComputedStyle(ta);
+  Object.assign(m.style, { boxSizing: "border-box", width: `${ta.clientWidth}px`, borderWidth: "0", fontKerning: cs.fontKerning, fontFeatureSettings: cs.fontFeatureSettings });
+  const mark = document.createElement("span");
+  mark.textContent = ta.value.slice(from, to) || "\u200b";
+  m.append(mark, ta.value.slice(to, to + 200));
+  document.body.append(m);
+  const start = m.getBoundingClientRect();
+  const boxes = [...mark.getClientRects()].map((r) => ({ left: r.left - start.left, top: r.top - start.top, right: r.right - start.left, bottom: r.bottom - start.top }));
+  m.remove();
+  return boxes;
+}
+/** Where the start of the whole text is in the window, as the box is scrolled now. */
+export function textOrigin(ta: HTMLTextAreaElement): { left: number; top: number } {
+  const box = ta.getBoundingClientRect();
+  return { left: box.left + ta.clientLeft - ta.scrollLeft, top: box.top + ta.clientTop - ta.scrollTop };
+}
+
 /** Put the person at `pos` (selecting to `end`) in whichever views show the note: the text box, the preview, or both. */
 export function showSpot(text: string, pos: number, end: number, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): void {
   if (ta?.isConnected) {
