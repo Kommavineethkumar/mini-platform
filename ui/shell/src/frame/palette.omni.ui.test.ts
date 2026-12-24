@@ -208,7 +208,7 @@ describe("omni-search in the palette", () => {
   it("says Return opens these rows", async () => {
     await open("roadmap");
     hover(option("Launch thoughts"));
-    expect(root.querySelector("#pal-hints")!.textContent).toContain("open");
+    expect(root.querySelector("#pal-hints .pal-foot-main")!.textContent).toBe("Open ↵");
   });
 });
 

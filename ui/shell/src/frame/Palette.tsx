@@ -9,7 +9,7 @@ import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pi
 import { LeadTile } from "./LeadTile";
 import type { ActionInfo } from "@mini/types";
 import { needsComputer } from "@mini/types/needsComputer";
-import { loadUsage, usageInfo } from "../state/usage";
+import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { protection, showsLock } from "../state/lock";
 import { activeChordHints, rowWantsKey, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, formatChord, platformKeys } from "../state/shortcutsModel";
@@ -112,15 +112,19 @@ import { isDesktop } from "../state/popWindows";
 import { changeLauncherSettings, launcherSettings, loadLauncherSettings, wireLauncherSettings } from "../state/launcherSettings";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { LayersContext, keyIs, type Layers } from "./picker/keys";
+import { kindWord } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { Places, type Place, type PlaceHost } from "./picker/Place";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows } from "./picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import "./palette.css";
 import "./palette/bar.css";
 import "./palette/call.css";
 import "./palette/preview.css";
 import "./palette/reel.css";
 import "./picker/picker.css";
+
+/** The most hints the foot shows beside Return, Actions and Esc. */
+const FOOT_TIPS = 2;
 
 type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
 /** The field's placeholder, longest first: the longest that fits the field is shown (paletteFit.ts). */
@@ -139,6 +143,8 @@ const SCOPES: { value: PaletteScope; label: string }[] = [
   { value: "snippets", label: "Snippets" },
   { value: "emoji", label: "Emoji" },
 ];
+/** How many of them show before More. palette.css hides the rest: change both. */
+const SCOPES_SHOWN = 5;
 /** One entry per Settings section, read from the Settings nav model (pages/settings/nav.ts): every section is offered,
  *  titled by where it is ("Agent › Models"), and found by its tab's name, its item's name and the nav's own keywords. */
 export function settingsSectionItems(flags: NavFlags): PaletteItem[] {
@@ -467,7 +473,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const scopesRef = useRef<HTMLDivElement>(null);
   const placeholder = useFittingPlaceholder(input, PLACEHOLDERS);
   const placePlaceholder = useFittingPlaceholder(input, PLACE_PLACEHOLDERS);
-  useScrollCue(scopesRef, 'button[aria-selected="true"]', scope);
+  // Five scopes show; the rest are behind More, and come out by themselves while one of them is on.
+  const [allScopes, setAllScopes] = useState(false);
+  const fewScopes = !allScopes && SCOPES.findIndex((s) => s.value === scope) < SCOPES_SHOWN;
+  useScrollCue(scopesRef, 'button[aria-selected="true"]', `${scope} ${fewScopes}`);
   const listRef = useRef<HTMLDivElement>(null);
   useVScrollCue(listRef);
   const firstField = useRef<HTMLElement | null>(null);
@@ -587,7 +596,6 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { void loadUsage(); }, []);
   // First week: which step, if any, to suggest. Not in a window of its own, which never shows the group.
   useEffect(() => { if (!standalone) void refreshWeek(); }, [standalone]);
-  const usage = useMemo(() => usageCounts(usageInfo.value), [usageInfo.value]);
   useEffect(() => {
     const query = q.trim();
     if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross({ q: "", workspace: ws, hits: [], failed: [] }); return; }
@@ -760,6 +768,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const weekStep = theWeekStep.value;
   const every = useMemo(() => buildItems(actions), [custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
   const all = useMemo(() => shownRows(every, custom), [every, custom]);
+  const usage = useMemo(() => withScreenUse(usageCounts(usageInfo.value), all), [usageInfo.value, all]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);
@@ -1448,11 +1457,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       close();
       if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text);
     },
-    notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings,
+    notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction,
   });
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
-    const out: RowAction[] = [{ id: "main", title: footVerb[0]!.toUpperCase() + footVerb.slice(1), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
+    const out: RowAction[] = [{ id: "main", title: mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
     const app = it.kind === "app" && !standalone ? appById.value.get((it.data as { appId: string }).appId) : undefined;
     if (app) out.push({ id: "sidebar", title: isPinned(app.id) ? "Unpin from the sidebar" : "Pin to the sidebar", icon: "pin", run: () => togglePin(app) });
     if (callOn && it.kind === "action") out.push({ id: "call", title: "Copy as a command line", icon: "term", run: () => copyCall(it) });
@@ -1849,6 +1858,33 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             ? "open"
             : "run";
 
+  const mainLabel = () => footVerb[0]!.toUpperCase() + footVerb.slice(1);
+
+  // The foot's hints beside Return, Actions and Esc: only what the selected row or the moment can use, the closest first, and
+  // never more than two. Every one of these keys works whether or not it is named.
+  const rowCalls = callOn && !locked && (callsPinned || cur?.kind === "action");
+  const pickTip = barOn && flat.length > 1 && <span class="pal-tip"><Kbd>{formatShortcut("Mod+1").replace("1", "1–9")}</Kbd> pick</span>;
+  const tips = [
+    modHeld && pickTip,
+    barOn && !q && flat.some((x) => x.id.startsWith(UNDO_PREFIX)) && <span class="pal-tip"><Kbd>{formatShortcut("Mod+Z")}</Kbd> undo</span>,
+    rowCalls && showCalls && <span class="pal-tip"><Kbd>{formatShortcut(copyCallKey(plat))}</Kbd> copy call</span>,
+    rowCalls && !showCalls && holdOn && <span class="pal-tip"><Kbd>⌥</Kbd> hold for calls</span>,
+    rowCalls && (
+      <button type="button" class="pal-call-toggle" tabIndex={-1} aria-pressed={callsPinned} aria-keyshortcuts={ariaShowCalls(plat)}
+        onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!locked) toggleCalls(); input.current?.focus(); }}>
+        <Kbd>{formatShortcut(SHOW_CALLS_KEY)}</Kbd> {callsPinned ? "hide calls" : "show calls"}
+      </button>
+    ),
+    tabTo?.next && !q
+      ? <span class="pal-tip"><Kbd>⇥</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span>
+      : fields.length > 0 && <span class="pal-tip"><Kbd>⇥</Kbd> {fields.length === 1 ? "fill it in" : "fill in details"}</span>,
+    reelOn && <span class="pal-tip"><Kbd>⌥↑↓</Kbd> where to look</span>,
+    agent && q.trim() && cur?.kind !== "agent" && <span class="pal-tip"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent</span>,
+    !modHeld && pickTip,
+  ].filter(Boolean).slice(0, FOOT_TIPS);
+  // Where the selected row is from: the scope that is on, or the heading it stands under (which may have scrolled away).
+  const footName = scopedOn ? wsName || "This workspace" : scope !== "all" ? SCOPES.find((s) => s.value === scope)?.label : groups.find((g) => g.items.some((i) => i.id === cur?.id))?.title;
+
   // A confirm step is up for this row: where the detail is hidden (a narrow window, the floating palette), it comes up anyway
   // (palette/bar.css), since its press is the only way the row runs.
   const asking = !!cur && (confirm?.itemId === cur.id || ask?.itemId === cur.id);
@@ -2128,7 +2164,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); }
         }}>
         <div class="pal-head">
-          <Icon name="search" size={17} color="var(--muted)" />
+          <Icon name="search" size={18} color="var(--muted)" />
           {anchor && <span class="pal-anchor" title={wholeWindow ? "Acts on the whole window" : `Acts on the focused pane: ${anchor}`}>{wholeWindow && <span class="pal-anchor-ico" aria-hidden="true"><Icon name="window" size={12} /></span>}{place && pane && <span class="pal-anchor-ico" aria-hidden="true">{pane.appId === CORE ? <Icon name={itemTitle(pane).icon} size={12} /> : <AppIcon src={api.iconUrl(pane.appId)} size={13} fallback={itemTitle(pane).icon} />}</span>}in {anchor}</span>}
           {reelOn && <ReelWord stops={stops} source={source} dir={rollDir} onRoll={roll} />}
           {seedSel && (
@@ -2148,7 +2184,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {pillText}
             </span>
           )}
-          <div class="scopes" ref={scopesRef}><Segmented items={SCOPES} value={scope} onChange={(v) => { paletteScoped.value = false; setScope(v); }} label="Scope" /></div>
+          <div class="scopes" ref={scopesRef} data-few={fewScopes ? "" : undefined}>
+            <Segmented items={SCOPES} value={scope} onChange={(v) => { paletteScoped.value = false; setScope(v); }} label="Scope" />
+            {/* A press puts typing back in the field; from the keyboard it goes on to the tabs, where the arrows reach the rest. */}
+            {fewScopes && <button type="button" class="pal-scopes-more" aria-expanded={false} aria-label="More places to search" onClick={(e) => { setAllScopes(true); (e.detail ? input.current : scopesRef.current?.querySelector<HTMLElement>('[aria-selected="true"]'))?.focus(); }}>More</button>}
+          </div>
         </div>
         {scopedOn && (
           <div class="pal-extra-actions pal-scoped">
@@ -2229,6 +2269,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   const themeRow = source === "themes" ? (it.data as { reelTheme?: ThemeRow } | undefined)?.reelTheme ?? null : null;
                   const card = reelFocus && it.kind !== "agent" && !themeRow ? (it.data as CrossHit) : null;
                   const swatch = themeRow ? themeSwatch(themeRow.id === null ? null : packById(themeRow.id), resolvedTheme.value === "dark" ? "dark" : "light") : null;
+                  // The last thing on the row, so the words line up in a column whatever comes before them.
+                  const kind = call || card || themeRow ? null : kindWord(it, g.title, !!q.trim());
                   const row = (
                     <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}${card || themeRow ? " pal-reel-card" : ""}${themeRow ? " pal-reel-theme" : ""}`}
                       style={card || themeRow ? { "--reel-delay": reelDelay(flatIdx) } : undefined} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flatIdx + 1} tabIndex={-1}
@@ -2242,7 +2284,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       onClick={() => { setSel(flatIdx); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => focusField(firstField.current), 0); return; } } run(it); }}>
                       {themeRow
                         ? <span class={`pal-reel-swatch${swatch ? "" : " mini"}`} aria-hidden="true">{(swatch ?? []).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-                        : symbolOf(it) ? <span class="pal-symbol" aria-hidden="true">{symbolOf(it)}</span> : <ItemMark it={it} size={28} lead />}
+                        : symbolOf(it) ? <span class="pal-symbol" aria-hidden="true">{symbolOf(it)}</span> : <ItemMark it={it} size={24} radius={7} lead />}
                       <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a" title={longTip(rowName(it))}>{rowName(it)}</span>{it.sub && it.sub !== g.title && <span class={subIsCode(it.sub) ? "b code" : "b"} title={longTip(it.sub, 40)}>{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
@@ -2250,6 +2292,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       </span>
                       {custom.aliases[it.id] && <span class="lp-alias" title="Its alias">{custom.aliases[it.id]}</span>}
                       {barOn && modHeld && !call && flatIdx < 9 ? <Kbd>{formatShortcut(`Mod+${flatIdx + 1}`)}</Kbd> : selected && !call ? <Kbd>↵</Kbd> : !call && rowKey && <Kbd>{rowKey}</Kbd>}
+                      {kind && <span class="pal-kind">{kind}</span>}
                     </button>
                   );
                   if (!call) return row;
@@ -2285,34 +2328,24 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </div>
         )}
         <div class="pal-foot" id="pal-hints" data-incomplete={incomplete ? "" : undefined}>
-          {refusedLong && (
+          {/* A note takes the name's place, which gives way to it: the hints beside it do not move. */}
+          {refusedLong ? (
             <div class="pal-foot-note">
               <Icon name="warn" size={13} />
               <span class="pal-foot-text">{TOO_LONG}</span>
             </div>
-          )}
-          {incomplete && !refusedLong && (
+          ) : incomplete ? (
             <div class="pal-foot-note" role="status">
               <Icon name="warn" size={13} />
               <span class="pal-foot-text" title="Mini could not reach everything it needs, so some results may be missing.">Results may be incomplete</span>
               <button type="button" class="pal-retry" onClick={loadFull}>Retry</button>
             </div>
-          )}
-          {/* A key is named only while it would do something: no rows, nothing to move through or run. */}
-          {flat.length > 0 && <><span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span></>}{barOn && flat.length > 1 && <span><Kbd>{formatShortcut("Mod+1").replace("1", "1–9")}</Kbd> pick</span>}{barOn && !q && flat.some((x) => x.id.startsWith(UNDO_PREFIX)) && <span><Kbd>{formatShortcut("Mod+Z")}</Kbd> undo</span>}{tabTo?.next && !q ? <span><Kbd>⇥</Kbd> {wholeWindow ? "onto the pane" : "next pane"}</span> : fields.length > 0 && <span><Kbd>⇥</Kbd> {fields.length === 1 ? "fill it in" : "fill in details"}</span>}
-          {agent && q.trim() && cur?.kind !== "agent" && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
-          {reelOn && <span><Kbd>⌥↑↓</Kbd> where to look</span>}
-          {callOn && !locked && showCalls && <span><Kbd>{formatShortcut(copyCallKey(plat))}</Kbd> copy call</span>}
-          {callOn && !locked && !showCalls && holdOn && <span><Kbd>⌥</Kbd> hold for calls</span>}
-          {callOn && !locked && (
-            <button type="button" class="pal-call-toggle" tabIndex={-1} aria-pressed={callsPinned} aria-keyshortcuts={ariaShowCalls(plat)}
-              onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!locked) toggleCalls(); input.current?.focus(); }}>
-              <Kbd>{formatShortcut(SHOW_CALLS_KEY)}</Kbd> {callsPinned ? "hide calls" : "show calls"}
-            </button>
-          )}
-          <span style={{ flex: 1 }} />
+          ) : <span class="lp-foot-name" aria-hidden="true">{footName}</span>}
+          {/* A key is named only while it would do something: no rows, nothing to run. */}
+          {tips}
+          <span class="pal-tip-esc"><Kbd>esc</Kbd> {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}</span>
+          {cur && <button type="button" class="pal-foot-main" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => run(cur, { fromList: true })}><span class="pal-foot-word">{mainLabel()}</span> <Kbd>↵</Kbd></button>}
           {cur && <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={openRowActions}>Actions <Kbd>{formatShortcut("Mod+K")}</Kbd></button>}
-          <span><Kbd>esc</Kbd> {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}</span>
         </div>
         </div>
       </div>
