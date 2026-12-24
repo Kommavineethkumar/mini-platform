@@ -17,6 +17,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 :where(.stack) > h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 :where(.stack) > ul { margin: 0; padding-inline-start: var(--sp-4); }
 .stack .mini-disc-body > p { margin: 0 0 var(--sp-3); }
+/* A fold's own edges stand out past the column, so its arrow and what it holds line up with everything else. */
+.stack > .mini-disc, .stack > .said-card > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 /* A button or the readiness pill keeps its own width instead of stretching across the column. */
 .stack > .btn, .stack > h2 + span { align-self: flex-start; }
 .actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2); }
@@ -51,6 +53,13 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .entry:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .entry-head, .signoff { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-2); }
 .entry-head { margin-bottom: var(--sp-1); }
+/* Pick what to include: Close stays at the end of the first line, however long the line is. */
+.composer > section > .entry-head:first-child { flex-wrap: nowrap; align-items: flex-start; }
+.composer > section > .entry-head:first-child > p { min-width: 0; padding-block: var(--sp-05); }
+/* And where a thing goes stays at the end of its row, under no long title. */
+.composer > section > [role="group"] > .entry-head { flex-wrap: nowrap; }
+.composer > section > [role="group"] > .entry-head > :first-child { flex: 1; min-width: 0; }
+.composer > section > [role="group"] > .entry-head > :nth-child(2) { flex: none; }
 .entry-head strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
 .entry time { font-size: var(--fs-sm); }
 .body h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
@@ -70,6 +79,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 
 /* Blockers of your own latest check-in: the words, and "Make a task" at the end of their row. */
 .blocker-lines { display: flex; flex-direction: column; gap: var(--sp-05); white-space: normal; }
+.blocker-lines p { margin: 0; }
 .blocker-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); }
 .blocker-line > p { flex: 1 1 220px; min-width: 0; white-space: pre-wrap; }
 .blocker-does { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); max-width: 100%; }
