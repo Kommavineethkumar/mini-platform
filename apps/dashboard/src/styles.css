@@ -27,6 +27,7 @@ body { overflow: hidden; background: var(--ground); }
 
 .bar { min-height: 44px; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-5) var(--sp-15); }
 .dash.embedded .bar { min-height: 40px; padding: var(--sp-15) var(--sp-5) var(--sp-1); }
+@media (max-width: 520px) { .bar .edit-hint { display: none; } }
 .bar h1 { margin: 0 var(--sp-15) 0 0; font-size: var(--fs-lg); line-height: 22px; font-weight: var(--fw-semibold); letter-spacing: -0.015em; }
 .bar .grow { flex: 1; }
 .bar-btns { margin-inline-start: auto; display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; justify-content: flex-end; }
@@ -54,6 +55,8 @@ body { overflow: hidden; background: var(--ground); }
 .grid.noanim .w { transition: none !important; }
 .grid.editing .w { --exit: on; --exit-scale: var(--motion-pop); }
 .w > .wg { flex: 1; }
+/* A medium list shares its width with the count beside it: a long name takes a second line there instead of being cut to a few letters. */
+.w[data-size="m"] .wv-main .wv-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 /* the built-ins' container queries measure the card's body, as they measured the old .wb */
 .w .wg-body { container-type: size; }
 .w[data-size="l"], .w[data-size="xl"] { border-radius: 24px; }
@@ -126,6 +129,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .li-s { font-size: calc(11.5px * var(--text-scale)); line-height: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .li-time { font-size: var(--fs-meta); color: var(--faint); flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 /* A widget list that scrolls inside its tile keeps its "All …" link in view and fades the edge rows continue past. */
+/* Room for the scrollbar, so it never lies on the times at the end of a row. */
+.wv-main.dash-scroll { padding-inline-end: var(--sp-2); }
 .dash-scroll[data-more-end] { -webkit-mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--sp-6)), transparent); }
 .dash-scroll[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); }
 .dash-scroll[data-more-start]:not([data-more-end]) { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-6)); }
@@ -180,6 +185,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .c-send:disabled { background: var(--fill2); color: var(--faint); }
 .g-status { font-size: var(--fs-sm); color: var(--muted); }
 
+/* One row across the grid holds the box with its suggestions on one line: the third waits for a wider one. */
+@container (max-width: 900px) { .w[data-size="xl"] .greet .chips > :nth-child(n+3) { display: none; } }
 .w[data-size="m"] .greet .chips, .w[data-size="m"] .greet .g-date { display: none; }
 .w[data-size="m"] .greet { gap: var(--sp-15); }
 .w[data-size="m"] .g-hello { font-size: calc(17px * var(--text-scale)); line-height: 22px; }
@@ -390,6 +397,9 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-card { flex: none; display: flex; flex-direction: column; gap: 7px; padding: var(--sp-25); border-radius: var(--c-card-r, 18px); background: color-mix(in srgb, var(--raised) 72%, transparent); box-shadow: 0 0 0 .5px var(--hair), 0 1px 2px rgba(0,0,0,.04); outline: none; }
 .cat-card:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
 .cat-grab { position: relative; display: grid; place-items: center; padding: var(--sp-3) var(--sp-15); border-radius: 13px; background: var(--dash-canvas); box-shadow: inset 0 0 0 .5px var(--hair); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* No sample to draw (Catalog.tsx): the name itself is what is dragged. */
+.cat-plain { display: block; padding: 0; border-radius: var(--r-sm); background: none; box-shadow: none; }
+.cat-plain .cat-na { position: static; display: inline-block; margin-top: var(--sp-15); }
 .cat-card[data-ok="no"] .cat-grab { opacity: .72; }
 .cat-card[data-ok="no"] .cat-grab { cursor: default; }
 /* A card's size picker and Sidebar wait until the card is hovered or focused; on touch they always show. */
@@ -424,7 +434,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-side[data-ok="no"] { background: var(--pop); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--hair2), var(--pop-shadow); }
 /* the copy of the card that follows the pointer */
 .cat-ghost { position: fixed !important; left: 0; top: 0; z-index: 80; margin: 0; pointer-events: none; opacity: .94; box-shadow: var(--pop-shadow); border-radius: var(--c-card-r, 18px); transition: none; }
-.cat-ghost .cat-meta, .cat-ghost .cat-row, .cat-ghost .cat-d { display: none; }
+.cat-ghost.cat-plain { padding: var(--sp-25); background: var(--pop); }
+.cat-ghost .cat-row, .cat-ghost .cat-d { display: none; }
 .cat-ghost[data-ok="no"]::after { content: "Not available here"; position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--badge-red); color: #fff; font-size: calc(11.5px * var(--text-scale)); font-weight: 650; white-space: nowrap; }
 .cat-ghost[data-ok="no"] { opacity: .7; filter: grayscale(.5); }
 
@@ -612,7 +623,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .nd-problem { color: var(--danger-ink); }
 
 /* Team today (ui/TeamToday.tsx): one line from each person in a team workspace, above the grid. One row high until somebody has written. */
-.tt { position: relative; box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); animation: mini-fade var(--dur-enter) var(--ease) both; }
+/* `section.tt`: the kit calls the words of a toast and the title of a dialog .tt too, and those are no cards. */
+section.tt { position: relative; box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); animation: mini-fade var(--dur-enter) var(--ease) both; }
 .tt-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .tt-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .tt-row > .mini-ib { margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
@@ -637,7 +649,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tt-all { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-15)); }
 .tt-next { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .tt-quiet { color: var(--muted); }
-:root[data-motion="reduced"] :is(.tt, .tt-line) { animation: none; }
-@media (max-width: 400px) { .tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
-@media (prefers-contrast: more) { .tt { box-shadow: 0 0 0 1px var(--hair3); } }
-@media (forced-colors: active) { .tt { border: 1px solid CanvasText; } }
+:root[data-motion="reduced"] :is(section.tt, .tt-line) { animation: none; }
+@media (max-width: 400px) { section.tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
+@media (prefers-contrast: more) { section.tt { box-shadow: 0 0 0 1px var(--hair3); } }
+@media (forced-colors: active) { section.tt { border: 1px solid CanvasText; } }

@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
-import { activityTitle, asDashError } from "../client";
+import { activityBy, activityTitle, asDashError } from "../client";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
@@ -268,7 +268,7 @@ function Activity({ state }: { state: WState }) {
           <li class="li" key={r.id}>
             <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity" })} title="Open Activity">
               <span class="li-ic" style={{ color: r.result === "denied" || r.result === "error" ? "var(--danger)" : undefined }}><Icon name={ACTOR_ICON[r.actorKind] ?? "box"} size={14} /></span>
-              <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : r.appId?.replace(/^dev\.mini\./, "") ?? r.actorKind}{r.result !== "ok" ? ` · ${r.result}` : ""}</span></span>
+              <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{activityBy(r)}</span></span>
               <span class="li-time num">{ago(r.at)}</span>
             </button>
           </li>
