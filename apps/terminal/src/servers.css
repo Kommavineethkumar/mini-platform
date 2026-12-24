@@ -1,0 +1,2 @@
+/* The address a running command serves at, or the port it could not have (servers.tsx), in place of the bar's status pill. */
+.term .server { display: inline-flex; flex: none; align-items: center; margin-inline-end: var(--sp-1); }
