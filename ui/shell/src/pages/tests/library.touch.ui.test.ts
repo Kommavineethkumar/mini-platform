@@ -119,7 +119,7 @@ describe("Library · install flow touch", () => {
     expect(document.body.textContent).not.toContain("Installs for just me");
     await act(async () => { button("Install for just me")!.click(); });
     await flush();
-    expect(toast).toHaveBeenCalledWith("Terminal Buddy installed");
+    expect(toast).not.toHaveBeenCalled(); // its own screen says so
     expect(onDone).not.toHaveBeenCalled();
     const ready = document.body.querySelector('[data-testid="install-ready"]')!;
     expect(document.body.textContent).toContain("Terminal Buddy is ready");
