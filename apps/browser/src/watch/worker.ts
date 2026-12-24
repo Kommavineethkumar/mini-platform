@@ -7,19 +7,19 @@ import { blockedBy, parsePolicy } from "../core/orgRules";
 import { KV, type TabsState } from "../core/types";
 import { quietUntil, readPrefs } from "../core/updateSummary";
 import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
-import { readingProblem } from "./core/health";
+import { lasting, readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
 import { samePart } from "./core/part";
-import { ruleOf, ruleWords, type Verdict } from "./core/rule";
-import { isShopRule, readChoice, shopNow } from "./core/shop";
+import { judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
+import { isShopRule, readChoice, readPoints, shopNow } from "./core/shop";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
-import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
+import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type Rule, type ShopState, type WatchOwner } from "./core/types";
 import { plansOn } from "../shop/core/plans";
 import { loadPage, type Loaded } from "./load";
 import { forgetLog, logCheck, tellLogs } from "./log/log";
-import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, WATCH_KV } from "./store";
+import { changeWatches, get, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
 import { readUpdates, setSeen, silentUntil, tellPerson, UPDATES_ACTION } from "./updates";
 
@@ -76,7 +76,7 @@ function partOf(v: unknown): PartRef | null | undefined {
 }
 
 /** The parts of a watch the caller chose, checked. Only what was given is in it. */
-function chosen(input: WatchInput): Partial<Pick<Watch, "ask" | "title" | "every" | "at" | "once" | "tell" | "allowModel" | "ref">> & { days?: number } {
+function chosen(input: WatchInput, own = false): Partial<Pick<Watch, "ask" | "title" | "every" | "at" | "once" | "tell" | "allowModel" | "ref">> & { days?: number } {
   const out: ReturnType<typeof chosen> = {};
   if (input.ask !== undefined) out.ask = textOf(input.ask, "ask", ASK_MAX);
   if (input.title !== undefined) out.title = textOf(input.title, "title", TITLE_MAX);
@@ -94,7 +94,7 @@ function chosen(input: WatchInput): Partial<Pick<Watch, "ask" | "title" | "every
   const once = flag(input.once, "once"), allow = flag(input.allowModel, "allowModel");
   if (once !== undefined) out.once = once;
   if (allow !== undefined) out.allowModel = allow;
-  if (input.tell !== undefined) { if (input.tell !== "summary" && input.tell !== "notice" && input.tell !== "quiet") throw invalid('tell must be "summary", "notice" or "quiet".'); out.tell = input.tell; }
+  if (input.tell !== undefined) { if (input.tell !== "summary" && input.tell !== "notice" && input.tell !== "quiet" && !(input.tell === "off" && own)) throw invalid('tell must be "summary", "notice" or "quiet".'); out.tell = input.tell; }
   if (input.days !== undefined) { if (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1 || input.days > DAYS_MAX) throw invalid(`days must be a whole number from 1 to ${DAYS_MAX}.`); out.days = input.days; }
   return out;
 }
@@ -302,8 +302,35 @@ export const watchActions = {
     return { rule, means: ruleWords(rule, ask, !!input?.part), needsModel, modelReady: needsModel ? await modelReady(ctx) : null, quietUntil: quietNow(ctx) };
   },
 
+  /**
+   * What a check would find on the page now, before anything is set up: the same reading, the same rules. Nothing is kept of it. The
+   * person's own form gets the page's lines too, so that it can answer as they type without asking the site again.
+   */
+  async "browser.watch.try.v1"(input: WatchInput | undefined, ctx: Ctx) {
+    const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask);
+    needYes({ rule, ask, allowModel });
+    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed }); return { out: page, bytes: page.bytes }; });
+    if ("held" in r) throw heldNow(r.held);
+    const answer = { means: ruleWords(rule, ask), title: "", met: null as boolean | null };
+    const trouble = (code: ProblemCode) => ({ ...answer, problem: { code, says: problemWords(code), lasting: lasting(code) } });
+    if (!r.out.ok) return trouble(r.out.problem);
+    const page = r.out.reading, seen = readingProblem(page, url);
+    if (seen) return trouble(seen);
+    let verdict: Verdict;
+    if (rule.kind !== "meaning") verdict = judge(rule, page, undefined);
+    else {
+      if (!(await modelReady(ctx))) return trouble("no_model");
+      const { text, sent } = question(ask, page, undefined, dayOf(Date.now()));
+      try { verdict = answerOf(await askModel(ctx, text), page, undefined, sent); } catch (e) { ctx.log?.("page watch: model", String((e as { code?: string })?.code ?? "error")); return trouble("model_failed"); }
+    }
+    return {
+      ...answer, title: page.title || hostName(url), met: verdict.met, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}),
+      ...(who.kind === "person" ? { page: { url: page.url, title: page.title, lines: page.lines, extra: page.extra, data: page.data, ...(page.shop ? { shop: page.shop } : {}) } } : {}),
+    };
+  },
+
   async "browser.watch.create.v1"(input: WatchInput | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), given = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
+    const who = ownerOf(ctx), given = chosen(input ?? {}, who.kind === "person"), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
     const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60, choice = choiceOf(input), part = partOf(input?.part) ?? undefined;
     let call: string | undefined;
     if (input?.call !== undefined) {
@@ -396,11 +423,30 @@ export const watchActions = {
     return { removed: removed === true };
   },
 
+  /** Undo of a removal: the watch as the list showed it, with its last checks. Only the person's, so that no caller writes one by hand. */
+  async "browser.watch.restore.v1"(input: { watch?: unknown; checks?: unknown; prices?: unknown } | undefined, ctx: Ctx) {
+    if (ownerOf(ctx).kind !== "person") throw fail("forbidden", "Only the person can put a watch back.");
+    const was = sound(input?.watch as Watch), url = watchUrl(was?.url);
+    if (!was || !url || !/^w_[a-z0-9]{6,40}$/.test(was.id) || !["on", "paused", "done", "ended"].includes(was.status)) throw invalid("watch must be a watch that was removed.");
+    const { means: _m, when: _w, problemSays: _p, trouble: _t, checkedSays: _c, note: _n, ...kept } = was as ShownWatch, now = Date.now();
+    const back: Watch = { ...kept, url, updatedAt: now, nextAt: kept.status === "on" ? now : null };
+    const out = await changeWatches(ctx, (watches) => {
+      if (watches.some((w) => w.id === back.id)) return { watches, result: false };
+      if (watches.length >= WATCHES_MAX) throw fail("conflict", `Mini can watch ${WATCHES_MAX} pages at a time. Remove one first.`, { reason: "too_many" });
+      return { watches: [...watches, back], result: true };
+    });
+    if (out && Array.isArray(input?.checks)) await ctx.cap("storage.kv", "set", { key: WATCH_KV.checks(back.id), value: input.checks.slice(0, CHECKS_KEPT).reverse() });
+    const prices = out ? readPoints(input?.prices) : [];
+    if (prices.length) await ctx.cap("storage.kv", "set", { key: WATCH_KV.prices(back.id), value: prices });
+    if (out) await syncSchedule(ctx, await readWatches(ctx));
+    return { restored: out === true };
+  },
+
   /** Every watch the caller may see, or those of one page, one `ref` or one id. The ones that need the person first, then the newest. */
   async "browser.watch.list.v1"(input: { id?: unknown; url?: unknown; ref?: unknown } | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), url = input?.url === undefined ? undefined : watchUrl(input.url);
     const { waits } = await troubleState(ctx);
-    const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
+    const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || w.id === input?.id || (!!w.ref && w.ref === input?.ref)) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
     return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map((w) => shown(w, waits)) };
   },
 
@@ -453,7 +499,7 @@ export const watchActions = {
     // Those whose last day passed end first, and say so.
     await changeWatches(ctx, (watches) => {
       const over = watches.filter((w) => w.status === "on" && w.until <= from).map((w) => ended(w, from));
-      return over.length ? { watches: watches.map((w) => over.find((o) => o.watch.id === w.id)?.watch ?? w), result: over.length, events: over.map((o) => o.event) } : null;
+      return over.length ? { watches: watches.map((w) => over.find((o) => o.watch.id === w.id)?.watch ?? w), result: over.length, events: over.filter((o) => o.watch.tell !== "off").map((o) => o.event) } : null;
     });
     const due = (await readWatches(ctx)).filter((w) => w.status === "on" && (w.nextAt ?? 0) <= from + 30_000).sort((x, y) => (x.nextAt ?? 0) - (y.nextAt ?? 0));
     let checked = 0, matched = 0, last = "", answered = false, waits: Waits | undefined;

@@ -24,6 +24,10 @@ import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../../s
 import { instanceKey } from "../../state/widgetsModel";
 import { noteWidgetAccess, noteWidgetsRefused, resetWidgetsTakenForTest, takenGlanceText } from "../../state/widgetsTaken";
 import { tellAccess } from "../../frame/touchTold";
+import { clock } from "../common/format";
+
+/** A time of day as this computer writes it: "3:32 PM" or "15:32". */
+const hm = (h: number, m: number): string => clock(new Date(2026, 0, 5, h, m).getTime());
 
 const chart = (text: string) => ({ kind: "chart", title: "System use", series: [{ name: "CPU", points: [[1, 2], [2, 3]] }], glance: { text, icon: "cpu" } });
 const def = (id: string, title: string, o: Record<string, unknown> = {}) => ({ id, title, action: `${id}.read`, sizes: ["s"], defaultSize: "s", refreshSec: 30, placements: ["sidebar", "topbar", "menubar"], ...o });
@@ -40,7 +44,7 @@ const OTHER = { workspace: "x" };
 const tree = (active: object) => ({ local: [{ id: "w", name: "W" }, { id: "x", name: "X" }], accounts: [], active }) as never;
 const at = new Date(2026, 11, 13, 15, 32).getTime();
 const updatedAt = new Date(2026, 11, 13, 15, 31).getTime();
-const STOPPED = "Stopped: you took back Mini's resource use from System Monitor today at 15:32.";
+const STOPPED = `Stopped: you took back Mini's resource use from System Monitor today at ${hm(15, 32)}.`;
 
 beforeAll(async () => {
   (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "shell-token", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
@@ -94,7 +98,7 @@ afterEach(async () => {
 describe("the menu bar's glance says why a widget stopped", () => {
   it("words: what was taken back, from whom and when, leaving the time out rather than cutting a long line", () => {
     expect(takenGlanceText({ cap: "host.metrics", at }, "System Monitor", GLANCE_TEXT_MAX, at + 60_000)).toBe(STOPPED);
-    expect(takenGlanceText({ cap: "host.metrics", at: at - 86_400_000 }, "System Monitor", GLANCE_TEXT_MAX, at + 60_000)).toBe("Stopped: you took back Mini's resource use from System Monitor yesterday at 15:32.");
+    expect(takenGlanceText({ cap: "host.metrics", at: at - 86_400_000 }, "System Monitor", GLANCE_TEXT_MAX, at + 60_000)).toBe(`Stopped: you took back Mini's resource use from System Monitor yesterday at ${hm(15, 32)}.`);
     const long = "A".repeat(60);
     const line = takenGlanceText({ cap: "host.metrics", at }, long, GLANCE_TEXT_MAX, at + 60_000);
     expect(line).toBe(`Stopped: you took back Mini's resource use from ${long}.`);

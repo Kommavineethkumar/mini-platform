@@ -8,6 +8,8 @@ import { isTeamKey, newTeamKey, teamKeyFor } from "../src/core/app/team";
 import { draftOf } from "../src/core/blueprints";
 import { revive } from "../src/core/edit";
 import { installPackage } from "../src/core/package";
+import { composeApp } from "../src/core/ready/compose";
+import { SPECS } from "../src/core/ready/specs";
 import { unzipStored } from "../src/core/zip";
 import type { AppDraft, Draft } from "../src/core/types";
 
@@ -15,6 +17,7 @@ const TABLES = '<script type="application/json" data-mini-tables>{"deals":{"one"
 const SCRIPT = `
 const deals = mini.table("deals"), list = document.getElementById("list");
 window.people = () => mini.people();
+window.first = () => deals.all()[0].id;
 window.drop = () => deals.remove(deals.all()[0].id);
 const draw = () => { list.textContent = deals.all().map((d) => d.name + ":" + d.stage).join(","); };
 deals.onChange(draw); draw();
@@ -179,6 +182,76 @@ describe("two people and one app", () => {
     // The records are what they were: nothing said about one is in it.
     expect(kim.list()).toBe("Acme:New");
     kim.press("Back"); await says(kim, "New since you were last here"); kim.press("Got it"); await says(kim, "2 comments");
+  }, 15_000);
+
+  it("the app's own page can lead to the comments on one record, and says how many there are", async () => {
+    const own = `${SCRIPT}
+const talk = document.createElement("button"); talk.id = "talk"; document.body.append(talk);
+const say = () => { const d = deals.all()[0], c = d && mini.comments("deals", d.id); talk.textContent = c ? c.count + " comments" : "none"; talk.onclick = () => c.open(); };
+deals.onChange(say); say();
+window.keys = () => Object.keys(mini.comments("deals", deals.all()[0].id));
+window.other = () => { try { mini.comments("people", "x"); } catch (e) { return e.message; } };`;
+    const o = office(draft(html(TABLES, own))), sam = o.person("Sam");
+    await says(sam, "Only you can see these records");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    // Private records have nobody to say anything about them.
+    expect(sam.el("#talk").textContent).toBe("none");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    await see(() => sam.el("#talk").textContent, "0 comments");
+    const kim = o.person("Kim"), vi1 = o.person("Vi", "viewer");
+    for (const p of [kim, vi1]) { await says(p, "Sam shares"); p.press("Open the shared records"); await see(p.list, "Acme:New"); }
+    sam.el("#talk").focus(); sam.el("#talk").click();
+    await says(sam, "Comments on Acme");
+    // Who only looks has nothing to open until somebody said something.
+    expect(vi1.el("#talk").textContent).toBe("none");
+    const box = sam.el("[data-mini-team-bar] .mt-box"); box.value = "Who calls them?"; box.dispatchEvent(new sam.win.Event("input", { bubbles: true }) as unknown as Event);
+    sam.press("Comment");
+    for (const p of [sam, kim, vi1]) await see(() => p.el("#talk").textContent, "1 comments");
+    kim.el("#talk").click(); await says(kim, "Who calls them?Sam");
+    // The app learns how many there are and no word of them.
+    expect((kim.win as unknown as { keys(): string[] }).keys()).toEqual(["count", "open"]);
+    expect((kim.win as unknown as { other(): string }).other()).toBe('This app has no table called "people".');
+    // Closed again, the person is back on what they pressed.
+    sam.press("Close"); await see(() => (sam.win.document.activeElement as unknown as HTMLElement | null)?.id, "talk");
+  }, 15_000);
+
+  it("so does the window Mini draws for a record, which makes way for them", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    // The window's own shadow root is closed to the page; the test holds on to it.
+    let root: ShadowRoot | undefined;
+    const proto = sam.win.Element.prototype as unknown as { attachShadow(i: object): ShadowRoot }, was = proto.attachShadow;
+    proto.attachShadow = function (this: object, i: object) { const r = was.call(this, i); if ((this as Element).tagName === "MINI-RECORD") root = r; return r; };
+    const feet = () => [...(root?.querySelectorAll("footer button") ?? [])] as HTMLElement[];
+    const show = () => { const id = (sam.win as unknown as { first(): string }).first(); sam.send({ type: "command", name: "view.params", args: { table: "deals", record: id } }); };
+    await says(sam, "Only you can see these records");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    show(); await see(() => feet().map((b) => b.textContent), ["Edit"]);
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    show(); await see(() => feet().map((b) => b.textContent), ["Comment", "Edit"]);
+    feet()[0]?.click();
+    await says(sam, "Comments on Acme");
+    expect(root?.querySelector("dialog")?.open ?? false).toBe(false);
+  }, 15_000);
+
+  it("and the record's page in a ready-made app", async () => {
+    const spec = SPECS.find((s) => s.id === "customers") ?? SPECS[0];
+    if (!spec) throw new Error("no ready-made app");
+    const d = draft(composeApp(spec).html), o = office(d), sam = o.person("Sam", "member", { kv: [["tb:customers:c1", { id: "c1", createdAt: 1, updatedAt: 1, name: "Bo Lind" }]] });
+    // happy-dom has no Option constructor; every browser does.
+    // biome-ignore lint/complexity/useArrowFunction: the page calls it with new, which an arrow function does not allow
+    vi.stubGlobal("Option", function (words: string, value: string) { const el = sam.win.document.createElement("option"); el.textContent = words; el.setAttribute("value", value); return el; });
+    await says(sam, "Only you can see these records");
+    const said = sam.el("#record-said");
+    sam.send({ type: "command", name: "view.params", args: { table: "customers", record: "c1" } });
+    await see(() => sam.el("#record-name").textContent, "Bo Lind");
+    expect(said.hidden).toBe(true);
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    // The list is there once the shared records are; from it, back to the page of the same one.
+    const toIt = () => { if (sam.el("#record").hidden) sam.send({ type: "command", name: "view.params", args: { table: "customers", record: "c1" } }); };
+    await see(() => { toIt(); return [said.hidden, said.textContent]; }, [false, "Comment"]);
+    said.click();
+    await says(sam, "Comments on Bo Lind");
+    vi.unstubAllGlobals();
   }, 15_000);
 
   it("the team's \"What changed\" hears that something was done, not to what, and a press there opens what is new", async () => {

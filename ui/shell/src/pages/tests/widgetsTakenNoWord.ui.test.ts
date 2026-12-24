@@ -24,6 +24,10 @@ import {
 } from "../../state/widgetsTaken";
 import { SidebarWidgets } from "../../frame/sidebar/Widgets";
 import { tellAccess } from "../../frame/touchTold";
+import { clock } from "../common/format";
+
+/** A time of day as this computer writes it: "3:32 PM" or "15:32". */
+const hm = (h: number, m: number): string => clock(new Date(2026, 0, 5, h, m).getTime());
 
 vi.mock("../../frame/voice/IslandHost", () => ({ IslandHost: () => null }));
 
@@ -138,7 +142,7 @@ describe("which refusals are read as an area taken back", () => {
   it("words: earlier in place of a time, on the card and in the glance", () => {
     const at = new Date(2026, 11, 13, 15, 32).getTime();
     expect(takenWidgetText({ cap: "host.metrics", at, noWord: true }, "System Monitor", updatedAt, at + 60_000))
-      .toBe("Mini's resource use was taken back from System Monitor earlier, so this widget stopped asking. Not updated since 15:31.");
+      .toBe(`Mini's resource use was taken back from System Monitor earlier, so this widget stopped asking. Not updated since ${hm(15, 31)}.`);
     expect(takenWidgetText({ cap: "host.metrics", at, noWord: true }, "System Monitor", null, at))
       .toBe("Mini's resource use was taken back from System Monitor earlier, so this widget stopped asking.");
     expect(takenGlanceText({ cap: "host.metrics", at, noWord: true }, "System Monitor", GLANCE_TEXT_MAX, at))
@@ -175,7 +179,7 @@ describe("a widget refused with no word stops asking calmly", () => {
     const card = must(root.querySelector<HTMLElement>(`[data-widget="${SYS.id}/summary"]`), "the System use card");
     const line = must(card.querySelector<HTMLElement>("[data-widget-taken]"), "the taken line");
     expect(line.getAttribute("role")).toBe("status");
-    expect(line.textContent).toContain("Mini's resource use was taken back from System Monitor earlier, so this widget stopped asking. Not updated since 15:31.");
+    expect(line.textContent).toContain(`Mini's resource use was taken back from System Monitor earlier, so this widget stopped asking. Not updated since ${hm(15, 31)}.`);
     expect(card.textContent).toContain("Mini: 12% CPU");
     expect(root.textContent).not.toContain("Could not refresh");
     expect(root.textContent).not.toContain("has not been allowed");

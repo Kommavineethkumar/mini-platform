@@ -536,6 +536,51 @@ describe("asking the team to pay for one", () => {
   });
 });
 
+describe("a limit for a year", () => {
+  const limit = { kind: "limit", amount: 3000000, currency: "INR", by: me, on: "2026-12-24" };
+  it("is set by who looks after the workspace, seen on the list and on what is asked for, and taken back", async () => {
+    team.put("me", "s:1", hosting); team.put("u1", "s:2", mail); team.put("u1", "s:3", { kind: "wish", name: "Figma", amount: 120000, currency: "INR", every: 1, unit: "month", by: asha, on: "2026-12-20" });
+    await mount(team.scope("admin")); await press("Studio");
+    await press("More"); await press("Limit for a year");
+    expect(text()).toContain("Studio pays ₹23,988 a year now.");
+    await press("Set the limit");
+    expect(text()).toContain("Type how much the team may pay in a year.");
+    await type("Amount (₹)", "30000"); await press("Set the limit");
+    expect(values()["l:year"]).toEqual(limit);
+    expect(shell.did).toEqual(["set a limit for a year"]);
+    expect(plain(root.querySelector("header")?.textContent)).toContain("₹6,012 left of the ₹30,000 for a year");
+    await press("Figma, ");
+    expect(text()).toContain("With it, ₹8,388 over the ₹30,000 for a year.");
+    await press("Undo");
+    expect(values()["l:year"]).toBeUndefined();
+    expect(text()).not.toContain("for a year.");
+  });
+  it("is changed right after it was set, and taken away, each with a way back", async () => {
+    team.put("me", "s:1", hosting); team.put("me", "l:year", limit);
+    await mount(team.scope("owner")); await press("Studio");
+    await press("More"); await press("Limit for a year"); await type("Amount (₹)", "15000"); await press("Save changes");
+    expect(root.querySelector(".bi-over-limit")?.textContent?.replace(/\u00a0/g, " ")).toBe("₹3,000 over the ₹15,000 for a year");
+    await press("More"); await press("Limit for a year"); await press("Remove the limit");
+    expect(values()["l:year"]).toBeUndefined();
+    await does(() => { buttons().find((b) => nameOf(b) === "Undo")?.click(); });
+    expect(values()["l:year"]).toMatchObject({ amount: 1500000 });
+  });
+  it("is not written over when somebody else changed it meanwhile", async () => {
+    team.put("me", "s:1", hosting); team.put("u1", "l:year", limit);
+    await mount(team.scope("owner")); await press("Studio"); await press("More"); await press("Limit for a year");
+    await type("Amount (₹)", "15000"); team.state.refuse = "collab_conflict"; await press("Save changes");
+    expect(text()).toContain("Someone changed this first.");
+    expect(values()["l:year"]).toEqual(limit);
+  });
+  it("is seen, and not set, by everyone else", async () => {
+    team.put("me", "s:1", hosting); team.put("u1", "l:year", limit);
+    await mount(team.scope("member")); await press("Studio");
+    expect(text()).toContain("₹12,000 left of the ₹30,000 for a year");
+    await press("More");
+    expect(has("Limit for a year")).toBe(false);
+  });
+});
+
 describe("told at once", () => {
   const WISH = { kind: "wish", name: "Figma", amount: 120000, currency: "INR", every: 1, unit: "month", by: asha, on: "2026-12-20" };
   const does = async (work: () => void) => { await act(async () => { work(); }); await settle(); };
