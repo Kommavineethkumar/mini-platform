@@ -112,6 +112,8 @@ export interface TurnRequest {
   contextWindow?: number;
   /** The person's notes for this app (Labs) and their team's rules for all of its apps, sent below the change. Absent or empty: nothing is added. */
   appNotes?: Minded;
+  /** What the project a new app is for is about, already marked as background (core/forProject.ts). Read for the first version only. */
+  background?: string;
   /**
    * Plan first: before a new app is written, one extra model turn works the request out into a full build brief (the
    * use case, the data, each feature, what Mini offers for it), and the app is written from that. Only for a new app
@@ -393,7 +395,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           ...(changePlan ? { change: changePlan } : {}),
           ...(newPage && style ? { page: pageText(style) } : {}),
         })
-      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others);
+      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others, request.background);
     // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
     const strip = Boolean(request.steps);
     if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
@@ -621,7 +623,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
   // One question at most, ever: an ask that already carries an answer may not be met with another.
   const mayAsk = Boolean(request.clarify) && !request.answered;
   try {
-    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request));
+    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request), request.background);
     const reply = await stream(request, messages, "", { limit: BRIEF_MAX_TOKENS, thinking: PLANNING_THINKING });
     const question = mayAsk ? planQuestion(reply) : null;
     if (question) return { question };

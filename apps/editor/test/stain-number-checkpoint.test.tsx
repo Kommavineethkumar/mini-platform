@@ -90,7 +90,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 
 describe("the Diff view's Last checkpoint", () => {
   it("draws what came in through Files masked, what the file held and the unchanged lines as written", async () => {
-    await press("Diff"); await press("Last checkpoint");
+    await press("Changes"); await press("Last checkpoint");
     await vi.waitFor(() => expect(rowsOf("add")).toHaveLength(3), { timeout: 3000 });
     expect(rowsOf("add")).toEqual(SHOWN);
     expect(rowsOf("del")).toEqual([OWN]);
@@ -113,7 +113,7 @@ describe("the Diff view's Last checkpoint", () => {
   it("shows unsaved changes, the person's own edits, as written", async () => {
     act(() => { view().dispatch({ changes: { from: view().state.doc.length, insert: "my card 4111 1111 1111 1111" } }); });
     await flush();
-    await press("Diff");
+    await press("Changes");
     await vi.waitFor(() => expect(rowsOf("add").length).toBeGreaterThan(0), { timeout: 3000 });
     expect(rowsOf("add")).toEqual(["my card 4111 1111 1111 1111"]);
     expect(mocks.write).not.toHaveBeenCalled();

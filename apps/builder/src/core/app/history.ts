@@ -7,7 +7,8 @@
 // (`crates/mini-caps/src/kv.rs` MAX_VALUE_BYTES). So the history is pruned to at most
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON, and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
-// Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
+// Pure apart from `commit`, which hashes with Web Crypto (in the worker, which has none, by itself). No DOM, no Preact.
+import { sha256Hex } from "@mini/sdk/sha256";
 import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
 import { reviveIcon } from "../appIcon";
@@ -60,6 +61,8 @@ const byteLength = (text: string) => encoder.encode(text).length;
 export const appBytes = (app: AppDraft): number => byteLength(JSON.stringify(app));
 
 export async function snapshotSha(html: string): Promise<string> {
+  // Builder's worker runs without Web Crypto's digest.
+  if (!globalThis.crypto.subtle) return sha256Hex(html);
   const digest = await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(html));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
