@@ -12,7 +12,7 @@ export async function copyText(text: string, current: () => boolean = () => true
   area.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
   // Inside the dialog when there is one: its focus stays in it.
   (before?.closest('[role="dialog"]') ?? document.body).append(area);
-  try { area.select(); return document.execCommand("copy"); }
+  try { area.focus({ preventScroll: true }); area.select(); return document.execCommand("copy"); }
   catch { return false; }
   finally { area.remove(); if (before instanceof HTMLElement) before.focus({ preventScroll: true }); }
 }
