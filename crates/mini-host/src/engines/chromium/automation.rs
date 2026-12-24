@@ -60,9 +60,43 @@ impl Chromium {
 
     /// Remove a page's `setBlocked` entry and keep the lock-free `has_blocked` flag in sync.
     pub(super) fn clear_blocked(&self, id: &str) {
-        let mut m = self.blocked.lock().unwrap();
-        m.remove(id);
-        self.has_blocked.store(!m.is_empty(), Ordering::Relaxed);
+        self.blocked.lock().unwrap().remove(id);
+        self.stay_out.lock().unwrap().remove(id);
+        self.note_blocked();
+    }
+
+    /// Whether any page has something to be held back for: only then does a paused request wait for a look at it.
+    fn note_blocked(&self) {
+        let any = !self.blocked.lock().unwrap().is_empty() || !self.stay_out.lock().unwrap().is_empty();
+        self.has_blocked.store(any, Ordering::Relaxed);
+    }
+
+    /// `create {stayOut}`: from now on no document of this page is asked for at such an address.
+    pub(super) fn keep_out(&self, id: &str, rule: StayOut) {
+        self.stay_out.lock().unwrap().insert(id.to_string(), StaysOut { rule: Arc::new(rule), refused: None });
+        self.note_blocked();
+    }
+
+    /// Why the page was last kept from an address, if it was.
+    pub(super) fn stayed_out(&self, id: &str) -> Option<Refused> {
+        self.stay_out.lock().unwrap().get(id).and_then(|s| s.refused)
+    }
+
+    /// Whether a paused request is a document, of the page or of a frame in it, at an address its `stayOut` refuses.
+    fn paused_stays_out(&self, pack: &str, store: Store, session: Option<&str>, p: &Value) -> bool {
+        if p["resourceType"] != "Document" || self.stay_out.lock().unwrap().is_empty() {
+            return false;
+        }
+        let Some(s) = session else { return false };
+        let found = self.tabs.lock().unwrap().iter().find(|(_, t)| t.pack == pack && t.store == store && (t.session == s || t.auto.has_child(s))).map(|(k, t)| (k.clone(), t.target.clone()));
+        let Some((id, target)) = found else { return false };
+        let mut pages = self.stay_out.lock().unwrap();
+        let Some(page) = pages.get_mut(&id) else { return false };
+        let Some(why) = page.rule.refuses(p["request"]["url"].as_str().unwrap_or("")) else { return false };
+        if p["frameId"].as_str() == Some(target.as_str()) {
+            page.refused = Some(why);
+        }
+        true
     }
 
     /// Whether third-party cookies are blocked for pages of `store`.
@@ -172,8 +206,8 @@ impl Chromium {
             } else {
                 m.insert(id.to_string(), Arc::new(hosts));
             }
-            self.has_blocked.store(!m.is_empty(), Ordering::Relaxed);
         }
+        self.note_blocked();
         let mut sessions = vec![t.session.clone()];
         sessions.extend(t.auto.children().into_iter().map(|(s, _)| s));
         let mut futs = Vec::with_capacity(sessions.len());
@@ -215,7 +249,11 @@ impl Chromium {
         match m {
             "Fetch.requestPaused" => {
                 if let (Some(b), Some(rid)) = (self.browser_for(pack, store), p["requestId"].as_str()) {
-                    if self.has_blocked.load(Ordering::Relaxed) && self.paused_blocked(pack, store, sess, p) {
+                    let looks = self.has_blocked.load(Ordering::Relaxed);
+                    if looks && self.paused_stays_out(pack, store, sess, p) {
+                        // Aborted, not blocked: the page stays on the document it has, with no error page in its place.
+                        b.cdp.post("Fetch.failRequest", json!({ "requestId": rid, "errorReason": "Aborted" }), sess);
+                    } else if looks && self.paused_blocked(pack, store, sess, p) {
                         b.cdp.post("Fetch.failRequest", json!({ "requestId": rid, "errorReason": "BlockedByClient" }), sess);
                     } else {
                         b.cdp.post("Fetch.continueRequest", json!({ "requestId": rid }), sess);

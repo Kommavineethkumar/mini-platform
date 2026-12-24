@@ -9,6 +9,7 @@
 //
 // While the window is in a project (labs.projects) the page is the project's: its head, what to start in it, its part of "Right
 // now" and its things (frame/HomeProject.tsx). The question and the apps stay where they are.
+import * as MINI from "@mini/types/appIds";
 import { AppIcon, Button, Icon, ago, useKeepFocus } from "@mini/kit";
 import type { ApprovalRequest } from "@mini/types";
 import { sharedKeyOf } from "@mini/types/sharedItem";
@@ -41,6 +42,8 @@ import { framesOf, post } from "./bridge";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
 import { HomeGoals } from "./HomeGoals";
+import { HomePolls } from "./HomePolls";
+import { HomeLookBacks } from "./HomeLookBacks";
 import { HomeAhead } from "./HomeAhead";
 import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
@@ -94,7 +97,7 @@ function askHere(column: number, text: string): boolean {
     ...(shown ? { placement: "beside" as const } : { slot: "pane" as const, placement: "replace" as const, column }),
   });
   if (id === null) return false;
-  if (agent.id !== "dev.mini.agent") for (const f of framesOf(agent.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
+  if (agent.id !== MINI.agent) for (const f of framesOf(agent.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
   return true;
 }
 
@@ -374,6 +377,8 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <HomeAhead key={`ahead:${p.id}`} p={p} page={page} open={(appId, params) => openHere(column, appId, undefined, params)} />
             <InProject key={`in:${p.id}`} p={p} onMenu={setMenu} />
             <WithTeam news={news} />
+            <HomePolls quiet={!team} />
+            <HomeLookBacks quiet={!team} />
             <HomeGoals quiet={!team} />
             <HomeShelf {...shelf} />
           </>
@@ -392,6 +397,8 @@ export function Home({ column, note }: { column: number; /** A line about this p
                 <HomeKept />
                 {live && <RightNow rows={live.rows} onMenu={setMenu} />}
                 <WithTeam news={news} />
+                <HomePolls quiet={!team} />
+                <HomeLookBacks quiet={!team} />
                 <HomeGoals quiet={!team} />
                 <YourProjects news={moved} />
                 <HomeShelf {...shelf} />

@@ -1,6 +1,7 @@
 // Commands the shell can run by name: the native window's menu bar and shortcuts (`window.__MINI_SHELL__.command(name)`,
 // evaluated by mini-desktop) and the palette. One list, so a command added here reaches both. Also the requests an app's
 // own thread asks of the shell: review a request over the pane, answer a question it asked.
+import * as MINI from "@mini/types/appIds";
 import { dockName } from "@mini/kit";
 import { onLinux } from "../state/desktopWords";
 import { toggleSidebar } from "./TopBand";
@@ -59,7 +60,7 @@ import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { openAgentsInbox } from "../state/agentAttention";
 import { agentInstalled, askToOpenBuilder, builderInstalled, openAgentToBuild } from "../state/builderHook";
-import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp, goHome } from "../state/store";
+import { navigate, openView, paletteOpen, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp, goHome } from "../state/store";
 import { protection } from "../state/lock";
 import { checkFromMenu } from "../state/appUpdate";
 import { launcherApps, openLauncher } from "../state/launcher";
@@ -188,7 +189,7 @@ function saveLayoutCommand() {
 /** The Browser's view when it is the one in front (the focused view, or the first main pane when none is focused); otherwise nothing. */
 function frontBrowserView() {
   const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-  return f?.appId === "dev.mini.browser" ? f : undefined;
+  return f?.appId === MINI.browser ? f : undefined;
 }
 
 export const COMMANDS: Record<string, () => void> = {
@@ -218,18 +219,18 @@ export const COMMANDS: Record<string, () => void> = {
   /** Close the focused view (or active Browser tab on ⌘W), or the window if none remain. */
   closeView: () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-    if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.closeTab");
+    if (f?.appId === MINI.browser) notifyView(f.id, "browser.closeTab");
     else if (f) closeView(f.id);
     else closeMainWindow();
   },
   reloadView: () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-    if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.reload");
+    if (f?.appId === MINI.browser) notifyView(f.id, "browser.reload");
     else location.reload();
   },
   "browser.inspect": () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
-    if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.inspect");
+    if (f?.appId === MINI.browser) notifyView(f.id, "browser.inspect");
   },
   /** Agent storage (⌥⌘K): what agents saved for the site in the Browser's front tab. Nothing happens when no Browser is in front. */
   "browser.agentStorage": () => {
@@ -731,7 +732,7 @@ export function askAgent(text: string): boolean {
   openView({ appId: ag.id, params: { prompt: text, source: "palette" }, placement: "beside" });
   // An open view has the question from `openView` (`view.params`). Handing it to Mini's Agent a second time asked it twice, and
   // once more in every other Agent view. Another agent app may know only `palette.ask`.
-  if (ag.id !== "dev.mini.agent") for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
+  if (ag.id !== MINI.agent) for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
   return true;
 }
 

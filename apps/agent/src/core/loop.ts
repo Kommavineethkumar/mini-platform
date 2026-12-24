@@ -82,7 +82,7 @@ import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWa
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableRules, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { privateWords, type Place } from "./private-facts";
-import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
+import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, attachedRules, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
 import { askedSet, askRules } from "./askSet";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
 import { addSources, attachmentSources, attachmentsPlaced, extractSources, sourcesPlaced } from "./sources";
@@ -116,7 +116,7 @@ import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolRe
 import { repairToolName } from "./tool-repair";
 import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
 import { limitsNote } from "./apps-used";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, namespacesOf, progressiveCatalog, refreshTools, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { checkChange, checkedWords, checkFile, checkNote, settleChecks } from "./change-held";
@@ -217,10 +217,12 @@ import {
   VIRTUAL_TOOLS,
   TODO_UPDATE_TOOL,
   CHECK_PLAN,
+  COMES_LATER,
   START_PLAN,
   PLAN_STEP_UPDATE,
   answerText,
   applyTodoOps,
+  comesWith,
   execBotMemoryTool,
   parseAsk,
   parseDelegate,
@@ -1897,8 +1899,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   /** Writes down what the task has cost up to now, for its board. */
   let noteSpend: () => void = () => {};
   await board?.readKit();
+  // The loop's own tools that come with another one's result (`comesWith`): the ones this run or an earlier turn has.
+  const companions = new Set<string>([
+    ...conv.history.flatMap((m) => (typeof m.content === "string" ? [] : m.content.flatMap((b) => (b.type === "tool_result" ? b.tools ?? [] : [])))).filter((n) => COMES_LATER.has(n)),
+    ...(run.bgTasks?.length ? comesWith("bash_background", {}) : []),
+    ...(run.childJobs?.length ? comesWith(DELEGATE_TOOL, { mode: "async" }) : []),
+  ]);
+  const loadsLater = () => progressive && !activeProvider?.startsWith("acp_");
+  const ownSpecs = () => virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", checkPlan: checksPlan(), escalate: escalationAvailable, todoUpdate: true, readOutput: tools.specs.length > 0 || progressive || knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal });
+  /** All that the loop's own tools can bring later: the same list at every step. */
+  const ownLater = () => ownSpecs().filter((s) => COMES_LATER.has(s.name) && !(looking && NOT_FOR_A_LOOK.has(s.name)));
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", checkPlan: checksPlan(), escalate: escalationAvailable, todoUpdate: true, readOutput: tools.specs.length > 0 || progressive || knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(carries ? [keepJobSpec()] : []), ...(board?.specs() ?? [])].filter((x) => !looking || !NOT_FOR_A_LOOK.has(x.name)).sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...ownSpecs().filter((s) => !loadsLater() || !COMES_LATER.has(s.name) || companions.has(s.name)), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(carries ? [keepJobSpec()] : []), ...(board?.specs() ?? [])].filter((x) => !looking || !NOT_FOR_A_LOOK.has(x.name)).sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   // Set once a connect call (the host's start of a tool that was set up but not started) went through: the next model turn
   // lists the tools again so the new tool's actions are there.
@@ -2060,7 +2072,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // How to use a kind of tool is said once, with the result that loads it. A tool whose words are no longer in the history (it
   // was summarised) or never were (an older chat) has them in the system prompt.
   const guidesFor = (ids: readonly string[]) => (progressive && !activeProvider?.startsWith("acp_") ? toolGuides(ids, offered, guard.mode).filter((g) => !conv!.history.some((m) => typeof m.content !== "string" && m.content.some((b) => b.type === "tool_result" && typeof b.content === "string" && b.content.includes(g)))) : []);
-  const systemNow = () => (progressive && !awaitingHandoff ? [ownSystem, ...guidesFor([...activeActionIds]), progressiveCatalog(offered, residentActions(offered), new Set(), board?.on || board?.available || board?.askable ? canvasHint() : "")].filter(Boolean).join("\n\n") : ownSystem);
+  const systemNow = () => [ownSystem, attachedRules(conv!.history), ...(progressive && !awaitingHandoff ? [...guidesFor([...activeActionIds]), progressiveCatalog(offered, board?.on || board?.available || board?.askable ? canvasHint() : "")] : [])].filter(Boolean).join("\n\n");
   const breakdownParts = (): Omit<BreakdownParts, "history"> => ({ system: systemNow(), tools: specs, memory: [core.text, recalled.text].filter(Boolean).join("\n"), pinned: pinnedText });
   let overhead = estimateTokens([], systemNow(), specs);
   /** The plan or checklist the board is drawn from. */
@@ -2661,13 +2673,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     };
     if (tu.name === ACTIVATE_TOOLS) {
       const raw = isPlain(tu.input) ? tu.input.namespaces : undefined;
-      if (!progressive || !Array.isArray(raw) || raw.some((x) => typeof x !== "string")) return res("namespaces must be a list from the tool catalog.", true);
-      const requested = new Set((raw as string[]).map((x) => x.trim()).filter(Boolean).slice(0, 32));
+      if (!progressive || !Array.isArray(raw) || raw.some((x) => typeof x !== "string")) return res("namespaces must be a list of app names from the installed apps.", true);
+      const requested = namespacesOf(offered, (raw as string[]).slice(0, 32));
       const told = guidesFor([...activeActionIds]);
       const loaded = activateToolNamespaces(offered, allTools, tools, activeActionIds, activatedNamespaces, requested);
       specs = makeSpecs();
       overhead = estimateTokens([], systemNow(), specs);
-      const said = loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.";
+      const said = loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those app names.";
       // Whoever looks for a way to draw looks here first, and finds only tools that read.
       const canvas = requested.has("canvas") && offered.some((a) => actionNamespace(a) === "canvas");
       return loadedWith(canvas ? `${said} ${canvasHint()}` : said, loaded, told);
@@ -3989,6 +4001,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       assertWorkLease(opts.work);
       const v = await execVirtual({ ...tu, input });
       if (v) {
+        const brings = v.type === "tool_result" && !v.isError && loadsLater() ? comesWith(tu.name, input).filter((n) => !companions.has(n) && ownLater().some((s) => s.name === n)) : [];
+        if (brings.length && v.type === "tool_result") {
+          for (const n of brings) companions.add(n);
+          v.tools = [...(v.tools ?? []), ...brings];
+          specs = makeSpecs();
+          overhead = estimateTokens([], systemNow(), specs);
+        }
         const step = run.steps.find((s) => s.toolUseId === tu.id) ?? { id: tu.id, kind: "tool" as const, title: toolNameWords(tu.name), ...(UPKEEP_TOOLS.has(tu.name) ? { virtualKind: "upkeep" as const } : {}), status: "ok" as const, startedAt: now() };
         step.cause = stepCause;
         // A refused or repeated report leaves no step of its own (a note is not work), so it gets no stand-in step either.
@@ -4646,7 +4665,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         specs = makeSpecs();
         overhead = estimateTokens([], systemNow(), specs);
       }
-      return { type: "tool_result", toolUseId: tu.id, content: resultContent, ...(blocked || failedInside ? { isError: true } : {}), ...(next.length ? { tools: next } : {}) };
+      return { type: "tool_result", toolUseId: tu.id, content: next.length && typeof resultContent === "string" ? [resultContent, ...guidesFor([RECIPE_OFFER])].join("\n\n") : resultContent, ...(blocked || failedInside ? { isError: true } : {}), ...(next.length ? { tools: next } : {}) };
     }
     // The host had already run this very call (its retry key has a receipt): it says so instead of running it again.
     const replayed = replayOutcome(res);
@@ -5610,7 +5629,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           tail: tail || undefined,
           tools: requestTools.length ? requestTools : undefined,
           // An agent that Mini starts has its own tools.
-          laterTools: progressive && !awaitingHandoff && !activeProvider?.startsWith("acp_") ? laterTools(allTools) : undefined,
+          laterTools: loadsLater() && !awaitingHandoff ? [...laterTools(allTools), ...ownLater()] : undefined,
           maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,

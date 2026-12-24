@@ -507,6 +507,17 @@ describe("labs", () => {
     }
   });
 
+  it("Add from a page lives in the Browser, off by default, and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "pageoffers");
+    if (!lab) throw new Error("no pageoffers lab");
+    expect(lab).toMatchObject({ name: "Add from a page: events, people, recipes", switch: { kind: "app", app: BROWSER_APP, key: "labsPageOffers" } });
+    expect(lab.defaultOn).toBeUndefined();
+    for (const w of ["Add from a page: events, people, recipes", "Add from this page", "Take from a page"]) {
+      expect(SECTION_KEYWORDS.labs).toContain(w);
+      expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("pageoffers"));
+    }
+  });
+
   it("Keep what you type lives in the Browser, off by default, and found in Settings by the words people use", () => {
     const lab = LABS.find((l) => l.id === "typedkept");
     if (!lab) throw new Error("no typedkept lab");
@@ -552,6 +563,17 @@ describe("labs", () => {
     for (const w of ["Compare pages", "Compare tabs"]) {
       expect(SECTION_KEYWORDS.labs).toContain(w);
       expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("comparepages"));
+    }
+  });
+
+  it("Open links together is Mini's own switch, off by default, listed with the Browser and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "openlinks");
+    if (!lab) throw new Error("no openlinks lab");
+    expect(lab).toMatchObject({ name: "Open links together", switch: { kind: "core", key: "labs.openlinks" }, place: BROWSER_APP });
+    expect(lab.defaultOn).toBeUndefined();
+    for (const w of ["Open links together", "Open all links"]) {
+      expect(SECTION_KEYWORDS.labs).toContain(w);
+      expect(ROW_IDS.labs?.[w.toLowerCase()]).toBe(labRowId("openlinks"));
     }
   });
 

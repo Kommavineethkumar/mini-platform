@@ -3,17 +3,19 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { parseItemLink } from "@mini/types/itemLink";
 import type { Ctx, Task } from "../src/core";
 import type { FormEntry } from "../src/forms";
 import { followNet } from "./followNet";
 import { device, teamNet, teamScope } from "./team";
 
-const h = vi.hoisted(() => ({ request: vi.fn(), collab: undefined as unknown, messages: undefined as unknown, who: vi.fn(), toast: vi.fn(), toastError: vi.fn(), command: new Set<(c: unknown) => void>() }));
+const h = vi.hoisted(() => ({ request: vi.fn(), collab: undefined as unknown, messages: undefined as unknown, who: vi.fn(), toast: vi.fn(), toastError: vi.fn(), command: new Set<(c: unknown) => void>(), shared: new Set<(key: string) => void>(), params: undefined as unknown }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
-  view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {},
+  view: { id: "main", get params() { return h.params; } }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {},
   get collab() { return h.collab && Object.assign(h.collab, { who: h.who }); }, get messages() { return h.messages; },
   kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: (name: string, cb: (c: unknown) => void) => { if (name === "command") h.command.add(cb); return () => { h.command.delete(cb); }; },
+  shared: { onOpen: (cb: (key: string) => void) => { h.shared.add(cb); return () => { h.shared.delete(cb); }; } },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({}),
 } }));
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
@@ -33,7 +35,7 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({
 });
 
 beforeEach(() => {
-  net = teamNet(); portal = followNet(); me = ANA; canWrite = true; failing = null; fields = []; h.command.clear();
+  net = teamNet(); portal = followNet(); me = ANA; canWrite = true; failing = null; fields = []; h.command.clear(); h.shared.clear(); h.params = undefined;
   tasks = [task("a")];
   h.collab = device(net, teamScope(ANA)); h.messages = portal.api("ana");
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Record<string, unknown>) => {
@@ -95,6 +97,34 @@ it("makes a form with a few questions, for everyone on the board", async () => {
   expect(dialog()?.textContent).toContain("Design request");
   await press(button("Close"));
   expect(button("Make a request")).toBeTruthy();
+});
+
+it("starts a form from a ready-made one, until something of your own is in it", async () => {
+  await mount(); await menu(); await press(button("Make a form"));
+  expect(document.activeElement).toBe(field("Name"));
+  await press(button("Design request")); await press(button("Something is broken"));
+  expect([field("Name").value, field("Question 1").value, field("Choices").value.split("\n").length]).toEqual(["Something is broken", "What is broken?", 3]);
+  await type("Name", "Report a problem");
+  expect(labelled("Start from a ready-made form")).toBeNull();
+  await press(button("Save form"));
+  expect(Object.values(net.stored(FORMS))).toMatchObject([{ name: "Report a problem", asks: [{ kind: "line", need: true }, { kind: "text", need: true }, { kind: "choice", need: true }, { kind: "line" }] }]);
+});
+
+it("marks what was asked for with a form, says who asked, and shows only those", async () => {
+  await mount(); await keep(); await press(button("Make a request"));
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request")));
+  await type("What do you need?", "A logo"); await pick("Small"); await press(button("Send request")); await press(button("Done"));
+  const cards = () => [...root.querySelectorAll<HTMLElement>("[data-task]")].map((c) => c.dataset.task);
+  expect(root.querySelector('[data-task="n1"]')?.textContent).toContain("Asked by Ana with “Design request”");
+  expect(root.querySelector('[data-task="a"]')?.textContent).not.toContain("Asked by");
+  if (!button("Requests1")) await press(button("Filters"));
+  await press(button("Requests1"));
+  expect(cards()).toEqual(["n1"]);
+  await press(button("Clear filters"));
+  expect(cards()).toEqual(["a", "n1"]);
+  await press(root.querySelector('[data-task="n1"]'));
+  await vi.waitFor(() => expect(labelled("About this task")?.textContent).toContain("Asked by Ana with “Design request”"));
+  expect(labelled("About this task")?.textContent).not.toContain("Created by");
 });
 
 it("moves and removes questions without losing the keyboard, and leaves the first where it is", async () => {
@@ -197,4 +227,54 @@ it("stops, takes up and removes a form, each with an Undo, and writes over no te
   await press(button("Save changes"));
   expect(h.toastError).toHaveBeenCalledWith(expect.stringContaining("Somebody changed this form"));
   expect(Object.values(net.stored(FORMS))).toMatchObject([{ name: "Ask design" }]);
+});
+
+const link = async (key: string) => { await act(async () => { for (const cb of [...h.shared]) cb(key); }); await settle(); };
+it("opens a form from a link, and leaves one that is being filled in alone", async () => {
+  await mount(); await keep(); await keep({ name: "Bug report" }, "form.bug-22");
+  await link(ID);
+  expect(dialog()?.textContent).toContain("For anything that needs a designer");
+  expect(document.activeElement).toBe(field("What do you need?"));
+  await type("What do you need?", "A logo");
+  await link("form.bug-22");
+  expect(field("What do you need?").value).toBe("A logo");
+  expect(h.toast).toHaveBeenLastCalledWith("Close this form first, then open the link again.");
+  await pick("Small"); await press(button("Send request"));
+  expect(dialog()?.textContent).toContain("Your request is on the board");
+  await link("form.bug-22");
+  expect(dialog()?.textContent).toContain("Bug report");
+  expect(field("What do you need?").value).toBe("");
+});
+
+it("says so when a linked form is gone, and takes no other key for a form", async () => {
+  await mount(); await keep();
+  await link("form.gone-11");
+  await vi.waitFor(() => expect(dialog()?.textContent).toMatch(/gone|removed/));
+  await as(ANA);
+  await link("form.x");
+  expect(dialog()).toBeNull();
+  expect(h.toastError).toHaveBeenCalledWith(expect.stringContaining("That task was not found"));
+});
+
+it("copies a link that names no form or person, only ids", async () => {
+  const copied: string[] = [], had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
+  try {
+    await mount(); await keep(); await menu();
+    await press(document.querySelector('[role="dialog"] [aria-label*="Design request"][aria-haspopup]'));
+    await press(row("Copy link"));
+    expect(parseItemLink(copied[0] ?? "")).toMatchObject({ app: "dev.mini.teamboard", key: ID, project: expect.stringContaining("prj_1") });
+    expect(copied[0]).not.toMatch(/Design|Ana|acct/);
+    expect(h.toast).toHaveBeenCalledWith("Link to “Design request” copied. It opens for people who can open this board.");
+  } finally { if (had) Object.defineProperty(navigator, "clipboard", had); else Reflect.deleteProperty(navigator, "clipboard"); }
+});
+
+it("opens the form that Mini's launcher names, in a new window and in one that is open", async () => {
+  h.params = { requestForm: ID };
+  await mount(); await keep();
+  await vi.waitFor(() => expect(field("What do you need?")).toBeTruthy());
+  h.params = undefined; await as(ANA);
+  expect(dialog()).toBeNull();
+  await act(async () => { for (const cb of [...h.command]) cb({ name: "open", args: { requestForm: ID } }); }); await settle();
+  expect(document.activeElement).toBe(field("What do you need?"));
 });

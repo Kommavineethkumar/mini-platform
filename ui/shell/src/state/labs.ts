@@ -4,6 +4,7 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
+import * as MINI from "@mini/types/appIds";
 import {
   // sorted:begin
   labA11yPreview,
@@ -57,6 +58,7 @@ import {
   labMolt,
   labMoving,
   labNextThing,
+  labOpenLinks,
   labOtherSchedules,
   labPagesAcross,
   labPair,
@@ -68,6 +70,7 @@ import {
   labPointLive,
   labPointerTail,
   labPremended,
+  labProjectDesk,
   labProjectEvents,
   labProjects,
   labQuiet,
@@ -393,6 +396,7 @@ export type LabId =
   | "notetodos"
   | "occasions"
   | "openerrors"
+  | "openlinks"
   | "otherschedules"
   | "otherways"
   | "outandback"
@@ -406,6 +410,7 @@ export type LabId =
   | "pageguide"
   | "pagelinks"
   | "pagelook"
+  | "pageoffers"
   | "pagesacross"
   | "pagewatch"
   | "pagewords"
@@ -456,6 +461,7 @@ export type LabId =
   | "premended"
   | "present"
   | "printnote"
+  | "projectdesk"
   | "projectevents"
   | "projects"
   | "quickinsert"
@@ -665,30 +671,30 @@ export interface Lab {
   alsoNeedsFor?: string;
 }
 
-export const AGENT_APP = "dev.mini.agent";
-export const BROWSER_APP = "dev.mini.browser";
-export const CANVAS_APP = "dev.mini.canvas";
-export const BUILDER_APP = "dev.mini.builder";
-export const CREATIVE_APP = "dev.mini.creative";
-export const PORTAL_APP = "dev.mini.portal";
-export const TERMINAL_APP = "dev.mini.terminal";
-export const CAPITAL_APP = "dev.mini.capital";
-export const SCHEDULE_APP = "dev.mini.schedule";
-export const SYSMON_APP = "dev.mini.sysmon";
-export const MOLDABLE_APP = "dev.mini.moldable";
-export const REMOTE_APP = "dev.mini.remote";
-export const VOICE_APP = "dev.mini.voice";
-export const READER_APP = "dev.mini.reader";
-export const RECIPES_APP = "dev.mini.recipes";
-export const ARTICLES_APP = "dev.mini.articles";
-export const TESTING_APP = "dev.mini.testing";
-export const EDITOR_APP = "dev.mini.editor";
-export const FILES_APP = "dev.mini.files";
-export const NOTES_APP = "dev.mini.notes";
-export const FOCUS_APP = "dev.mini.focus";
-export const TEAMBOARD_APP = "dev.mini.teamboard";
-export const CHECKIN_APP = "dev.mini.checkin";
-export const DASHBOARD_APP = "dev.mini.dashboard";
+export const AGENT_APP = MINI.agent;
+export const BROWSER_APP = MINI.browser;
+export const CANVAS_APP = MINI.canvas;
+export const BUILDER_APP = MINI.builder;
+export const CREATIVE_APP = MINI.creative;
+export const PORTAL_APP = MINI.portal;
+export const TERMINAL_APP = MINI.terminal;
+export const CAPITAL_APP = MINI.capital;
+export const SCHEDULE_APP = MINI.schedule;
+export const SYSMON_APP = MINI.sysmon;
+export const MOLDABLE_APP = MINI.moldable;
+export const REMOTE_APP = MINI.remote;
+export const VOICE_APP = MINI.voice;
+export const READER_APP = MINI.reader;
+export const RECIPES_APP = MINI.recipes;
+export const ARTICLES_APP = MINI.articles;
+export const TESTING_APP = MINI.testing;
+export const EDITOR_APP = MINI.editor;
+export const FILES_APP = MINI.files;
+export const NOTES_APP = MINI.notes;
+export const FOCUS_APP = MINI.focus;
+export const TEAMBOARD_APP = MINI.teamboard;
+export const CHECKIN_APP = MINI.checkin;
+export const DASHBOARD_APP = MINI.dashboard;
 
 // The keys in a lab's words, as the platform writes them: a Mac reads what it always did, everyone else reads "Ctrl+Shift+D".
 const MAC = isApplePlatform();
@@ -2475,8 +2481,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "whohasroom",
     name: "Who has room",
-    sentence: "Shows each person's open tasks beside their next two weeks: days away, hours busy and what is due. Tasks nobody has are at the top, ready to hand to someone with an undo. Nobody is ranked.",
-    where: "An organisation's Board: More, Who has room",
+    sentence: "Shows each person's open tasks, on this board and the others you can open, beside their next two weeks: days away, hours busy and what is due. Hand a task to someone there, with an undo, and see who is away wherever a task is given to somebody. Nobody is ranked.",
+    where: "An organisation's Board: More, Who has room, or the launcher",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWhoHasRoom" },
   },
   {
@@ -3479,7 +3485,7 @@ export const LABS: readonly Lab[] = [
     sentence: "It looks at the apps, rooms and tabs you open and at your Schedule. Why? lists what it noticed, and you can switch any of it off. Nothing changes until you press Add. Worked out on this device, with no model.",
     where: "Dashboard, the \"Written for you\" row above your widgets",
     switch: { kind: "core", key: "labs.dashwrite" },
-    place: "dev.mini.dashboard",
+    place: MINI.dashboard,
   },
   // Settings hub: Materials, not themes (settings.html#materials). Quick Style gets a tray of swatches (Paper, Slate, Linen) that
   // colour the shell's chrome (sidebar, top band, pane heads) as a second axis beside Light and Dark, by press or by dragging
@@ -3664,7 +3670,7 @@ export const LABS: readonly Lab[] = [
     sentence: "It is one note, not a copy. Deleting it in one place leaves the others. Only notes and boards on this device are linked, never a team's board. Turning this off forgets the links and keeps every note, sticky and card.",
     where: "Notes: \"Put on a canvas\", \"Put on a board\", \"Also on\" above a note and the \"Also on…\" menu; Canvas: \"Also on\" and \"Put in Notes\" on a selected sticky; Team board: \"Also on\" on a card, in the Table and Timeline views and in its sheet, with \"Put in Notes\"",
     switch: { kind: "core", key: "labs.surface" },
-    place: "dev.mini.notes",
+    place: MINI.notes,
   },
   // Apps hub: Moldable by talking (apps.html, CRITIQUE row 3/4/2). Lives entirely in Moldable (core/molds.ts, ui/MoldTalk.tsx),
   // so the switch is Moldable's own setting. A request about a saved table, list, bar chart or tree view becomes separate changes
@@ -3793,7 +3799,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Circle a paragraph, strike it through or draw an arrow to another pane. Mini asks first, like \"Cut this paragraph?\", and acts when you press Do it, with Undo. Asking the Agent only fills its message box, unsent.",
     where: "Notes, the Editor and the lines between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\", \"Undo the last pen command\"",
     switch: { kind: "core", key: "labs.circleit" },
-    place: "dev.mini.notes",
+    place: MINI.notes,
     alsoNeeds: "cables",
     alsoNeedsFor: "arrows and scribbles",
   },
@@ -3806,7 +3812,7 @@ export const LABS: readonly Lab[] = [
     sentence: "When you stop, take the edits that still fit one at a time or all at once. Where you changed the same words, you see both versions. They wait with the note on this device, and its History keeps all the Agent wrote.",
     where: "Notes: the line under a note's toolbar",
     switch: { kind: "core", key: "labs.baton" },
-    place: "dev.mini.notes",
+    place: MINI.notes,
   },
   // Moonshots hub, the grounded set: Tab for the desk (moonshots.html, "Tab for the desk, finish what you just did across apps";
   // Excel Flash Fill and Cursor Tab are the same gesture). It reads only the shell's own record of what the person did (Recipes by
@@ -3997,6 +4003,16 @@ export const LABS: readonly Lab[] = [
     where: "Browser menu: \"Compare pages…\"; a tab group's menu, or several picked tabs, in the sidebar; the command bar",
     switch: { kind: "app", app: BROWSER_APP, key: "labsComparePages" },
   },
+  // Open links together (docs/design/open-links.md): the links of a note, a meeting and so on open as one tab group that knows the
+  // way back. Several apps share it, so the switch is Mini's own and the shell tells them (frame/openLinksApps.ts).
+  {
+    id: "openlinks",
+    name: "Open links together",
+    sentence: "Open all the links of a note or a meeting at once, as one tab group named after it: the first page in front, the others asleep until you visit them. The group offers the way back to where its links came from. Open the same links again and that group comes forward, with only the links it does not have yet.",
+    where: "Notes: the More menu of a note with two links or more; Schedule: an event with links in its notes; the Browser: the group's menu and the page menu",
+    switch: { kind: "core", key: "labs.openlinks" },
+    place: BROWSER_APP,
+  },
   // What links to this page (docs/design/page-links.md): the Browser's own setting (apps/browser core/pageLinks.ts, pageLinks.ts,
   // ui/PageLinks.tsx). Off, no app is asked and nothing is shown.
   {
@@ -4095,6 +4111,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Do something on a website once, and Mini writes the guide: a sentence and a picture for each step, with a ring around what to press. What you type is never kept, and personal details are covered. Save it to Notes, or as a page to send. Turn on Pictures in notes too, to see the pictures in the note.",
     where: "Browser: the page menu, \"Make a how-to guide…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsGuide" },
+  },
+  // Add from a page (docs/design/page-offers.md): the Browser's own setting (apps/browser offersOpen.ts, pageOffers.ts,
+  // core/pageOffers*.ts, ui/PageOffersDialog.tsx). Off, no menu row is offered and no page is read.
+  {
+    id: "pageoffers",
+    name: "Add from a page: events, people, recipes",
+    sentence: "Mini lists the events, people, places, recipes and tables it recognises on a page. One button opens the app that keeps such a thing, already filled in, and you save it there. The page is read on this device, only when you open the list. In a private tab you can only copy, and an Agent's tab is never read.",
+    where: "Browser menu, a page's right-click menu and the command bar: \"Add from this page…\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageOffers" },
   },
   // Command hub, "One island (for an unfocused window)" (command.html#island): the island is a controller, not only a status
   // light. A click still opens the card; a press and hold (or a held Enter, with a visible hint) turns the island into a small
@@ -4718,6 +4743,16 @@ export const LABS: readonly Lab[] = [
     place: "sidebar",
     alsoNeeds: "projects",
   },
+  // On top of Projects: the Editor's and Terminal's tabs, kept apart by project (frame/projectDeskFrames.ts; docs/design/projects.md).
+  {
+    id: "projectdesk",
+    name: "A project keeps its files and terminals",
+    sentence: "Go into a project and its open files and terminals come back, with the cursor where it was; leave, and your other tabs are back. Nothing is closed, and commands keep running. Find, compare, copy setup files and run a command across your projects too. Names stay on this device, and the Agent is told nothing new.",
+    where: "The front of the tabs in Editor and Terminal, once you have a project",
+    switch: { kind: "core", key: "labs.projectdesk" },
+    place: "sidebar",
+    alsoNeeds: "projects",
+  },
   // Pages across workspaces (state/pagesAcross.ts, frame/sidebar/AcrossMenu.tsx; docs/design/pages-across-workspaces.md): core, because the
   // shell does both parts as the person. A Browser view only ever reaches its own workspace.
   {
@@ -4788,7 +4823,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "makeapp",
     name: "Make an app from this",
-    sentence: "A note, a table, a task, an event, a file or a web page can become an app. Builder opens with what is in it and words to start from, and makes nothing until you press Make it. The app keeps a way back to where it came from. What you see on the card goes to the AI model you connected when you press Make it.",
+    sentence: "A note, a table, a task, an event, a file or a web page can become an app. Builder opens with what is in it, and makes nothing until you press. A table or a board comes with its rows and needs no AI model. For the rest, what the card shows goes to the model you connected. The app keeps a way back.",
     where: "More menu of a note, table, task, event, file or page: Make an app from this…",
     switch: { kind: "core", key: "labs.makeapp" },
     place: BUILDER_APP,
@@ -5095,6 +5130,7 @@ const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = {
   molt: labMolt,
   moving: labMoving,
   nextthing: labNextThing,
+  openlinks: labOpenLinks,
   otherschedules: labOtherSchedules,
   pagesacross: labPagesAcross,
   pair: labPair,
@@ -5106,6 +5142,7 @@ const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = {
   pointertail: labPointerTail,
   pointlive: labPointLive,
   premended: labPremended,
+  projectdesk: labProjectDesk,
   projectevents: labProjectEvents,
   projects: labProjects,
   quiet: labQuiet,

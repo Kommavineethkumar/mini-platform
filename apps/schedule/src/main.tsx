@@ -1,4 +1,4 @@
-import { watchContactPick, watchMakeApp, watchProjectHere, watchProjectPick } from "@mini/kit";
+import { watchContactPick, watchOpenLinks, watchMakeApp, watchProjectHere, watchProjectPick } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -23,6 +23,8 @@ const root = document.getElementById("app")!;
 // Gravity (labs): the shell's word on the switch, heard before the first render so the one sent right after `init` is not
 // missed, for telling it what the events on now or soon link to (gravitySoon.ts).
 watchGravity();
+// Open links together (labs): the same, for the links in an event's notes (openTogether.ts).
+watchOpenLinks(mini);
 // Whether to offer "Make an app from this…" on an event (useMakeAppThis.ts), heard before the first render for the same reason.
 watchMakeApp(mini);
 // Your events from other workspaces (labs): the switch and what the shell found, heard as early (useOtherPlaces.ts).
@@ -48,7 +50,10 @@ mini.handle(POINT_ADD, (input: unknown, ctx) => runAddPoint(input, ctx.actor, ct
 mini.handle(POINT_UNDO, (input: unknown, ctx) => runTakePoint(input, ctx.actor, ctx.task));
 mini.handle(UNDO_ACTION, (input: unknown, ctx) => runUndo(input, ctx.actor, undefined, undefined, ctx.task));
 // Moving one of the person's own events, or taking it off (askedChange.ts).
-mini.handle(CHANGE_ACTION, (input: unknown, ctx) => runChange(input, ctx.actor, ctx.task));
+mini.handle(CHANGE_ACTION, (input: unknown, ctx) => {
+  const message = fromRefused(input, ctx.actor);
+  return message ? { changed: false, message } : runChange(input, ctx.actor, ctx.task);
+});
 mini.handle(REMOVE_ACTION, (input: unknown, ctx) => runRemove(input, ctx.actor, ctx.task));
 // A day plan the Agent worked out (dayPlan.ts), once the person agreed to it.
 mini.handle(DAY_SAVE_ACTION, (input: unknown) => runSave(input));

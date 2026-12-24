@@ -58,7 +58,7 @@ export function TeamComments({ comments, number, version, onPart, spots = [], li
         const spot = spots.find((s) => s.ids.includes(c.id)), mark = spot && <b class="num">{spot.n}</b>;
         return (
         <li key={c.id} class="bd-say" {...(c.done ? { "data-done": "" } : {})} {...(lit?.ids.includes(c.id) ? { "data-lit": "" } : {})}>
-          <Avatar name={c.by} size={24} />
+          <Avatar name={c.face ?? c.by} size={24} />
           <div class="bd-say-body">
             <SayHead c={c} number={number} version={version} />
             {c.part && (onPart

@@ -291,7 +291,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const body = el("div", "", "body");
     const given = new Map<string, { was: unknown; now: () => unknown }>();
     t.fields.forEach((f, i) => {
-      if (f.type === "file") return;
+      if (f.type === "file" || f.works) return;
       const v = r[f.name];
       const box = el("div", "", f.type === "yesno" ? "box tick" : "box");
       const name = el("label", words.label(f));

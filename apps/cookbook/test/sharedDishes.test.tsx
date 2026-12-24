@@ -323,3 +323,22 @@ it("the shared dishes are one stop for Tab, with the arrows, Home and End betwee
   expect(at()).toBe("I’d like Aloo");
   boxes.mockRestore();
 });
+
+describe("two people at the shared dishes in the same moment", () => {
+  const off = async (): Promise<void> => { await press("Dal"); await press("More"); await press("Take off the shared dishes"); };
+  const newer = { name: "Dal", serves: 9, ingredients: ["900 g lentils"], steps: [], who: { id: "asha", name: "Asha" }, own: "x1" };
+  const now = () => team.all("dishes").find((e) => e.id === teamDishKey("a1"))?.value;
+  it("does not take off a dish that its owner shares anew just then", async () => {
+    await dish("a1"); await open("Shared"); team.state.first = () => team.put("dishes", "asha", teamDishKey("a1"), newer);
+    await off(); expect(text()).toContain("Someone else just changed this."); expect(now()).toEqual(newer);
+  });
+  it("leaves the newer version alone when taking it off is taken back", async () => {
+    await dish("a1"); await open("Shared"); await off(); await act(async () => team.put("dishes", "asha", teamDishKey("a1"), newer)); await settle();
+    await press("Undo"); expect(text()).toContain("It was changed again since, so it was left as it is."); expect(now()).toEqual(newer);
+  });
+  it("brings the wishes back too when another dish was shared before Undo", async () => {
+    await dish("a1"); await wish("a1", "Asha"); await run("cookbook.dish.add.v1", { name: "Soup" }); await open("Shared"); await off();
+    await press("Share your dishes"); await press("Soup"); await press("Share 1 dish");
+    expect(team.all("dishes").map((e) => e.id)).toContain(wishKey("a1", "asha"));
+  });
+});

@@ -203,10 +203,9 @@ describe("what a row opens", () => {
     const r = await find("gus", { table: table({ people: { people: [{ userId: "usr_9", name: "Gus", email: "gus@x.test", role: "guest" }] } }) });
     expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Open person", "Write a message"]);
   });
-  it("a guest, who sees names only, writes to a person instead of opening a sheet they do not have", async () => {
+  it("a guest, who sees names only and may not write, is offered neither a message nor a sheet they do not have", async () => {
     const r = await find("lena", { table: table({ me: me({ role: "guest" }), people: { people: [{ userId: "usr_1", name: "Lena" }] } }) });
-    expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Write a message", "Open People"]);
-    expect(launcherPlace(paramsOf(r.items[0]?.actions?.[0]))?.params).toEqual({ to: "Lena" });
+    expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Open People"]);
   });
   it("params are read safely, and an old one opens no form and does not go on to Board", () => {
     const now = 1_800_000_000_000, at = String(now - 1000), old = String(now - FRESH_MS - 1);
