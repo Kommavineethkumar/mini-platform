@@ -1,4 +1,4 @@
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, sourceView } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
@@ -53,6 +53,11 @@ import { readingExcerpt } from "./study/readingExcerpt";
 import { arrivedFrom } from "./home/home";
 import { FindPdf } from "./home/FindPdf";
 import { useHome, workspacePathOf } from "./home/useHome";
+import { fileName } from "./home/fileName";
+import { useWebPdf } from "./home/useWebPdf";
+import { askedFromWeb, webAddress } from "./home/webPdf";
+import { WebPdfCard } from "./home/WebPdfCard";
+import { usePastedAddress } from "./home/usePastedAddress";
 import { isFullPath } from "@mini/kit/src/workspacePath";
 import { useShare } from "./study/useShare";
 import { ExcerptChip, selectionEnd } from "./study/ExcerptChip";
@@ -237,6 +242,7 @@ export function App() {
   const studyRef = useRef<ReturnType<typeof useStudy> | null>(null);
   const arrivalRef = useRef<ReturnType<typeof useArrival> | null>(null);
   const homeRef = useRef<ReturnType<typeof useHome> | null>(null);
+  const webPdfRef = useRef<ReturnType<typeof useWebPdf> | null>(null);
   const setPagesHandle = useCallback((h: PageScrollerHandle | null) => { pagesHandle.current = h; }, []);
   /** One render queue for the app's lifetime: the page view and the thumbnails now, print later. */
   const [queue] = useState(() => new RenderQueue());
@@ -469,15 +475,21 @@ export function App() {
       }
       const ref = reviewTarget(p);
       if (ref) { void openReview(ref); return; }
+      const fromWeb = askedFromWeb(p, kinSourceOf(p)?.appId);
+      if (fromWeb) { if (fromWeb.now) webPdfRef.current?.get(fromWeb.url); else webPdfRef.current?.ask(fromWeb.url); return; }
       const target = openTarget(p);
       if (!target.path) return;
       // The Browser and Terminal name a file by its full path on this computer: the same file, by its path in the workspace folder.
       if (isFullPath(target.path)) {
         const visit = commentsContextVisit.current, { generation } = session.state;
-        void workspacePathOf(target.path).then((path) => {
-          if (!live || visit !== commentsContextVisit.current || session.state.generation !== generation) return;
-          if (path) openParams(atPath(p, path));
-          else setNotice(`${fileName(target.path)} is not in your workspace folder, so Reader can’t open it from there. Choose it with “Open file…”.`);
+        const here = () => live && visit === commentsContextVisit.current && session.state.generation === generation;
+        void workspacePathOf(target.path).then(async (path) => {
+          if (!here()) return;
+          // One the Browser saved to Downloads: a copy in the workspace is what the Reader can read.
+          const kept = path ? { path } : await webPdfRef.current?.keep(target.path);
+          if (!here() || !kept) return;
+          if ("path" in kept) openParams(atPath(p, kept.path));
+          else setNotice(kept.say);
         });
         return;
       }
@@ -742,6 +754,14 @@ export function App() {
   // What is known of the PDF apart from its pages: where on the web it came from, and the paths it had before (home/useHome.ts).
   const home = useHome({ session, study: useStudyLab(), tell: (t, action) => (action ? mini.ui.toast(t, action) : mini.ui.toast(t)), left: (from) => void dropLeftRow(from).catch(() => { /* the sidebar is a view */ }), pinsChanged: () => void places.reread() }, s);
   homeRef.current = home;
+  // A PDF from the web (home/webPdf.ts): saved in the workspace by the host, then opened like any other.
+  const webPdf = useWebPdf({
+    open: async (path) => { setNotice(""); const st = await session.openPath(path); return st.path === path && (st.status === "ready" || st.status === "password"); },
+    arrived: home.arrived, tell: (t) => mini.ui.toast(t),
+  });
+  webPdfRef.current = webPdf;
+  const webCard = webPdf.now && <WebPdfCard pdf={webPdf.now} onGet={webPdf.get} onStop={webPdf.stop}
+    onBrowser={(url) => { webPdf.stop(); try { mini.ui.openView(sourceView({ kind: "page", url })); } catch { setNotice("The Browser could not be opened. Check that Browser is installed."); } }} />;
   const study = useStudy({ session, pages: pagesHandle, selectedInText: () => readingExcerpt(session.doc, scroller.current), view: () => ui.current.view(), tell: (t) => mini.ui.toast(t), say: (t) => say(t),
     seek: (quote, page, path) => void arrivalRef.current?.seek(quote, page, path) }, s, !!teamScope, home.moves);
   studyRef.current = study;
@@ -1589,7 +1609,7 @@ export function App() {
       const focusClosedPath = focusAfterClose?.generation === s.generation && focusAfterClose.visit === commentsContextVisit.current;
       return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus || focusClosedPath} recent={recent} recentLoading={recentLoading}
         onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
-        onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts} />;
+        onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts} onGet={webPdf.get} webCard={webCard} />;
     }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert">
@@ -1883,6 +1903,7 @@ export function App() {
           )}
         </div>
       )}
+      {webCard && s.status !== "idle" && !presenting && !waiting.some((k) => k !== "partial") && <div class="notices">{webCard}</div>}
       {dryRun && !presenting && <BarDryRunView run={dryRun} />}
       {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
       <div class="sr" role="status" aria-live="polite">{spoken}</div>
@@ -1892,7 +1913,6 @@ export function App() {
 }
 
 const APP_NAME = "Reader";
-const fileName = (full: string) => full.split(/[\\/]/).pop() || full;
 /** What a hand-off said, naming its file by `path`. */
 const atPath = (p: unknown, path: string): unknown => {
   const o = p as { path?: unknown; data?: object };
@@ -1905,8 +1925,10 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, onGet, webCard }: { recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; /** Get the PDF at a web address. */ onGet?: (url: string) => void; webCard?: ComponentChildren }) {
   const [path, setPath] = useState(initialPath);
+  const web = onGet ? webAddress(path) : null;
+  usePastedAddress(onGet && !webCard ? setPath : undefined);
   const pathField = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     const input = pathField.current;
@@ -1929,6 +1951,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
       {shell && <h1 class="sr">Open a PDF</h1>}
       <EmptyState icon="book" title={shell ? "Open a document" : <h1>{APP_NAME}</h1>} sub="Read, search and cite your PDFs."
         action={<button ref={openPrimary} type="button" class="btn primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>} />
+      {webCard}
       {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
       {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
         <h2>Continue reading</h2>
@@ -1955,13 +1978,16 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
             e.preventDefault();
             if (composingPath.current) return;
             const current = pathField.current?.value.trim();
-            if (current) onOpen(current);
+            const address = onGet && current ? webAddress(current) : null;
+            if (address) { onGet?.(address); setPath(""); }
+            else if (current) onOpen(current);
           }}>
             <Icon name="doc" size={14} />
             <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
               onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
-              placeholder="Workspace path, like notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
+              placeholder={onGet ? "Workspace path or web address" : "Workspace path, like notes/a.pdf"} aria-label="Workspace PDF path" aria-description={onGet ? "A web address of a PDF works too." : undefined} spellcheck={false} />
           </form>
+          {web && <Button class="get-web" kind="primary" size="sm" icon="download" onClick={() => { onGet?.(web); setPath(""); }}>Get this PDF</Button>}
           {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
         </div>
       </details>

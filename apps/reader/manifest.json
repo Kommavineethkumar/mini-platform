@@ -754,6 +754,10 @@
       "reason": "Open the PDFs in your workspace (read only)"
     },
     {
+      "id": "web.pdf",
+      "reason": "Save a PDF into the PDFs folder of your workspace when you choose Open in Reader in the Browser or Get this PDF here. Nothing else on the web or in your folders is reached, and no sign-in is sent"
+    },
+    {
       "id": "storage.kv",
       "reason": "Remember your recent PDFs, where on the web each came from, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
     },

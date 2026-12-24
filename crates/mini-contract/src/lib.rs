@@ -888,6 +888,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.desktop",
     "skills.write",
     "shell.launcher",
+    "web.pdf",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
@@ -1855,6 +1856,10 @@ pub trait HostEnv: Send + Sync {
     /// a failed read, or a folder that is set but gone from the disk is false: none of those prove there is no folder.
     fn personal_workspace_unbound(&self, _context: &Context) -> bool {
         false
+    }
+    /// The person's Downloads folder, where the Browser's pages save (`web.pdf/keep`). `None` when it is not known.
+    fn downloads_dir(&self) -> Option<PathBuf> {
+        None
     }
     fn emit(&self, event: Event);
     fn log_activity(&self, event: ActivityEvent);

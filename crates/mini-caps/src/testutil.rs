@@ -13,6 +13,7 @@ pub struct FakeEnv {
     pub workspace: Mutex<Option<PathBuf>>,
     /// What the host answers for a personal workspace whose record names no folder.
     pub personal_unbound: Mutex<bool>,
+    pub downloads: Mutex<Option<PathBuf>>,
     pub events: Mutex<Vec<Event>>,
     pub kv: Mutex<HashMap<String, BTreeMap<String, Value>>>,
     pub secrets: Mutex<HashMap<(String, String), String>>,
@@ -32,6 +33,7 @@ impl FakeEnv {
             profile,
             workspace: Mutex::new(workspace),
             personal_unbound: Mutex::new(false),
+            downloads: Mutex::default(),
             events: Mutex::default(),
             kv: Mutex::default(),
             secrets: Mutex::default(),
@@ -51,6 +53,7 @@ impl FakeEnv {
             profile: tmp.path().to_path_buf(),
             workspace: Mutex::new(None),
             personal_unbound: Mutex::new(false),
+            downloads: Mutex::default(),
             events: Mutex::default(),
             kv: Mutex::default(),
             secrets: Mutex::default(),
@@ -103,6 +106,9 @@ impl HostEnv for FakeEnv {
     }
     fn personal_workspace_unbound(&self, _context: &Context) -> bool {
         *self.personal_unbound.lock().unwrap()
+    }
+    fn downloads_dir(&self) -> Option<PathBuf> {
+        self.downloads.lock().unwrap().clone()
     }
     fn emit(&self, event: Event) {
         self.events.lock().unwrap().push(event);
