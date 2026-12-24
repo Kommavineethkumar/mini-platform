@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.41.0",
+  "version": "1.44.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -4707,7 +4707,7 @@
       "key": "memoryLearnQuietly",
       "type": "boolean",
       "title": "Learn while it works",
-      "description": "The agent saves lasting facts and preferences on its own (you can see, edit and forget them). Off: it only suggests them and you confirm.",
+      "description": "The agent saves lasting facts and preferences you mention on its own (you can see, edit and forget them). What it only read on a web page waits for you in Memory. Off: it only suggests them and you confirm.",
       "default": true
     },
     {

@@ -123,6 +123,8 @@ export interface TeamApps extends TeamAsks, TeamPicks, TeamHands, TeamRules {
   suggested(key: string): TeamApp[];
   /** The maker has put a suggested version into their app, as version `number`. */
   setUsed(suggestion: Pick<TeamApp, "key" | "version">, number: number, both?: boolean): Promise<void>;
+  /** The maker went back to before that version: it is there to try and use again. */
+  dropUsed(suggestion: Pick<TeamApp, "key" | "of">): Promise<void>;
   /** What people who try an app together add to it (teamTry.ts). */
   together(key: string): Promise<TeamTry>;
   onChange(f: () => void): () => void;
@@ -373,6 +375,10 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       const of = card(suggestion.key)?.of;
       if (!of || ownerOf(of.app) !== me) return;
       await run(() => room.update(usedId(suggestion.key, of), { v: 1, app: suggestion.key, number, version: suggestion.version, ...(both ? { both: true as const } : {}) }));
+    },
+    async dropUsed(suggestion) {
+      const id = suggestion.of && ownerOf(suggestion.of.app) === me ? usedId(suggestion.key, suggestion.of) : undefined;
+      if (id && room.get(id)) await run(() => room.remove(id));
     },
     async together(key) {
       return openTeamTry(collab, key, loaded).catch((e) => { throw said(e); });
