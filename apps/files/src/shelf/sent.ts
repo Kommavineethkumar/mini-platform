@@ -7,10 +7,10 @@ import { cleanLine, isRecord } from "./shelf";
 
 const SHARE_TEXT = "share.text";
 /**
- * Whether Files may open another app's view: the way back to what was sent. That needs `shell.views` in the manifest, which is a
- * new permission for everyone who has Files, so it waits for that decision. test/sent.test.ts holds the two together.
+ * Whether Files may open another app's view: the way back to what was sent. That needs `shell.views` in the manifest, which came
+ * with "Where a file is used" (usedin/). test/sent.test.ts holds the two together.
  */
-export const CAN_OPEN_APPS: boolean = false;
+export const CAN_OPEN_APPS: boolean = true;
 
 /** View params that open the thing again in the app that sent it. */
 export interface Back { view: string; params: Record<string, unknown> }
