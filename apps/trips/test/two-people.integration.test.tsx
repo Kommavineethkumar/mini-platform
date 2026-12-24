@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Three people in one workspace, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
+import { mineKey } from "@mini/sdk/linked";
 import type { Mini } from "@mini/sdk";
 import { afterEach, expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -67,7 +68,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     const [a, b, v] = await Promise.all([asha.mini(APP), ben.mini(APP), vic.mini(APP)]);
     const pa = await pageOf(a), pb = await pageOf(b), pv = await pageOf(v);
     await pa.says("Lisbon");
-    await pa.opens(lisbon);
+    await pa.opens(mineKey(lisbon));
     await pa.press("More");
     await pa.press("Share with Studio…");
     await pa.press("Share trip");
@@ -227,7 +228,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     const porto: string = (await asha.action("trips.add.v1", { name: "Porto" })).trip.id;
     await pa.press("All trips");
     await until("Porto", () => pa.text().includes("Porto"));
-    await pa.opens(porto);
+    await pa.opens(mineKey(porto));
     await pa.press("More");
     await pa.press("Share with Studio…");
     await pa.press("Share trip");

@@ -130,7 +130,7 @@ export function stepsSpan(steps: readonly Step[], now: number): number {
 export type TimelineItem =
   | { kind: "text"; text: string }
   | { kind: "thinking"; text: string; ms?: number }
-  | { kind: "note"; note: "steer" | "guard" | "info"; text: string }
+  | { kind: "note"; note: "steer" | "guard" | "info"; text: string; rules?: true }
   | { kind: "steps"; steps: Step[]; groups: StepGroup[] };
 
 /**
@@ -149,7 +149,7 @@ export function groupSegments(run: Pick<Run, "segments" | "steps" | "attempts">)
   const out: TimelineItem[] = [];
   for (const seg of run.segments) {
     if (seg.type === "steer") out.push({ kind: "note", note: "steer", text: seg.text });
-    else if (seg.type === "notice") out.push({ kind: "note", note: seg.kind, text: seg.text });
+    else if (seg.type === "notice") out.push({ kind: "note", note: seg.kind, text: seg.text, ...(seg.rules ? { rules: true as const } : {}) });
     else if (seg.type === "text" || seg.type === "thinking") {
       if (afterSteps) {
         turn++;

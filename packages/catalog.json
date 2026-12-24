@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.91.0",
-    "sha256": "53ad69b2603d2281df61834082b54f8357356a1a7e453b21b1e5239267b7f51b",
-    "size": 3113499,
+    "version": "1.92.0",
+    "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
+    "size": 3144686,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.91.0",
+      "version": "1.92.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5843,7 +5843,7 @@
           "key": "hooks",
           "type": "string",
           "title": "Hooks",
-          "description": "For developers. The easy way is in the Agent: More, then Automatic checks, where ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.",
+          "description": "For developers. The easy way is in the Agent: More, then Your rules, where you write rules in plain words and the ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.",
           "default": ""
         },
         {
@@ -19271,14 +19271,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.85.0",
-    "sha256": "2d22039712b473a26067c0ba69073d16fa05e1ff68fee6a0e118339c0946188f",
-    "size": 2012545,
+    "version": "1.86.0",
+    "sha256": "0cdad25f841cee553f18c71c3d50afeda6a328c146e9dfd277c8b1ce04f98e44",
+    "size": 1709387,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.85.0",
+      "version": "1.86.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24256,6 +24256,29 @@
           "preview": {
             "kind": "text",
             "template": "Opens Compare pages"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.tabs.pageSet.v1",
+          "title": "Open pages at a set time",
+          "description": "Opens the dialog that asks when the pages of the tab group in front, or tabs of your choice, should open by themselves, such as every weekday at 9:00. It changes nothing before you press Set time, and hands back nothing about any page. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Asks when these pages should open by themselves"
           },
           "sideEffect": "local",
           "handler": "ui"
