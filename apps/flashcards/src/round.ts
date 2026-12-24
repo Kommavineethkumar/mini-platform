@@ -2,6 +2,7 @@
 //
 // The room `round-<deck>` holds one round: `round`, how far it is; `q:<n>`, its cards with the answers to choose from; and
 // `a:<n>:<person>`, what somebody chose. The room `decks` says that one is on (`r:<deck>`), so that people can find it.
+// Before that it may hold a time that somebody set for one (`t:<deck>`). Nothing starts by itself: a person still starts it.
 //
 // A round is for fun and is no review: no card comes back sooner or later for it. Everyone sees how many had a card, never who.
 // Below THREE answers even that would tell, so nothing is said.
@@ -14,8 +15,13 @@ export const CHOICES = 4;
 export const THREE = 3;
 /** A round that was left lying is not offered any more after this. */
 export const ROUND_MS = 2 * 60 * 60_000;
+/** So long before its time a round can be started, and so long after it nobody is told of it any more. */
+export const EARLY_MS = 10 * 60_000, LATE_MS = 60 * 60_000;
 const FRONT_MAX = 600, BACK_MAX = 160;
 
+/** What Mini calls a round while somebody has it open, so they can ask a teammate in: that teammate's Flashcards gets it back. */
+export const roundKey = (deck: string): string => `round-${deck}`;
+export const deckOfRound = (key: string): string | undefined => (key.startsWith("round-") ? key.slice(6) : undefined);
 export const roundRoom = (deck: string): string => `round-${deck}`;
 export const ROUND = "round";
 export const questionEntry = (n: number): string => `q:${n}`;
@@ -23,7 +29,8 @@ export const answerEntry = (n: number, person: string): string => `a:${n}:${pers
 
 /** `n` is the card everyone sees, -1 while people come in. `tag` tells one round from the next. */
 export interface Round { tag: string; name: string; from: string; who: string; cards: number; n: number; shown: boolean; over: boolean }
-export interface Question { tag: string; front: string; choices: string[]; right: number }
+/** `card`: its id in the shared deck, by which the ways people left to remember it are found (ways.ts). */
+export interface Question { tag: string; front: string; choices: string[]; right: number; card?: string }
 export interface Pick { tag: string; pick: number }
 export type RoundValue = Round | Question | Pick;
 
@@ -34,7 +41,7 @@ const text = (v: unknown, max: number): v is string => typeof v === "string" && 
 export function roundProblem(id: string, v: unknown): string | null {
   if (!isObj(v) || typeof v.tag !== "string" || !TAG.test(v.tag)) return "not of a round";
   if (id === ROUND) return text(v.name, 200) && text(v.from, 200) && shortWho(v.who) && count(v.cards, 1, ROUND_MAX) && count(v.n, -1, v.cards - 1) && typeof v.shown === "boolean" && typeof v.over === "boolean" ? null : "not a round";
-  if (/^q:\d$/.test(id)) return text(v.front, FRONT_MAX) && Array.isArray(v.choices) && v.choices.length >= 2 && v.choices.length <= CHOICES && v.choices.every((c) => text(c, BACK_MAX)) && count(v.right, 0, v.choices.length - 1) ? null : "not a card of a round";
+  if (/^q:\d$/.test(id)) return text(v.front, FRONT_MAX) && Array.isArray(v.choices) && v.choices.length >= 2 && v.choices.length <= CHOICES && v.choices.every((c) => text(c, BACK_MAX)) && count(v.right, 0, v.choices.length - 1) && (v.card === undefined || (typeof v.card === "string" && TAG.test(v.card))) ? null : "not a card of a round";
   return /^a:\d:./.test(id) && count(v.pick, 0, CHOICES - 1) ? null : "not an answer";
 }
 
@@ -47,7 +54,7 @@ function mixed<T>(list: readonly T[], random: () => number): T[] {
 
 /** The cards of a round, picked by chance, each with its own answer among others of the deck. Empty when the deck has too few
  *  different answers to choose from. The wrong ones are about as long as the right one, so its length does not give it away. */
-export function questions(cards: readonly Pair[], tag: string, random: () => number = Math.random): Question[] {
+export function questions(cards: readonly (Pair & { shared?: { id: string } })[], tag: string, random: () => number = Math.random): Question[] {
   const fit = cards.filter((c) => c.front.length <= FRONT_MAX && c.back.length <= BACK_MAX);
   const backs = [...new Map(fit.map((c) => [same(c.back), c.back])).values()];
   if (backs.length < CHOICES) return [];
@@ -63,7 +70,7 @@ export function questions(cards: readonly Pair[], tag: string, random: () => num
     if (wrong.length < CHOICES - 1) continue;
     asked.add(front);
     const choices = mixed([c.back, ...mixed(wrong, random).slice(0, CHOICES - 1)], random);
-    out.push({ tag, front: c.front, choices, right: choices.indexOf(c.back) });
+    out.push({ tag, front: c.front, choices, right: choices.indexOf(c.back), ...(c.shared ? { card: c.shared.id } : {}) });
   }
   return out;
 }
@@ -97,14 +104,22 @@ export function hadIt(t: Table, n: number): string {
   return had === picks.length ? "Everyone had it." : had === 0 ? "Nobody had it." : `${had} of ${picks.length} had it.`;
 }
 
-/** How it went for one person, for their own eyes. */
-export function mine(t: Table, me: string): { answered: number; had: number; missed: Pair[] } {
-  const out = { answered: 0, had: 0, missed: [] as Pair[] };
+/** A card to look at after a round. */
+export interface Seen extends Pair { card?: string }
+
+/** How it went for one person, for their own eyes. `few`: cards they had and most others did not, so a way of theirs to remember
+ *  one is worth the most there. With fewer than THREE answers nothing is said of the others. */
+export function mine(t: Table, me: string): { answered: number; had: number; missed: Seen[]; few: Seen[] } {
+  const out = { answered: 0, had: 0, missed: [] as Seen[], few: [] as Seen[] };
   for (const [n, q] of t.questions.entries()) {
     const pick = t.picks[n]?.get(me);
     if (pick === undefined) continue;
+    const seen: Seen = { front: q.front, back: q.choices[q.right] ?? "", ...(q.card ? { card: q.card } : {}) };
     out.answered++;
-    if (pick === q.right) out.had++; else out.missed.push({ front: q.front, back: q.choices[q.right] ?? "" });
+    if (pick !== q.right) { out.missed.push(seen); continue; }
+    out.had++;
+    const picks = [...(t.picks[n]?.values() ?? [])];
+    if (picks.length >= THREE && picks.filter((p) => p === q.right).length * 2 < picks.length) out.few.push(seen);
   }
   return out;
 }

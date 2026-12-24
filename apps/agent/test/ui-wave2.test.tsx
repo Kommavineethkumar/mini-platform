@@ -2382,7 +2382,8 @@ describe("the hero card of a new chat", () => {
     await show(c);
     expect(root.querySelector(".composer.hero")).toBeNull();
     expect(root.querySelector(".hero-chip")).toBeNull();
-    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.disabled).toBe(true);
+    // The box is open: a message written now waits there for a model (no-model.ui.test.tsx).
+    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.disabled).toBe(false);
   });
 });
 

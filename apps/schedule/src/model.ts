@@ -5,6 +5,8 @@
 // Times are epoch milliseconds. Day and week boundaries are taken in the viewer's local time and built from calendar
 // fields (never by adding 24 hours), so a daylight-saving day still starts and ends at midnight.
 
+import type { Origin } from "./origin";
+
 export const SCHEDULE_ROOM = "schedule";
 /** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. A person can let others see when they are busy: the times alone, in a room of their own (busy.ts). */
 export const PRIVATE_ROOM = "schedule-private";
@@ -60,10 +62,18 @@ export interface ScheduleEvent {
    * event moves to a shared schedule, and never read from one. A version from before it leaves it as it is.
    */
   about?: EventAbout;
+  /** Where it was made from, when another app sent it here ("From Notes: Launch plan"), on an event only this person sees (origin.ts).
+   *  Never refused for what it holds: it is read with `readOrigin` wherever it is shown, and an event without it is as before. */
+  from?: Origin;
 }
 
-/** The thing in another app an event sets time aside for: the app's id, that app's own id for the task, and its title when it was planned. */
-export interface EventAbout { app: string; task: string; title: string }
+/**
+ * The thing in another app an event sets time aside for: the app's id, that app's own id for the task, and its title when it was
+ * planned. A to-do in Notes has no id of its own that lasts (its line moves), so there `task` is the note and `title` the to-do's
+ * words. `also`: more things of the same app that share the time. Read it with `thingsOf` (about.ts), which leaves out what is not
+ * one: a mistake in it, or a newer version's idea of it, never makes the event unreadable. Versions from before it keep it as it is.
+ */
+export interface EventAbout { app: string; task: string; title: string; also?: { task: string; title: string }[] }
 
 export interface Span { start: number; end: number }
 export interface Entry<T> { id: string; value: T }

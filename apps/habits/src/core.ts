@@ -130,7 +130,8 @@ export function planOn(h: Habit, day: number): Plan {
   for (let i = h.plans.length - 1; i > 0; i--) { const p = h.plans[i]; if (p && p.from <= day) return p; }
   return h.plans[0] as Plan;
 }
-export const pausedOn = (h: Habit, day: number): boolean => h.pauses.some((p) => p.from <= day && (p.to === undefined || day < p.to));
+export const pauseOn = (h: Habit, day: number): Pause | undefined => h.pauses.find((p) => p.from <= day && (p.to === undefined || day < p.to));
+export const pausedOn = (h: Habit, day: number): boolean => pauseOn(h, day) !== undefined;
 /** Tracked on that day at all: started, not stopped, not paused. */
 const trackedOn = (h: Habit, day: number): boolean => day >= h.from && (h.stopped === undefined || day < h.stopped) && !pausedOn(h, day);
 const doneOn = (h: Habit, marks: Marks, day: number): boolean => { const m = marks.at(day); return !m.skip && m.n >= planOn(h, day).amount; };
@@ -295,6 +296,8 @@ export interface HabitView {
   last30: Last30 & { text: string };
   /** The last 7 days, today last. */
   recent: DayView[];
+  /** The first day it counts again, for a pause that has an end. */
+  pausedUntil?: string;
   /** One line on where it stands today: "5 of 8 glasses · 12 days in a row". */
   note: string;
 }
@@ -304,6 +307,7 @@ export const dayView = (h: Habit, marks: Marks, day: number, today: number): Day
 function noteFor(v: Omit<HabitView, "note">, h: Habit, plan: Plan, today: number): string {
   const on = (words: string, day: number | undefined) => (day === undefined || day === today ? `${words.split(" ")[0]} today` : `${words} ${longDate(day, today)}`);
   if (v.status === "stopped") return on("Stopped on", h.stopped);
+  if (v.status === "paused" && v.pausedUntil) return `Paused until ${longDate(parseDate(v.pausedUntil) ?? today, today)}`;
   if (v.status === "paused") return on("Paused since", h.pauses.find((p) => p.to === undefined || today < p.to)?.from);
   if (v.status === "later") return on("Starts on", h.from);
   const now = v.today.state === "skipped" ? "Skipped today"
@@ -316,6 +320,7 @@ function noteFor(v: Omit<HabitView, "note">, h: Habit, plan: Plan, today: number
 export function habitView(h: Habit, marks: Marks, today: number): HabitView {
   const plan = planOn(h, today), run = runNow(h, marks, today), month = last30(h, marks, today);
   const status = h.stopped !== undefined ? "stopped" : pausedOn(h, today) ? "paused" : today < h.from ? "later" : "active";
+  const until = status === "paused" ? pauseOn(h, today)?.to : undefined;
   const view: Omit<HabitView, "note"> = {
     id: h.id, name: h.name, every: plan.every, days: plan.days.map((d) => DAY_IDS[d] as DayId), times: plan.times, amount: plan.amount, unit: plan.unit,
     from: dateText(h.from), howOften: howOften(plan), status,
@@ -323,6 +328,7 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
     week: { done: weekCount(h, marks, mondayOf(today), today), of: plan.every === "week" ? plan.times : plan.every === "days" ? plan.days.length : 7 },
     run: { ...run, text: runText(run) }, last30: { ...month, text: last30Text(month) },
     recent: Array.from({ length: 7 }, (_, i) => dayView(h, marks, today - 6 + i, today)),
+    ...(until === undefined ? {} : { pausedUntil: dateText(until) }),
   };
   return { ...view, note: noteFor(view, h, plan, today) };
 }

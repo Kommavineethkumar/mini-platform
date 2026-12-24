@@ -4,10 +4,12 @@
 //   mini.shared.onOpen((key) => openBoard(key));                    // a teammate's link to an item, from Mini
 //   mini.shared.show({ key: board.id, title: board.name });         // this view shows it now; null for none
 //
-// That is all an app has to do. Name only what the rest of the workspace can open too: the title is seen by all of them. A key
-// that arrives in `onOpen` was sent by a teammate, so look it up as you would anything typed by somebody else.
+//   mini.shared.did("added 3 tasks");                               // optional: the person changed it, for "What changed"
+//
+// The first two are all an app has to do. Name only what the rest of the workspace can open too: the title is seen by all of them.
+// A key that arrives in `onOpen` was sent by a teammate, so look it up as you would anything typed by somebody else.
 import {
-  NO_SHARED_INFO, parseSharedInfo, parseSharedItem, parseSharedKey,
+  NO_SHARED_INFO, parseDid, parseSharedInfo, parseSharedItem, parseSharedKey,
   type SharedAsk, type SharedInfo, type SharedItem,
 } from "@mini/types/sharedItem";
 import type { Context } from "@mini/types";
@@ -32,6 +34,14 @@ export interface MiniShared {
    * `shell.views`; Mini tells the person when the app is not there. False when `key` is no key.
    */
   openItem(o: { app: string; key: string; context?: Context }): boolean;
+  /**
+   * The person changed the item this view shows. Mini lists it for the team under "What changed", after their name: `words` go on
+   * from it ("added 3 tasks"), in plain words, at most 60 characters; without them it reads "changed it". Everyone in the
+   * workspace or project can read them, so say what was done and not what is in it. Call it once a change is made by hand and
+   * saved, never for what a teammate, an agent or a sync did. Calls close together become one line. Nothing is sent when no
+   * item is on show, and Mini leaves it out where the person may only look or keeps what they have open to themselves.
+   */
+  did(words?: string): void;
   /** The last thing Mini said about the item this view shows. */
   info(): SharedInfo;
   /** `cb(info)` now and whenever it changes, for a count beside the app's own button. Returns the stop function. */
@@ -94,6 +104,10 @@ export function makeShared(host: SharedHost): SharedRuntime {
       openItem({ app, key, context }) {
         const clean = parseSharedKey(key);
         return clean !== null && host.post("shared.open", { app, key: clean, ...(context ? { context } : {}) });
+      },
+      did(words) {
+        const said = parseDid(words);
+        if (item) host.post("shared.did", said ? { words: said } : {});
       },
       info: () => info,
       onInfo(cb) { subs.add(cb); tell(cb); return () => { subs.delete(cb); }; },

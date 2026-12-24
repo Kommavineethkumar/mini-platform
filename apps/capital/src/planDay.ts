@@ -28,10 +28,10 @@ export interface Idea {
   prefer?: number;
 }
 
-const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const title = (v: unknown): string => str(v).replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
-const known = (v: unknown): string | undefined => ((categories as readonly string[]).includes(str(v)) ? str(v) : undefined);
+export const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+export const str = (v: unknown): string => (typeof v === "string" ? v : "");
+export const title = (v: unknown): string => str(v).replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+export const knownCategory = (v: unknown): string | undefined => ((categories as readonly string[]).includes(str(v)) ? str(v) : undefined);
 
 /** The ids of the actions installed apps offer (`actions.invoke/list`). */
 export function actionIds(listing: unknown): ReadonlySet<string> {
@@ -48,7 +48,7 @@ export function dueNote(due: string, today: string): string {
   const [y = 0, m = 1, d = 1] = due.split("-").map(Number);
   return `Due ${new Date(y, m - 1, d).toLocaleDateString([], { weekday: "short" })}`;
 }
-const dueOf = (v: unknown): string => /^\d{4}-\d{2}-\d{2}/.exec(str(v))?.[0] ?? "";
+export const dueOf = (v: unknown): string => /^\d{4}-\d{2}-\d{2}/.exec(str(v))?.[0] ?? "";
 
 /** What `teamboard.today.list.v1` answers, in the person's own order, without what is done. Null when it has another shape. */
 export function pickedTasks(answer: unknown, today: string): Idea[] | null {
@@ -62,14 +62,18 @@ export function pickedTasks(answer: unknown, today: string): Idea[] | null {
   }));
 }
 
+/** The column whose tasks are done in what `teamboard.tasks.list.v1` answers: the one it names, or the last; a board with a single column has none. */
+export function boardDone(answer: Record<string, unknown>): string {
+  const board = rec(answer.board);
+  const columns = (Array.isArray(board?.columns) ? board.columns : []).map(c => str(rec(c)?.id)).filter(Boolean);
+  return str(board?.doneColumn) || (columns.length > 1 ? columns[columns.length - 1] ?? "" : "");
+}
+
 /** The open tasks in what `teamboard.tasks.list.v1` answers that are late or due within a week, by date. */
 export function dueTasks(answer: unknown, today: string, personal: boolean): Idea[] | null {
   const r = rec(answer);
   if (!r || !Array.isArray(r.tasks)) return null;
-  const board = rec(r.board);
-  const columns = (Array.isArray(board?.columns) ? board.columns : []).map(c => str(rec(c)?.id)).filter(Boolean);
-  // A board says which column is done, or the last one is; a board with a single column has none.
-  const done = str(board?.doneColumn) || (columns.length > 1 ? columns[columns.length - 1] : "");
+  const done = boardDone(r);
   const until = addDays(today, DUE_DAYS);
   const rows = r.tasks.flatMap(x => {
     const t = rec(x), name = title(t?.title), due = dueOf(t?.due);
@@ -85,7 +89,7 @@ export function dueTasks(answer: unknown, today: string, personal: boolean): Ide
 export function backlogIdeas(backlog: readonly Row[]): Idea[] {
   return unique([...backlog].filter(b => b.status === "open" && title(b.title))
     .sort((a, b) => str(b.createdAt).localeCompare(str(a.createdAt)))
-    .map(b => ({ key: `backlog:${b.id}`, title: title(b.title), category: known(b.category), expectedOutput: str(b.expectedOutput), ...(Number(b.minutes) > 0 ? { note: `${Number(b.minutes)} minutes` } : {}) })));
+    .map(b => ({ key: `backlog:${b.id}`, title: title(b.title), category: knownCategory(b.category), expectedOutput: str(b.expectedOutput), ...(Number(b.minutes) > 0 ? { note: `${Number(b.minutes)} minutes` } : {}) })));
 }
 
 export interface SameAs { day: string; label: string; ideas: Idea[] }
@@ -96,7 +100,7 @@ export function sameAs(hours: readonly Row[], today: string): SameAs[] {
   const weekday = new Date(y, m - 1, d).toLocaleDateString([], { weekday: "long" });
   return [{ day: addDays(today, -1), label: "Same as yesterday" }, { day: addDays(today, -7), label: `Same as last ${weekday}` }].flatMap(({ day, label }) => {
     const ideas = unique(dayHours(hours, day).filter(h => title(h.intention)).map((h, i) => ({
-      key: `hour:${day}:${i}`, title: title(h.intention), category: known(h.category), expectedOutput: str(h.expectedOutput),
+      key: `hour:${day}:${i}`, title: title(h.intention), category: knownCategory(h.category), expectedOutput: str(h.expectedOutput),
       ...(["human", "agent", "oversight"].includes(str(h.workMode)) ? { workMode: str(h.workMode) } : {}),
       ...(toMinutes(h.startTime) === null ? {} : { prefer: toMinutes(h.startTime) as number }),
     })), false);
@@ -119,7 +123,7 @@ export function notYetToday(ideas: Idea[], hours: readonly Row[], today: string)
 /** The category of the hour planned last: the best guess for something that does not say. */
 export function lastCategory(hours: readonly Row[]): string {
   let best = "", category: string = categories[0];
-  for (const h of hours) { const c = known(h.category), at = str(h.createdAt); if (c && at > best) { best = at; category = c; } }
+  for (const h of hours) { const c = knownCategory(h.category), at = str(h.createdAt); if (c && at > best) { best = at; category = c; } }
   return category;
 }
 

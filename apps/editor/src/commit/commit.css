@@ -32,9 +32,11 @@
 .ed .gc-list:focus-visible .gc-row[aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ed .gc-tick { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; padding: 0 var(--sp-05) 0 var(--sp-15); cursor: pointer; }
 .ed .gc-tick.off { visibility: hidden; }
-.ed .gc-name { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; white-space: nowrap; }
+/* The folder shows while there is room for a few letters of it, and otherwise wraps out of sight: beside a long name it was a sliver of one letter. */
+.ed .gc-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); height: 1lh; min-width: 0; overflow: hidden; white-space: nowrap; }
 .ed .gc-name .n { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.ed .gc-name .d { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); }
+.ed .gc-name .d { flex: 1 1 4ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); }
+.ed .gc-seen { flex: none; align-self: center; display: inline-flex; color: var(--ok-ink); }
 .ed .gc-row.gone .n { text-decoration: line-through; text-decoration-color: var(--muted); }
 .ed .gc-n { flex: none; display: inline-flex; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .ed .gc-n .add { color: var(--ok-ink); }
@@ -44,6 +46,17 @@
 .ed .gc-kind.conflict { color: var(--danger-ink); }
 .ed .gc-note { grid-column: 3 / -1; padding-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
 .ed .gc-note b { font-weight: var(--fw-medium); color: var(--warn-ink); }
+
+/* With the review on too (gitchanges/): the way into it, what was looked at, and the files another app asked for */
+.ed .gc-review { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); }
+.ed .gc-list-side > .gc-review { padding: var(--sp-15) var(--sp-2); justify-content: flex-end; border-bottom: 1px solid var(--hair); }
+.ed .gc-line.gc-looked { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding-block: 0; padding-right: var(--sp-15); border-bottom: 0; color: var(--muted); }
+.ed .gc-looked > svg { flex: none; color: var(--ok-ink); }
+.ed .gc-looked > span { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.ed .gc-looked > .btn { flex: none; }
+.ed .gc-find { flex: none; display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) var(--sp-3); color: var(--muted); }
+.ed .gc-find input { flex: 1; min-width: 0; height: calc(28px * var(--text-scale)); padding: 0 var(--sp-2); border: 1px solid var(--hair-strong, var(--hair)); border-radius: var(--r-md); background: var(--ground); color: var(--ink); font-size: var(--fs-sm); }
+.ed .gc-group { padding: var(--sp-2) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 
 /* The message, the one button, and what came of it */
 .ed .gc-foot { flex: none; max-height: 70%; overflow: auto; border-top: 1px solid var(--hair); padding: var(--sp-2) var(--sp-3) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }

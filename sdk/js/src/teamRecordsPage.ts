@@ -72,9 +72,14 @@ export function pageHost(bridge: PageBridge): CollabHost {
 export type PageRecord = Record<string, unknown> & { id: string; createdAt: number; updatedAt: number };
 export interface PageStore {
   load(table: string): Promise<unknown[]>;
-  put(table: string, record: PageRecord): void;
+  /** `from`: the record as it was before this change; the app's own store then keeps what an open copy changed on it meanwhile. */
+  put(table: string, record: PageRecord, from?: PageRecord): void;
   drop(table: string, id: string): void;
   flush(): Promise<void>;
+  /** The same, for a caller that has to know: it rejects while something is not stored. */
+  stored?(): Promise<void>;
+  /** A change that will not be kept, and why: the page tells the person, with what they typed. Without it the line above the app says why. */
+  lost?(table: string, record: PageRecord, why: string): void;
   /** One change to a shared record, for a caller that waits to hear whether it held: the app's own actions. Null removes. */
   changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
   /** Who uses the shared records and may change them; nobody while they are private. */
@@ -92,7 +97,7 @@ const signed = (value: RecordValue, me: { id: string; name: string }): RecordVal
 function privateSide(own: PageStore, table: string, me: () => { id: string; name: string }): RecordStore {
   let saving: Promise<void> | null = null;
   // Many records at once are saved together, and each call settles when they are stored.
-  const saved = () => (saving ??= Promise.resolve().then(() => { saving = null; return own.flush(); }));
+  const saved = () => (saving ??= Promise.resolve().then(() => { saving = null; return own.stored ? own.stored() : own.flush(); }));
   return {
     async load() { return (await own.load(table)).filter(isRow).map((r) => ({ id: r.id, value: signed(valueOf(r), me()), at: r.updatedAt })); },
     async set(id, value) { own.put(table, { createdAt: Date.now(), ...value, id, updatedAt: Date.now() }); await saved(); },
@@ -120,7 +125,11 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
   };
   let tell: Parameters<PageStore["watch"]>[0] = () => {};
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
-  const undo = (e: unknown) => { team.say(e instanceof Error ? e.message : String(e)); tell(); };
+  const undo = (e: unknown, t?: string, record?: PageRecord) => {
+    const why = e instanceof Error ? e.message : String(e);
+    if (record && t && own.lost) own.lost(t, record, why); else team.say(why);
+    tell();
+  };
   return {
     async load(t) {
       if (!shared()) return own.load(t);
@@ -129,16 +138,16 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       given.set(t, new Map(rows.map((r) => [r.id, r.value])));
       return rows.map((r) => ({ ...r.value, ...(typeof r.value.addedById === "string" && !("mine" in r.value) ? { mine: r.value.addedById === team.me().id } : {}), id: r.id, updatedAt: r.at ?? 0 }));
     },
-    put(t, record) {
-      if (!shared()) { own.put(t, record); return; }
+    put(t, record, from) {
+      if (!shared()) { own.put(t, record, from); return; }
       const base = seen(t).get(record.id), value = outgoing(t, record);
       seen(t).set(record.id, value);
-      team.store(t).set(record.id, value, base).catch(undo);
+      team.store(t).set(record.id, value, base).catch((e) => undo(e, t, record));
     },
     drop(t, id) {
       if (!shared()) { own.drop(t, id); return; }
       seen(t).delete(id);
-      team.store(t).remove(id).catch(undo);
+      team.store(t).remove(id).catch((e) => undo(e));
     },
     flush: () => own.flush(),
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),

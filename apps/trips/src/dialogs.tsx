@@ -4,7 +4,7 @@ import { useRef, useState } from "preact/hooks";
 import { plural, type TripRow } from "./core";
 import { addDays, addYears, dayTitle, daysBetween, isDay } from "./days";
 import { planText, type TripEvent } from "./plan";
-import { useLeave, useSaving } from "./parts";
+import { enterSaves, useLeave, useSaving } from "./parts";
 import { addToSchedule } from "./schedule";
 import { copyText } from "./shared";
 import type { TripList, TripOut } from "./worker";
@@ -31,7 +31,8 @@ export function TripForm({ trip, planned = 0, name: start = "", sub, onSave, onC
   });
   return (
     <Dialog title={trip ? "Edit trip" : "Add trip"} sub={sub} width={440} onClose={leave} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{trip ? "Save changes" : "Add trip"}</BusyButton></>}>
-      <div class="tr-form">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
+      <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="Name" value={name} onInput={setName} onEnter={save} placeholder="Tuscany" autoFocus />
         <div class="tr-field"><span class="lbl">Dates</span>
           <Segmented kind="choice" label="Dates" value={dated} onChange={setDated} items={[{ value: "yes", label: "Dates are set" }, { value: "no", label: "Not sure yet" }]} />
@@ -65,7 +66,8 @@ export function DuplicateForm({ trip, today, onSave, onClose }: { trip: TripRow;
   return (
     <Dialog title="Duplicate trip" sub="With its plan and its packing list. Nothing is ticked, and bookings are left out." width={420} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Duplicating…" onClick={save}>Duplicate</BusyButton></>}>
-      <div class="tr-form">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
+      <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="Name" value={name} onInput={setName} onEnter={save} autoFocus />
         <div class="tr-field"><DateField label="First day" value={from} onInput={setFrom} width={170} />
           <p class="hint">{from ? (trip.days && trip.days > 1 ? `${trip.days} days, like this one. The plan moves along.` : "The plan moves along.") : "Without a first day, everything on the plan waits under Ideas."}</p></div>

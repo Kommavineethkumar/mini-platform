@@ -119,9 +119,11 @@ describe("asking", () => {
   it("opens the line in its note; the row in the list is the way back, without asking again", async () => {
     await start(); await askIt(Q);
     // Outside `act`, which would hold the drawing of the note back until after the line is looked for.
-    $(".ask-src")?.click(); await new Promise((r) => setTimeout(r, 40));
-    const ta = $<HTMLTextAreaElement>("textarea.body");
-    expect(ta?.value.slice(0, ta.selectionStart).endsWith("The code of the gate is 4411")).toBe(true);
+    $(".ask-src")?.click();
+    await vi.waitFor(() => {
+      const ta = $<HTMLTextAreaElement>("textarea.body");
+      expect(ta?.value.slice(0, ta.selectionStart).endsWith("The code of the gate is 4411")).toBe(true);
+    }, 3000);
     expect($(".ask-page")).toBeNull();
     await press($(".ask-way button"));
     expect($(".ask-say")?.textContent).toBe("The code is 4411.");

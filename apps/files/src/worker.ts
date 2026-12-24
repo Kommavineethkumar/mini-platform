@@ -6,12 +6,15 @@ import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WOR
 import { type FilesWidget, type RecentFile, checkpointable, checkpointsWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
-import { MINE_PREFIX } from "./shelf/shelf";
+import { isKeptDir, KEPT_PREFIX } from "./keepfolder/keep";
+import { keepActions, type KeepActions } from "./keepfolder/keepActions";
+import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
+import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { tidyActions, type TidyActions } from "./tidyActions";
 import { type FilesUndo, undoBookmark, undoCopy, undoMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 import { writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & WriteManyActions & {
+export type FilesActions = TidyActions & WriteManyActions & KeepActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -228,18 +231,24 @@ const retrack = (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
 /** The same for many at once: `moved` answers where a path is now. */
 async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
   try {
-    const [bookmarks, recent, rows, shared] = await Promise.all([
+    const [bookmarks, recent, rows, shared, kept] = await Promise.all([
       kv.get<string[]>(ctx, BOOKMARK_KEY),
       kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
       checkpointRows(ctx),
-      kv.keys(ctx, MINE_PREFIX),
+      Promise.all([kv.keys(ctx, MINE_PREFIX), kv.keys(ctx, SAVED_COPY_PREFIX)]),
+      Promise.all([kv.keys(ctx, KEPT_PREFIX), kv.keys(ctx, PUT_BACK_PREFIX)]),
     ]);
     const writes: Promise<unknown>[] = [];
-    // Which file is behind something the person shared (shelf/), noted on this device only.
-    for (const key of shared) {
+    // Which file is behind something the person shared, and where their copy of a shared file is (shelf/), noted on this device only.
+    for (const key of shared.flat()) {
       const own = await kv.get<Record<string, { path?: unknown } | null>>(ctx, key);
       const next = Object.fromEntries(Object.entries(own ?? {}).map(([id, file]) => [id, typeof file?.path === "string" ? { ...file, path: moved(file.path) } : file]));
       if (own && JSON.stringify(next) !== JSON.stringify(own)) writes.push(kv.set(ctx, key, next));
+    }
+    // A kept folder is found again under its new name, and so is what was put back in it.
+    for (const key of kept.flat()) {
+      const row = await kv.get<{ path?: unknown; made?: string[] }>(ctx, key);
+      if (typeof row?.path === "string" && row.path && moved(row.path) !== row.path) writes.push(kv.set(ctx, key, { ...row, path: moved(row.path), ...(row.made ? { made: row.made.map(moved) } : {}) }));
     }
     if (bookmarks?.some((p) => moved(p) !== p)) {
       writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
@@ -266,21 +275,24 @@ function nameWith(name: string, add: unknown, kind: string): string {
   const dot = kind === "dir" ? -1 : name.lastIndexOf("."), end = dot > 0 ? name.slice(dot) : "";
   return requireLeafName(`${dot > 0 ? name.slice(0, dot) : name} ${add.trim()}${end}`);
 }
-const inTrash = (path: string) => path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`);
+/** Trash, or the copies of kept folders (keepfolder/): the two folders Files manages itself, hidden and closed in the same way. */
+const inTrash = (path: string) => path === TRASH_DIR || path.startsWith(`${TRASH_DIR}/`) || isKeptDir(path);
 /** Two things moved to Trash in the same moment still have an order, so the last one is listed first. */
 let lastTrashed = 0;
 const trashTime = (): number => (lastTrashed = Math.max(Date.now(), lastTrashed + 1));
 const TRASH_MANAGED = "Trash is managed by Files. Open Trash to put items back or empty it.";
+const KEPT_MANAGED = "Kept versions are managed by Files. Open the folder in Files to put one back or delete it.";
+const managed = (path: string) => coded("invalid_input", isKeptDir(path) ? KEPT_MANAGED : TRASH_MANAGED);
 const TRASH_ID = /^t_[0-9a-z-]{1,64}$/i;
 const isConflict = (error: unknown) => (error as { code?: unknown } | null)?.code === "conflict";
 
 /**
- * A safe path that is not Trash or inside it. Only the Trash actions touch `.mini-trash`: anything else written, renamed
+ * A safe path that is not Trash or inside it, nor a kept folder. Only the Trash actions touch `.mini-trash`: anything else written, renamed
  * or listed there would leave Trash's list of what it holds out of step with the folder.
  */
 function requireOutsideTrash(input: unknown): string {
   const path = requireSafePath(input);
-  if (inTrash(path)) throw coded("invalid_input", TRASH_MANAGED);
+  if (inTrash(path)) throw managed(path);
   return path;
 }
 
@@ -288,14 +300,14 @@ function requireOutsideTrash(input: unknown): string {
 function requireItemPath(input: unknown, rootMessage: string): string {
   const path = requireSafePath(input);
   if (!path) throw coded("invalid_input", rootMessage);
-  if (inTrash(path)) throw coded("invalid_input", TRASH_MANAGED);
+  if (inTrash(path)) throw managed(path);
   return path;
 }
 
 /** The folder something is copied or moved into: it must exist, be a folder, and not be Trash. */
 async function requireFolder(ctx: WorkerCtx, input: unknown): Promise<string> {
   const folder = requireSafePath(input);
-  if (inTrash(folder)) throw coded("invalid_input", TRASH_MANAGED);
+  if (inTrash(folder)) throw managed(folder);
   if (folder) {
     const meta = await stat(ctx, folder);
     if (!meta.exists) throw coded("not_found", `The folder ${folder} does not exist.`);
@@ -381,11 +393,13 @@ async function stateOf(ctx: WorkerCtx, path: string): Promise<string | undefined
 }
 
 const writeMany = writeManyActions({ stat, list: listWire, read: readWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, kv });
+const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, slot: newSlot, kv });
 const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackAll, isConflict, kv, skipped: SKIPPED_FOLDERS });
 
 export default defineWorker<FilesActions>({
   ...tidy,
   ...writeMany,
+  ...keep,
 
   async "files.list.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path ?? "");
@@ -393,7 +407,7 @@ export default defineWorker<FilesActions>({
     const wire = await listWire(ctx, path);
     const entries = wire.filter((entry) => input?.includeHidden || !entry.name.startsWith("."))
       .filter((entry) => input?.includeGit || entry.name !== ".git")
-      .filter((entry) => path || entry.name !== TRASH_DIR)
+      .filter((entry) => path || !inTrash(entry.name))
       .map((entry) => {
         const rel = path ? `${path}/${entry.name}` : entry.name;
         // Listed names are literal: a backslash is not another directory separator inside one entry.

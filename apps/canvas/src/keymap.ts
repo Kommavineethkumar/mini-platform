@@ -5,7 +5,8 @@ import { useEffect, useRef } from "preact/hooks";
 import type { CanvasRoom } from "./collab";
 import type { Dir } from "./connectorOps";
 import type { ToolEntry } from "./kinds";
-import { drawnOrder, type ShapeId } from "./model";
+import { selectable } from "./layerFlags";
+import type { ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
 import type { OrderSide } from "./stacking";
@@ -126,7 +127,7 @@ export function useBoardKeys(host: KeyHost): void {
       if (e.key === "Enter" && !mod && !e.altKey && !e.shiftKey && onStage && !roomRef.current?.readOnly && a.place?.()) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
-      if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
+      if (mod && k === "a") { e.preventDefault(); a.setSelection(selectable(store.current)); return; }
       const writes = !roomRef.current?.readOnly;
       // Cursor chat (Labs): ' (a speech mark; / is the command menu) on the board opens a bubble beside the pointer.
       if (e.key === "'" && !mod && !e.altKey && onStage && a.sayKey?.()) { e.preventDefault(); return; }
@@ -140,7 +141,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (k === "f" && e.shiftKey && !mod && !e.altKey && onStage && a.focusKey?.("toggle")) { e.preventDefault(); return; }
       // Mod+Alt+C and Mod+Alt+V: by the key's place, since Option on a Mac types another letter.
       if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && a.borrowKey?.(e.code === "KeyC" ? "copy" : "paste")) { e.preventDefault(); return; }
-      if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      // Not with Shift: ⇧⌘D is no key of the board, and the shell may keep it here (Zoom out to the desk, a lab).
+      if (mod && k === "d" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
       if (mod && k === "g" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.frame?.(); return; }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }

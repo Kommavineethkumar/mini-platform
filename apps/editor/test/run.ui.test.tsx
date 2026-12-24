@@ -80,7 +80,7 @@ it("a run that fails marks the lines, F8 goes through both files, and one that p
   await mount(); await open("a.js");
   expect(status()).toBe("Run…");
   await run();
-  expect(asked("task.run")[0]?.input).toEqual({ command: "npm test", cwd: WORKSPACE });
+  expect(asked("task.run")[0]?.input).toEqual({ command: "npm run test", cwd: WORKSPACE });
   expect(status()).toMatch(/^Running “test”, \d s$/);
   await say("task.follow", ended(1, FAILED));
   expect(status()).toBe("Failed: 2 errors");
@@ -111,6 +111,27 @@ it("a run that fails marks the lines, F8 goes through both files, and one that p
   await say("task.follow", ended(0));
   expect(status()).toMatch(/^Passed/);
   expect(marked()).toEqual([]);
+}, 20_000);
+
+it("Stop and Run again leave the keyboard where the run is told", async () => {
+  await mount(); await open("a.js"); await run();
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  // As a browser does: a control that goes, or is turned off, loses the keyboard (happy-dom leaves it on one that is off).
+  const press = async (b: HTMLButtonElement | undefined) => {
+    if (!b) throw new Error("nothing to press");
+    await act(async () => { b.focus(); b.click(); });
+    if (b.disabled) { b.removeAttribute("disabled"); b.blur(); b.setAttribute("disabled", ""); }
+    await settle();
+  };
+  await press($(".ed-run-stop") as HTMLButtonElement);
+  expect($(".ed-run-stop")).toBeNull();
+  await say("task.follow", ended(130));
+  expect(document.activeElement).toBe($(".status .ed-run"));
+  await act(async () => { ($(".status .ed-run") as HTMLButtonElement).click(); });
+  await vi.waitFor(() => expect($(".run-panel")).not.toBeNull(), slow);
+  await press([...root.querySelectorAll<HTMLButtonElement>(".run-acts button")].find((b) => b.textContent === "Run again"));
+  await say("task.run", { started: true, sessionId: "pty_1", mark: "1:1", cwd: "/w", shellIntegration: true, reused: true });
+  expect(document.activeElement?.closest(".run-acts")).not.toBeNull();
 }, 20_000);
 
 it("the marks move with the text, and with a file read again from the disk; what was typed during the run is counted", async () => {
@@ -149,9 +170,9 @@ it("asks the agent with the lines, the place it stands at now and what was said"
   await vi.waitFor(() => expect(mocks.sent).toHaveBeenCalled(), slow);
   const sent = mocks.sent.mock.calls[0]?.[0] as { intent: string; data: { prompt: string; attachments: { title: string; text: string }[] } };
   expect(sent.intent).toBe("ask.agent");
-  expect(sent.data.prompt).toMatch(/^Fix the error that `npm test` reports at line 3 of `a.js`\./);
+  expect(sent.data.prompt).toMatch(/^Fix the error that `npm run test` reports at line 3 of `a.js`\./);
   expect(sent.data.attachments[0]?.text).toContain("// new\nconst a = 1;");
-  expect(sent.data.attachments[1]).toMatchObject({ title: "What npm test said", text: expect.stringContaining("wrong name") });
+  expect(sent.data.attachments[1]).toMatchObject({ title: "What npm run test said", text: expect.stringContaining("wrong name") });
 }, 20_000);
 
 it("saves the open files first; one that changed on disk is asked about and never written over", async () => {

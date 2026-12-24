@@ -508,7 +508,13 @@ describe("queue helpers", () => {
   it("totals and words the waiting count", () => {
     expect(totalWaiting(c)).toBe(4);
     expect(waitingLine(c)).toBe("4 waiting.");
-    expect(waitingLine({ listings: 0, agent: 0, devices: 0, joint: 0, project: 0 })).toBe("Nothing waiting.");
+    const none = { listings: 0, agent: 0, devices: 0, joint: 0, project: 0 };
+    expect(waitingLine(none)).toBe("Nothing waiting.");
+    // Nothing is not said before it is known.
+    expect(waitingLine(none, "checking")).toBe("Checking what is waiting…");
+    expect(waitingLine(c, "checking")).toBe("4 waiting.");
+    expect(waitingLine(none, "failed")).toBe("Requests to rejoin a project could not be checked.");
+    expect(waitingLine(c, "failed")).toBe("4 waiting. Requests to rejoin a project could not be checked.");
   });
   it("opens a deep-linked agent request first, else the first kind with something waiting", () => {
     expect(defaultKind(c, true)).toBe("agent");

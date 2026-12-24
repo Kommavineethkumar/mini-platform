@@ -43,14 +43,22 @@ export function useDayMenu(habit: HabitView, find: (date: string) => DayView | u
   return { open, menu };
 }
 
+/** Left and Right go from day to day; only the newest is a stop for Tab (rowStops.ts). */
+function moveDays(e: KeyboardEvent): void {
+  const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+  if (!by || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const days = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".day")], to = days[days.indexOf(e.target as HTMLElement) + by];
+  if (to) { e.preventDefault(); to.focus(); }
+}
+
 /** The days before today, newest last, so the big tick after them is the seventh. */
 export function WeekStrip({ habit, onDay }: { habit: HabitView; onDay: OnDay }) {
   const past = habit.recent.slice(0, -1), today = localDay();
   const { open, menu } = useDayMenu(habit, (date) => past.find((d) => d.date === date), onDay);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for a form's fields; these are buttons that belong together
-    <div class="strip" role="group" aria-label={`${habit.name}, the last days`}>
-      {past.map((d) => { const words = dayWords(d, habit, today); return <button key={d.date} type="button" class="day" aria-label={words} title={words} aria-haspopup="menu" onClick={open(d)}><Mark day={d} /></button>; })}
+    <div class="strip" role="group" aria-label={`${habit.name}, the last days`} onKeyDown={moveDays}>
+      {past.map((d, i) => { const words = dayWords(d, habit, today); return <button key={d.date} type="button" class="day" data-col={d.date} data-off={i < past.length - 1 ? "" : undefined} aria-label={words} title={words} aria-haspopup="menu" onClick={open(d)}><Mark day={d} /></button>; })}
       {menu}
     </div>
   );

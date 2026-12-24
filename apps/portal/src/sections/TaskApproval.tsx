@@ -5,12 +5,13 @@
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { Button, Field, useGrantReady } from "@mini/kit";
+import { approvalSaid } from "@mini/briefs/handover";
 import * as api from "../portal";
 import { useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { askerOf, checkDecision, decideTask, readable, reasonProblem, sentBackBody, underReview, type Decided, type TaskRead, type Verdict } from "../answerHere";
-import { answerAt, begin, checkAnswer, finish, sendAnswer, setAnswer, useAnswer } from "../answerStore";
+import { answerAt, begin, checkAnswer, finish, sendAnswer, setAnswer, useAnswer } from "@mini/briefs/answer-store";
 import { Actions, Done, Under, answerKey, busy, holds, useFollow, useKeep, type Draw } from "./answerParts";
 import { commentPorts, namesOf } from "./answerPorts";
 
@@ -85,6 +86,7 @@ export function TaskApproval({ taskId, asked, since = 0, canTell, keep, onDecide
   if (!a.open) return <>{children({ actions: <Actions at={at}><Button size="sm" label={asked ? `Review what ${asked} asks` : "Review this task"} onClick={open}>Review</Button></Actions> })}</>;
 
   const locked = busy(a), sentBack = a.decided === "rejected", names = namesOf(s, seen ? [...(seen.task.createdBy ? [seen.task.createdBy] : []), ...seen.comments.map(c => c.author)] : []);
+  const said = seen && approvalSaid(seen.comments, "pending");
   const over = task && !a.decided && !locked && task.approvalStatus !== "pending";
   const problem = a.text ? reasonProblem(a.text) : undefined;
   const told = !canTell ? "You can only read here, so your reason stays in the activity log and nobody is told."
@@ -102,6 +104,7 @@ export function TaskApproval({ taskId, asked, since = 0, canTell, keep, onDecide
           <b>{task.title}</b>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: long notes scroll here, and the keyboard must reach them before Approve */}
           {task.notes?.trim() ? <section class="pt-answer-notes" aria-label="Notes" tabIndex={0}>{readable(task.notes, names)}</section> : <span class="muted">This task has no notes.</span>}
+          {said && <span><span class="muted">What to check:</span> {readable(said.words, names)}</span>}
           <span class="muted">{[seen.asked ? `Asked by ${seen.asked}` : task.createdBy ? `Made by ${task.createdBy.name}` : "", task.assigneeLabel ? `For ${task.assigneeLabel}` : "Nobody has this task yet", task.due ? `Due ${task.due}` : ""].filter(Boolean).join(" · ")}</span>
         </div>
         {failed || (!locked && !over && !a.decided && first.current !== undefined && first.current !== key && <p class="pt-answer-notice" role="status">This task just changed. Read it again before you decide.</p>)}

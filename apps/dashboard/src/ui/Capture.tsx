@@ -1,6 +1,6 @@
 // Write it down: one box, and four places what is in it can go. The greeting's composer and the "Write it down" tile are the same
 // box, so the Dashboard never has two that do different things. Enter does the one that is filled in; the others are one press
-// away, and the Down key at the end of the text goes to the next. The rule that picks is in core/capture.ts, and the line beside
+// away, and the Down key at the end of the text goes to the next. The rule that picks is in @mini/sdk/write-down, and the line beside
 // the buttons always says what Enter will do.
 //
 // What was typed leaves the box only once Mini says it arrived. Until then it stays, with a plain line about what happened, and it
@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Icon } from "@mini/kit";
 import { asDashError, type SentIntent } from "../client";
-import { DEST, DESTS, dataFor, firstLine, isDest, isLong, suggest, tooLong, whenIn, type Dest, type When } from "../core/capture";
+import { DEST, DESTS, dataFor, firstLine, isDest, isLong, suggest, tooLong, whenIn, type Dest, type When } from "@mini/sdk/write-down";
 import type { Instance } from "../core/types";
 import type { Store } from "../store";
 import { useStore } from "./ctx";
@@ -45,7 +45,10 @@ async function deliver(store: Store, to: Dest, text: string, when?: When): Promi
   try {
     if (to === "ask") {
       const how = await store.host.askAgent(text.trim());
-      if (how !== "cancelled") store.noteSetup("asked");
+      // With no model the question waits in the Agent's box, where a model can be connected: say so, and it is not asked yet.
+      const waits = (how === "intent" || how === "view") && store.agentModel.peek() !== true && (await store.loadAgentModel()) === false;
+      if (how !== "cancelled" && !waits) store.noteSetup("asked");
+      if (waits) return { keep: false, said: { text: "Your question is kept in the Agent. Connect a model there to send it." } };
       if (how === "view") return { keep: false };
       return readAnswer("ask", { ok: how === "intent", status: how === "intent" ? "ok" : how });
     }

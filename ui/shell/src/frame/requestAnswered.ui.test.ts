@@ -130,7 +130,7 @@ describe("the notice, under Tide", () => {
     draw();
     fire(decided(req({ routedTo: "org:acme", status: "denied", decision: "deny", decidedBy: "org:acme" })));
     expect(toasts.value).toHaveLength(1);
-    expect(toasts.value[0].text).toBe("An admin of your organization did not allow a request from dev.release.bot: git push to harbour/api.");
+    expect(toasts.value[0].text).toBe("An admin of your organization did not allow a request from Bot (not from Mini): git push to harbour/api.");
     expect(toasts.value[0].icon).toBe("x");
   });
 

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { DayState, HabitView } from "../src/core";
 import { dateText, parseDate } from "../src/days";
-import { cheersFor, entryProblem, goalWords, groups, lastDays, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, sharedOf, type SharedHabit, timesIn, unlinked, wanted, weekDays } from "../src/together";
+import { awayNow, cheersFor, entryProblem, goalNow, goalWords, groups, lastDays, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, sharedOf, type SharedHabit, timesIn, unlinked, wanted, weekDays, wordsOf } from "../src/together";
 
 const TODAY = parseDate("2026-12-24") as number, day = (back: number) => dateText(TODAY - back);
 const read: SharedHabit = { name: "Read", every: "day", days: [], times: 0, amount: 1, unit: "" };
@@ -11,6 +11,9 @@ const m = (id: string, by: string, done: number[] = [], o: { tag?: string; name?
   ({ id: `m:${id}:${o.tag ?? "t1"}:${o.as ?? by}`, by, value: { name: o.name ?? by, since: day(o.since ?? 30), done: done.map(day) } });
 const c = (id: string, to: string, by: string, back = 0, as = by): RoomEntry => ({ id: `c:${id}:${to}:${as}`, by, value: { name: by, day: day(back) } });
 const goal = (id: string, times: number, by = "asha"): RoomEntry => ({ id: `g:${id}`, by, value: { times } });
+const n = (id: string, by: string, text: string, back = 0, as = by): RoomEntry => ({ id: `n:${id}:${as}`, by, value: { day: day(back), text } });
+/** Away since `from` days ago, back in `-back` days. */
+const off = (by: string, from: number, back: number, as = by): RoomEntry => ({ id: `a:${as}`, by, value: { name: by, from: day(from), back: day(back) } });
 const view = (id: string, states: DayState[], o: Partial<HabitView> = {}): HabitView => ({
   id, name: "Read", every: "day", days: [], times: 0, amount: 1, unit: "", from: day(100), howOften: "Every day", status: "active", today: { due: true, state: "open", amount: 0 },
   week: { done: 0, of: 7 }, run: { count: 0, unit: "days", text: "" }, last30: { done: 0, text: "" }, note: "",
@@ -20,10 +23,10 @@ const links = (...list: Links["list"]): Links => ({ tag: "t1", list });
 const link = (habit: string, id: string, o: Partial<Links["list"][number]> = {}) => ({ habit, place: "p", id, since: day(30), made: false, ...o });
 
 describe("what may be in the room", () => {
-  it("takes the four kinds and nothing else", () => {
-    for (const e of [h("a"), h("a", { every: "days", days: ["mon"] }), h("a", { every: "week", times: 3 }), m("a", "x", [0, 1]), c("a", "x", "y"), goal("a", 12)]) expect(entryProblem(e.id, e.value)).toBeNull();
+  it("takes the six kinds and nothing else", () => {
+    for (const e of [h("a"), h("a", { every: "days", days: ["mon"] }), h("a", { every: "week", times: 3 }), m("a", "x", [0, 1]), c("a", "x", "y"), goal("a", 12), n("a", "x", "Two chapters"), off("x", 1, -3)]) expect(entryProblem(e.id, e.value)).toBeNull();
     for (const [id, value] of [["x:a", read], ["h:a", { ...read, name: " " }], ["h:a", { ...read, every: "days" }], ["h:a", { ...read, every: "week" }], ["h:a", { ...read, amount: 0 }], ["h:a", { ...read, name: "x".repeat(61) }],
-      ["m:a:t:x", { name: "x", since: "soon", done: [] }], ["m:a:t:x", { name: "x", since: day(1), done: Array(8).fill(day(0)) }], ["m:a:t:x", { name: "x", since: day(1), done: ["2026-02-31"] }], ["c:a:x:y", { name: "x" }], ["h:a", null], ["g:a", { times: 0 }], ["g:a", { times: 1000 }], ["g:a", { times: 2.5 }]] as const) expect(entryProblem(id, value), id).not.toBeNull();
+      ["m:a:t:x", { name: "x", since: "soon", done: [] }], ["m:a:t:x", { name: "x", since: day(1), done: Array(8).fill(day(0)) }], ["m:a:t:x", { name: "x", since: day(1), done: ["2026-02-31"] }], ["c:a:x:y", { name: "x" }], ["n:a:x", { day: day(0), text: " " }], ["n:a:x", { day: day(0), text: "x".repeat(141) }], ["n:a:x", { day: "soon", text: "x" }], ["h:a", null], ["a:x", { name: "x", from: day(0), back: day(0) }], ["a:x", { name: "x", from: day(0) }], ["g:a", { times: 0 }], ["g:a", { times: 1000 }], ["g:a", { times: 2.5 }]] as const) expect(entryProblem(id, value), id).not.toBeNull();
   });
 });
 
@@ -56,6 +59,13 @@ describe("what everyone sees", () => {
     // East of here it is tomorrow already.
     expect(see([-1])).toEqual(["today", []]);
   });
+  it("has a line about the newest day only, from the person whose day it was, and never one that turns the text about", () => {
+    const at = (...e: RoomEntry[]) => { const [g] = groups([h("a"), m("a", "asha", [0, 1]), ...e], "ben"); return g ? wordsOf(g, g.people[0] as never, TODAY) : ""; };
+    expect(at(n("a", "asha", "Two chapters"))).toBe("Two chapters");
+    expect(at(n("a", "asha", "a\u202Eb"))).toBe("a b");
+    expect(at(n("a", "asha", "Yesterday's", 1))).toBe("");
+    expect(at(n("a", "ben", "Not mine", 0, "asha"))).toBe("");
+  });
   it("counts the last 7 days, today last", () => {
     const [g] = groups([h("a"), m("a", "ben", [0, 2]), m("a", "zoe", [0, 7])], undefined);
     expect(g && lastDays(g, TODAY).map((d) => d.count)).toEqual([0, 0, 0, 0, 1, 0, 2]);
@@ -71,6 +81,17 @@ describe("what everyone sees", () => {
     expect(goalWords(4, 5)).toBe("4 of 5 this week, between you");
     expect(goalWords(5, 5)).toBe("You reached 5 this week, between you");
     expect(goalWords(7, 5)).toBe("You reached 5 this week, between you, and went on to 7");
+  });
+  it("knows who is away, and asks less of the week for the days they are", () => {
+    const g = (habit: Partial<SharedHabit>, times: number, ...e: RoomEntry[]) => groups([h("a", habit), goal("a", times), m("a", "me"), m("a", "ben"), ...e], "me")[0] as never;
+    expect(awayNow(g({}, 14, off("ben", 0, -4)), TODAY).map((p) => p.name)).toEqual(["ben"]);
+    for (const e of [off("ben", 9, 0), off("zoe", 0, -4), off("zoe", 0, -4, "ben"), off("ben", -2, -4)]) expect(awayNow(g({}, 14, e), TODAY)).toEqual([]);
+    // Thursday to Sunday, 4 of the 14 days there are.
+    expect(goalNow(g({}, 14, off("ben", 0, -4)), TODAY)).toBe(10); expect(goalNow(g({}, 7, off("ben", 0, -30)), TODAY)).toBe(5); expect(goalNow(g({}, 14), TODAY)).toBe(14);
+    // Back since today: Tuesday and Wednesday were still days away. Last week's do not count.
+    expect(goalNow(g({}, 14, off("ben", 2, 0)), TODAY)).toBe(12); expect(goalNow(g({}, 14, off("ben", 9, 3)), TODAY)).toBe(14);
+    expect(goalNow(g({ every: "days", days: ["mon", "fri"] }, 4, off("ben", 0, -4)), TODAY)).toBe(3); expect(goalNow(g({ every: "week", times: 7 }, 14, off("ben", 0, -4)), TODAY)).toBe(10);
+    expect(goalNow(g({}, 2, off("ben", 9, -9), off("me", 9, -9)), TODAY)).toBe(1); expect(noteWith(g({}, 14, off("ben", 0, -4)), TODAY)).toBe("with ben, 0 of 10 together this week");
   });
   it("knows how often it is when everybody does it as often as they mean to", () => {
     const most = (habit: Partial<SharedHabit>) => mostInWeek(groups([h("a", habit), m("a", "x"), m("a", "y")], undefined)[0] as never);
@@ -128,6 +149,19 @@ describe("what a computer writes", () => {
   it("keeps a person's cheers while another computer of theirs still keeps the habit", () => {
     const room = [h("a"), m("a", "me", [0]), m("a", "me", [], { tag: "t2" }), c("a", "asha", "me")];
     expect(settle(room, links(), []).map((e) => e.id)).toEqual(["h:a", "m:a:t2:me", "c:a:asha:me"]);
+  });
+  it("takes a line away after two days, and with the habit, and leaves the others' lines", () => {
+    const o = { me: "asha", name: "asha", place: "p", habits: [view("x", ["done"])], today: TODAY }, room = [h("a"), m("a", "asha", [0]), m("a", "ben", [0], { since: 0 }), n("a", "ben", "Mine")];
+    expect(wanted({ ...o, links: links(link("x", "a")), entries: [...room, n("a", "asha", "Late", 1)] })).toEqual([]);
+    expect(wanted({ ...o, links: links(link("x", "a")), entries: [...room, n("a", "asha", "Old", 3)] })).toEqual([{ op: "del", id: "n:a:asha" }]);
+    expect(wanted({ ...o, links: links(), entries: [...room, n("a", "asha", "New")] })).toEqual([{ op: "del", id: "m:a:t1:asha" }, { op: "del", id: "n:a:asha" }]);
+  });
+  it("takes its own word of being away back after that week, or when nothing is kept here any more", () => {
+    const l = links(link("h1", "a")), habits = [view("h1", ["done"])], room = settle([h("a")], l, habits);
+    for (const e of [off("me", 0, -4), off("me", 2, 1), off("asha", 30, 20)]) expect(ops([...room, e], l, habits)).toEqual([]);
+    expect(ops([...room, off("me", 9, 3)], l, habits)).toEqual([{ op: "del", id: "a:me" }]);
+    expect(ops([...room, off("me", 0, -4)], links(), habits).map((o) => o.id)).toContain("a:me");
+    expect(ops([h("a"), m("a", "me", [], { tag: "t2" }), off("me", 0, -4)], links(), habits)).toEqual([]);
   });
   it("puts a missing or a wrong entry of its own right, and clears its own old cheers", () => {
     const l = links(link("h1", "a")), habits = [view("h1", ["done"])];

@@ -1,0 +1,37 @@
+/* Edit together (Labs, `labsTogether`): the bar above a shared text, the question before it starts, and the others' carets.
+   Colours come from the kit's people (`data-peer-hue` sets --peer); a shape and a name always go with them. */
+.ed .ed-tg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--wash); font-size: var(--fs-sm); }
+.ed .ed-tg-bar[data-tone="warn"] { background: var(--warn-wash); }
+.ed .ed-tg-icon { flex: none; display: inline-flex; color: var(--muted); }
+.ed .ed-tg-words { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+.ed .ed-tg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.ed .ed-tg-people { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); min-height: var(--hit-sm); padding: 0 var(--sp-05); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.ed .ed-tg-people:hover { background: var(--hover); }
+.ed .ed-tg-people:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .ed-tg-welcome { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+
+.ed-tg-ask { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ed-tg-ask p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.ed-tg-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ed-tg-list { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.ed-tg-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
+.ed-tg-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ed-tg-warn { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-sm); background: var(--warn-wash); color: var(--warn-ink); }
+
+/* A caret takes no room in the line. Around it is a little more to point at than its two pixels. */
+.ed .cm-peer { position: relative; display: inline-block; width: 0; height: 1.2em; vertical-align: text-bottom; }
+.ed .cm-peer::before { content: ""; position: absolute; inset: 0 -1px; background: var(--peer, var(--muted)); }
+.ed .cm-peer::after { content: ""; position: absolute; inset: 0 -5px; }
+.ed .cm-peer-tag { position: absolute; display: none; left: -1px; bottom: 100%; font-family: var(--sans); }
+.ed .cm-peer[data-below] .cm-peer-tag { bottom: auto; top: 100%; }
+/* Far along a line the name goes to the left, so that it is not cut off at the edge. */
+.ed .cm-peer[data-far] .cm-peer-tag { left: auto; right: -1px; }
+/* It comes and goes at once: nothing in the text moves. */
+.ed .cm-peer[data-fresh] .cm-peer-tag, .ed .cm-peer:hover .cm-peer-tag { display: inline-flex; }
+.ed .cm-peer-sel { background: color-mix(in srgb, var(--peer, var(--muted)) 24%, transparent); }
+@media (pointer: coarse) { .ed .ed-tg-people { min-height: var(--hit); } }
+@media (forced-colors: active) {
+  .ed .cm-peer::before { forced-color-adjust: none; background: CanvasText; }
+  .ed .cm-peer-sel { outline: 1px dotted CanvasText; }
+  .ed .ed-tg-bar { border-bottom-color: CanvasText; }
+}

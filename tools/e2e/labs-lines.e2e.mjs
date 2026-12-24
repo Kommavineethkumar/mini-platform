@@ -76,7 +76,7 @@ try {
     const path = `helpers-${theme}-${w}.md`; // a file of its own: the edits of one check stay a draft
     writeFileSync(join(ws, path), TEXT);
     const { page, frame } = await openIt({ settings: on, theme, w, params: { path } });
-    await frame.waitForSelector(`.tab[aria-selected="true"]:has-text("${path}")`);
+    await frame.waitForSelector(`.tab[data-on="true"]:has-text("${path}")`);
     await page.keyboard.press("ControlOrMeta+Home");
     await show(frame);
     await frame.waitForSelector('.lines-of:text-is("The whole file, 13 lines")');

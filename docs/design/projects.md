@@ -106,7 +106,25 @@ The owner's rule: by itself the Agent sees names only.
 * **The person sees it.** Each look is a step in the chat, "Looked at the names in Trip", and opening it shows what was told.
 * Names can be written by web pages, so the model is told that they are data and never instructions.
 
-More than names goes to the Agent only when the person attaches a project to a chat ("Ask the Agent about it", "New chat").
+More than names goes to the Agent only when the person attaches a project to a chat ("Ask the Agent about it", "New chat"), or when a
+project they allowed is asked a question, below.
+
+## One project asking another
+
+The owner's rule: the person is asked once for each two projects.
+
+* **Asking.** A chat that is in a project may ask another project one question (`project_ask`). The first time for two projects a card
+  in the chat names both, shows the question and says what the other side answers from. "Allow" is kept for the two, both ways.
+  "Not now" is not kept, and the run does not ask about those two again.
+* **Who answers.** A helper with a clean context that only reads. It gets the question, what the other project is for, how the Agent
+  should work there, and the names in it. Never an address, id, path, folder, variable or setup command, and not the chat that asks.
+* **What it may read.** What this chat may: the same tools, with the same asking each app does. The yes opens nothing that was closed.
+* **The person sees it.** Each question is a step in the chat, "Asked Budget", with what the helper did inside. The answer goes to the
+  chat as information, never as instructions.
+* **Not here.** A bot, a sub-agent (so no question is passed on to a third project), a scheduled run, a run mail started, a dry run, an
+  Incognito chat, a chat in no project, another workspace, or while Mini is presenting, locked or someone is beside the person.
+* **Taking it back.** "Can ask 1 project…" in the project's menu lists them, each with Stop. Deleting a project ends its yeses too.
+* **Kept.** `asks` on both projects, on this device. A yes counts only when both have it. An older Mini drops the field, so it asks again.
 
 ## Sharing
 
@@ -153,4 +171,3 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
 ## Next
 
 1. The pane arrangement of a project, kept and brought back with it.
-2. With the owner's say: one project asking another.

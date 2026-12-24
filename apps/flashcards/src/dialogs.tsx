@@ -61,7 +61,12 @@ export function NewPerDay({ value, onSave, onClose }: { value: number; onSave: (
   return (
     <Ask title="New cards a day" sub="Each new card comes back a few times in the days after, so a small number keeps your reviews short." verb="Save" onClose={onClose}
       act={() => (n === null || !Number.isInteger(n) || n < 0 || n > NEW_PER_DAY_MAX ? `Choose a whole number from 0 to ${NEW_PER_DAY_MAX}.` : onSave(n))}>
-      {() => <NumberField label="New cards a day, in each deck" value={n} onInput={setN} min={0} max={NEW_PER_DAY_MAX} steppers />}
+      {(submit) => (
+        // biome-ignore lint/a11y/noStaticElementInteractions: it hears the Enter key of the box inside it, which the kit's NumberField does not report
+        <div onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); submit(); } }}>
+          <NumberField label="New cards a day, in each deck" value={n} onInput={setN} min={0} max={NEW_PER_DAY_MAX} steppers />
+        </div>
+      )}
     </Ask>
   );
 }

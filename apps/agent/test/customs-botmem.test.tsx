@@ -63,7 +63,7 @@ describe("walls on a bot's memory (pure)", () => {
     expect(note).toBe("Customs: 2 keys of this bot's memory were written in another room (Client Atlas) and stay there. If the task needs them, suggest the person ask in that room.");
     expect(note).not.toContain("atlas_");
     expect(botMemCustomsNote([], BIRCH.id)).toBe("");
-    expect(botMemCustomsNote([{ room: BIRCH.id, count: 1 }], HALLWAY)).toContain("1 key of this bot's memory was written in another room and stays there. The hallway reads only");
+    expect(botMemCustomsNote([{ room: BIRCH.id, count: 1 }], HALLWAY)).toContain("1 key of this bot's memory was written in another room and stays there. A run outside their rooms reads only");
   });
 
   it("is a stop of its own kind: one chip per Room, read back from storage, counted at the border", () => {

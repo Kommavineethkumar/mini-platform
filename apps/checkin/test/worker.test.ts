@@ -37,6 +37,13 @@ describe("worker actions", () => {
     store.set("checkin:local:local%3Aone::updates", [{ id: "u", health: "on_track", body: "## Completed\n- finished.\n\n## Up next\nNone\n\n## Blockers\nNone", createdAt: at, author: { name: "You" } }]);
     expect(await worker["checkin.draft.v1"]({}, ctx)).toEqual({ done: "", next: "", blockers: "", suggestedHealth: "on_track", since: at, from: "since your check-in today", summary: "Since your check-in today: nothing finished, under way or blocked", more: [] });
   });
+  it("no action asks Schedule for anything: whoever runs it would get the titles Schedule gives Check-ins", async () => {
+    for (const [id, run] of Object.entries(worker)) {
+      const { ctx, calls } = context();
+      await Promise.resolve().then(() => (run as (i: unknown, c: WorkerCtx) => unknown)({ done: "x", health: "on_track" }, { ...ctx, actor: { kind: "app", appId: "com.acme.other" } })).catch(() => {});
+      expect(JSON.stringify(calls), id).not.toContain("schedule.");
+    }
+  });
   it("keeps both worker posts when both read the same missing history before writing", async () => {
     const a = context(), b = context(a.store);
     const submit = (ctx: WorkerCtx, done: string) => worker["checkin.post.v1"]({ done, health: "on_track" }, ctx);

@@ -48,7 +48,7 @@ export class NoteRow extends Component<NoteRowProps> {
           {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}
           {agentsOnlyRead(n) && <span class="kind" role="img" aria-label="Agents can only read" title="Agents can only read"><Icon name="lock" size={11} /></span>}
           {n.pinned && <span class="pin" role="img" aria-label="Pinned" title="Pinned"><Icon name="pin" size={11} /></span>}
-          <span class="when" title={new Date(inTrash ? (n.trashedAt ?? n.updatedAt) : n.updatedAt).toLocaleString()}>{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
+          <span class="when" title={new Date(inTrash ? (n.trashedAt ?? n.updatedAt) : n.updatedAt).toLocaleString()}>{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}` : ago(n.updatedAt)}</span>
         </div>
         <div class="second">
           <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>

@@ -1,6 +1,7 @@
 // The names the Agent may look up by itself (labs.projects; `@mini/types/projectNames`): made from what a project holds, with everything
 // that is not a name left behind. Pure.
-import { NAMES_MAX, type NamedThing, type NamesAnswer, plainName } from "@mini/types/projectNames";
+import { NAMES_MAX, type NamedThing, type NamesAnswer, type PairAnswer, plainName, type ProjectBriefing } from "@mini/types/projectNames";
+import { AGENT_APP } from "./labs";
 import type { Project, ProjectItem } from "./projects";
 
 const KIND: Record<string, string> = { tab: "page", chat: "chat", session: "session", task: "task", item: "item" };
@@ -21,4 +22,19 @@ export function namesFor(list: readonly Project[], current: string | undefined, 
   const p = list.find((x) => same(x.name, asked));
   if (!p) return { problem: "none" };
   return { project: plainName(p.name), things: p.items.slice(0, NAMES_MAX.things).map((i) => thing(i, appName)), ...cut(p.items.length, NAMES_MAX.things) };
+}
+
+/** The project the chat is in and the one it asks. In several, the one the window is in counts, else the first. */
+export function pairFor(list: readonly Project[], current: string | undefined, chat: string, asked: string): { from: Project; to: Project } | Extract<PairAnswer, { problem: string }> {
+  const to = list.find((x) => same(x.name, asked));
+  if (!to) return { problem: "none" };
+  const homes = list.filter((p) => p.items.some((i) => i.appId === AGENT_APP && i.id === chat));
+  if (!homes.length) return { problem: "loose" };
+  const others = homes.filter((p) => p.id !== to.id), from = others.find((p) => p.id === current) ?? others[0];
+  return from ? { from, to } : { problem: "same" };
+}
+/** What the asked project answers from. */
+export function briefingOf(p: Project, appName: (id: string) => string): ProjectBriefing {
+  const more = p.items.length - NAMES_MAX.things;
+  return { ...(p.about ? { about: p.about } : {}), ...(p.env?.guide ? { guide: p.env.guide } : {}), things: p.items.slice(0, NAMES_MAX.things).map((i) => thing(i, appName)), ...(more > 0 ? { more } : {}) };
 }

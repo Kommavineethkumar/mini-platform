@@ -8,7 +8,7 @@ import { answerLines, beforePublish, olderAnswers, people } from "../src/core/te
 import { APPS_ROOM, openTeamApps, pagePieces, readPage, type Showing, type TeamAnswer, type TeamApps } from "../src/core/teamApps";
 import { teamCopy } from "../src/core/teamCopy";
 import { threads } from "../src/ui/TeamComments";
-import { asksMore, baseOf, newSince, suggestTo, whatChanged, withSuggested } from "../src/core/teamSuggest";
+import { asksMore, baseOf, keptPage, newSince, suggestTo, whatChanged, withNewer, withSuggested } from "../src/core/teamSuggest";
 import type { AppDraft, Draft } from "../src/core/types";
 import { fakeTeam } from "./fakeTeam";
 
@@ -135,7 +135,10 @@ describe("apps shown to the team", () => {
   it("says in words why the team did not get it", async () => {
     const { asha, team } = await two();
     for (const [code, words] of [["collab_forbidden", "not add to them"], ["collab_too_large", "as many apps as fit"], ["x", "Check your connection"]]) { team.state.refuse = code; await expect(asha.show(app())).rejects.toThrow(words); }
-    team.state.refuse = undefined; team.state.status = "offline"; await expect(asha.show(app())).rejects.toThrow("You're offline");
+    team.state.refuse = undefined; await asha.show(app()); const mine = asha.list()[0], pieces = team.of("team-app-0f0f-aa").size;
+    team.state.status = "offline"; await expect(asha.show(app())).rejects.toThrow("You're offline");
+    // Taking it back half would leave the page with the team and no card to take it back from.
+    await expect(asha.takeBack(mine.key)).rejects.toThrow("You're offline"); expect(asha.list()).toHaveLength(1); expect(team.of("team-app-0f0f-aa").size).toBe(pieces);
   });
 });
 
@@ -246,6 +249,28 @@ describe("a version suggested for a teammate's app", () => {
     const more = asksMore(reaches("api.weather.gov", "example.org"), reaches("api.weather.gov"));
     expect(more).toContain("example.org"); expect(more).not.toContain("weather");
     expect(asksMore(page("x"), reaches("api.weather.gov"))).toBe("");
+  });
+  it("takes in the maker's newer version, starts from there, and goes back with Undo", async () => {
+    const { from, changed } = await suggested();
+    const newer = { ...from, number: 5, version: "5".repeat(64), changed: "Sorts by day" }, theirs = page("<h1>Fifth</h1>"), both = page("<h1>Fifth, better</h1>");
+    const next = await withNewer({ ...changed, name: "Habits" }, newer, theirs, both, true);
+    expect(next.app?.turns.at(-1)).toMatchObject({ ask: "Add what is new in version 5 from Asha.", say: "Asha says: Sorts by day\n\nWhat you changed is still in it. Undo brings back the version you had." });
+    expect(baseOf(next)).toEqual({ app: from.key, number: 5, version: newer.version });
+    expect(keptPage(next, newer.version)).toBe(theirs.html); expect(keptPage(next, from.version)).toBeUndefined();
+    // Taking it in is not a change of their own; what they asked for before it still is, unless the maker's version took its place.
+    expect(whatChanged(next.app)).toBe("Make it better");
+    expect(whatChanged((await withNewer(changed, newer, theirs, theirs)).app)).toBe("");
+    // Kept with the draft, with one page of the maker's however many were taken in.
+    const third = await withNewer(next, { ...newer, number: 6, version: "6".repeat(64) }, page("<h1>Sixth</h1>"), page("<h1>Sixth, better</h1>"), true);
+    const kept = revive(JSON.parse(JSON.stringify(third)), "focus");
+    expect(kept.fromTeam).toEqual(third.fromTeam);
+    expect(JSON.stringify(kept.fromTeam)).not.toContain("Fifth");
+    // Undo goes back to a version without it, and so does what the copy has.
+    const back = withApp(kept, undo(kept.app as AppDraft)), first = withApp(kept, undo(back.app as AppDraft));
+    expect([kept, back, first].map((d) => baseOf(d)?.number)).toEqual([6, 5, 3]);
+    expect(baseOf(first, { version: kept.app?.turns.at(-1)?.sha ?? "", of: { app: from.key, number: 6, version: "6".repeat(64) } })?.number).toBe(3);
+    const on = withApp(first, await commit(first.app, { html: HTML("<h1>Other</h1>"), ask: "Another way", status: "done" }));
+    expect(baseOf(on)).toEqual({ app: from.key, number: 3, version: from.version });
   });
   it("starts the note with what was asked for since the copy, whole asks only", async () => {
     let a = await commit(undefined, { html: HTML("1"), header: HEADER, ask: "Start", status: "done" });

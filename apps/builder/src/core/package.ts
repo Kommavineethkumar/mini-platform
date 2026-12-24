@@ -23,7 +23,7 @@ const KIT = `<link rel="preload" as="font" type="font/woff2" href="/shared/v1/fo
 /**
  * Narrows the host's CSP for an html app (crates/mini-host/src/assets.rs): no forms, frames, plugins, workers or `<base>`.
  * `connect-src` is narrowed at run time, once the handshake names the Mini origin (installedAppRuntime). Popups cannot be
- * turned off by a meta CSP: the host's `sandbox allow-popups` stays.
+ * turned off by a meta CSP: Mini's shell leaves `allow-popups` out of the app's frame (`frameSandbox`, ui/shell AppFrame.tsx).
  */
 export const APP_CSP = `<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'">`;
 

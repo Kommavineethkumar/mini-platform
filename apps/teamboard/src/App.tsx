@@ -30,6 +30,7 @@ export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>
 }
 
 const MyTasks = lazyView(() => import("./MyTasks").then((m) => m.MyTasks));
+const PersonalTasks = lazyView(() => import("./PersonalTasks").then((m) => m.PersonalTasks));
 const Portfolio = lazyView(() => import("./Portfolio").then((m) => m.Portfolio));
 const Inbox = lazyView(() => import("./Inbox").then((m) => m.Inbox));
 
@@ -39,24 +40,25 @@ export function App() {
   const key = `${ctx.account ?? ""}|${ctx.workspace}|${ctx.project ?? ""}`;
   // the inbox is messages, which a personal workspace has too (with its own bots), so it never falls to the personal pointer
   if (mini.view.id === "inbox") return <Inbox key={key} ctx={ctx} />;
-  // a local workspace gets the personal board (kept on this device); "My tasks" lists organisation tasks, so it points there
-  // portfolios belong to an organisation, so a local workspace gets the same pointer as "My tasks"
+  // a local workspace gets the personal board (kept on this device), and "My tasks" lists what is open on it;
+  // portfolios belong to an organisation, so there a local workspace gets a pointer to its board
   if (mini.view.id === "portfolio") return inOrganisation(ctx) ? <Portfolio key={key} ctx={ctx} /> : <PersonalPointer />;
-  if (!inOrganisation(ctx)) return mini.view.id === "mine" ? <PersonalPointer /> : <Board key={key} ctx={ctx} />;
+  if (!inOrganisation(ctx)) return mini.view.id === "mine" ? <PersonalTasks key={key} ctx={ctx} onOrganisation={openOrganisations} /> : <Board key={key} ctx={ctx} />;
   return mini.view.id === "mine" ? <MyTasks key={key} ctx={ctx} /> : <Board key={key} ctx={ctx} />;
 }
 
-/** "My tasks" in a local workspace: the tasks here are on the personal board, so offer it (and the way to an organisation). */
+const openOrganisations = () => { mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts" } }); };
+
+/** Portfolio in a local workspace: the tasks here are on the personal board, so offer it (and the way to an organisation). */
 function PersonalPointer() {
   const board = () => mini.ui.openView({ view: "main" });
-  const org = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts" } });
   return (
     <div class="tb mini-root center compact">
       <Empty
         icon="kanban"
         title="Your personal board"
         sub="In this workspace your tasks live on a personal board, kept on this device. Connect an organisation to share a board with your team."
-        action={<div class="tb-pointer"><Button kind="primary" icon="kanban" onClick={board}>Open personal board</Button><Button kind="ghost" icon="org" onClick={org}>Connect an organisation</Button></div>}
+        action={<div class="tb-pointer"><Button kind="primary" icon="kanban" onClick={board}>Open personal board</Button><Button kind="ghost" icon="org" onClick={openOrganisations}>Connect an organisation</Button></div>}
       />
     </div>
   );

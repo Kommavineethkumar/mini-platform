@@ -17,7 +17,7 @@ it("says nothing has crossed, then lists each pair as it crosses", () => {
   act(() => { recordSeam({ from: { app: "dev.mini.browser", item: "b1" }, to: { app: "dev.mini.notes", item: "n1" }, kind: "share", content: "link" }); });
   const rows = [...root.querySelectorAll("[data-seam-pair]")].map((n) => n.textContent);
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatch(/^dev\.mini\.browser → dev\.mini\.notes: 1 link, last at /); // no apps loaded here, so ids stand in for names
+  expect(rows[0]).toMatch(/^Browser → Notes: 1 link, last at /); // no apps loaded here: Mini knows its own by their ids
 });
 
 it("lists at most a few pairs and counts the rest", () => {

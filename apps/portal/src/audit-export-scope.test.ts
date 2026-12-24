@@ -52,21 +52,21 @@ it("does not export the previous audit rows while a changed filter is waiting to
   fixture.download.mockReturnValue(true);
   await paint();
   await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
-  const input = root.querySelector<HTMLInputElement>('input[placeholder^="Filter by action"]');
+  const input = root.querySelector<HTMLInputElement>('input[placeholder^="Search by person"]');
   if (!input) throw new Error("Missing audit action filter");
-  await act(() => { input.value = "new.audit"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => { input.value = "task.create"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(button("Export CSV").disabled).toBe(true);
   await vi.waitFor(() => expect(release).toBeTypeOf("function"));
   expect(button("Export CSV").disabled).toBe(true);
   expect(root.textContent).not.toContain("old.audit.event");
   expect(fixture.export).not.toHaveBeenCalled();
-  await act(async () => { release([event("new.audit.event")]); });
+  await act(async () => { release([event("task.create")]); });
   await vi.waitFor(() => expect(button("Export CSV").disabled).toBe(false));
   await act(async () => { button("Export CSV").click(); });
-  expect(fixture.export).toHaveBeenCalledExactlyOnceWith("org_fixture", expect.objectContaining({ action: "new.audit" }));
+  expect(fixture.export).toHaveBeenCalledExactlyOnceWith("org_fixture", expect.objectContaining({ action: "task.create" }));
   expect(fixture.download).toHaveBeenCalledTimes(1);
   const csv = fixture.download.mock.calls[0]?.[1];
-  expect(csv).toContain("new.audit.event");
+  expect(csv).toContain("task.create");
   expect(csv).not.toContain("old.audit.event");
 });
 
@@ -113,8 +113,7 @@ it("applies a new audit link while already in the current organisation’s log",
     expect.objectContaining({ action: "device.approved", target: "old-device" })));
   fixture.link = { action: "device.denied", target: "current-device", range: "all" };
   await paint();
-  const target = root.querySelector<HTMLInputElement>('input[placeholder^="Filter by name"]');
-  expect(target?.value).toBe("current-device");
+  expect(root.querySelector("fieldset")?.textContent).toContain("about one thing");
   await vi.waitFor(() => expect(fixture.list).toHaveBeenLastCalledWith("org_fixture",
     expect.objectContaining({ action: "device.denied", target: "current-device", since: undefined })));
   expect(fixture.list).toHaveBeenCalledTimes(2);

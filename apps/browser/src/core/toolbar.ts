@@ -35,6 +35,8 @@ export interface ToolbarInput {
   url: string;
   title: string;
   color?: string;
+  /** No page answers at this address (yet, or at all), so nobody knows what its connection is. */
+  noConnection?: boolean;
   isPrivate: boolean;
   agentHeld: boolean;
   agentDriving: boolean;
@@ -132,8 +134,8 @@ const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmar
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
-const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send" };
-const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send", disabled: true };
+const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Send to…", icon: "send" };
+const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Send to…", icon: "send", disabled: true };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "book" };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
@@ -161,6 +163,8 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: KEPT_ABOUT_ITEM, label: "Notes about this page", icon: "note" },
   { id: "page:askSelection", label: "Ask the agent about the selection", icon: "agent" },
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "file" },
+  // The page's own "Send to…" is in this menu too, so this one names what it sends.
+  { id: "page:sendSelection", label: "Send selection to…", icon: "send" },
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
@@ -314,7 +318,7 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
     v: 1,
     url: i.url,
     text: blank ? "" : fieldText(i.url),
-    security: i.url ? securityOf(i.url) : "none",
+    security: i.url && !i.noConnection ? securityOf(i.url) : "none",
     web: i.web,
     private: i.isPrivate,
     agent: i.agentDriving,

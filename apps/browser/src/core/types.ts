@@ -78,9 +78,11 @@ export interface Tab {
 
 /**
  * A tab group. `autoNamed` is set only on a group the Browser named from its tabs (not renamed since): the name then follows the
- * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have.
+ * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have. `team` is set on a
+ * group that follows a tab group the team shares (core/teamGroups.ts): the ids of the team's pages it was handed, so that one the
+ * person closed does not come back.
  */
-export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true }
+export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[] }
 
 export interface TabsState {
   tabs: Tab[];

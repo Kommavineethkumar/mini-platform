@@ -1,13 +1,15 @@
 // One project in a sheet: overview (progress, open tasks, members), check-ins, milestones and linked external reviews, plus the header editor
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, DateField, Dialog, Field, IconButton, KV, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { toPortalError } from "../host";
+import { looksLikeSecret } from "../approvalCard";
+import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
+import { mini, toPortalError } from "../host";
 import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
-import { useSharedProject } from "../sharedProject";
+import { projectDid, useSharedProject } from "../sharedProject";
 import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText, isClosed,
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
@@ -21,6 +23,7 @@ import { ExternalReviews } from "./ExternalReviews";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
+import { SendTo, maySend } from "./SendTo";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 import { Panel, Rows } from "../moves";
 import { SEEN_AT_ONCE, SeenByLine } from "./SeenByLine";
@@ -51,6 +54,8 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [sending, setSending] = useState(false);
+  const item = isProject && row.projectId ? { kind: "project" as const, id: row.projectId, title: row.name, workspaceId: row.workspaceId, projectId: row.projectId } : undefined;
   useEffect(() => { const t = tabFrom(initialTab); if (t) setTab(t); }, [initialTab, row.key]);
   const visibleTab = tab === "access" && !row.manages ? "overview" : tab;
   useEffect(() => { if (visibleTab !== tab) setTab(visibleTab); }, [tab, visibleTab]);
@@ -59,6 +64,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
         <MoreMenu label={`More for ${row.name}`} up items={[
+          ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
           ...(canEditProject(row) ? [{ label: "Edit project", icon: "edit", onClick: () => setEditing(true) }, { label: "Export…", icon: "download", onClick: () => setExporting(true) }] : []),
           ...(isProject && row.manages ? [{ label: "Who has access", icon: "user", onClick: () => setTab("access") }] : []),
         ]} />
@@ -80,11 +86,12 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : visibleTab === "reviews" && row.projectId ? <ExternalReviews projectId={row.projectId} projectName={row.name} manages={row.manages} />
-        : visibleTab === "updates" ? <CheckIns row={row} onChanged={onChanged} />
+        : visibleTab === "updates" ? <CheckIns row={row} tasks={tasks} today={today} onChanged={onChanged} />
         : visibleTab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} fromRoadmap={initialMilestone} onChanged={onChanged} />}
       </Panel>
       {editing && <EditProject row={row} onClose={() => setEditing(false)} onSaved={onChanged} />}
+      {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
       {exporting && row.projectId && <ExportProjectDialog projectId={row.projectId} onClose={() => setExporting(false)} />}
     </Sheet>
   );
@@ -258,7 +265,7 @@ function useProjectConfirmationScope() {
   return scope.signal;
 }
 
-function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promise<void> }) {
+function CheckIns({ row, tasks, today, onChanged }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onChanged: () => Promise<void> }) {
   const s = useSession();
   const res = useResource(() => api.projectUpdates(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
   // A previous empty result does not confirm there are still no check-ins after a teammate update.
@@ -267,6 +274,7 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
   const signal = useProjectConfirmationScope();
   const may = canPostUpdate(row, s.role);
   const missing = res.error && api.isMissingRoute(res.error);
+  const lastPosted = Math.max(0, ...(res.data ?? (row.latestUpdate ? [row.latestUpdate] : [])).map((u) => u.createdAt));
   const own = (visible.data ?? []).filter((u) => byMe(u, s.me.user.id)).map((u) => u.id);
   // Showing a check-in here counts as seeing it (CR P34-1), so a recurring check's "seen by" includes Portal readers.
   // Each check-in is recorded once per open list; a failed record stays silent and is tried again on the next read,
@@ -310,13 +318,29 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
           </Rows>
         )}
       </Async>
-      {writing && <CheckInDialog row={row} onClose={() => setWriting(false)} onPosted={async () => { setWriting(false); await res.reload(); await onChanged(); }} />}
+      {writing && <CheckInDialog row={row} tasks={tasks} today={today} lastPosted={lastPosted} onClose={() => setWriting(false)} onPosted={async () => { setWriting(false); await res.reload(); await onChanged(); }} />}
     </div>
   );
 }
 
-function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: () => void; onPosted: () => Promise<void> }) {
-  const { account } = useSession();
+/** A part of "what happened" once it is read: null when it could not be. A portal that does not keep such a thing has none. */
+function partOf<T>(res: { data?: T[]; error: unknown }): T[] | null {
+  return res.data ?? (res.error && api.isMissingRoute(res.error) ? [] : null);
+}
+
+type CheckInDialogProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; lastPosted: number; onClose: () => void; onPosted: () => Promise<void> };
+function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: CheckInDialogProps) {
+  const { account, org } = useSession(), project = row.projectId ?? "";
+  const [now] = useState(() => Date.now());
+  // Read when the dialog opens and not again: a reload would move the line while the person writes.
+  const milestones = useResource(() => api.milestones(project), [project], false, []);
+  const snapshots = useResource(() => api.snapshots(org.id, { project, limit: 100 }), [org.id, project], false, []);
+  const looking = (milestones.loading && !milestones.data) || (snapshots.loading && !snapshots.data);
+  const happened = useMemo(() => (looking ? null : whatHappened({
+    projectId: project, tasks: tasks ?? null, milestones: partOf(milestones), snapshots: partOf(snapshots), lastPosted, today, now,
+  })), [looking, tasks, milestones.data, milestones.error, snapshots.data, snapshots.error, lastPosted, today]);
+  /** What the button put in the box. `undo` is what was there before, until the person types. */
+  const [added, setAdded] = useState<{ undo?: string } | null>(null);
   const [draft, paintDraft] = useState({ health: row.health, title: "", body: "" });
   const latestDraft = useRef(draft);
   const openingHealth = useRef(draft.health).current;
@@ -334,10 +358,12 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
   const composition = useRef<"title" | "body">();
   const [unfinished, setUnfinished] = useState(false);
   const startText = (field: "title" | "body") => { composition.current = field; setUnfinished(true); };
+  // Once typed in, the text is the person's: there is nothing to take back, and an emptied box can be started again.
+  const typedBody = (text: string) => setAdded((a) => (a && text.trim() ? {} : null));
   const finishText = (field: "title" | "body", text: string) => {
     if (composition.current !== field) return;
     edit({ [field]: text });
-    if (field === "body") setSecret(false);
+    if (field === "body") { setSecret(false); typedBody(text); }
     composition.current = undefined;
     setUnfinished(false);
   };
@@ -353,6 +379,36 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
       return;
     }
     cancel();
+  };
+  const foundId = useId();
+  const mayFill = () => active.current && !posting.current && !composition.current;
+  const start = () => {
+    const before = latestDraft.current.body, next = happened && addHappened(before, happened);
+    if (!mayFill() || !next) return;
+    edit({ body: next });
+    setSecret(false);
+    setAdded({ undo: before });
+  };
+  const takeBack = () => {
+    if (!mayFill() || added?.undo === undefined) return;
+    edit({ body: added.undo });
+    setSecret(false);
+    setAdded(null);
+  };
+  // The Agent's panel opens beside this one (CONTRACT § 3.8), so the draft stays here, as it is, while the person is there.
+  const asking = useRef(false);
+  const askAgent = async () => {
+    const text = latestDraft.current.body;
+    if (!mayFill() || asking.current || !text.trim()) return;
+    if (looksLikeSecret(text)) { setSecret(true); return; }
+    asking.current = true;
+    try {
+      const sent = await mini.intents.send({ intent: "ask.agent", data: wordingAsk(row.name, text) });
+      // Mini itself says why when no app took it, and nothing needs saying when the person chose none.
+      if (sent.ok && active.current) toast("Opened the Agent. Your update is still here.");
+    } catch {
+      if (active.current) toast("The Agent could not be opened. Your update is still here.", "error");
+    } finally { asking.current = false; }
   };
   const checkRecent = async () => {
     if (posting.current || !confirmation) return;
@@ -390,11 +446,20 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
           return;
         }
         if (!active.current) return;
+        projectDid("posted a check-in");
         toast(`Posted a check-in for ${row.name}`);
         await onPosted().catch(() => {});
       });
     } finally { posting.current = false; }
   };
+
+  const hint = healthHint(row, tasks !== undefined, health, today);
+  const canUndo = added?.undo !== undefined;
+  const fits = !happened || addHappened(body, happened) !== null;
+  const offer = !!happened && foundAny(happened) && !added && fits;
+  const line = !happened ? "Looking at what happened…"
+    : canUndo ? "Added to your update. Read it before you post it."
+    : `${happenedWords(happened, now)}${!added && foundAny(happened) && !fits ? " Your update has no room left for it." : ""}`;
 
   return (
     <Dialog title={`Check in on ${row.name}`} sub="Everyone in the project sees it. It sets the project's health unless a manager set it directly." width={540} onClose={dismiss}
@@ -412,18 +477,26 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
       </div>}
       <fieldset class="portal-fieldset" disabled={busy}>
         <legend class="lbl">Health</legend>
-        <div class="portal-toolbar" role="radiogroup" aria-label="Health">
+        <RadioGroup class="portal-toolbar" label="Health">
           {HEALTH.map((h) => (
             <button key={h} type="button" role="radio" aria-checked={health === h} class="portal-choice" onClick={() => edit({ health: h })}>
               <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
             </button>
           ))}
-        </div>
+        </RadioGroup>
+        {hint && <div class="hint">{hint}</div>}
       </fieldset>
       <Field label="Title" disabled={busy} value={title} onInput={title => edit({ title })} onCompositionStart={() => startText("title")} onCompositionEnd={text => finishText("title", text)} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
       <div onCompositionStart={event => { if (event.target instanceof HTMLTextAreaElement) startText("body"); }}
         onCompositionEnd={event => { if (event.target instanceof HTMLTextAreaElement) finishText("body", event.target.value); }}>
-        <TextArea label="Update" disabled={busy} rows={7} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15) var(--sp-2)" }}>
+          <span class="lbl" aria-hidden="true" style={{ flex: 1, margin: 0 }}>Update</span>
+          {body.trim() && <Button size="sm" kind="ghost" icon="agent" disabled={busy || unfinished} onClick={() => void askAgent()}>Ask the Agent to word it</Button>}
+          {/* One button for both, so the keyboard stays on it after a press. The second half of a double press is not an Undo. */}
+          {(offer || canUndo) && <Button size="sm" disabled={busy || unfinished} describedBy={foundId} onClick={(e) => { if (e.detail < 2) (canUndo ? takeBack : start)(); }}>{canUndo ? "Undo" : "Start from what happened"}</Button>}
+        </div>
+        <div id={foundId} class="hint" role="status" style={{ margin: "var(--sp-1) 0 var(--sp-15)" }}>{line}</div>
+        <TextArea ariaLabel="Update" disabled={busy} rows={Math.min(14, Math.max(7, body.split("\n").length + 1))} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); typedBody(v); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
             : show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
@@ -584,6 +657,7 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
                 : api.createMilestone(project, { title, ...(description ? { description } : {}), ...(dueDate ? { dueDate } : {}) }),
         () => {
           if (!live.current) return;
+          projectDid(m ? "changed a milestone" : "added a milestone");
           live.current = false;
           return onSaved();
         }));

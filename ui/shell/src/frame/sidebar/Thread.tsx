@@ -35,7 +35,7 @@ import { CORE, type ViewItem } from "../../state/layout";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
-import { TABS_SORTS, daysSince, keyOf, pileSubtitle, splitEarlierEntries, splitRecentEntries, weighLens, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
+import { TABS_SORTS, daysSince, foldPile, keyOf, pileSubtitle, weighLens, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
 import { activeWorkspaceId, appById, focusView, focused, isRuntimeWindow, itemTitle, layout, resolvedTheme, sidebarFocused, sidebarSheet, sidebarWidth, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
@@ -46,7 +46,7 @@ import { pressTopbarAction, running, strip } from "../../state/topbarActions";
 import { focusStop } from "./listStops";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
-import { EarlierFold, EntryIcon, EntryRow, Moon, PANE_LABEL, type MenuAt } from "./rows";
+import { AllRow, EarlierFold, EntryIcon, EntryRow, foldKey, Moon, PANE_LABEL, type MenuAt } from "./rows";
 import { KinThread, focusRowOf } from "./Rooms";
 import { KinLooseOffers } from "./kinLoose";
 import { GravitySank, sankNotice } from "./GravitySank";
@@ -90,10 +90,8 @@ const accentVar = (appId: string | null) => accentOf(appId) ?? "var(--sb-accent)
 /** Open or folded, by the `folded` set's convention: ids open by default are listed when folded, the others as `open:<id>` when opened. */
 const isOpen = (id: string, defaultOpen: boolean) => (defaultOpen ? !folded.value.has(id) : folded.value.has(`open:${id}`));
 const flip = (id: string, defaultOpen: boolean) => toggleFold(defaultOpen ? id : `open:${id}`);
-/** The stacks that keep their newest few rows in sight and fold the rest into "Earlier", by what one of their rows is called. */
 /** Below this sidebar width (px) a tab row leaves out its group name so the tab title keeps room: the title needs about 90 px. */
 const GROUP_NAME_MIN_SIDEBAR = 240;
-const FOLDING_PILES: Readonly<Partial<Record<string, string>>> = { "k:chat": "chat", "k:task": "task", "k:session": "session" };
 
 // ---------------------------------------------------------------- header: app, lens, pane map
 
@@ -125,7 +123,7 @@ function LensControl({ appId }: { appId: string | null }) {
           </button>
         );
       })}
-      {!auto && appId && <button type="button" class="th-reset" aria-label="Back to the view chosen for this app" title="Back to the view chosen for this app" onClick={() => setLens(appId, null)}><Icon name="refresh" size={12} /></button>}
+      {!auto && appId && <button type="button" class="th-reset" data-rest="hover" aria-label="Back to the view chosen for this app" title="Back to the view chosen for this app" onClick={() => setLens(appId, null)}><Icon name="refresh" size={12} /></button>}
     </div>
   );
 }
@@ -530,15 +528,10 @@ export function ThreadList({ onMenu, tabScope, search }: {
     );
   };
 
-  /** An open stack's rows. Chats, tasks and sessions show the ones that need you and the newest few, and fold the rest into
-   * "Earlier" (state/sidebarModel.ts `splitEarlierEntries`), the fold and the remembered choice the Browser layout's sections use. */
+  /** An open group's rows (state/sidebarModel.ts `foldPile`), with the fold and the remembered choice the Browser layout's sections use. */
   const pileRows = (p: Pile, sibs: string) => {
-    // An app's files, documents and notes ("i:<app>") fold past the newest few too, as they do under an open app; not for being old.
-    const items = p.id.startsWith("i:");
-    const noun = items ? "item" : FOLDING_PILES[p.id];
-    if (!noun) return p.entries.map((e) => rowOf(e, sibs));
-    const { fresh, earlier, label } = items ? { ...splitRecentEntries(p.entries), label: "More" } : splitEarlierEntries(p.entries, t);
-    const id = items ? `earlier:${p.id}` : `earlier:${noun}`;
+    const { fresh, earlier, label, noun } = foldPile(p, t);
+    const id = foldKey(p, noun);
     // `rowOf` marks a shown row as drawn, so the folded rows are built only while the fold is open: a row hidden in a closed
     // fold then still gets its related rows listed at the top (`away` below).
     const open = isOpen(id, false);
@@ -550,6 +543,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
             {open && earlier.map((e) => rowOf(e, sibs, { dim: true }))}
           </EarlierFold>
         )}
+        {p.all && <AllRow e={p.all} />}
       </>
     );
   };
@@ -637,7 +631,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
         <TidyOffer loose={loose} piles={piles} />
         <div class="sb-loose">
           <span class="sb-fstack">{loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-          <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} loose {loose.length === 1 ? "tab" : "tabs"}</button>
+          <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} ungrouped {loose.length === 1 ? "tab" : "tabs"}</button>
           {loose.length > 1 && tidyOfferTabs(loose) === null && <button type="button" class="sb-tidy" onClick={() => openTidy(loose, piles)} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
         </div>
         <TidyReview />

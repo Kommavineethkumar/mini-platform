@@ -12,11 +12,11 @@ const FIRST = 120;
 /** Below this the whole list is in sight, and a search box is one more thing to read. */
 const SEARCH_FROM = 12;
 /** The menu's width, and with the line about Spending, which stays whole in large text. */
-const MENU = 160, MENU_WIDE = 260;
+const MENU = 200, MENU_WIDE = 260;
 
 const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onSpend }: { desk: Desk; group: GroupFull; newest: string | null; /** Only to look at. */ fixed: boolean; onOpen: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void }) {
+export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onSpend, onConfirm }: { desk: Desk; group: GroupFull; newest: string | null; /** Only to look at. */ fixed: boolean; onOpen: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onConfirm: (e: EntryOut, came: boolean) => void }) {
   const { say, today } = desk;
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
@@ -34,7 +34,9 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
 
   const rows = useMemo(() => g.entries.map((e) => {
     const title = e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what;
-    const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), e.addedBy ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
+    // Who wrote it down is worth a word only when it is not the one who paid.
+    const added = e.addedBy && !(e.paid?.length === 1 && e.paid[0]?.person === e.addedBy);
+    const about = [[e.about, paidAs(e, g.currency, say)].filter(Boolean).join(", "), added ? `Added by ${e.addedBy}` : ""].filter(Boolean).join(". "), amount = say(minorOf(e.value, g.currency), g.currency);
     return { e, title, about, amount, words: plain([title, about, amount, e.value, e.note, ...(e.paid ?? []).map((p) => p.person), ...(e.shares ?? []).map((s) => s.person)].join(" ")) };
   }), [g, say]);
   const wanted = plain(query).split(/\s+/).filter(Boolean);
@@ -92,7 +94,8 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
           <MenuItem icon="edit" onClick={() => { setMenu(null); onOpen(menu.entry); }}>Edit</MenuItem>
           {menu.spend === "add" && <MenuItem icon="chart" onClick={() => { setMenu(null); onSpend(menu.entry); }}>Add my share to Spending</MenuItem>}
           {menu.spend === "there" && <MenuItem icon="check" disabled>In Spending</MenuItem>}
-          <MenuItem icon="trash" danger onClick={() => { setMenu(null); onRemove(menu.entry); }}>Delete</MenuItem>
+          {menu.entry.confirmed !== undefined && menu.entry.to === mine && <MenuItem icon="check" onClick={() => { setMenu(null); onConfirm(menu.entry, !menu.entry.confirmed); }}>{menu.entry.confirmed ? "Take confirmation back" : "Confirm it came"}</MenuItem>}
+          <MenuItem icon="trash" danger shortcut="Delete" onClick={() => { setMenu(null); onRemove(menu.entry); }}>Delete</MenuItem>
         </Popover>
       )}
     </div>

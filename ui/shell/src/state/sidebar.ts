@@ -7,8 +7,8 @@ import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
 import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
-import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWindow, layout, readSetting, sessions } from "./store";
-import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
+import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWindow, layout, peerWindows, readSetting, sessions } from "./store";
+import { isLayout, keyOf, needsPerson, pinnedRow, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
 import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, usesTwoEngines, type RowProp, type RowShow } from "./rowFacts";
@@ -311,10 +311,23 @@ export const entries = computed<SbEntry[]>(() => published.value.filter(e => !is
 /** The open Browser tabs use two or more engines: only then does a row carry the engine's dot (state/rowFacts.ts). */
 export const enginesMixed = computed(() => usesTwoEngines(entries.value));
 
+/**
+ * Rows (`keyOf`) that were there only because something was open in an app the person closed (state/openApps.ts): a file, a PDF, a page.
+ * They leave the sidebar with the app and are back when it is; the app keeps them, and the search still finds them.
+ */
+export const putAway = signal<ReadonlySet<string>>(new Set());
+/** Is the row there only because the thing is open? Its app gave it a × (CONTRACT § 3.4), and it is not pinned, at work or waiting. */
+export const onlyOpenRow = (e: SbEntry): boolean =>
+  e.kind === "item" && !!e.actions?.some((a) => a.id === "close") && !pinnedRow(e) && !e.pinned && !needsPerson({ ...e, selected: false, state: { ...e.state, active: false } });
+
 /** Changing tab placement must never look like a tab closing to activity or permission tracking. */
 export const sidebarLayoutEntries = computed(() => {
-  const horizontal = horizontalTabApps.value;
-  return horizontal.size ? entries.value.filter(e => e.kind !== "tab" || !horizontal.has(e.appId)) : entries.value;
+  const horizontal = horizontalTabApps.value, away = putAway.value;
+  if (!horizontal.size && !away.size) return entries.value;
+  // An app closed here may still be open in a window of its own.
+  const elsewhere = new Set(away.size ? peerWindows.value.flatMap((p) => p.views.map((v) => v.appId)) : []);
+  const list = entries.value.filter((e) => (e.kind !== "tab" || !horizontal.has(e.appId)) && !(away.has(keyOf(e)) && !elsewhere.has(e.appId) && onlyOpenRow(e)));
+  return list.length === entries.value.length ? entries.value : list;
 });
 /**
  * Today's closed tabs as the Browser published them, after the same privacy step as the live list. Empty while the

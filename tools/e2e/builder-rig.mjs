@@ -83,9 +83,13 @@ let browser;
 export const people = [];
 export async function person(name, portalUrl, invite, at) {
   const dir = join(tmp, name), port = await freePort(), url = `http://127.0.0.1:${port}`;
-  const p = mini(["serve", "--dev", "--port", String(port), "--profile", join(dir, "profile")], dir);
-  await until(`${name}'s Mini`, () => /Mini host running/.test(p.text));
-  const token = (await json("GET", `${url}/api/v1/dev/shell-token`)).token;
+  let p, token;
+  const start = async () => {
+    p = mini(["serve", "--dev", "--port", String(port), "--profile", join(dir, "profile")], dir);
+    await until(`${name}'s Mini`, () => /Mini host running/.test(p.text));
+    token = (await json("GET", `${url}/api/v1/dev/shell-token`)).token;
+  };
+  await start();
   const call = (method, path, body) => json(method, `${url}/api/v1${path}`, token, body);
   if (invite) {
     const account = await call("POST", "/accounts", { portalUrl, ...invite });
@@ -105,6 +109,8 @@ export async function person(name, portalUrl, invite, at) {
   const box = () => view.getByRole("dialog").last();
   const self = {
     name, view, call, errors, frame, box,
+    /** Their Mini quits, comes back on the same profile and address, or stops answering without going away. */
+    quit: () => end(p), start, freeze: () => p.kill("SIGSTOP"), thaw: () => p.kill("SIGCONT"),
     press: (label) => box().getByRole("button", { name: label, exact: true }).click(),
     choose: (label) => box().locator("label").filter({ hasText: label }).first().click(),
     says: (text, ms) => until(`${name}'s window to say "${text}"`, async () => { self.last = (await box().innerText()).replace(/\s+/g, " "); return self.last.includes(text); }, ms).catch((e) => { throw new Error(`${e.message}; it says "${self.last}"`); }),

@@ -2,7 +2,8 @@
 // numbers what it takes, joins changes made on an older base as the portal does (each field, line by line), and can take a person
 // off the network for a while.
 import { capabilitiesFor, collabScopeKey, type CollabRole, type CollabScope, type WireOp } from "@mini/types";
-import { MiniApiError, createCollabRoom, mergeText, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { vi } from "vitest";
+import { MiniApiError, createCollabRoom, mergeText, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab, type SharedInfo, type SharedItem } from "@mini/sdk";
 
 const copy = <V,>(v: V): V => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
@@ -76,7 +77,7 @@ export function portal() {
         const { heard, sent } = m.away;
         m.away = null;
         for (const e of heard) m.deliver(e);
-        for (const ops of sent) m.deliver({ k: "flushed", ops, result: take(m, copy(ops)) });
+        for (const ops of sent) m.deliver({ k: "flushed", ops, result: refusing ? { head, applied: [], rejected: ops.map((_, i) => ({ i, code: "forbidden" })) } as Sent : take(m, copy(ops)) });
         m.deliver({ k: "status", status: "live" });
       }
     },
@@ -121,4 +122,24 @@ export function device(scope: CollabScope, net: ReturnType<typeof portal>) {
   const host = { kv, scope: () => now, onScope(cb: (s: CollabScope) => void) { subs.add(cb); return () => { subs.delete(cb); }; }, workspace: () => now.workspaceId, appId: () => "dev.mini.moldable" } as unknown as CollabHost;
   const room = ((name: string, o: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, { ...o, driver: net.driver })) as MiniCollab["room"];
   return { room, scope: () => now, onScope: host.onScope, setScope(s: CollabScope) { now = s; for (const cb of [...subs]) cb(s); } };
+}
+
+/** Mini's side of `mini.shared`: what a view named, and a teammate's link, which waits until the app listens. */
+export function miniItems() {
+  const openers = new Set<(key: string) => unknown>(), infos = new Set<(i: SharedInfo) => void>(), looks = new Set<(on: boolean) => void>();
+  const none: SharedInfo = { available: false, comments: 0, unread: 0, resolved: false };
+  let info = none, waiting: string | null = null;
+  const self = {
+    named: null as SharedItem | null,
+    said: [] as (SharedItem | null)[],
+    show(item: SharedItem | null) { self.named = item; self.said.push(item); },
+    onOpen(f: (key: string) => unknown) { openers.add(f); if (waiting !== null) { f(waiting); waiting = null; } return () => { openers.delete(f); }; },
+    onInfo(f: (i: SharedInfo) => void) { infos.add(f); f(info); return () => { infos.delete(f); }; },
+    onActive(f: (on: boolean) => void) { looks.add(f); f(true); return () => { looks.delete(f); }; },
+    discuss: vi.fn(),
+    link(key: string) { if (openers.size) for (const f of openers) f(key); else waiting = key; },
+    inform(next: SharedInfo) { info = next; for (const f of infos) f(next); },
+    look(on: boolean) { for (const f of looks) f(on); },
+  };
+  return self;
 }

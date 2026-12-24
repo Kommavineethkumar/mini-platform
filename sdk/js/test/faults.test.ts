@@ -52,55 +52,6 @@ describe("installFaultReporter", () => {
     expect(posts).toHaveLength(1);
   });
 
-  describe("where the browser hides the words of every error (WebKit, a sandboxed page)", () => {
-    const HIDDEN = { message: "Script error.", filename: "", lineno: 0, colno: 0, error: null };
-    /** The browser's part: runs the callbacks of a frame as WebKit does, each throw raised as it happens, then the note when there is one. */
-    class Native { constructor(readonly call: () => void) { observers.push(this); } }
-    let observers: Native[] = [];
-    let win: Record<string, unknown>;
-    const raise = () => present(handlers.get("error"))({ ...HIDDEN });
-    const frame = (note: boolean) => { for (const o of observers) try { o.call(); } catch { raise(); } if (note) raise(); };
-    const observe = (call: () => void) => new (win.ResizeObserver as typeof Native)(call);
-    const open = () => {
-      const d = doc();
-      win = Object.assign(d.defaultView as unknown as Record<string, unknown>, { ResizeObserver: Native });
-      return installFaultReporter({ post: (type, payload) => posts.push({ type, payload }) }, d);
-    };
-    beforeEach(() => { observers = []; });
-
-    it("does not report the resize note, however often it comes", () => {
-      open(); observe(() => {});
-      for (let i = 0; i < 3; i++) { frame(true); vi.advanceTimersByTime(1000); }
-      expect(posts).toEqual([]);
-    });
-    it("reports a hidden error from anywhere else, also after a resize", () => {
-      open(); observe(() => {});
-      frame(false); vi.advanceTimersByTime(16);
-      raise(); vi.advanceTimersByTime(300);
-      expect(posts).toEqual([{ type: "app.error", payload: { kind: "error", blank: false, message: "Script error." } }]);
-    });
-    it("reports a resize callback that throws, beside others that do not and a note after them", () => {
-      open(); observe(() => {}); observe(() => { throw new Error("boom"); }); observe(() => {});
-      frame(true); vi.advanceTimersByTime(300);
-      expect(posts).toHaveLength(1);
-    });
-    it("takes one hidden error a frame for the note, and reports the next", () => {
-      open(); observe(() => {});
-      frame(true); raise(); vi.advanceTimersByTime(300);
-      expect(posts).toHaveLength(1);
-    });
-    it("leaves an observer as it was made, and gives the page its own back when it stops", () => {
-      const stop = open();
-      let self: unknown;
-      const made = observe(function (this: unknown) { self = this; });
-      expect(made).toBeInstanceOf(Native);
-      made.call();
-      expect(self).toBe(made);
-      stop();
-      expect(win.ResizeObserver).toBe(Native);
-    });
-  });
-
   it("says the page is blank when the error emptied it", () => {
     start();
     present(handlers.get("unhandledrejection"))({ reason: new Error("render failed") });

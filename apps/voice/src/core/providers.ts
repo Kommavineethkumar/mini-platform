@@ -35,8 +35,14 @@ export interface ProviderRow {
 export const ON_DEVICE = "local_speech";
 /** That model hears English only (crates/mini-caps/src/speech.rs); the host skips it for other languages. */
 export const isEnglish = (language?: string) => !language || language === "en" || language.startsWith("en-");
-/** What a person calls a provider: its own name; its id only when it has none. */
-export const nameOf = (p: { id: string; kind: string; name?: string }) => (p.kind === ON_DEVICE ? "On this device" : p.name?.trim() || p.id);
+/** The kinds as Settings › Models calls them. A provider that was never given a name has its kind, or its kind's own word, for one. */
+const KIND_NAMES: Readonly<Record<string, string>> = { openai: "OpenAI", openai_compatible: "OpenAI-compatible" };
+/** What a person calls a provider: its own name; its kind in plain words, or its id, only when it has none. */
+export const nameOf = (p: { id: string; kind: string; name?: string }): string => {
+  if (p.kind === ON_DEVICE) return "On this device";
+  const name = p.name?.trim() || p.id;
+  return (Object.hasOwn(KIND_NAMES, name) && KIND_NAMES[name]) || name;
+};
 
 export interface SpeechProvider {
   id: string;

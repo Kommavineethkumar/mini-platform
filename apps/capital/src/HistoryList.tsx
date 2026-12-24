@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, ChipGroup, Icon, LinkButton } from "@mini/kit";
+import { AutoChunkSentinel, Chip, ChipGroup, Icon, LinkButton, useAutoChunk } from "@mini/kit";
 import type { Row } from "./core";
 import { categoryCounts, filterHours, groupByDay, highlight, isoDay, weekSummary } from "./history";
 import { clockWord } from "./planTimes";
 import "./history.css";
+
+/** The days drawn at first, and with each step further down: more than a tall window shows. */
+const DAYS_FIRST = 40;
 
 function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
@@ -34,6 +37,8 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { h
   const groups = useMemo(() => groupByDay(shown, today), [shown, today]);
   const week = useMemo(() => weekSummary(hours, today), [hours, today]);
   const filtering = Boolean(query.trim() || active);
+  // A year of days: the first are drawn at once, the rest as the page is scrolled.
+  const chunk = useAutoChunk(groups.length, { initial: DAYS_FIRST, step: DAYS_FIRST, resetKey: `${query}\n${active ?? ""}` });
   if (!hours.length) return null;
   return <>
     <div class="ch-hist-summary">
@@ -46,7 +51,7 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { h
         <input ref={input} class="inp" type="search" aria-label="Search hours" placeholder="Search hours" value={query}
           onInput={(e) => setQuery(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
-        {!query && <span class="ch-hist-key" aria-hidden="true">/</span>}
+        {!query && <span class="ch-hist-key" aria-hidden="true"><span class="kbd">/</span></span>}
       </div>
       {counts.length > 1 && <ChipGroup label="Filter by category">
         <Chip size="sm" pressed={!active} count={hours.length} onClick={() => setCategory(null)}>All</Chip>
@@ -57,14 +62,15 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { h
       <span role="status">{shown.length ? `${shown.length} of ${hours.length} ${hours.length === 1 ? "hour" : "hours"}` : "No hours match."}</span>
       {onExport && shown.length > 0 && <LinkButton onClick={() => onExport(shown)}>Export these as CSV</LinkButton>}
     </div>}
-    {groups.map((g, i) => {
+    {groups.slice(0, chunk.shown).map((g, i) => {
       const expanded = open[g.day] ?? (filtering || i === 0 || groups.length <= 3);
       const listId = `ch-hist-day-${g.day}`;
       return <section key={g.day} class="ch-hist-group" aria-label={g.label}>
       <h3 class="ch-hist-day">{g.label}<span class="ch-hist-day-count"><span class="sr-only">, </span>{g.hours.length}<span class="sr-only">{g.hours.length === 1 ? " hour" : " hours"}</span></span>
         <button type="button" class="ch-hist-toggle" aria-expanded={expanded} aria-controls={listId} aria-label={`${expanded ? "Collapse" : "Expand"} ${g.label}`} onClick={() => setOpen({ ...open, [g.day]: !expanded })}>{expanded ? "Collapse" : "Expand"}</button></h3>
-      <div id={listId} hidden={!expanded}>{g.hours.map((h) => <article key={String(h.id)}><strong>{clockWord(h.startTime)} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{h.category}</span> : null}{h.status === "planned" ? <span class="ch-hist-cat">{g.day < today ? "Not closed out" : "Planned"}</span> : null}{h.output ? <p><Marked text={String(h.output)} query={query} /></p> : null}</article>)}</div>
+      <div id={listId} hidden={!expanded}>{expanded && g.hours.map((h) => <article key={String(h.id)}><strong>{clockWord(h.startTime)} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{h.category}</span> : null}{h.status === "planned" ? <span class="ch-hist-cat">{g.day < today ? "Not closed out" : "Planned"}</span> : null}{h.output ? <p><Marked text={String(h.output)} query={query} /></p> : null}</article>)}</div>
     </section>;
     })}
+    <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
   </>;
 }

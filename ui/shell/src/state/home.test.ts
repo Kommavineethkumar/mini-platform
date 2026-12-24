@@ -26,6 +26,10 @@ describe("the greeting", () => {
   });
 });
 
+it("does not send anyone back to an empty new tab", () => {
+  expect(recent([row({ id: "blank", title: "New tab", url: "mini://newtab" }), row({ id: "page", url: "https://a.example/" })]).map((r) => r.title)).toEqual(["page"]);
+});
+
 describe("right now", () => {
   it("is empty on a quiet day", () => {
     expect(nowRows([row({ id: "t1" }), row({ id: "n1", appId: NOTES, kind: "item" })], [], NOW).rows).toEqual([]);

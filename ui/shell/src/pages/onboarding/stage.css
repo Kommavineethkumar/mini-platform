@@ -85,6 +85,8 @@
 .onb-stage .onb-foot { border-top: 0; background: transparent; justify-content: flex-start; flex-wrap: wrap; gap: var(--sp-15); padding-block: var(--sp-3) var(--sp-1); }
 .onb-stage :is(.onb-foot .btn, .onb-act:not(.sm)) { min-height: var(--onb-hit); padding-inline: 18px; border-radius: var(--c-btn-r, var(--r-xl)); font-size: calc(14px * var(--text-scale)); font-weight: var(--fw-semibold); gap: var(--sp-2); } /* style-ok: the stage's own button size */
 .onb-stage .onb-foot .btn.ghost { padding-inline: var(--sp-3); color: var(--muted); font-weight: var(--fw-medium, 500); }
+/* While the apps install, Back is the only button: its word starts where the lines above it start. */
+.onb-stage .onb-foot > .btn.ghost:only-child { margin-inline-start: calc(-1 * var(--sp-3)); }
 .onb-stage .onb-foot .btn.ghost:hover:not(:disabled) { color: var(--ink); }
 .onb-stage .inp { --field-h: 42px; border-radius: var(--c-field-r, var(--r-xl)); padding-inline: var(--sp-35); font-size: var(--fs-title); } /* style-ok: fields at the stage's size */
 .onb-stage[data-step="workspace"] .inp { --field-h: 58px; font-size: calc(21px * var(--text-scale)); font-weight: 600; letter-spacing: -.015em; padding-inline: 18px; border-radius: var(--c-field-r, 16px); } /* style-ok: the one field of its step is as large as what it names */
@@ -117,7 +119,7 @@
 .onb-stage :is(.onb-mode-card:not(.on), .onb-engine:not([aria-checked="true"], [aria-disabled="true"])):hover .onb-pick { border-color: var(--ink); }
 .onb-stage .onb-mode-tx b { font-size: var(--fs-lead); letter-spacing: -.01em; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
 .onb-stage .onb-mode-tx .muted { font-size: var(--fs-body); }
-.onb-stage .onb-lead-tag { font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; color: var(--muted); }
+.onb-stage .onb-lead-tag { align-self: baseline; font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; color: var(--muted); }
 .onb-stage .onb-path-more { gap: var(--sp-3); padding: 0 0 var(--sp-5) 32px; } /* style-ok: under the words, past the ring */
 .onb-stage .onb-path-more .onb-fine { display: block; }
 

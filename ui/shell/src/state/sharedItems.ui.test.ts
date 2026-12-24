@@ -87,6 +87,10 @@ describe("opening a teammate's item", () => {
 describe("the messages", () => {
   const win = {};
   const read = (data: object) => parseAppMessage({ data: { mini: 1, ...data }, source: win, origin: "null" }, win, "http://127.0.0.1:7410");
+  it("a change comes with words that can be shown, or none", () => {
+    expect(read({ type: "shared.did", words: "  added 3\ntasks. ", params: { x: 1 } })).toEqual({ type: "shared.did", words: "added 3 tasks" });
+    for (const words of [undefined, "", 4, { a: 1 }, "\u202e"]) expect(read({ type: "shared.did", words })).toEqual({ type: "shared.did" });
+  });
   it("lets through a clean item, null and the two asks, and drops the rest", () => {
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", params: { x: 1 } } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
     expect(read({ type: "shared.show", item: null })).toEqual({ type: "shared.show", item: null });

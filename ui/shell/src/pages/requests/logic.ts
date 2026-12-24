@@ -270,7 +270,7 @@ export function scalar(v: unknown, depth = 0): string {
 }
 
 /** Rows Mini keeps for its own books (ids, the card it draws the request from): true, but no help in deciding. */
-const TECHNICAL = new Set(["card", "context", "bind", "invocation", "whereKind", "kinFrom", "runId"]);
+const TECHNICAL = new Set(["card", "context", "bind", "invocation", "whereKind", "kinFrom", "runId", "via"]);
 const TECHNICAL_LABELS = new Set([...TECHNICAL].flatMap((k) => [label(k), `${label("input")} · ${label(k)}`]));
 /** The rows a person decides by, and the ones that wait under Technical details. Nothing is left out. */
 export function splitDetailRows(rows: DetailView["rows"]): { plain: DetailView["rows"]; technical: DetailView["rows"] } {
@@ -547,7 +547,7 @@ export const toggleFacet = (f: RequestFilter, c: Pick<FacetChip, "kind" | "key">
 export type RowLead = { kind: "app"; appId: string; name: string } | { kind: "agent"; seed: string; name: string } | { kind: "kind"; icon: string };
 export function rowLead(r: Pick<ApprovalRequest, "actor" | "kind">, apps: AppNames): RowLead {
   const a = r.actor;
-  if (a.kind === "app") return { kind: "app", appId: a.appId, name: apps[a.appId] ?? actorLabel(a, apps) };
+  if (a.kind === "app") return { kind: "app", appId: a.appId, name: actorLabel(a, apps) };
   if (a.kind === "agent") return { kind: "agent", seed: a.appId, name: apps[a.appId] ?? "Agent" };
   if (a.kind === "external") return { kind: "agent", seed: `ext:${a.agentId}`, name: a.name || "External agent" };
   return { kind: "kind", icon: KIND_META[r.kind].icon };

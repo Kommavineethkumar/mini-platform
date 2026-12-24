@@ -21,6 +21,12 @@ export function pickRange(p: Picks, id: string, lanes: readonly LaneView[]): Pic
   return { ids: new Set([...p.ids, ...lane.slice(Math.min(a, b), Math.max(a, b) + 1)]), from: p.from };
 }
 
+/** Every card of this one's lane, as it is shown, beside what was picked in other lanes. */
+export function pickLane(p: Picks, id: string, lanes: readonly LaneView[]): Picks {
+  const lane = lanes.find((l) => l.cards.some((c) => c.id === id));
+  return lane ? { ids: new Set([...p.ids, ...lane.cards.map((c) => c.id)]), from: id } : p;
+}
+
 /** The picked cards that are on the board as it is shown, in its order: one that was deleted, or that a search hides, is left alone. */
 export function pickedCards(p: Picks, lanes: readonly LaneView[]): CardView[] {
   return p.ids.size === 0 ? [] : lanes.flatMap((l) => l.cards.filter((c) => p.ids.has(c.id)));

@@ -1,0 +1,16 @@
+/* What time it is for someone (TheirTime.tsx): the line under their name, the times of several people, and the field. */
+.pp-who .pp-their-time { font-size: var(--fs-body); }
+
+.pp-times { display: grid; gap: var(--sp-2); line-height: var(--lh); }
+.pp-times > ul { display: grid; gap: var(--sp-1); }
+.pp-times li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); }
+.pp-times li > .num { min-width: calc(var(--fs-body) * 9); }
+.pp-times-who { flex: 1 1 calc(var(--fs-body) * 9); min-width: 0; color: var(--ink2); overflow-wrap: anywhere; }
+
+.pp-place { min-width: 0; }
+.pp-place > .pp-set-add { margin-block-start: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-1)); color: var(--muted); }
+.pp-place-list { display: grid; margin-block-start: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
+.pp-place-row { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 var(--sp-2); min-height: var(--hit); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); line-height: var(--lh); cursor: default; }
+.pp-place-row[aria-selected="true"] { background: var(--sel); }
+.pp-place-row[aria-selected="true"] > .pp-quiet { color: var(--ink2); }
+@media (forced-colors: active) { .pp-place-row[aria-selected="true"] { outline: var(--bw) solid Highlight; outline-offset: calc(-1 * var(--bw)); } }

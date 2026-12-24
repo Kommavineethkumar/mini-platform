@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.12.0",
+  "version": "0.15.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
+  "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
@@ -12,10 +12,14 @@
   "views": [
     { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page", "outsideLinks": true }
   ],
+  "intents": [
+    { "intent": "share.text", "title": "Put on a board", "view": "main" },
+    { "intent": "share.url", "title": "Put on a board", "view": "main" }
+  ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
-    { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" },
+    { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard, and list the people of this workspace or project so you can ask one of them to look at a comment and see who changed the board" },
     { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included" },
     { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
     { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },

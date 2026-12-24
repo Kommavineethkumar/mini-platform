@@ -33,9 +33,9 @@ describe("Google Contacts", () => {
       name: "Asha Rao", nickname: "Ash", company: "Example Ltd", role: "Engineer", about: "Likes tea,\nnot coffee", tags: ["Friends, near", "Book club"], birthday: { month: 5, day: 4 },
       emails: [{ value: "asha@example.com", label: "work" }, { value: "a.rao@example.com", label: "work" }, { value: "books@example.com", label: "Book club" }],
       phones: [{ value: "+1 555 0100", label: "mobile" }, { value: "555-0101", label: "fax" }], addresses: [{ value: "12 Lake Road, Pune 411001, IN", label: "home" }],
-      links: [{ value: "asha.example", label: "Skype" }, { value: "https://asha.example.com", label: "Profile" }], dates: [{ month: 6, day: 12, year: 2010, label: "Anniversary" }], from,
+      links: [{ value: "asha.example", label: "Skype" }, { value: "https://asha.example.com", label: "Profile" }], dates: [{ month: 6, day: 12, year: 2010, label: "Anniversary" }], related: [{ name: "Bina Rao", word: "sister" }], from,
     }]);
-    expect(out.left).toEqual({ department: 1, "related person": 1, "other details": 1, photo: 1 });
+    expect(out.left).toEqual({ department: 1, "other details": 1, "linked photo": 1 });
   });
   it("reads the new headings", () => {
     const out = readCsv(table({
@@ -114,4 +114,10 @@ describe("files that cannot be read", () => {
     readCsv(`${"a ".repeat(300_000)},Name\n${" ".repeat(300_000)}x`, "x.csv");
     expect(performance.now() - start).toBeLessThan(4000);
   });
+});
+
+it("reads who someone is connected to from Outlook's columns", () => {
+  const out = readCsv(table({ "First Name": "Asha", "Last Name": "Rao", Spouse: "Dev Rao", Children: "Mira; Jo", "Manager's Name": "Lena Berg", "Assistant's Name": "Ida Holm", "Assistant's Phone": "555-0100" }), "contacts.csv");
+  expect(out.drafts[0]?.related).toEqual([{ name: "Dev Rao", word: "partner" }, { name: "Mira", word: "child" }, { name: "Jo", word: "child" }, { name: "Lena Berg", word: "manager" }, { name: "Ida Holm", word: "assistant" }]);
+  expect(out.left).toEqual({ "assistant's phone number": 1 });
 });

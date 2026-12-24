@@ -2,6 +2,7 @@
 import type { ActionInfo } from "@mini/types";
 import type { ShellApp } from "../../api/client";
 import { fillTemplate, type LassoAction, type LassoContext, type LassoOn, type LassoRun } from "../../state/lassoActions";
+import { ADD_PERSON_SUMMARY, isAddPerson } from "../../state/lassoPeople";
 
 export const PLACEHOLDERS = ["{text}", "{url}", "{title}", "{app}"] as const;
 
@@ -63,6 +64,7 @@ function siteOf(template: string): string | undefined {
 
 /** One line saying what a shortcut does, e.g. "Asks the Agent about the selected text". */
 export function runSummary(a: LassoAction, appName: (id: string) => string = (id) => id): string {
+  if (isAddPerson(a)) return ADD_PERSON_SUMMARY;
   const r = a.run;
   switch (r.kind) {
     case "prompt": return `Asks the Agent about ${ON_WORD[a.on]}`;

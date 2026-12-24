@@ -1,9 +1,10 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
 import type { SiteScope } from "./siteSearch";
+import type { TeamFind } from "./teamFind";
 import type { Bookmark, HistoryEntry, SearchChoice, Tab } from "./types";
 import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, unicodeHost, urlKey } from "./url";
 
-export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site";
+export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site" | "team";
 export interface Suggestion {
   kind: SuggestKind;
   title: string;
@@ -24,6 +25,8 @@ export interface SuggestInput {
   history: HistoryEntry[];
   bookmarks: Bookmark[];
   engine: SearchChoice;
+  /** Pages the team collected (core/teamFind.ts), offered under the person's own. */
+  team?: readonly TeamFind[];
   now?: number;
   /** current tab id: excluded from "switch to tab" rows */
   currentTab?: string | null;
@@ -31,6 +34,8 @@ export interface SuggestInput {
   limit?: number;
 }
 
+/** At most this many of the team's pages under what was typed. */
+export const TEAM_FINDS = 3;
 const KIND_BASE: { tab: number; bookmark: number; history: number } = { tab: 70, bookmark: 60, history: 40 };
 
 function tokens(q: string) { return q.toLowerCase().split(/\s+/).filter(Boolean); }
@@ -113,7 +118,7 @@ export interface Addr { key: string; matchKey: string; host: string; lowHost: st
 // Keep repeated keystrokes cheap without retaining closed tabs, removed bookmarks or typed queries.
 // The history index already owns the addresses for its current list.
 const addrs = new WeakMap<Tab | Bookmark, { url: string; addr: Addr; title: string; lowTitle: string; hay: string }>();
-function addrOf(url: string, owner?: Tab | Bookmark): Addr {
+export function addrOf(url: string, owner?: Tab | Bookmark): Addr {
   const cached = owner && addrs.get(owner);
   if (cached && cached.url === url) return cached.addr;
   const parsed = parseUrl(url);
@@ -353,6 +358,15 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   if (out[0] && !out.some((r) => r.top) && out[0].kind === "url") out[0] = { ...out[0], top: true };
   // A question leads with "Ask Mini: …" (BRW-02), above any page that merely matches its words; the web search stays below.
   if (parsed.kind === "search" && looksLikeQuestion(q)) out.unshift(askRow(q));
+  // The team's pages come last, so nothing above them moves and Enter means what it did. One that is listed already is not said twice.
+  if (inp.team?.length) {
+    const listed = new Set(out.filter((r) => r.kind !== "search" && r.kind !== "ask").map((r) => addrOf(r.url).key));
+    const team = inp.team.flatMap((f): Suggestion[] => {
+      const sc = scoreOf(toks, joined, f.text, f.addr.matchKey, f.addr.lowHost, f.hay);
+      return sc < 0 || listed.has(f.addr.key) ? [] : [{ kind: "team", title: f.title, url: f.url, label: "From the team", sub: f.sub, score: sc }];
+    });
+    out.push(...team.sort(rank).slice(0, TEAM_FINDS));
+  }
   return out;
 }
 
@@ -361,7 +375,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
  * completed address text (host/path); otherwise null.
  */
 export function completion(query: string, top: Suggestion | undefined): string | null {
-  if (!top || top.kind === "search" || top.kind === "site") return null;
+  if (!top || top.kind === "search" || top.kind === "site" || top.kind === "team") return null;
   const q = query.trim().toLowerCase();
   if (!q || /\s/.test(q)) return null;
   const shown = displayUrl(top.url);

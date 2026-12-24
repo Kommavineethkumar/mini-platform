@@ -13,11 +13,19 @@ import { PageList } from "./PageList";
 import { Panel } from "./Panel";
 import { ShareCopy } from "./ShareCopy";
 import { sharedList } from "./sharedList";
+import { useShared } from "./useShared";
 import { useTeam } from "./useTeam";
 import "./surfaces.css";
 
-/** The page asked for. `id` null: none, the person closed it. `chosen`: the person picked, made or edited it in this view. */
-interface Pick { id: string | null; chosen: boolean }
+/** The page asked for. `id` null: none, the person closed it. `chosen`: the person picked, made or edited it in this view. `linked`: a
+ * teammate's link asked for it. */
+interface Pick { id: string | null; chosen: boolean; linked?: boolean }
+
+/** In the place of a page a link led to that is not here. */
+const missedWords = (inTeam: boolean, offline: boolean): { title: string; sub: string } =>
+  !inTeam ? { title: "That page is shared with a team", sub: "Switch to that workspace, then open it again." }
+    : offline ? { title: "That page is not on this device yet", sub: "You are offline. It opens when you are back online, if it is still shared." }
+    : { title: "That page is no longer shared", sub: "Someone removed it for everyone." };
 
 export function Notebook(p: SurfaceProps) {
   const { store, loadSample, openPages, onStored } = p.services;
@@ -61,7 +69,8 @@ export function Notebook(p: SurfaceProps) {
     return () => { unfollow?.(); detach?.(); void book.flush(); };
   }, []);
   useNav("notebook", (r) => {
-    setPick({ id: r.pageId, chosen: true });
+    setPick({ id: r.pageId, chosen: true, linked: r.linked });
+    if (r.linked) return;
     // Made or changed by another view a moment ago, the page may not be in this list yet.
     void loaded.current?.then(() => (r.fresh ? book.makeOnce(r.pageId) : book.has(r.pageId) ? undefined : book.reread(r.pageId)));
   });
@@ -70,11 +79,14 @@ export function Notebook(p: SurfaceProps) {
   const teamId = pick?.id && isTeamId(pick.id) && team ? pick.id : undefined;
   const shared = teamId ? team?.book?.page(teamId) : undefined;
   const lost = teamId && !shared ? team?.book?.gone.get(teamId) : undefined;
-  const elsewhere = !!teamId && (!team?.book || !!shared || !!lost || team.book.status === "access-removed" || team.book.status === "loading");
+  const missed = !!pick?.linked && !shared && !lost;
+  const elsewhere = missed || !!teamId && (!team?.book || !!shared || !!lost || team.book.status === "access-removed" || team.book.status === "loading");
   const page = !pick || pick.id === null || elsewhere ? undefined : (pages?.find((x) => x.id === pick.id) ?? pages?.[0]);
   const chosen = !!page && !!pick?.chosen && pick.id === page.id;
   const showing = page?.id ?? shared?.id;
   useEffect(() => { if (showing) void store.set("nb:page", showing); }, [showing]);
+  // Not while it waits on this device: teammates do not have all of it yet.
+  const talk = useShared(p.services.team, shared && !team?.book?.waiting(shared.id) ? shared.id : undefined, shared?.title);
   // The page's row in Mini's sidebar follows what is shown here, and goes when the page is deleted, here or in another view.
   useEffect(() => {
     if (!pages || !pick) return;
@@ -92,7 +104,12 @@ export function Notebook(p: SurfaceProps) {
   if (!pages || !pick) return <div class="sf sf-center"><Spinner /></div>;
 
   const select = (id: string) => { setPick({ id, chosen: true }); setMissing(undefined); setProblem(""); };
-  const add = (created: Page) => { book.add(created); select(created.id); };
+  const add = (created: Page) => {
+    book.add(created); select(created.id);
+    // Import as new page and Duplicate page leave with the page they were on: the new page's title has the keyboard then. New
+    // page in the list stays and keeps it, and an empty page takes it into its first text.
+    focusAfter(titleField);
+  };
   const change = (next: Page) => {
     book.edit({ ...next, updated: Date.now() });
     if (!chosen) setPick({ id: next.id, chosen: true });
@@ -131,6 +148,7 @@ export function Notebook(p: SurfaceProps) {
   // The page leaves the screen at once and comes back when it could not be removed, so what went wrong is said here.
   const removeShared = (id: string) => {
     setProblem("");
+    setPick((now) => now && { ...now, linked: false });
     focusAfter(selectedRow);
     teamBook?.removePage(id).catch((e: Error) => setProblem(e.message));
   };
@@ -141,7 +159,7 @@ export function Notebook(p: SurfaceProps) {
   };
   const sample = <Button onClick={async () => { await loadSample(); await load(); }}>Load sample notebook</Button>;
 
-  if (!pages.length && !team) {
+  if (!pages.length && !team && !missed) {
     return (
       <div class="sf sf-center">
         <Empty icon="book" title="No pages yet. Create one or load the sample."
@@ -174,7 +192,7 @@ export function Notebook(p: SurfaceProps) {
             <Empty icon="book" title={`${lost.who ?? "Someone"} removed “${lost.page.title || "Untitled"}”`} sub="It is gone for everyone. You can keep a copy among your own pages."
               action={<><Button kind="primary" onClick={() => keep(lost.page)}>Keep a copy</Button><Button onClick={() => setPick({ id: null, chosen: false })}>Close</Button></>} />
           </div>
-        ) : <div class="sf-center">{team?.state === "opening" || teamBook?.status === "loading" ? <Spinner /> : <Empty icon="book" title="This shared page cannot be opened now." />}</div>)}
+        ) : <div class="sf-center">{team?.state === "opening" || teamBook?.status === "loading" ? <Spinner /> : missed && (!team || teamBook?.status === "live" || teamBook?.status === "offline") ? <Empty icon="book" {...missedWords(!!team, teamBook?.status === "offline")} /> : <Empty icon="book" title="This shared page cannot be opened now." />}</div>)}
         {!page && !elsewhere && (
           <div class="sf-center">{pages.length ? <Empty icon="book" title="No page open. Choose one from the list, or make a new one." /> : <Empty icon="book" title="No page open. Make a new one, or start from the sample." action={sample} />}</div>
         )}
@@ -186,7 +204,7 @@ export function Notebook(p: SurfaceProps) {
         {shared && team && teamBook && (
           <NotebookPage key={shared.id} page={shared} pages={sharedPages} services={p.services} inspect={p.inspect} edits={teamEdits(teamBook, shared.id)}
             onOpenTitle={openTitle} onOpenPage={(id) => { select(id); focusAfter(titleField); }}
-            shared={{ book: teamBook, team: team.name, by: shared.by, onKeep: () => keep(shared), onRemove: () => removeShared(shared.id) }} />
+            shared={{ book: teamBook, team: team.name, by: shared.by, talk, onKeep: () => keep(shared), onRemove: () => removeShared(shared.id) }} />
         )}
       </Panel>
       {sharing && team && <ShareCopy page={sharing} team={team.name} shared={sharedPages} onShare={(title) => share(sharing, title)} onClose={() => setSharing(undefined)} />}

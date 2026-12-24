@@ -1,0 +1,32 @@
+{
+  "name": "@mini/bring",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./csv": "./src/csv.ts",
+    "./ics": "./src/ics.ts",
+    "./text": "./src/text.ts",
+    "./unzip": "./src/unzip.ts",
+    "./zip": "./src/zip.ts",
+    "./save": "./src/save.ts",
+    "./drop": "./src/drop.tsx"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@mini/kit": "workspace:*",
+    "preact": "10.29.8"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  }
+}

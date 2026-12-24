@@ -341,6 +341,23 @@ it("reads junk in storage as nothing", async () => {
   expect(await names()).toEqual(["Dal"]);
 });
 
+it("adds up what to buy for some days with what is left on the list, and changes nothing", async () => {
+  expect(await run("cookbook.shopping.needed.v1", {})).toMatchObject({ from: TODAY, to: "2026-12-30", dinners: [], count: 0, text: "" });
+  await plan(await add("Dal", ["2 onions", "200 g lentils", "salt"], { serves: 2 }), "2026-12-25", 4);
+  await plan(await add("Soup", ["1 onion"], { serves: 2 }), "2027-01-20", 2);
+  await run("cookbook.shopping.add.v1", { text: "milk\n1 onion\nbread" });
+  await run("cookbook.shopping.tick.v1", { name: "bread" });
+  const before = JSON.stringify([...host.kv]);
+  const r = await run("cookbook.shopping.needed.v1", { days: 3 });
+  expect(JSON.stringify([...host.kv])).toBe(before);
+  expect(r).toMatchObject({ to: "2026-12-26", dinners: ["Dal (tomorrow)"], count: 3, leftOut: ["salt"] });
+  expect(r.text.split("\n").filter((l) => l.startsWith("- "))).toEqual(["- [ ] Onion, 5", "- [ ] Milk", "- [ ] Lentils, 400 g"]);
+  // On the list already: added up once.
+  await run("cookbook.shopping.add.v1", { days: 3 });
+  expect((await run("cookbook.shopping.needed.v1", { days: 3 })).text).toBe(r.text);
+  expect(await refusal("cookbook.shopping.needed.v1", { days: 0 })).toContain("from 1 to 31");
+});
+
 describe("on Notes' shelf", () => {
   const shelf = async (input = {}) => { const r = await run("cookbook.kept.list.v1", input); expect(parseKeptList(JSON.parse(JSON.stringify(r)))).toEqual(r); return r; };
   const about = async (url: string) => { const r = await run("cookbook.kept.about.v1", { subject: { kind: "page", url } }); expect(parseKeptAbout(JSON.parse(JSON.stringify(r)))).toEqual(r); return r.sections.flatMap((s) => s.items.map((i) => i.title)); };

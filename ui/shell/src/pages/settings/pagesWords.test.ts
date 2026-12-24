@@ -14,8 +14,8 @@ it("says this computer on a computer that is not a Mac, and leaves the text alon
 
 it("counts paired sessions and running tabs in words, and says nothing about no tabs", () => {
   expect(pairedSessionsText(0)).toBe("No device is paired now.");
-  expect(pairedSessionsText(1)).toBe("1 paired remote session. Stopping Relay signs it out.");
-  expect(pairedSessionsText(3)).toBe("3 paired remote sessions. Stopping Relay signs them out.");
+  expect(pairedSessionsText(1)).toBe("1 device is paired. Turning remote access off signs it out.");
+  expect(pairedSessionsText(3)).toBe("3 devices are paired. Turning remote access off signs them out.");
   expect(runningTabsText({ running: [] })).toBeUndefined();
   expect(runningTabsText({ running: [{ pages: 1 }] } as never)).toBe("1 tab uses it now. A new default applies to new tabs.");
 });

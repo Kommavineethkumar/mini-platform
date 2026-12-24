@@ -1,0 +1,27 @@
+/* The places a pasted text names: Quick open's panel with a heading, files as quiet group rows, one line of words for each place. */
+.ed .qo.pasted { width: min(620px, calc(100% - 24px)); outline: none; }
+.ed .pasted-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); flex: none; }
+.ed .pasted-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
+.ed .pasted .qo-list { outline: none; }
+.ed .pasted .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .pasted-file { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-2) var(--sp-05); min-width: 0; font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
+.ed .pasted-file svg { flex: none; }
+.ed .pasted-file b { font-weight: var(--fw-medium); color: var(--ink); }
+.ed .pasted-file .d { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .pasted-more { flex: none; margin-left: auto; }
+.ed .pasted .res .pasted-line { flex: none; min-width: calc(56px * var(--text-scale)); color: var(--muted); font-size: var(--fs-meta); }
+.ed .pasted .res .n { flex: 1 1 auto; }
+.ed .pasted-notes, .ed .pasted-wait, .ed .pasted-go p { margin: 0; font-size: var(--fs-meta); color: var(--muted); }
+.ed .pasted-notes { padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); flex: none; }
+.ed .pasted-wait { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3); }
+.ed .pasted-ask { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); min-height: 0; }
+.ed .pasted-ask textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: calc(96px * var(--text-scale)); padding: var(--sp-2); font-family: var(--mono); font-size: var(--fs-meta); }
+.ed .pasted-go { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.ed .pasted-go button { flex: none; }
+@media (forced-colors: active) { .ed .pasted .res[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
+/* In the status bar: what the text says of the place gives way first, never the arrows and the way out. */
+.ed .status .sb.ed-places { flex: 0 1 auto; min-width: 0; }
+.ed .ed-places .ed-lastrun-next { min-width: 0; max-width: calc(360px * var(--text-scale)); }
+.ed .ed-places .ed-lastrun-next span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .ed-places svg { flex: none; }
+@media (max-width: 760px) { .ed .status:has(.ed-places) .sb:is(.lines, .pick, .lang) { display: none; } }

@@ -54,6 +54,10 @@ export interface TermSettings {
   labsScripts: boolean;
   /** Labs: Say what you want done, and what went wrong (sayit/). A command from plain words, and plain words for a failure; put at the prompt, never run. */
   labsSayIt: boolean;
+  /** Labs: Run again when you save (repeatLab.tsx). */
+  labsRepeat: boolean;
+  /** Labs: Save a session as a note (sessionNote.ts, sessionNoteLab.tsx). The commands and output the person keeps go to Notes, which saves on a press there. */
+  labsSessionNote: boolean;
   /** Ask the host to load its hooks into zsh, bash and fish, so commands (and coding agents) are noticed without prompt setup. */
   shellIntegration: boolean;
   /** Show coding agents running in sessions. Off: the host's `agent` is ignored everywhere. */
@@ -101,6 +105,8 @@ export const DEFAULTS: TermSettings = {
   labsSetups: false,
   labsScripts: false,
   labsSayIt: false,
+  labsRepeat: false,
+  labsSessionNote: false,
   shellIntegration: true,
   agentDetect: true,
   agentNotifyWaiting: true,
@@ -205,6 +211,8 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsSetups: typeof r.labsSetups === "boolean" ? r.labsSetups : DEFAULTS.labsSetups,
     labsScripts: typeof r.labsScripts === "boolean" ? r.labsScripts : DEFAULTS.labsScripts,
     labsSayIt: typeof r.labsSayIt === "boolean" ? r.labsSayIt : DEFAULTS.labsSayIt,
+    labsRepeat: typeof r.labsRepeat === "boolean" ? r.labsRepeat : DEFAULTS.labsRepeat,
+    labsSessionNote: typeof r.labsSessionNote === "boolean" ? r.labsSessionNote : DEFAULTS.labsSessionNote,
     shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,
     agentDetect: typeof r.agentDetect === "boolean" ? r.agentDetect : DEFAULTS.agentDetect,
     agentNotifyWaiting: typeof r.agentNotifyWaiting === "boolean" ? r.agentNotifyWaiting : DEFAULTS.agentNotifyWaiting,

@@ -1,0 +1,80 @@
+// @vitest-environment happy-dom
+// Words that become a note, a task or an event from Voice: typed here, or said and kept. No microphone, speech model or Agent is needed.
+import { render } from "preact";
+import { useState } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { AskResult } from "../src/core/ownCalls";
+
+const h = vi.hoisted(() => ({ sent: [] as { intent: string; data: Record<string, unknown> }[], answer: { ok: true } as Record<string, unknown> }));
+vi.mock("@mini/sdk", async (real) => ({ ...(await real<typeof import("@mini/sdk")>()), mini: { intents: { send: async (r: never) => { h.sent.push(r); return h.answer; } } } }));
+const { KeepAs, WriteDown } = await import("../src/ui/WriteDown");
+
+let root: HTMLElement, asked: string[], result: AskResult | undefined;
+const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
+const flush = async () => { for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve(); }); };
+function Typed({ agent = true }: { agent?: boolean }) {
+  const [d, set] = useState({ text: "", last: "ask" as const } as Parameters<typeof WriteDown>[0]["draft"]);
+  return <WriteDown draft={d} setDraft={set} agent={agent} who="the Agent" ask={async (t) => { asked.push(t); return result; }} />;
+}
+const show = async (el: preact.ComponentChild) => { await act(() => render(el, root)); await flush(); };
+const box = () => must(root.querySelector("textarea"));
+const type = async (t: string) => { await act(() => { box().value = t; box().dispatchEvent(new Event("input", { bubbles: true })); }); await flush(); };
+const key = async (k: string) => { await act(() => { box().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await flush(); };
+const press = async (name: string) => { await act(() => { must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith(name))).click(); }); await flush(); };
+const buttons = () => [...root.querySelectorAll("button")].map((b) => b.textContent);
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 9, 30) }); root = document.createElement("div"); document.body.append(root); h.sent = []; h.answer = { ok: true }; asked = []; result = { sent: true }; });
+afterEach(async () => { await act(() => render(null, root)); root.remove(); vi.useRealTimers(); });
+
+it("asks for a question, makes an event of a day, and says beforehand what Enter does", async () => {
+  await show(<Typed />);
+  expect(buttons()).toEqual([]);
+  await type("What did I say about the rota?");
+  expect(root.querySelector(".wd-hint")?.textContent).toContain("Enter asks the Agent");
+  await key("Enter");
+  expect(asked).toEqual(["What did I say about the rota?"]);
+  expect(box().value).toBe(""); expect(root.querySelector(".wd-said")?.textContent).toBe("Sent to the Agent.");
+  await type("Dentist tomorrow at 10");
+  expect(root.querySelector(".wd-hint")?.textContent).toMatch(/Enter makes an event on .*25/);
+  await key("Enter");
+  expect(h.sent).toEqual([{ intent: "create.event", data: { title: "Dentist tomorrow at 10", start: "2026-12-25T10:00" } }]);
+});
+
+it("goes to the next place with the Down key, and any place on its button", async () => {
+  await show(<Typed />); await type("Buy milk");
+  box().setSelectionRange(8, 8); await key("ArrowDown"); await key("ArrowDown"); await key("Enter");
+  expect(h.sent).toEqual([{ intent: "create.task", data: { title: "Buy milk" } }]);
+  await type("The door code changed"); await press("Note");
+  expect(h.sent[1]).toEqual({ intent: "create.note", data: { text: "The door code changed" } });
+  // The last place is where the next plain line goes.
+  await type("Bring the ladder");
+  expect(root.querySelector(".wd-hint")?.textContent).toContain("Enter makes a note");
+});
+
+it("keeps the words when nothing took them, and does not offer that place again by itself", async () => {
+  await show(<Typed agent={false} />); await type("Dentist tomorrow at 10");
+  expect(buttons()).toEqual(["Note", "Task", "Event"]);
+  h.answer = { ok: false, status: "none" }; await key("Enter");
+  expect(root.querySelector(".wd-said")?.textContent).toBe("No app here takes events. Your words are still here.");
+  expect(box().value).toBe("Dentist tomorrow at 10");
+  expect(root.querySelector(".wd-hint")?.textContent).toMatch(/Enter makes a task, due/);
+  h.answer = { ok: false, status: "cancelled" }; await key("Enter");
+  expect(box().value).toBe("Dentist tomorrow at 10"); expect(root.querySelector(".wd-said")?.textContent).toBe("");
+});
+
+it("says why the Agent did not get it", async () => {
+  result = { sent: false, reason: "busy" };
+  await show(<Typed />); await type("What time is it?"); await key("Enter");
+  expect(root.textContent).toContain("Voice is in the middle of something."); expect(box().value).toBe("What time is it?");
+});
+
+it("keeps something that was said, all of it, with what it reads like first", async () => {
+  await show(<KeepAs text="Call the plumber on Monday" words={async () => "Call the plumber on Monday about the sink"} />);
+  expect(buttons()[0]).toMatch(/^Event.*28/);
+  await press("Keep as a task");
+  expect(h.sent).toEqual([{ intent: "create.task", data: { title: "Call the plumber on Monday about the sink", due: "2026-12-28" } }]);
+  expect(buttons()).toEqual([]); expect(root.textContent).toContain("Made a task from it.");
+  await show(<KeepAs text="Something else" />);
+  expect(buttons()).toEqual(["Note", "Task", "Event"]);
+});

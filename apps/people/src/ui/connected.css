@@ -1,0 +1,14 @@
+/* Who belongs together with someone (Connected.tsx): one quiet row on the page, and the picker, which is drawn in the overlay
+   outside the app's own element. */
+.pp-linked { display: grid; gap: var(--sp-15); }
+.pp-linked .mini-chips > .btn { color: var(--muted); }
+
+.pp-linked-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); padding: var(--sp-2); font-family: var(--font); line-height: var(--lh); }
+.pp-linked-form p { margin: 0; overflow-wrap: anywhere; }
+.pp-linked-ask > b { font-weight: var(--fw-semibold); }
+.pp-linked-rows { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style-type: ""; }
+.pp-linked-rows button { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--hit-lg); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.pp-linked-rows button:hover { background: var(--hover); }
+.pp-linked-rows button:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(-1 * var(--bw-strong)); }
+.pp-linked-new { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--muted); }
+.pp-linked-acts { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }

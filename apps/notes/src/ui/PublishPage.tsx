@@ -5,6 +5,9 @@ import { Button, Dialog, ErrorNote, Spinner, ago } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { pageView, publishNote, readPageRecord, takeDownNote, textMark, type PageDeps, type PageRecord } from "../orgPage";
 
+/** `ago` in the middle of a sentence: "just now" and "yesterday" are not names. */
+const when = (at: number): string => ago(at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
+
 export interface PublishTarget { id: string; title: string; text: string; org: string; workspace: string | undefined }
 
 const hostDeps = (): PageDeps => ({
@@ -26,22 +29,23 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
     return () => { live.current = false; };
   }, [note.id, note.org]);
 
-  const act = async (what: "publish" | "takeDown", run: () => Promise<void>, said: string) => {
+  /** `run` answers the page as it now is: then the dialog stays and says so, with the page one press away. */
+  const act = async (what: "publish" | "takeDown", run: () => Promise<PageRecord | void>, said: string) => {
     if (busy) return;
     // The note was read where the dialog opened: nothing is published from another workspace than the one on screen.
     if (mini.context?.workspace !== note.workspace || mini.context?.org !== note.org) { onClose(); return; }
     setBusy(what); setProblem("");
     try {
-      await run();
+      const now = await run();
       announce(said);
-      if (live.current) onClose();
+      if (live.current && now) setWas(now); else if (live.current) onClose();
     } catch (e) {
       if (live.current) setProblem((e as Error).message);
     } finally {
       if (live.current) { setBusy(null); setWaiting(false); }
     }
   };
-  const publish = () => act("publish", async () => { await publishNote(deps, note, note.org, was ?? null, setWaiting); }, was ? "The page is up to date." : "Published to your organisation.");
+  const publish = () => act("publish", () => publishNote(deps, note, note.org, was ?? null, setWaiting), was ? "The page is up to date." : "Published to your organisation.");
   const takeDown = () => act("takeDown", async () => { if (was) await takeDownNote(deps, note.id, was, setWaiting); }, "The page was taken down.");
   const changed = !!was && was.text !== textMark(note.text);
 
@@ -57,7 +61,7 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
         <Button kind="primary" icon="org" busy={busy === "publish"} disabled={!!busy || was === undefined || !note.text.trim()} onClick={() => void publish()}>Publish</Button>
       </>}>
       <p class="publish-says">{was
-        ? changed ? `Published ${ago(was.at)}. The note has changed since; the page has not.` : `Published ${ago(was.at)}. The page says what this note says.`
+        ? changed ? `Published ${when(was.at)}. The note has changed since; the page has not.` : `Published ${when(was.at)}. The page says what this note says.`
         : "Everyone in your organisation will be able to read it. Later changes to this note stay here until you publish them."}</p>
       {!was && <p class="muted">Only you or an administrator can change the page or take it down.</p>}
       {waiting && <p class="publish-wait" role="status"><Spinner color="currentColor" /> Waiting for your OK in Requests.</p>}

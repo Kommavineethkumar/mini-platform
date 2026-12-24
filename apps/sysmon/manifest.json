@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.sysmon",
   "name": "System Monitor",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. It only ever looks at Mini, never at your other programs.",
   "icon": "icon.svg",
@@ -96,7 +96,7 @@
       "preview": { "kind": "chart", "glance": { "text": "CPU 4%", "icon": "cpu" }, "chart": "area", "title": "System use", "subtitle": "Running smoothly · 612 MB memory · 1.2 GB on disk", "value": 4, "unit": "%", "caption": "Running smoothly", "series": [{ "name": "Processor use", "points": [["10:00", 2], ["10:01", 5], ["10:02", 3], ["10:03", 8], ["10:04", 4]] }], "footer": { "text": "Free up 380 MB of disk", "open": { "app": "dev.mini.sysmon", "view": "diagnostics", "params": { "show": "caches" } } } } },
     { "id": "groups", "title": "Memory use", "description": "The parts of Mini that use the most memory", "action": "sysmon.widget.groups.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 30,
       "placements": ["sidebar", "dashboard"], "needs": ["host.metrics"],
-      "preview": { "kind": "list", "title": "Memory use", "subtitle": "612 MB of memory in all", "items": [{ "title": "Agent", "subtitle": "3% processor", "badge": "210 MB" }, { "title": "Browser", "subtitle": "1% processor", "badge": "180 MB" }, { "title": "Mini", "subtitle": "0% processor", "badge": "95 MB" }] } }
+      "preview": { "kind": "list", "title": "Memory use", "value": "612", "unit": "MB in use", "items": [{ "title": "Agent", "subtitle": "3% processor", "badge": "210 MB", "icon": "cpu" }, { "title": "Browser", "subtitle": "1% processor", "badge": "180 MB", "icon": "cpu" }, { "title": "Mini", "subtitle": "0% processor", "badge": "95 MB", "icon": "cpu" }] } }
   ],
   "surfaces": [
     { "id": "diagnostics", "type": "settings-page", "title": "Diagnostics", "description": "Live charts, disk use and the support report, in Settings.", "view": "diagnostics", "section": "diagnostics", "defaultOn": true, "privacy": "public", "needs": ["host.metrics:manage"] }

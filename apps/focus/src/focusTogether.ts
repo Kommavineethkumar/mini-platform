@@ -12,6 +12,7 @@
 // Nothing starts by itself. A person's own Focus takes their entries away once the plan is over (KEEP_MS).
 import { cleanName } from "./inFocus";
 import { BLOCK_MAX, BLOCK_MIN } from "./moreTime";
+import type { News } from "./planCare";
 
 export const PLANS_ROOM = "focus-plans";
 const MINUTE = 60_000;
@@ -44,7 +45,7 @@ export interface PlanRow {
   words: string;
   /** The person looking is in. */
   me: boolean;
-  /** They were in before anybody else who still is. */
+  /** They were in before anybody else who still is. Of a plan that repeats: they plan it. */
   first: boolean;
   /** Their being in has not reached the workspace yet. */
   waiting: boolean;
@@ -59,8 +60,9 @@ export type MyPart = "every" | "once" | "skipped" | "none";
 export interface PlanSeries {
   /** Its entry. */
   id: string;
-  /** Who planned it, and their name. */
+  /** Who planned it first. */
   of: string;
+  /** The name of who plans it now. */
   planner: string;
   /** The day this time is named by, where it was planned. */
   date: string;
@@ -73,6 +75,14 @@ export interface PlanSeries {
   skipped: { date: string; start: number }[];
   /** No more days can be left out now. */
   full: boolean;
+  /** How many changes it has had. */
+  turn: number;
+  /** Everyone else who is in, this time or another. */
+  people: { id: string; name: string }[];
+  /** The person looking may have the plan: whoever plans it is not in it any more, or was given it by them. */
+  take?: "out" | "back";
+  /** What changed since they last said something of it. `may`: they can say that they have read it. `out`: they were in on a day that it no longer has. */
+  news?: News & { may: boolean; out: boolean };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

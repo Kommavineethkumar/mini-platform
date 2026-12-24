@@ -3,12 +3,15 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
+import { entryProblem, morningOf as teamMorning, ROOM, type Value } from "./equipment";
 import { comingWidget, findScreen } from "./glances";
 import { insuranceList, type InsuranceList } from "./insurance";
 import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
 import { morningOf, readReminded, reminder } from "./reminder";
+import { readCopies, readHere } from "./teamCopy";
+import { type SharedList, sharedList, type TeamCopy } from "./teamGlance";
 import {
   compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
 } from "./thing";
@@ -42,6 +45,7 @@ export type Actions = {
   "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
   "belongings.kept.list.v1": { input: KeptListInput; output: KeptList };
   "belongings.remind.v1": { input: Record<string, never>; output: { sent: boolean; text?: string } };
+  "belongings.shared.v1": { input: { query?: string }; output: SharedList };
   "belongings.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
   "belongings.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
@@ -69,6 +73,10 @@ async function prefix(ctx: WorkerCtx, at: string): Promise<{ key: string; value:
 const readAll = async (ctx: WorkerCtx): Promise<Thing[]> => (await prefix(ctx, THING)).flatMap((e) => readThing(e.value) ?? []);
 
 /** The things that have a date or are lent, and how many there are in all. Most have neither, so a refresh costs next to nothing. */
+/** What the team in front shares, as this device last read it. */
+const sharedHere = (ctx: WorkerCtx, day: string) => readHere<Value>(ctx, ROOM, entryProblem, day);
+/** Beside the person's own things. A copy that can not be read must not take those away. */
+const besides = async (ctx: WorkerCtx, day: string): Promise<TeamCopy | null> => { const c = await sharedHere(ctx, day).catch(() => null); return c === "none" ? null : c; };
 async function dated(ctx: WorkerCtx, day: string): Promise<{ rows: ThingRow[]; have: number }> {
   const all = await prefix(ctx, THING);
   return { rows: all.flatMap(({ value }) => { const v = value as Partial<Thing> | null; return v && (v.loan || v.returns || v.warranty) ? readThing(v) ?? [] : []; }).map((t) => rowOf(t, day)), have: all.length };
@@ -322,7 +330,9 @@ export default defineWorker<Actions>({
   async "belongings.remind.v1"(_input, ctx) {
     if (ctx.actor.kind !== "app" || ctx.actor.appId !== APP || ctx.task) throw problem("Only Belongings itself can send its morning reminder.", "forbidden");
     if (!morningOf(ctx.settings).on) return { sent: false };
-    const day = today(), was = await get(ctx, REMINDED), due = reminder((await dated(ctx, day)).rows, readReminded(was), day);
+    // What the team's list says must not keep the person from hearing about their own things.
+    const day = today(), [was, { rows }, teams] = await Promise.all([get(ctx, REMINDED), dated(ctx, day), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
+    const due = reminder(rows, readReminded(was), day, teams.map((t) => teamMorning(t.entries, t.me, day)));
     if (!due) return { sent: false };
     await ctx.cap("storage.kv", "set", { key: REMINDED, value: due.told });
     // A notice that could not be shown was not said: the next run may.
@@ -330,13 +340,18 @@ export default defineWorker<Actions>({
     return { sent: true, text: due.text };
   },
 
+  async "belongings.shared.v1"(input, ctx) {
+    const day = today();
+    return sharedList(await sharedHere(ctx, day), typeof input?.query === "string" ? input.query : "", day);
+  },
+
   async "belongings.widget.coming.v1"(_input, ctx) {
-    const day = today(), { rows, have } = await dated(ctx, day);
-    return comingWidget(rows, have, day);
+    const day = today(), [{ rows, have }, team] = await Promise.all([dated(ctx, day), besides(ctx, day)]);
+    return comingWidget(rows, have, day, team);
   },
 
   async "belongings.launcher.find.v1"(input, ctx) {
-    const day = today(), [all, { code }] = await Promise.all([readAll(ctx), currencyIn(ctx)]);
-    return findScreen(all.map((t) => rowOf(t, day)), input?.query ?? "", day, code);
+    const day = today(), [all, { code }, team] = await Promise.all([readAll(ctx), currencyIn(ctx), besides(ctx, day)]);
+    return findScreen(all.map((t) => rowOf(t, day)), input?.query ?? "", day, code, team);
   },
 });

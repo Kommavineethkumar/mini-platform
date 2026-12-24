@@ -1,13 +1,13 @@
 // Excerpts leave the Reader (Labs, `labsStudy`): one card, a PDF's study or a set gathered from several PDFs, as a note, as
-// context for the Agent, or as Markdown to paste. Every quote keeps where it came from, so Notes and the Agent can open the PDF
+// context for the Agent, as stickies on a board, or as Markdown to paste. Every quote keeps where it came from, so Notes and the Agent can open the PDF
 // at it again (docs/design/sources.md). Nothing is saved here: a note goes through Notes' own capture sheet, where the person
 // presses Save, and the Agent's question is a draft they send. Pure: the view sends what these build.
-import { parseSource, type SourceRef } from "@mini/sdk";
-import { NOTES_APP } from "../notesHandoff";
+import { boardQuote, parseSource, type BoardNote, type BoardPutInput, type SourceRef } from "@mini/sdk";
+import { NOTES_APP, textWithWeb } from "../notesHandoff";
 import { mapOrder, oneLine, studyMap, type Excerpt, type MapBranch } from "./model";
 
 /** One PDF's excerpts as they are to be sent: under its chapters, in reading order. */
-export interface ShareDoc { title: string; path: string; chapters: { title: string; excerpts: Excerpt[] }[] }
+export interface ShareDoc { title: string; path: string; chapters: { title: string; excerpts: Excerpt[] }[]; /** The address on the web it came from, when known. */ web?: string }
 
 export const SHARE_LIMITS = {
   /** Notes takes a selection of quotes this long, and a whole text this long (its capture.ts); a little is left for its citation. */
@@ -29,9 +29,9 @@ export const excerptWords = (n: number): string => `${n} ${n === 1 ? "excerpt" :
 /** The title as a citation shows it: one line, with no bracket that would read as a link. */
 const plainTitle = (t: string): string => oneLine(t).replace(/\[/g, "(").replace(/\]/g, ")");
 /** The line Notes writes under a quote from a PDF (its capture.ts `docCitation`), which it reads back to open the passage. */
-export const sourceLine = (d: { title: string; path: string }, page: number): string => {
+export const sourceLine = (d: { title: string; path: string; web?: string }, page: number): string => {
   const title = plainTitle(d.title);
-  return `> — Source: ${[title && title !== d.path ? title : "", `${d.path}, page ${page}`, "via Reader"].filter(Boolean).join(" · ")}`;
+  return `> — Source: ${[title && title !== d.path ? title : "", d.web ?? "", `${d.path}, page ${page}`, "via Reader"].filter(Boolean).join(" · ")}`;
 };
 /** The passage as one quote. Words that would read as a source line are put in quotation marks, so a PDF cannot forge one. */
 const quoteLine = (q: string): string => { const s = oneLine(q); return `> ${/^[—–-]+\s*source:/i.test(s) ? `“${s}”` : s}`; };
@@ -82,10 +82,10 @@ export function notesCapture(docs: readonly ShareDoc[]): { target: NotesTarget; 
   const to = (capture: Record<string, unknown>): NotesTarget => ({ app: NOTES_APP, view: "capture", slot: "pane", params: { capture: { app: "Reader", ...capture } } });
   const title = (docs.length > 1 ? `Excerpts from ${docs.length} PDFs` : oneLine(first.title) || first.path).slice(0, 300);
   const only = n === 1 ? docs.flatMap(all)[0] : undefined;
-  if (only) return { target: to({ title, selection: cardText(only), quoted: true, path: first.path, page: only.page, prefer: "clip" }), left: 0 };
+  if (only) return { target: to({ title, selection: cardText(only), quoted: true, path: first.path, page: only.page, ...(first.web ? { web: first.web } : {}), prefer: "clip" }), left: 0 };
   const md = markdown(docs, (d, e) => `\n\n${sourceLine(d, e.page)}`, SHARE_LIMITS.note);
   // The whole set is about one PDF, or about none in particular.
-  const about = docs.length === 1 ? { path: first.path } : {};
+  const about = docs.length === 1 ? { path: first.path, ...(first.web ? { web: first.web } : {}) } : {};
   // Notes keeps a selection already written as quotes as it is, up to its limit for one; a longer set goes as the whole text.
   const body = md.text.length <= SHARE_LIMITS.quotes ? { selection: md.text, quoted: true, prefer: "clip" } : { text: md.text, prefer: "page" };
   return { target: to({ title, ...body, ...about }), left: md.left };
@@ -107,13 +107,30 @@ export function agentAsk(docs: readonly ShareDoc[]): { intent: "ask.agent"; data
   };
   if (only) {
     const text = only.note ? `${only.quote}\n\nMy own words on it: ${only.note}` : only.quote;
-    return { intent: "ask.agent", data: { prompt: `Explain this passage from “${first.title}” (page ${only.page}).`, attachments: [{ kind: "text", title: `${first.title}, p. ${only.page}`, text, ...from(first, only.page, only.quote) }] }, left: 0 };
+    return { intent: "ask.agent", data: { prompt: `Explain this passage from “${first.title}” (page ${only.page}).`, attachments: [{ kind: "text", title: `${first.title}, p. ${only.page}`, text: textWithWeb(text, first.web), ...from(first, only.page, only.quote) }] }, left: 0 };
   }
   const separate = docs.length <= SHARE_LIMITS.attachments ? docs : docs.slice(0, SHARE_LIMITS.attachments - 1), rest = docs.slice(separate.length);
   let left = 0;
   const body = (ds: readonly ShareDoc[]) => { const md = markdown(ds, (d, e) => `\n>\n> — ${plainTitle(d.title)}, p. ${e.page}`, SHARE_LIMITS.attachment); left += md.left; return md.text; };
-  const attachments: Attachment[] = separate.map((d) => ({ kind: "text", title: `Excerpts from ${d.title}`, text: body([d]), ...from(d) }));
+  const attachments: Attachment[] = separate.map((d) => ({ kind: "text", title: `Excerpts from ${d.title}`, text: textWithWeb(body([d]), d.web), ...from(d) }));
   if (rest.length) attachments.push({ kind: "text", title: `Excerpts from ${rest.length} more PDFs`, text: body(rest) });
   const what = docs.length === 1 ? `“${first.title}”` : `${docs.length} PDFs`;
   return { intent: "ask.agent", data: { prompt: `Sum up what these ${n} excerpts from ${what} say, and name the ${docs.length === 1 ? "page" : "PDF and page"} for each point.`, attachments }, left };
+}
+
+/**
+ * "Put on a board": a sticky for each excerpt, the person's own words first, with the PDF at its page as the source. One PDF
+ * has a group for each chapter; several have one each. Null with nothing to send.
+ */
+export function boardInput(docs: readonly ShareDoc[]): BoardPutInput | null {
+  const first = docs[0], n = countOf(docs);
+  if (!first || !n) return null;
+  const items = (d: ShareDoc, excerpts: readonly Excerpt[]): BoardNote[] => excerpts.map((e) => ({
+    text: boardQuote(e.quote, { before: e.note }), from: { kind: "document", path: d.path, page: e.page, title: oneLine(d.title), quote: e.quote },
+  }));
+  const name = (d: ShareDoc) => oneLine(d.title) || d.path.split(/[\\/]/).pop() || "PDF";
+  if (docs.length > 1) return { from: "reader", title: `Excerpts from ${docs.length} PDFs`, about: excerptWords(n), groups: docs.map((d) => ({ title: name(d), items: items(d, all(d)) })) };
+  const chapters = first.chapters.filter((c) => c.excerpts.length > 0);
+  const untitled = chapters.length > 1 ? "Before the first chapter" : name(first);
+  return { from: "reader", title: name(first), about: excerptWords(n), groups: chapters.map((c) => ({ title: oneLine(c.title) || untitled, items: items(first, c.excerpts) })) };
 }

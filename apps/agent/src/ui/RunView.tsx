@@ -38,6 +38,10 @@ import { TimeSplitStrip, useTimeSplit } from "./TimeSplit";
 import { CostWaterfall, useCostSplit } from "./CostSplit";
 import { AwayRecapCard, useAwayRecap } from "./AwayRecap";
 import { PlanTodoList, usePlanActual } from "./PlanActual";
+import { lazyModule } from "./lazy";
+
+const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
+const LazyBotStudioModal = lazyModule(() => import("./BotStudio").then((m) => m.BotStudioModal));
 
 function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -780,6 +784,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         <SaveRecipe key={run.id} c={c} run={run} live={live} />
         <PlaybookRunPanel key={`pb-${run.id}`} c={c} run={run} />
       </aside>
-    </div></div>
+    </div>
+      {s.diagnose && <LazyDiagnose c={c} s={s} />}
+      {s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
+    </div>
   );
 }

@@ -7,8 +7,8 @@ import { type FileEntry, pinnable } from "./place";
 export interface OpenFile { path: string; name: string; dirty: boolean }
 export type FileRow = Omit<FileEntry, "lastActiveAt"> & { lastActiveAt?: number; state?: { active?: boolean; unread?: boolean }; ownerInstance?: string };
 
-/** The menu of a file that is open: Close. The id is the Editor's own (`openRowAction`). */
-export const CLOSE_FILE = "closeFile";
+/** The menu of a file that is open: Close. The id says the row is something open, so Mini gives it a × (CONTRACT § 3.4). */
+export const CLOSE_FILE = "close";
 
 /** Pinned files first, as they were, then the other open ones in the order of the tabs. A draft with no file yet has no row. */
 export function fileRows(pins: readonly FileEntry[], open: readonly OpenFile[], active: string | null, me: string): FileRow[] {

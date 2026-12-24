@@ -1,12 +1,13 @@
 // `coding.lastrun` v1 (docs/INTEGRATION.md): the last command in a terminal whose output named places in files, so an editor can
-// mark them in the code. A frame link relayed by the shell: Terminal provides, the Editor consumes, and Terminal follows its
-// sessions for it only while a consumer is there.
+// mark them in the code, and the Agent can offer to add it to a message. A frame link relayed by the shell: Terminal provides, the
+// Editor and the Agent consume, and Terminal follows its sessions for it only while a consumer is there.
 //
 //   // the provider (Terminal)
 //   link.publish(fitLastRun(run));
 //   // the consumer (the Editor)
 //   link.on("state", (v) => show(parseLastRun(v)));
 //   const said = parseLastRunAnswer(await link.call(LAST_RUN_AGAIN, { id: run.id }));
+//   const words = parseLastRunWords(await link.call(LAST_RUN_READ, { id: run.id }));   // since 1.1.0, for the Agent
 //
 // `again` never runs anything. An app's word is not the person's press (terminal.last.run.v1 refuses it too), so the provider
 // brings that session forward with the command at its empty prompt, and the person's own Enter runs it. It takes nothing but the
@@ -14,10 +15,13 @@
 import { LINK_LIMITS } from "./link";
 
 export const LAST_RUN_LINK = "coding.lastrun";
-export const LAST_RUN_VERSION = "1.0.0";
+export const LAST_RUN_VERSION = "1.1.0";
 export const LAST_RUN_RANGE = "^1.0.0";
-/** The one call: put this run's command back at its prompt. */
+/** Put this run's command back at its prompt. */
 export const LAST_RUN_AGAIN = "again";
+/** Since 1.1.0: this run as the words "Ask the Agent about it" hands over (the command, its errors, the end of its output). */
+export const LAST_RUN_READ = "read";
+export const LAST_RUN_READ_RANGE = "^1.1.0";
 export const LAST_RUN_LIMITS = { problems: 40, words: 160, command: 300, path: 1000, count: 9999 } as const;
 /** Room for the frame around it, below the link's own limit. */
 const ROOM = LINK_LIMITS.stateChars - 200;
@@ -103,4 +107,14 @@ export type LastRunAnswer = { ok: true } | { ok: false; say: string };
 export function parseLastRunAnswer(v: unknown): LastRunAnswer {
   const a = rec(v);
   return a?.ok === true ? { ok: true } : { ok: false, say: text(a?.say, 300) || "Terminal could not do that. Run the command there" };
+}
+
+/** What `read` answers. `ran` is passed on as it came: the Agent checks it as it does one of a hand-off. */
+export type LastRunWords = { ok: true; title: string; text: string; ran?: unknown } | { ok: false; say: string };
+export const LAST_RUN_TEXT = 40_000;
+export function parseLastRunWords(v: unknown): LastRunWords {
+  const a = rec(v);
+  return a?.ok === true && typeof a.text === "string" && a.text.trim()
+    ? { ok: true, title: text(a.title, 80)?.trim() || "Terminal", text: a.text.slice(0, LAST_RUN_TEXT), ...(a.ran === undefined ? {} : { ran: a.ran }) }
+    : { ok: false, say: text(a?.say, 300) || "Terminal could not read that command" };
 }

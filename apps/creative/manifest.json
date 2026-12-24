@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.13.0",
+  "version": "0.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a local workspace it stays on this device.",
+  "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
   "category": "productivity",
   "kind": "app",
@@ -25,6 +25,10 @@
       "default": "full-page"
     }
   ],
+  "intents": [
+    { "intent": "share.text", "title": "Start a session about this", "view": "main" },
+    { "intent": "share.url", "title": "Start a session about this", "view": "main" }
+  ],
   "capabilities": [
     {
       "id": "storage.kv",
@@ -41,10 +45,13 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap. Read only.",
+      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
       "actions": [
         "schedule.live.upcoming.v1",
-        "teamboard.work.tasks.v1"
+        "teamboard.work.tasks.v1",
+        "teamboard.tasks.list.v1",
+        "teamboard.project.people.v1",
+        "teamboard.task.create.v1"
       ]
     }
   ],

@@ -18,7 +18,7 @@ const rest = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rawRoom = (m: Mini) => m.collab.room("shared-commands", { scope: "team" });
 
 describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", () => {
-  it("share, reply and stop in one room, each only as themselves", async () => {
+  it("share and stop in one room, each only as themselves", async () => {
     const t = await team({ people: PEOPLE, apps: [APP] });
     const rooms: { close(): void }[] = [];
     try {
@@ -37,12 +37,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       for (const r of [k, v]) expect(await has(r, "Sam's share", () => true)).toMatchObject({ by: "Sam", mine: false, command: "pnpm test", output: "ok[31m red", run: { exit: 1, took: 4200 }, note: "What is it?" });
       expect([s, k, v].map((r) => r.canWrite())).toEqual([true, true, false]);
 
-      // Two replies in one moment are both kept. A viewer writes neither a reply nor a share.
-      const { id } = first(s);
-      await Promise.all([k.reply(id, "Try with sudo -E"), s.reply(id, "It fails there too")]);
-      for (const r of [s, k, v]) await has(r, "both replies", (x) => x.replies.length === 2);
-      for (const no of [() => v.reply(id, "me"), () => v.share(what())]) await expect(no()).rejects.toThrow("You can read what is shared here, but not add to it");
-      // ... and the Portal says so too, not only this app.
+      // A viewer shares nothing, and the Portal says so too, not only this app.
+      await expect(v.share(what())).rejects.toThrow("You can read what is shared here, but not add to it");
       await expect(held.update(`s~viewer0000~${t.of("Vic").id}`, { v: 1 })).rejects.toThrow();
 
       // A changed app that writes under a teammate's name, or in place of what they shared.
@@ -52,6 +48,16 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await has(s, "Kim's own", (x) => x.command === "true");
       for (const r of [s, k, v]) expect(r.list().map((x) => x.command)).not.toContain("rm -rf /");
       await changed.remove(`s~forged0000~${t.of("Sam").id}`);
+
+      // A reply from an older Terminal shows nowhere, and goes when who wrote it shares again.
+      await changed.update(`r~old0000000~${t.of("Kim").id}`, { v: 1, kind: "reply", by: "Kim", at: Date.now(), to: first(s).key.slice(2), text: "from before" });
+      await until("the old reply at the Portal", () => JSON.stringify(held.entries()).includes("from before"));
+      // What was written after it is at Kim's, so it is too.
+      await changed.update(`s~honest0000~${t.of("Kim").id}`, { ...forged, command: "false" });
+      await has(k, "what came after the old reply", (x) => x.command === "false");
+      await k.share(what({ command: "kim's" }));
+      await until("the old reply to be gone", () => !JSON.stringify(held.entries()).includes("from before"));
+      for (const x of k.list()) if (x.mine && x.command === "kim's") await k.stop(x.key);
       await k.stop(`s~honest0000~${t.of("Kim").id}`);
 
       // A long one fits, and one more than a person may keep takes the place of their oldest.
@@ -74,14 +80,15 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
     } finally { for (const r of rooms) r.close(); await t.end(); }
   }, 120_000);
 
-  it("Sam shares what he sees and no more, Kim answers and puts it at her prompt, Vic only reads", async () => {
+  it("Sam shares what he sees and no more, Kim puts it at her prompt, Vic opens it from a link and only reads", async () => {
     const dir = mkdtempSync(join(tmpdir(), "mini-terminal-ran-")), ran = join(dir, "ran");
     const t = await team({ people: PEOPLE, apps: [APP] });
-    let watch: { entries(): readonly { value: unknown }[]; close(): void } | undefined;
+    let watch: { close(): void } | undefined;
     try {
       const [ms, mk, mv] = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini, Mini];
       const held = await rawRoom(mv);
       watch = held;
+      const names = vi.spyOn(mk.shared, "show"), links = vi.spyOn(mv.shared, "onOpen");
       const sam = await pageOf(ms), kim = await pageOf(mk), vic = await pageOf(mv);
       for (const p of [sam, kim, vic]) await p.shell();
       expect(vic.button(/^Shared by your team/)).toBeUndefined(); // nothing to read yet, and nothing he could send
@@ -106,14 +113,13 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       expect(held.entries()[0]?.value).toMatchObject({ by: "Sam", command: `echo again > ${ran}`, output: "one\nthree", note: "Why does it end in an error?", run: { exit: 1 } });
       expect(JSON.stringify(held.entries())).not.toMatch(/abcdef|TOKEN|settings/);
 
-      // Kim sees that something is new, reads it, answers, and has it at her own prompt, where nothing runs.
+      // Kim sees that something is new, reads it, which names it to Mini, and has it at her own prompt, where nothing runs.
       await kim.press("Shared by your team, 1 new");
       await kim.press(/echo again/);
       const read = await until("Kim's dialog", () => dialog("Shared by Sam"));
       expect(read.textContent).toContain("Why does it end in an error?");
-      await write(read, "Reply", "The last part is false.");
-      await kim.press("Send reply");
-      await until("the reply", () => read.querySelector(".sharereplies")?.textContent?.includes("The last part is false."));
+      const item = names.mock.lastCall?.[0];
+      expect(item).toEqual({ key: held.entries()[0]?.id, title: `echo again > ${ran}`.slice(0, 80) + (`echo again > ${ran}`.length > 80 ? "…" : "") });
       await kim.press("Put at the prompt");
       await until("the command at Kim's prompt", async () => (await kim.screen()).includes("echo again"));
       await rest(700);
@@ -121,22 +127,144 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       expect((await kim.session())?.commandRunning).toBe(false);
       expect(await sam.screen()).not.toContain("echo again");
 
-      // Vic reads both, and is offered nothing to send.
-      await vic.press(/^Shared by your team/);
-      await vic.press(/echo again/);
+      expect(names.mock.lastCall?.[0]).toBeNull();
+
+      // Vic follows the link Mini makes of that key, and is offered nothing to send.
+      await acting(async () => { links.mock.lastCall?.[0](item?.key ?? ""); });
       const his = await until("Vic's dialog", () => dialog("Shared by Sam"));
-      await until("Kim's reply for Vic", () => his.textContent?.includes("The last part is false."));
+      expect(his.textContent).toContain("Why does it end in an error?");
       expect(his.querySelector("textarea")).toBeNull();
       expect(vic.button("Stop sharing")).toBeUndefined();
       expect(vic.button("Share the last command…")).toBeUndefined();
 
-      // Sam's list is still open: the answer is marked there. He stops sharing while Vic has it open.
-      await until("the answer on Sam's list", () => /echo again.*1 reply.*New/.test(sam.root.querySelector("[data-prow]")?.textContent ?? ""));
+      // Sam's list is still open. He stops sharing while Vic has it open.
       await sam.press(/echo again/);
       await sam.press("Stop sharing");
       await until("Vic to be told", () => dialog("Shared command")?.textContent?.includes("This is no longer shared"));
       await until("an empty list for Sam", () => sam.root.textContent?.includes("Nothing shared yet"));
       await until("the Portal to hold it no more", () => !JSON.stringify(held.entries()).includes("echo again"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
+  it("Sam shares one of his snippets, and Vic, who may only look, has it at his own prompt without it running", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-snip-")), ran = join(dir, "ran");
+    const t = await team({ people: ["Sam", { name: "Vic", role: "viewer" }], apps: [APP] });
+    let watch: { close(): void } | undefined;
+    try {
+      const [ms, mv] = await Promise.all(["Sam", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini];
+      const held = await rawRoom(mv);
+      watch = held;
+      await ms.kv.set("snippets/v1", [{ id: "s1", name: "Mark it", text: `echo {{word}} > ${ran}`, run: true }, { id: "s2", name: "Mine alone", text: "ssh home", run: false }]);
+      const sam = await pageOf(ms), vic = await pageOf(mv);
+      for (const p of [sam, vic]) await p.shell();
+      const open = async (p: Page) => { await p.press("More"); await p.press(/^Snippets…/); await until("the list", () => p.root.querySelector(".snippick [role=option]")); };
+      const row = (p: Page, words: string) => [...p.root.querySelectorAll<HTMLElement>(".snippick [role=option]")].find((r) => r.textContent?.includes(words));
+
+      await open(sam);
+      expect(row(sam, "Mark it")?.textContent).toContain("runs");
+      await sam.press("Share…");
+      const box = await until("Sam's dialog", () => dialog("Share this snippet"));
+      expect(field(box, "Command").value).toBe(`echo {{word}} > ${ran}`);
+      await rest(500);
+      expect(held.entries()).toEqual([]);
+      await sam.press("Share with Studio");
+      await until("the snippet", () => held.entries().length === 1);
+      expect(held.entries()[0]?.value).toEqual({ v: 1, kind: "snippet", by: "Sam", at: expect.any(Number), name: "Mark it", text: `echo {{word}} > ${ran}` });
+
+      await open(vic);
+      const his = await until("Sam's snippet for Vic", () => row(vic, "by Sam"));
+      expect(his.textContent).not.toMatch(/runs|Share|Change/);
+      await acting(async () => { his.click(); });
+      const word = await until("the part to fill in", () => vic.root.querySelector<HTMLInputElement>(".snipform input"));
+      await acting(async () => { word.value = "hello"; word.dispatchEvent(new Event("input", { bubbles: true })); });
+      await vic.press("Insert");
+      await until("the command at Vic's prompt", async () => (await vic.screen()).includes("echo hello >"));
+      await rest(700);
+      expect(existsSync(ran)).toBe(false);
+      expect(await sam.screen()).not.toContain("echo hello");
+      await vic.type("\r"); // his own Enter
+      await until("it to run", () => existsSync(ran));
+
+      await sam.press("Stop sharing");
+      await until("the Portal to hold it no more", () => !JSON.stringify(held.entries()).includes("Mark it"));
+      await vic.press("More");
+      await vic.press(/^Snippets…/);
+      await until("Vic's empty list", () => vic.root.querySelector(".snippick")?.textContent?.includes("No snippets yet"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
+  it("Sam writes a runbook, Kim follows it in her own terminal, and each sees what the other ticked", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-book-")), ran = join(dir, "ran");
+    const t = await team({ people: PEOPLE, apps: [APP] });
+    let watch: { close(): void } | undefined;
+    try {
+      const [ms, mk, mv] = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini, Mini];
+      const held = await rawRoom(mv);
+      watch = held;
+      const names = vi.spyOn(mk.shared, "show"), links = vi.spyOn(mv.shared, "onOpen");
+      const sam = await pageOf(ms), kim = await pageOf(mk), vic = await pageOf(mv);
+      for (const p of [sam, kim, vic]) await p.shell();
+      const steps = (p: Page) => [...p.root.querySelectorAll<HTMLElement>(".bookstep")];
+      const said = (p: Page, n: number) => steps(p)[n - 1]?.querySelector(".mini-check, .bookmark")?.textContent ?? "";
+      const tick = async (p: Page, n: number) => { const box = await until(`a box at step ${n}`, () => steps(p)[n - 1]?.querySelector<HTMLInputElement>("input")); await acting(async () => { box.click(); }); };
+
+      // Nothing leaves Sam's Mini while he writes.
+      await sam.press(/^Shared by your team/);
+      await sam.press("New runbook…");
+      const box = await until("Sam's dialog", () => dialog("New runbook"));
+      const type = async (e: HTMLInputElement | HTMLTextAreaElement | null | undefined, value: string) => acting(async () => { if (!e) throw new Error("no field"); e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); });
+      const at = (n: number, label: string) => box.querySelector<HTMLTextAreaElement>(`fieldset[aria-label="Step ${n}"] [aria-label="${label}"]`);
+      await type(box.querySelector("input"), "Restart the staging queue");
+      await type(at(1, "What to do"), "Stop the worker");
+      await type(at(1, "Command (optional)"), `echo stopped > ${ran}`);
+      await sam.press("Add a step");
+      await type(at(2, "What to do"), "Tell the channel");
+      await rest(500);
+      expect(held.entries()).toEqual([]);
+      await sam.press("Share with Studio");
+      await until("the runbook", () => held.entries().length === 1);
+      expect(held.entries()[0]?.value).toEqual({ v: 1, kind: "runbook", by: "Sam", at: expect.any(Number), title: "Restart the staging queue", steps: [{ id: expect.any(String), text: "Stop the worker", command: `echo stopped > ${ran}` }, { id: expect.any(String), text: "Tell the channel", command: "" }] });
+
+      // Kim opens it, which names it to Mini, and has the command at her own prompt. It waits for her Enter.
+      await kim.press("Shared by your team, 1 new");
+      await kim.press(/Restart the staging queue/);
+      await until("Kim's steps", () => steps(kim).length === 2);
+      expect(names.mock.lastCall?.[0]).toEqual({ key: held.entries()[0]?.id, title: "Restart the staging queue" });
+      expect(kim.root.textContent).not.toContain("Stop sharing");
+      await acting(async () => { [...kim.root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Put at the prompt: step 1")?.click(); });
+      await until("the command at Kim's prompt", async () => (await kim.screen()).includes("echo stopped"));
+      await rest(700);
+      expect(existsSync(ran)).toBe(false);
+      expect(await sam.screen()).not.toContain("echo stopped");
+      expect(held.entries()).toHaveLength(1);
+      await kim.type("\r");
+      await until("it to run", () => existsSync(ran));
+
+      // Each ticks a step, and all three see who did which.
+      await tick(kim, 1);
+      await until("Kim's tick for Sam", () => said(sam, 1).startsWith("Done: 1. Stop the workerKim, "));
+      await tick(sam, 2);
+      await until("Sam's tick for Kim", () => said(kim, 2).startsWith("Done: 2. Tell the channelSam, "));
+      const key = held.entries().find((e) => e.id.startsWith("b~"))?.id ?? "";
+      await acting(async () => { links.mock.lastCall?.[0](key); });
+      await until("both for Vic", () => vic.root.textContent?.includes("All done, 2 steps") && said(vic, 1).includes("Kim, "));
+      expect(steps(vic).flatMap((s) => [...s.querySelectorAll("input")])).toEqual([]);
+      expect(vic.button("Start over")).toBeUndefined();
+
+      // A changed app cannot tick as somebody else.
+      const changed = await rawRoom(mk), sams = held.entries().find((e) => e.id.startsWith("t~") && e.by === t.of("Sam").id), kims = held.entries().find((e) => e.id.startsWith("t~") && e.by === t.of("Kim").id);
+      if (!sams || !kims) throw new Error("no ticks");
+      const forged = kims.id.replace(t.of("Kim").id, t.of("Sam").id);
+      await changed.update(forged, sams.value);
+      await until("the forged tick at the Portal", () => held.entries().some((e) => e.id === forged));
+      expect(said(vic, 1)).not.toContain("Sam");
+      changed.close();
+
+      await sam.press("Start over");
+      await until("a fresh run-through for Kim", () => kim.root.textContent?.includes("0 of 2 done") && kim.root.textContent.includes("Started over by Sam"));
+      await sam.press("Stop sharing");
+      await until("Vic to be told", () => vic.root.textContent?.includes("This is no longer shared"));
+      await until("the Portal to hold the runbook no more", () => !JSON.stringify(held.entries()).includes("Stop the worker"));
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 });

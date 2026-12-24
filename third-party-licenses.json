@@ -9695,6 +9695,7 @@
         "apps/vault",
         "apps/voice",
         "ui/briefs",
+        "ui/bring",
         "ui/genui",
         "ui/kit",
         "ui/shell",
@@ -9764,6 +9765,7 @@
         "apps/vault",
         "apps/voice",
         "ui/briefs",
+        "ui/bring",
         "ui/genui",
         "ui/kit",
         "ui/shell",
@@ -9997,9 +9999,10 @@
         "windows"
       ],
       "usedBy": [
-        "apps/reader"
+        "apps/reader",
+        "ui/filetext"
       ],
-      "via": "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package",
+      "via": "vendored in apps/reader/vendor/pdfjs (pdf.js generic build, minified without other changes); shipped in the Reader app package and in the shell",
       "source": "vendored",
       "repository": "https://github.com/mozilla/pdf.js",
       "homepage": "https://mozilla.github.io/pdf.js/",
@@ -10064,6 +10067,7 @@
         "apps/vault",
         "apps/voice",
         "ui/briefs",
+        "ui/bring",
         "ui/genui",
         "ui/kit",
         "ui/shell",
@@ -10553,10 +10557,6 @@
     }
   ],
   "vendoredFiles": [
-    {
-      "file": "apps/browser/test-pages/player/film.webm",
-      "kind": "binary asset"
-    },
     {
       "file": "apps/reader/vendor/pdfjs/pdf.min.mjs",
       "kind": "vendored library"

@@ -4,6 +4,7 @@
 // pixels; otherwise the leading edge lands on the grid. Nothing here touches the document.
 
 import { gapSnap, nearSpans, NEAR_PX, type GapSnap } from "./gaps";
+import type { GroupStart } from "./groupResize";
 import { measureGuides } from "./measure";
 import { boxOf, topLevel, type ParentId, type Rect, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
@@ -57,7 +58,12 @@ export interface ResizeSnap extends SnapTargets {
   turned?: boolean;
   /** For a `turned` shape, how far it is turned on the canvas, its frames' turns counted: the way its own sides run. */
   rot?: number;
+  /** The upright shapes beside it, in the parent's space: a side also settles where it makes the shape as wide or as tall as one of them. */
+  others?: readonly Rect[];
 }
+
+/** How far outside a shape, in screen pixels, the mark that says its size sits. */
+const SIZE_OFF = 10;
 
 export interface Snapped { dx: number; dy: number; guides: Guide[] }
 
@@ -176,7 +182,44 @@ export function beginResize(layout: Layout, id: ShapeId, grid = GRID): ResizeSna
   const rect = { x: s.x, y: s.y, w: s.w, h: s.h };
   const parent = layout.tree.parents.get(id) ?? "root";
   if (s.rot) return { space: layout.space(parent), xs: [], ys: [], grid, rect, turned: true, rot: turnOf(layout.transform(id) ?? IDENTITY) };
-  return { ...collectTargets(layout, parent, new Set([id]), grid), rect };
+  return { ...collectTargets(layout, parent, new Set([id]), grid), rect, others: uprightSiblings(layout, parent, id) };
+}
+
+/** The boxes of the visible shapes beside `id` that are not turned: the ones whose width and height are what is seen. */
+function uprightSiblings(layout: Layout, parent: ParentId, id: ShapeId): Rect[] {
+  const out: Rect[] = [];
+  for (const o of layout.tree.children.get(parent) ?? []) {
+    const s = o === id || !layout.visible(o) ? undefined : boxOf(layout.doc, o);
+    if (s && !s.rot && s.w > 0 && s.h > 0) out.push({ x: s.x, y: s.y, w: s.w, h: s.h });
+  }
+  return out;
+}
+
+/** Of `others` with a side within `reach` of `size`, the one whose side is nearest it, and of those the one nearest `box`. */
+function sizeLike(others: readonly Rect[], box: Rect, side: "w" | "h", size: number, reach: number): Rect | null {
+  let best: Rect | null = null, off = Infinity, far = Infinity;
+  for (const o of others) {
+    const d = Math.abs(o[side] - size);
+    if (d > reach || d > off + EPS) continue;
+    const away = Math.hypot(o.x + o.w / 2 - box.x - box.w / 2, o.y + o.h / 2 - box.y - box.h / 2);
+    if (d < off - EPS || away < far) { best = o; off = d; far = away; }
+  }
+  return best;
+}
+
+/** The marks that say two shapes are as wide (under each) or as tall (to the right of each) as one another, drawn quietly. */
+function sizeGuides(space: Mat, boxes: readonly Rect[], side: "w" | "h", off: number): Guide[] {
+  return boxes.map((b) => {
+    const a = apply(space, side === "w" ? { x: b.x, y: b.y + b.h + off } : { x: b.x + b.w + off, y: b.y });
+    const z = apply(space, side === "w" ? { x: b.x + b.w, y: b.y + b.h + off } : { x: b.x + b.w + off, y: b.y + b.h });
+    return { x1: a.x, y1: a.y, x2: z.x, y2: z.y, gap: Math.round(b[side]), near: true };
+  });
+}
+
+/** Start snapping a resize of several shapes by the box round them, on the canvas, to the neighbours of every frame they sit in. */
+export function beginGroupResize(layout: Layout, group: GroupStart, grid = GRID): ResizeSnap {
+  const ids = group.boxes.map((b) => b.id);
+  return { ...collectWorldTargets(layout, new Set(ids.map((id) => layout.tree.parents.get(id) ?? "root")), new Set(ids), grid), rect: group.box };
 }
 
 /** The line nearest `v`, by binary search. */
@@ -192,14 +235,9 @@ function nearest(lines: readonly SnapLine[], v: number): SnapLine | undefined {
 }
 
 /**
- * How far to shift so one of `edges` meets a line (the smallest shift within `reach` wins), or, with no
- * line near, so `edges[0]` meets the grid.
+ * How far to shift so one of `edges` meets a line (the smallest shift within `reach` wins), or, with no line near, so
+ * `edges[0]` meets the grid; and whether it meets a neighbour's line (`line`) rather than the grid.
  */
-function shiftFor(edges: readonly number[], lines: readonly SnapLine[], reach: number, grid: number, mode: SnapMode): number {
-  return shiftOf(edges, lines, reach, grid, mode).d;
-}
-
-/** `shiftFor`, and whether the shift meets a neighbour's line (`line`) rather than the grid. */
 function shiftOf(edges: readonly number[], lines: readonly SnapLine[], reach: number, grid: number, mode: SnapMode): { d: number; line: boolean } {
   if (mode === "off") return { d: 0, line: false };
   if (mode === "all") {
@@ -317,9 +355,10 @@ function snapTurned(s: ResizeSnap, handle: Handle, dx: number, dy: number): Snap
 
 /**
  * Snap a resize by `handle`. `dx, dy` is the pointer's offset since the resize began; only the edges the
- * handle drags are snapped, so the opposite edges stay where they are.
+ * handle drags are snapped, so the opposite edges stay where they are. A neighbour's line comes first, then a neighbour's
+ * width or height (but not the one it began with, so a small change is not held back), then the grid; `free` says the sizes count, as only then is the size dragged out the one it gets.
  */
-export function snapResize(s: ResizeSnap, handle: Handle, dx: number, dy: number, zoom: number, mode: SnapMode = "all"): Snapped {
+export function snapResize(s: ResizeSnap, handle: Handle, dx: number, dy: number, zoom: number, mode: SnapMode = "all", free = true): Snapped {
   if (mode === "off") return { dx, dy, guides: [] };
   if (s.turned) return snapTurned(s, handle, dx, dy);
   const reach = SNAP_PX / zoom;
@@ -330,8 +369,12 @@ export function snapResize(s: ResizeSnap, handle: Handle, dx: number, dy: number
   dx = p.x; dy = p.y;
   const west = handle.includes("w"), east = handle.includes("e"), north = handle.includes("n"), south = handle.includes("s");
   const ex = west ? r.x + dx : r.x + r.w + dx, ey = north ? r.y + dy : r.y + r.h + dy;
-  const sx = west || east ? dx + shiftFor([ex], s.xs, reach, s.grid, mode) : dx;
-  const sy = north || south ? dy + shiftFor([ey], s.ys, reach, s.grid, mode) : dy;
+  const onX = west || east ? shiftOf([ex], s.xs, reach, s.grid, mode) : HELD, onY = north || south ? shiftOf([ey], s.ys, reach, s.grid, mode) : HELD;
+  const like = (side: "w" | "h", on: boolean, line: boolean, size: number) => (on && !line && free && mode === "all" && s.others?.length ? sizeLike(s.others.filter((o) => Math.abs(o[side] - r[side]) > EPS), r, side, size, reach) : null);
+  const w = west ? r.w - dx : r.w + dx, h = north ? r.h - dy : r.h + dy;
+  const asWide = like("w", west || east, onX.line, w), asTall = like("h", north || south, onY.line, h);
+  const sx = dx + (asWide ? (west ? w - asWide.w : asWide.w - w) : onX.d);
+  const sy = dy + (asTall ? (north ? h - asTall.h : asTall.h - h) : onY.d);
   const back = (guides: Guide[]): Snapped => {
     if (Math.abs(sx - p.x) < EPS && Math.abs(sy - p.y) < EPS) return { ...raw, guides };
     const d = applyLinear(s.space, { x: sx, y: sy });
@@ -342,6 +385,8 @@ export function snapResize(s: ResizeSnap, handle: Handle, dx: number, dy: number
   const ya = north ? r.y + sy : r.y, yb = south ? r.y + r.h + sy : r.y + r.h;
   const box = { x: Math.min(xa, xb), y: Math.min(ya, yb), w: Math.abs(xb - xa), h: Math.abs(yb - ya) };
   const guides = guidesFor(s, box, west ? [xa] : east ? [xb] : [], north ? [ya] : south ? [yb] : []);
+  if (asWide) guides.push(...sizeGuides(s.space, [box, asWide], "w", SIZE_OFF / zoom));
+  if (asTall) guides.push(...sizeGuides(s.space, [box, asTall], "h", SIZE_OFF / zoom));
   return back(guides);
 }
 
@@ -382,9 +427,9 @@ export function createSnapper(grid = GRID, gaps: () => boolean = () => false): S
         if (copy && move) { copied ??= withOriginal(move); return keep(snapMove(copied, dx, dy, zoom, mode, along)); }
         return move ? keep(snapMove(move, dx, dy, zoom, mode, along)) : { dx, dy };
       },
-      resize(id, handle, dx, dy) {
-        if (resize === undefined) resize = beginResize(layout, id, grid);
-        return resize ? keep(snapResize(resize, handle, dx, dy, zoom, mode)) : { dx, dy };
+      resize(id, handle, dx, dy, group, free) {
+        if (resize === undefined) resize = group ? beginGroupResize(layout, group, grid) : beginResize(layout, id, grid);
+        return resize ? keep(snapResize(resize, handle, dx, dy, zoom, mode, free)) : { dx, dy };
       },
     }),
     guides: () => guides,

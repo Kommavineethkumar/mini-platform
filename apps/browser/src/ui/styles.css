@@ -149,6 +149,12 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 
 .page-note { display: flex; align-items: center; justify-content: center; }
 /* Pre-mended: the three-part card over the page area (PageNotes.tsx FailedNote), scrolled when the pane is short. */
+/* An ordinary failure on two lines: what happened, then what to try; the engine's own words stay folded. */
+.pn-say { display: block; text-wrap: pretty; }
+.pn-say + .pn-say { margin-top: var(--sp-15); }
+.pn-why { margin-top: var(--sp-25); font-size: var(--fs-sm); }
+.pn-why > summary { cursor: pointer; width: fit-content; margin-inline: auto; }
+.pn-why > code { display: block; margin-top: var(--sp-1); overflow-wrap: anywhere; user-select: text; }
 .page-note.premended { padding: var(--sp-4); overflow: auto; }
 .page-note.premended > .mini-error-card { width: 100%; max-width: 520px; }
 
@@ -160,6 +166,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .quiet-toast button { flex: none; border: 0; background: transparent; color: inherit; font-weight: var(--fw-semibold); height: 24px; min-width: 24px; padding: 0 var(--sp-2); border-radius: var(--c-btn-r, 5px); }
 .quiet-toast button:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
 .br-note { flex: none; }
+.mini-banner.mini-offer { flex: none; border-block: var(--bw) solid var(--hair); } /* the offer under the page (TabsNoteOffer) */
 .agent-bar { flex: none; min-height: 44px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); background: color-mix(in srgb, var(--agent) 7%, var(--wash)); border-top: 1px solid color-mix(in srgb, var(--agent) 28%, var(--hair)); font-size: calc(12.5px * var(--text-scale)); line-height: 1.3; }
 .agent-bar.quiet { background: var(--fill); border-top-color: var(--hair); }
 .agent-bar .ab-mark { position: relative; flex: none; width: 24px; height: 24px; border-radius: var(--r-round); display: grid; place-items: center; color: var(--agent-ink); background: var(--agent-wash); }
@@ -272,6 +279,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 /* A row's own button starts where the row's words start; its padding hangs outside. */
 .btn.dl-do { margin-left: calc(-1 * var(--sp-2)); }
 .dl-sub.dl-warn, .dll-sub.dll-warn { color: var(--danger-ink); }
+.dl-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
 .dl-bar { height: 3px; border-radius: var(--r-2xs); background: var(--fill2); margin-top: 5px; overflow: hidden; }
 .dl-bar span { display: block; height: 100%; background: var(--progress); border-radius: var(--r-2xs); }
 .dl-bar:where(:not([aria-valuenow])) span { width: 40%; animation: omni-load 1.1s linear infinite; }
@@ -378,7 +386,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 :is(.hist-row, .dl-row, .bm-folder):is(:hover, :focus-within) .row-acts { opacity: 1; }
 /* While a row's menu is open the pointer is on the menu: the row stays lit, so it is clear which page the menu is for. */
 .hist-row:has(.row-acts [aria-expanded="true"]) { background: var(--c-row-hov-c, var(--hover)); }
-.hist-row .row-acts:has([aria-expanded="true"]) { opacity: 1; }
+:is(.hist-row, .dl-row) .row-acts:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none) { .row-acts { opacity: 1; } }
 /* Where rows take a pointer, the hidden controls of a page in History, a bookmark, a folder or a download keep no room for themselves: the name uses the
    whole row, and they arrive over its end on the row's own ground. */
@@ -465,7 +473,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .reader-table tbody tr:last-child td { border-bottom: 0; }
 .reader-table th { color: var(--reader-soft); font-weight: var(--fw-semibold); }
 .reader-table:has(+ .reader-table-acts) { margin-bottom: .25em; } /* style-ok: grows with the article size */
-.reader-table-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0 0 1.05em; } /* style-ok: grows with the article size */
+/* Mini's own buttons under the page's table: Mini's font, not the article's, and their icons start where the table does. */
+.reader-table-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0 0 1.05em calc(-1 * var(--sp-2)); font-family: var(--sans); } /* style-ok: grows with the article size */
 .reader :where(ul, ol) { margin: 0 0 1.05em; padding-left: 1.4em; line-height: 1.65; }
 /* Gathered highlights (Labs): marks in the article, the colour bar over a selection, and the rail beside the article. */
 .reader.gathered { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; container-type: inline-size; }

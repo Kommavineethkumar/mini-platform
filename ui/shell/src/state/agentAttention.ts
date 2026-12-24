@@ -10,6 +10,7 @@ import { api, decideShown } from "../api/client";
 import { playChime } from "./agentChime";
 import { inboxOpen } from "./inbox";
 import { columnSlots } from "./layout";
+import { appWords } from "./askWords";
 import { appById, eventTaps, failToast, islands, layout, openView, pendingRequests, readSetting, refreshRequests, titles, toast, windowAttended } from "./store";
 import { decideRefusal } from "./trustModel";
 import { stainLabOn } from "./stainLab";
@@ -18,7 +19,7 @@ import { voiceLive } from "./talkPointLive";
 
 // The same test as `agentApp` in the store, but over every installed app, not only the launchable ones.
 const isAgent = (appId: string) => appById.value.get(appId)?.manifest.category === "agent" || appId.split(".").pop() === "agent";
-const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
+const nameOf = appWords;
 
 /** The core setting behind Settings > Notifications > "Play a sound when an agent finishes". Off until the person turns it on. */
 export const FINISHED_SOUND_KEY = "agents.finishedSound";

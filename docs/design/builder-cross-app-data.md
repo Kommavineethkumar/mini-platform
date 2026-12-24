@@ -23,10 +23,28 @@ Nothing in Rust was changed.
 - **In the app:** `const out = await mini.use("notes.list.v1", { limit: 5 })`. `mini.use` is there only when the app's
   script calls it.
 - **The catalog** (`readCatalog`): from the host's list, only actions with `sideEffect: "none"` and
-  `handler: "worker"`, of a real app (not an MCP tool, not Builder's own), and not widget or kept-items plumbing.
+  `handler: "worker"`, of a real app (not an MCP tool, not Builder's own). Left out by general rules: what Mini's own
+  surfaces ask for (`*.launcher.*`, widgets, kept items), and what an action's own description closes to other apps
+  (Labs, diagnosis, "only for the person", "another app is refused", an answer for one app in particular). All of People,
+  Articles and Tests goes this way: their workers refuse, or give nothing to, any other app. An app that already reads
+  one of these keeps it.
 - **The planner** is shown the catalog (`catalogText`): how `mini.use` is called and one line per action with its input
-  fields and the shape it returns, the ones that match the request first, inside 1,200 tokens and 24 actions. So the
-  model names only actions that exist on this Mini.
+  fields and the shape it returns, inside 1,500 tokens and 24 actions. So the model names only actions that exist on
+  this Mini. Which ones, and in what order, is `rankFor` (`core/app/crossRank.ts`):
+  - Words are matched without their endings and without the words every request has ("show", "app", "list"). A word many
+    apps use counts less. The app's name and the id's words count most, then the title; the description and the answer's
+    fields never call an action up by one word alone, and neither do times and vague nouns ("today", "date", "text").
+  - A small lexicon of everyday words for each kind of data (task: to-do, board, kanban, overdue, …) finds whichever
+    installed app carries that kind in its name or ids. No app is assumed to be there.
+  - An app's plain way in (`*.list.v1` with nothing required) goes up; a read that needs an id, copies, Trash and
+    earlier versions go down. Each further action of one app counts less, so one app leaves room for the next.
+  - What scores far under the best match is left out, so most requests get two to seven lines.
+  - **A request that names nothing** ("a tip calculator") gives a new app's planner four plain ways in (Notes, Board,
+    Schedule, Files) in under 900 tokens. They are kept, not dropped, because the request may be in another language or in
+    words the lexicon lacks, and the planner reads those; the text says to use one only when the request is about what the
+    person keeps there. A change to an app gets no list then.
+- **Each line is bounded:** required inputs always stay, days are written as `YYYY-MM-DD`, and a long answer keeps its
+  lists and its useful fields (Schedule's was the longest).
 - **What an app uses** comes from the string literals in its script (`usedActions`), never from the model's header.
 - **Refused at build time** (`useProblems`, a repair turn, and the app is never kept while one remains): an id built
   from variables, an action that is not in the catalog (not installed, changes something, or needs a view open), more
@@ -40,16 +58,29 @@ Nothing in Rust was changed.
 - **Preview and smoke run:** no other app is reached. `mini.use` rejects at once with "Other apps' data shows once
   this app is installed in Mini.", which the app is told to catch and show as its empty state.
 
+## Verified on the real host
+
+`tools/e2e/builder-reads-apps.api.e2e.mjs` (no browser): an app is made by Builder's own modules from the actions
+`mini serve` lists, reviewed and installed, and its installed page runs in happy-dom with the token Mini gives a view.
+
+- It reads Notes, Board, Schedule and Files (also a csv file's rows) with no question after the install review, which
+  names exactly its actions.
+- The host refuses it a write, and a read its manifest does not name (`action_not_declared`).
+- When an app it reads is removed, that read fails in words and the other lists stand.
+- **Private events.** In a workspace of the person's own every event counts as "Only me", so a made app reads its time and
+  the title "A private event". Schedule's setting "Let Chat read my Only me events" is what opens the words, for other
+  apps too, though it speaks only of Chat.
+
 ## Not done, and what is not verified
 
-- **Not run against a real host.** Everything is tested with a stubbed Mini. That an app actor's call to another app's
-  `sideEffect: "none"` action is allowed without a further question, once the install is approved, is read from the
-  docs and `dispatch.rs`, not exercised.
+- **In Mini's window.** `tools/e2e/builder-reads-apps.e2e.mjs` (the sentence, Allow in the thread, Add to my Mini, the app
+  opened in light and dark) is written but has not been run: there was no browser on the machine it was written on.
 - **Changes to an app** are shown the actions the change's own words name (`catalogText(…, matchingOnly)`), and none when
   they name none, so "add my notes to this" can be made but "make it green" carries no list.
 - **The preview shows the empty state**, never the person's real data. Builder could read the data itself to fill the
   preview, but that would put the person's notes into unreviewed generated code, so it does not.
-- **Output shapes** are only as good as each action's `output` schema; many say just `{type: "object"}`.
+- **Output shapes** are only as good as each action's `output` schema. Files' reads and the Board's report say theirs now;
+  Capital, Check-ins and Focus still say little.
 - **The check is made when the app is built.** The ids in the code become the manifest. A draft whose html is changed
   by another path than the engine is not checked again by Builder; the host's own review and rules still apply.
 - **`core/app/platform.ts`** did not exist in this branch. The row for it is `CROSS_APP_PLATFORM_ROW` in
@@ -57,14 +88,17 @@ Nothing in Rust was changed.
 
 ## What would make it better in the platform
 
-- An `output` schema with real fields on the read actions people will want first (`notes.list.v1`,
-  `teamboard.tasks.list.v1`, schedule and files), since that is all the model knows of the answer.
+- An `output` schema with real fields on the reads that still have none (Capital, Check-ins, Focus), since that is all the
+  model knows of the answer.
+- A field in the manifest that says an action refuses other apps, in place of Builder reading that from its description.
+- Schedule's "Let Chat read my Only me events" named for what it does (other apps too), or a setting of its own for apps.
 - A `sample` the listing could carry per action (a few made-up rows in the right shape), so Builder's preview could
   show an app with data without reading anyone's.
 
 ## Code
 
-- `apps/builder/src/core/app/crossApp.ts` and `apps/builder/test/app-crossapp.test.ts`.
+- `apps/builder/src/core/app/crossApp.ts` and `apps/builder/test/app-crossapp.test.ts`; the order in
+  `core/app/crossRank.ts`, held against the shipped manifests by `apps/builder/test/app-crossapp-catalog.test.ts`.
 - Small additions in `core/app/runtime.ts`, `core/installedRuntime.ts`, `core/preview.ts`, `core/package.ts`,
   `core/generate.ts`, `core/app/engine.ts`, `core/app/prompt.ts` (`briefMessages`), `ui/App.tsx`, `ui/Thread.tsx`,
   `main.tsx`, `core/visual.ts` (`InstalledAction`).

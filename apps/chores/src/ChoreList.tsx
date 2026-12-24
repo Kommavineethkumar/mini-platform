@@ -3,9 +3,10 @@ import { Button, Disclosure, Icon, IconButton, ListRow, useKeepFocus, useListMot
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { compareRows, type ChoreRow, type Status } from "./core";
-import { capital } from "./glances";
+import { capital } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useFolding } from "./motion";
+import { useRowStops } from "./rowStops";
 
 /** Rows marked done a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, ChoreRow>;
@@ -34,7 +35,7 @@ function Row({ row, held, open, showPlace, folded, look, onOpen, onDone, onResum
 
 const GROUPS: readonly { status: Status; title: string }[] = [{ status: "due", title: "Due" }, { status: "soon", title: "Soon" }, { status: "later", title: "Later" }];
 
-/** Up and Down go to the same control of the next row; Tab still visits every one. */
+/** Up and Down go to the same control of the next row (rowStops.ts has the Tab stops). */
 function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]");
@@ -51,6 +52,7 @@ function moveRows(e: KeyboardEvent): void {
 export function ChoreList({ rows, view, above, held, openId, showPlace, ...on }: RowActions & { view: string; above: string; rows: readonly ListedChore[]; held: Held; openId: string | null; showPlace: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
+  useRowStops(list);
   const [pausedOpen, setPausedOpen] = useState(false);
   const place = (r: ChoreRow): ChoreRow => held.get(r.id) ?? r;
   const ordered = [...rows].sort((a, b) => compareRows(place(a), place(b)));

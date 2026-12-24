@@ -34,7 +34,7 @@ export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: ()
       });
     },
   });
-  return <SettingGroup id="relay-sessions" title="Paired devices" sub="Revoking a session signs that device out, and forgets it if it was remembered. It must pair again to reconnect.">
+  return <SettingGroup id="relay-sessions" title="Paired devices" sub="Revoke signs a device out and forgets it. It must pair again to come back.">
     {load.error && !load.data
       ? <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}><ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot list paired devices" safe="No device was signed out or forgotten." /><ErrorNote error={action.error} /></div>
       : (load.error || action.error) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}><ErrorNote error={load.error} /><ErrorNote error={action.error} /></div>}

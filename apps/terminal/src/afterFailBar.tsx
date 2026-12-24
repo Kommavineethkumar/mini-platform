@@ -10,12 +10,15 @@ import type { Runs, Said } from "./afterFail";
 import type { CmdEntry } from "./cmdLog";
 import type { LastCommand } from "./lastCommand";
 import type { Found } from "./problems";
+import { TELL_WORDS, type Tell } from "./sameChat";
 import { maskedText } from "./secretCover";
 import type { FileLink } from "./shellint";
 import "./afterFail.css";
 
 /** How long "Fixed: passed after 2 tries" stays. */
 export const FIXED_MS = 6000;
+/** ... with "Tell the Agent" in it, which takes a moment to reach. It stays in the right-click menu. */
+export const FIXED_TELL_MS = 15_000;
 
 export interface AfterFailDeps {
   /** Secrets are covered in this session (Labs, Cover secrets on screen). */
@@ -26,6 +29,8 @@ export interface AfterFailDeps {
   went(): void;
   open(link: FileLink, cwd: string): void;
   ask(): void;
+  /** The chat that waits for the command that just ended, when one does: what Ask the Agent goes to. */
+  tell(): Tell | null;
   again(): void;
   /** Opens the list of every error (Labs, Errors you can open); null while that lab is off. */
   list(): (() => void) | null;
@@ -38,10 +43,15 @@ export interface AfterFailDeps {
 type Rules = typeof import("./afterFail");
 type Shown = { say: Said; entry: CmdEntry; ms: number; found: Found | null };
 
-interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; cover: boolean; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onClose(): void }
+interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onClose(): void }
 
-function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, cover, onOpen, onList, onAsk, onAgain, onClose }: LineProps) {
-  if (say.kind === "fixed") return <div class="after-line" role="status"><span class="after-said" data-kind="ok"><Icon name="check" size={12} />{rules.fixedWords(say.tries)}</span></div>;
+function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, tell, cover, onOpen, onList, onAsk, onAgain, onClose }: LineProps) {
+  if (say.kind === "fixed") return (
+    <div class="after-line" role="status"><span class="after-said" data-kind="ok"><Icon name="check" size={12} />{rules.fixedWords(say.tries)}</span>
+      {canAsk && tell?.kind === "passed" && <span class="after-acts"><Button size="sm" kind="ghost" icon="agent" label={TELL_WORDS.passed} title="In the chat that worked on it. Nothing is sent until you send it" onClick={onAsk}><span class="after-fold">Tell the Agent</span></Button></span>}
+    </div>
+  );
+  const askWords = tell?.kind === "fails" ? TELL_WORDS.fails : "Ask the Agent";
   const errors = found && rules.errorWords(found, say.left), next = found && rules.nextProblem(found, at);
   const message = next ? (cover ? maskedText(next.problem.message) : next.problem.message) : "";
   // Several lines wait at the prompt for the person's own Enter, and the button says so.
@@ -56,7 +66,7 @@ function AfterFailLine({ shown: { say, entry, ms, found }, rules, at, canAsk, co
       )}
       {onList && next && next.of > 1 && <IconButton icon="list" label="Show all of them in a list" size={14} onClick={onList} />}
       <span class="after-acts">
-        {canAsk && <Button size="sm" kind="ghost" icon="agent" label="Ask the Agent" title="Ask the Agent about this command" onClick={onAsk}><span class="after-fold">Ask the Agent</span></Button>}
+        {canAsk && <Button size="sm" kind="ghost" icon="agent" label={askWords} title={tell?.kind === "fails" ? "In the chat that worked on it. Nothing is sent until you send it" : "Ask the Agent about this command"} onClick={onAsk}><span class="after-fold">{askWords}</span></Button>}
         {entry.command !== null && <Button size="sm" kind="ghost" icon={several ? "term" : "refresh"} label={again} title={again} onClick={onAgain}><span class="after-fold">{again}</span></Button>}
         <IconButton icon="x" label="Close" size={12} onClick={onClose} />
       </span>
@@ -101,7 +111,8 @@ export class AfterFail {
   }
 
   private async look(e: CmdEntry, ms: number): Promise<void> {
-    if (e.exit === 0 && !this.runs.size) return; // nothing failed before, so there is nothing to say
+    // Nothing failed here before, and no chat waits for it: there is nothing to say.
+    if (e.exit === 0 && !this.runs.size && !this.d.tell()) return;
     const rules = this.rules ?? await import("./afterFail").catch(() => null);
     if (!rules || this.disposed || this.last.entry !== e) return;
     this.rules = rules;
@@ -109,13 +120,15 @@ export class AfterFail {
     if (!ok && !rules.worthABar(e.command, e.exit, ms)) return;
     const lines = ok ? null : this.last.lines(e)?.lines ?? null;
     const found = lines && rules.findProblems(lines, { command: e.command, cwd: e.cwd });
-    const say = rules.afterCommand(this.runs, { key: e.command === null ? null : `${e.command}\n${e.cwd}`, exit: e.exit, errors: found && !found.more ? found.errors : null });
+    const tell = this.d.tell();
+    // The try before may have been in another tab: the chat's own count says so.
+    const say = rules.afterCommand(this.runs, { key: e.command === null ? null : `${e.command}\n${e.cwd}`, exit: e.exit, errors: found && !found.more ? found.errors : null }) ?? (tell?.kind === "passed" ? { kind: "fixed" as const, tries: tell.tries } : null);
     if (!say) return;
     this.at = -1;
     this.shown = { say, entry: e, ms, found };
     this.draw();
     this.d.shown();
-    if (say.kind === "fixed") this.timer = setTimeout(() => this.clear(), FIXED_MS);
+    if (say.kind === "fixed") this.timer = setTimeout(() => this.clear(), tell ? FIXED_TELL_MS : FIXED_MS);
   }
 
   private draw(): void {
@@ -133,7 +146,7 @@ export class AfterFail {
     }
     this.host.classList.add("has-after");
     const list = this.d.list();
-    render(<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} cover={this.d.covering()} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
+    render(<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} tell={this.d.tell()} cover={this.d.covering()} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
       onAsk={() => { this.d.went(); this.d.ask(); }} onAgain={() => { this.d.went(); this.d.again(); }} onClose={() => this.clear()} />, this.box);
     this.fit();
   }

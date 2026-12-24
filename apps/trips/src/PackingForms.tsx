@@ -1,8 +1,8 @@
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Radio, Segmented, Skeleton } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Radio, Segmented, Skeleton, useKeepFocus } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { AMOUNT_MAX, plural, type PackItem } from "./core";
 import { EXTRAS, GROUPS, groupsOf, missing, NIGHTS_MAX, suggest, type Extra, type Weather } from "./packs";
-import { dots, useSaving } from "./parts";
+import { dots, enterSaves, useSaving } from "./parts";
 import { explain, trips, type Desk } from "./shared";
 import type { Lists, StartFrom, TripOut } from "./worker";
 
@@ -15,7 +15,8 @@ export function PackForm({ item, groups, onSave, onClose }: { item: PackItem; gr
   const known = [...new Set([...GROUPS, ...groups])];
   return (
     <Dialog title="Edit thing to pack" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
-      <div class="tr-form">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
+      <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="What" value={name} onInput={setName} onEnter={save} autoFocus />
         <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={110} /></div>
         <div class="tr-field">
@@ -34,6 +35,9 @@ const WEATHER: { value: Weather; label: string }[] = [{ value: "warm", label: "W
 export function StartPacking({ data, desk, onClose }: { data: TripOut; desk: Desk; onClose: () => void }) {
   const { trip, packing } = data;
   const [lists, setLists] = useState<Lists | null>(null);
+  // A list that is deleted takes its button with it.
+  const form = useRef<HTMLDivElement>(null);
+  useKeepFocus(form);
   const [from, setFrom] = useState<StartFrom["from"]>("questions");
   const [source, setSource] = useState("");
   const [nights, setNights] = useState<number | null>(trip.days ? trip.days - 1 : 7);
@@ -68,7 +72,8 @@ export function StartPacking({ data, desk, onClose }: { data: TripOut; desk: Des
   return (
     <Dialog title={have.length ? "Add from a list" : "Make a packing list"} width={460} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={count === 0} onClick={save}>{count === undefined ? "Add the list" : count ? `Add ${plural(count, "thing")}` : "All of it is here already"}</BusyButton></>}>
-      <div class="tr-form">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
+      <div ref={form} class="tr-form" onKeyDown={enterSaves(save)}>
         {!lists ? <Skeleton height={28} /> : items.length > 1 && <Segmented kind="choice" label="Start from" value={from} onChange={(v) => { setFrom(v); setSource((v === "trip" ? lists.trips : lists.lists)[0]?.id ?? ""); }} items={items} />}
         {from === "questions" ? <>
           <div class="tr-num"><NumberField label="How many nights" value={nights} onInput={setNights} min={0} max={NIGHTS_MAX} steppers width={110} /></div>

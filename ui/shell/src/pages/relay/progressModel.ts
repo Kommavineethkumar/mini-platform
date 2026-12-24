@@ -16,12 +16,6 @@ export interface RelayProgress {
   steps: RelayCheckpoint[];
 }
 
-const PROTO_LABEL: Record<RelayConfig["tunnelProtocol"], string> = {
-  http2: "HTTP/2",
-  quic: "QUIC",
-  auto: "Automatic",
-};
-
 /** Direct mode runs no tunnel: only the gateway and the configured address are real steps. */
 function deriveDirectProgress(status: RelaySnapshot["status"], publicUrl: string): RelayProgress {
   const address = publicUrl || "Not set";
@@ -29,10 +23,10 @@ function deriveDirectProgress(status: RelaySnapshot["status"], publicUrl: string
     return {
       visible: false,
       percent: 0,
-      summary: "Relay is stopped.",
+      summary: "Remote access is off.",
       steps: [
-        { id: "gateway", label: "Gateway", detail: "Waiting to start", state: "pending" },
-        { id: "url", label: "Public address", detail: address, state: "pending" },
+        { id: "gateway", label: "Mini on this computer", detail: "Waiting to start", state: "pending" },
+        { id: "url", label: "Address", detail: address, state: "pending" },
       ],
     };
   }
@@ -41,10 +35,10 @@ function deriveDirectProgress(status: RelaySnapshot["status"], publicUrl: string
   return {
     visible: true,
     percent: isRun ? 100 : isErr ? 0 : 50,
-    summary: isRun ? `Serving ${address}` : isErr ? status.error || "Relay failed to start" : "Starting the gateway…",
+    summary: isRun ? `Remote access is on at ${address}.` : isErr ? status.error || "Remote access could not start." : "Starting…",
     steps: [
-      { id: "gateway", label: "Gateway", detail: isRun ? "Listening" : isErr ? "Failed" : "Starting…", state: isRun ? "done" : isErr ? "error" : "active" },
-      { id: "url", label: "Public address", detail: address, state: isRun ? "done" : "pending" },
+      { id: "gateway", label: "Mini on this computer", detail: isRun ? "Ready" : isErr ? "Failed" : "Starting…", state: isRun ? "done" : isErr ? "error" : "active" },
+      { id: "url", label: "Address", detail: address, state: isRun ? "done" : "pending" },
     ],
   };
 }
@@ -57,7 +51,6 @@ export function deriveRelayProgress(
 ): RelayProgress {
   if (config.mode === "direct") return deriveDirectProgress(status, config.publicUrl ?? "");
   const logs = status.logs.join("\n");
-  const proto = PROTO_LABEL[config.tunnelProtocol] ?? config.tunnelProtocol;
   const routeReady = !!status.url;
   const edgeConnected =
     status.state === "running" ||
@@ -73,11 +66,11 @@ export function deriveRelayProgress(
     return {
       visible: false,
       percent: 0,
-      summary: "Tunnel is stopped.",
+      summary: "Remote access is off.",
       steps: [
-        { id: "binary", label: "Tunnel client", detail: capabilities.cloudflaredAvailable ? "Ready" : "Not installed", state: capabilities.cloudflaredAvailable ? "done" : "pending" },
-        { id: "edge", label: "Cloudflare edge", detail: proto, state: "pending" },
-        { id: "url", label: "Public URL", detail: config.mode === "named" ? (config.publicHostname || "Named host") : "Quick URL", state: "pending" },
+        { id: "binary", label: "Connection program", detail: capabilities.cloudflaredAvailable ? "Ready" : "Not installed", state: capabilities.cloudflaredAvailable ? "done" : "pending" },
+        { id: "edge", label: "Cloudflare", detail: "Not connected", state: "pending" },
+        { id: "url", label: "Address", detail: config.mode === "named" ? (config.publicHostname || "Your domain") : "Temporary address", state: "pending" },
         { id: "ready", label: "Ready to pair", detail: "Waiting to start", state: "pending" },
       ],
     };
@@ -96,26 +89,26 @@ export function deriveRelayProgress(
   const percent = isRun ? 100 : Math.min(92, doneCount * 25 + activeBonus);
 
   const summary = isRun
-    ? `Connected via ${proto}`
+    ? "Remote access is on."
     : isErr
-      ? status.error || "Tunnel failed to start"
+      ? status.error || "Remote access could not start."
       : !binaryReady
-        ? "Preparing cloudflared…"
+        ? "Getting the connection program ready…"
         : !edgeConnected
-          ? `Connecting to Cloudflare (${proto})…`
+          ? "Connecting to Cloudflare…"
           : !routeReady
-            ? "Waiting for public URL…"
-            : "Finalizing tunnel…";
+            ? "Waiting for an address…"
+            : "Almost ready…";
 
   return {
     visible: true,
     percent,
     summary,
     steps: [
-      { id: "binary", label: "Tunnel client", detail: binaryReady ? "Ready" : "Checking…", state: step1 },
-      { id: "edge", label: "Cloudflare edge", detail: edgeConnected ? proto : `Connecting (${proto})`, state: step2 },
-      { id: "url", label: "Public URL", detail: routeReady ? "Assigned" : "Provisioning…", state: step3 },
-      { id: "ready", label: "Ready to pair", detail: isRun ? "Live" : isErr ? "Failed" : "Waiting", state: step4 },
+      { id: "binary", label: "Connection program", detail: binaryReady ? "Ready" : "Checking…", state: step1 },
+      { id: "edge", label: "Cloudflare", detail: edgeConnected ? "Connected" : "Connecting…", state: step2 },
+      { id: "url", label: "Address", detail: routeReady ? "Ready" : "Not yet", state: step3 },
+      { id: "ready", label: "Ready to pair", detail: isRun ? "Ready" : isErr ? "Failed" : "Waiting", state: step4 },
     ],
   };
 }

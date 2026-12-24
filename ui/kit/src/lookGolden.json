@@ -755,6 +755,7 @@
   "@media (forced-colors: active){.mini-lr[data-selected]:is(:focus-visible, [data-active]), .mini-lr[data-selected] .mini-lr-main:focus-visible{outline-color: HighlightText !important;}}",
   "@media (forced-colors: active){.mini-lr:disabled, .mini-lr[aria-disabled=\"true\"], .mini-lr-main:disabled, .mini-lr-main[aria-disabled=\"true\"]{color: GrayText;opacity: initial;}}"
  ],
+ "parts/offerLine.css": [],
  "parts/paneMark.css": [
   ".mini-pane-mark{display: inline-flex;align-items: center;gap: var(--sp-15);min-height: var(--sp-6);padding: 0 var(--sp-25);max-width: 100%;border: 0;border-radius: var(--r-md);background: var(--raised);box-shadow: 0 0 0 var(--bw) var(--hair2);color: var(--ink);font: inherit;font-size: var(--fs-sm);font-weight: var(--fw-medium);white-space: nowrap;transition: color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);}",
   ".mini-pane-mark-text{overflow: hidden;text-overflow: ellipsis;min-width: 0;}",

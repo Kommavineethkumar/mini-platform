@@ -85,6 +85,12 @@ describe("Settings › Labs", () => {
     const more = must(root.querySelector<HTMLDetailsElement>('details[data-more="labs-away"]'), "the apps that are not here");
     expect(more.open).toBe(false);
     expect(more.querySelectorAll("details.lab-group")).toHaveLength(away.length);
+    expect(more.querySelector("summary")?.textContent).toBe(`${away.length} apps that are not installed`);
+    // Why the switches are off is said once in a group, with a way to put it right, and not again on each row.
+    for (const g of away) {
+      expect(fold(g.place).textContent?.match(/not installed/g), g.name).toHaveLength(1);
+      expect(must([...fold(g.place).querySelectorAll("button")].find((b) => b.textContent === "Open Library"), g.name)).toBeDefined();
+    }
   });
 
   it("says on each group how many of its switches are on, as they are turned", async () => {
@@ -448,10 +454,13 @@ describe("Settings › Labs", () => {
     apps.value = [app(TERMINAL_APP), app(SYSMON_APP, false)];
     perApp[SYSMON_APP] = { labsPond: true };
     await mount();
-    expect(row("policyread").querySelector(".su")?.textContent).toContain("Needs Portal, which is not installed.");
-    expect(row("pond").querySelector(".su")?.textContent).toContain(
-      "Needs System Monitor, which is installed but unavailable here. Check Installed apps in the Library.",
-    );
+    expect(fold(PORTAL_APP).textContent).toContain("Portal is not installedInstall it from the Library to use these switches.");
+    expect(row("policyread").querySelector(".su")?.textContent).toMatch(/^Where: /);
+    expect(fold(SYSMON_APP).textContent).toContain("System Monitor is turned offTurn it on in the Library to use this switch.");
+    expect(root.querySelector('details[data-more="labs-away"] > summary')?.textContent).toMatch(/^\d+ apps that are not installed or turned off$/);
+    await type("pond");
+    expect(root.textContent).toContain("System Monitor is turned off, so this cannot be turned on yet.");
+    await type("");
     for (const id of ["policyread", "pond"] as const) {
       expect(toggle(id).disabled).toBe(true);
       expect(toggle(id).getAttribute("aria-checked")).toBe("false");
@@ -476,7 +485,7 @@ describe("Settings › Labs", () => {
     apps.value = [];
     await mount();
     expect(toggle("copilot").disabled).toBe(true);
-    expect(row("copilot").querySelector(".su")?.textContent).toContain("Needs Terminal, which is not installed.");
+    expect(fold(TERMINAL_APP).textContent).toContain("Terminal is not installed");
     expect(toggle("kin").disabled).toBe(false);
   });
 

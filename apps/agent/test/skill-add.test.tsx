@@ -3,11 +3,13 @@
 // is asked about, and a refusal says why. The host's own rules are in `skills_write_tests.rs`.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SkillInfo } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { SKILL_ADD_WORDS } from "../src/ui/controllerSkillAdd";
 import { SkillsSheet } from "../src/ui/SkillsSheet";
+import { Composer } from "../src/ui/parts";
+import { zipFile } from "./zipBytes";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -126,5 +128,97 @@ describe("adding a skill from a file", () => {
     await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Cancel")?.click(); });
     expect(sheet(c).add).toBeUndefined();
     expect(writes).toEqual([]);
+  });
+});
+
+describe("adding a skill from a package", () => {
+  const md = (name: string) => ({ name: `${name}/SKILL.md`, body: `---\nname: ${name}\ndescription: Does ${name}\n---\n1. Do ${name}.` });
+  const one = () => zipFile("pdf.skill", [md("pdf"), { name: "pdf/run.sh", body: "echo hi" }]);
+  const two = () => zipFile("pack.zip", [md("pdf"), md("docx"), { name: "empty/SKILL.md", body: "" }]);
+  const show = (c: Controller) => act(async () => { render(<SkillsSheet c={c} s={c.state} />, root); });
+  const button = (name: string) => {
+    const b = [...document.querySelectorAll("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent) === name);
+    if (!b) throw new Error(`no button ${name}`);
+    return b;
+  };
+  const drop = async (at: Element | null, file: File) => {
+    const e = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { files: [file], items: [{ kind: "file", type: "", getAsFile: () => file }], types: ["Files"], getData: () => "" } });
+    if (!at) throw new Error("nowhere to drop");
+    await act(async () => { at.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(true);
+  };
+  const review = (c: Controller) => vi.waitFor(() => { if (sheet(c).add?.phase !== "preview") throw new Error("not yet"); });
+
+  it("dropped on the message box, it opens the sheet for review and saves nothing", async () => {
+    const { c, writes } = setup();
+    await act(async () => { render(<Composer c={c} s={c.state} />, root); });
+    await drop(root.querySelector(".composer"), one());
+    await review(c);
+    expect(sheet(c)).toMatchObject({ open: true, add: { draft: { name: "pdf", body: "1. Do pdf." }, others: true, packed: true } });
+    expect(c.state.error).toBeUndefined();
+    expect(writes).toEqual([]);
+  });
+
+  it("dropped on the Skills sheet, it is shown to read, says what is left out, and is saved on the press", async () => {
+    const { c, writes } = setup();
+    await c.openSkills();
+    await show(c);
+    await drop(document.querySelector(".mini-sheet"), one());
+    await review(c);
+    await show(c);
+    expect(document.querySelector("textarea")?.value).toBe("1. Do pdf.");
+    expect(document.body.textContent).toContain("Other files in the package are not added.");
+    expect(writes).toEqual([]);
+    await act(async () => { button("Save skill").click(); });
+    expect(writes).toEqual([{ op: "save", name: "pdf", description: "Does pdf", body: "1. Do pdf." }]);
+  });
+
+  it("with several skills, lists them to pick one, and goes back to the list", async () => {
+    const { c, writes } = setup();
+    await c.addSkillFile({ file: two(), path: "pack.zip" });
+    await show(c);
+    expect(document.body.textContent).toContain("This package has 3 skills. Pick one to read.");
+    expect(document.body.textContent).toContain("This file is empty.");
+    expect(document.querySelector('[aria-label="Read /empty"]')).toBeNull();
+    expect(document.activeElement).toBe(button("Read /docx"));
+    await act(async () => { button("Read /pdf").click(); });
+    await show(c);
+    expect(document.querySelector("textarea")?.value).toBe("1. Do pdf.");
+    await act(async () => { button("Back").click(); });
+    expect(sheet(c).add).toMatchObject({ phase: "choose" });
+    await show(c);
+    await act(async () => { button("Read /docx").click(); });
+    await c.saveSkillAdd("docx", "1. Do docx.");
+    expect(writes).toEqual([{ op: "save", name: "docx", description: "Does docx", body: "1. Do docx." }]);
+    expect(sheet(c).add).toBeUndefined();
+  });
+
+  it("Cancel on the list leaves, and a pick that is not on it does nothing", async () => {
+    const { c, writes } = setup();
+    await c.addSkillFile({ file: two(), path: "pack.zip" });
+    c.pickSkillAdd(1);
+    c.pickSkillAdd(9);
+    expect(sheet(c).add?.phase).toBe("choose");
+    await c.saveSkillAdd("docx", "1. Go.");
+    c.cancelSkillAdd();
+    expect(sheet(c).add).toBeUndefined();
+    expect(writes).toEqual([]);
+  });
+
+  it("shows every skill of a long package on a press, and moves to the first new one", async () => {
+    const { c } = setup();
+    await c.addSkillFile({ file: zipFile("many.zip", Array.from({ length: 12 }, (_, i) => md(`s${String(i).padStart(2, "0")}`))), path: "many.zip" });
+    await show(c);
+    expect(document.querySelectorAll('[aria-label^="Read /"]')).toHaveLength(8);
+    await act(async () => { button("Show all 12").click(); });
+    expect(document.querySelectorAll('[aria-label^="Read /"]')).toHaveLength(12);
+    expect(document.activeElement).toBe(button("Read /s08"));
+  });
+
+  it("says at the message box why a package has no skill, without opening the sheet", async () => {
+    const { c } = setup();
+    await c.addSkillFile({ file: zipFile("photos.zip", [{ name: "a.png", body: "x" }]), path: "photos.zip" });
+    expect(sheet(c).open).toBe(false);
+    expect(c.state.error).toBe("No skill was found in this package. A skill has a file called SKILL.md.");
   });
 });

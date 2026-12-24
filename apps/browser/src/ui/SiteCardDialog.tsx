@@ -1,7 +1,7 @@
 // Live cards for websites (Labs): the dialog where a person makes a card for the site in front, or changes the one it has. They
 // click parts of the page (siteCardEdit.ts), name them, and see the card filled from the open page, drawn as the sidebar draws it.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Icon, IconButton, PageCopyView, Segmented, Select, Toggle, WidgetBody, copyText, type WgData } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Icon, IconButton, PageCopyView, Segmented, Select, Toggle, WidgetBody, copyText, useKeepFocus, type WgData } from "@mini/kit";
 import { MAX_PARTS, READY_KINDS, READY_WORDS, SAY, answerFor, type CardAnswer, type SiteCard } from "../core/siteCards";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -14,6 +14,7 @@ import { loadOffers, offers, setAgentPicks, setOffersOn } from "../cardOffer";
 import { copyPage, readPage, removeSiteCard, setAwakeSite, setReadyCard, siteCards } from "../siteCards";
 import { useOcclusion } from "../tabActions";
 import { SiteCardFileDialog } from "./SiteCardFileDialog";
+import { useFocusBack } from "./focusFell";
 import "./SiteCardDialog.css";
 
 /** How often the preview reads the page again while the dialog is open. */
@@ -94,6 +95,10 @@ function Preview({ draft }: { draft: CardDraft }) {
 function Editor({ draft }: { draft: CardDraft }) {
   useOcclusion(true, "site-card");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
+  // A part, a card or a question that goes takes its button with it: the keyboard goes on beside it.
+  const body = useRef<HTMLDivElement>(null);
+  useKeepFocus(body);
   const [error, setError] = useState("");
   const [dropping, setDropping] = useState(false);
   const [allowing, setAllowing] = useState(false);
@@ -155,7 +160,7 @@ function Editor({ draft }: { draft: CardDraft }) {
         <Button onClick={close} disabled={busy}>Cancel</Button>
         {draft.parts.length === 0 ? <Button kind="primary" onClick={add} disabled={busy}>Pick a part of the page</Button> : <Button kind="primary" onClick={save} disabled={busy || !ready}>Save card</Button>}
       </>}>
-      <div class="sc">
+      <div ref={body} class="sc">
         <Preview draft={draft} />
         {draft.suggested && <p class="sc-note"><Icon name={draft.suggested === "mini" ? "eye" : "agent"} size={13} /> {draft.suggested === "mini" ? "Mini" : "The agent"} suggested this card. Check it, then save it or close it.</p>}
         {draft.parts.length > 0 && <>

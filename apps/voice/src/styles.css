@@ -59,6 +59,22 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .talk-head.on-call { min-height: 72px; }
 .voice .rowflex { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25) var(--sp-3); min-width: 0; }
 
+/* A page kept while another shows: it takes no part in the layout of its own. */
+.voice .vkeep { display: contents; }
+.voice .vkeep[hidden] { display: none; }
+
+/* Before anything was said: what Voice is for, and two things that need no microphone. */
+.voice .lead { margin: 0 0 var(--sp-1); font-size: var(--fs-body); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.voice .starters { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); overflow: hidden; }
+.voice .starter { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-4); border: 0; background: none; color: var(--muted); font: inherit; text-align: start; }
+.voice .starter + .starter { border-top: 1px solid var(--hair-0); }
+.voice .starter:hover { background: var(--hover); }
+.voice .starter:active { background: var(--press); }
+.voice .starter:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.voice .starter > svg { flex: none; }
+.voice .starter-t { display: block; font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
+.voice .starter-t + span { display: block; }
+
 /* Target selector row */
 .voice .vbody > label {
   display: flex;
@@ -261,7 +277,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 @media (prefers-reduced-motion: reduce) { .voice .orb, .voice .orb.on, .voice .history li { transition: none; } .voice .closing-bar { display: none; } }
 @media (forced-colors: active) {
-  .voice .vcard, .voice .orb, .voice .note, .voice .history li { border: 1px solid CanvasText; box-shadow: none; }
+  .voice .vcard, .voice .orb, .voice .note, .voice .starters, .voice .history li { border: 1px solid CanvasText; box-shadow: none; }
   .voice .vcard.live .state-line::before { background: Highlight; }
   /* The closing countdown's bar and the lit orb are only fills. */
   .voice .closing-bar { border: 1px solid CanvasText; }

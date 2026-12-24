@@ -2,13 +2,14 @@
 // One's own plan stays on this device until it is moved.
 import { mini } from "@mini/sdk";
 import { BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { call, type Desk, type ToastExtra, type WeekPlan, words } from "./api";
 import type { Planned } from "./dinners";
 import type { DishRow } from "./dish";
 import type { Side } from "./PlanDialog";
 import { counted } from "./sentences";
 import { SideSwitch } from "./SideSwitch";
+import { useOnShow } from "./told";
 import type { SharedDinners } from "./useDinners";
 import { WeekPage } from "./WeekPage";
 import type { WeekOut } from "./worker";
@@ -36,7 +37,7 @@ export function WeekTab({ week, shared, side, onSide, dishes, away, onWeek, desk
   const onShared = !!shared && side === "shared", ready = onShared && !!shared.plan;
   const movable = shared?.plan?.mayWrite ? week.days.filter((d) => d.date >= desk.today).flatMap((d) => d.meals) : [];
   // Mini draws who else has it open around the shared week. Nothing of one's own plan has a name for anyone else.
-  useEffect(() => { mini.shared?.show(ready ? { key: "dinners", title: "Dinners" } : null); return () => mini.shared?.show(null); }, [ready]);
+  useOnShow("dinners", ready ? "Dinners" : null);
 
   /** On the shared week first, then off this one: nothing is lost between the two. */
   async function move(): Promise<void> {
@@ -54,7 +55,7 @@ export function WeekTab({ week, shared, side, onSide, dishes, away, onWeek, desk
   const start = movable.length > 0 ? [{ label: "Move to the shared week", icon: "users" as const, onSelect: () => setMoving(true) }] : [];
   return (
     <>
-      {shared && <SideSwitch label="Whose week" side={side} onSide={onSide} />}
+      {shared && <SideSwitch label="Whose week" place={shared.place} side={side} onSide={onSide} />}
       {!onShared ? <WeekPage key="yours" plan={ownWeek(week, desk)} more={start} dishes={dishes} away={away} onWeek={onWeek} desk={desk} showList={showList("yours")} />
         : !shared.plan ? (shared.unreachable
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared week shows here once it can. Your own is under Yours." />

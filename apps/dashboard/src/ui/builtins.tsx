@@ -1,4 +1,5 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
+import { agentTried } from "../core/setup";
 import { runsNeedingYou } from "../core/needs";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -85,11 +86,15 @@ function Today({ state }: { state: WState }) {
 }
 
 const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];
+/** For a new Mini with nothing in it yet: each works from an empty start, with the question itself as all there is to go on. */
+const FIRST_SUGGESTIONS = ["What can you do for me?", "Help me plan my week", "Help me write a first draft"];
 
 function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const store = useStore();
   const c = clock(store.minute.value);
   const name = typeof inst.input?.name === "string" ? inst.input.name.trim() : "";
+  const flags = store.setup.value;
+  const fresh = !!flags && !flags.dismissed && !agentTried({ flags, runs: store.pulse.value?.runs ?? null, activity: store.pulse.value?.activity ?? null });
   return (
     <div class="greet">
       <div class="g-top">
@@ -100,7 +105,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         idle={(ask, busy) => (
           <>
             <div class="chips" role="group" aria-label="Suggestions">
-              {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
+              {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
             </div>
             <span class="c-spacer" />
             <button type="submit" class="c-send" aria-label="Send to the Agent" disabled><Icon name="send" size={14} /></button>

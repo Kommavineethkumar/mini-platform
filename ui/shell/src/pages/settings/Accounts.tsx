@@ -31,7 +31,7 @@ export function Accounts(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Accounts and organisations" sub="Portals this computer is connected to" />
+      <SectionHead title="Accounts and organisations" sub="Portals this computer is connected to." />
       <SettingGroup id="connect-portal-group">
         <Setting id="connect-portal" title="Connect a portal" sub="Sign in or join an organisation."
           help="A portal is where your organisation's workspaces and apps live. You get its shared workspaces and apps, and it can manage settings like agent rules."

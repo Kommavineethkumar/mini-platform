@@ -255,6 +255,36 @@ fn workspace_and_project_lifecycle_poll_respects_visibility() {
     }
 }
 
+/// Mini draws a team's name, colour and logo from its own copy of `/me`, and re-reads that copy when the org says it changed.
+#[test]
+fn a_new_name_colour_or_logo_is_announced_to_every_member() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let since = head(&p, org, &c.w.op);
+    let open = p.sse(&events_path(org), &c.lena, Some(&since.to_string()));
+    open.next_event(WAIT).unwrap(); // ready
+    let logo = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"/>"#;
+    p.ok(p.patch(&format!("/orgs/{org}"), &c.w.op, json!({"color": "#1a7f5a", "logoSvg": logo})));
+    assert_eq!(p.patch(&format!("/orgs/{org}"), &c.rahul, json!({"color": "#000000"})).0, 403);
+    marker(&p, &c, "end");
+
+    // a guest's open stream, and the poll of a member and an admin
+    let live = open.collect_until("skill.published", WAIT).unwrap();
+    assert_eq!(types(&live), ["org.updated", "skill.published"]);
+    for reader in [&c.w.op, &c.rahul, &c.lena, &c.outsider] {
+        let seen = seen_after(&p, org, reader, since);
+        assert_eq!(kinds_in(&seen, &["org"]), ["org.updated"]);
+        assert_eq!(seen[0]["scope"], json!({"kind": "org"}));
+        assert_eq!(seen[0]["target"], json!({"kind": "org", "id": org}));
+        assert_eq!(seen[0]["data"], json!({}), "the event says to look again, not what is there");
+    }
+    // and what they find when they look
+    let me = p.ok(p.get("/me", &c.lena));
+    let mine = me["orgs"].as_array().unwrap().iter().find(|o| o["id"] == org.as_str()).unwrap();
+    assert_eq!((mine["color"].as_str(), mine["logoSvg"].as_str()), (Some("#1a7f5a"), Some(logo)));
+}
+
 /// Assigning a task announces `task.assigned` to the task's scope, which always holds the assignee, and leaves a
 /// `task_assigned` notification for whoever answers for the address, unless they assigned it themselves.
 #[test]
@@ -294,7 +324,7 @@ fn assigning_a_task_announces_it_and_notifies_the_assignee() {
     let n = by_task(&to_bob);
     assert_eq!((n["kind"].as_str(), n["assignee"].as_str()), (Some("task_assigned"), Some(format!("user:{bob_id}").as_str())));
     assert_eq!((n["title"].as_str(), n["sender"].as_str(), n["projectId"].as_str()), (Some("Bob's"), Some("rahul"), Some(c.w.project.as_str())));
-    assert!(n["readAt"].is_null() && n.get("commentId").is_none());
+    assert!(n["readAt"].is_number() && n["settled"] == true && n.get("commentId").is_none(), "nobody has it now, so it waits on nobody: {n}");
     assert_eq!(by_task(&to_bots)["assignee"], format!("bot:{bob_id}/helper"), "a bot's assignment goes to its owner");
     assert!(notes(&c.rahul).is_empty(), "nobody is told about their own assignment");
 
@@ -309,7 +339,8 @@ fn assigning_a_task_announces_it_and_notifies_the_assignee() {
     assert!(assigned(&c.outsider).is_empty(), "nobody outside the project");
 
     // the notification is read like a mention
-    let id = by_task(&to_bob)["id"].as_str().unwrap().to_string();
+    assert!(by_task(&to_bots)["readAt"].is_null());
+    let id = by_task(&to_bots)["id"].as_str().unwrap().to_string();
     p.ok(p.post(&format!("/orgs/{org}/notifications/{id}/read"), &bob, json!({})));
     assert!(notes(&bob).iter().find(|n| n["id"] == id.as_str()).unwrap()["readAt"].is_number());
 }
@@ -1037,4 +1068,58 @@ fn prune_measure() {
             "{orgs} orgs x {per_org}: before {before:?} heap {heap1} KiB | prune {pruned} in {took:?}, longest reader wait {stall:?}, no-op pass {again} in {noop:?} | after {after:?} heap {heap2} KiB"
         );
     }
+}
+
+/// What gave somebody a task leaves their inbox when it no longer waits on them: the task is done or with somebody else, or
+/// they said "I have this" on it. Mentions and other people's rows stay as they are.
+#[test]
+fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": bob_id, "role": "member"}]})));
+    let (to_bob, to_rahul) = (format!("user:{bob_id}"), format!("user:{}", c.rahul_id));
+    // every row about a task, as `kind/unread|read/settled`, the assignment first
+    let rows = |token: &str, task: &str| -> Vec<String> {
+        let all = p.ok(p.get(&format!("/orgs/{org}/notifications"), token));
+        let mut out: Vec<String> = all["notifications"].as_array().unwrap().iter().filter(|n| n["taskId"] == task)
+            .map(|n| format!("{}/{}{}", n["kind"].as_str().unwrap(), if n["readAt"].is_null() { "unread" } else { "read" }, if n["settled"] == true { "/settled" } else { "" }))
+            .collect();
+        out.sort_by_key(|r| !r.starts_with("task_assigned"));
+        out
+    };
+    let give = |title: &str| {
+        let id = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": title, "assignee": to_bob})))["task"]["id"].as_str().unwrap().to_string();
+        p.ok(p.post(&format!("/tasks/{id}/comments"), &c.rahul, json!({"body": format!("Handed over to @{{{bob_id}}}.\nWhat is next: Send it")})));
+        id
+    };
+    let say = |token: &str, task: &str, body: String| p.ok(p.post(&format!("/tasks/{task}/comments"), token, json!({"body": body})));
+
+    // Finished by anybody: nothing waits. What somebody asked in a comment still does.
+    let done = give("Finish me");
+    say(&c.rahul, &done, format!("@{{{bob_id}}} which printer?"));
+    assert_eq!(rows(&bob, &done), ["task_assigned/unread", "task/unread", "task/unread"]);
+    p.ok(p.patch(&format!("/tasks/{done}"), &c.rahul, json!({"title": "Finish me soon"})));
+    assert_eq!(rows(&bob, &done), ["task_assigned/unread", "task/unread", "task/unread"], "an edit settles nothing");
+    p.ok(p.patch(&format!("/tasks/{done}"), &c.rahul, json!({"column": "done"})));
+    assert_eq!(rows(&bob, &done), ["task_assigned/read/settled", "task/unread", "task/read/settled"]);
+
+    // Given to somebody else and back: the newest assignment is a new row to answer, and the old note stays settled.
+    let moved = give("Pass me on");
+    p.ok(p.patch(&format!("/tasks/{moved}"), &bob, json!({"assignee": to_rahul})));
+    say(&bob, &moved, format!("Giving this back. @{{{}}}\nI am away", c.rahul_id));
+    assert_eq!(rows(&bob, &moved), ["task_assigned/read/settled", "task/read/settled"]);
+    assert_eq!(rows(&c.rahul, &moved), ["task_assigned/unread", "task/unread"]);
+    p.ok(p.patch(&format!("/tasks/{moved}"), &c.rahul, json!({"assignee": to_bob})));
+    assert_eq!(rows(&bob, &moved), ["task_assigned/unread", "task/read/settled"]);
+    assert_eq!(rows(&c.rahul, &moved), ["task_assigned/read/settled", "task/read/settled"]);
+
+    // "I have this", said on the board, is read here too; from a bot, or in the middle of a sentence, it is not that.
+    let taken = give("Take me");
+    say(&bob, &taken, "Not that I have this. yet".into());
+    assert_eq!(rows(&bob, &taken), ["task_assigned/unread", "task/unread"]);
+    say(&bob, &taken, format!("I have this. @{{{}}}", c.rahul_id));
+    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/read"]);
+    assert_eq!(rows(&c.rahul, &taken), ["task/unread"]);
 }

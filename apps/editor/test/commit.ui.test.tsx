@@ -151,7 +151,7 @@ it("commits exactly the ticked files, a new one is told to git first, and what i
   expect(ops("commit")).toEqual([]);
   await write("Say it louder ");
   await key(root.querySelector(".gc-msg"), { key: "Enter", ctrlKey: true });
-  await answer("Committed 2 files as f00ba12. 1 file left.");
+  await answer("Committed 2 files to main. 1 file left.");
   expect(ops("stage")).toEqual([{ repo: "/w", paths: ["new.md"] }]);
   expect(ops("commit")).toEqual([{ repo: "/w", message: "Say it louder", paths: ["a.ts", "new.md"] }]);
   expect(root.querySelector<HTMLTextAreaElement>(".gc-msg")?.value).toBe("");

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The cue sheet's ⌘⇧G, the Commons' ⌘⇧H and Zoom out to the desk's ⌘⇧D from inside an app frame (frame/labKeys.ts): the shell tells
 // each frame which of them to forward (`shell.keys`), only while the key's lab is on and only the ones its app does not use for itself
-// (the Terminal and the Editor keep ⌘⇧G, their Find; the Terminal, the Agent, the Browser and the Canvas keep ⌘⇧D); a forwarded key runs its lab's command under the shell's own rules. The real shell bridge, and a
+// (the Terminal and the Editor keep ⌘⇧G, their Find; the Terminal and the Agent keep ⌘⇧D); a forwarded key runs its lab's command under the shell's own rules. The real shell bridge, and a
 // real SDK frame at the end; only the command runner is mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMini } from "@mini/sdk";
@@ -61,21 +61,21 @@ describe("which keys a frame forwards", () => {
     expect(DEFAULT_KEYS[ZOOM_TOGGLE]).toBe(ZOOM_SHORTCUT);
   });
 
-  it("the Terminal and the Editor keep ⌘⇧G for their Find; nobody keeps ⌘⇧H; four apps keep ⌘⇧D", () => {
-    expect(APPS_KEEP).toEqual({ "Mod+Shift+G": [TERMINAL, EDITOR], "Mod+Shift+H": [], "Mod+Shift+D": [TERMINAL, "dev.mini.agent", "dev.mini.browser", "dev.mini.canvas"] });
+  it("the Terminal and the Editor keep ⌘⇧G for their Find; nobody keeps ⌘⇧H; the Terminal and the Agent keep ⌘⇧D", () => {
+    expect(APPS_KEEP).toEqual({ "Mod+Shift+G": [TERMINAL, EDITOR], "Mod+Shift+H": [], "Mod+Shift+D": [TERMINAL, "dev.mini.agent"] });
     expect(labKeysFor(TERMINAL, ["Mod+Shift+G", "Mod+Shift+H"])).toEqual(["Mod+Shift+H"]);
     expect(labKeysFor(EDITOR, ["Mod+Shift+G"])).toEqual([]);
     expect(labKeysFor(NOTES, ["Mod+Shift+G", "Mod+Shift+H"])).toEqual(["Mod+Shift+G", "Mod+Shift+H"]);
   });
 
-  it("⌘⇧D reaches the shell from the Editor, whose own key is ⌘D, and never from the apps that use it", () => {
-    expect(labKeysFor(EDITOR, [ZOOM_SHORTCUT])).toEqual([ZOOM_SHORTCUT]);
+  it("⌘⇧D reaches the shell from the Editor, the Browser and the Canvas, whose own key is ⌘D, and never from the apps that use it", () => {
+    for (const id of [EDITOR, "dev.mini.browser", "dev.mini.canvas"]) expect(labKeysFor(id, [ZOOM_SHORTCUT])).toEqual([ZOOM_SHORTCUT]);
     const [notes, editor] = [recorder(NOTES), recorder(EDITOR)];
     const keep = APPS_KEEP[ZOOM_SHORTCUT].map((id) => recorder(id));
     labZoomOut.value = true;
     expect(notes.lists()).toEqual([[ZOOM_SHORTCUT]]);
     expect(editor.lists()).toEqual([[ZOOM_SHORTCUT]]);
-    expect(keep.map((f) => f.lists())).toEqual([[], [], [], []]);
+    expect(keep.map((f) => f.lists())).toEqual([[], []]);
     keep.forEach((f) => { f.press(ZOOM_SHORTCUT); });
     expect(run).not.toHaveBeenCalled();
     editor.press(ZOOM_SHORTCUT);

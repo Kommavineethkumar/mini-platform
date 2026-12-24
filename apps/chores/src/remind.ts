@@ -29,17 +29,17 @@ export async function keepReminder(cap: Cap, { on, at }: Reminder): Promise<void
   await cap("schedule", "set", { id: ENTRY, action: ACTION, daily: at, tzOffsetMinutes, catchUp: true, label: LABEL });
 }
 
-/** Runs from the schedule. `say` gives the sentence for a day, or null on a day with nothing to say. */
-export async function remind(ctx: WorkerCtx, say: (day: string) => Promise<string | null>): Promise<{ sent: boolean }> {
+/** Runs from the schedule. `say` gives the sentence for a day and which list it is about, or null on a day with nothing to say. */
+export async function remind(ctx: WorkerCtx, say: (day: string) => Promise<{ text: string; side?: "shared" } | null>): Promise<{ sent: boolean }> {
   if (ctx.actor.kind !== "app" || ctx.actor.appId !== APP) throw problem("Only the reminder itself does this, at the time you chose.", "forbidden");
   const r = readReminder(ctx.settings), now = new Date(), day = localDay(+now);
   await keepReminder(ctx.cap, r);
   // A run missed yesterday and caught up in the small hours, or one set before a clock change, waits for its own time today.
   const early = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}` < r.at;
   if (!r.on || early || (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: TOLD })).value === day) return { sent: false };
-  const text = await say(day);
-  if (!text) return { sent: false };
+  const said = await say(day);
+  if (!said) return { sent: false };
   await ctx.cap("storage.kv", "set", { key: TOLD, value: day });
-  await ctx.cap("notify", "toast", { text, action: "Open", view: { viewId: "main" }, deliver: true });
+  await ctx.cap("notify", "toast", { text: said.text, action: "Open", view: { viewId: "main", ...(said.side ? { params: { side: said.side } } : {}) }, deliver: true });
   return { sent: true };
 }

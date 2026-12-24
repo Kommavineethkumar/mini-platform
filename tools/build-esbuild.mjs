@@ -175,6 +175,18 @@ async function renderShellBootPacks(shellDir) {
 }
 
 /**
+ * The stylesheets of `metafile` that only repeat the page's own. esbuild writes one beside every `import()` target,
+ * with all the CSS that part reaches, but nothing ever loads it: the page's stylesheet already holds the same files.
+ * One with a file of its own is kept.
+ */
+export function repeatedStyles(metafile, pageCss) {
+  const sheets = Object.entries(metafile.outputs).filter(([path]) => path.endsWith(".css"));
+  const page = sheets.find(([path]) => resolve(path) === resolve(pageCss));
+  if (!page) return [];
+  return sheets.filter((s) => s !== page && Object.keys(s[1].inputs).every((file) => file in page[1].inputs)).map(([path]) => path);
+}
+
+/**
  * Find the JS and CSS outputs of one entry file. With `splitting: true` every
  * dynamic `import()` target is also marked as an entryPoint in the metafile,
  * so match on the entry's own path rather than taking any entry output.
@@ -249,6 +261,7 @@ export async function buildShellWithEsbuild(shellDir) {
 
   const { jsRel, cssRel } = findEntryOutputs(res.metafile, join(shellDir, "src/main.tsx"), distDir);
   if (!jsRel) throw new Error("esbuild did not emit shell entry JS");
+  if (cssRel) for (const path of repeatedStyles(res.metafile, join(distDir, cssRel))) rmSync(path, { force: true });
 
   let html = readFileSync(join(shellDir, "index.html"), "utf8");
   if (html.includes(BOOT_PACKS_TOKEN)) html = html.replace(BOOT_PACKS_TOKEN, bootJson);
@@ -354,8 +367,9 @@ async function buildRuntime(parent, group) {
     entryNames: `assets/${group}-[hash]`,
     write: false,
   });
-  const files = res.outputFiles.map((f) => ({ rel: relative(outdir, f.path).replaceAll("\\", "/"), contents: f.contents }));
   const entry = Object.entries(res.metafile.outputs).find(([, o]) => o.entryPoint);
+  const repeated = new Set(entry[1].cssBundle ? repeatedStyles(res.metafile, entry[1].cssBundle).map((path) => resolve(path)) : []);
+  const files = res.outputFiles.filter((f) => !repeated.has(resolve(f.path))).map((f) => ({ rel: relative(outdir, f.path).replaceAll("\\", "/"), contents: f.contents }));
   const rel = (p) => relative(outdir, resolve(p)).replaceAll("\\", "/");
   const jsRel = rel(entry[0]);
   return {
@@ -420,6 +434,7 @@ export async function buildAppWithEsbuild(appDir) {
 
       const { jsRel, cssRel } = findEntryOutputs(res.metafile, entryAbs, uiOutDir);
       if (!jsRel) throw new Error(`esbuild did not emit entry JS for ${appDir}`);
+      if (cssRel) for (const path of repeatedStyles(res.metafile, join(uiOutDir, cssRel))) rmSync(path, { force: true });
 
       writeFileSync(join(uiOutDir, "mini-boot.js"), BOOT_SCRIPT);
       let html = rawHtml.replace(entryMatch[0], "");

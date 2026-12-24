@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.34.0",
+  "version": "1.39.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2689,6 +2689,15 @@
       "handler": "worker"
     },
     {
+      "id": "agent.ready.v1",
+      "title": "Is the agent ready",
+      "description": "Whether Mini's agent has a model it can use here. Says only yes or no: not which model, provider or key.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "model": { "type": "boolean" } }, "required": ["model"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.runs.list.v1",
       "title": "List agent runs",
       "description": "Recent runs of Mini's agent with status, step count and tokens.",
@@ -4384,7 +4393,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open the run inspector, Requests and Settings."
+      "reason": "Open the run inspector, Requests and Settings, and put an answer on a board in Canvas."
     },
     {
       "id": "activity.read",
@@ -4397,7 +4406,7 @@
     { "id": "schedule", "reason": "Run your bots' schedules on time with no Agent window open, catch up on runs missed while Mini was closed or paused, and keep the ones that wait for your Start on this device." },
     {
       "id": "portal.api",
-      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot."
+      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs."
     }
   ],
   "settings": [
@@ -4649,14 +4658,14 @@
       "key": "backgroundAi",
       "type": "boolean",
       "title": "Let Mini read finished runs with a cheaper model",
-      "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+      "description": "Lets you press What went wrong? on a finished run: Mini then sends a short digest of that run (never tool arguments or output), and for a bot its instructions, to the model you choose below, up to your daily limit. Nothing is sent on its own. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
       "default": false
     },
     {
       "key": "backgroundModel",
       "type": "string",
       "title": "Model for background reading (provider::model)",
-      "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+      "description": "The one model Mini uses for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
       "default": ""
     },
     {
@@ -4920,6 +4929,13 @@
       "default": false
     },
     {
+      "key": "labsCompare",
+      "type": "boolean",
+      "title": "Labs: Compare sources",
+      "description": "With 2 to 6 sources attached, Compare these answers your questions in a table with a column for each source. Mini looks for every quoted passage in its own source and says when it is not there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsLiveBoard",
       "type": "boolean",
       "title": "Labs: Live board",
@@ -4956,6 +4972,21 @@
       "features": [
         "calls"
       ]
+    },
+    {
+      "id": "coding.lastrun",
+      "range": "^1.1.0",
+      "optional": true
+    },
+    {
+      "id": "coding.checks",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "editor.front",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "provides": [

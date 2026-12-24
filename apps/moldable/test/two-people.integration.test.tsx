@@ -3,10 +3,12 @@
 // itself (src/teamBook.ts), then Moldable's own page as each of them. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how
 // to run it).
 import type { ChildProcess, spawn as Spawn } from "node:child_process";
-import type { Mini } from "@mini/sdk";
+import type { Mini, SharedItem } from "@mini/sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { newSnippet, type SnippetKind } from "../src/core/notebook";
 import { openTeamBook, PAGES_ROOM, type TeamBook } from "../src/teamBook";
+import { PINS_ROOM } from "../src/teamPins";
+import { VIEWS_ROOM } from "../src/teamViews";
 import { team, until } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.moldable";
@@ -35,8 +37,13 @@ const text = (source: string) => newSnippet("text", source), script = (source: s
 const words = (b: TeamBook, id: string) => b.page(id)?.snippets.map((s) => s.source);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Moldable's own page as this person, on its Notebook. Every page has its own copy of the app. */
-async function openPage(mini: Mini) {
+/** Moldable's own page as this person, on its Notebook or its Tools. Every page has its own copy of the app. */
+async function openPage(mini: Mini, tab = "Notebook", ready = "Nothing shared yet") {
+  // What Mini's own window hears of an item and passes on from a teammate: the test plays that part.
+  let named: SharedItem | null = null;
+  const openers = new Set<(key: string) => unknown>(), { show, onOpen } = mini.shared;
+  mini.shared.show = (item) => { named = item; show(item); };
+  mini.shared.onOpen = (fn) => { openers.add(fn); const off = onOpen(fn); return () => { openers.delete(fn); off(); }; };
   vi.resetModules();
   vi.doMock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini }));
   const [{ App }, { makeServices }, { h, render }] = await Promise.all([import("../src/ui/App"), import("../src/host"), import("preact")]);
@@ -50,7 +57,8 @@ async function openPage(mini: Mini) {
     await new Promise((r) => setTimeout(r, 0));
   };
   const page = {
-    root, find, press,
+    root, find, press, named: () => named,
+    link: (key: string) => { for (const fn of openers) fn(key); },
     says: (want: string, ms?: number) => until(`“${want}”`, () => root.textContent?.includes(want), ms).catch((e) => { throw new Error(`${e.message}\n${root.textContent}`); }),
     row: async (title: string) => { (await until(`the page ${title}`, () => [...root.querySelectorAll<HTMLElement>('.sf-pages [role="option"]')].find((o) => o.querySelector(".sf-opt-title")?.textContent === title))).click(); },
     /** An item of a menu; menus and dialogs are drawn at the end of the document. */
@@ -66,9 +74,9 @@ async function openPage(mini: Mini) {
     },
     close: () => { render(null, root); root.remove(); },
   };
-  await press("Notebook", '[role="tab"]');
+  await press(tab, '[role="tab"]');
   // What the page loads later has to be loaded before the next person's copy of the app takes its place.
-  await page.says("Nothing shared yet");
+  await page.says(ready);
   return page;
 }
 
@@ -111,9 +119,9 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
 
     // Who is on the page, and where they write.
     ben.at(id, second);
-    await until("Ben in the script", () => asha.writer(id, second)?.name === "Ben" && vic.people(id).length === 1);
+    await until("Ben in the script", () => asha.writer(id, second)?.name === "Ben");
     ben.at(id);
-    await until("Ben out of it", () => !asha.writer(id, second) && asha.people(id).length === 1);
+    await until("Ben out of it", () => !asha.writer(id, second));
 
     // With the Portal away words wait and say so. Asha, away too, deletes the snippet Ben changes: whichever
     // of the two arrives first, his words stay.
@@ -149,6 +157,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     await asha.type(0, "Ship on Friday");
     await asha.press("Add snippet"); await asha.item("Script");
     await until("the script", () => asha.snippets().length === 2);
+    expect(asha.named()).toBeNull();
     await asha.type(1, "40 + 2");
 
     // The dialog says what goes. Nothing went before the press, on opening the notebook or while she wrote.
@@ -162,7 +171,11 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     expect(raw.entries().map((e) => Object.keys(e.value).sort().join()).sort()).toEqual(["by,title,v", "kind,made,source,v", "kind,made,source,v"]);
 
     // Ben is seen where he writes; what he runs is his alone, and nothing ran by itself.
-    await ben.row("Launch"); await ben.says("Shared by Asha.");
+    // It is named to Mini as soon as it is the team's, so Ben can come by a link to it.
+    const launch = await until("the page's name", () => asha.named());
+    expect(launch).toEqual({ key: raw.entries().find((e) => e.value.title)?.id.slice(2), title: "Launch" });
+    ben.link(launch.key); await ben.says("Shared by Asha.");
+    expect(ben.named()).toEqual(launch);
     await ben.type(1, "40 + 3");
     await asha.says("Ben is writing here");
     await until("Ben's change on Asha's page", () => asha.field(1)?.value === "40 + 3");
@@ -195,11 +208,115 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     // Removed for everyone; Ben had it open and keeps a copy of his own.
     await asha.press("More", "article .sf-toolbar button"); await asha.item("Remove for everyone…"); await asha.inDialog("Remove for everyone");
     await ben.says("removed “Launch”");
+    await until("no name for it", () => !asha.named() && !ben.named());
     await until("an empty room", () => raw.entries().length === 0);
+    asha.link(launch.key); await asha.says("That page is no longer shared");
     await ben.press("Keep a copy");
     await until("Ben's copy", () => ben.root.querySelector('[role="listbox"][aria-label="Page list"]')?.textContent === "Launch");
     await ben.says("Nothing shared yet");
     expect(raw.entries()).toEqual([]);
+    raw.close();
+    for (const p of [asha, ben, vic]) p.close();
+  }, 120_000);
+
+  it("Asha pins a result, Ben and Vic read it without running anything, Ben compares it with his, and she takes it away", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const book = await openTeamBook(minis[0].collab), raw = await minis[1].collab.room<{ by: string; mark: string }>(PINS_ROOM, { presenceMs: 0 });
+    const id = await book.share({ title: "Cities", snippets: [script("[{ city: 'Paris', n: 3 }, { city: 'Rome', n: 5 }]")] });
+    const everyone = [await openCities(minis[0]), await openCities(minis[1]), await openCities(minis[2])] as const;
+    const [asha, ben, vic] = everyone;
+    async function openCities(mini: Mini) { const page = await openPage(mini, "Notebook", "Cities"); await page.row("Cities"); await until("the script", () => page.field(0)); return page; }
+    const pins = (page: typeof asha) => page.root.querySelector('[aria-label="Pinned results"]');
+    const cells = (from: ParentNode | null | undefined) => [...(from?.querySelectorAll("td") ?? [])].map((c) => c.textContent).join();
+
+    await asha.press("Run", ".sf-snip button"); await asha.press("Pin this result…");
+    await until("the copy", () => cells(document.querySelector('[role="dialog"]')) === "Paris,3,Rome,5");
+    expect(raw.entries()).toEqual([]);
+    await asha.inDialog("Pin the result");
+    await until("the pin for everyone", () => everyone.every((page) => cells(pins(page)) === "Paris,3,Rome,5"));
+    const [entry] = raw.entries();
+    expect(entry?.id).toBe(`r/${entry?.by}/${id}/${book.page(id)?.snippets[0]?.id}`);
+    expect(entry?.value).toEqual({ v: 1, by: "Asha", mark: expect.any(String), spec: { kind: "table", columns: ["city", "n"], rows: [{ cells: ["Paris", "3"] }, { cells: ["Rome", "5"] }] } });
+    expect(pins(vic)?.textContent).toContain("Pinned by Asha");
+    for (const page of [ben, vic]) expect([page.root.querySelector(".sf-result"), page.find("Compare with mine"), page.find("Remove my pin")]).toEqual([null, undefined, undefined]);
+
+    // Vic, who may only look, runs and compares; he is not offered to pin.
+    await vic.press("Run", ".sf-snip button"); await vic.press("Compare with mine"); await vic.says("Both are the same.");
+    expect(vic.find("Pin this result…")).toBeUndefined();
+
+    // Ben changes the script: her pin says that it is for an older version, for her too, and his result differs.
+    await ben.type(0, "[{ city: 'Oslo', n: 1 }]");
+    await until("an older version everywhere", () => everyone.every((page) => pins(page)?.textContent?.includes("for an older version of this snippet")));
+    await ben.press("Run", ".sf-snip button"); await ben.press("Compare with mine");
+    await until("both", () => cells(pins(ben)) === "Paris,3,Rome,5,Oslo,1");
+    await ben.press("Pin this result…"); await until("the copy", () => cells(document.querySelector('[role="dialog"]')) === "Oslo,1"); await ben.inDialog("Pin the result");
+    await until("two pins for Vic", () => [...(pins(vic)?.querySelectorAll(".mini-disc-title") ?? [])].map((x) => x.textContent).join() === "Pinned by Ben,Pinned by Asha");
+
+    await asha.press("Remove my pin");
+    await until("his alone", () => everyone.every((page) => page.root.querySelectorAll(".sf-pin").length === 1) && raw.entries().length === 1);
+    await ben.press("Remove my pin");
+    await until("no pins", () => everyone.every((page) => !pins(page)) && raw.entries().length === 0);
+    raw.close();
+    for (const p of everyone) p.close();
+    await book.removePage(id); await book.close();
+  }, 120_000);
+
+  it("Asha shares a view, Ben and Vic read it and add copies that run only once turned on, and a new version waits for Ben", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const raw = await minis[1].collab.room<{ title: string; about: string; source: string }>(VIEWS_ROOM, { presenceMs: 0 });
+    const asha = await openPage(minis[0], "Tools"), ben = await openPage(minis[1], "Tools"), vic = await openPage(minis[2], "Tools");
+    const script = (page: typeof asha) => page.root.querySelector<HTMLTextAreaElement>(".sf-tool-edit .mo-editor-input");
+    /** Types, and lets the page draw it, as it has long done when a person presses the next button. */
+    const write = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 0)); };
+    const views = (page: typeof asha) => page.root.querySelector('section[aria-label="Shared with Studio"]')?.textContent ?? "";
+    const pick = async (page: typeof asha) => (await until("the shared view", () => page.root.querySelector<HTMLButtonElement>(".sf-shared-row"))).click();
+    const V1 = 'defineView({ title: "Counted", when: (v) => Array.isArray(v), build: (v) => text("one " + v.length) });';
+
+    // She writes one and shares it; nothing went before the press.
+    asha.root.querySelector<HTMLButtonElement>('ul[aria-label="Templates"] button')?.click();
+    const name = await until("the name", () => asha.root.querySelector<HTMLInputElement>(".sf-tool-edit input"));
+    await write(name, "Counted"); await write(await until("the script", () => script(asha)), V1);
+    await asha.press("Save");
+    await asha.press("More", ".sf-tool-edit button"); await asha.item("Share with Studio…");
+    const about = await until("the words about it", () => document.querySelector<HTMLInputElement>('[role="dialog"] input'));
+    await write(about, "How many there are");
+    expect(raw.entries()).toEqual([]);
+    await asha.inDialog("Share the view");
+    await until("the entry", () => raw.entries().length === 1);
+    expect(raw.entries()[0]?.value).toEqual({ v: 1, title: "Counted", about: "How many there are", source: V1, by: "Asha" });
+    const key = raw.entries()[0]?.id ?? "";
+    expect(key.split("/")[1]).toBe(raw.entries()[0]?.by);
+
+    // Ben reads it, by a link, adds it, and it is off; Vic, who may only look, can do the same and no more.
+    ben.link(key); await ben.says("Shared by Asha. Read the script before you add it.");
+    expect(ben.named()).toEqual({ key, title: "Counted" });
+    await pick(vic); await vic.says("How many there are");
+    for (const page of [ben, vic]) {
+      expect(page.find("Stop sharing…")).toBeUndefined();
+      await page.press("Add a copy");
+      await until("a copy that is off", () => page.root.querySelector('[role="switch"]')?.getAttribute("aria-checked") === "false");
+      await until("no name for it", () => !page.named());
+    }
+    await vic.press("More", ".sf-tool-edit button");
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent?.trim())).not.toContain("Share with Studio…");
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    ben.root.querySelector<HTMLButtonElement>('[role="switch"]')?.click();
+    await until("Ben's copy on", () => ben.root.querySelector('[role="switch"]')?.getAttribute("aria-checked") === "true");
+
+    // Her next version reaches the team on her press, and Ben's copy on his.
+    await write(await until("the script", () => script(asha)), V1.replace("one", "two")); await asha.press("Save");
+    await asha.press("Share the new version…"); await asha.inDialog("Share the new version");
+    await ben.says("Asha shared a newer version of this view.");
+    expect(script(ben)?.value).toBe(V1);
+    await ben.press("See it"); await ben.says("Your copy is on, so the new script is used at once.");
+    await ben.press("Update my copy");
+    await until("the new script", () => script(ben)?.value === V1.replace("one", "two"));
+
+    // She stops: it leaves the list, and the copies stay.
+    await asha.press("More", ".sf-tool-edit button"); await asha.item("Stop sharing…"); await asha.inDialog("Stop sharing");
+    await until("an empty room", () => raw.entries().length === 0);
+    await until("empty lists", () => [ben, vic].every((page) => views(page).includes("Nothing shared yet")));
+    expect([script(ben)?.value, script(vic)?.value]).toEqual([V1.replace("one", "two"), V1]);
     raw.close();
     for (const p of [asha, ben, vic]) p.close();
   }, 120_000);

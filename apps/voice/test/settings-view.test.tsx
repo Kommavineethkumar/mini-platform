@@ -113,6 +113,17 @@ describe("Voice settings", () => {
     expect(rows(el, true)).toContain("Speak replies");
   });
 
+  it("has no speaking rows on a device with nothing to speak with, and says what to add instead", async () => {
+    host.browserVoice = false;
+    try {
+      const el = await openSettings();
+      await act(() => fold(el).click());
+      expect(rows(el, false)).not.toContain("Speaking rate");
+      expect(rows(el, true)).toContain("When a session starts");
+      expect(el.textContent).toContain("Add a text-to-speech model in Settings › Models");
+    } finally { host.browserVoice = true; }
+  });
+
   it("keeps transcripts by default, says what is kept, and deletes them at once when turned off", async () => {
     forgot = 0;
     const el = await openSettings();

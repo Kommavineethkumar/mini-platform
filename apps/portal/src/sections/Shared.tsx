@@ -1,9 +1,10 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, ChipGroup, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, confirmDialog, run, copyText, toast, useBusy, useResource, PageHead } from "../kitx";
+import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
 import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
@@ -16,7 +17,7 @@ import { PacketCorrections } from "./PacketCorrections";
 import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
-import { Fold } from "../fold";
+import { SendTo, maySend } from "./SendTo";
 import { answered, Panel, Rows } from "../moves";
 
 type Tab = "snapshots" | "partners" | "skills";
@@ -75,9 +76,7 @@ function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
     { value: `ws:${bare(w.id)}`, label: w.name },
     ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
   ])];
-  const matches = where ? whereOptions.filter(option => option.value === where) : [];
-  const location = matches.length === 1 ? matches[0]?.label.trim() : undefined;
-  const selectedFilters = [where ? `Where: ${location || "selection not confirmed"}` : "", mine ? "Only mine" : ""].filter(Boolean).join(" · ");
+  const narrowed = where !== "" || mine;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
@@ -88,12 +87,12 @@ function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
         <Chip pressed={kind === ""} count={found.length} onClick={() => setKind("")}>All</Chip>
         {kinds.map((c) => <Chip key={c.kind} pressed={kind === c.kind} count={c.n} onClick={() => setKind(c.kind)}>{snapshotLabel(c.kind)}</Chip>)}
       </ChipGroup>}
-      <Fold id="shared-snapshot-filters" title="More options" sub={selectedFilters || "Where it was shared, and only yours"} autoOpen={where !== "" || mine}>
-        <div class="portal-toolbar">
-          {whereOptions.length > 1 && <Select label="Where" width={200} value={where} options={whereOptions} onChange={setWhere} />}
-          <Checkbox checked={mine} onChange={setMine} label="Only mine" />
-        </div>
-      </Fold>
+      {(loaded.length > 1 || q !== "" || narrowed) && <fieldset class="portal-sentence" aria-label="Shared by whom, and where">
+        <span>Shared by <QuietSelect<"anyone" | "you"> label="Shared by" value={mine ? "you" : "anyone"} set={mine} words={(name) => `${name.toLowerCase()}${whereOptions.length > 1 ? "," : ""}`} options={[{ value: "anyone", label: "Anyone" }, { value: "you", label: "You" }]} onChange={(v) => setMine(v === "you")} /></span>
+        {/* A place that was picked and is gone since is still what the list is narrowed to, so the sentence says so. */}
+        {(whereOptions.length > 1 || where !== "") && <QuietSelect label="Where" value={where} set={where !== ""} words={(name, at) => (at ? `in ${name || "a place you can no longer see"}` : "anywhere")} options={whereOptions} onChange={setWhere} />}
+        {narrowed && <LinkButton tone="muted" onClick={() => { setWhere(""); setMine(false); }}>Clear</LinkButton>}
+      </fieldset>}
       <SnapshotList key={JSON.stringify([where, mine])} q={q} kind={kind} where={where} mine={mine} onLoaded={setLoaded} onClear={() => { setQ(""); setKind(""); setWhere(""); setMine(false); }} takeLaunch={takeLaunch} />
     </div>
   );
@@ -263,16 +262,32 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
   const close = () => { closing.current = true; onClose(); };
 
   const [sharing, setSharing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const item = snap ? { kind: "shared" as const, id: snap.id, title: snap.title, workspaceId: snap.workspaceId, projectId: snap.projectId } : undefined;
+  const maySendIt = !!item && maySend(s, item);
+  const bodyText = typeof snap?.body === "string" ? snap.body : JSON.stringify(snap?.body, null, 2);
+  const copyContents = async () => {
+    const ok = await copyText(bodyText);
+    toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
+  };
   // Partner review is for project snapshots, by whoever made one or an org admin; the portal checks again.
   const canShare = !!snap?.projectId && canDeleteSnapshot(snap, s.me.user.id, s.org);
   return (
     <Sheet title={snap?.title ?? "Shared snapshot"} sub={snap ? `${snapshotLabel(snap.kind)} · shared by ${snap.authorName ?? s.nameOf(snap.authorId)} · ${fmtTime(snap.createdAt)}` : undefined} width={520} onClose={close}
       footer={snap ? <>
+        {/* With somebody to send it to, that is the main thing here, and the rarer two sit under More. */}
+        {maySendIt && <MoreMenu label={`More for ${snap.title}`} up items={[
+          ...(canShare ? [{ label: "Share with a partner", icon: "link", onClick: () => setSharing(true) }] : []),
+          { label: "Copy contents", icon: "copy", onClick: () => void copyContents() },
+        ]} />}
         {canDeleteSnapshot(snap, s.me.user.id, s.org) && <Button kind="danger" icon="trash" onClick={() => void onDelete(snap)}>{snap.kind === "page" ? "Take down" : "Delete"}</Button>}
         <span style={{ flex: 1 }} />
-        {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
         {sharing && <ShareWithPartner snap={snap} onClose={() => setSharing(false)} />}
-        <CopyButton text={JSON.stringify(snap.body, null, 2)} label="Copy contents" />
+        {maySendIt ? <Button kind="primary" icon="send" onClick={() => setSending(true)}>Send to a teammate…</Button> : <>
+          {canShare && <Button icon="link" onClick={() => setSharing(true)}>Share with a partner</Button>}
+          <CopyButton text={bodyText} label="Copy contents" />
+        </>}
+        {sending && item && <SendTo item={item} onClose={() => setSending(false)} />}
       </> : undefined}>
       {res.error && !snap ? <div ref={readError}
         onClickCapture={event => { retryClick.current = event; }}>
@@ -293,7 +308,7 @@ function ScopedSnapshotSheet({ id, onOpen, onClose, onDelete }: SnapshotSheetPro
                   account={s.account} org={bare(s.org.id)} project={bare(snap.projectId)} id={snap.id} packet={packet} current={() => !closing.current} />
               : <>
                   {packet && snap.projectId && !res.loading && <p role="status">Review history may be incomplete. Portal did not confirm the review scope.</p>}
-                  <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />
+                  {snap.kind === "page" && typeof snap.body === "string" ? <PageText text={snap.body} title={snap.title} /> : <SnapshotBody view={viewOfSnapshot(snap.body)} reviewsUnavailable />}
                 </>}
             {packet && snap.projectId && snap.packetLineage && snap.packetCorrectionVersion === 1 &&
               <PacketCorrections key={JSON.stringify([s.account,s.org.id,s.me.user.id,snap.projectId,snap.id])}

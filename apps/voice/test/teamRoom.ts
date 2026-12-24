@@ -1,6 +1,6 @@
 // People in one team room, for tests. The rooms are the SDK's real ones; only the transport is played here, with the portal's rules
 // that matter: every write is numbered and stamped with who wrote it, an `ifSeq` that does not hold is refused, and what is written
-// without a connection waits and goes when there is one.
+// without a connection waits, only the last write of an entry, and goes when there is one.
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type CollabSendResult, type MiniCollab } from "@mini/sdk";
 import { capabilitiesFor, collabScopeKey, type CollabRole, type CollabScope, type WireOp } from "@mini/types";
 
@@ -46,7 +46,7 @@ export function portal() {
     joined.add(me);
     return {
       async load() { return { head, doc: { v: 1, room: ctx.room, head, arrangement: {}, entries: Object.fromEntries([...rows].map(([id, r]) => [id, copy(r)])) as never } }; },
-      async send(ops) { if (net.connected) return apply(ops); queue.push(...ops); return { head, applied: [], rejected: [], queued: true }; },
+      async send(ops) { if (net.connected) return apply(ops); for (const op of ops) { const at = queue.findIndex((q) => q.op !== "arr" && op.op !== "arr" && q.id === op.id); if (at >= 0) queue.splice(at, 1); queue.push(op); } return { head, applied: [], rejected: [], queued: true }; },
       listen(f) { listeners.add(f); return () => { listeners.delete(f); }; },
       close() { joined.delete(me); },
     };

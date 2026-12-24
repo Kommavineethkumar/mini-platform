@@ -274,9 +274,8 @@ h1, h2, h3, p { margin: 0; }
 .detail h3 {
   font-size: var(--fs-title);
   font-weight: var(--fw-semibold);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere; /* the whole name: the list beside it already cuts it short */
+  text-wrap: wrap; /* fills its line: balanced, a long name took three narrow lines */
 }
 .detail-title p {
   display: flex;
@@ -405,6 +404,7 @@ h1, h2, h3, p { margin: 0; }
   color: var(--ink);
   padding: 7px var(--sp-25);
   font-size: calc(12.5px * var(--text-scale));
+  font-weight: var(--fw-regular); /* not the label's medium, which it would take from the label around it */
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
 /* The secret box's own input drops its outline, so the box shows the ring. */
@@ -419,8 +419,10 @@ h1, h2, h3, p { margin: 0; }
 .note-start .mini-chips { margin-top: var(--sp-15); }
 .input-action { display: flex; align-items: center; gap: var(--sp-15); }
 .input-action input { flex: 1; min-width: 0; }
+/* Mini's plain button (kit .btn), as tall as the field beside it. */
 .use-generated {
   flex: 0 0 auto;
+  align-self: stretch;
   margin-top: 5px;
   min-height: max(31px, var(--hit-sm));
   border: 0;
@@ -429,10 +431,11 @@ h1, h2, h3, p { margin: 0; }
   font-size: calc(11.5px * var(--text-scale));
   font-weight: var(--fw-medium);
   color: var(--ink);
-  background: var(--fill2);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
+  background: var(--c-btn-c, var(--pill));
+  box-shadow: var(--c-btn-sh, var(--pill-shadow));
 }
-.use-generated:hover:not(:disabled) { background: var(--sel-strong); }
+.use-generated:hover:not(:disabled) { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
+.use-generated:active:not(:disabled) { background: color-mix(in srgb, var(--pill), var(--ink) 8%); }
 .use-generated:disabled { cursor: not-allowed; opacity: var(--op-disabled); }
 .form-actions {
   display: flex;
@@ -631,7 +634,6 @@ h1, h2, h3, p { margin: 0; }
 .transfer-rows summary:hover { color: var(--ink); }
 .transfer-rows summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .transfer-rows ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
-.transfer-card .field > input[type="file"] { padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); }
 .reuse-note {
   display: flex;
   gap: var(--sp-15);
@@ -689,6 +691,11 @@ h1, h2, h3, p { margin: 0; }
   .shell.changing :is(.find, .item-list) { display: none; }
 }
 .change-foot { margin-top: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+
+/* Kept by Mini for itself: rows to read, not to press. */
+.minis-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.minis-list li { display: flex; align-items: center; gap: var(--sp-25); }
+.minis-list .item-text small { font: inherit; font-size: var(--fs-meta); white-space: normal; }
 
 /* Windows contrast themes take fills and shadows away: fields had no edge there, and nothing showed the open item or the chosen filter. */
 @media (forced-colors: active) {

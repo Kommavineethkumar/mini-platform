@@ -16,7 +16,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
   try {
     const open = async (who: string) => { const o = await openTeamApps((await t.of(who).mini(APP)).collab); if (!o) throw new Error("no team"); opened.push(o); await until(`${who}'s list`, () => o.ready()); return o; };
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
-    const show = (n: number) => asha.show({ projectId: "p-1", name: "Habits", about: "Tick what you did", number: n, question: "Is it clear?", page: { header, html: html(n) } });
+    const show = (n: number, changed = "") => asha.show({ changed, projectId: "p-1", name: "Habits", about: "Tick what you did", number: n, question: "Is it clear?", page: { header, html: html(n) } });
     await show(1);
     const first = await until("the app at Ben's", () => ben.list()[0]);
     expect(first).toMatchObject({ name: "Habits", mine: false, number: 1, question: "Is it clear?" });
@@ -25,24 +25,39 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await ben.say(first, "Make the title bigger", { label: "Heading: Version 1", path: "h1" });
     const said = await until("the comment at Asha's", () => asha.comments(first.key)[0]);
     expect(said).toMatchObject({ text: "Make the title bigger", mine: false, number: 1, part: { label: "Heading: Version 1", path: "h1" } });
+    await asha.reply(first, said, "Bigger how?");
+    expect(await until("Asha's reply at Ben's", () => ben.comments(first.key).find((c) => c.to === said.id))).toMatchObject({ text: "Bigger how?", mine: false });
     await asha.setDone(said.id, true);
-    await until("the tick at Ben's", () => ben.comments(first.key)[0]?.done);
+    await until("the tick at Ben's", () => ben.comments(first.key).find((c) => c.id === said.id)?.done);
 
     await ben.answer(first, false);
     await until("Ben's answer at Asha's", () => asha.answers(first.key)[0]?.good === false);
     expect(asha.answers(first.key)[0]).toMatchObject({ mine: false, number: 1, version: first.version });
 
     // The next version takes the place of the one before, for someone who has it open and for someone who comes later.
-    await show(2);
+    await show(2, "A bigger title");
     const second = await until("version 2 at Vic's", () => vic.list().find((a) => a.number === 2));
+    expect(second.changed).toBe("A bigger title");
     expect((await vic.page(second)).html).toContain(body(2));
+    await asha.setDone(said.id, true, 2);
+    await until("which version answers it, at Vic's", () => vic.comments(first.key).find((c) => c.id === said.id)?.doneIn === 2);
     expect(vic.canWrite()).toBe(false);
     await expect(vic.say(second, "Hello")).rejects.toThrow();
     await expect(vic.answer(second, true)).rejects.toThrow();
     await ben.answer(second, true);
     await until("the new answer at Asha's", () => asha.answers(first.key)[0]?.good);
     expect(asha.answers(first.key)).toMatchObject([{ number: 2, version: second.version }]);
-    expect(asha.comments(first.key)).toHaveLength(1);
+    expect(asha.comments(first.key)).toHaveLength(2);
+
+    // Asha shows two versions beside each other, Ben says which he prefers, and Vic can open both and say nothing.
+    await asha.show({ projectId: "p-1", name: "Habits", about: "", number: 2, page: { header, html: html(2) }, other: { number: 1, page: { header, html: html(1) } } });
+    const pair = await until("both versions at Vic's", () => vic.list().find((a) => a.other)), beside = pair.other?.version ?? "";
+    expect((await vic.page(pair, true)).html).toContain(body(1));
+    expect((await vic.page(pair)).html).toContain(body(2));
+    await expect(vic.pick(pair, beside)).rejects.toThrow();
+    await ben.pick(pair, beside);
+    expect(await until("Ben's pick at Asha's", () => asha.picks(pair.key)[0])).toMatchObject({ mine: false, number: 1, version: beside });
+    await show(2);
 
     // Ben suggests a version of it from his own copy. Asha can open it and use it; Vic can open it and not say that it is used.
     await ben.show({ projectId: "b-1", name: "Habits", about: "", number: 2, question: "Bigger title", page: { header, html: html(3) }, of: { app: second.key, number: second.number, version: second.version } });
@@ -50,12 +65,61 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     expect(idea).toMatchObject({ by: "Ben", question: "Bigger title", of: { app: second.key, number: 2 } });
     expect((await asha.page(idea)).html).toContain(body(3));
     await vic.setUsed(idea, 3);
-    await asha.setUsed(idea, 3);
-    expect((await until("the word at Ben's", () => ben.list().find((a) => a.key === idea.key)?.used)).number).toBe(3);
+    await asha.setUsed(idea, 3, true);
+    expect((await until("the word at Ben's", () => ben.list().find((a) => a.key === idea.key)?.used))).toMatchObject({ number: 3, both: true });
     await ben.takeBack(idea.key);
     await until("Ben's version to be gone", () => asha.suggested(second.key).length === 0);
 
+    // Ben asks for an app, Asha makes it, and it leads to what she shows. Vic reads it and can't add to it.
+    await ben.ask("Who has which key");
+    const wish = await until("Ben's ask at Asha's", () => asha.asks()[0]);
+    await asha.want(wish.id, true);
+    await asha.making(wish.id, "a-1");
+    expect(await until("Asha's word at Vic's", () => vic.asks().find((a) => a.wants.length && a.makers.length))).toMatchObject({ text: "Who has which key", by: "Ben", wants: ["Asha"], makers: [{ by: "Asha" }] });
+    await expect(vic.want(wish.id, true)).rejects.toThrow();
+    await ben.unask(wish.id);
+    await until("the ask to be gone at Asha's", () => asha.asks().length === 0);
+
+    // Asha hands it over, Ben takes it on, and what was open goes along to his. Vic reads it and can't take it.
+    await asha.offerHand(first.key, "Chen waits for it");
+    await until("the offer at Vic's", () => vic.hand(first.key));
+    await expect(vic.takeHand(first.key, "v-1")).rejects.toThrow();
+    await until("the offer at Ben's", () => ben.hand(first.key));
+    await ben.takeHand(first.key, "b-2");
+    expect(await until("Ben's name at Asha's", () => asha.hand(first.key)?.next)).toMatchObject({ by: "Ben", mine: false, key: ben.keyOf("b-2") });
+    await ben.show({ projectId: "b-2", name: "Habits", about: "", number: 1, page: { header, html: html(2) } });
+    const his = await until("Ben's in its place, at Vic's", () => vic.hand(first.key)?.next?.app);
+    expect(vic.handedFrom(his.key)).toMatchObject({ key: first.key, by: "Asha" });
+    await ben.takeBack(his.key);
+    await ben.leaveHand(first.key);
+    await until("it to wait again, at Asha's", () => asha.hand(first.key) && !asha.hand(first.key)?.next);
+    await asha.keepHand(first.key);
+    await until("the offer to be gone at Ben's", () => !ben.hand(first.key));
+
+    // Asha and Ben try it together: each sees what the other adds and changes, Vic only looks, and it all goes with the app.
+    const [at, bt, vt] = [await asha.together(first.key), await ben.together(first.key), await vic.together(first.key)];
+    await at.put("tasks", { id: "t1", title: "Water the plants" });
+    expect(await until("Asha's record at Ben's", () => bt.now("tasks", "t1").record)).toMatchObject({ title: "Water the plants", addedBy: "Asha", mine: false });
+    await bt.put("tasks", { ...bt.now("tasks", "t1").record, id: "t1", title: "Water all plants" });
+    expect(await until("Ben's change at Asha's", () => { const r = at.now("tasks", "t1").record; return r?.title === "Water all plants" && r; })).toMatchObject({ addedBy: "Asha", mine: true });
+    await until("both at Vic's", () => vt.now("tasks", "t1").record?.title === "Water all plants");
+    expect(vt.canWrite()).toBe(false);
+    await expect(vt.put("tasks", { id: "t2" })).rejects.toThrow();
+    // Which part one of them has selected is there for the others while it lasts, also from Vic, who only looks.
+    bt.point({ label: "Heading: Habits", path: "h1" }, second.version);
+    expect(await until("what Ben points at, at Asha's", () => at.points(second.version)[0])).toMatchObject({ by: "Ben", label: "Heading: Habits", path: "h1" });
+    vt.point({ label: "Button: Add", path: "button" }, second.version);
+    await until("both at Asha's", () => at.points(second.version).length === 2);
+    bt.point(undefined, second.version); vt.point(undefined, second.version);
+    await until("nothing at Asha's", () => at.points(second.version).length === 0);
+    await bt.drop("tasks", "t1");
+    await until("it to be gone at Asha's", () => at.count() === 0);
+    await at.put("tasks", { id: "t3", title: "Left behind" });
+    await until("the last one at Vic's", () => vt.count() === 1);
+
     await asha.takeBack(first.key);
+    await until("the trial records to be gone at Vic's", () => vt.count() === 0);
+    for (const l of [at, bt, vt]) l.close();
     await until("it to be gone at Ben's", () => ben.list().length === 0);
     await expect(ben.page(second)).rejects.toThrow();
   } finally {

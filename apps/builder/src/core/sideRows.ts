@@ -35,13 +35,18 @@ export interface ThisView {
   news: boolean;
 }
 
-type Row = Pick<SidebarEntry, "id" | "kind" | "title" | "icon" | "subtitle" | "lastActiveAt" | "state" | "ownerInstance">;
+type Row = Pick<SidebarEntry, "id" | "kind" | "title" | "icon" | "subtitle" | "lastActiveAt" | "state" | "ownerInstance" | "order" | "actions">;
+/** A row's menu, in the words Start uses for the same app. Mini draws a pin on a row that offers `unpin` (CONTRACT § 3.4). */
+export const PIN = "pin", UNPIN = "unpin", NAME = "name";
+const menu = (pinned: boolean) => [pinned ? { id: UNPIN, label: "Unpin" } : { id: PIN, label: "Pin to top" }, { id: NAME, label: "Name and icon…" }];
 const titled = (name: string | undefined): string => (name?.trim() || "New app").slice(0, TITLE_MAX);
 
-/** The changes that bring `have` (this app's rows as Mini has them) in line with the kept apps and this view. */
-export function rowChanges(have: readonly SidebarEntry[], projects: readonly ProjectInfo[], view: ThisView, now: number): { upsert: Row[]; remove: string[] } {
+/** The changes that bring `have` (this app's rows as Mini has them) in line with the kept apps, the ones pinned on Start and this view. */
+export function rowChanges(have: readonly SidebarEntry[], projects: readonly ProjectInfo[], view: ThisView, now: number, pins: readonly string[] = []): { upsert: Row[]; remove: string[] } {
   const was = new Map(have.map((e) => [e.id, e]));
-  const kept = projects.filter((p) => !p.id.startsWith("legacy:")).sort((a, b) => b.updatedAt - a.updatedAt);
+  const byTime = projects.filter((p) => !p.id.startsWith("legacy:")).sort((a, b) => b.updatedAt - a.updatedAt);
+  const on = new Set(pins), top = byTime.filter((p) => on.has(p.id));
+  const kept = [...top, ...byTime.filter((p) => !on.has(p.id))];
   const listed = kept.filter((p, i) => i < MAX_ROWS || p.id === view.project);
   const upsert: Row[] = [];
   for (const p of listed) {
@@ -61,6 +66,8 @@ export function rowChanges(have: readonly SidebarEntry[], projects: readonly Pro
       lastActiveAt: mine && view.building ? now : Math.max(p.updatedAt, theirs ? old?.lastActiveAt ?? 0 : 0),
       // Mini keeps an owner it is not given, so letting go of a row is said out loud.
       ownerInstance: mine ? view.me : theirs ? old?.ownerInstance ?? "" : "",
+      // Only the pinned rows have a place of their own, before the others.
+      ...(on.has(p.id) ? { order: top.indexOf(p) } : {}), actions: menu(on.has(p.id)),
     };
     if (!old || differs(old, row, mine && view.building)) upsert.push(row);
   }
@@ -70,5 +77,5 @@ export function rowChanges(have: readonly SidebarEntry[], projects: readonly Pro
 
 function differs(old: SidebarEntry, row: Row, beat: boolean): boolean {
   return beat || old.title !== row.title || (old.icon ?? "") !== (row.icon ?? "") || (old.subtitle ?? "") !== (row.subtitle ?? "") || (old.ownerInstance ?? "") !== (row.ownerInstance ?? "")
-    || (old.lastActiveAt ?? 0) !== (row.lastActiveAt ?? 0) || (["active", "loading", "unread"] as const).some((k) => !!old.state?.[k] !== !!row.state?.[k]);
+    || (old.lastActiveAt ?? 0) !== (row.lastActiveAt ?? 0) || old.order !== row.order || old.actions?.[0]?.id !== row.actions?.[0]?.id || (["active", "loading", "unread"] as const).some((k) => !!old.state?.[k] !== !!row.state?.[k]);
 }

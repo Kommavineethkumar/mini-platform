@@ -27,6 +27,8 @@ export interface ScheduleWidget {
   /** How long until the next one starts, or until the one that is on ends; `subtitle` has the unit ("min to go"). */
   value?: number;
   subtitle?: string;
+  /** What `value` counts down to, while that is in minutes: Mini then keeps the figure right by itself. */
+  endsAt?: number;
   items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string; params?: { eventId: string; day: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
@@ -39,6 +41,9 @@ export interface ScheduleWidget {
 export const isPersonalContext = (c: WidgetContext) => !isTeamWorkspace(c);
 
 export interface Room { prefix: string; /** Whose eyes only: shown redacted while Mini is locked. */ private: boolean }
+
+/** Where "Only me" events are kept, in every workspace. */
+export const ONLY_ME_ROOM = "collab/v1/p/schedule-private";
 
 /**
  * The rooms to read for this context out of a list of storage keys. "Only me" events are always this person's. A personal
@@ -56,7 +61,7 @@ export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
     const m = /^(collab\/v1\/(?:p\/schedule(?:-private)?|t\/[^\n]+?\/schedule))\/(?:meta|e\/[^/]+|a\/[^/]+)$/.exec(k);
     if (!m) continue;
     const prefix = m[1]!;
-    if (prefix === "collab/v1/p/schedule-private") found.set(prefix, { prefix, private: true });
+    if (prefix === ONLY_ME_ROOM) found.set(prefix, { prefix, private: true });
     else if (prefix === "collab/v1/p/schedule") { if (personal) found.set(prefix, { prefix, private: true }); }
     else if (prefix === team) found.set(prefix, { prefix, private: false });
   }
@@ -74,6 +79,13 @@ export function repliesRoom(keys: string[], rooms: Room[]): string | null {
 export function busyRoom(keys: string[], rooms: Room[]): string | null {
   const shared = rooms.find((r) => !r.private);
   const prefix = shared && `${shared.prefix}-busy`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room beside it that holds what to talk about and who takes turns (talk.ts, turns.ts), when this device has a copy of it. */
+export function talkRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-talk`;
   return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 
@@ -146,12 +158,13 @@ const JUST_STARTED = 15 * MINUTE;
  * The figure over the list: how long until the next one starts ("25" "min to go"). What began a moment ago, or has nothing
  * after it, says how long it still goes on ("20" "min left").
  */
-function countdown(rows: Occurrence[], now: number): Pick<ScheduleWidget, "value" | "subtitle"> {
+function countdown(rows: Occurrence[], now: number): Pick<ScheduleWidget, "value" | "subtitle" | "endsAt"> {
   const front = rows.find((o) => o.value.start >= now - JUST_STARTED) ?? rows[rows.length - 1];
   if (!front) return {};
   const on = front.value.start <= now;
-  const { value, unit } = longIn(now, on ? front.value.end : front.value.start);
-  return { value, subtitle: `${unit} ${on ? "left" : "to go"}` };
+  const at = on ? front.value.end : front.value.start;
+  const { value, unit } = longIn(now, at);
+  return { value, subtitle: `${unit} ${on ? "left" : "to go"}`, ...(unit === "min" ? { endsAt: at } : {}) };
 }
 
 /** What lies between a row and the ones above it on the same day: "45 min gap", "Right after", "Overlaps". */
@@ -176,7 +189,6 @@ export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
   const occurrences = expandEvents(events, { start: now, end: addDays(startOfDay(now), LOOKAHEAD_DAYS) });
   const next = upNext(occurrences, now, MAX_ROWS);
   if (!next.length) return { kind: "empty", title: "Up next", updatedAt: now, empty: { text: "Nothing coming up." }, add: ADD, glance: glanceOf(undefined, now) };
-  const open = { app: APP_ID, view: "main" };
   return {
     kind: "timeline", title: "Up next", updatedAt: now, ...countdown(next, now),
     items: next.map((o, i) => {

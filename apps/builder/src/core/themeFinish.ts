@@ -1,5 +1,5 @@
 // The finish of a made theme: what turns ten colours into a place. A theme's maker chooses colours, how round things are and how deep
-// they sit; this works out the rest the way Mini's own packs do it by hand (ui/shell/src/themes/mist): corners that belong together,
+// they sit; this works out the rest the way Mini's own packs do it by hand (ui/shell/src/themes): corners that belong together,
 // shadows in the theme's own dark, a chosen row in its accent, controls that sit on their surface, and a side bar shaded from top to foot.
 //
 // Everything here is written in the words a theme pack takes (ui/mock/THEME-FORMAT.md, format 2) and is checked again by Mini when it
