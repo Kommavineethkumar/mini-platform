@@ -319,3 +319,6 @@ popups();
 export function closeAllPopups(reason: PopupReason = "script"): void { shared?.closeAll(reason); }
 /** The desktop reported a click on a native page: close menus (the shell never sees such a click). */
 export function popupNativeClick(): void { shared?.nativeClick(); }
+
+/** A button that opens a menu always says whether it is open: closed unless told, and the Popover it opens says the rest. */
+export const menuState = (expanded: boolean | undefined, haspopup: string | true | undefined): boolean | undefined => expanded ?? (haspopup && haspopup !== "dialog" ? false : undefined);

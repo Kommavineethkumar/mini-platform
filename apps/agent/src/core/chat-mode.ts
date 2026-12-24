@@ -17,7 +17,7 @@ export const CHAT_PRESETS: Record<ChatMode, { interactionMode: InteractionMode; 
 export const CHAT_MODE_INFO: Record<ChatMode, { label: string; sub: string; icon: string; placeholder: string }> = {
   chat: { label: "Chat", sub: "Answers and looks things up. Changes nothing", icon: "chat", placeholder: "Ask anything; nothing is changed" },
   work: { label: "Work", sub: "Does the job with your apps. Asks before it changes anything", icon: "play", placeholder: "Ask the agent to do something" },
-  vibe: { label: "Vibe", sub: "Keeps going in Mini without stopping to ask, when Mini's own setting is Full. Still asks before anything leaves Mini or is deleted", icon: "zap", placeholder: "Say what you want; the agent gets on with it" },
+  vibe: { label: "Vibe", sub: "Makes changes in Mini as it goes. Still asks before anything leaves Mini or is deleted", icon: "zap", placeholder: "Say what you want; the agent gets on with it" },
 };
 
 /** The preset the two settings add up to, or none (Plan and Review are not presets). */

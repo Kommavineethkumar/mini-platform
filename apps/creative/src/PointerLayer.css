@@ -1,0 +1,139 @@
+/* Everyone's pointers (Labs, PointerLayer.tsx). The layer covers the board and takes no pointer. Each pointer and its
+   name are placed by transform from script; the moods (named, quiet, resting) and bunches only change what is shown,
+   with short fades. Colours are the kit's presence hues (`--peer`), always with the shape glyph and the name. */
+.creative-app .ptrs { position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 2; /* style-ok: local stacking, pointers sit over the cards of their own board */ }
+.creative-app .ptr-who { color: var(--peer, var(--muted)); }
+.creative-app .ptr, .creative-app .ptr-tag { position: absolute; left: 0; top: 0; will-change: transform; }
+.creative-app .ptr { width: 0; height: 0; }
+.creative-app .ptr-arrow {
+  display: block; margin: -1px 0 0 -1px; fill: currentColor; stroke: var(--on-peer); stroke-width: 1.2; stroke-linejoin: round;
+  transform-origin: 2px 1px; transform: rotate(var(--lean, 0deg));
+  filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--ink) 30%, transparent));
+  transition: opacity var(--dur-base) var(--ease), scale var(--dur-base) var(--ease);
+}
+/* A newcomer's pointer arrives with a small pop. */
+.creative-app .ptr-arrow { animation: creative-ptr-in var(--dur-base) var(--ease-pop, var(--ease)) both; }
+.creative-app .ptr-tag {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: 18px; padding: 0 var(--sp-2);
+  border-radius: var(--r-xs) var(--r-pill) var(--r-pill) var(--r-pill);
+  background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: 600; line-height: 1; white-space: nowrap;
+  box-shadow: var(--pill-shadow);
+  transition: opacity var(--dur-base) var(--ease), max-width var(--dur-base) var(--ease), padding var(--dur-base) var(--ease);
+  max-width: 14em; overflow: hidden;
+  pointer-events: auto; cursor: pointer; /* press a name to follow that person's view */
+}
+.creative-app .ptr-tag .ptr-name { overflow: hidden; text-overflow: ellipsis; transition: opacity var(--dur-fast) var(--ease); }
+
+/* A crowd: moving pointers past the first few keep only their shape. */
+.creative-app .ptr-who[data-mood="quiet"] .ptr-tag { max-width: 18px; padding: 0; justify-content: center; }
+.creative-app .ptr-who[data-mood="quiet"] .ptr-name { opacity: 0; }
+/* Still: the name folds away and the pointer fades to a smaller mark, until it moves again. */
+.creative-app .ptr-who[data-mood="resting"] .ptr-arrow { opacity: 0.5; scale: 0.8; }
+.creative-app .ptr-who[data-mood="resting"] .ptr-tag { max-width: 18px; padding: 0; justify-content: center; opacity: 0.6; }
+.creative-app .ptr-who[data-mood="resting"] .ptr-name { opacity: 0; }
+/* Bunched with someone who moved more recently: that person's tag says "+N" for this one. */
+.creative-app .ptr-who[data-huddled] .ptr-tag { opacity: 0; }
+/* Someone in a lane this screen does not show: a mark at the board's edge on that lane's side, no arrow. */
+.creative-app .ptr-who[data-edge] .ptr-arrow { opacity: 0; }
+.creative-app .ptr-who[data-edge="end"] .ptr-tag { translate: calc(-100% - 20px) 0; }
+.creative-app .ptr-who[data-edge="start"] .ptr-tag { translate: -12px 0; }
+.creative-app .ptr-who[data-edge] .ptr-tag::before { content: "\2039"; font-weight: 700; }
+.creative-app .ptr-who[data-edge="end"] .ptr-tag::before { content: none; }
+.creative-app .ptr-who[data-edge="end"] .ptr-tag::after { content: "\203A"; font-weight: 700; }
+.creative-app .ptrs:dir(rtl) .ptr-who[data-edge="start"] .ptr-tag::before { content: "\203A"; }
+.creative-app .ptrs:dir(rtl) .ptr-who[data-edge="end"] .ptr-tag::after { content: "\2039"; }
+@keyframes creative-ptr-in { from { opacity: 0; scale: 0.4; } }
+
+
+/* "Look here" (PointMarks.tsx): a ring opening in the pointer's colour, the card framed, and the words beside it. A point
+   of my own is in the accent colour. Under reduced motion the ring is still; the frame and the words are the same. */
+.creative-app .pts, .creative-app .pt-chips { position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 2; /* style-ok: local stacking, points sit over the cards of their own board */ }
+.creative-app .pt-who { color: var(--peer, var(--muted)); transition: opacity var(--dur-slow) var(--ease); }
+.creative-app .pt-who[data-self] { color: var(--accent-text); }
+.creative-app .pt-who[data-leaving] { opacity: 0; }
+.creative-app .pt-frame {
+  position: absolute; box-sizing: border-box; border: 2px solid currentColor; border-radius: var(--c-card-r, var(--r-md));
+  outline: 4px solid color-mix(in srgb, currentColor 22%, transparent); box-shadow: var(--card-lift);
+  animation: creative-pt-frame var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .pt { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.creative-app .pt-dot {
+  position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; box-sizing: border-box; border-radius: var(--r-pill);
+  border: 3px solid var(--on-peer); background: currentColor; box-shadow: var(--pill-shadow);
+  animation: creative-pt-dot var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .pt-ring { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; box-sizing: border-box; border-radius: var(--r-pill); border: 2px solid currentColor; opacity: 0; }
+.creative-app .pt[data-ripple] .pt-ring { animation: creative-pt-ring var(--dur-loop) var(--ease) 3 both; }
+.creative-app .pt[data-ripple] .pt-ring:nth-child(2) { animation-delay: calc(var(--dur-loop) / 5); }
+.creative-app .pt[data-ripple] .pt-ring:nth-child(3) { animation-delay: calc(var(--dur-loop) * 2 / 5); }
+.creative-app .pt:not([data-ripple]) .pt-ring:first-child { opacity: 0.6; scale: 1.4; }
+.creative-app .pt-tag {
+  position: absolute; left: 14px; top: -30px; display: inline-flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-2);
+  border-radius: var(--r-pill) var(--r-pill) var(--r-pill) var(--r-xs);
+  font-size: var(--fs-micro); font-weight: 600; line-height: 1; white-space: nowrap;
+  box-shadow: var(--pill-shadow);
+  animation: creative-pt-tag var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+/* The tag's fill is the person's colour; its words take the colour that reads on it. */
+.creative-app .pt-tag { color: var(--on-peer); }
+.creative-app .pt-who[data-self] .pt-tag { background: var(--accent-fill); color: var(--on-accent); }
+.creative-app .pt-who:not([data-self]) .pt-tag { background: var(--peer, var(--muted)); }
+@keyframes creative-pt-ring { from { opacity: 0.9; scale: 0.3; } to { opacity: 0; scale: 2.4; } }
+@keyframes creative-pt-dot { from { scale: 0; } }
+@keyframes creative-pt-tag { from { opacity: 0; translate: -6px 4px; } }
+@keyframes creative-pt-frame { from { opacity: 0; scale: 1.04; } }
+/* A point this screen does not show: a chip at that edge that brings it into view. */
+.creative-app .pt-chip {
+  position: absolute; pointer-events: auto; display: inline-flex; align-items: center; gap: var(--sp-1); height: 26px; padding: 0 var(--sp-25);
+  border: 0; border-radius: var(--r-pill); background: var(--peer, var(--accent)); color: var(--on-peer); font: inherit; font-size: var(--fs-sm); font-weight: 600;
+  white-space: nowrap; cursor: pointer; box-shadow: var(--hover-shadow);
+  animation: creative-pt-tag var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .pt-chip:not([data-peer-hue]) { color: var(--on-accent); }
+.creative-app .pt-chip:focus-visible { outline: 2px solid var(--focus-line, currentColor); outline-offset: 2px; }
+.creative-app .pt-chip[data-away="above"] { translate: -50% 4px; }
+.creative-app .pt-chip[data-away="below"] { translate: -50% calc(-100% - 4px); }
+.creative-app .pt-chip[data-away="start"] { inset-inline-start: var(--sp-1); translate: 0 -50%; }
+.creative-app .pt-chip[data-away="end"] { inset-inline-end: var(--sp-1); translate: 0 -50%; }
+
+/* Following someone's view: press a name to follow; the followed pointer wears a ring, the board a frame in their colour. */
+.creative-app .ptr-who[data-huddled] .ptr-tag { pointer-events: none; }
+.creative-app .ptr-who[data-followed] .ptr-tag { outline: 2px solid var(--peer); outline-offset: 2px; }
+.creative-app .ptr-who[data-followed] .ptr-arrow { scale: 1.15; }
+.creative-app .follow { position: absolute; inset: 0; pointer-events: none; z-index: 2; /* style-ok: local stacking, the follow frame sits over its own board */ }
+.creative-app .follow-frame {
+  position: absolute; inset: 0; border: 2px solid var(--peer); border-radius: var(--r-sm, var(--r-xs));
+  outline: 4px solid color-mix(in srgb, var(--peer) 16%, transparent);
+  animation: creative-follow-frame var(--dur-enter) var(--ease) both;
+}
+.creative-app .follow-bar {
+  position: absolute; inset-block-start: var(--sp-2); left: 50%; translate: -50% 0; pointer-events: auto;
+  display: inline-flex; align-items: center; gap: var(--sp-2); height: 30px; padding-inline: var(--sp-25) var(--sp-1);
+  border-radius: var(--r-pill); background: var(--peer); color: var(--on-peer); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+  box-shadow: var(--hover-shadow);
+  animation: creative-follow-bar var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .follow-stop {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--on-peer) 18%, transparent); color: inherit; font: inherit; cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+.creative-app .follow-stop:hover { background: color-mix(in srgb, var(--on-peer) 30%, transparent); }
+.creative-app .follow-stop:focus-visible { outline: 2px solid var(--focus-line, currentColor); outline-offset: 2px; }
+@keyframes creative-follow-frame { from { opacity: 0; scale: 1.01; } to { opacity: 1; scale: 1; } }
+@keyframes creative-follow-bar { from { opacity: 0; translate: -50% -10px; } to { opacity: 1; translate: -50% 0; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .follow * { animation: none; transition: none; } }
+:root[data-motion="reduced"] .creative-app .follow *, :root[data-motion="off"] .creative-app .follow * { animation: none; transition: none; }
+
+@media (prefers-reduced-motion: reduce) { .creative-app .ptrs *, .creative-app .pt-ring { transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .ptrs *, :root[data-motion="off"] .creative-app .ptrs * { transition: none; animation: none; }
+:root[data-motion="off"] .creative-app .pts *, :root[data-motion="off"] .creative-app .pt-chip { animation: none; transition: none; }
+@media (forced-colors: active) {
+  .creative-app .ptr-who { color: CanvasText; }
+  .creative-app .ptr-tag { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .creative-app .ptr-arrow { stroke: Canvas; }
+  .creative-app .pt-who, .creative-app .pt-who[data-self] { color: Highlight; }
+  .creative-app .follow-frame { border-color: Highlight; }
+  .creative-app .follow-bar { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .creative-app .pt-tag, .creative-app .pt-chip, .creative-app .pt-who[data-self] .pt-tag, .creative-app .pt-who:not([data-self]) .pt-tag { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+}

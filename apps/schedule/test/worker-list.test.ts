@@ -2,6 +2,7 @@
 // schedule. The shaping itself is in agent-events.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import { collabScopeKey } from "@mini/types";
+import { personKey } from "../src/openTime";
 import { ME_KEY } from "../src/reminders";
 import { READ_CAP } from "../src/widgets";
 import { ALL_CAP } from "../src/worker";
@@ -42,6 +43,13 @@ const run = async (h: ReturnType<typeof harness>, input: unknown = { from: "2024
 };
 
 describe("the list action in the worker", () => {
+  it("tells the person which shared events are theirs with reminders off too, and nobody else more than before", async () => {
+    const self = personKey(collabScopeKey("workspace", { account: "acc", orgId: "org", workspaceId: "ws1" }));
+    const kv = { [`${teamPrefix()}/e/a`]: saved({ title: "Mine" }), [`${teamPrefix()}/e/b`]: saved({ title: "Theirs", host: { id: "u9", name: "Ben" }, start: at(5, 12), end: at(5, 13) }), [self]: { id: "u1", name: "Rico" } };
+    const as = async (more: object) => { const h = harness({ context: teamContext, kv }); return (await run({ ...h, ctx: { ...(h.ctx as object), ...more } as never })).events.map((e) => e.yours); };
+    expect(await as({ actor: { kind: "user" } })).toEqual([true, false]);
+    for (const other of [{ actor: { kind: "agent" } }, { actor: { kind: "app", id: "x" } }, { actor: { kind: "user" }, task: { id: "t" } }]) expect(await as(other)).toEqual([undefined, undefined]);
+  });
   it("lists an event with a join link where there is no URL, as in Mini's workers", async () => {
     const h = harness({ settings: { chatReadsPrivate: true }, kv: { [`${PERSONAL}/e/call`]: saved({ title: "Design review", link: "https://meet.example.com/abc?x=1" }), [`${PERSONAL}/e/bad`]: saved({ title: "Not a link", link: "https://" }) } });
     await worker();

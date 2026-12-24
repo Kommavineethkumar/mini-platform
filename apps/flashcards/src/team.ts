@@ -22,6 +22,8 @@ export const listEntry = (id: string): string => `d:${id}`;
 export const liveEntry = (id: string): string => `r:${id}`;
 /** Beside it, when somebody set a time for a live round. */
 export const planEntry = (id: string): string => `t:${id}`;
+/** Beside it, while people answer some of its cards in their own time (round.ts). */
+export const ownEntry = (id: string): string => `o:${id}`;
 /** Beside it, when somebody set a day by which people want to know its cards. */
 export const byEntry = (id: string): string => `b:${id}`;
 /** Beside it, how many of its cards somebody asks about (checks.ts). */
@@ -61,6 +63,8 @@ export interface Listed extends Head { cards: number }
 export interface Live extends Head { at: number }
 /** `day` is a day of the calendar, the same one for people in different places (days.ts). */
 export interface KnowBy extends Head { day: number }
+/** `day` is the last one to answer on, `tag` the round's own. */
+export interface Own extends Head { tag: string; day: number; cards: number }
 /** `asked`: how many cards of it wait for somebody to say that they are right, or to change them. */
 export interface Asked extends Head { asked: number }
 export interface TeamCard extends Pair { who: string }
@@ -75,6 +79,7 @@ export const shortWho = (v: unknown): v is string => short(v, WHO_MAX);
 export function indexProblem(id: string, v: unknown): string | null {
   if (id.startsWith("r:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isFinite(v.at) ? null : "not a live round";
   if (id.startsWith("t:")) return TAG.test(id.slice(2)) && isHead(v) && isMoment(v.at) ? null : "not a time for a live round";
+  if (id.startsWith("o:")) return TAG.test(id.slice(2)) && isHead(v) && typeof v.tag === "string" && TAG.test(v.tag) && isDay(v.day) && Number.isInteger(v.cards) && (v.cards as number) > 0 ? null : "not a round in one's own time";
   if (id.startsWith("b:")) return TAG.test(id.slice(2)) && isHead(v) && isDay(v.day) ? null : "not a day to know a deck by";
   if (id.startsWith("q:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isInteger(v.asked) && (v.asked as number) > 0 ? null : "not how many cards are asked about";
   const good = id.startsWith("d:") && TAG.test(id.slice(2)) && isHead(v) && Number.isInteger((v as unknown as Listed).cards) && (v as unknown as Listed).cards >= 0;

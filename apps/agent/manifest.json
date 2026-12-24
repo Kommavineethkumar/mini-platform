@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.44.0",
+  "version": "1.48.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -12,7 +12,8 @@
   "category": "agent",
   "entry": {
     "ui": "ui/index.html",
-    "worker": "worker.js"
+    "worker": "worker.js",
+    "widgetWorker": "widget-worker.js"
   },
   "skills": "skills/",
   "views": [
@@ -3828,7 +3829,7 @@
     {
       "id": "agent.kept.about.v1",
       "title": "What the Agent keeps about this",
-      "description": "For Notes (kept.items v1): the memory notes about one of the Agent's chats (used in it, learned in it) or a web page (learned on its site). Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
+      "description": "For Notes (kept.items 1.2): the memory notes about one of the Agent's chats (used in it, learned in it) or a web page (learned on its site) and, when source names a page or PDF, the chats with an answer that rests on it. Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
       "input": {
         "type": "object",
         "required": [
@@ -3867,6 +3868,11 @@
               }
             }
           },
+          "source": {
+            "type": "string",
+            "maxLength": 2100,
+            "description": "The page or PDF as a sourceKey: page:<address> or document:<path>."
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -3879,6 +3885,9 @@
         "properties": {
           "sections": {
             "type": "array"
+          },
+          "partial": {
+            "type": "boolean"
           }
         }
       },
@@ -4521,7 +4530,7 @@
     },
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
-    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Personal hooks as version 1 JSON. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Automatic checks, where ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",
@@ -4546,6 +4555,20 @@
       "type": "string",
       "title": "Fallback model",
       "description": "A model id from Settings › Models to switch to when the chosen model keeps failing. Empty: no fallback.",
+      "default": ""
+    },
+    {
+      "key": "easySteps",
+      "type": "boolean",
+      "title": "Use a cheaper model for easy steps",
+      "description": "Summaries, memory tidying and quick look-ups cost less. Your chat's own model still writes every reply.",
+      "default": true
+    },
+    {
+      "key": "easyModel",
+      "type": "string",
+      "title": "Model for easy steps",
+      "description": "A model id from Settings › Models. Empty lets Mini pick a cheaper one from the same AI service.",
       "default": ""
     },
     {
@@ -4615,8 +4638,8 @@
     {
       "key": "costBudgetUsd",
       "type": "string",
-      "title": "Cost budget per run (USD)",
-      "description": "Empty means unlimited; 0 prevents model calls. Estimated cost uses the model price table.",
+      "title": "Spending limit per run (USD)",
+      "description": "A run pauses and asks you before it goes over this, and stops if you are not there. Empty: no limit. 0 allows no model calls.",
       "default": ""
     },
     {
@@ -4771,7 +4794,7 @@
       "key": "memoryDreamModel",
       "type": "string",
       "title": "Model for tidying",
-      "description": "Leave empty to use the chat's model. A smaller model costs less.",
+      "description": "Leave empty to use the model for easy steps, or the chat's own when that is off.",
       "default": ""
     },
     {
@@ -4992,7 +5015,7 @@
   "provides": [
     {
       "id": "kept.items",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "features": [
         "list",
         "about",
