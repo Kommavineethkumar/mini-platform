@@ -19,7 +19,8 @@ one history. What helpers did counts, and theirs in turn. The rules:
 | failed, or is the agent's own (checklist, memory, questions) | not said |
 
 An app is named once, by the most that was done to it. Up to three are named, then the rest are counted. The side panel has the
-same line, and the run's page the open list.
+same line, and the run's page the open list. One search over every app, and the look at what is coming up, count as a read of each app
+that answered.
 
 Not covered: what an app itself reaches in another app while it answers the agent (the host's Activity has those), and the work
 of an outside assistant (Codex, Claude Code), which Mini does not see. The open list says when something may be missing.
