@@ -40,7 +40,7 @@ export const siteCards = signal<SiteCards>(NO_CARDS);
 export const cardShown = signal(false);
 
 /** "Live card…" was picked for a tab, in the sidebar's menu (sidebar.ts): the view that shows the tab opens the dialog (ui/Main.tsx). */
-export const cardEditAsked = signal<{ tabId: string; /** What the person said they want on it (core/cardWish.ts). */ want?: string } | null>(null);
+export const cardEditAsked = signal<{ tabId: string; /** What the person said they want on it (core/cardWish.ts). */ want?: string; /** A card Mini suggested, to change before it is kept (cardOffer.ts). */ offer?: SiteCard } | null>(null);
 
 /** Listen for the shell's word on the lab. Returns the unsubscribe. Safe to call before the handshake. */
 export function watchSiteCards(m: { on(ev: "command", fn: (cmd: { name: string; args?: unknown }) => void): () => void }): () => void {

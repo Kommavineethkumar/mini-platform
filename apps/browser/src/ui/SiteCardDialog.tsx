@@ -10,6 +10,7 @@ import {
   type AddOutcome, type CardDraft, type Where,
 } from "../siteCardEdit";
 import { cardIncoming, openCardFile, saveCardFile } from "../siteCardFile";
+import { loadOffers, offers, setOffersOn } from "../cardOffer";
 import { copyPage, readPage, removeSiteCard, setAwakeSite, setReadyCard, siteCards } from "../siteCards";
 import { useOcclusion } from "../tabActions";
 import { SiteCardFileDialog } from "./SiteCardFileDialog";
@@ -97,6 +98,7 @@ function Editor({ draft }: { draft: CardDraft }) {
   const [dropping, setDropping] = useState(false);
   const [allowing, setAllowing] = useState(false);
   const [want, setWant] = useState(draft.want ?? "");
+  useEffect(() => { void loadOffers(); }, []);
   const saved = siteCards.value, others = saved.cards.filter((c) => c.id !== draft.id);
   const awake = saved.awake ?? [], elsewhere = awake.filter((h) => h !== draft.host);
   const choices = whereChoices(draft.url);
@@ -155,7 +157,7 @@ function Editor({ draft }: { draft: CardDraft }) {
       </>}>
       <div class="sc">
         <Preview draft={draft} />
-        {draft.suggested && <p class="sc-note"><Icon name="agent" size={13} /> The agent suggested this card. Check it, then save it or close it.</p>}
+        {draft.suggested && <p class="sc-note"><Icon name={draft.suggested === "mini" ? "eye" : "agent"} size={13} /> {draft.suggested === "mini" ? "Mini" : "The agent"} suggested this card. Check it, then save it or close it.</p>}
         {draft.parts.length > 0 && <>
           <Segmented kind="choice" label="How it looks" value={draft.look} onChange={lookCard} items={[{ value: "page", label: "As on the page" }, { value: "facts", label: "Only the facts" }]} />
           <Field label="Card name" value={draft.name} onInput={nameCard} disabled={busy} />
@@ -185,6 +187,8 @@ function Editor({ draft }: { draft: CardDraft }) {
           <Field label="Or say what you want on it" placeholder="Order status and delivery day" value={want} onInput={setWant} disabled={busy} />
           <Button icon="agent" onClick={ask} disabled={busy || !want.trim()}>Ask the agent</Button>
         </div>}
+        <div class="sc-row"><span class="sc-line"><strong>Let Mini suggest cards</strong><span>For a page you keep checking, once a day at most</span></span>
+          <Toggle on={!offers.value.off} label="Let Mini suggest cards" onChange={(on) => void quietly(setOffersOn(on))} /></div>
         <p class="sc-note"><Icon name="shield" size={13} /> What the card reads stays on this device. It can't press anything or read what you type.</p>
         <details class="sc-more">
           <summary>Your other cards and ready-made ones</summary>
