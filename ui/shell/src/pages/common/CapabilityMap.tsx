@@ -15,7 +15,7 @@
 // was taken back and whether the app heard it at once (touchTaken.ts), long after the toast is gone. It only shows.
 // Round one hundred and three: across your apps too. A tile says which apps it was taken back from and when, and a tile no
 // app reaches any more, which says so, can still be pressed to pick it, so the page can list what each app heard. It only shows.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
@@ -224,7 +224,7 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
   const hasUndo = Boolean(recent?.onUndo);
   // The pressed tile turns from a button into a plain tile once the grant is gone, which drops focus on the page: the
   // inline Undo takes it, or the tile itself when there is no undo, so the keyboard stays where the person was.
-  const plainRef = useRef<HTMLDivElement>(null);
+  const plainRef = useRef<HTMLDivElement>(null), plainId = useId();
   const revoked = Boolean(recent) && t.state !== "lit";
   useEffect(() => {
     if ((hasUndo || revoked) && focusIsLost()) (undoRef.current ?? plainRef.current)?.focus();
@@ -319,7 +319,9 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onPick, pi
       </li>
     );
   }
-  return <li class="cmap-cell" data-grid-cell><div ref={plainRef} {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
+  // The arrows stop here too, so it says what it is: a group, called by the words in it.
+  // biome-ignore lint/a11y/useSemanticElements: a tile of plain words, not a fieldset of a form
+  return <li class="cmap-cell" data-grid-cell><div ref={plainRef} {...attrs} id={plainId} role="group" aria-labelledby={plainId} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
 }
 
 /**

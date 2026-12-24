@@ -2094,7 +2094,7 @@ async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<
 }
 
 async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
-    let mode = body.get("mode").and_then(|m| m.as_str()).map(String::from);
+    let mode = dispatch::call_mode(&body);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
     let pinned = match view_authority(&c)? {
         Some(view) => {
@@ -2113,6 +2113,7 @@ async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) 
     let claim = crate::surfaces::claim_for_invoke(&s, &c, &req.action)?; // a surface token's worker calls are narrowed too (AK7)
     let invoke = async {
         match pinned.as_ref() {
+            Some(app) if c.surface.is_none() => dispatch::invoke_from_view(&s, c.actor.clone(), req, mode, app).await,
             Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, mode, app).await,
             None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await,
         }

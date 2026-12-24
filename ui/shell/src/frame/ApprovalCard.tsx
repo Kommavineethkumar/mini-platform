@@ -7,7 +7,7 @@ import { Fragment, type ComponentChildren } from "preact";
 import { Button, LinkButton, listStep, useFocusScope } from "@mini/kit";
 import {
   CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, guestBadge, guestWaiting, middleEllipsis, placeChoices,
-  sentenceFor, stainNote, stainValueRows, waitLeft,
+  offerLabel, saysCost, sentenceFor, splitOffers, stainNote, stainValueRows, waitLeft,
   type ApprovalCard, type CardCell, type CardFlag, type CardStainSwap, type Offer, type UndoCell,
 } from "../state/trustModel";
 import { PLACES_LEAD, StainKeptCardOpener } from "../pages/settings/StainKept";
@@ -337,13 +337,13 @@ export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies, pla
       </div>
       {card.because && <div class={`ac-because by-${card.because.by}`}>{card.because.text}</div>}
       {card.who.kind === "external" && <GuestWaiting card={card} />}
-      <dl class="ac-cells">
+      <dl class="ac-cells" data-n={saysCost(card) ? undefined : 3}>
         <Cell term="What" c={card.what} />
         <Cell term="Where" c={card.where} extra={card.agentId && (
           // Agent IDs (Labs): who the MCP call signs in as, said quietly. Information only: the buttons don't depend on it.
           <span class={`ac-agent-id${card.agentId.outside ? " outside" : ""}`} title={card.agentId.subject ?? card.agentId.agent}>{card.agentId.text}</span>
         )} />
-        <Cell term="Cost" c={card.cost} />
+        {saysCost(card) && <Cell term="Cost" c={card.cost} />}
         <Cell term="Undo" c={card.undo} undo={card.undo} />
       </dl>
       {card.blocked && <div class="ac-note danger" role="note">{card.blocked}</div>}
@@ -367,23 +367,43 @@ export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies, pla
 }
 
 /**
- * The buttons, in the card's order (Don't allow first). Grant buttons wait for the click-through guard. Each sits in a box that
+ * The buttons, in the card's order (Don't allow first): the no, the one-time yes and the card's default, and behind "More ways to
+ * allow" the longer ones (`splitOffers`). Grant buttons wait for the click-through guard, and wait it again as the longer ones show. Each sits in a box that
  * draws nothing (`.ac-verb`) and says it is an approval verb and which one, so the remote hand (the paired phone's cursor) may
  * press Don't allow and nothing else, wherever the dialog puts the buttons (@mini/types/remoteHand).
  */
-export function ApprovalCardButtons({ card, busy, armed, onPick }: { card: ApprovalCard; busy: boolean; armed: boolean; onPick: (o: Offer) => void }) {
+export function ApprovalCardButtons({ card, busy, armed, onPick, more, onMore }: { card: ApprovalCard; busy: boolean; armed: boolean; onPick: (o: Offer) => void; more: boolean; onMore: () => void }) {
+  const split = splitOffers(card.offers);
+  // The button goes once pressed. The keyboard waits on Don't allow, the one button that is never held, and moves on to the first
+  // of the ways that came once they may be pressed.
+  const moving = useRef<"" | "pressed" | "held">("");
+  const first = split.more[0];
+  const at = (id: string) => document.querySelector<HTMLElement>(`.mini-dialog .trust-${id}`);
+  useLayoutEffect(() => {
+    if (!more || !moving.current) return;
+    if (moving.current === "pressed") at("deny")?.focus();
+    if (!armed) { moving.current = "held"; return; }
+    if (moving.current !== "held") return;
+    moving.current = "";
+    if (first && document.activeElement === at("deny")) at(first.id)?.focus();
+  }, [more, armed]);
   return (
     <>
-      {card.offers.map((o) => (
+      {(more ? [...split.main, ...split.more] : split.main).map((o) => (
         <span key={o.id} class="ac-verb" data-mini-approval="" data-decision={o.id}>
           <Button kind={o.primary ? "primary" : o.id === "deny" && card.risk === "high" ? "danger" : undefined}
             class={`trust-offer trust-${o.id}${o.primary ? " trust-primary" : ""}`}
             disabled={busy || (o.id !== "deny" && !armed)} onClick={() => onPick(o)}
             title={o.id === "once" ? "Covers exactly what you see." : o.bound ? `Only ${numbersMasked(o.bound)}, until the task ends.` : undefined}>
-            {o.label}
+            {offerLabel(card.kind, o)}
           </Button>
         </span>
       ))}
+      {!more && split.more.length > 0 && (
+        <span class="ac-verb" data-mini-approval="" data-decision="more">
+          <Button kind="ghost" class="trust-more" expanded={false} disabled={busy || !armed} onClick={() => { moving.current = "pressed"; onMore(); }}>More ways to allow</Button>
+        </span>
+      )}
     </>
   );
 }
@@ -426,7 +446,7 @@ export function RadioChoices<T extends string | number>({ label, items, value, o
 }
 
 /**
- * "Always for this…" (spec 5.9): one sentence with the place and an end, and two chips. Where: the request's own place (the
+ * "Always allow…" (spec 5.9): one sentence with the place and an end, and two chips. Where: the request's own place (the
  * default) or a parent folder or domain the host accepts. Until: 1, 7, 30 or 90 days, never longer than the risk allows.
  * `onConfirm` gets the end and, when the person picked a parent, that parent (sent as `whereValue`).
  */
@@ -457,7 +477,7 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
   const sentence = `${sentenceFor({ decision: "allow", who, ...said })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
   const parent = places.length && where !== places[0] ? where : undefined;
   return (
-    <div class="ac-sheet" ref={ref} role="group" aria-label="Always for this">
+    <div class="ac-sheet" ref={ref} role="group" aria-label="Always allow">
       <div class="ac-sentence" aria-live="polite">{sentence}</div>
       {places.length > 1 && (
         <RadioChoices label="Where" class="ac-chips" itemClass="ac-chip" value={where} onChange={setWhere}
@@ -471,10 +491,10 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
       {external && card.who.name && card.who.name !== "external agents" && (
         <div class="muted ac-who-note" style={{ fontSize: "var(--fs-sm)" }}>This covers every connected agent, not only {card.who.name}.</div>
       )}
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It ends by itself and never renews. You can strike it any time in Settings, Agent and access.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It ends by itself and never renews. You can take it back any time in Settings, Agent and access.</div>
       <div class="ac-sheet-row">
         <Button onClick={onCancel} disabled={busy}>Back</Button>
-        <Button kind="primary" disabled={busy} onClick={() => onConfirm(ms, parent)}>Allow always for this</Button>
+        <Button kind="primary" disabled={busy} onClick={() => onConfirm(ms, parent)}>Always allow</Button>
       </div>
     </div>
   );

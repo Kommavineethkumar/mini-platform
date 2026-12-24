@@ -8,6 +8,7 @@ import { asha, ben, button, click, lab, me, press, root, row, setLabs, setUp, te
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
+import { bringKey } from "../src/bring";
 
 // Monday 5 February 2024.
 const on = (d: number, h: number) => new Date(2024, 1, d, h).getTime();
@@ -142,6 +143,19 @@ it("keeps each date of a repeating event, brings a thing every time when asked, 
   await settle();
   expect(rows()).toEqual(["Launch planIn Notes · Every time"]);
   expect(stored("w")?.items).toHaveLength(1);
+});
+
+it("says which note was written in since the last time of a repeating event, and asks only about what is on the list", async () => {
+  lab.actions = [{ id: "notes.get.v1" }];
+  lab.call.mockImplementation(async (_action, input) => { const { id } = input as { id: string }; return { note: { id, updatedAt: id === "n1" ? on(5, 12) : on(5, 9) } }; });
+  lab.kv.set(bringKey(String((lab.shared.scope as { key?: string }).key), "w"), { v: 1, items: [{ id: "x", title: "Launch plan", what: note("n1"), at: 1 }, { id: "y", title: "Old numbers", what: note("n2"), at: 2 }] });
+  await start();
+  // Tuesday's; Monday's ended at eleven.
+  await act(async () => { vi.setSystemTime(on(6, 8)); });
+  await openEvent("Standup", 1);
+  await settle();
+  expect(rows()).toEqual(["Launch planIn Notes · Every time · Changed since last time", "Old numbersIn Notes · Every time"]);
+  expect(lab.call.mock.calls.map(([a, x]) => [a, (x as { id?: string }).id])).toEqual([["notes.get.v1", "n1"], ["notes.get.v1", "n2"]]);
 });
 
 it("keeps an Only me event's things apart from a shared event of the same id, and does not speak of others there", async () => {

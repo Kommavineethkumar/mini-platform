@@ -525,6 +525,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
 | `time?` | `{ start: number; end: number; }` | When what the row stands for takes place (a live session, a meeting): Unix milliseconds, `end` after `start`. Mini says it in words that stay true while the app is closed ("On now, 12 min left", "In 5 min"), so the app's own words leave it out. Never kept on a redacted row. Absent: no set time. |
+| `about?` | `{ line?: string; points?: string[]; }` | What the thing came to, in the app's words: `line` is one short line ("3 decided, 5 actions", cut to 120 characters), `points` at most 12 of what was decided or is to be done, one line each (cut to 160). It is not drawn on the row: Mini's search finds a session by it and shows it, and the home page says the line, also while the app is closed. Never kept on a redacted row. |
 | `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone, which also covers a turn that ended while nobody looked. Absent: the app does not say. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
@@ -689,7 +690,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"web.pdf"`
 <!-- sdk:end -->
 
 ## The Vite preset
