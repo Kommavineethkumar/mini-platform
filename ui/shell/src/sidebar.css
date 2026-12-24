@@ -192,7 +192,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* Row title: 14px at about 62% ink, one line, clipped with a soft right-edge fade in place of an ellipsis; the selected row reads at full ink. */
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; unicode-bidi: plaintext; font-size: var(--fs-body); font-weight: var(--fw-regular); color: color-mix(in srgb, var(--sb-label) 62%, transparent); -webkit-mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); }
 /* A right-to-left title starts at the right edge, so its end, the part that fades, is on the left. */
-.sb-r .t:dir(rtl) { -webkit-mask-image: linear-gradient(to left, var(--ink, black) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to left, var(--ink, black) calc(100% - var(--sp-5)), transparent); }
+.sb-r .t:dir(rtl) { text-align: start; /* a short one too, or its last letter sits in the fade */ -webkit-mask-image: linear-gradient(to left, var(--ink, black) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to left, var(--ink, black) calc(100% - var(--sp-5)), transparent); }
 .sb-r .sb-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-size: var(--fs-meta); }
 /* Agent presence (TAB-22, state/agentRow.ts): a live line under the title with the step the run is on, and a "Needs you" ring
    while the run waits on the person. Kit tokens only; the ring's ping stops under reduced motion. */
