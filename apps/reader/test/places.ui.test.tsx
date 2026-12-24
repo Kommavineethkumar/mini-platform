@@ -313,7 +313,9 @@ it("keeps a new workspace's pin controls unknown until rereading its saved place
     reads++;
     return reads === 1 ? first : retry;
   });
-  const writes = kvHost.set.mock.calls.length;
+  // (What is kept about the file itself, home/, is another key.)
+  const pinWrites = () => kvHost.set.mock.calls.filter(([key]) => key === aKey || key === bKey).length;
+  const writes = pinWrites();
   const published = sidebar.set.mock.calls.length;
   const noPinControl = () => {
     expect(item("Pin to the sidebar")).toBeUndefined();
@@ -349,7 +351,7 @@ it("keeps a new workspace's pin controls unknown until rereading its saved place
     expect(item("Retry reading saved places")).toBeUndefined();
     expect(stub.props?.gen).toBe(generation);
     expect(sidebar.set.mock.calls).toHaveLength(published);
-    expect(kvHost.set.mock.calls).toHaveLength(writes);
+    expect(pinWrites()).toBe(writes);
     expect(kvHost.data.get(`${a}|${aKey}`)).toEqual(aPins);
     expect(kvHost.data.get(`${b}|${bKey}`)).toEqual(bPins);
   } finally {
