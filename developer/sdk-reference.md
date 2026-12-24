@@ -104,7 +104,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.shared: MiniShared` | Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". |
 | `mini.pages: MiniPages` | Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". |
 | `mini.phone: MiniPhone` | A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". |
-| `mini.places: MiniPlaces` | This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". |
+| `mini.places: MiniPlaces` | This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". `mini.places.take({view, params, carries, what})` lets the person choose another place in Mini's own dialog and opens `view` there with `params`; CONTRACT § 5, "Taking something to another place". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
 | `mini.links: MiniLinks` | Where this app's own items went with "Send to…" (labs): `mini.links.of(back)`, each with `open()`. Empty in an older Mini or with the lab off. CONTRACT § 3.8, "Went to". |
@@ -431,6 +431,7 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `visible?` | `boolean` | Show the native view as soon as it exists. Omitted: the host's default (hidden until `show`). |
 | `project?` | `string` | The project whose storage the page uses (a project storage key, e.g. `local:<id>`). Omitted: the app's own store. |
 | `holdDownloads?` | `boolean` | Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. |
+| `startGround?` | `string` | While the person's look is dark, each new document stays behind this `#rrggbb` until the app has looked at it, 0.9 s at most (CONTRACT § 3.1 `create`; the built-in engine). |
 <!-- sdk:end -->
 
 ## mini.ui
@@ -688,7 +689,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"web.pdf"`
 <!-- sdk:end -->
 
 ## The Vite preset

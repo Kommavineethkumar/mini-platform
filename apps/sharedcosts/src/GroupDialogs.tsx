@@ -8,8 +8,8 @@ import { countWord } from "./words";
 
 const FRESH = "";
 /** For a trip it comes filled in, and a group there is already can take the costs instead. */
-export function NewGroupDialog({ name: given = "", currency: usual, trip, onSave, onClose }: {
-  name?: string; currency: string; trip?: { people: string[]; groups: { id: string; name: string }[]; onUse: (group: string) => Promise<void> };
+export function NewGroupDialog({ name: given = "", sub, currency: usual, trip, onSave, onClose }: {
+  name?: string; sub?: string; currency: string; trip?: { people: string[]; groups: { id: string; name: string }[]; onUse: (group: string) => Promise<void> };
   onSave: (g: { name: string; people: string[]; currency: string }) => Promise<void>; onClose: () => void;
 }) {
   const [name, setName] = useState(given), [typed, setTyped] = useState(trip?.people.join(", ") ?? ""), [currency, setCurrency] = useState(usual), [use, setUse] = useState(FRESH);
@@ -20,7 +20,7 @@ export function NewGroupDialog({ name: given = "", currency: usual, trip, onSave
     try { await (use ? trip?.onUse(use) : onSave({ name, people, currency })); } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   return (
-    <Dialog title={trip ? "Split what this trip costs" : "New group"} sub={trip ? "Its costs are kept in one group, which says who owes whom." : undefined} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{use ? "Use this group" : "Make group"}</BusyButton></>}>
+    <Dialog title={trip ? "Split what this trip costs" : "New group"} sub={trip ? "Its costs are kept in one group, which says who owes whom." : sub} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{use ? "Use this group" : "Make group"}</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote id="group-says" error={error} />
         {!!trip?.groups.length && <Select label="Keep them in" value={use} options={[{ value: FRESH, label: "A new group" }, ...trip.groups.map((g) => ({ value: g.id, label: g.name }))]} onChange={(v) => { setError(null); setUse(v); }} hint={use ? "The costs in it already stay there, with the same people." : undefined} />}
@@ -36,12 +36,14 @@ export function NewGroupDialog({ name: given = "", currency: usual, trip, onSave
   );
 }
 
-export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFull; onSave: (g: { name: string; currency: string }) => Promise<void>; onClose: () => void }) {
-  const [name, setName] = useState(g.name), [currency, setCurrency] = useState(g.currency);
+export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFull; onSave: (g: { name?: string; currency?: string }) => Promise<void>; onClose: () => void }) {
+  const had = useRef(g), [name, setName] = useState(g.name), [currency, setCurrency] = useState(g.currency);
   const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), fixed = g.entries.length > 0 || !!g.shared;
   async function save(): Promise<void> {
     setBusy(true);
-    try { await onSave({ name, currency }); } catch (e) { setError(messageOf(e)); setBusy(false); }
+    // Only what was changed: a teammate may have given the group another name meanwhile.
+    const { name: hadName, currency: hadCurrency } = had.current;
+    try { await onSave({ ...(name === hadName ? {} : { name }), ...(currency === hadCurrency ? {} : { currency }) }); } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   return (
     <Dialog title="Name and currency" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>

@@ -76,11 +76,19 @@ const sharedId = (key: string): string => `recipe~${key}`;
 const digestOf = (file: unknown): string => definitionDigest(JSON.stringify(sorted(isRecord(file) ? file.recipe : null)));
 const fileOf = (recipe: Recipe, defaults: boolean): unknown => JSON.parse(makeRecipeFile(recipe, { defaults }).text);
 
+/** By whether the values filled in go along. Each card asks for these whenever the view is drawn, so a recipe is read once. */
+const digests = [new WeakMap<Recipe, string>(), new WeakMap<Recipe, string>()] as const;
+function digestAs(recipe: Recipe, defaults: boolean): string {
+  const kept = digests[defaults ? 1 : 0];
+  let digest = kept.get(recipe);
+  if (digest === undefined) { digest = digestOf(fileOf(recipe, defaults)); kept.set(recipe, digest); }
+  return digest;
+}
 /** Which content a recipe of the person's own has now, to tell later whether they changed it. */
-export const recipeDigest = (recipe: Recipe): string => digestOf(fileOf(recipe, true));
+export const recipeDigest = (recipe: Recipe): string => digestAs(recipe, true);
 /** Is what is shared still what the recipe holds, with or without the values filled in? */
 export const sameAsShared = (recipe: Recipe, shared: TeamRecipe): boolean => {
-  if ([true, false].some((d) => digestOf(fileOf(recipe, d)) === shared.digest)) return true;
+  if ([true, false].some((d) => digestAs(recipe, d) === shared.digest)) return true;
   // Written another way, as a suggestion that was taken is, it can still be the same to a teammate.
   try { return [true, false].some((d) => sameContent(asOpened(recipe, d).recipe, shared.opened.recipe)); } catch { return false; }
 };
@@ -125,11 +133,10 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
   const by = personName(scope.self?.name) || "A teammate";
   const heard = new Set<() => void>();
   /** The room says when an entry changes, not when one's own has arrived. */
-  const tried = async (go: () => Promise<unknown>, what?: string) => { try { await go(); } catch (e) { throw said(e, what); } finally { for (const f of heard) f(); } };
+  const tried = async (go: () => Promise<unknown>) => { try { await go(); } catch (e) { throw said(e); } finally { for (const f of heard) f(); } };
   const put = async (id: string, value: Value) => {
-    const result = value.kind === "result";
-    if (new TextEncoder().encode(JSON.stringify(value)).length > ENTRY_MOST) throw new Error(result ? "This result is too long to share. Make it shorter." : "This recipe is too big to share. Make its steps or its prompt shorter.");
-    await tried(() => room.update(id, value), result ? "result" : undefined);
+    if (new TextEncoder().encode(JSON.stringify(value)).length > ENTRY_MOST) throw new Error(value.kind === "result" ? "This result is too long to share. Make it shorter." : "This recipe is too big to share. Make its steps or its prompt shorter.");
+    await tried(() => room.update(id, value));
   };
   const drop = (id: string) => tried(async () => { if (room.get(id)?.by === me) await room.remove(id); });
   const list = () => teamList(room.entries(), me);
@@ -190,10 +197,10 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
 }
 
 /** Why the team's recipes could not be changed, for the screen. */
-const said = (e: unknown, what = "recipe"): Error => {
+const said = (e: unknown): Error => {
   const code = (e as { collabCode?: unknown } | null)?.collabCode;
   if (code === "collab_forbidden") return new Error("You can look at what this team shares, but not change it. Ask someone who manages it.");
-  if (code === "collab_too_large") return new Error(`There is no room for this ${what}. Stop sharing one, or make this one shorter.`);
+  if (code === "collab_too_large") return new Error("There is no room for more. Stop sharing a recipe or a result, or ask a teammate to, then try again.");
   if (code === "collab_conflict") return new Error("This was changed somewhere else a moment ago. Look at it again, then share it once more.");
   return new Error("What the team shares could not be changed. Check your connection and try again.");
 };

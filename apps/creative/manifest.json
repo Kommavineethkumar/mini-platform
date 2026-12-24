@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.24.0",
+  "version": "0.26.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -12,7 +12,8 @@
   "category": "productivity",
   "kind": "app",
   "entry": {
-    "ui": "ui/index.html"
+    "ui": "ui/index.html",
+    "worker": "worker.js"
   },
   "views": [
     {
@@ -25,9 +26,185 @@
       "default": "full-page"
     }
   ],
+  "actions": [
+    {
+      "id": "creative.widget.sessions.v1",
+      "title": "Your sessions widget",
+      "description": "The titles of the sessions on this device and what each came to, for the person only. No card's words are answered.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "creative.idea.add.v1",
+      "title": "Add an idea",
+      "description": "Puts one card in the first column of a session in a personal workspace, or starts a brainstorm with it. For the person only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string",
+            "description": "The session it goes to. Without one a brainstorm is started."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the card “{text}” to a session on this device; Undo takes it off again"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "creative.idea.undo.v1",
+      "title": "Take an idea off again",
+      "description": "Takes back creative.idea.add.v1. An idea that was changed since, or has votes or answers, stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "card": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "started": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session",
+          "card",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Takes the card “{text}” off the session again, if nothing happened to it since"
+      },
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "sessions",
+      "title": "Your sessions",
+      "description": "The sessions you had open last and what each came to. Write an idea to put it on your last brainstorm.",
+      "action": "creative.widget.sessions.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Your sessions",
+        "private": true,
+        "value": 7,
+        "unit": "sessions",
+        "glance": {
+          "text": "1 on now",
+          "icon": "zap"
+        },
+        "items": [
+          {
+            "id": "review-42",
+            "title": "Checkout review",
+            "subtitle": "On now, until 16:00 · 4 to change, 6 work well",
+            "icon": "eye",
+            "private": true,
+            "tint": "accent",
+            "open": {
+              "app": "dev.mini.creative",
+              "view": "main",
+              "params": {
+                "session": "review-42",
+                "title": "Checkout review",
+                "kind": "review"
+              }
+            }
+          },
+          {
+            "id": "summer-trip",
+            "title": "Summer trip",
+            "subtitle": "3 decided, 5 actions",
+            "icon": "zap",
+            "private": true,
+            "time": 1798080000000,
+            "open": {
+              "app": "dev.mini.creative",
+              "view": "main",
+              "params": {
+                "session": "summer-trip",
+                "title": "Summer trip",
+                "kind": "brainstorm"
+              }
+            }
+          },
+          {
+            "id": "weekly",
+            "title": "Weekly catch-up",
+            "subtitle": "4 actions",
+            "icon": "users",
+            "private": true,
+            "time": 1797900000000,
+            "open": {
+              "app": "dev.mini.creative",
+              "view": "main",
+              "params": {
+                "session": "weekly",
+                "title": "Weekly catch-up",
+                "kind": "meeting"
+              }
+            }
+          }
+        ],
+        "add": {
+          "id": "creative.idea.add.v1",
+          "label": "Add an idea",
+          "field": "text",
+          "input": {
+            "session": "summer-trip"
+          },
+          "done": "Added to your last brainstorm"
+        }
+      }
+    }
+  ],
   "intents": [
-    { "intent": "share.text", "title": "Start a session about this", "view": "main" },
-    { "intent": "share.url", "title": "Start a session about this", "view": "main" }
+    { "intent": "share.text", "title": "Add to a Creative session", "view": "main" },
+    { "intent": "share.url", "title": "Add to a Creative session", "view": "main" }
   ],
   "capabilities": [
     {
@@ -36,7 +213,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Notes when you choose Make a note, with the recap for you to save, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from"
+      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Notes when you choose Make a note, with the recap for you to save, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from, or the page, PDF, note or task a card came from"
     },
     {
       "id": "shell.sidebar",
@@ -53,6 +230,14 @@
         "teamboard.project.people.v1",
         "teamboard.task.create.v1"
       ]
+    },
+    {
+      "id": "device.microphone",
+      "reason": "Record what you say while you hold Talk in a session's huddle (Labs), so the others in the huddle hear it. Only while Talk is held; Mini shows \"Mic in use\" whenever it does."
+    },
+    {
+      "id": "notify",
+      "reason": "Tell you when a session you rang the bell on goes live, with a toast that opens it, and show the sessions on now at the top of Mini while Creative is out of sight, with Join, when Live sessions at the top of Mini is on in Labs"
     }
   ],
   "settings": [
@@ -144,7 +329,7 @@
       "key": "labsPlay",
       "type": "boolean",
       "title": "Labs: Playful sessions",
-      "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself; a wave that answers yours is a high five. More › Say something puts a short line (80 characters) in a bubble on the card you are on for a few seconds, with writing dots there while you type. When everyone here has added a card, everyone has voted, or the board reaches 10, 25, 50 or 100 cards, one line at the top says so and small cards in everyone's colours pop out of it. More › Play sounds adds soft sounds, off unless you turn it on, kept on this device: each person has a note of their own, so reactions, a chorus and a moment play as a small tune. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
+      "description": "Playful sessions in a live Creative session: reactions rise from the card each person is looking at, each kind with its own motion (a nod, a clap, a slow float for love, a wobble for a laugh, a hesitant tilt for not sure), and quick repeats from one person count up on one mark (×3). When several people send the same reaction within a couple of seconds it becomes a chorus, one larger mark ringed with their colours. More › Wave at everyone waves at the room; a small note at the foot of the screen says who waved (Wave back) or who just arrived (Wave hello), and goes by itself; a wave that answers yours is a high five. More › Say something puts a short line (80 characters) in a bubble on the card you are on for a few seconds, with writing dots there while you type. When everyone here has added a card, everyone has voted, or the board reaches 10, 25, 50 or 100 cards, one line at the top says so and small cards in everyone's colours pop out of it. More › Play sounds turns on Creative's one sound switch (Sound for live moments): each person has a note of their own, so reactions, a chorus and a moment play as a small tune. Under reduced motion nothing moves and the same words are said once. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -209,6 +394,378 @@
       "title": "Labs: Sessions in your other projects",
       "description": "Under the list of sessions, Look in your other projects reads the lists of sessions in your other projects and workspaces, once, when you press. They show grouped by project, on now first, and opening one takes you to its project. Nothing is kept or changed, and nothing shows while you are presenting. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsCarry",
+      "type": "boolean",
+      "title": "Labs: Take a session to another project",
+      "description": "Select cards and choose Take to another project, or choose Use this shape in another project in a session's More menu to start one with the same lanes and voting rules but no cards. You pick the place, and a sheet there shows everything before you add it. Names and votes never go along. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFaces",
+      "type": "boolean",
+      "title": "Labs: Faces",
+      "description": "Everyone in a session wears a pebble in their own colour, each colour with a shape of its own. A newcomer drops into the people row with a ripple and a short tag saying they are here, someone who leaves rolls away, and the cards each person wrote carry their colour. Someone who steps away settles quietly with a small moon and hops back when they return. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsActivity",
+      "type": "boolean",
+      "title": "Labs: What's happening in a session",
+      "description": "While a session is on, one calm line at the top says the newest thing someone else did there (who joined, which card landed, who voted, who raised a hand) and counts a burst up in place instead of stacking it. Press it for the last few happenings; one about a card brings that card into view. Under a lane, Kenji is writing shows while someone types in its Add box, and a card someone is changing wears their colour and name. Coming back after a while, the line says what happened meanwhile. On the list, Live now shows the sessions others are in right now, who is there and what they are doing, with Hop in. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWrapUp",
+      "type": "boolean",
+      "title": "Labs: Wrap-up when a session ends",
+      "description": "When a live session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person and what they brought, what happens next ready for Builder, Canvas or a checklist, and How it filled up, the board coming together again over time to play or scrub through. Hidden votes stay hidden until they are shown. Wrap-up in the recap opens it again. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsProfile",
+      "type": "boolean",
+      "title": "Labs: Your Creative profile",
+      "description": "The avatar on the list of sessions opens your profile: a sky with a star for each session you were in (in its kind's colour, higher the more you did there, twinkling while it is on), what you made in each, twelve weeks of making, the people you made things with most and the remixes of your work. Press someone you made things with to open their profile. It shows only what people did in a session (starting it, writing, voting, reacting, stacking), read from the sessions themselves; nothing new is kept. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHostPlan",
+      "type": "boolean",
+      "title": "Labs: Session plan",
+      "description": "A session plan in a live Creative session: whoever runs it lays the session out in a few steps (the usual ones for its kind, or their own), each with a length and, if they like, a lane of the board to call. Everyone sees the steps as a path under the live bar, each as long as its minutes, filling as the step's time goes; the lane the step calls is lit, and the live bar's timer counts the step down. Past its time the step turns warm instead of red, and the host moves everyone on with one button that names the next step. Moving on is a courtesy, not a lock. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFollowHost",
+      "type": "boolean",
+      "title": "Labs: Follow the host",
+      "description": "Follow the host in a live Creative session: whoever runs it can have everyone's board follow the card they are on, shown as a soft ring in the host's colour with their name that glides from card to card, and can bring everyone to one card with a single press, even people looking around. Following is never a lock: anyone who reaches for the board is left to look around on their own, with one button to follow again. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGiveFloor",
+      "type": "boolean",
+      "title": "Labs: Give the floor",
+      "description": "Give the floor in a live Creative session: whoever runs it can hand the floor to one person, raised hands first, and everyone sees a banner in that person's colour with how long they have had it. The room can go quiet while they speak: floating reactions rest and are saved, then rise together for the speaker when they pass the floor back. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWelcome",
+      "type": "boolean",
+      "title": "Labs: Welcome home",
+      "description": "Creative's Home greets you for the time of day, with who else has Creative open, and says in one sentence what is going on: a session on now, one starting soon, or who is here. Sessions on now, just started or with people inside become tiles to hop into, and sessions starting within 12 hours get a ring that fills as they near. A deck of templates (Quick retro, Wild ideas, Weekly check-in and more) fans out the cards each starts with when you point at it; one press opens the session with those cards in their lanes, ready to change. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSortTogether",
+      "type": "boolean",
+      "title": "Labs: Sort together",
+      "description": "See other people's hands while the session sorts its cards: a card someone is dragging glides across the board in their colour with their name on it, the place it came from stays outlined, and a card it is about to go into a stack with is ringed; when it lands, the stack settles. Find groups, in the session's More menu, offers the groups the board sees and gathers each into a named stack with one press, with one Undo. Nothing about hands is stored. Card stacks come with this switch (drag a card onto another, or use its menu). Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsKudos",
+      "type": "boolean",
+      "title": "Labs: Kudos",
+      "description": "Kudos in a Creative session: thank someone for a bright idea, a brave question, making something clearer or saving the day, with a line of your own, from their card's menu or the kudos chip in the header. It lands for everyone in the room with a small warm moment and the card glows; the person thanked can keep it. Each thank-you is also kept on a kudos wall for your workspace, so it lasts after the session ends. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTactile",
+      "type": "boolean",
+      "title": "Labs: Cards you can pick up",
+      "description": "Cards on a session's board rest at a slight tilt, like stickers. Picking one up lifts it off the board with a soft shadow under it, and it swings a little with your hand as you carry it; letting go flies it to where it lands, presses it down and lets it settle. A card dropped on another is taken into the pile, and new cards stick on with a little bounce, a bigger one when someone else added them. Only how cards look and move changes; with reduced motion they lie flat and still. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBuildAlong",
+      "type": "boolean",
+      "title": "Labs: Build-alongs",
+      "description": "A build-along in a Creative session: whoever runs it writes the steps of something to build (one per line, or from the To build lane) and moves the room on with Next. Everyone ticks steps off at their own pace and sees where the room is on a trail of steps, with each person's dot under the step they are on. You can write your try privately on this device and show it to the room when ready; the host can put one try on show for everyone. I'm stuck shows the host a quiet count, Wait for everyone holds the room, and falling behind offers Catch up: the steps you missed with what others showed, and one press to join the host. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsUndoTogether",
+      "type": "boolean",
+      "title": "Labs: Undo together",
+      "description": "In a session, Ctrl+Z or ⌘Z takes back only your own last change, and anything someone changed after you stays. Changes, in the session's More menu, lists what everyone did while you were there, lets you take back any change of yours, and keeps the last 20 removed cards so anyone can put one back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveNotify",
+      "type": "boolean",
+      "title": "Labs: Tell me when it's live",
+      "description": "Ring the small bell on a Creative session (it shows when you point at a session on the list) and Mini tells you when someone presses Start on it: a quiet note at the foot of Creative while you are there, or one toast wherever else you are in Mini, with Hop in to open the session. Mini may also show it as a notification when no Mini window has your attention, following Do Not Disturb and Settings › Notifications. While Do Not Disturb is on nothing is said; when it ends you hear once about the sessions that are still going. Sessions that start together are told in one line, never more than one toast every minute and a half. You are never told about a session you started or one you are already in. Bells and what was told stay on this device; nobody sees that you follow a session. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTeamSpace",
+      "type": "boolean",
+      "title": "Labs: Team space",
+      "description": "Creative's header gets a Team button in a workspace or project you share. It opens the team's own page: what is going right now and who is adding to it, what is coming up, what the team made lately, who has been around, and a four-week pulse of how lively the team has been, with when it usually gathers. Reading the team never shows you inside a session. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBoardMap",
+      "type": "boolean",
+      "title": "Labs: Zoom and board map",
+      "description": "Zoom and board map in a Creative session, on a window wide enough for the lanes side by side: the whole board becomes one plane that zooms and pans together. Pinch, or Ctrl/⌘ and scroll, zooms at the pointer; drag any empty part of the board to move it, and a quick drag throws it; double-click empty board to see the whole board or go back to 100%. The pill at the bottom left zooms out, in, to 100% and to fit (also − + 0 and Shift+1). While some of the board is out of view a small map shows the lanes, the cards, the part on screen, where each person is looking, and a soft glow where cards were just added, edited, moved or voted on; press or drag on the map to move there, press a face to fly to that person's card, or Busiest to fly to where most is happening. Under reduced motion nothing glides. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMediaCards",
+      "type": "boolean",
+      "title": "Labs: Pictures, links and files on the board",
+      "description": "Paste or drop a picture, a link or a file onto a Creative session's board and it becomes a card everyone sees live. A picture is made small on your device first, which also leaves out where and when it was taken, and develops on the card like an instant photo; press it to see it larger. A link shows its site and the words it came with, and is never fetched. A file shows its name, kind and size, with the first lines of a text file. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRemix",
+      "type": "boolean",
+      "title": "Labs: Remix a session",
+      "description": "Remix a Creative session into a new one of your own. A Remix button under the session's title opens an invitation: choose which cards come along (every card, the ones people voted for, or just the lanes), what kind of session it becomes and its title. Every card keeps the name of the person who wrote it, and the new session says under its title which session it came from and who made it. Press that line to see how the session travelled: a family tree of every remix, back to the first one, where any of them opens. Votes, reactions and stacks stay with the original. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHuddle",
+      "type": "boolean",
+      "title": "Labs: Huddle",
+      "description": "A huddle in a live Creative session, to talk while you work. Join it from More and your face joins a small dock at the foot of the board, in the order people came. Hold Talk or the Space bar and your face lifts with rings rippling out of it, everyone reads who is talking, and the card under your pointer or keyboard is ringed in your colour with your name on it on every screen, so “this one” means the same card for everyone. While you hold Talk, Creative records through the microphone, and when you let go everyone else in the huddle hears what you said, with your face ringing as it plays. Creative opens the microphone only while Talk is held, and only once you allow it on Creative's page in the Library; without it the huddle still shows who is talking. Mute keeps you in the huddle with Talk locked and a slashed microphone on your face. Clips are kept in the session for two minutes and are never part of the session's cards. Under reduced motion nothing ripples and a thick still ring marks who is talking. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAsks",
+      "type": "boolean",
+      "title": "Labs: Open asks",
+      "description": "Open asks on Creative's home: say what you need help with and what kind (ideas, a co-builder, a second look or a quick talk), and others press to hop in. A small meter fills as people join, and once enough have, the asker starts a session of the right kind with the ask as its first question card; everyone who hopped in sees it go live and can join with one press. The asker can mark an ask sorted or take it down, with undo. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLooks",
+      "type": "boolean",
+      "title": "Labs: Session looks",
+      "description": "Session looks for a Creative session: whoever runs it can give the session a look for everyone in it, from the session's More menu. Night studio dims the room with soft glows, Newspaper is ink on ruled paper with headlines, Sticker board has thick outlines and bright tilted cards, Bubbles is frosted glass on a pastel sky, and Aurora has glowing edges over a slow field of letters made from the session. A new look sweeps across the board from where it was picked and says its name for a moment; with less motion it just changes. Every look is made of Mini's own colours, so it works in light and dark, and More contrast keeps the plain look. Anyone with this off sees the plain look. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSound",
+      "type": "boolean",
+      "title": "Labs: Sound for live moments",
+      "description": "Small, soft sounds for what other people do in a live session, made on the spot with nothing downloaded: someone joining is heard as two notes of their own, picked from their colour; another person's card lands with a note from its lane's side; reactions, votes shown, the start and the end each have their moment. Every sound is in the session's own key (a brainstorm sparkles, a meeting is soft, a build is wooden, a review is glassy), so many at once still sound like one chord. What you do yourself makes no sound, and a busy room gets quieter, not louder. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSoundVolume",
+      "type": "enum",
+      "title": "Labs: How loud live moments are",
+      "description": "How loud Sound for live moments plays, when it is on. Even Loud stays soft.",
+      "options": ["Quiet", "Medium", "Loud"],
+      "default": "Quiet"
+    },
+    {
+      "key": "labsActionItems",
+      "type": "boolean",
+      "title": "Labs: Action items to Tasks",
+      "description": "Any card can become an action item: from its menu, Make it an action, or Who's on it? on a card labelled Action or in a meeting's Actions lane. Pick who does it and by when (both guessed from the card's words, such as \"Priya to send the deck by Friday\"); everyone sees a small stamp on the card with the owner's face and the day, and anyone can say I'll take it. The action items line under the session lists them by person, and Send to Tasks puts each on your Board as a task labelled creative that says which session it came from, assigned to its owner when the board knows them. When the session ends the line opens by itself. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSteady",
+      "type": "boolean",
+      "title": "Labs: Calm when the connection drops",
+      "description": "Calm when the connection drops, in a Creative session: while your link is down a small pill at the top of the board says how many of your changes are kept on this device (after a while it stops looking busy and says they are safe), and cards with a change waiting have a dashed edge. When the link is back it says Sending, then Back online with how many were sent; each waiting card ticks in one after another and the cards other people added meanwhile glow once, with a button to show them. If someone changed the same card and both changes can't stand, both versions show side by side with the differing words lit, and you choose: keep theirs, use yours, or keep both. Under reduced motion nothing moves. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDraw",
+      "type": "boolean",
+      "title": "Labs: Draw together",
+      "description": "Draw together in Creative: draw on any card (its menu: Draw on this card, or press its sketch) with a pen that smooths your line, follows a pen's pressure and tapers its ends, a see-through marker and an eraser, in five inks. Sketch beside a lane's empty add field makes a new card by drawing it, with an optional caption. In a live session everyone watches strokes arrive as they are drawn, with a dot and the drawer's name at the tip of the pen, and a faint card fills in where someone is sketching a new one. Deleting a card takes its drawing with it, and Undo brings both back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCalmRoom",
+      "type": "boolean",
+      "title": "Labs: Keep the room calm",
+      "description": "Keep the room calm in a Creative session: the host (only the host) gets one place under More for when things go wrong. Pause the board for a moment or lock one lane (votes and reactions still count; the host can still change things), pause one person's reactions, ask someone to step out of the session, keep it to the people here now, and hide a card from everyone. A small shield chip beside More counts what is in effect, and every one of them turns back with one press. Everyone sees a pause or a lock; nobody is told who was paused or asked to leave, and the person themselves gets a kind line. Every Creative screen honours what the host set, with or without this switch, but nothing here is a permission: it is a courtesy each screen keeps. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCommands",
+      "type": "boolean",
+      "title": "Labs: Session commands",
+      "description": "Session commands in Creative: K outside a field opens a bar over the session. Type to find any action (vote, label, move, react, raise your hand, start a timer, show people, copy the summary), a card by its words, or a person by name (or @ to list everyone here: Enter goes to the card they are looking at). Plain words become a new card in the lane you are in, or in the lane they start with (Risks: …). 1 to 5 send a reaction and H raises your hand while a session runs, N on a card goes to its lane's add field. Each row shows its key, and the first time you use one from the bar a small tip says which key does it next time. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLaunchCard",
+      "type": "boolean",
+      "title": "Labs: Launch cards",
+      "description": "Launch cards: turn a Creative session into a card that credits everyone who took part, worked out from who wrote cards, voted and reacted (the host first, then whoever wrote the top pick). The card's picture is the session drawn small: its lanes as columns, each card a tile that is brighter the more votes it got, and the top pick as a sticker. Make a launch card in the recap lets you change the title, the one-line pitch and the colour, then Post to Launches puts it on the Launches shelf on Creative's Home, where everyone in the workspace sees it (a personal workspace keeps it on this device). Nothing leaves Mini. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBreakout",
+      "type": "boolean",
+      "title": "Labs: Breakout groups",
+      "description": "Breakout groups in a Creative session: whoever runs it opens More › Breakout groups, picks 2 to 6 tables and 5, 10 or 15 minutes, and people are dealt to tables with a shuffle (the host can float between tables instead of sitting at one, and each table can start from a voted card). While the tables are on, each person's board shows the shared cards and their own table's new ones in the table's colour, a bar says who sits with them and the time left, and each table's row fills as it writes. The host can visit any table, add two minutes, send a note to every table or bring everyone back. Then each table's cards land on the shared board in turn, keeping a tag with their table's name, and a strip says what each table brought. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRewind",
+      "type": "boolean",
+      "title": "Labs: Rewind a session",
+      "description": "Rewind in a Creative session: from the session's More menu, a line of ticks, each as tall as the writing in its slice of time, puts your board back as it was at any moment. Cards written later leave, votes and reactions count only as far as then, and the session's moments (a writing round, the first vote) are marked. Play walks the whole session again in a few seconds. It is read only and for you alone; Back to now returns. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCoins",
+      "type": "boolean",
+      "title": "Labs: Several votes on a card",
+      "description": "Several votes on a card in a Creative session with a vote limit: once you vote for a card, a round + beside the vote puts another of your votes on it, up to 3, and pressing the vote takes one back. Your votes show as a small stack of coins on the card, and the vote line shows the ones you have left as coins. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAgree",
+      "type": "boolean",
+      "title": "Labs: Agree together",
+      "description": "Agree together in a Creative session: a card's menu has Put on the table, for whoever runs the session. Everyone here holds a button cut into one segment per person to say they agree, and their segment fills. Decide moves the card to Decided, where the kind of session has that lane, with a mark that says who agreed, and the summary lists what was agreed together. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPark",
+      "type": "boolean",
+      "title": "Labs: Parking lot",
+      "description": "Parking lot in a Creative session: a card's menu has Park for later, which takes the card off the board into a tray of numbered tickets under the lanes, with its votes and stack kept. Bring back returns a ticket to its lane, Surprise me brings one back at random, and in a session's last five minutes the lot points out what is still parked. The summary lists parked cards under their own heading. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHostNotes",
+      "type": "boolean",
+      "title": "Labs: How it went, for the host",
+      "description": "Once a live session ends, whoever hosted it gets How it went in the recap: a few notes for the host only, on who took part, how evenly the cards came from the people here, which ideas drew the most people in, how the time flowed, and one or two things to try next time. Nobody is ranked or named as quiet, and hidden votes stay hidden. Who was here is kept on the host's device only, and the notes are worked out there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPointers",
+      "type": "boolean",
+      "title": "Labs: Everyone's pointers",
+      "description": "Everyone's pointers in a Creative session: each person's pointer on the board, with their name and colour, gliding as they move. A pointer is placed by the card or lane it is over, so it lands on the same card on every screen. It stays calm in a crowd: a still pointer folds its name away and fades, only the few people moving most recently show their names, and pointers bunched together share one name. Moving by keyboard puts your pointer on the card you are on. P (or a card's menu) points at a card for everyone, with a ring, a frame and your name for a few seconds; someone who cannot see it gets a chip that brings it into view. Nothing is stored. Press someone's name, or Shift+P, to follow their view: the card they rest on comes into sight on your screen until you move the board yourself. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsStickers",
+      "type": "boolean",
+      "title": "Labs: Stickers and stamps",
+      "description": "Put a sticker on a card (a star, a heart, a question) or stamp it Ship it or Later from the card's menu › Add a sticker, or pick up the sticker sheet from the session's More menu and stamp card after card. Stickers stay on the card for everyone, land with a little thump and can be taken off by whoever put them on; the copied summary lists the cards stamped Ship it and Later. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNamesOff",
+      "type": "boolean",
+      "title": "Labs: Names off",
+      "description": "Names off in a Creative session: whoever runs it can turn names off from More, so new cards go in with no name at all, for more honest ideas and feedback. A Names off pill stays in the header while it is on, each lane's Add box wears a small mask, and cards written then say Anonymous. Nobody here can see who wrote one, including whoever runs the session; only the person who wrote a card knows, on their own device, and only they can put their name on it later. While names are off, Creative stops sharing which card each person is looking at, and counts say how many cards but not from how many people. Votes and reactions still show who gave them. Turning names back on leaves the cards already written without a name. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTemplates",
+      "type": "boolean",
+      "title": "Labs: Session templates",
+      "description": "Session templates in Creative: a Templates button on the list of sessions opens a gallery of ready-made sessions (retro, pre-mortem, brainstorm, design crit, show and tell, planning, kickoff, weekly check-in, hack day, bug bash and more), filtered by what the session is for, with Surprise me. Each template is drawn as the session it becomes, a small board with its first cards and a ribbon of its steps, and pointing at it plays it through. Before it starts you name it, choose how long you have (the steps refit to the time) and keep the cards you want. The session opens with those cards in their lanes, a warm-up and its steps, shown as one line over the board with the step on now, what to do and the time left; whoever runs the session moves it on, and the lane the step works in is lit. From a session's More menu, Save as a template keeps its cards, steps and a name for everyone in the workspace, on a Made here shelf at the top of the gallery. Anyone with this off sees the cards and no steps. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDecide",
+      "type": "boolean",
+      "title": "Labs: Weigh up a choice",
+      "description": "Weigh up a choice in a Creative session: pick two to six cards (from More) and everyone decides together without voting. In Pros and cons each choice hangs on a small balance that tips as reasons land, for on one side and against on the other, and a reason that matters a lot weighs double. In Impact and effort everyone drags each choice onto a square at once; each choice sits where the group put it on average inside a halo as wide as people's disagreement, and a wide one says to talk it over. One quiet hint at a time points at disagreement, a choice nobody has questioned yet, or one clearly ahead. Whoever put the question, or whoever runs the session, decides: a Decided stamp lands on the chosen card and the session keeps a record of what was chosen and why, which goes into the summary. Nothing here changes the cards or their lanes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLinks",
+      "type": "boolean",
+      "title": "Labs: Idea maps",
+      "description": "Idea maps in a Creative session: draw links between cards to show how the ideas hang together. Hover a card and pull the small knob on its edge onto another card, or use Connect to… in the card's menu. Each line follows both cards wherever they go, across lanes, up a lane as votes reorder it, into a stack or out of sight as the lane scrolls. A pill halfway along names the link in one press (leads to, because, needs, goes with, blocks, instead of) or in your own words, turns it around or takes it off. A link someone else makes draws itself on in their colour. On a phone a link to another lane is a small tag that goes there. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGames",
+      "type": "boolean",
+      "title": "Labs: Game modes",
+      "description": "Game modes in a Creative session: whoever runs it starts a game over the session's cards from More \u203a Play a game. Idea battle puts two cards face to face at a time and everyone picks the one they'd keep; the cards that win most rise to the top. Bracket knocks cards out two at a time, seeded by votes when they are not hidden, until one is left, and an upset is called as one. Hot seat gives each person's card a minute in the seat while everyone fires quick builds at it, which land around the card in each person's colour and stay with it. Picks are not votes and never change a card's count. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTips",
+      "type": "boolean",
+      "title": "Labs: Tips while you learn",
+      "description": "Short tips for someone new to Creative, one at a time and only when it fits: the first time you can add a card, move one, vote, react in a live session, put a card on everyone's screen or pile similar cards. Each tip sits beside the real control with a small moving picture of the move, goes as soon as you do it, and is shown once. Don't show tips turns them all off, and More › Show tips again brings them back. Remembered on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveDoor",
+      "type": "boolean",
+      "title": "Labs: Live sessions at the top of Mini",
+      "description": "While Creative is open but out of sight, the sessions on now wait as one calm entry at the top of Mini with Join, or Back to a session you stepped out of. Sessions that start together arrive together, one that ends says so for a moment, and nobody else sees it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPresent",
+      "type": "boolean",
+      "title": "Labs: Present a board",
+      "description": "Whoever runs a live Creative session can present the board to the room, one stop at a time: pick a path (every card, one stop per lane, or the cards with the most votes), move stops up or down or leave them out, and press Start presenting. Each stop flies out of its place on the board into the middle of everyone's window, and Next and Back (or the arrow keys) slide the next one in, while the board behind moves to it. Everyone else can react with 1 to 5, and reactions rise over the stop in each person's colour; the show ends on the stops the room reacted to most. Whoever wrote the card on stage sees a quiet Your card is up. Explore on my own steps out to look around the board, and Rejoin flies back in. Each stop is also put on screen for people with this switch off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReveal",
+      "type": "boolean",
+      "title": "Labs: Reveal together",
+      "description": "Adds to the writing round. While a round is on, everyone sees who is writing, in which lane, and who is done, but never a word; anyone can say I'm done, and when everyone here is done the round ends itself. Every ending counts down 3, 2, 1 on every screen at once before the cards turn over, and cards from different people that say the same thing light up together for a few seconds. Needs Writing round on too. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsOverDays",
+      "type": "boolean",
+      "title": "Labs: Sessions over days",
+      "description": "Sessions over days in Creative: whoever runs a session can run it over a day, three days or a week (More › Run over days) for people in different time zones. The session moves through four parts on its own clock (add cards, sort and react, vote, wrap up), and everyone sees the times in their own time. A strip above the board shows the part that is on and until when, and a day arc with everyone who has been here at their hour of the day, gliding along it as the hours pass, so you can see who is likely awake. Leave a short note for whoever comes next, and coming back you see who came by and what opened since you were last here. To do this the session keeps, for each person who opens it, when they were last there and their clock's offset from UTC (not their place or time zone name). Whoever runs it can move to the next part early or stop. Under reduced motion nothing moves. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMotion",
+      "type": "boolean",
+      "title": "Labs: Lively motion in Creative",
+      "description": "Lively motion in Creative: everything that moves in a session moves with one feel. Each moment a live room has gets one curve sampled from a real spring: new cards, pins, faces and tickets land with a soft bounce; lanes make room without bouncing; things that go leave quickly; a card picked up comes to your hand at once and one put down settles with a small bounce like paper on a table; a nudge or a mention wiggles; and the room's celebrations spring up bigger. A busy room moves a little quicker, so it never wobbles all at once. Reactions float for exactly as long as they last. Under reduced motion it all becomes gentle fades and the view cuts instead of gliding; with motion off nothing moves. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWarmups",
+      "type": "boolean",
+      "title": "Labs: Warm-ups",
+      "description": "Quick games to start a Creative session: whoever runs it picks This or that, Quick poll, One word, Idea sprint or Pass the pen from More › Warm up. A prompt for the session's kind is dealt and ready (Shuffle deals another, every word can be changed), and Start begins it for everyone at once. Everyone answers in a panel above the board and watches the room answer as it happens: a knot on a rope leans to the side most people pick, poll bars grow, a word said again grows in the cloud, an idea sprint's meter fills towards a goal for the room as ideas land on the board, and in Pass the pen each person adds a line and the pen moves to the next face. When the time is up, or when it is finished early, the result goes on the board as one card. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLobby",
+      "type": "boolean",
+      "title": "Labs: Waiting room for live sessions",
+      "description": "A live session opens on a waiting room until someone starts it: a round table where the people here sit, the host is marked, and the people the event invited wait on an outer ring until they come in. In the middle, a countdown to the start time with a ring that closes over the last quarter of an hour. Press someone's face to wave at them; say you're ready and a check shows on your seat. When the host starts, everyone gathers to the middle and the room opens into the board. Someone who opens a session that is already running gets one line saying who started it and when, who is here and what is on screen. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHeard",
+      "type": "boolean",
+      "title": "Labs: Everyone heard",
+      "description": "Everyone heard in a live Creative session you run: a small ring beside the people that only you see, one dot per person here in their colour and in the order they came in. A dot fills in when its person adds a card (it blooms as it does), keeps a small centre while they join in only with votes, reactions or stacks, and stays open while they are quiet; someone who just came in shows faint for two minutes and is never called quiet, and the session's first two minutes say nothing. Whoever is writing most of the cards wears a soft halo. Open the ring for a few calm sentences and gentle ways to bring people in: Give everyone 2 minutes (everyone sees the live timer Everyone adds one card, naming nobody), Wave at someone quieter (with Playful sessions on; only they see it), or Start a writing round (with Writing round on). Hide for this session puts it away. It works from the board on your device, stores and sends nothing, ranks nobody, and stays hidden while names are off on the board. Under reduced motion nothing blooms or glows. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveWindow",
+      "type": "boolean",
+      "title": "Labs: Live windows",
+      "description": "A session's More menu gets Copy a live window. Paste the link on a line of its own in a note and it becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in. Nothing about who wrote a card or how people voted leaves the session. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
@@ -223,7 +780,7 @@
     },
     {
       "id": "work.feedback.creative",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "features": [
         "answered",
         "update",
@@ -239,6 +796,13 @@
     {
       "id": "work.cards.creative",
       "version": "1.0.0"
+    },
+    {
+      "id": "work.glance.creative",
+      "version": "1.0.0",
+      "features": [
+        "watch"
+      ]
     }
   ],
   "consumes": [
