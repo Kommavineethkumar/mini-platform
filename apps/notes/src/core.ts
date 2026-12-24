@@ -551,8 +551,12 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
   for (let i = 0; i < terms.length; i++) {
     const term = terms[i]!;
     // Five as the note is written are five in lower case too, and a long note is slow to lower-case.
-    let count = countOf(body ?? (start ??= note.text.slice(0, COMMON_WITHIN)), term);
-    if (count < 5 && body === undefined) count = countOf(body = note.text.toLowerCase(), term);
+    if (body === undefined && start === undefined) start = note.text.slice(0, COMMON_WITHIN);
+    let count = countOf(body ?? start ?? "", term);
+    if (count < 5 && body === undefined) {
+      body = note.text.toLowerCase();
+      count = countOf(body, term);
+    }
     if (count === 0) return undefined;
     score += count;
   }

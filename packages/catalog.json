@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.88.0",
-    "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
-    "size": 2492159,
+    "version": "1.91.0",
+    "sha256": "53ad69b2603d2281df61834082b54f8357356a1a7e453b21b1e5239267b7f51b",
+    "size": 3113499,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.88.0",
+      "version": "1.91.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -4332,7 +4332,7 @@
         {
           "id": "agent.coming.list.v1",
           "title": "List what's coming up",
-          "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
+          "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, shared costs, birthdays, chores, dinners, habits and things to return, with what a team shares in Chores and Bills. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
           "input": {
             "type": "object",
             "properties": {
@@ -4346,6 +4346,10 @@
               },
               "tzOffsetMinutes": {
                 "type": "integer",
+                "description": "Filled in by the Agent. Leave it out."
+              },
+              "timeZone": {
+                "type": "string",
                 "description": "Filled in by the Agent. Leave it out."
               },
               "unattended": {
@@ -4569,6 +4573,13 @@
                     "app",
                     "why"
                   ]
+                }
+              },
+              "teamListNotOpened": {
+                "type": "array",
+                "description": "Apps whose list shared with the team was not opened on this computer lately, so nothing of it is here. Say so only when the person asks about the team or whether this is everything",
+                "items": {
+                  "type": "string"
                 }
               },
               "onlyInSchedule": {
@@ -19418,14 +19429,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.84.0",
-    "sha256": "e5d419a0c1f6d7828d9cf2422f63e325f62a68e2f7ce69b190d382d04fe01cd0",
-    "size": 1902327,
+    "version": "1.84.1",
+    "sha256": "ea899932cad8c31b1bdaa41b6ba9a739803c687b2db2966fd466f700be072af4",
+    "size": 1699126,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.84.0",
+      "version": "1.84.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -87085,14 +87096,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.20.0",
+    "version": "0.21.0",
     "sha256": "06ed70f432d22f288994bafe22a41bff38e362d43fb26b4ad7dd0e32da00584a",
     "size": 391972,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -92702,6 +92713,10 @@
                 "type": "boolean",
                 "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
               },
+              "spendFrom": {
+                "type": "string",
+                "description": "For an undo, with intoSpending true: the day, YYYY-MM-DD, that it had started on"
+              },
               "trip": {
                 "type": "string",
                 "maxLength": 64,
@@ -93838,9 +93853,79 @@
           }
         },
         {
+          "id": "sharedcosts.coming.v1",
+          "title": "See what is coming up",
+          "description": "The costs that come every month and when each comes next, and the day a group agreed to settle up by while somebody still owes something. In a group shared with a team, only what the person has a part in. A date that is over is one that still waits: the cost was not added yet, or nobody settled up. Use this when the person asks what is coming up or which cost they still have to add. It writes nothing down.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "description": "The last day, YYYY-MM-DD. 31 days from today when left out"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "today": {
+                "type": "string"
+              },
+              "coming": {
+                "type": "array",
+                "description": "The earliest first",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "monthly",
+                        "settle"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "What the cost is for"
+                    },
+                    "group": {
+                      "type": "string",
+                      "description": "The group's id"
+                    },
+                    "groupName": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "name",
+                    "group",
+                    "groupName",
+                    "date"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "today",
+              "coming"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "sharedcosts.dates.list.v1",
           "title": "Give Schedule its dates",
-          "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.costs.list.v1 instead.",
+          "description": "For the person's Schedule: when each cost that comes every month comes next, by what it is for and its group. Never an amount or who pays. Schedule asks only when the person picked Shared costs there; other apps and assistants are refused. To answer a question, use sharedcosts.coming.v1 instead.",
           "input": {
             "type": "object",
             "properties": {
@@ -94297,14 +94382,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.6.1",
-    "sha256": "e0134a70b83a3c629da545686851a7459932253b2be531879db117c87f17b60f",
-    "size": 309732,
+    "version": "0.7.0",
+    "sha256": "a86a059bc4dfba2458ed6f6f25e010ea25e8a6518cbc3da6f39b47b12c22eb68",
+    "size": 310371,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

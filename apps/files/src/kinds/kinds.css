@@ -43,6 +43,7 @@
 /* Slides. */
 .kd-slides { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 720px; margin: 0 auto; padding: var(--sp-4); list-style-type: ""; }
 .kd-slide { border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .kd-slide { border: 1px solid CanvasText; } }
 .kd-slide > header { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
 .kd-slide > header > .mini-chip { flex: none; margin-inline-start: auto; }
 .kd-slide h3 { margin: 0; min-width: 0; font-family: inherit; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); white-space: pre-wrap; }
