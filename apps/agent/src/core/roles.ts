@@ -82,7 +82,7 @@ export function listRoles(): RoleSpec[] {
 export function resolveRole(roleId?: string, fileRoles: readonly RoleSpec[] = []): RoleSpec | undefined {
   const id = typeof roleId === "string" ? roleId.trim().toLowerCase() : "";
   if (!id) return undefined;
-  if (!Object.prototype.hasOwnProperty.call(BUILTIN_ROLES, id)) {
+  if (!Object.hasOwn(BUILTIN_ROLES, id)) {
     const role = fileRoles.find((r) => r.id === id);
     return role ? { ...role, allowedActions: role.allowedActions?.slice(), skills: role.skills?.slice() } : undefined;
   }

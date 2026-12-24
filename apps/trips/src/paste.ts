@@ -218,8 +218,9 @@ function titleOf(text: string, type: BookingType | undefined): string | undefine
 
 /** An address that stands without a word for it, right under the name of the place: "Calangute Road, Baga, Goa 403516, India". */
 function addressUnder(text: string, title: string | undefined): string | undefined {
-  const lines = text.split("\n"), next = lines[lines.findIndex((l) => l === title) + 1];
-  if (!title || !lines.includes(title) || !next || next.length > 120) return undefined;
+  if (!title) return undefined;
+  const lines = text.split("\n"), next = lines[lines.indexOf(title) + 1];
+  if (!lines.includes(title) || !next || next.length > 120) return undefined;
   return (next.match(/,/g) ?? []).length >= 2 && /\d/.test(next) && !/[:@]|https?|\b20\d\d\b(?!\d)|\b\d{1,2}[:.]\d\d\b/.test(next) ? tidy(next) : undefined;
 }
 

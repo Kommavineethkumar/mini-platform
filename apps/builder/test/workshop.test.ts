@@ -18,6 +18,9 @@ import {
   type Fixture,
 } from "../src/core/workshop";
 
+// The word a host path starts with, as the manifest and the calls write it.
+const WS = "${workspace}";
+
 const TEAM = { asha: "member", ben: "maintainer", cy: "member", dee: "viewer" } as const;
 
 /** Synthetic tickets: the fixture the author runs and teammates try. */
@@ -242,7 +245,7 @@ describe("maintaining the app: v2", () => {
   });
 
   it("a widened permission counts as changed (read-only folder → read and change)", () => {
-    const { lines } = diffCapabilities([{ id: "host.fs", reason: "", roots: ["${workspace}"], mode: "rw" }], [{ id: "host.fs", reason: "", roots: ["${workspace}"], mode: "r" }]);
+    const { lines } = diffCapabilities([{ id: "host.fs", reason: "", roots: [WS], mode: "rw" }], [{ id: "host.fs", reason: "", roots: [WS], mode: "r" }]);
     expect(lines[0].change).toBe("changed");
   });
 
