@@ -723,6 +723,12 @@ pub struct ActionDef {
     /// memory). CLI, MCP and cross-app callers then need an approval (data protection, D7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<String>,
+    /// `"every-time"`: an agent's call asks the person before every single run, whatever a rule, a mode or an earlier yes says,
+    /// and only Mini's own Agent, in a chat with the person there, may ask at all (CONTRACT § 4.2). The app's worker says what
+    /// the call will do ([`DESCRIBE_CALL`]). Any other value counts as `"every-time"`: a word this host does not know is never a
+    /// way to run unasked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<String>,
     /// Trust (TRUST-SPEC.md 5.8): optional hints for the approval card (kind, undo, cost, extra Where keys).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<ActionCardHint>,
@@ -754,6 +760,8 @@ struct ActionDefWire {
     #[serde(default)]
     reads: Option<String>,
     #[serde(default)]
+    asks: Option<String>,
+    #[serde(default)]
     card: Option<ActionCardHint>,
     #[serde(default)]
     preview: Option<Value>,
@@ -773,6 +781,7 @@ impl From<ActionDefWire> for ActionDef {
             timeout_ms: w.timeout_ms,
             view: w.view,
             reads: w.reads,
+            asks: w.asks,
             card: w.card,
             preview,
         }
@@ -894,6 +903,7 @@ pub const CAPABILITIES: &[&str] = &[
     "skills.write",
     "shell.launcher",
     "web.pdf",
+    "net.listen",
 ];
 
 /// What an app does with a capability, in the words a person reads when it is refused: "Habits is not allowed to use reminders
@@ -913,7 +923,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "vault" => "use the vault",
         "model" => "use AI models",
         "condense" => "shorten or translate text",
-        "actions.invoke" => "use other apps' actions",
+        "actions.invoke" => "use other apps",
         "notify" => "show notifications",
         "portal.api" => "use your organisation's portal",
         "shell.views" => "open other apps",
@@ -933,6 +943,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "skills.write" => "save skills",
         "shell.launcher" => "change the launcher",
         "web.pdf" => "save PDFs from the web",
+        "net.listen" => "answer other programs on this computer",
         topbar_activities::CONSENT_ID => "show top bar alerts",
         _ => return None,
     })
@@ -1023,6 +1034,11 @@ impl Manifest {
             }
             if a.handler == Handler::Worker && self.entry.worker.is_none() {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
+            }
+            if let Some(asks) = &a.asks {
+                if asks != "every-time" || a.handler != Handler::Worker {
+                    return Err(MiniError::invalid(format!("action {}: asks takes \"every-time\", on an action with handler \"worker\"", a.id)));
+                }
             }
         }
         if self.entry.widget_worker.is_some() && self.entry.worker.is_none() {
@@ -1485,7 +1501,17 @@ pub struct InvokeRequest {
     /// Retry identity: the same caller repeating the same key never runs a side-effecting action twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
+    /// The person is in the chat this call comes from and can answer (CONTRACT § 4.2). Counted only for Mini's own Agent calling
+    /// from its open view; every other way in clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attended: bool,
 }
+
+/// The worker handler an action with `asks: "every-time"` is described by. The host adds it to its own copy of the manifest for
+/// the one call, so it is no action: nobody can list it or call it.
+pub const DESCRIBE_CALL: &str = "describeCall";
+/// The input key the host puts what the person said yes to under, for the run it allows: `{ plan }`. No caller can send it.
+pub const ASKED_KEY: &str = "$asked";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", rename_all_fields = "camelCase")]
@@ -1816,6 +1842,17 @@ pub struct LocalTurn {
     pub conversation: Option<String>,
     /// The conversation's messages in order, each as its role and its text.
     pub messages: Vec<(String, String)>,
+    /// The project folder the person gave this conversation. `None` runs the agent in an empty folder of its own.
+    pub project: Option<LocalProject>,
+}
+
+/// A project folder a local agent works in for one conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProject {
+    /// The folder itself: found, not a link, and directly inside the workspace folder.
+    pub folder: PathBuf,
+    /// Whether the agent may change files in it without asking each time. Commands and everything outside it still ask.
+    pub edit: bool,
 }
 
 /// The document layouts that hosts can index from an app's sealed KV storage.

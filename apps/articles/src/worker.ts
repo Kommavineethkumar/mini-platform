@@ -109,8 +109,8 @@ async function newPosts(ctx: WorkerCtx, siteIds: string[], keep: ReadonlySet<str
 export default defineWorker<All>({
   async "articles.site.find.v1"(input, ctx) {
     allowed(ctx, true);
-    const { feeds, note } = await findFeeds(ctx, String(input?.url ?? ""), followedBy(await siteList(ctx)));
-    return { feeds, ...(note ? { note } : {}) };
+    const { feeds, note, closed } = await findFeeds(ctx, String(input?.url ?? ""), followedBy(await siteList(ctx)));
+    return { feeds, ...(note ? { note } : {}), ...(closed ? { closed } : {}) };
   },
 
   async "articles.site.follow.v1"(input, ctx) {

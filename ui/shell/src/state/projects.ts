@@ -4,12 +4,11 @@
 // It only ever points. A thing in a project stays its app's: it can be in several projects, taking it out or deleting the
 // project never closes or deletes it, and putting it in never shows it to anyone. A private tab is never written down. No
 // signals and no storage here (state/projectsStore.ts owns those).
-import { type ProjectEnv, readEnv } from "@mini/types/projectEnv";
 import { pageUrl } from "@mini/types/pageAddress";
+import { type ProjectEnv, readEnv } from "@mini/types/projectEnv";
 import { envWords } from "./projectEnv";
 import { colorOf, keyOf, type EntryKind, type SbEntry } from "./sidebarModel";
 
-export { pageUrl };
 
 export interface ProjectItem {
   appId: string;
@@ -21,6 +20,8 @@ export interface ProjectItem {
   /** A page's address, without sign-in details (`pageUrl`). */
   url?: string;
   addedAt: number;
+  /** An event on the schedule of a team's project: that project, by its id. Without it, it is on the workspace's own. */
+  place?: string;
   /** The copy of it the team has (Portal's id), noted when the person shared it (state/projectShare.ts). */
   shareId?: string;
 }
@@ -50,6 +51,7 @@ export interface Project {
 
 export interface ProjectsState { v: 1; projects: Project[] }
 
+export { pageUrl };
 export const PROJECTS_VERSION = 1 as const;
 export const MAX_PROJECTS = 60;
 export const MAX_ITEMS = 300;
@@ -91,12 +93,18 @@ export function canHold(e: SbEntry): boolean {
 export function itemOf(e: SbEntry, now: number): ProjectItem | null {
   if (!canHold(e)) return null;
   const url = e.kind === "tab" ? pageUrl(e.url) : undefined;
-  return { appId: e.appId, id: e.id, kind: e.kind, title: clip(e.title, MAX_TITLE) || "Untitled", ...(url ? { url } : {}), addedAt: now };
+  return { appId: e.appId, id: e.id, kind: e.kind, title: clip(e.title, MAX_TITLE) || "Untitled", ...(url ? { url } : {}), addedAt: now, ...(e.appId === SCHEDULE_APP && e.place ? { place: e.place } : {}) };
 }
 
 export const itemKey = (i: Pick<ProjectItem, "appId" | "id">) => keyOf(i);
 
 export const FILES_APP = "dev.mini.files", READER_APP = "dev.mini.reader", EDITOR_APP = "dev.mini.editor";
+/** The things of this app are events, by its own ids: "me:" stands before one that only the person can see in a team's workspace. */
+export const SCHEDULE_APP = "dev.mini.schedule";
+/** The project without its events: while they have no place in it (Labs, "Events in projects"), and in all the Agent is told. */
+export function withoutEvents<P extends Pick<Project, "items">>(p: P): P {
+  return p.items.some((i) => i.appId === SCHEDULE_APP) ? { ...p, items: p.items.filter((i) => i.appId !== SCHEDULE_APP) } : p;
+}
 /** What Files and Reader put before the path of a thing that is open. */
 export const OPEN_PREFIX = "open:";
 const afterOpen = (id: string) => (id.startsWith(OPEN_PREFIX) ? id.slice(OPEN_PREFIX.length) : id);
@@ -304,6 +312,33 @@ export function freeName(list: readonly Pick<Project, "name">[], base = "Untitle
   for (let n = 1; ; n++) { const name = n === 1 ? base : `${base} ${n}`; if (!taken.has(name.toLowerCase())) return name; }
 }
 
+/** What a copy of a project is called where these are: its own name while that is free, else with a number that still fits. */
+export const copyName = (named: readonly Pick<Project, "name">[], name: string): string =>
+  freeName(named, named.some((p) => p.name.toLowerCase() === name.toLowerCase()) ? name.slice(0, MAX_NAME - 3).trim() : name);
+/** A project as it goes to another workspace of the person: never the ids of what the team has, the team it belongs to, or whom it may ask. */
+export interface Carried { name: string; color: string; about?: string; env?: ProjectEnv; apps: readonly string[]; pages: readonly ProjectItem[] }
+/** A page as another workspace keeps it: its cleaned address and its name. No tab there has it yet, so it is known by its address. */
+export function pageLink(i: ProjectItem, now: number): ProjectItem | null {
+  const url = i.kind === "tab" ? pageUrl(i.url) : undefined;
+  return url ? { appId: i.appId, id: `page:${url}`.slice(0, 2048), kind: "tab", title: clip(i.title, MAX_TITLE) || "Untitled", url, addedAt: now } : null;
+}
+/**
+ * Put what came from another workspace in `into`, where only what is missing goes in, or make a project of it. Null when there is no
+ * room for one more. A team's project that nothing is in yet is kept as the person's side of it. `named` is every project listed there.
+ */
+export function receiveProject(s: ProjectsState, c: Carried, o: { id: string; now: number; named: readonly Pick<Project, "name">[]; into?: Project }): { state: ProjectsState; id: string; name: string; /** Pages left out because it is full. */ full: number } | null {
+  const known = o.into && s.projects.find((p) => p.id === o.into?.id);
+  if (!known && s.projects.length >= MAX_PROJECTS) return null;
+  const base: Project = known ?? (o.into ? { ...o.into, id: o.id, createdAt: o.now }
+    : { id: o.id, name: copyName(o.named, c.name), color: c.color, apps: [], items: [], openedAt: o.now, createdAt: o.now });
+  const next: Project = {
+    ...base, apps: [...new Set([...base.apps, ...c.apps])].slice(0, MAX_APPS), openedAt: o.now,
+    ...(!base.about && c.about ? { about: c.about } : {}), ...(!base.env && c.env ? { env: c.env } : {}),
+  };
+  const r = addItems(known ? put(s, base.id, () => next) : addProject(s, next), base.id, c.pages.flatMap((i) => pageLink(i, o.now) ?? []));
+  return { state: r.state, id: base.id, name: o.into?.name ?? base.name, full: r.full };
+}
+
 /**
  * Follow what is open: a thing's name, and where its tab is now, so a project opened later has the last page. A row whose words
  * are hidden (Presenting, locked, private) says nothing. `names` is false while someone else may be looking, when titles can be
@@ -326,6 +361,16 @@ export function followLive(s: ProjectsState, entries: readonly SbEntry[], names:
       return { ...item, id: live.id, title, ...(url ? { url } : {}) };
     });
     if (changed) next = put(next, p.id, (x) => ({ ...x, items }));
+  }
+  return next;
+}
+
+/** What an app said its things are called now, by their keys, wherever they are. */
+export function followNames(s: ProjectsState, names: ReadonlyMap<string, string>): ProjectsState {
+  let next = s;
+  for (const p of s.projects) {
+    const items = p.items.map((i) => { const title = clip(names.get(itemKey(i)) ?? "", MAX_TITLE); return title && title !== i.title ? { ...i, title } : i; });
+    if (items.some((i, n) => i !== p.items[n])) next = put(next, p.id, (x) => ({ ...x, items }));
   }
   return next;
 }
@@ -374,6 +419,8 @@ export function followMoves(s: ProjectsState, from: string, to: string): Project
 
 export interface TeamProject { id: string; name: string }
 export const teamId = (id: string) => `team:${id}`;
+/** A project's name in what is kept about it elsewhere (a set of widgets): the same before and after the person puts the first thing in a team's one. */
+export const placeKey = (p: Pick<Project, "id" | "team">): string => (p.team ? teamId(p.team) : p.id);
 /** A team's project keeps answering to the id it had before the person put the first thing in it, so a panel that is open stays open. */
 export const byId = (list: readonly Project[], id: string): Project | undefined => list.find((p) => p.id === id) ?? list.find((p) => !!p.team && teamId(p.team) === id);
 /**
@@ -398,7 +445,8 @@ export function listProjects(s: ProjectsState, team: readonly TeamProject[]): Pr
 
 // ---------------------------------------------------------------- words
 
-const NOUN: Partial<Record<EntryKind, [string, string]>> = { tab: ["page", "pages"], chat: ["chat", "chats"], session: ["session", "sessions"], task: ["task", "tasks"] };
+/** What one and several of a kind are called; anything else is named by its app. */
+export const NOUN: Partial<Record<EntryKind, [string, string]>> = { tab: ["page", "pages"], chat: ["chat", "chats"], session: ["session", "sessions"], task: ["task", "tasks"] };
 /** "4 pages, 2 in Notes": what is inside, for a row's tooltip and for assistive technology. */
 export function insideWords(p: Pick<Project, "items">, appName: (id: string) => string): string {
   if (!p.items.length) return "empty";
@@ -412,9 +460,10 @@ export function insideWords(p: Pick<Project, "items">, appName: (id: string) => 
 export const BRIEF_ITEMS = 60;
 /**
  * A project in words, for the Agent when the person asks about it: its name, what it is for, and what is in it by name, a page with
- * its address. Never what a thing says inside: that is read by asking for it, each under its own app's permissions.
+ * its address. Never what a thing says inside: that is read by asking for it, each under its own app's permissions. Events are left out.
  */
-export function briefOf(p: Pick<Project, "name" | "about" | "items" | "env">, appName: (id: string) => string): string {
+export function briefOf(all: Pick<Project, "name" | "about" | "items" | "env">, appName: (id: string) => string): string {
+  const p = withoutEvents(all);
   const what = (i: ProjectItem) => `- ${NOUN[i.kind]?.[0].replace(/^./, (c) => c.toUpperCase()) ?? appName(i.appId)}: ${i.title}${i.url ? ` (${i.url})` : ""}`;
   const more = p.items.length - BRIEF_ITEMS;
   return [`Project: ${p.name}`, ...(p.about ? [`What it is for: ${p.about}`] : []), ...(p.env ? envWords(p.env) : []),
@@ -437,7 +486,7 @@ function parseItem(v: unknown): ProjectItem | null {
   if (!appId || !id || !KINDS.includes(o.kind as string)) return null;
   const url = pageUrl(typeof o.url === "string" ? o.url : undefined);
   if (o.kind === "tab" && !url) return null;
-  return { appId, id, kind: o.kind as EntryKind, title: clip(typeof o.title === "string" ? o.title : "", MAX_TITLE) || "Untitled", ...(url ? { url } : {}), addedAt: time(o.addedAt), ...(str(o.shareId, 100) ? { shareId: o.shareId as string } : {}) };
+  return { appId, id, kind: o.kind as EntryKind, title: clip(typeof o.title === "string" ? o.title : "", MAX_TITLE) || "Untitled", ...(url ? { url } : {}), addedAt: time(o.addedAt), ...(str(o.place, 200) ? { place: o.place as string } : {}), ...(str(o.shareId, 100) ? { shareId: o.shareId as string } : {}) };
 }
 function parseProject(v: unknown): Project | null {
   if (!v || typeof v !== "object") return null;

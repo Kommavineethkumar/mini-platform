@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2220,6 +2220,50 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "recipes.widget.run.v1",
+      "title": "Run a recipe widget",
+      "description": "The one recipe a person chose, whether it is running and how its last run went, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.widget.recipes.v1",
+      "title": "Recipes a widget can show",
+      "description": "The recipes to choose one from for the Run a recipe widget. To find a recipe, use recipes.find.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -2442,6 +2486,94 @@
           "text": "1 needs a look",
           "icon": "warn",
           "tint": "danger"
+        }
+      }
+    },
+    {
+      "id": "run",
+      "title": "Run a recipe",
+      "description": "One recipe you choose, with a button that runs it, Stop while it runs, and how the last run went",
+      "action": "recipes.widget.run.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "placements": [
+        "sidebar",
+        "topbar"
+      ],
+      "privacy": "private",
+      "options": [
+        {
+          "id": "recipe",
+          "label": "Recipe",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "None yet"
+            }
+          ],
+          "from": "recipes.widget.recipes.v1"
+        }
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Run a recipe",
+        "value": "",
+        "subtitle": "Last run worked",
+        "updatedAt": 1794400000000,
+        "items": [
+          {
+            "id": "tidy",
+            "title": "Tidy the downloads",
+            "subtitle": "Moves old files into folders by month",
+            "icon": "folder",
+            "private": true,
+            "open": {
+              "app": "dev.mini.recipes",
+              "view": "main",
+              "params": {
+                "recipeId": "tidy"
+              }
+            }
+          },
+          {
+            "id": "run_1",
+            "title": "Every step worked",
+            "subtitle": "Last run",
+            "icon": "check",
+            "tint": "ok",
+            "time": 1794396400000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.recipes",
+              "view": "main",
+              "params": {
+                "recipeId": "tidy"
+              }
+            }
+          }
+        ],
+        "actions": [
+          {
+            "id": "recipes.run.v1",
+            "label": "Run",
+            "icon": "play",
+            "input": {
+              "id": "tidy"
+            }
+          }
+        ],
+        "chosen": {
+          "text": "Tidy the downloads"
+        },
+        "glance": {
+          "text": "Last run worked",
+          "icon": "check",
+          "tint": "ok"
         }
       }
     }

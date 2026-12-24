@@ -53,10 +53,10 @@ body { overflow: hidden; background: var(--ground); }
 @container (min-width: 540px) { .fc-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (min-width: 1040px) { .fc-goals { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .fc-goals li { display: flex; min-width: 0; }
-.fc-goal { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); min-height: 60px; padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--c-tile-r, var(--r-lg)); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.fc-goal:hover { background-image: linear-gradient(var(--hover), var(--hover)); box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair2)); }
+.fc-goal { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); min-height: 60px; padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--c-group-r, var(--r-lg)); background: var(--c-group-c, var(--fill)); box-shadow: var(--c-group-sh, none); color: var(--ink); font: inherit; text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.fc-goal:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
 .fc-goal:active { background: var(--press); }
-.fc-icon { flex: none; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-md); background: var(--wash); color: var(--ink); }
+.fc-icon { flex: none; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); }
 .fc-goal-text, .fc-step-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: var(--fs-body); line-height: var(--lh); text-wrap: pretty; }
 .fc-goal-text b { font-weight: var(--fw-medium); }
 .fc-goal-text .muted, .fc-step-text .muted, .fc-cap { font-size: var(--fs-sm); }
@@ -129,7 +129,7 @@ body { overflow: hidden; background: var(--ground); }
 .grid.editing .wg-body, .grid.editing .wg-glass, .grid.editing .wg-solid { pointer-events: none; user-select: none; -webkit-user-select: none; }
 .w.dragging { cursor: grabbing; transition: none !important; z-index: 20; will-change: transform; }
 .w.dragging > .wg { box-shadow: var(--pop-shadow); }
-.grid.editing .w.bare > .wg { box-shadow: inset 0 0 0 1px var(--hair3); background-color: var(--wg-fill); }
+.grid.editing .w.bare > .wg { box-shadow: inset 0 0 0 1px var(--hair2); background-color: var(--wg-fill); }
 .w.resizing { transition: transform var(--dash-move) var(--dash-ease), width var(--dash-move) var(--dash-ease), height var(--dash-move) var(--dash-ease); }
 .grid.is-dragging .w:not(.dragging) { pointer-events: none; }
 .wc { transition: opacity var(--dash-hover) ease; }
@@ -368,9 +368,9 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 @media (max-width: 520px) { .g-hello { font-size: var(--fs-lg); } .greet .chips > :nth-child(n+3) { display: none; } }
 
 .links { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; gap: var(--sp-15); align-content: flex-start; padding-top: var(--sp-05); }
-.lk { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, 7px); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink); transition: background-color var(--dash-hover) ease, box-shadow var(--dash-hover) ease; }
-/* A link rests on --fill, the same tint as --hover, so its hover is the next step. */
-.lk:hover { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--hair2); }
+.lk { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, 7px); background: var(--fill2); font-size: var(--fs-sm); color: var(--ink); transition: background-color var(--dash-hover) ease; }
+/* A link rests on a fill already, so its hover is the next step. */
+.lk:hover { background: var(--sel-strong); }
 .lk { max-width: 100%; }
 .lk-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk-ic { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
@@ -430,7 +430,7 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .bd-steps h4 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); display: flex; align-items: center; gap: var(--sp-2); }
 .bd-steps .n { width: 18px; height: 18px; border-radius: var(--r-round); background: var(--ink-fill); color: var(--on-ink); font-size: var(--fs-meta); display: inline-flex; align-items: center; justify-content: center; }
 .bd-steps p { margin: 0; font-size: var(--fs-sm); }
-.bd-ask { background: var(--c-group-c, var(--fill)); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); border-radius: var(--c-group-r, var(--r-lg)); padding: var(--sp-25) var(--sp-3) !important; margin-top: var(--sp-3); border-bottom: 0 !important; }
+.bd-ask { background: var(--c-group-c, var(--fill)); box-shadow: var(--c-group-sh, none); border-radius: var(--c-group-r, var(--r-lg)); padding: var(--sp-25) var(--sp-3) !important; margin-top: var(--sp-3); border-bottom: 0 !important; }
 .bd-ask-b { display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-asked { color: var(--muted) !important; font-weight: var(--fw-medium); }
 .bd-hint { font-size: var(--fs-sm); }
@@ -549,10 +549,12 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
   .w, .sg-card, .fc { box-shadow: 0 0 0 1px var(--hair3); }
   .w:hover { box-shadow: 0 0 0 1.5px var(--ink); }
   .inbox-selected { box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .fc-goal, .lk:not(.lk-add) { box-shadow: inset 0 0 0 1px var(--hair); }
 }
+:root[data-contrast="more"] :is(.fc-goal, .lk:not(.lk-add)) { box-shadow: inset 0 0 0 1px var(--hair); }
 @media (forced-colors: active) {
   .grid.editing .w.bare > .wg { background: Canvas; }
-  .w, .composer, .sg-card, .lk { border: 1px solid CanvasText; }
+  .w, .composer, .sg-card, .lk, .modal, .cat-card { border: 1px solid CanvasText; }
   .inbox-selected { outline: 2px solid Highlight; outline-offset: -2px; }
   .c-send { background: Highlight; color: HighlightText; }
 }
@@ -576,7 +578,7 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .cat-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-05) var(--sp-1) var(--sp-2) var(--sp-05); margin: 0 -4px 0 -2px; scrollbar-width: thin; }
 .cat-card { flex: none; display: flex; flex-direction: column; gap: 7px; padding: var(--sp-25); border-radius: var(--c-card-r, 18px); background: color-mix(in srgb, var(--raised) 72%, transparent); box-shadow: var(--c-card-sh, var(--card-shadow)); outline: none; }
 .cat-card:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
-.cat-grab { position: relative; display: grid; place-items: center; padding: var(--sp-3) var(--sp-15); border-radius: 13px; background: var(--dash-canvas); box-shadow: inset 0 0 0 1px var(--hair-0); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cat-grab { position: relative; display: grid; place-items: center; padding: var(--sp-3) var(--sp-15); border-radius: 13px; background: var(--dash-canvas); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 /* No sample to draw (Catalog.tsx): the name itself is what is dragged. */
 .cat-plain { display: block; padding: 0; border-radius: var(--r-sm); background: none; box-shadow: none; }
 .cat-card[data-ok="no"] .cat-grab { opacity: .72; }
@@ -818,6 +820,21 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .dp-pick .mini-seg > [role="tab"] { flex: 1 1 auto; justify-content: center; padding-inline: var(--sp-15); }
 .dp-hours { font-size: var(--fs-meta); color: var(--muted); }
 
+/* Since you last looked (ui/Since.tsx): one quiet line, and a short list once it is asked for. */
+.sl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); }
+.sl-head > .btn { min-width: 0; max-width: 100%; height: auto; min-height: var(--hit); white-space: normal; text-align: start; }
+.sl-card { padding-block: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-1); }
+.sl-card > .wu-lines + .wu-h { margin-top: var(--sp-2); }
+.sl-line { min-height: var(--hit); }
+.sl-what { min-width: 0; display: flex; flex-direction: column; }
+.sl-did, .sl-tail { color: var(--muted); }
+.sl-tail { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* Where a press on one of them led: marked for a moment, beside the keyboard's own ring. */
+[data-found] { position: relative; }
+[data-found]::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-sm); outline: 2px solid var(--accent); pointer-events: none; animation: dash-shown var(--dur-loop) var(--ease) both; }
+:root[data-motion="reduced"] [data-found]::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) [data-found]::after { animation: none; } }
+
 /* Notices (ui/Notices.tsx): what somebody put up for everyone, above everything else on the page. No notice, no room taken. */
 .nt { box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-1); }
 .nt-card { list-style: none; box-sizing: border-box; margin: 0; padding: var(--sp-1) var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: mini-fade var(--dur-enter) var(--ease) both; }
@@ -915,6 +932,25 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 @media (prefers-contrast: more) { section.tt { box-shadow: 0 0 0 1px var(--hair3); } }
 @media (forced-colors: active) { section.tt { border: 1px solid CanvasText; } }
 
+/* Duties on Team today (ui/Duties.tsx), and who is away: a sentence each, with its menu at the end. */
+.du-lines { gap: var(--sp-05); }
+.du-line { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.du-what { flex: 1; min-width: 0; padding-block: calc((var(--icon-hit) - var(--lh) * var(--fs-body)) / 2); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-body); line-height: var(--lh); }
+.du-say, .du-note > span { min-width: 0; overflow-wrap: anywhere; }
+.du-name { font-weight: var(--fw-semibold); }
+.du-then { color: var(--muted); }
+.du-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.du-note > .btn { min-width: 0; max-width: 100%; }
+.du-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-why { color: var(--danger-ink); }
+.du-away { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+/* The people of a duty, in its sheet (ui/DutyDialog.tsx). */
+.du-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.du-person { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--icon-hit); font-size: var(--fs-body); }
+.du-no { flex: none; min-width: 1.6em; color: var(--muted); }
+.du-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+:root[data-motion="reduced"] .du-line { animation: none; }
+
 /* Coming up for the team (ui/TeamDates.tsx): a short card beside Team today where there is room, under it where there is not. */
 .tops { max-width: 1400px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 var(--sp-3); }
 .tops > section.tt { flex: 3 1 420px; min-width: 0; margin-inline: 0; }
@@ -933,7 +969,7 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .cu-more { flex: none; align-self: flex-start; display: inline-flex; }
 /* With a mouse a row's menu waits until the row is pointed at or has the keyboard; on touch, and with more contrast, it always shows. */
 @media (hover: hover) and (pointer: fine) and (not (prefers-contrast: more)) {
-  :root:not([data-contrast="more"]) .cu-line:not(:hover, :focus-within) > .cu-more:not(:has([aria-expanded="true"])) { opacity: 0; }
+  :root:not([data-contrast="more"]) :is(.cu-line, .du-line):not(:hover, :focus-within) > .cu-more:not(:has([aria-expanded="true"])) { opacity: 0; }
 }
 .cu-more { transition: opacity var(--dash-hover) ease; }
 .cu-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }

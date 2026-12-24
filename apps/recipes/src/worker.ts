@@ -23,7 +23,7 @@ import {
   type KeptRoutine,
 } from "./undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { canBeFirst, chainProblem, intoCommand, mayOf, readAfter, waitsFor } from "./chain";
+import { canBeFirst, chainProblem, intoCommand, mayOf, readAfter, runAsCommand, waitsFor } from "./chain";
 import { type Then, startNext } from "./chainStart";
 import { within } from "./clock";
 import { isCutOff, keepCutOff, keepNotStarted } from "./cutOff";
@@ -136,6 +136,7 @@ import { madeBefore, notSeen, withRest } from "./eachRest";
 import { SHOWING, isShowing } from "./showing";
 import { RUN_UNDO, lettingGo, withHints, withoutHint } from "./runHints";
 import { ONLY_YOU, checkUndoCaller, claim, undoRun, undoTarget } from "./runUndo";
+import { ONE_WIDGET, oneRecipeWidget, recipeChoices } from "./oneRecipe";
 import { type RunningMark, DRAFT_ROW, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { type EventFacts, FLOOD_REASON, eventOf, fits, whyWords } from "./when";
@@ -143,7 +144,7 @@ import { AGAIN_ACTION, ONLY_YOU_AGAIN, type MissedWhy, addMissed, againName, che
 import { type EventAnswers, type Happened, appFacts, askedBy, contextOf, eventAnswers, fileContext, fileFacts, filesRan, happenedOf, hideEvent, onSchedule, oneFile, usesOneFile } from "./whenFire";
 import { whenHost } from "./whenHost";
 import { countOnly, isPrivateRead, personStarted, personsRoutine, saidWho } from "./privateReads";
-import { fromTeamIn, teamNote } from "./teamAsks";
+import { asAsked, fromTeamIn, teamNote } from "./teamAsks";
 import { recipePageLinks } from "./pageLinks";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { definitionDigest } from "@mini/sdk/runs";
@@ -153,7 +154,7 @@ import { withWholeText } from "@mini/sdk/wholeText";
 import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
 import { notInList, stopsInside } from "./runsAnother";
 import { LIST_RAN, begins, ended, mayRunAgain, nothingLeft } from "./listRest";
-import type { SidebarEntry } from "@mini/types";
+import type { SidebarEntry, WidgetData } from "@mini/types";
 
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
@@ -1262,7 +1263,7 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
   const mark: RunningMark = { runId: newId("run"), recipeId: recipe.id, at: Date.now(), via: o.via, ...(o.routineId ? { routineId: o.routineId } : {}), ...(o.again ? { again: true } : {}), ...(ctx.deadlineAt ? { until: ctx.deadlineAt } : {}) };
   let marked = false;
   try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
-  if (marked) await publishSidebar(ctx);
+  if (marked) await Promise.all([publishSidebar(ctx), tellCard(ctx, recipe, mark)]);
   try {
     return await withHints(withRest(await shown(ctx, recipe, { ...o, ...(marked ? { stopKey: mark.runId } : {}) }, (x) => runSteps(ctx, recipe, values, x))), () => hostActions(ctx));
   } finally {
@@ -1271,6 +1272,24 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
       await kv.del(ctx, KEY.noteStop + mark.runId).catch(() => undefined);
     }
   }
+}
+
+/** "Run a recipe" (oneRecipe.ts): the one recipe, whether it runs now, and its last run, by hand or by one of its routines. */
+async function oneRecipe(ctx: WorkerCtx, id: string): Promise<WidgetData> {
+  const recipe = id ? await findRecipe(ctx, id) : undefined;
+  if (!recipe) return oneRecipeWidget({ asked: !!id, runs: [], marks: [] });
+  const [recent, routines, all] = await Promise.all([kv.get<RunRecord[]>(ctx, KEY.recent), listRoutinesOnly(ctx), kv.values<RunningMark>(ctx, KEY.running)]);
+  const marks = all.filter((m) => m?.recipeId === id), keys = routines.filter((r) => r.recipeId === id).map((r) => KEY.history + r.id);
+  const [history, stops] = await Promise.all([
+    keys.length ? kv.many<RunRecord[]>(ctx, keys) : new Map<string, RunRecord[]>(),
+    marks.length ? kv.many<number>(ctx, marks.map((m) => KEY.noteStop + m.runId)) : new Map<string, number>(),
+  ]);
+  return oneRecipeWidget({ recipe, asked: true, runs: [...(recent ?? []), ...[...history.values()].flat()], marks, stopping: new Map(marks.flatMap((m) => { const at = stops.get(KEY.noteStop + m.runId); return at === undefined ? [] : [[m.runId, at] as const]; })) });
+}
+
+/** A run began: a card that shows this recipe says so at once, with Stop, instead of when it ends. A host that shows none drops it. */
+async function tellCard(ctx: WorkerCtx, recipe: Recipe, mark: RunningMark) {
+  await ctx.widgets?.update(ONE_WIDGET, oneRecipeWidget({ recipe, asked: true, runs: [], marks: [mark] }), { recipe: recipe.id }).catch((e: unknown) => ctx.log("widget not updated", errText(e)));
 }
 
 /**
@@ -1545,7 +1564,7 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     const notes = named.filter((s) => s.status === "ok").map((s) => `- ${s.label ?? s.action}: ${typeof s.output === "string" ? s.output : JSON.stringify(s.output)}`.slice(0, 4000)).concat(missingNotes(named));
     const asked = ev ? `${render(hideEvent(recipe.prompt, own), { ...templateVars(ev.answers.prompt, started, o.tz), steps: done }).trim()}\n\n${eventContextBlock(ev.context)}${ev.answers.note}` : `${render(recipe.prompt, vars)}${teamNote(o.fromTeam ?? [])}`;
     // With teammates' words in it, the agent part runs no looser than Ask.
-    const as = o.fromTeam?.length && recipe.mode === "full" ? { ...recipe, mode: "ask" as const } : recipe;
+    const as = asAsked(recipe, o.fromTeam);
     const prompt = composePrompt(as, asked, notes);
     out.prompt = prompt;
     if (o.headless) {
@@ -1751,7 +1770,9 @@ export default withWholeText(defineWorker<RecipesActions>({
     const goesOn = mayConfirm && typeof input?.next === "string" ? input.next : undefined;
     const next = goesOn ? (await kv.get<RunRecord[]>(ctx, KEY.recent))?.find((r) => r.id === goesOn && r.recipeId === recipe.id) : undefined;
     if (goesOn && !next) throw Object.assign(new Error("That run is no longer kept, so it can’t go on from there. Run the recipe with only the ones that are left."), { code: "not_found" });
-    const fromTeam = fromTeamIn(recipe, input?.fromTeam, values);
+    const fromTeam = fromTeamIn(recipe, input?.fromTeam, values), command = runAsCommand(recipe, fromTeam.map((i) => i.name));
+    // The form does not ask for such an input: the recipe changed after the answers went in.
+    if (command) throw new Error(`“${command.label}” goes into a command, so teammates’ answers can’t go in it. Write it yourself instead.`);
     const then: Then | undefined = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? { by: "you" } : undefined;
     const part = mayConfirm ? readListPart(input?.list) : undefined;
     if (part) await beginsInList(ctx, recipe.id, part, input?.list?.again === true);
@@ -2343,6 +2364,17 @@ export default withWholeText(defineWorker<RecipesActions>({
     const now = Date.now(), w = nextRoutinesWidget(routines, (id) => titles.get(id), input, now), ran = todayWords(routines, now);
     const shown = ran && w.footer ? { ...w, footer: { ...w.footer, text: ran } } : w;
     return isPaused(pause, now) ? pausedWidget(shown, pausedNow(pause), await deviceClock(ctx), now) : shown;
+  },
+
+  async "recipes.widget.run.v1"(input, ctx) {
+    return oneRecipe(ctx, typeof input?.recipe === "string" ? input.recipe : "");
+  },
+
+  /** What "Choose what it shows…" offers for that widget. */
+  async "recipes.widget.recipes.v1"(input, ctx) {
+    const [recipes, recent] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent)]);
+    const choices = recipeChoices(recipes, recent ?? [], typeof input?.recipe === "string" ? input.recipe : undefined).slice(0, 100);
+    return { choices, ...(choices.length ? {} : { none: "Make a recipe in Recipes, or take a ready-made one, and you can run it from here." }) };
   },
 
   async "recipes.launcher.recipes.v1"(input, ctx) {

@@ -12,7 +12,7 @@ import { REPEAT_LABEL, REPEAT_UNIT } from "./model";
 import type { Draft } from "./form";
 
 /** Every button about the event as a whole. */
-export type ActId = "notes" | "followUp" | "makeTasks" | "sendLeft" | "focus" | "links" | "board" | "recipe" | "duplicate" | "send" | "toTask" | QuestionId;
+export type ActId = "notes" | "followUp" | "makeTasks" | "sendLeft" | "focus" | "links" | "board" | "recipe" | "makeApp" | "duplicate" | "send" | "toTask" | "toProject" | QuestionId;
 /** What the form may ask, one at a time: whether a meeting is there already, whether these are several events, whether others should pick the time. */
 export type QuestionId = "readyThere" | "several" | "askTimes";
 
@@ -21,8 +21,8 @@ export const ROW_MAX = 3;
 /** What may stand in the row, the likeliest first: a meeting that is over leads on, one to come is got ready for. */
 const ROW: readonly ActId[] = ["notes", "followUp", "makeTasks", "sendLeft", "focus", "links", "board"];
 /** The same list goes on in the menu, after what is done with the event itself. */
-const OWN: readonly ActId[] = ["duplicate", "focus", "send", "toTask"];
-const MENU: readonly ActId[] = ["readyThere", "several", "askTimes", "notes", "followUp", "makeTasks", "sendLeft", "links", "board", "recipe"];
+const OWN: readonly ActId[] = ["duplicate", "focus", "send", "toTask", "toProject"];
+const MENU: readonly ActId[] = ["readyThere", "several", "askTimes", "notes", "followUp", "makeTasks", "sendLeft", "links", "board", "recipe", "makeApp"];
 const QUESTIONS: readonly QuestionId[] = ["readyThere", "several", "askTimes"];
 
 /** `here`: what can stand in the row right now. `shown`: what does. A button keeps its place, whatever an app answers later. */

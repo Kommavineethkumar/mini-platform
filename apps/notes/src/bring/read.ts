@@ -5,14 +5,15 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { decodeText, FileRefusal, megabytes, readBytes, refusalWords } from "@mini/bring/text";
 import { openZip } from "@mini/bring/unzip";
 import { MAX_TEXT, titleOf } from "../core";
-import { declaresEntities, isEvernote, noteParts, readEvernote } from "./enex";
+import { declaresEntities, isEvernote, noteParts, notePictures, readEvernote } from "./enex";
 import { readFrontMatter } from "./frontMatter";
 import { pageNote, PAGE_MOST } from "./html";
 import { readKeep } from "./keep";
-import { finder, mapLinks, PICTURE } from "./links";
+import { finder, mapLinks, PICTURE, pictureWords, type Mentions } from "./links";
 import { FILE_BYTES, IMPORT_CHARS, READ_NOTES, TOO_LONG, ZIP_ENTRIES, type NewNote, type Tool } from "./model";
 import { readMiniFile } from "./miniFile";
 import { databaseText, isNotionPath, notionTimes, withoutId } from "./notion";
+import { PICTURE_BYTES, Pictures } from "./pictures";
 
 /** A note as it would come in, before the folder's tag is put on it. */
 export interface Draft {
@@ -22,13 +23,21 @@ export interface Draft {
   tags: string[];
   /** One Notes wrote itself: nothing is added to its text. */
   exact?: true;
+  /** The same text with a place for each of its pictures (pictures.ts), when they come along and it has any. */
+  shown?: string;
 }
 export interface LeftOut { name: string; reason: string }
 export interface Behind { pictures: number; files: number; reminders: number; locked: number; archived: number; trashed: number; /** The text says where a picture or a file was. */ marked: boolean }
-export interface Reading { tool: Tool; drafts: Draft[]; left: LeftOut[]; behind: Behind }
+export interface Reading {
+  tool: Tool; drafts: Draft[]; left: LeftOut[]; behind: Behind;
+  /** Set when pictures come along: `behind` does not count them then. `unused`: files no note shows. `web`: ones that stay links. */
+  pictures?: { found: Pictures; unused: number; web: number };
+  /** Pictures did not come along, and the export itself holds some. */
+  offer?: true;
+}
 
 /** One file, from the disk or from inside a ZIP. */
-interface Piece { path: string; name: string; /** Which chosen ZIP it is in; 0 for loose files. */ group: number; size: number; modified?: number; chosen: boolean; bytes: () => Promise<Uint8Array> }
+interface Piece { path: string; name: string; /** Which chosen ZIP it is in; 0 for loose files. */ group: number; size: number; modified?: number; chosen: boolean; bytes: () => Promise<Uint8Array>; /** The same bytes when a picture's turn comes, within what one picture may be. */ picture?: () => Promise<Uint8Array> }
 
 /** ZIPs inside a ZIP: Notion packs a large export so. */
 const INNER_ZIPS = 40;
@@ -39,33 +48,36 @@ const TEXT_BYTES = 8 * 1024 * 1024;
 const MARKDOWN = /\.(md|markdown|mdown)$/i, TEXT = /\.(txt|text)$/i, PAGE = /\.html?$/i;
 
 export const ACCEPT = ".zip,.md,.markdown,.txt,.html,.htm,.enex,.json,.csv";
+export const ACCEPT_PICTURES = ".png,.jpg,.jpeg,.webp,.gif,.heic,.avif";
 
 const bare = (name: string): string => name.replace(/\.[^.]*$/, "");
 const hidden = (path: string): boolean => path.split("/").some((p) => p.startsWith(".") || p === "__MACOSX");
 /** A title's letters and digits alone: what is left of it when it has been a file's name. */
 const loose = (s: string): string => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
-/** A title as the note's first line, unless the text says it already. A file's name may be a title cut short. */
-function titled(title: string, text: string): string {
-  const want = oneLine(title), has = loose(titleOf(text)), key = loose(want);
+/** A title as the note's first line, unless the text says it already. A file's name may be a title cut short. `said`: the text in words alone. */
+function titled(title: string, text: string, said = text): string {
+  const want = oneLine(title), has = loose(titleOf(said)), key = loose(want);
   if (!want || (key && (has === key || (key.length >= 24 && has.startsWith(key))))) return text;
   return text ? `# ${want}\n\n${text}` : `# ${want}`;
 }
 const plain = (text: string): string => text.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
 const opensWithHeading = (text: string): boolean => /^\s*#{1,6}[ \t]+\S/.test(text);
 
-interface Waiting { path: string; group: number; rawFolders: string[]; name: string; draft: Draft; body: string; title: string; links: boolean }
+interface Waiting { path: string; group: number; rawFolders: string[]; name: string; draft: Draft; body: string; title: string; links: boolean; /** Places that stand after its words. */ tail?: string }
 
 export interface ReadOptions {
   /** How many notes were read so far, for the window to say. */
   onProgress?: (notes: number) => void;
   /** True once the person closed the window or chose something else. */
   stopped?: () => boolean;
+  /** Find the pictures the notes show too ("Pictures in notes" is on). */
+  pictures?: boolean;
 }
 
 /** Throws `FileRefusal` when nothing chosen can be opened at all; anything smaller is named in `left`. */
 export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOptions = {}): Promise<Reading> {
-  const left: LeftOut[] = [], seen = { pictures: 0, files: 0, locked: 0 };
+  const left: LeftOut[] = [], seen: Mentions & { locked: number } = { pictures: 0, files: 0, locked: 0 };
   const behind: Behind = { pictures: 0, files: 0, reminders: 0, locked: 0, archived: 0, trashed: 0, marked: false }, attached = { pictures: 0, files: 0 };
   let budget = READ_MOST, vault = false, unsafe = 0;
   const take = (bytes: Uint8Array): Uint8Array => {
@@ -84,18 +96,20 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
   const unpack = async (bytes: Uint8Array, deep: boolean): Promise<void> => {
     const zip = openZip(bytes, { entries: ZIP_ENTRIES, each: FILE_BYTES, total: FILE_BYTES });
     unsafe += zip.unsafe;
+    // Read by themselves later, one at a time, so they do not count as what the notes took.
+    const again = opts.pictures ? openZip(bytes, { entries: ZIP_ENTRIES, each: PICTURE_BYTES, total: READ_MOST }).entries : [];
     let inner = 0;
-    for (const e of zip.entries) {
+    for (const [at, e] of zip.entries.entries()) {
       if (deep && /\.zip$/i.test(e.name) && !hidden(e.path)) {
         if (++inner > INNER_ZIPS) throw new FileRefusal(`This file has more than ${INNER_ZIPS} ZIP files in it, so it was not opened.`, "too-many");
         await unpack(take(await e.bytes()), false);
-      } else add({ path: e.path, name: e.name, group, size: e.size, chosen: false, bytes: async () => take(await e.bytes()) });
+      } else add({ path: e.path, name: e.name, group, size: e.size, chosen: false, bytes: async () => take(await e.bytes()), picture: again[at]?.bytes });
       if (pieces.length > ZIP_ENTRIES) throw new FileRefusal("There are too many files here. Import them in parts.", "too-many");
     }
   };
   for (const { file, path } of chosen) {
     if (!/\.zip$/i.test(file.name)) {
-      add({ path, name: file.name, group: 0, size: file.size, modified: file.lastModified, chosen: chosen.length <= 200 && !path.includes("/"), bytes: async () => take(await readBytes(file, FILE_BYTES)) });
+      add({ path, name: file.name, group: 0, size: file.size, modified: file.lastModified, chosen: chosen.length <= 200 && !path.includes("/"), bytes: async () => take(await readBytes(file, FILE_BYTES)), picture: () => readBytes(file, PICTURE_BYTES) });
       continue;
     }
     group++;
@@ -107,6 +121,10 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
 
   // ---- what they are
   const paths = new Set(pieces.map((p) => p.path));
+  const found = opts.pictures ? new Pictures(pieces.filter((p) => PICTURE.test(p.name))) : null;
+  /** From here on, pictures are looked for from this file's folder. */
+  const lookFrom = (p: { group: number }, folders: string[]): void => { if (found) seen.picture = (src, label, words) => found.named(p.group, folders, src, label, words); };
+  const words = (text: string): string => found?.words(text) ?? text;
   const notion = pieces.some((p) => /\.(md|csv|html?)$/i.test(p.name) && isNotionPath(p.path));
   const jsonFolders = new Set(pieces.filter((p) => /\.json$/i.test(p.name)).map((p) => p.path.slice(0, -p.name.length)));
   const from = new Map<Tool, number>();
@@ -178,6 +196,7 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       const raw = await textIn(p, PAGE_MOST * 3);
       if (raw === null) continue;
       if (raw.length > PAGE_MOST) { refuse(p, TOO_LONG); continue; }
+      lookFrom(p, foldersOf(p));
       const page = pageNote(raw, seen);
       if (!page?.text.trim()) { refuse(p, "It has no words in it"); continue; }
       put(notion ? "notion" : "files", { path: p.path, group: p.group, rawFolders: foldersOf(p), name, title: page.title, body: page.text, links: true, note: dates(p) });
@@ -193,6 +212,12 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       for (const part of noteParts(bytes)) {
         if (++n % 50 === 0) await new Promise((go) => setTimeout(go, 0));
         if (opts.stopped?.()) break;
+        if (found) {
+          // Only a note that shows a picture has its attachments looked at, and the window draws in between.
+          const { own, large } = /<en-media[^>]+image/i.test(part.page) ? notePictures(bytes, part.attached) : { own: new Map() };
+          if (own.size) await new Promise((go) => setTimeout(go, 0));
+          seen.picture = (hash, label, said) => found.resource(own, large, hash, label, said);
+        }
         const got = readEvernote(part, seen);
         if ("left" in got) { left.push({ name: got.left, reason: got.reason === "long" ? TOO_LONG : got.reason === "empty" ? "It is empty" : "This part of the file is damaged" }); continue; }
         if (got.note.reminder) behind.reminders++;
@@ -206,9 +231,12 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       if (kept.trashed) { behind.trashed++; continue; }
       attached.pictures += kept.files.pictures;
       attached.files += kept.files.others;
-      if (!kept.text && !kept.title) { refuse(p, kept.files.pictures + kept.files.others ? "It holds only pictures or recordings" : "It is empty"); continue; }
+      const shown = found && kept.pictures.length ? kept.pictures.map((file) => found.attached(p.group, foldersOf(p), file, pictureWords(file))).join("\n") : "";
+      // One that is only pictures is a note when they come along.
+      const alone = !kept.text && !kept.title && !!found?.of(shown).some((w) => !w.picture.stays);
+      if (!kept.text && !kept.title && !alone) { refuse(p, kept.files.pictures + kept.files.others ? "It holds only pictures or recordings" : "It is empty"); continue; }
       if (kept.archived) behind.archived++;
-      put("keep", { path: p.path, group: p.group, rawFolders: [], name: kept.title, title: kept.title || (/^- \[/.test(kept.text) ? "Untitled list" : ""), body: kept.text, links: false, tags: kept.tags, note: { createdAt: kept.createdAt, updatedAt: kept.updatedAt, ...(kept.pinned ? { pinned: true } : {}) } });
+      put("keep", { path: p.path, group: p.group, rawFolders: [], name: kept.title, title: kept.title || (/^- \[/.test(kept.text) ? "Untitled list" : ""), body: alone ? shown : kept.text, ...(alone || !shown ? {} : { tail: shown }), links: false, tags: kept.tags, note: { createdAt: kept.createdAt, updatedAt: kept.updatedAt, ...(kept.pinned ? { pinned: true } : {}) } });
     } else if (/\.csv$/i.test(p.name)) {
       if (!notion || !isNotionPath(p.path)) { if (p.chosen) refuse(p, "Notes can bring in a table only from a Notion export"); else behind.files++; continue; }
       // Notion writes the database as it was shown, and whole as `_all`: the whole one is enough.
@@ -224,8 +252,8 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
   for (const w of waiting) {
     if (w.draft.exact) continue;
     // In a folder whose files link to each other by name, the name is the title: `[[Plan]]` then still finds Plan.
-    w.body = titled(linked && MARKDOWN.test(w.name) ? bare(w.name) : opensWithHeading(w.body) ? "" : w.title || bare(w.name), w.body);
-    w.title = titleOf(w.body);
+    w.body = titled(linked && MARKDOWN.test(w.name) ? bare(w.name) : opensWithHeading(w.body) ? "" : w.title || bare(w.name), w.body, words(w.body));
+    w.title = titleOf(words(w.body));
   }
   const find = finder([...waiting, ...later.map((l) => ({ path: l.piece.path.replace(/_all(\.csv)$/i, "$1"), name: l.title, title: l.title }))]);
   for (const { piece, title, text } of later) {
@@ -236,11 +264,15 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
   const drafts: Draft[] = [], groups = new Map<Draft, number>();
   for (const w of waiting) {
     let text = w.body;
+    if (w.links) lookFrom(w, w.rawFolders);
     if (w.links) text = mapLinks(text, w.rawFolders, find, seen);
     if (notion) text = text.replace(/^<\/?aside>[ \t]*\n?/gm, "").trimEnd();
+    const marked = w.tail ? `${text}\n\n${w.tail}` : text;
+    text = words(text);
     if (text.length > MAX_TEXT) { left.push({ name: w.title, reason: TOO_LONG }); continue; }
     if (!text.trim()) { left.push({ name: w.name || "A note", reason: "It is empty" }); continue; }
     w.draft.note.text = text;
+    if (marked !== text) w.draft.shown = marked;
     w.draft.folders = w.rawFolders.map((f) => (notion ? withoutId(f) : f));
     drafts.push(w.draft);
     groups.set(w.draft, w.group);
@@ -248,15 +280,18 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
   for (const g of new Set(groups.values())) shareFolders(drafts.filter((d) => groups.get(d) === g));
   if (full) left.push({ name: `${full} more ${full === 1 ? "note" : "notes"}`, reason: "There is too much here to read at once. Import it in parts" });
   if (unsafe) left.push({ name: `${unsafe} ${unsafe === 1 ? "file" : "files"}`, reason: "Its place in the ZIP file is not a safe one" });
+  const offer = !found && (behind.pictures > 0 || !!seen.inside);
   // A picture is counted once: as a file of the export, or where the notes name it when the files are not there.
   behind.pictures = Math.max(behind.pictures, seen.pictures + attached.pictures);
   behind.files = Math.max(behind.files, seen.files + attached.files);
   behind.locked = seen.locked;
   behind.marked = seen.pictures + seen.files > 0;
+  if (found) { behind.pictures = 0; behind.marked = seen.files > 0; }
   if (from.has("files") && (vault || linked)) { from.delete("files"); from.set("obsidian", 1); }
   // Plain files beside one tool's own are taken for a part of it; two tools' files together are just the person's files.
   const named = [...from.keys()].filter((t) => t !== "files"), [tool] = named;
-  return { tool: tool && named.length === 1 ? tool : "files", drafts, left, behind };
+  return { tool: tool && named.length === 1 ? tool : "files", drafts, left, behind,
+    ...(found ? { pictures: { found, unused: found.unused(drafts.flatMap((d) => d.shown ?? [])), web: seen.web ?? 0 } } : {}), ...(offer ? { offer } : {}) };
 }
 
 /** Takes off the folders every note of one export is in: the export's own ("Takeout/Keep", the vault) say nothing about a note. */

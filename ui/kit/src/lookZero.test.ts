@@ -18,6 +18,19 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // What a widget's box made of the words in it, and a widget that text is dragged over (widgets.css, widgetAddBox.tsx).
+  ".wv-addbox{display: flex;flex-direction: column;min-width: 0;}",
+  ".wv-add:is([data-day], [data-many]){flex-wrap: wrap;row-gap: 0;padding-block: var(--sp-05);border-radius: var(--r-lg);}",
+  ".wv-add-more{flex: 1 0 100%;display: flex;align-items: center;flex-wrap: wrap;gap: var(--sp-1) var(--sp-15);min-width: 0;padding-inline-start: var(--sp-5);padding-block-end: var(--sp-05);font-size: var(--fs-meta);}",
+  ".wv-add-few{flex: 1 0 100%;display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;min-width: 0;box-sizing: border-box;margin-block-end: var(--sp-1);padding-inline-start: var(--sp-5);overflow: hidden;font-size: var(--fs-meta);text-wrap: pretty;overflow-wrap: anywhere;}",
+  ".wv-add-q{flex: 1 1 0;min-height: 26px;display: flex;align-items: center;color: var(--wv-ink);font-size: var(--fs-sm);}",
+  ".wv-day{flex: none;display: inline-flex;align-items: center;gap: var(--sp-1);min-height: 20px;padding: 0 var(--sp-2);border: 0;border-radius: var(--r-pill);background: var(--fill2);color: var(--wv-ink-2);font: inherit;font-variant-numeric: tabular-nums;white-space: nowrap;}",
+  ".wv-day:hover{color: var(--wv-ink);}",
+  ".wv-day:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -1px;}",
+  ".wv-add-note{padding: var(--sp-1) var(--sp-2) 0;color: var(--wv-ink-2);font-size: var(--fs-meta);text-wrap: pretty;}",
+  ".wv-add-note:empty{display: none;}",
+  "[data-wdrop]{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -2px;}",
+  "[data-wdrop] .wv-add{background: var(--sel);}",
   // "Choose from People" at the end of a box for names (contactPick.tsx): the text stops before it (controls.css).
   ".inp:has(+ span [data-pick-contact]){padding-right: calc(var(--icon-hit) + var(--sp-2));}",
   // A dialog opened from inside a sheet that scrolls is not cut off by the sheet's faded edges (tokens.css).
@@ -399,6 +412,17 @@ const ADDED_RULES: readonly string[] = [
   ".mini-dialog > .dh:has(+ .db:empty){padding-bottom: var(--sp-4);}",
   ':root[data-pointer="coarse"] :is(.mini-check, .mini-radio){align-items: flex-start !important;padding-block: max(0px, (var(--hit-sm) - 1lh) / 2);box-sizing: border-box;}',
   ':root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box{margin-top: round((1lh - 20px) / 2, 1px) !important;}',
+  // The quiet line that says where something was sent (parts/wentTo.css).
+  ".mini-went{display: inline-flex;align-items: center;gap: var(--sp-1);min-width: 0;max-width: 100%;color: var(--muted);font-size: var(--fs-sm);line-height: var(--lh);}",
+  ".mini-went > .mini-went-words{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".mini-went > :is(svg, .btn){flex: none;}",
+  ".mini-went > .btn.ghost{color: inherit;font-size: inherit;font-weight: var(--fw-medium);}",
+  ".mini-went > .btn.ghost:hover{color: var(--ink);}",
+  // A notice with one short action keeps its button beside the words (tokens.css).
+  ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tt{flex: 1 1 170px;}",
+  ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta{order: 0;width: auto;margin-inline-start: auto;}",
+  ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
+  ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

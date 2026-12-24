@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Dialog, Field, Icon, Pill, Stat, Table } from "@mini/kit";
+import { Button, Card, Dialog, Field, Icon, Pill, Stat } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
+import { FitTable } from "../fitTable";
 import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
 import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
 import { Fold } from "../fold";
@@ -271,13 +272,13 @@ function Health({ account }: { account: string }) {
       </div>
       {error && <div role="alert">{error}</div>}
       {!report && loading && <LoadingRows rows={4} />}
-      {report && <Table label="Parts of this server" rows={report.components} columns={[
+      {report && <FitTable label="Parts of this server" rows={report.components} columns={[
         { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: "var(--fw-semibold)" }}>{c.label}</b><div class="muted adm-wrap">{c.affectedWorkflow}</div></> },
-        { key: "s", title: "State", width: 110, render: (c: api.HealthComponent) => stale
+        { key: "s", title: "State", width: 110, narrow: "keep", render: (c: api.HealthComponent) => stale
           ? <Pill kind="warn" dot>Out of date</Pill> : <Pill kind={HEALTH_KIND[c.status]} dot>{healthWords(c.status)}</Pill> },
         { key: "o", title: "Observed", width: 150, render: (c: api.HealthComponent) => <span class="muted">{c.observedAt ? fmtTime(c.observedAt) : "Never"}</span> },
         { key: "d", title: "What we know", render: (c: api.HealthComponent) => <div class="adm-wrap">{stale ? `Last reported ${healthWords(c.status).toLowerCase()}. ` : ""}{plainCount(c.detail)}</div> },
-        { key: "n", title: "Next check", render: (c: api.HealthComponent) => stale ? "Refresh Portal health." : c.status === "healthy" ? <span class="muted">—</span> : <div class="adm-wrap">{c.nextCheck}</div> },
+        { key: "n", title: "Next check", blank: (c: api.HealthComponent) => !stale && c.status === "healthy", render: (c: api.HealthComponent) => stale ? "Refresh Portal health." : c.status === "healthy" ? <span class="muted">—</span> : <div class="adm-wrap">{c.nextCheck}</div> },
       ]} />}
       {report && <RestoreRehearsal proof={report.restoreProof} oldReport={stale} />}
       {report?.restoreProof && <RestoreReceiptReview account={account} proof={report.restoreProof}
@@ -474,11 +475,11 @@ function OrganisationDirectory({ account }: { account: string }) {
     {orgs.loading ? <LoadingRows rows={2} /> : orgs.error ?
       <p role="alert">Organisation list unavailable. {orgs.error.message}</p> :
       orgs.data?.length === 0 ? <EmptyState icon="org" title="No organisations" sub="Organisations created on this portal appear here." /> :
-      orgs.data && <Table label="Organisations on this server" rows={orgs.data} columns={[
+      orgs.data && <FitTable label="Organisations on this server" rows={orgs.data} columns={[
         { key: "n", title: "Organisation", render: o => <b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b> },
         { key: "s", title: "Short name", render: o => <span class="mono">{o.slug}</span> },
-        { key: "m", title: "Members", width: 100, render: o => o.memberCount ?? o.members ?? "—" },
-        { key: "c", title: "Created", width: 130, render: o => <span class="muted">{o.createdAt ? fmtDate(o.createdAt) : ""}</span> },
+        { key: "m", title: "Members", width: 100, blank: o => o.memberCount === undefined && o.members === undefined, render: o => o.memberCount ?? o.members ?? "—" },
+        { key: "c", title: "Created", width: 130, blank: o => !o.createdAt, render: o => <span class="muted">{o.createdAt ? fmtDate(o.createdAt) : ""}</span> },
       ]} />}
   </section>;
 }

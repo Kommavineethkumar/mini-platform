@@ -5,7 +5,7 @@ import { Button, Icon, LinkButton, Select, Spinner, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { KEY, type Recipe, type RecipeInput, formatWhen, deviceTzOffset, newId } from "../core";
+import { KEY, type Recipe, type RecipeInput, type RunRecord, formatWhen, deviceTzOffset, newId } from "../core";
 import { planSteps } from "../barPreview";
 import { LIST_ALL, LIST_MAX, type ListItem, type ListRow, ROW_WORD, type RowState, gave, likelyInput, listInputs, listItems, listLine, listOffer, planLine, planList, resultsTable, firstRows, rowAfter, rowsAgain, rowsIn } from "../runList";
 import { type ActionInfo, api, explain } from "./api";
@@ -207,7 +207,7 @@ export function LastListLine({ list, recipeId, place, disabled }: { list: RunLis
   return <div class="rc-sub rlist-last"><span>Last list: {listLine(last.rows)}, {when}.</span> <LinkButton onClick={() => void list.openLast()}>See it or undo it</LinkButton></div>;
 }
 
-function Row({ row, actions, onUndone }: { row: ListRow; actions: readonly ActionInfo[]; onUndone?: () => unknown }) {
+function Row({ row, actions, onUndone, share }: { row: ListRow; actions: readonly ActionInfo[]; onUndone?: () => unknown; share?: (run: RunRecord) => ComponentChildren }) {
   const [open, setOpen] = useState(false);
   const undone = undoneWord(row.run);
   // What it made, by name, says more than the fields of the last answer.
@@ -221,15 +221,16 @@ function Row({ row, actions, onUndone }: { row: ListRow; actions: readonly Actio
   return (
     <li data-state={undone && undone !== "Undone" ? "partly" : row.state}>
       {row.run ? <button type="button" class="rlist-row" aria-expanded={open} title={open ? "Hide the steps" : "Show the steps"} onClick={() => setOpen(!open)}>{words}</button> : <div class="rlist-row">{words}</div>}
-      {open && row.run && <RunResult run={row.run} actions={actions} onUndone={onUndone} />}
+      {open && row.run && <RunResult run={row.run} actions={actions} onUndone={onUndone} share={share?.(row.run)} />}
     </li>
   );
 }
 
-export function RunListPanel({ list, recipe, values, actions = [], onChange, onComposition, onClose, after }: {
+export function RunListPanel({ list, recipe, values, actions = [], onChange, onComposition, onClose, after, share }: {
   list: RunListApi; recipe: Recipe; /** The host's list, for what a run changed and its undo. */ actions?: readonly ActionInfo[]; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
   onComposition: (name: string, composing: boolean) => void; onClose: () => void;
   /** What stands under a text input: what the team was asked for it, and answered (Asks.tsx). */ after?: (i: RecipeInput) => ComponentChildren;
+  /** The button that shares what a run made (Results.tsx). */ share?: (run: RunRecord) => ComponentChildren;
 }) {
   const head = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
@@ -279,7 +280,7 @@ export function RunListPanel({ list, recipe, values, actions = [], onChange, onC
         {!going && list.rest && rowsIn(rows, "unsure") > 0 && <div class="rc-sub">{unsureLine(rows)} {rows.some((r) => r.state === "unsure" && !r.past) && <>Look before you run it again. <LinkButton onClick={() => list.again("unsure")}>Run it again</LinkButton></>}</div>}
         {!going && list.rest && list.rest.lost.length > 0 && <div class="rc-sub">{lostLine(list.rest.lost.length)}</div>}
         {!going && <ListUndoBar undo={list.undo} />}
-        <ol ref={runs} class="rlist-rows" aria-label="Each run">{rows.map((r) => <Row key={r.value} row={r} actions={actions} onUndone={list.undo.read} />)}</ol>
+        <ol ref={runs} class="rlist-rows" aria-label="Each run">{/* Of an earlier list only the start of what each run gave is kept. */ rows.map((r) => <Row key={r.value} row={r} actions={actions} onUndone={list.undo.read} share={going || list.past !== null ? undefined : share} />)}</ol>
         {!going && rows.some((r) => r.state === "failed" && r.run?.steps.some((s) => s.status === "ok")) &&
           <div class="rc-sub">Some failed after a step had worked. Trying again runs every step again.</div>}
       </section>

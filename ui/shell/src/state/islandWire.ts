@@ -4,7 +4,8 @@ import { effect, signal, untracked } from "@preact/signals";
 import type { BrokerApp, BrokerFrame } from "./islandLink";
 import { LinkBroker } from "./islandLink";
 import { api } from "../api/client";
-import { activityState, catchUp, forgetApp, receiveActivity, sweepNow } from "./islandActivities";
+import { CLOSED_KEY } from "./islandKept";
+import { activityState, catchUp, closedElsewhere, forgetApp, receiveActivity, sweepNow } from "./islandActivities";
 import { ISLAND_ID } from "./island";
 import { ISLAND_HINT_KEY, islandSwitch, switchNotice } from "./islandChoice";
 import { apps, eventTaps, toast } from "./store";
@@ -14,6 +15,7 @@ import { wireTalkPoint } from "./talkPointLive";
 import { wireSayIt } from "./sayItStore";
 import { wireReminderTimers } from "./reminderTimers";
 import { wireHanded } from "./handed";
+import { wireTheyFinished } from "./theyFinished";
 import { wireWithYou } from "./withYou";
 
 /** What the shell's built-in presenter can do; the Island app advertises its own list. */
@@ -70,6 +72,7 @@ export function wireIsland() {
     else if (ev.type === "hello" || ev.type === "events.lagged") void catchUp(api.liveActivities);
     else if (ev.type === "apps.changed" && ev.appId && ["stopped", "disabled", "uninstalled"].includes(String(ev.change))) forgetApp(String(ev.appId));
   });
+  if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === CLOSED_KEY) closedElsewhere(e.newValue); });
   // The stream may have said hello before anyone here listened.
   void catchUp(api.liveActivities);
   // heartbeat and housekeeping: once a second, only while there is something to look after
@@ -84,6 +87,7 @@ export function wireIsland() {
   wireTalkPoint(broker); // Talk and point (Labs): follows Voice's session to know when it listens
   wireReminderTimers(); // A reminder that is close counts down in the band
   wireHanded(); // What a teammate handed over waits in the band
+  wireTheyFinished(); // What the person handed over is done
   wireWithYou(); // Who follows this person, with one press to go on alone
   wireSayIt(broker); // Say it, see it (Labs): follows Voice's session for the command bar's spoken mode
 }

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.17.0",
+  "version": "0.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2796,6 +2796,28 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "flashcards.widget.decks.v1",
+      "title": "Decks a widget can show",
+      "description": "The decks to choose one from for the Flashcards widget. For other uses, use flashcards.decks.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -2916,7 +2938,21 @@
             }
           }
         }
-      }
+      },
+      "options": [
+        {
+          "id": "deck",
+          "label": "Deck",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "Every deck"
+            }
+          ],
+          "from": "flashcards.widget.decks.v1"
+        }
+      ]
     }
   ],
   "roles": [
