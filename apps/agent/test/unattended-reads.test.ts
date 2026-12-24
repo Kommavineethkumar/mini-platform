@@ -92,7 +92,9 @@ describe("an action that asks the person before every run", () => {
     return p.invocations.map((i, n) => [i.action, p.extras[n]?.attended]);
   };
   it("hears that the person is there from their own open chat, and no other action does", async () => {
-    expect(await said()).toEqual([["testing.run.v1", true], ["notes.make.v1", undefined]]);
+    expect(await said({ personAsked: true })).toEqual([["testing.run.v1", true], ["notes.make.v1", undefined]]);
+    // Words the person did not send themselves are not theirs (core/session.ts `Queued.asked`).
+    expect((await said())[0]).toEqual(["testing.run.v1", undefined]);
   });
   it("hears nothing from a schedule, a worker or work somebody else started, whatever the model wrote", async () => {
     for (const o of [{ origin: "worker" }, { triggerSource: "schedule:1" }, { triggerSource: "handoff:b" }]) expect((await said(o))[0]).toEqual(["testing.run.v1", undefined]);
