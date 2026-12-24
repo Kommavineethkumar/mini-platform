@@ -12,9 +12,10 @@ export interface CodingKeyRow extends KeyRow {
 }
 
 export const CODING_KEYS: readonly CodingKeyRow[] = [
-  { does: "Run a command of this project", keys: "Shift+F9", words: "tests test lint build script start npm", labs: ["labsRun"], lab: "Run and fix" },
+  { does: "Run a command of this project", keys: "Shift+F9", words: "tests test what i changed lint build script start npm", labs: ["labsRun"], lab: "Run and fix" },
   { does: "Run it again", keys: "F9", words: "rerun repeat command tests", labs: ["labsRun"], lab: "Run and fix" },
   { does: "Next error from your last run, or the one before", keys: "F8 Shift+F8", words: "go to failed tests fix type compile problem", labs: ["labsRunErrors", "labsRun"], lab: "Errors from your last run, in the code" },
+  { does: "Go to a file's tests, or from tests to the code", keys: "Shift+Alt+T", words: "test spec unit jump switch between implementation" },
   { does: "Changed files", keys: "Shift+Alt+G", words: "git diff status review changes since your last commit", labs: ["labsGitChanges"], lab: "Changes since your last commit" },
   { does: "Review and commit", keys: "Shift+Alt+C", words: "git stage commit message push send stash set aside discard put back changes", labs: ["labsCommit"], lab: "Review and commit" },
   { does: "Next file in Changes, or the one before", keys: "Alt+Down Alt+Up", words: "git review commit list", labs: ["labsCommit"], lab: "Review and commit" },
@@ -25,6 +26,7 @@ export const CODING_KEYS: readonly CodingKeyRow[] = [
   { does: "See everywhere a name is used", keys: "Shift+F12", words: "find references uses symbol", labs: ["labsNames"], lab: "Go to where a name is defined" },
   { does: "Find a name in the project", keys: "Mod+T", words: "symbol function class", labs: ["labsNames"], lab: "Go to where a name is defined" },
   { does: "Go to a part of the file", keys: "Mod+Shift+O", words: "outline symbols function heading", labs: ["labsParts"], lab: "Go to a part of the file" },
+  { does: "Show a value when it runs, or take its line out", keys: "Shift+Alt+V", words: "print console.log debug log variable inspect watch", labs: ["labsSeeValue"], lab: "See a value when it runs" },
   { does: "Format document", keys: "Shift+Alt+F", words: "prettier tidy indent code" },
   { does: "Say what should change, or be written here", keys: "Mod+Shift+I", words: "ai rewrite edit generate ask inline", labs: ["labsSayEdit"], lab: "Change code by saying so" },
   { does: "Ask the Agent to explain the selection", keys: "Shift+Alt+E", words: "what this code does" },

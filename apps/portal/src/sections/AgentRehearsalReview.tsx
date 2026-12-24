@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { FollowUpPreparation } from "./PrepareRehearsalShare";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini, toPortalError } from "../host";
 import { agentRehearsals, agentServices, getAccount, withFreshPortalReads, type OpenRehearsal, type RehearsalPublication, type PilotReadiness, type PilotReadinessBlocker, type PilotPlanPreview, type PilotStopCondition, type PilotPlanRole, type PilotPlanChoice, type SharedPilotPlan,
   type AgentServiceDirectory, type PreviousRehearsal, type RehearsalPreview, type RehearsalAction, type RehearsalDirection, type RehearsalPage, type RehearsalSummary } from "../portal";
@@ -181,7 +182,7 @@ function SharedPilotReview({ account, publication, pilotRole: role, draft }: {
   return <section aria-label="Shared pilot plan">
     <h3>Shared pilot plan</h3>
     <Button size="sm" disabled={busy} onClick={() => void act("read")}>Check saved pilot plan</Button>
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {role === "owner" && draft && !saved && !uncertain &&
       <Button size="sm" disabled={busy} onClick={() => setChoice({action:"share", digest:draft.planDigest})}>Share this pilot plan</Button>}
     {saved && <>
@@ -266,8 +267,8 @@ function PilotReviewCheck({ account, publication, canShare }: { account: string;
     <h3>Pilot-review readiness</h3>
     <Button size="sm" disabled={busy} onClick={() => void check()}>Check pilot-review readiness</Button>
     {busy && <p role="status">Checking the exact comparison…</p>}
-    {error && <p role="alert">{error}</p>}
-    {planError && <p role="alert">{planError}</p>}
+    <Failed error={error} />
+    <Failed error={planError} />
     {result && <>
       <p role="status">{result.state === "ready_for_pilot_review" ? "Ready for pilot review" : "Not ready for pilot review"}</p>
       <p class="muted">This is synthetic rehearsal evidence. Portal did not verify the replay. This does not approve or start a pilot.</p>
@@ -598,7 +599,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     </div>
     <h3>{direction === "sent" ? "Sent" : "Received"} by you</h3>
     {busy && <p role="status">Checking Portal…</p>}
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {feedbackNavigationBlocked && <p role="status">Finish or cancel this feedback draft before leaving this review.</p>}
     {page?.rehearsals.length === 0 && <p>No rehearsals in this list.</p>}
     {page && page.rehearsals.length > 0 && <ul class="portal-list gap" aria-label="Saved rehearsals">

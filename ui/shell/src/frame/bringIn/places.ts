@@ -12,7 +12,7 @@ export const APP = {
   people: { id: "dev.mini.keepintouch", name: "Keep in touch" },
   flashcards: { id: "dev.mini.flashcards", name: "Flashcards" }, cookbook: { id: "dev.mini.cookbook", name: "Cookbook" },
   belongings: { id: "dev.mini.belongings", name: "Belongings" }, bills: { id: "dev.mini.bills", name: "Bills" },
-  trips: { id: "dev.mini.trips", name: "Trips" }, sharedcosts: { id: "dev.mini.sharedcosts", name: "Shared costs" },
+  tables: { id: "dev.mini.tables", name: "Tables" }, trips: { id: "dev.mini.trips", name: "Trips" }, sharedcosts: { id: "dev.mini.sharedcosts", name: "Shared costs" },
   habits: { id: "dev.mini.habits", name: "Habits" }, chores: { id: "dev.mini.chores", name: "Chores" }, canvas: { id: "dev.mini.canvas", name: "Canvas" },
 } as const;
 export type AppKey = keyof typeof APP;
@@ -65,7 +65,8 @@ export function wordsFor(f: Found & { count?: number; unreadable?: true }): File
     picture: () => ({ icon: "image", what: "Picture", places: [JUST_KEEP] }),
     code: () => ({ icon: "code", what: "Text file", places: [keep("editor"), JUST_KEEP] }),
     package: () => ({ icon: "box", what: "Mini app", places: [{ id: "package", will: "Mini shows what it asks for before it is added.", verb: "Continue" }] }),
-    sheet: () => ({ icon: "columns", what: "Spreadsheet. Mini can't open it yet; saved as CSV, it opens as a table", places: [JUST_KEEP] }),
+    sheet: () => (f.old ? { icon: "columns", what: "Spreadsheet of a kind Mini can't open; saved as .xlsx or CSV, it opens in Tables", places: [JUST_KEEP] }
+      : { icon: "columns", what: "Spreadsheet", places: [keep("tables"), JUST_KEEP] }),
     folder: () => ({ icon: "folder", what: "Folder", places: [{ id: "workspace", will: "A folder becomes a workspace: you type where it is, and Files, Editor and Terminal start there.", verb: "Make a workspace" }] }),
     other: () => ({ icon: "file", what: "Mini has no app for this kind of file", places: [JUST_KEEP] }),
     empty: () => ({ icon: "file", what: "This file is empty, so there is nothing to bring in.", places: [] }),

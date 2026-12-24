@@ -57,7 +57,7 @@ import { activeTab, dispatch, history, noteTitle, noteVisit, settings, tabs, uid
 import { loadErrorFailed, noteCrash, STOPPED_BY_YOU } from "./core/pageFailure";
 import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
-import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
+import { blockedTabs, blockFor, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
 import { darkPending, darkStart } from "./darkPagesLab";
 import { holdStart } from "./hidePartsLab";
@@ -1582,6 +1582,7 @@ const preconnectSeen = new Map<string, number>();
 export function preconnectUrl(url: string | undefined): void {
   if (!url || standalone || !mini.cap) return;
   if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+  if (blockFor(url)) return; // not even a connection to a site the organization blocks
   const slash = url.indexOf("/", url.indexOf("://") + 3);
   const origin = slash > 0 ? url.slice(0, slash) : url;
   const now = Date.now();
@@ -2252,6 +2253,9 @@ export function startPageEffects() {
 
 // ---------------------------------------------------------------- navigation
 
+/** The engine's own word that an address did not open ("Could not open <address>: net::ERR_CONNECTION_REFUSED"). */
+const ADDRESS_FAILED = /\bERR_[A-Z_]+$/;
+
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
@@ -2302,6 +2306,9 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
       endLoad(info.wvId, pending);
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) {
         setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed: (e as Error).message || "The page could not load." });
+      } else if (pages.value[tabId]?.wvId === info.wvId && loads.loadVersion.get(tabId) === loadVer && ADDRESS_FAILED.test((e as Error).message)) {
+        // The engine told of this load on its way to failing (Chromium does). It is still the last one asked for, so the page says so.
+        setPage(tabId, { loading: false, progress: undefined, failed: (e as Error).message });
       }
       throw e;
     }

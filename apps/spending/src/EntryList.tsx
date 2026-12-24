@@ -8,7 +8,7 @@ import { dayTitle } from "./days";
 import { byDay } from "./month";
 import { Sum, useChanged } from "./motion";
 import { type Desk, minorOf, signedOf } from "./shared";
-import { columnDecimals } from "./viewMoney";
+import { columnDecimals } from "@mini/sdk/view-money";
 
 /** Entries drawn at first; a button draws the rest. */
 const FIRST = 300;

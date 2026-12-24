@@ -27,5 +27,5 @@ it("keeps every required input of every app's actions, and names each input it h
     for (const k of Object.keys(whole.properties ?? {})) if (!seen.properties?.[k]) hidden.add(k);
   }
   // A new name here is an input the model can no longer give: right when Mini fills it in, wrong when it is a choice.
-  expect([...hidden].sort()).toEqual(["asked", "back", "dayFirst", "dialogText", "expectedWorkspace", "kinFrom", "kinPage", "runId", "runName", "startedBy", "today", "tzOffsetMinutes", "unattended"]);
+  expect([...hidden].sort()).toEqual(["asked", "back", "dayFirst", "dialogText", "expectedWorkspace", "kinFrom", "kinPage", "runId", "runName", "startedBy", "timeZone", "today", "tzOffsetMinutes", "unattended"]);
 });
