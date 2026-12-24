@@ -237,6 +237,39 @@ describe("a cost", () => {
   });
 });
 
+describe("a cost that comes every month", () => {
+  it("is offered again from its day on, one month at a time, and says when the next one comes", async () => {
+    await goa(["Ana"], "Flat");
+    await open();
+    await press("Add a cost");
+    await type("What for", "Rent");
+    await type("Amount (₹)", "900");
+    await type("Day", "2026-10-20");
+    await press("More details");
+    await press(/^Comes every month/);
+    await enter();
+    expect(all("#again").map((h) => h.textContent)).toEqual(["Did this cost come again?"]);
+    expect(lines(".who .pay-who")).toEqual(["Rent ₹900 for 20 November"]);
+    await press("Add it: Rent ₹900");
+    expect(told()).toContain("Added Rent, ₹900.");
+    expect(lines(".who .pay-who")).toEqual(["Rent ₹900 for today"]);
+    expect(rows()[0]).toBe("RentYou paid, for everyone. Every month, next on 20 December₹900");
+    await press("Add it: Rent ₹900");
+    expect(all("#again")).toEqual([]);
+    expect(document.activeElement?.tagName).toBe("H1");
+    expect(rows()).toEqual(["RentYou paid, for everyone. Every month, next on 20 January 2027₹900", "RentYou paid, for everyone₹900", "RentYou paid, for everyone₹900"]);
+    await press("Undo");
+    expect(lines(".who .pay-who")).toEqual(["Rent ₹900 for today"]);
+    // The last one says that it stops.
+    await press("Open: Rent ₹900");
+    expect((control(/^Comes every month/) as HTMLInputElement).checked).toBe(true);
+    await press(/^Comes every month/);
+    await enter();
+    expect(all("#again")).toEqual([]);
+    expect(page()).not.toContain("Every month");
+  });
+});
+
 describe("settling up", () => {
   it("writes a payment down with one press, until everyone is even, and takes it back", async () => {
     await goa(["Ana"]);
