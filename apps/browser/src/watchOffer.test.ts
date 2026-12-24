@@ -29,7 +29,7 @@ const { LONG_MS, SETTLE_MS, considerWatch, offerWatches, refuseWatchOffer, setWa
 const { watchOffer } = await import("./watchOfferNow");
 
 const KEY = "browser.watchOffers";
-const has = vi.fn(async () => false), open = vi.fn();
+const has = vi.fn(async (_url: string) => false), start = vi.fn();
 let on = true, stop = () => {};
 const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 const go = (url: string, more: Partial<T> = {}) => { activeTab.value = { id: "t", url, title: "Lamp", ...more }; pages.value = { t: { wvId: 1, loadStart: Math.random() } }; };
@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(NOW); vi.clearAllMocks(); has.mockImplementation(async () => false);
   store = {}; never = []; broken = false; said = SOLD; history.value = []; on = true; context.workspace = "w1";
   visible.value = true; cover.value = false; tabsNoteOffer.value = null; loginOffer.value = null; activeTab.value = null; pages.value = {};
-  stop = offerWatches({ on: () => on, has, open });
+  stop = offerWatches({ on: () => on, has, start });
 });
 afterEach(() => { stop(); vi.useRealTimers(); });
 
@@ -48,7 +48,7 @@ describe("when it offers", () => {
     expect(evalIn).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1); await settle();
     expect(watchOffer.value).toMatchObject({ tabId: "t", url: URL_, why: "soldout" });
-    expect(open).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
   });
   it("gives nothing to somebody passing through", async () => {
     go(URL_); vi.advanceTimersByTime(SETTLE_MS / 2); go("https://shop.example/chair"); vi.advanceTimersByTime(SETTLE_MS / 2); await settle();
@@ -108,9 +108,10 @@ describe("where it never looks", () => {
 
 describe("the answers", () => {
   const offer = async (now = NOW) => { go(URL_); expect(await considerWatch(now)).toBe(true); };
-  it("Watch this page opens the watcher's own form and starts nothing", async () => {
-    await offer(); takeWatchOffer(); await settle();
-    expect(open.mock.calls).toEqual([[{ tabId: "t", url: URL_, title: "Lamp", why: "soldout" }]]);
+  it("Tell me hands the page to the watcher, with the words to wait for when the page has them", async () => {
+    await offer(); expect(start).not.toHaveBeenCalled(); takeWatchOffer(); await settle();
+    said = { ...SOLD, words: "sold out" }; store = {}; go("https://shop.example/chair"); expect(await considerWatch(NOW)).toBe(true); takeWatchOffer(); await settle();
+    expect(start.mock.calls).toEqual([[{ tabId: "t", url: URL_, title: "Lamp", why: "soldout" }], [{ tabId: "t", url: "https://shop.example/chair", title: "Lamp", why: "soldout", words: "sold out" }]]);
     expect(watchOffer.value).toBeNull();
     expect(store[KEY]).toMatchObject({ noes: 0 });
   });

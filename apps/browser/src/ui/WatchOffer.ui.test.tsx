@@ -28,6 +28,6 @@ it("says each reason in one line, politely announced, with why behind it", async
 it("has one yes, one no for this page and one no for all", async () => {
   await show("soldout");
   expect(root.querySelectorAll("button")).toHaveLength(3);
-  await act(async () => { button("Watch this page…")?.click(); button("Not for this page")?.click(); button("Stop offering")?.click(); });
+  await act(async () => { button("Tell me")?.click(); button("Not for this page")?.click(); button("Stop offering")?.click(); });
   for (const fn of [h.take, h.refuse, h.stop]) expect(fn).toHaveBeenCalledTimes(1);
 });

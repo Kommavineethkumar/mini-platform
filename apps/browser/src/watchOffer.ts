@@ -23,12 +23,12 @@ import { activeTab, history } from "./state";
 import { tabsNoteOffer } from "./tabsNoteOffer";
 import { watchOffer, type WatchAsk, type WatchOfferNow } from "./watchOfferNow";
 
-/** What the page watcher gives: whether it is on, whether a page is watched already, and its own form, filled in for this page. */
+/** What the page watcher gives (watchOfferLink.ts): whether it is there, whether a page is watched already, and a way to watch it. */
 export interface PageWatcher {
   on(): boolean;
-  has(page: { url: string; profile?: string }): boolean | Promise<boolean>;
-  /** Opens the form. Nothing is watched until the person starts it there. */
-  open(ask: WatchAsk): void;
+  has(url: string): boolean | Promise<boolean>;
+  /** Only ever called on the person's own press. */
+  start(ask: WatchAsk): void;
 }
 
 /** Whether Mini offers at all, for the switch beside the person's watches. */
@@ -115,12 +115,12 @@ export async function considerWatch(now = Date.now()): Promise<boolean> {
   const why = whyWatch(url, facts, checksOf(history.peek(), { url, profile }, now));
   if (!why || (why === "checking" && long.has(mark))) return false;
   // A watcher that cannot say is not a page without a watch.
-  if (await Promise.resolve(w.has({ url, profile })).catch(() => true)) return false;
+  if (await Promise.resolve(w.has(url)).catch(() => true)) return false;
   // Written down before it shows, so that no two views ask on one day. Another one may have asked meanwhile.
   let free = false;
   const kept = still() && await change((s) => { free = mayAskWatch(s, mark, now, cardAskedAt); return free ? watchAsked(s, mark, now) : s; });
   if (!kept || !free || !still()) return false;
-  watchOffer.value = { tabId, url, title, ...(profile ? { profile } : {}), why, mark, workspace };
+  watchOffer.value = { tabId, url, title, why, ...(facts.words && why !== "checking" ? { words: facts.words } : {}), mark, workspace };
   return true;
 }
 
@@ -148,12 +148,12 @@ export function offerWatches(w: PageWatcher): () => void {
 // ---------------------------------------------------------------- the answers
 
 const take = (): WatchOfferNow | null => { const o = watchOffer.peek(); watchOffer.value = null; return o; };
-/** "Watch this page…": the watcher's own form, where the person starts it or not. */
+/** "Tell me": the page is watched from here on. */
 export function takeWatchOffer(): void {
   const o = take();
   if (!o) return;
   void change(saidYes);
-  watcher?.open({ tabId: o.tabId, url: o.url, title: o.title, ...(o.profile ? { profile: o.profile } : {}), why: o.why });
+  watcher?.start({ tabId: o.tabId, url: o.url, title: o.title, why: o.why, ...(o.words ? { words: o.words } : {}) });
 }
 /** "Not for this page": it is never asked about again. */
 export function refuseWatchOffer(): void {

@@ -88,6 +88,8 @@ export type PageKind = "thing" | "feed" | "reading" | "play" | "plain";
 export type Waiting = "soldout" | "notyet";
 export interface PageFacts {
   kind: PageKind; waiting?: Waiting;
+  /** The short phrase that says so ("sold out"), when it stands exactly once on the page: a watch can wait for it to go. */
+  words?: string;
   /** The page asks for a password. */
   signIn: boolean;
   /** The person is signed in here. A watch opens the page without them, so only a page about one thing is the same for both. */

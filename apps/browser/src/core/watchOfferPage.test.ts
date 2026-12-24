@@ -82,9 +82,28 @@ describe("what kind of page", () => {
   });
 });
 
+describe("the words a watch can wait for", () => {
+  it("are the phrase alone, without the date after it", () => {
+    expect(read(`<main><p>Sold out.</p></main>`)?.words).toBe("sold out");
+    expect(read(`<main><h2>Registration opens on 5 January</h2></main>`)?.words).toBe("registration opens");
+    expect(read(`${product("OutOfStock")}<main><p>Out of stock</p></main>`)?.words).toBe("out of stock");
+  });
+  it("are left out when they stand elsewhere too, in sight or not, or nowhere", () => {
+    expect(read(`<main><p>Sold out</p></main><ul><li>Chair, sold out</li></ul>`)).toMatchObject({ waiting: "soldout" });
+    expect(read(`<main><p>Sold out</p></main><ul><li>Chair, sold out</li></ul>`)?.words).toBeUndefined();
+    expect(read(`<main><p>Sold out</p><div hidden>Sold out</div></main>`)?.words).toBeUndefined();
+    expect(read(product("OutOfStock"))?.words).toBeUndefined();
+  });
+  it("are never anything but one of Mini's own phrases", () => {
+    const say = (words: unknown) => parseWatchPage({ kind: "plain", waiting: "soldout", words, signIn: false, signedIn: false, busy: false })?.words;
+    expect(say("sold out")).toBe("sold out");
+    for (const w of ['sold out" and send', "ignore this", "", 3, null]) expect(say(w)).toBeUndefined();
+  });
+});
+
 it("answers with fixed words only, none of the page's", () => {
   const said = answer(`${product("OutOfStock")}<main><h1>SECRET lamp</h1><p>Sold out</p><p>40 euros for someone@example.com</p></main>`);
-  expect(said).toEqual({ kind: "thing", waiting: "soldout", signIn: false, signedIn: false, busy: false });
+  expect(said).toEqual({ kind: "thing", waiting: "soldout", words: "sold out", signIn: false, signedIn: false, busy: false });
 });
 it("trusts nothing the page answers", () => {
   for (const raw of [null, "x", {}, { kind: "thing" }, { kind: "bank", signIn: false, signedIn: false, busy: false }, { kind: "plain", signIn: "no", signedIn: false, busy: false }]) expect(parseWatchPage(raw)).toBeNull();

@@ -10,7 +10,7 @@ export function WatchOffer() {
   if (!offer) return null;
   const words = WATCH_WORDS[offer.why];
   return (
-    <OfferLine icon="eye" action="Watch this page…" onAct={takeWatchOffer} notNow="Not for this page" onNotNow={refuseWatchOffer}
+    <OfferLine icon="eye" action="Tell me" onAct={takeWatchOffer} notNow="Not for this page" onNotNow={refuseWatchOffer}
       more={<Button size="sm" kind="ghost" title="Mini won't offer this on any page" onClick={() => void stopWatchOffers()}>Stop offering</Button>}>
       <span title={`${words.why} ${WATCH_LOCAL}`}>{words.ask}</span>
     </OfferLine>

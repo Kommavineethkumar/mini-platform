@@ -1,6 +1,7 @@
 // What a page is, for the offer to watch it (core/watchOffer.ts): one thing or a list, something to read or to play, and whether it
-// says that it is sold out or not open yet. The script only reads, and it answers with a few fixed words. No text, title or price of
-// the page leaves it.
+// says that it is sold out or not open yet. The script only reads, and it answers with a few fixed words. The one thing it can say in
+// the page's own words is which of the short phrases below it found ("sold out"), so that the watch can wait for it to go. No other
+// text, title or price of the page leaves it.
 //
 // "Sold out" on a page can mean one size, or somebody else's product further down. So the page's own data goes first (schema.org,
 // product tags). Words count only when they are all a box says, near the top, at most twice on the page, and with no button to buy.
@@ -16,8 +17,7 @@ const SOLD = [
 const WHAT = "(?:registrations?|applications?|bookings?|admissions?|enrol?lments?|tickets?|sales?)";
 const SOON = [
   "coming soon", "launching soon", "on sale soon", `(?:${WHAT} (?:(?:is|are) )?)?(?:not (?:open|available|on sale) yet|not yet (?:open|available|on sale))`,
-  `${WHAT} (?:(?:will )?(?:open|start)s?|(?:go|goes) on sale)(?: .{1,40})?`,
-  "results? (?:not (?:yet )?(?:out|published|declared|announced)(?: yet)?|will be (?:published|declared|announced)(?: .{1,40})?)",
+  `${WHAT} (?:(?:will )?(?:open|start)s?|(?:go|goes) on sale)`, "results? (?:not (?:yet )?(?:out|published|declared|announced)(?: yet)?|will be (?:published|declared|announced))",
   "demnächst(?: verfügbar)?", "bald verfügbar", "noch nicht (?:geöffnet|verfügbar)", "bientôt disponible", "pas encore (?:ouvert|disponible)", "próximamente", "aún no disponible", "prossimamente", "em breve", "binnenkort (?:beschikbaar|verkrijgbaar)", "nog niet (?:open|beschikbaar)",
 ].join("|");
 const BUY = "(?:add to (?:cart|bag|basket)|buy(?: it)? now|buy tickets?|get tickets?|book now|reserve|register(?: now)?|apply now|pre-?order(?: now)?|in den warenkorb|jetzt kaufen|ajouter au panier|acheter|añadir a(?:l carrito| la cesta)|comprar(?: ahora| agora)?|aggiungi al carrello|adicionar ao carrinho|in winkelwagen)";
@@ -25,7 +25,7 @@ const OUT = "sign out|log ?out|abmelden|ausloggen|déconnexion|se déconnecter|c
 
 export const watchPageScript = `(function(){
   try {
-  var SOLD = new RegExp(${JSON.stringify(`^(?:${SOLD})$`)}), SOON = new RegExp(${JSON.stringify(`^(?:${SOON})$`)}), BUY = new RegExp(${JSON.stringify(`^${BUY}$`)}), OUT = new RegExp(${JSON.stringify(`^(?:${OUT})$`)});
+  var SOLD = new RegExp(${JSON.stringify(`^(?:${SOLD})$`)}), SOON = new RegExp(${JSON.stringify(`^(${SOON})(?: .{1,40})?$`)}), BUY = new RegExp(${JSON.stringify(`^${BUY}$`)}), OUT = new RegExp(${JSON.stringify(`^(?:${OUT})$`)});
   var all = function(sel, most){ return Array.prototype.slice.call(document.querySelectorAll(sel), 0, most || 200); };
   var clean = function(s){ return String(s || "").slice(0, 200).normalize("NFC").replace(/\\s+/g, " ").trim().replace(/^[\\s.!:…·•*-]+|[\\s.!:…·•*-]+$/g, "").toLowerCase(); };
   var label = function(el){ return clean(el.localName === "input" ? el.value : el.textContent) || clean(el.getAttribute("aria-label")); };
@@ -86,13 +86,14 @@ export const watchPageScript = `(function(){
     : /^(?:video|music|game)/.test(og) || bigPlay || having(/^(?:VideoObject|Movie|TVSeries|TVEpisode|VideoGame|Game|MusicRecording|MusicAlbum|PodcastEpisode|PodcastSeries)$/).length ? "play"
     : /^article/.test(og) || having(/(?:Article|BlogPosting|LiveBlogPosting|Recipe)$/).length ? "reading" : "plain";
 
-  var waiting = null;
+  var waiting = null, words = "";
   if (seen.out || seen.open || seen.later || seen.gone) waiting = seen.open || seen.gone ? null : seen.later ? "notyet" : "soldout";
-  else if (kind === "thing" || kind === "plain") {
+  var known = waiting || seen.open || seen.gone;
+  if (waiting || !known && (kind === "thing" || kind === "plain")) {
     var root = document.querySelector("main,[role=main]") || document.body;
     // A list, a menu, a choice of sizes and the page's foot speak of something else.
     var AWAY = "nav,footer,aside,header nav,li,label,option,table,dialog,[role=dialog],[role=navigation],[role=contentinfo],[aria-hidden=true],[hidden]";
-    var base = parseFloat(getComputedStyle(document.body).fontSize) || 16, sold = 0, soon = 0;
+    var base = parseFloat(getComputedStyle(document.body).fontSize) || 16, sold = 0, soon = 0, said = { soldout: "", notyet: "" };
     var canBuy = all("button,[role=button],input[type=submit],a", 1500).some(function(b){ return BUY.test(label(b)) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && !b.closest(AWAY) && shown(b); });
     var walk = document.createTreeWalker(root, 1), n, steps = 0;
     while (!canBuy && (n = walk.nextNode()) && steps++ < 8000) {
@@ -103,19 +104,28 @@ export const watchPageScript = `(function(){
       var isSold = SOLD.test(says), isSoon = !isSold && SOON.test(says);
       if (!isSold && !isSoon || !shown(n)) continue;
       if (n.getBoundingClientRect().top + window.scrollY > tall * 1.5) continue;
-      if (isSold) { sold++; continue; }
+      if (isSold) { sold++; said.soldout = says; continue; }
       // "Coming soon" is a small badge on many pages. Only one that leads the page speaks for it.
       var st = getComputedStyle(n);
-      if (n.closest("h1,h2,h3,button,[role=button]") || (parseFloat(st.fontSize) || base) >= base * 1.2 || Number(st.fontWeight) >= 600) soon++;
+      if (n.closest("h1,h2,h3,button,[role=button]") || (parseFloat(st.fontSize) || base) >= base * 1.2 || Number(st.fontWeight) >= 600) { soon++; said.notyet = SOON.exec(says)[1]; }
     }
-    if (sold && sold <= 2) waiting = "soldout";
+    if (known) {}
+    else if (sold && sold <= 2) waiting = "soldout";
     else if (!sold && soon && soon <= 2) waiting = "notyet";
+    // A watch looks at the whole page, hidden parts too. Words that also stand elsewhere would still be there when this one goes.
+    words = waiting ? said[waiting] : "";
+    if (words) {
+      var text = document.createTreeWalker(document.body, 4), t, found = 0;
+      while ((t = text.nextNode()) && found < 2) if (!/^(?:script|style|noscript|template)$/.test(t.parentNode.localName)) found += t.nodeValue.normalize("NFC").replace(/\\s+/g, " ").toLowerCase().split(words).length - 1;
+      if (found !== 1) words = "";
+    }
   }
-  return { kind: kind, waiting: waiting, signIn: signIn, signedIn: signedIn, busy: busy };
+  return { kind: kind, waiting: waiting, words: words, signIn: signIn, signedIn: signedIn, busy: busy };
   } catch (e) { return null; }
 })()`;
 
 const KINDS: readonly PageKind[] = ["thing", "feed", "reading", "play", "plain"];
+const PHRASE = new RegExp(`^(?:${SOLD}|${SOON})$`);
 const WAITS: readonly Waiting[] = ["soldout", "notyet"];
 /** The page's answer, checked: a page can change anything the script touches. Null when it is not one, and then nothing is offered. */
 export function parseWatchPage(raw: unknown): PageFacts | null {
@@ -123,5 +133,7 @@ export function parseWatchPage(raw: unknown): PageFacts | null {
   if (!r || typeof r !== "object") return null;
   const kind = KINDS.find((k) => k === r.kind), waiting = WAITS.find((w) => w === r.waiting);
   if (!kind || typeof r.signIn !== "boolean" || typeof r.signedIn !== "boolean" || typeof r.busy !== "boolean") return null;
-  return { kind, ...(waiting ? { waiting } : {}), signIn: r.signIn, signedIn: r.signedIn, busy: r.busy };
+  // Only one of the phrases above, whatever the page put there.
+  const words = waiting && typeof r.words === "string" && PHRASE.test(r.words) ? r.words : undefined;
+  return { kind, ...(waiting ? { waiting } : {}), ...(words ? { words } : {}), signIn: r.signIn, signedIn: r.signedIn, busy: r.busy };
 }
