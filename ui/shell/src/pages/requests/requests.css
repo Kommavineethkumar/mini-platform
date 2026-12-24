@@ -12,3 +12,5 @@
 .rq-one-line[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }
 :root[data-contrast="more"] .rq-one-line[data-more-x] { -webkit-mask-image: none; mask-image: none; }
 @media (forced-colors: active) { .rq-one-line[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
+/* A request's risk and its time left, one after the other under a long title. */
+.rq-pills { display: inline-flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-2); max-width: 100%; }

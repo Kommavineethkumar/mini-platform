@@ -29,12 +29,13 @@
   :is(.set-table, .set-list) .tbl tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
   :is(.set-table, .set-list) .tbl tbody tr:first-child { border-top: 0; }
   /* biome-ignore lint/complexity/noImportantStyles: the kit's compact table sets each cell's height inline */
-  :is(.set-table, .set-list) .tbl tbody tr td { display: block; max-width: 100%; height: auto !important; padding: 0; border: 0; text-align: start; }
+  :is(.set-table, .set-list) .tbl tbody tr td { display: block; max-width: 100%; height: auto !important; padding: 0; border: 0; overflow: visible; text-align: start; }
   :is(.set-table, .set-list) .tbl tbody tr td:first-child { flex: 1 0 100%; max-width: 100%; }
   :is(.set-table, .set-list) .tbl tbody tr td:empty { display: none; }
   /* Its button (and its menu) end the row. */
-  :is(.set-table, .set-list) .tbl tbody tr td:has(> .btn, > .set-row-acts):not(:first-child) { margin-inline-start: auto; }
-  .set-cell-name { display: inline; color: var(--muted); }
+  :is(.set-table, .set-list) .tbl tbody tr td:has(> button, > .set-row-acts):not(:first-child) { margin-inline-start: auto; }
+  /* On the words' own line: the kit centres what a cell holds, which set the heading a step above its value. */
+  .tbl tbody tr td .set-cell-name { display: inline; vertical-align: baseline; color: var(--muted); }
 }
 
 /* Tools for the agent: a long command gives way first, so a server's button stays in the card. */
