@@ -68,7 +68,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one names who looks after what, the oth
     const again = await keepAsk(scope, topics.slice(0, 1), now);
 
     // Ben's Undo leaves what she wrote; hers puts his back.
-    await be(ben).then((s) => undoAsk(s, kept));
+    scope = await be(ben);
+    await undoAsk(scope, kept);
     expect((await readAsk(scope))?.topics.length).toBe(1);
     scope = await be(asha);
     await undoAsk(scope, again);
