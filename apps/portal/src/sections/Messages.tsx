@@ -48,6 +48,7 @@ import { usePins } from "../usePins";
 import { NOTHING, unsentBook, unsentWords, useUnsent, type UnsentBook, type Written } from "../unsent";
 import { PinnedMessages } from "./PinnedMessages";
 import { EveryoneHere, groupOf } from "./EveryoneHere";
+import { RenameChannel, mayRename } from "./RenameChannel";
 import { newestOf } from "../fromMessage";
 import type { FoundMessage } from "../foundMessages";
 import { useFoundMessages } from "../useFoundMessages";
@@ -358,6 +359,7 @@ export function Messages() {
       // The last line of a conversation was corrected or taken back: read it again.
       offs.push(mini.on("portal.event", (e: any) => {
         const id = e?.targetId;
+        if (e?.action === "conversation.renamed" && ours(e)) { soon(); return; }
         if (e?.action !== "message.changed" || !ours(e) || typeof id !== "string" || fetched.current.get(id) === undefined || Number(e.detail?.seq) <= fetched.current.get(id)! - few.current) return;
         fetched.current.delete(id);
         setConvs((list) => [...list]);
@@ -764,6 +766,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   onLeft: () => void; onChanged: () => void;
 }) {
   const s = useSession();
+  const [renaming, setRenaming] = useState(false);
   const displayedOwner = useRef(contextOwner);
   displayedOwner.current = contextOwner;
   const placeReceipt = useRef<{ owner: object; key: string }>();
@@ -778,6 +781,11 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [readSeq, setReadSeq] = useState(summary ? readSeqOf(summary, me) : 0);
   const [membersOpen, setMembersOpen] = useState(false);
+  // Somebody gave the channel another name: the list hears of it, and the conversation that is open goes by the list.
+  useEffect(() => {
+    const listed = summary?.kind === "channel" && summary.title;
+    if (listed) setConv((c) => (c?.id === id && c.title !== listed ? { ...c, title: listed } : c));
+  }, [summary?.title]);
   const [highlight, setHighlight] = useState<string | null>(null);
   const handle = useRef<ConversationHandle | null>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -1230,6 +1238,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
           <LaterButton days={b.brief.days} aside={aside.is} onPick={(until) => aside.put("later", until)} onBack={aside.back} />
           <IconButton icon="check" label={aside.is?.how === "done" ? "Put it back in the Inbox" : "Done"} shortcut="E" pressed={aside.is?.how === "done"} onClick={() => (aside.is?.how === "done" ? aside.back() : aside.put("done"))} />
         </>}
+        {conv && status === "ready" && mayRename(s, conv) && <IconButton icon="edit" label="Rename channel" onClick={() => setRenaming(true)} haspopup="dialog" />}
         {about?.key && !about.closed && <Button size="sm" label={`Open ${aboutWords(about)}`} onClick={() => openItem(s, about)}>{onBack ? "Open" : `Open in ${about.app}`}</Button>}
         {conv && kind !== "dm" && (onBack
           ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />
@@ -1285,6 +1294,11 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
           onSend={async (body, subject, written) => { const to = replying, r = await send(body, subject, written, to); if (r !== "failed") setReplying(now => (now === to ? null : now)); return r; }} book={book} conversation={id} takenUp={takenUp.current} onTakeUp={takeUp} onCorrectLast={correctLast}
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
+      {renaming && conv && <RenameChannel title={conv.title ?? ""} onClose={() => setRenaming(false)} onSave={async (words) => {
+        const name = await api.renameChannel(s.account, bare(conv.org), conv.id, words);
+        setConv((c) => (c?.id === id ? { ...c, title: name } : c));
+        onChanged();
+      }} />}
       {membersOpen && conv && <MembersPanel conv={conv} item={!!about} msgs={msgs} me={me} names={names} directory={directory}
         onClose={() => setMembersOpen(false)} onChanged={(c) => { learn(c.names); setConv(c); onChanged(); }} onLeft={() => { setMembersOpen(false); onLeft(); }} />}
     </section>

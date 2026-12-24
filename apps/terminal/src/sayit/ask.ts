@@ -7,7 +7,6 @@
 import { shellName } from "../sessions";
 import { coverLines, goingOn, secretRanges, startsInKey, type Range } from "../secretCover";
 import type { OsKind } from "../settings";
-import type { ShellFamily } from "./find";
 import { commandLine, plainText } from "./line";
 
 // ------------------------------------------------------------------ the model
@@ -221,6 +220,3 @@ export function askFailed(e: unknown, model: string): string {
   const said = plainText(x.message, 240);
   return `${model} did not answer.${said ? ` ${said}${/[.!?…]$/.test(said) ? "" : "."}` : ""}`;
 }
-
-/** The shell's family, for the built-in answers. */
-export const familyOf = (kind: "posix" | "fish" | "powershell" | "cmd"): ShellFamily => (kind === "powershell" || kind === "cmd" ? kind : "unix");

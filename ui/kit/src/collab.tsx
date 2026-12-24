@@ -184,6 +184,8 @@ const scopeWords = (scope: CollabScopeLike) =>
   scope.kind === "personal" ? `Personal workspace ${scope.label.workspace}`.trim() : `Team ${scope.kind === "project" ? "project" : "workspace"} ${scopeName(scope)}`;
 const peopleWords = (n: number) => (n === 0 ? "no one else has this open" : n === 1 ? "1 person here" : `${n} people here`);
 
+const changesWords = (n: number) => (n === 1 ? "1 change" : `${n} changes`);
+
 /** The short text drawn in the pill: "Personal", "Design review · Can edit", "… · Offline". */
 export function collabPillText(scope: CollabScopeLike, o: { personalCopy?: boolean; offline?: boolean } = {}): string {
   const state = collabPillState(scope, o.personalCopy);
@@ -192,7 +194,7 @@ export function collabPillText(scope: CollabScopeLike, o: { personalCopy?: boole
 }
 
 /** The pill's accessible name, a full sentence: "Team workspace Design review, you can edit as member, 3 people here". */
-export function collabPillSentence(scope: CollabScopeLike, o: { personalCopy?: boolean; offline?: boolean; people?: number } = {}): string {
+export function collabPillSentence(scope: CollabScopeLike, o: { personalCopy?: boolean; offline?: boolean; people?: number; waiting?: number } = {}): string {
   const state = collabPillState(scope, o.personalCopy);
   const parts = [scopeWords(scope)];
   if (state === "personal") parts.push("only you can see it");
@@ -201,6 +203,7 @@ export function collabPillSentence(scope: CollabScopeLike, o: { personalCopy?: b
     parts.push(peopleWords(o.people ?? 0));
   }
   if (o.offline) parts.push("offline");
+  if (o.waiting) parts.push(`${changesWords(o.waiting)} waiting to send`);
   return parts.join(", ");
 }
 
@@ -222,6 +225,8 @@ export interface CollabStatusPillProps {
   peers?: CollabPeerLike[];
   /** The room's status; `"offline"` appends the offline mark and word. */
   status?: CollabStatusLike | string;
+  /** Changes made here that have not been sent yet. Shown until they are; nothing is drawn at 0. */
+  waiting?: number;
   /** Narrow homes (a pane under 360 px): the text is hidden visually and stays the accessible name. */
   compact?: boolean;
   /** Short form for a live editable workspace. Use the icon when surrounding chrome already names it. */
@@ -259,6 +264,7 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
   const short = state === "edit" && scope.kind === "workspace" && p.status === "live" ? p.workspaceLabel : undefined;
   const compact = p.compact || short === "icon";
   const offline = p.status === "offline";
+  const waiting = p.waiting ?? 0;
   const [own, setOwn] = useState(false);
   const open = p.open ?? own;
   const setOpen = (v: boolean) => { if (p.open === undefined) setOwn(v); p.onOpenChange?.(v); };
@@ -280,12 +286,13 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
         data-readonly={state === "readonly" ? "true" : undefined}
         data-copy={state === "copy" ? "true" : undefined}
         data-offline={offline ? "true" : undefined}
+        data-waiting={waiting ? "true" : undefined}
         data-compact={compact ? "true" : undefined}
         aria-haspopup="dialog"
         aria-expanded={open ? "true" : "false"}
         aria-controls={open ? popId : undefined}
-        aria-label={collabPillSentence(scope, { personalCopy, offline, people: peers.length })}
-        title={compact && !open ? collabPillText(scope, { personalCopy, offline }) : undefined}
+        aria-label={collabPillSentence(scope, { personalCopy, offline, people: peers.length, waiting })}
+        title={compact && !open ? `${collabPillText(scope, { personalCopy, offline })}${waiting ? ` · ${waiting} to send` : ""}` : undefined}
         onClick={() => setOpen(!open)}
       >
         <span class="collab-pill-icon">
@@ -293,7 +300,8 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
           {state === "readonly" && <span class="collab-pill-badge"><Icon name="lock" size={9} stroke={1.8} /></span>}
         </span>
         <span class="collab-pill-label">{short ? scopeName(scope) : collabPillText(scope, { personalCopy })}</span>
-        {offline && <><Icon name="cloudoff" size={13} /><span class="collab-pill-label"> · Offline</span></>}
+        {offline ? <><Icon name="cloudoff" size={13} /><span class="collab-pill-label"> · Offline</span></> : waiting > 0 && <Icon name="upload" size={13} />}
+        {waiting > 0 && <span class="collab-pill-waiting"><span class="collab-pill-label">· </span>{waiting}<span class="collab-pill-label"> to send</span></span>}
       </button>
       {open && <Portal><CollabPopover {...p} scope={scope} id={popId} state={state} offline={offline} anchor={btn} onClose={() => setOpen(false)} /></Portal>}
     </>
@@ -344,7 +352,9 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
         ? <p>Only you can see and change this workspace.</p>
         : <p>{collabRoleWords(scope.role)} {collabCapabilityWords(scope.capabilities)}</p>}
       {state === "copy" && <p>You are working in your personal copy. Your changes stay with you until you go back to the team.</p>}
-      {offline && <p>You are offline. Changes are kept here and sent when the connection is back.</p>}
+      {offline
+        ? <p>You are offline. {!p.waiting ? "Changes are" : p.waiting === 1 ? "1 change is" : `${p.waiting} changes are`} kept here and sent when the connection is back.</p>
+        : !!p.waiting && <p>{p.waiting === 1 ? "1 change is" : `${p.waiting} changes are`} kept here for now. Mini keeps trying to send {p.waiting === 1 ? "it" : "them"}.</p>}
       {readOnly && !p.onWho && <p class="collab-pop-ask">{ask}</p>}
       {state !== "personal" && (
         <>

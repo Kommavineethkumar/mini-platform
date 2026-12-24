@@ -33,6 +33,7 @@ import { type LastRunLink, lastRunLink } from "./lastRunLink";
 import { checksLink } from "./checksLink";
 import { SameChat, TELL_WORDS } from "./sameChat";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
+import { madeFor } from "./task";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
@@ -58,7 +59,7 @@ import { useRunTime, type RunTime } from "./runtime/useRunTime";
 import { useNoteSteps, type NoteSteps } from "./steps/useNoteSteps";
 import { terminalAsks, type TerminalAsks } from "./openTerminal";
 import { EndedRun, putBack } from "./endedRun";
-import { keepRuns, type LastRun, readRuns } from "./keptRun";
+import { endedName, keepRuns, type LastRun, readRuns } from "./keptRun";
 import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
@@ -85,6 +86,7 @@ const FindBar = lazyComponent(() => import("./FindBar").then((m) => m.FindBar));
 const HistoryPicker = lazyComponent(() => import("./HistoryPicker").then((m) => m.HistoryPicker));
 const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => m.SnippetPicker));
 const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
+const KeysDialog = lazyComponent(() => import("./KeysDialog").then((m) => m.KeysDialog));
 const AgentCommandsDialog = lazyComponent(() => import("./AgentCommandsDialog").then((m) => m.AgentCommandsDialog));
 
 const ChatView = lazyComponent(() => import("./ChatView").then((m) => m.ChatView));
@@ -272,6 +274,7 @@ export function App() {
     paintSnippet(next);
   }, []);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([DEFAULT_PROFILE]);
   const [profilesState, setProfilesState] = useState<"loading" | "ready" | "unavailable">("loading");
   const retryingProfiles = useRef(false);
@@ -477,6 +480,7 @@ export function App() {
     onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); servers.current?.printed(id); },
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
+    openedFor: (id, command) => madeFor(sessionsRef.current.find((s) => s.id === id)?.customName, command),
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
@@ -1167,9 +1171,9 @@ export function App() {
   // A prompt's own title ("ana@laptop: ~/work/site") is cut in a tab before the part that tells it apart, so the tab names the folder
   // as the row in Mini's sidebar does. The whole title is in the tooltip.
   /** A tab whose shell stopped with Mini still says what it was: its own name, else the folder a new session opens in. */
-  const endedName = (id: string) => { const p = places.current[id]; return p?.name || (p?.cwd ? basename(p.cwd) : "") || "shell"; };
-  const tabTitle = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || endedName(t.focus);
-  const tabLabel = (t: Tab) => { const v = t.name ? undefined : sessionsRef.current.find((s) => s.id === t.focus); return v ? rowName(v) : t.name || endedName(t.focus); };
+  const nameOfEnded = (id: string) => { const p = places.current[id]; return endedName(p, p?.cwd ? basename(p.cwd) : "", runs.current[id]); };
+  const tabTitle = (t: Tab) => t.name || sessionsRef.current.find((s) => s.id === t.focus)?.title || nameOfEnded(t.focus);
+  const tabLabel = (t: Tab) => { const v = t.name ? undefined : sessionsRef.current.find((s) => s.id === t.focus); return v ? rowName(v) : t.name || nameOfEnded(t.focus); };
 
   /** The pane with the keyboard fills its tab, or every pane shows again. */
   const fillPane = (key = activeTabRef.current) =>
@@ -2111,6 +2115,7 @@ export function App() {
         </Dialog>
       )}
 
+      {keysOpen && <KeysDialog os={OS} settings={settingsRef.current} onClose={() => { setKeysOpen(false); activeLive()?.focus(); }} />}
       {profilesOpen && (profilesState === "ready"
         ? <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />
         : <Dialog title="Terminal profiles" width={420} onClose={() => setProfilesOpen(false)}
@@ -2175,6 +2180,7 @@ export function App() {
           <Rare n={profilesState === "unavailable" ? 0 : 15}><MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem></Rare>
           <Rare n={14}><MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem></Rare>
+          <Rare n={16}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           </FoldedRows>
         </Popover>
       )}
@@ -2346,7 +2352,7 @@ function TerminalMenu(p: {
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.findFiles && <MenuItem icon="filter" onClick={p.findFiles}>Find in files</MenuItem>}
       {p.selected && <>
-        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent</MenuItem>
         {!snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {send}
         {p.share && <MenuItem icon="users" onClick={p.share}>Share selection…</MenuItem>}
