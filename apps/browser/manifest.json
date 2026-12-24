@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.87.0",
+  "version": "1.88.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2743,6 +2743,76 @@
       "handler": "worker"
     },
     {
+      "id": "browser.tabs.sources.v1",
+      "title": "Open a note's pages",
+      "description": "Opens the web pages a note quotes in the background, as one tab group named after the note. A page that is open already gets no second tab. Only the person can do this, from Notes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The note's title, for the group"
+          },
+          "pages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "description": "A web address with no sign-in details in it"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "pages"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "integer",
+            "description": "Tabs that were added"
+          },
+          "already": {
+            "type": "integer",
+            "description": "Pages that were open already"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group the tabs are in"
+          }
+        },
+        "required": [
+          "opened",
+          "already"
+        ]
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Opens the pages of {name} in the background"
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "browser.tabs.receive.undo.v1",
       "title": "Take moved tabs back out",
       "description": "Undoes adding tabs from another workspace: the same tabs go, but for any that were used since. Only the person can do this, in Mini's own window.",
@@ -4743,6 +4813,8 @@
       "description": "A finished download shows as a card at the bottom of the pane that started it. One press keeps a copy in your workspace and opens it, or shows it in Files. You can also drag it or copy its location, and a shelf keeps recent ones.",
       "default": true
     },
+    { "key": "labsReaderExtras", "type": "boolean", "title": "Labs: Reader extras", "description": "In Reader: footnotes in the margin and numbered pages, pinch an article to shorten it, and ask for it rewritten shorter, plainer or for a goal. Shortening and rewriting use your AI model. Off by default; also in Settings › Advanced › Labs." },
+    { "key": "labsSiteChecks", "type": "boolean", "title": "Labs: Check your website", "description": "Record what you do on a page and run it again to see if it still works, and see the calls a page makes, the failed and slow ones first. Passwords are never recorded, and no model is used. Off by default; also in Settings › Advanced › Labs." },
     {
       "key": "labsTypeset",
       "type": "boolean",
@@ -4762,13 +4834,6 @@
       "type": "boolean",
       "title": "Labs: Rewrite an article for you",
       "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Advanced › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsExtHole",
-      "type": "boolean",
-      "title": "Labs: What an extension would do in Mini",
-      "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

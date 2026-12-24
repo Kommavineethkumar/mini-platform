@@ -4,7 +4,7 @@ import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
@@ -947,7 +947,7 @@ export function App() {
   const hasItems = vault.status === "unlocked" && own.length > 0;
   const chips = visibleFilters(own, filter);
   // Each chip says how many items it would show for the words in the search, so a search shows where its matches are.
-  const chipCounts = useMemo(() => Object.fromEntries(chips.map(value => [value, filterItems(own, query, value).length])) as Partial<Record<Filter, number>>, [own, query, chips.join()]);
+  const chipCounts = useMemo(() => countFilterChips(own, query, chips), [own, query, chips.join()]);
 
   // What a search or filter found, said once the typing rests.
   const found = !hasItems || (!query.trim() && filter === "all") ? "" : items.length ? `${items.length} of ${own.length} ${own.length === 1 ? "item" : "items"} shown.` : "No items match.";

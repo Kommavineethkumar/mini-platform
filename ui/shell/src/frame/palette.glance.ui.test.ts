@@ -8,6 +8,7 @@ import { apps, layout, paletteOpen, toasts } from "../state/store";
 import { presenting } from "../state/audience";
 import { usageInfo } from "../state/usage";
 import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
+import { readingAt } from "../state/byTime";
 import { Palette } from "./Palette";
 import { must } from "../testSupport";
 
@@ -79,6 +80,13 @@ describe("a day", () => {
     // Each is in the list once, though the search finds tomorrow's events too.
     expect([...root.querySelectorAll('[role="option"]')].filter((o) => title(o) === "Demo")).toHaveLength(1);
     expect([...root.querySelectorAll(".pal-glance li")].map((l) => l.querySelector(".pal-glance-when")?.textContent)).toEqual(["Due", "10:00 AM", "5:00 PM"]);
+  });
+  it("next week starts on the day this person's week starts, as when finding by time", async () => {
+    const start = readingAt(Date.now()).weekStart;
+    // The tests' own device starts it on a Sunday, which is what tells this from always Monday.
+    expect(start).toBe(0);
+    await open("next week");
+    expect(did("schedule.events.list.v1").map((c) => c.input.from)).toContain("2026-12-27");
   });
   it("Return on the line opens Schedule on that day, and on a thing the thing", async () => {
     await open("tomorrow"); await key("Enter");

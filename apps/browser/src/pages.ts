@@ -57,7 +57,7 @@ import { activeTab, dispatch, history, noteTitle, noteVisit, settings, tabs, uid
 import { loadErrorFailed, noteCrash, STOPPED_BY_YOU } from "./core/pageFailure";
 import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
-import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
+import { blockedTabs, blockFor, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
 import { darkPending, darkStart } from "./darkPagesLab";
 import { holdStart } from "./hidePartsLab";
@@ -1582,6 +1582,7 @@ const preconnectSeen = new Map<string, number>();
 export function preconnectUrl(url: string | undefined): void {
   if (!url || standalone || !mini.cap) return;
   if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+  if (blockFor(url)) return; // not even a connection to a site the organization blocks
   const slash = url.indexOf("/", url.indexOf("://") + 3);
   const origin = slash > 0 ? url.slice(0, slash) : url;
   const now = Date.now();

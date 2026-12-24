@@ -24,6 +24,13 @@ describe("finding a tool by its everyday name", () => {
     expect(titles("qr")).toEqual(["QR code"]);
     expect(titles("url encode a b")).toEqual(["Encode for a web address"]);
   });
+  it("takes out empty lines, turns a list round and numbers it, asked for in plain words", () => {
+    for (const t of ["remove empty lines", "delete blank lines"]) expect(titles(t), t).toEqual(["Remove empty lines"]);
+    expect(titles("reverse the lines")).toEqual(["Reverse the lines"]);
+    expect(titles("number the lines")).toEqual(["Make a numbered list"]);
+    expect(result(rows("reverse lines", { selection: sel("one\n\ntwo") })[0])).toBe("two\none");
+    expect(titles("reverse the decision")).toEqual([]);
+  });
   it("finds it by the beginning of its name, behind what Mini found", () => {
     expect(findTools("upper")).toMatchObject([{ tool: { id: "upper" }, named: false }]);
     expect(titles("rand")).toEqual(["New UUID", "New random password", "Random number"]);
