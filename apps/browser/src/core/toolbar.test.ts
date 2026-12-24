@@ -95,6 +95,12 @@ describe("toolbarState", () => {
   });
 });
 
+it("lists Answers under Read later once Mini was given a job from the address field, and not before", () => {
+  const ids = toolbarMenu({ ...base, answers: true }).map((m) => m.id);
+  expect(ids[ids.indexOf("menu:readLater") + 1]).toBe("menu:answers");
+  expect(toolbarMenu(base).some((m) => m.id === "menu:answers")).toBe(false);
+});
+
 it("offers a page's tables only where the page can be read", () => {
   expect(toolbarMenu({ ...base, tables: true }).find((m) => m.id === "menu:tables")).toEqual({ id: "menu:tables", label: "Get a table from this page…", icon: "grid" });
   expect(toolbarMenu(base).some((m) => m.id === "menu:tables")).toBe(false);
