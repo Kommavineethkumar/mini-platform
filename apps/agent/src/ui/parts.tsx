@@ -15,6 +15,7 @@ import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openRun, openView } from "./common";
 import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
+import { stepTitleWords } from "../core/virtual-names";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
@@ -696,8 +697,8 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
  * A step's title, with the task a sub-agent was given cut on a word and closed with an ellipsis where the engine cut it
  * mid-word ("Explore · List every note… Report the titles o" reads "…Report the titles…"). Any other title is as it is.
  */
-export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
-  const title = step.title;
+export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "virtual"> & Partial<Pick<Step, "kind" | "action">>): string {
+  const title = stepTitleWords(step);
   if (!step.subRunId && step.virtual !== "delegate" && step.virtual !== "handoff") return title;
   const given = rec(step.input).task;
   if (typeof given !== "string") return title;
@@ -718,7 +719,7 @@ export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "
  * A sub-agent's step as the task alone ("List every note and say which ones are still open…"), for a row drawn above
  * the sub-agent's own card: the card's head names who does it, how it stands and how long it took.
  */
-export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
+export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "virtual"> & Partial<Pick<Step, "kind" | "action">>): string {
   const title = subTaskTitle(step);
   const given = rec(step.input).task;
   if (typeof given !== "string") return title;

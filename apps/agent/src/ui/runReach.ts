@@ -8,11 +8,13 @@
 //   write_external, send_publish      → a write outside Mini (it reached past the device: a site, a mail, an MCP server)
 //   destructive, credential           → in Mini or outside by the action's declared side effect (`external`, or a
 //                                       `browser.` / `mcp.` action, is outside); with no side effect known: not classified
-// The loop's own tools (`Step.virtual`: ask, delegate, plan, review, handoff, surface) touch nothing themselves: "loop".
+// The loop's own tools (`Step.virtual`: ask, delegate, plan, review, handoff, surface; its own list, plan and goal,
+// `isUpkeepStep`) touch nothing themselves: "loop".
 // A local agent's report (`kind: "agent"`) is work Mini did not run and cannot check: not classified.
 // Only steps that finished `ok` and were really carried out count as reads or writes; a dry run's simulated write counts as
 // simulated, a denied step as not allowed, a failed or stopped one as failed, and one still going as pending.
 import { classifyActionRisk } from "../core/permissions";
+import { isUpkeepStep } from "../core/virtual-names";
 import type { ActionInfo, RiskClass, Run, Step } from "../core/types";
 
 export type Reach = "read" | "mini" | "outside" | "loop" | "unclassified";
@@ -46,10 +48,10 @@ type Info = Pick<ActionInfo, "id" | "sideEffect">;
 const isOutsideAction = (action: string) => /^(mcp|browser)\./.test(action);
 
 /** Where one step reached, by its recorded risk (or the classifier) and the action's declared side effect. */
-export function stepReach(step: Pick<Step, "kind" | "action" | "risk" | "virtual" | "input">, info?: Pick<ActionInfo, "sideEffect">): Reach {
+export function stepReach(step: Pick<Step, "kind" | "action" | "risk" | "virtual" | "input"> & Partial<Pick<Step, "title" | "virtualKind">>, info?: Pick<ActionInfo, "sideEffect">): Reach {
   if (step.kind === "agent") return "unclassified";
   if (step.kind !== "tool") return "loop";
-  if (step.virtual) return "loop";
+  if (step.virtual || isUpkeepStep(step)) return "loop";
   const action = step.action ?? "";
   if (!action) return "unclassified";
   const risk: RiskClass = step.risk ?? classifyActionRisk(action, info, step.input);
