@@ -40,7 +40,7 @@ it("drops one whose presenter is gone without a word, and shows none while the p
 });
 
 it("stands above what is new, and neither needs the other", async () => {
-  fx.pages.value = [{}, {}];
+  fx.pages.value = [{ by: { name: "Ben" } }, { by: { name: "Ben" } }];
   await show();
   expect(root.querySelector(".start-walks")).toBeNull();
   expect(root.textContent).toContain("2 new pages");
