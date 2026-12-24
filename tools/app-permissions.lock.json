@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.25.0",
+    "version": "0.26.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -138,7 +138,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.29.0",
+    "version": "0.29.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -185,7 +185,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.26.1",
+    "version": "0.27.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -225,7 +225,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.31.0",
+    "version": "1.31.1",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -266,7 +266,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.25.0",
+    "version": "1.26.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -297,7 +297,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.22.0",
+    "version": "0.22.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -373,7 +373,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.62.0",
+    "version": "1.63.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -497,7 +497,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.22.0",
+    "version": "1.22.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -550,7 +550,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.31.0",
+    "version": "1.31.1",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -581,7 +581,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.73.0",
+    "version": "0.74.1",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -626,7 +626,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.12.0",
+    "version": "0.12.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -726,7 +726,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.22.0",
+    "version": "0.22.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
