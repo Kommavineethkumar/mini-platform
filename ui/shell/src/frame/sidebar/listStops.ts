@@ -7,6 +7,13 @@ export const LIST_STOPS = ".sb-r, .sb-sechead, .sb-sites-heading, .sb-site, .sb-
 /** The lists of a sidebar: the open apps above, then the list itself. */
 export const LISTS = ".sb-openapps, .sb-scroll";
 
+/** The ones whose rows the arrows walk: the layouts with keys of their own (Rooms, Journal, Tape) leave the mark off. */
+export const ARROW_LISTS = ".sb-openapps, .sb-scroll[data-arrows]";
+
+/** The stop `el` is at: itself, or its row's for a row's own small buttons (Close, Snooze, the triangle). Null outside the rows. */
+export const stopAt = (el: Element): HTMLElement | null =>
+  el.matches(LIST_STOPS) ? el as HTMLElement : el.matches("button") ? el.closest(".sb-item, .sb-secrow, .sb-loose")?.querySelector<HTMLElement>(LIST_STOPS) ?? null : null;
+
 /** The stops of a sidebar's lists now, without the ones that are hidden, turned off or only a heading's words. A pulled Kin thread is left out: it has keys of its own. */
 export const stopsOf = (sidebar: ParentNode, lists = LISTS): HTMLElement[] =>
   [...sidebar.querySelectorAll<HTMLElement>(lists)].flatMap((list) => [...list.querySelectorAll<HTMLElement>(LIST_STOPS)])

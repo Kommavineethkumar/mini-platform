@@ -1067,3 +1067,57 @@ button.mb-stat:hover {
 .mb-tile[data-on] .s {
   color: inherit;
 }
+
+/* Copied text and pictures waiting to go with the next message, and the names of those that went. */
+.mb-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-file {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding-left: var(--sp-2);
+  border-radius: var(--r-md);
+  background: var(--fill2);
+  font-size: var(--fs-sm);
+}
+
+.mb-file img {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  object-fit: cover;
+}
+
+.mb-file-t {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-file-s {
+  color: var(--muted);
+}
+
+.mb-you-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-05) var(--sp-2);
+  margin-bottom: var(--sp-05);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.mb-you-files span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}

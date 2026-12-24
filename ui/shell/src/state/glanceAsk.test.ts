@@ -51,6 +51,18 @@ describe("chatting with Mini from the menu bar", () => {
     expect(t.chat.value?.turns.length).toBe(4);
   });
 
+  it("sends files with their message only, and keeps their names", async () => {
+    const t = rig(), files = [{ name: "Copied picture", mimeType: "image/png", data: "iVBORw0K" }];
+    t.asker.ask("agent", "What is this?", undefined, files);
+    const ask = t.last();
+    expect(ask.r.input).toMatchObject({ prompt: "What is this?", attachments: files });
+    expect(t.chat.value?.turns[0]).toEqual({ id: expect.any(String), who: "you", text: "What is this?", files: [{ name: "Copied picture", kind: "image" }] });
+    expect(JSON.stringify(t.chat.value)).not.toContain("iVBORw0K");
+    ask.yes(ok({ text: "A cat.", conversationId: "c1", status: "done" })); await settle();
+    t.asker.ask("agent", "What breed?");
+    expect(t.last().r.input).not.toHaveProperty("attachments");
+  });
+
   it("takes one message at a time", () => {
     const t = rig();
     t.asker.ask("agent", "one"); t.asker.ask("agent", "two");
