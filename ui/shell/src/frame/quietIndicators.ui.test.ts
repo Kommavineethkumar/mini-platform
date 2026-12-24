@@ -104,6 +104,6 @@ it("leaves Relay out while it is stopped, and says only what is running while it
   act(() => { load.value = relay("running", 2); });
   const chip = must(root.querySelector<HTMLButtonElement>('[data-testid="relay-indicator"]'));
   expect(chip.textContent).toBe("2 running");
-  expect(chip.title).toBe("Mini Relay: 2 sessions running");
+  expect(chip.title).toBe("Remote access: 2 devices connected");
   expect(chip.getAttribute("aria-label")).toContain("Running, 2 paired sessions");
 });

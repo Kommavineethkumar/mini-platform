@@ -37,7 +37,7 @@ export function RelayIndicator({ load }: { load: ReturnType<typeof useRelayStatu
   const label = `${REMOTE_LABEL}: ${state}, ${sessions} paired session${sessions === 1 ? "" : "s"}. Show sessions and settings`;
   // Running, the chip says only what is live ("2 running"); starting and an error keep the Remote name so they read on their own.
   const running = status.state === "running";
-  const tip = running ? `Mini Relay: ${sessions} session${sessions === 1 ? "" : "s"} running` : label;
+  const tip = running ? `Remote access: ${sessions} device${sessions === 1 ? "" : "s"} connected` : label;
   return <>
     <button type="button" class="tb-st nodrag" data-testid="relay-indicator" data-tint={status.state === "error" ? "danger" : "accent"}
       aria-label={label} title={tip} aria-haspopup="menu" aria-expanded={!!at}
