@@ -13,6 +13,7 @@ import {
   cairnNow, editStone, keep, notWhatIWasDoing, putStoneBack, reopenStone, setStoneTime, stoneClock, stones, stonesOpen, takeDown, undoStone,
 } from "../state/cairnStore";
 import { openCore } from "../state/store";
+import { useBackdrop } from "./useBackdrop";
 
 /** The line the list and the Hand-off page carry while nothing is sent. */
 export const STAY_LINE = "Stones stay on this Mac for now. Mini never sends a stone you did not keep.";
@@ -36,21 +37,6 @@ export function CairnChip({ rail }: { rail?: boolean }) {
       <Icon name="bookmark" size={12} />{!rail && <span class="t">{label}</span>}
     </button>
   );
-}
-
-/** A press on the dim backdrop (not the dialog) closes it. */
-function useBackdrop(close: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  const latest = useRef(close);
-  latest.current = close;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const down = (e: PointerEvent) => { if (e.target === el) latest.current(); };
-    el.addEventListener("pointerdown", down);
-    return () => el.removeEventListener("pointerdown", down);
-  }, []);
-  return ref;
 }
 
 function when(t: number, now: number): string {

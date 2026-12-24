@@ -274,7 +274,8 @@
               "channels.read",
               "channels.send",
               "host.desktop",
-              "skills.write"
+              "skills.write",
+              "shell.launcher"
             ]
           },
           "reason": {
@@ -895,7 +896,8 @@
           "channels.read",
           "channels.send",
           "host.desktop",
-          "skills.write"
+          "skills.write",
+          "shell.launcher"
         ]
       },
       "type": "array",

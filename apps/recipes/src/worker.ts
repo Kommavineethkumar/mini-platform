@@ -82,6 +82,7 @@ import {
   type RoutineCreateInput,
   validateRecipe,
 } from "./core";
+import { recipesScreen, routinesScreen } from "./launcherScreen";
 import { type RunningMark, DRAFT_ROW, isLive, recipeEntries } from "./sidebar";
 import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
@@ -1361,6 +1362,16 @@ export default defineWorker<RecipesActions>({
     const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
     const titles = new Map(recipes.map((r) => [r.id, r.title]));
     return nextRoutinesWidget(routines, (id) => titles.get(id), input);
+  },
+
+  async "recipes.launcher.recipes.v1"(_input, ctx) {
+    return recipesScreen(await allRecipes(ctx));
+  },
+
+  async "recipes.launcher.routines.v1"(_input, ctx) {
+    const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
+    const titles = new Map(recipes.map((r) => [r.id, r.title]));
+    return routinesScreen(routines, (id) => titles.get(id));
   },
 
   async "recipes.activity.v1"(input, ctx) {

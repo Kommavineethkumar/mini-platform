@@ -1,9 +1,10 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { restoreProblem, stateBefore, undoCancel, undoPause, undoRestore, undoResume, undoStart } from "./undo";
+import { focusScreen } from "./launcherScreen";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -244,4 +245,6 @@ export default defineWorker<Actions>({
    return { presets: i.presets };
  },
  async "focus.widget.active.v1"(_i,c) { const s=await status(c,false); return {kind:"markdown",title:"Focus",markdown:s.status === "idle" ? "Focus · Idle" : `Focus · ${Math.ceil(s.remainingSeconds/60)}m left`,private:true,...(s.lastDigest?{lastDigest:s.lastDigest}:{})}; },
+ // What the block is about is private: only the person reads it here, as in the widget.
+ async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },
 });

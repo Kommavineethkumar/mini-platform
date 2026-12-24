@@ -32,7 +32,8 @@ async function open(store = new Store(null)) {
   await act(async () => { render(h(App, { initial: draftOf("focus"), host }), el()); });
   const code = [...el().querySelectorAll(".bd-side button")].find((b) => b.textContent?.trim() === "Code") as HTMLElement;
   await act(async () => { code.click(); });
-  await vi.waitFor(() => { expect(editor()).toBeTruthy(); expect(frame()).toBeTruthy(); });
+  // The panes load on first use, which takes a while on a busy machine.
+  await vi.waitFor(() => { expect(editor()).toBeTruthy(); expect(frame()).toBeTruthy(); }, { timeout: 10_000 });
   await wait(400);
   return store;
 }

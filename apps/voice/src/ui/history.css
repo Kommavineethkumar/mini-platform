@@ -23,4 +23,6 @@
 .voice .messages .msg-state { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); }
 .voice .messages li[data-state="failed"] .msg-state { color: var(--warn-ink); }
 .voice .messages .msg-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--accent); }
+/* A new answer is a heavier line as well as a blue dot. */
+.voice .messages :is(.msg-who, .msg-state):has(> .msg-dot) { font-weight: var(--fw-semibold); color: var(--ink); }
 @media (forced-colors: active) { .voice .messages .msg-dot { background: Highlight; } }

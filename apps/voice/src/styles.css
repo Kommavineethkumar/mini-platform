@@ -73,16 +73,16 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   flex: 0 1 200px;
   min-width: 0;
   max-width: 100%;
-  height: 28px;
+  min-height: max(28px, var(--row));
   padding: 0 var(--sp-2);
   border-radius: var(--c-field-r, var(--r-sm));
-  border: 1px solid var(--hair);
+  border: 1px solid var(--faint);
   background: var(--field);
   color: var(--ink);
   font: inherit;
   font-size: calc(12.5px * var(--text-scale));
 }
-.voice .vbody > label select:hover { border-color: var(--hair2); }
+.voice .vbody > label select:hover { border-color: var(--muted); }
 .voice .vbody > label select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .voice .vcard {
@@ -159,6 +159,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   transition: transform var(--t-press) var(--ease), box-shadow 70ms linear;
 }
 .voice .orb.ink { color: #fff; background: radial-gradient(circle at 36% 30%, #ffd9b0 0, #fc9e3d 40%, #6b4cf5 100%); box-shadow: 0 0 18px color-mix(in srgb, #fc9e3d 35%, transparent); }
+/* The mic and the speaker are white over the light's amber, about 2:1 on their own: a dark rim in the light's own deep violet draws them. */
+.voice .orb:is(.on, .ink) > svg { filter: drop-shadow(0 0 1px #2a1f6e) drop-shadow(0 0 1px #2a1f6e); } /* style-ok: the orb's own deep violet, as in its gradient */
 .voice .orb.bad { background: var(--danger-wash); color: var(--danger-ink); box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
 
 /* A slip (nothing heard, let go too soon) is not a fault: the plain card, with a quiet microphone. */
@@ -255,6 +257,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 @media (forced-colors: active) {
   .voice .vcard, .voice .orb, .voice .note, .voice .history li { border: 1px solid CanvasText; box-shadow: none; }
   .voice .vcard.live .state-line::before { background: Highlight; }
+  /* The closing countdown's bar and the lit orb are only fills. */
+  .voice .closing-bar { border: 1px solid CanvasText; }
+  .voice .closing-bar > i { background: Highlight; }
+  .voice .orb.on { border: 3px solid Highlight; }
 }
 
 /* Speech models that can be downloaded to this computer (Settings). */

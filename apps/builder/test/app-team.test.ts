@@ -14,6 +14,7 @@ import type { AppDraft, Draft } from "../src/core/types";
 const TABLES = '<script type="application/json" data-mini-tables>{"deals":{"one":"deal","title":"name","fields":{"name":"text!","stage":"choice: New | Won"}}}</script>';
 const SCRIPT = `
 const deals = mini.table("deals"), list = document.getElementById("list");
+window.people = () => mini.people();
 const draw = () => { list.textContent = deals.all().map((d) => d.name + ":" + d.stage).join(","); };
 deals.onChange(draw); draw();
 document.getElementById("add").addEventListener("click", () => { deals.add({ name: document.getElementById("name").value }); });
@@ -135,6 +136,9 @@ describe("two people and one app", () => {
     await see(kim.list, "Acme:New");
     kim.el("#win").click();
     await see(sam.list, "Acme:Won");
+    const names = (p: typeof sam) => JSON.stringify((p.win as unknown as { people(): unknown }).people());
+    await see(() => names(sam), '[{"name":"Kim","me":false},{"name":"Sam","me":true}]');
+    await see(() => names(kim), '[{"name":"Kim","me":true},{"name":"Sam","me":false}]');
     sam.add("Beta");
     await see(kim.list, "Acme:Won,Beta:New");
 
@@ -202,6 +206,7 @@ describe("two people and one app", () => {
     me.add("Acme");
     await see(me.list, "Acme:New");
     expect(me.bar()).toBe("");
+    expect((me.win as unknown as { people(): unknown }).people()).toEqual([]);
     expect(o.portal).toEqual([]);
   });
 

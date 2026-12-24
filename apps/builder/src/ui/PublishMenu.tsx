@@ -27,6 +27,8 @@ export const WAIT_MS = 60_000;
 
 const PANEL_WIDTH = 320;
 const SHOWN_PROBLEMS = 3;
+/** Lines on what the app does that Publish shows before the rest: what it reaches outside itself is always the first. */
+const SHOWN_FACTS = 3;
 const ADDED_TOAST_MS = 8000;
 
 /** 1.0.0 → 1.0.1. A version that is not x.y.z starts again at 1.0.0. */
@@ -116,6 +118,8 @@ export function PublishMenu(p: PublishMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [toasts, setToasts] = useState<StackToast[]>([]);
+  // An app that does a lot in Mini has a long list: the first few, then the rest on a press.
+  const [allFacts, setAllFacts] = useState(false);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
   // This app as Mini has it now, looked up each time the panel opens: the person may have removed it meanwhile.
@@ -132,7 +136,7 @@ export function PublishMenu(p: PublishMenuProps) {
   };
 
   const say = (t: StackToast) => setToasts((all) => [...all.filter((x) => x.id !== t.id), t]);
-  const close = () => { setAt(null); setPhase({ kind: "idle" }); };
+  const close = () => { setAt(null); setPhase({ kind: "idle" }); setAllFacts(false); };
   // A check reads one version of one app. When that app changes, or another is opened, what it was going to send is no longer what
   // is on screen: nothing is sent, and the person hears why unless they left for another app.
   const checking = useRef<{ project?: string; html?: string } | null>(null);
@@ -253,6 +257,7 @@ export function PublishMenu(p: PublishMenuProps) {
   const reach = app ? asksSentence(appCapabilities(app)) : "";
   // An app that is in this Mini already said all of it when it was added, and About this app still does: an update repeats only the reach.
   const facts = app ? [...(reach ? [`It will be able to ${reach}. Mini asks you before it is added.`] : []), ...(have ? [] : surfaceNotes(app))] : [];
+  const shownFacts = allFacts ? facts : facts.slice(0, SHOWN_FACTS);
   // Why the main button is off, or what it is doing. Nothing when it can simply be pressed.
   const note = !p.install
     ? `Builder is running outside Mini. Use ${app ? "Download a copy in About this app" : "Export a copy"} instead.`
@@ -318,7 +323,9 @@ export function PublishMenu(p: PublishMenuProps) {
               <>
                 {have && !mine?.same && <p>{mine && app ? `Version ${app.head + 1} replaces version ${mine.n}.` : "This version replaces the one you have."}</p>}
                 {facts.length > 0
-                  ? <ul class="bd-about-rows">{facts.map((f, i) => <li key={f}><Icon name={reach && i === 0 ? "shield" : "check"} size={14} /><span>{f}</span></li>)}</ul>
+                  ? <ul class="bd-about-rows">{shownFacts.map((f, i) => <li key={f}><Icon name={reach && i === 0 ? "shield" : "check"} size={14} /><span>{f}</span></li>)}
+                      {facts.length > shownFacts.length && <li><Button kind="ghost" size="sm" onClick={() => setAllFacts(true)}>{`${facts.length - shownFacts.length} more ${facts.length - shownFacts.length === 1 ? "thing" : "things"} it does in Mini`}</Button></li>}
+                    </ul>
                   : installable && !have && <p>Install it here so it opens like any other app.</p>}
                 <div class="bd-pub-act">
                   {mine?.same && canOpen && have && openButton(have)}

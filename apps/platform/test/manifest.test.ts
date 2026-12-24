@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkManifest } from "@mini/sdk/vite";
-import { CAPABILITY_GUIDE, PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
+import { CAPABILITY_GUIDE, LAUNCHER_PROMPT_MAX, LAUNCHER_ROW_MAX, PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION, launcherOwnProblem, type LauncherOwnCommand } from "@mini/types";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { COMMANDS, MAX_TIMEOUT_MS, REMINDER_ACTION } from "../src/core";
@@ -34,8 +34,8 @@ describe("manifest", () => {
     expect(sideEffect("platform.web.fetch.v1")).toBe("external");
     expect(sideEffect("platform.model.ask.v1")).toBe("external");
     expect(sideEffect("platform.text.shorten.v1")).toBe("external");
-    for (const id of ["platform.git.commit.v1", "platform.notify.v1", "platform.store.set.v1", "platform.store.delete.v1", "platform.reminder.set.v1", "platform.reminder.remove.v1", REMINDER_ACTION]) expect(sideEffect(id), id).toBe("local");
-    for (const id of ["platform.guide.v1", "platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.store.get.v1", "platform.store.list.v1", "platform.model.list.v1", "platform.activity.recent.v1", "platform.reminder.list.v1"]) expect(sideEffect(id), id).toBe("none");
+    for (const id of ["platform.git.commit.v1", "platform.notify.v1", "platform.store.set.v1", "platform.store.delete.v1", "platform.reminder.set.v1", "platform.reminder.remove.v1", "platform.launcher.update.v1", REMINDER_ACTION]) expect(sideEffect(id), id).toBe("local");
+    for (const id of ["platform.guide.v1", "platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.store.get.v1", "platform.store.list.v1", "platform.model.list.v1", "platform.activity.recent.v1", "platform.reminder.list.v1", "platform.launcher.get.v1", "platform.launcher.open.v1"]) expect(sideEffect(id), id).toBe("none");
   });
   it("runs only the listed programs, never a shell, inside the workspace", () => {
     const proc = manifest.capabilities.find((c) => c.id === "host.process");
@@ -52,8 +52,28 @@ describe("manifest", () => {
     expect(timeout("platform.command.run.v1")).toBe(MAX_TIMEOUT_MS);
     for (const id of ["platform.model.ask.v1", "platform.text.shorten.v1", "platform.web.fetch.v1"]) expect(timeout(id), id).toBeGreaterThan(30_000);
   });
+  it("tells an agent every change and every kind of command the launcher takes, with the host's own limits", () => {
+    type Schema = { enum?: string[]; pattern?: string; maxLength?: number; maxItems?: number; properties?: Record<string, Schema>; items?: Schema };
+    const action = manifest.actions.find((a) => a.id === "platform.launcher.update.v1");
+    const changes = (action?.input as unknown as Schema | undefined)?.properties?.changes;
+    const change = changes?.items?.properties ?? {}, command = change.command?.properties ?? {};
+    expect(changes?.maxItems).toBe(50);
+    expect(change.do?.enum).toEqual(["alias", "hide", "show", "pin", "unpin", "command", "remove"]);
+    expect(command.do?.enum).toEqual(["ask", "run", "open", "link"]);
+    expect([change.row?.maxLength, command.prompt?.maxLength]).toEqual([LAUNCHER_ROW_MAX, LAUNCHER_PROMPT_MAX]);
+    expect(command.madeBy, "the host says who made a command").toBeUndefined();
+    const samples: LauncherOwnCommand[] = [
+      { id: "a", title: "A", subtitle: "S", icon: "plus", keywords: ["k"], do: "ask", prompt: "{input}" },
+      { id: "a", title: "A", do: "run", action: "x.v1", input: {} },
+      { id: "a", title: "A", do: "open", app: "x", view: "v", params: {} },
+      { id: "a", title: "A", do: "link", url: "https://example.com" },
+    ];
+    for (const s of samples) expect(launcherOwnProblem(s)).toBeNull();
+    expect([...new Set(samples.flatMap((s) => Object.keys(s)))].sort()).toEqual(Object.keys(command).sort());
+    for (const said of ["{input}", "asks them", "ask (", "run (", "open (", "link ("]) expect(action?.description).toContain(said);
+  });
   it("asks for the capabilities it wraps, each with a reason", () => {
-    expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["activity.read", "condense", "host.git", "host.process", "model", "net.fetch", "notify", "schedule", "storage.kv"]);
+    expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["activity.read", "condense", "host.git", "host.process", "model", "net.fetch", "notify", "schedule", "shell.launcher", "storage.kv"]);
     for (const c of manifest.capabilities) expect(c.reason.length, c.id).toBeGreaterThan(10);
   });
 });

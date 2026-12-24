@@ -345,7 +345,7 @@ export function LibraryPage(props: PageProps) {
       openApp={(id, view, params) => props.openApp(id, view, params)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }}
       openLedgerLine={(line) => { const at = { section: "agent", row: "trust", line }; openLedgerLinkOr(at, () => props.navigate("settings", at)); }}
       openLedger={(at) => props.navigate("settings", { section: "agent", row: "trust", areasOf: at })}
-      openLabs={(id) => props.navigate("settings", { section: "labs", row: labGroupId(id) })} />;
+      openLabs={(id) => props.navigate("settings", { section: "labs", row: labGroupId(id), rowAt: Date.now() })} />;
   }
 
   const openEngineSettings = () => props.navigate("settings", { section: "engine" });
