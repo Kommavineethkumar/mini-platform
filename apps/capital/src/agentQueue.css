@@ -1,17 +1,5 @@
 /* Agent queue: status chip filters. Tokens only. */
-.aq-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-4) 0 var(--sp-3); padding: 0; list-style: none; }
-.aq-chips button {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--sp-15);
-  padding: var(--sp-1) var(--sp-3);
-  border-radius: var(--r-pill);
-  font-size: var(--fs-sm);
-  color: var(--muted);
-}
-.aq-chips button[aria-pressed="true"],
-.aq-chips button[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
-.aq-n { font-variant-numeric: tabular-nums; }
+.aq-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0 0 var(--sp-35); padding: 0; list-style: none; }
 .aq-empty { margin: var(--sp-3) 0; }
 
 /* Search sits above the chips; age reads as a quiet tail on the status line. */

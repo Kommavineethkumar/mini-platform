@@ -373,8 +373,12 @@ impl<'js> Walk<'_, 'js> {
         let keys: Vec<Atom<'js>> = obj.own_keys::<Atom>(Filter::new().string().enum_only()).collect::<rquickjs::Result<_>>()?;
         let mut out = Map::new();
         for (at, atom) in keys.into_iter().enumerate() {
-            let name = self.name(at, &atom)?;
             let item: JsValue = obj.get(atom.clone())?;
+            if matches!(item.type_of(), Type::Uninitialized | Type::Undefined | Type::Symbol) {
+                self.charge(NODE_COST)?;
+                continue;
+            }
+            let name = self.name(at, &atom)?;
             if let Some(v) = self.value(item, Key::Name(&atom), true)? {
                 self.charge(name.len())?;
                 out.insert(name, v);

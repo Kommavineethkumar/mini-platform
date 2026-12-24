@@ -50,7 +50,7 @@ pub mod recovery;
 pub mod sealer;
 mod util;
 
-pub use aad::Aad;
+pub use aad::{Aad, AadRef};
 pub use envelope::{classify_text, is_sealed_text, Classification, KeyId};
 pub use error::{LockReason, Result, SealError};
 pub use keyring::{CreateOptions, Keyring, SlotKind, Unlocked};

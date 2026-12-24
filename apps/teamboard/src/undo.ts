@@ -1,6 +1,7 @@
 // Undo for a move (a drag, Alt+Arrow or a status change), a date changed on the timeline, and a deleted
 // task. One level, eight seconds; a deleted task takes more to make again, so it can be put back for longer. Pure.
 import type { Origin } from "./arrive";
+import type { LinePlan } from "./lineTime";
 import { groupByColumn, moveLocal } from "./core";
 import type { Column, Task } from "./core";
 import { freedWords, type TimeLeft } from "./timeLeft";
@@ -35,7 +36,7 @@ export interface UndoDue { kind: "due"; id: string; title: string; from: string 
 /** A deleted task. From the personal board: as it was, kept only while the bar shows, never stored. From a team's: null, the Portal keeps it. */
 export interface UndoDelete { kind: "delete"; id: string; title: string; deleted: DeletedTask | null; /** Where it came from (useArrivals.ts), put back with it. */ from?: Origin | undefined; expires: number }
 /** Tasks added in one press, from a list or from what another app sent. `updatedAt`: as they were made; one changed since stays. */
-export interface UndoAdded { kind: "added"; id: string; title: string; to: string; made: { id: string; updatedAt: number }[]; expires: number }
+export interface UndoAdded { kind: "added"; id: string; title: string; to: string; made: { id: string; updatedAt: number }[]; /** One line as a task (Labs, TaskLine.tsx): the time set aside for it, or why there is none. */ plan?: LinePlan; expires: number }
 /** A project set up on the personal board (projectPlan.ts). `id` is its milestone. */
 export interface UndoProject { kind: "project"; id: string; title: string; made: ProjectMade; expires: number }
 /** The same for a task that was marked done in its own sheet, or for several at once: there is no move to take back here. `title` is "" for several. */

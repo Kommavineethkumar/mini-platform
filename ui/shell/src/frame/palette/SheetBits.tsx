@@ -1,13 +1,13 @@
 // The two small pieces of "What you can type" (typeSheet.ts): what an example does, beside the list, and the one line shown
 // when nothing was found for what was typed.
 import { enterWord, textPx } from "@mini/kit";
-import type { Example } from "./typeSheet";
+import { LEAD_ID, type Example } from "./typeSheet";
 
 export function ExampleDetail({ example }: { example: Example }) {
   return (
     <>
       <div style={{ fontSize: textPx(13) }}>{example.says}</div>
-      <div class="muted" style={{ fontSize: textPx(12.5) }}>{enterWord()} puts it in the field. Change it as you like before you use it.</div>
+      {example.id !== LEAD_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{enterWord()} puts it in the field. Change it as you like before you use it.</div>}
     </>
   );
 }

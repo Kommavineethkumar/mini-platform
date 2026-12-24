@@ -1,9 +1,10 @@
 // Reminders that came and that nobody has answered yet, for the launcher's one row before anything is typed (state/nextUp.ts).
 // Kept in this window's memory only and never written down, so the floating launcher, a window of its own, has none.
 import { signal, type ReadonlySignal } from "@preact/signals";
+import type { ReminderAbout } from "@mini/types/reminderAbout";
 import { NOTICE_MS } from "./reminderTimersModel";
 
-export interface Went { text: string; at: number }
+export interface Went { text: string; at: number; /** What it opens, kept when it is set again. */ about?: ReminderAbout }
 export const wentOff = signal<readonly Went[]>([]);
 /** One from half a day ago is history. */
 export const WENT_MS = 12 * 60 * 60_000;
@@ -17,8 +18,8 @@ export function waitsAgain(w: Went): void { wentOff.value = [...wentOff.peek().f
  * A reminder has just come, shown as notice `id`. Its notice put away, or answered, before its minute is over was read by the
  * person; one that ran out, was pushed off by newer ones, or was never shown (Do not disturb) still waits.
  */
-export function noteWentOff(text: string, id: number, notices: ReadonlySignal<readonly { id: number }[]>, now = Date.now()): void {
-  const w: Went = { text, at: now }, most = 4;
+export function noteWentOff(what: Pick<Went, "text" | "about">, id: number, notices: ReadonlySignal<readonly { id: number }[]>, now = Date.now()): void {
+  const w: Went = { ...what, at: now }, most = 4;
   waitsAgain(w);
   if (!notices.peek().some((t) => t.id === id)) return;
   const stop = notices.subscribe((all) => {
