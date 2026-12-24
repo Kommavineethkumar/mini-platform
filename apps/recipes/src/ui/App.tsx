@@ -352,6 +352,7 @@ export function App() {
   const clearSearch = () => { setQ(""); barRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }); };
 
   const find = (id: string) => d.recipes?.find((r) => r.id === id);
+  const covered = panel.kind === "cover" ? find(panel.recipeId) : undefined;
   // The shell names the app; the title reports what is open: the recipe or routine in a panel, else the tab.
   const activeTitle = activeContext(panel, tab, d.recipes ?? [], d.routines ?? [], team?.items.find((t) => panel.kind === "shared" && t.key === panel.key)?.opened.recipe.title ?? result?.title ?? question?.text);
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Recipes"); } catch { /* not hosted */ } }, [activeTitle]);
@@ -547,8 +548,8 @@ export function App() {
         <RoutineSheet key={panel.routineId ?? `new ${panel.at ?? ""}`} recipe={find(panel.recipeId)!} start={panel.start} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs} team={team}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} onDeleted={(id) => { undo.current = () => putBack("routine", id); }} />
       )}
-      {panel.kind === "cover" && team && find(panel.recipeId) && (
-        <RoutineSheet key={`cover ${team.id} ${panel.cover.id}`} recipe={find(panel.recipeId)!} cover={panel.cover} onKeep={async () => { await team.coverFor(panel.cover); return () => team.stopCovering(panel.cover); }} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined}
+      {panel.kind === "cover" && team && covered && (
+        <RoutineSheet key={`cover ${team.id} ${panel.cover.id}`} recipe={covered} cover={panel.cover} onKeep={async () => { await team.coverFor(panel.cover); return () => team.stopCovering(panel.cover); }} recipes={d.recipes ?? undefined} routines={d.routines ?? undefined}
           actions={d.actions} installed={d.installed} catalogue={d.catalogue} onHeld={onHeld} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
       {panel.kind === "start" && (
