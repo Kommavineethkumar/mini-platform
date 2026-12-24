@@ -1,7 +1,7 @@
 // Comments to the Agent (Labs): the composer that opens beside a shape, the numbered pins of queued comments, the
 // "N annotations" pill and its tray. The rules (keys, labels, hand-off params, the queue) are in annotate.ts; App.tsx says
 // which shape to comment on, where shapes are, and places the pins on every paint so they follow drags, pans and zooms.
-import type { Ref, RefObject } from "preact";
+import type { RefObject, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MiniApiError, mini, type Kv } from "@mini/sdk";
 import { Button, Checkbox, Icon, IconButton, Kbd, formatShortcut, useExit, useListMotion } from "@mini/kit";
@@ -133,7 +133,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   vp: Viewport;
   stageWidth: () => number;
   /** The pins' box: App moves each pin onto its shape's top-left corner whenever it paints. */
-  pinsRef: Ref<HTMLDivElement>;
+  pinsRef: RefObject<HTMLDivElement>;
   placePins: () => void;
   onError: (msg: string) => void;
 }) {
