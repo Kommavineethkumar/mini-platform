@@ -2,8 +2,8 @@
 // An app's own room in the person's other places: who is answered, which places and in which order, and what of a room is passed on.
 import { describe, expect, it } from "vitest";
 import type { Context, ContextsTree } from "@mini/types";
-import { PLACE_ENTRIES_MAX } from "@mini/types/places";
-import { liveEntries, mayAsk, otherPlaces, roomPath, rowsOf } from "./elsewhere";
+import { LOOK_ENTRIES_MAX, PLACE_ENTRIES_MAX } from "@mini/types/places";
+import { liveEntries, lookEntries, mayAsk, mayLook, otherPlaces, roomPath, rowsOf } from "./elsewhere";
 
 const CREATIVE = "dev.mini.creative";
 const prj = (id: string) => ({ id, name: `Project ${id}`, role: "member" });
@@ -28,6 +28,14 @@ describe("mayAsk", () => {
     expect(mayAsk(CREATIVE, "sessions")).toBe(true);
     expect(mayAsk(CREATIVE, "s-abc")).toBe(false);
     for (const app of ["dev.mini.notes", "core", "constructor", ""]) { expect(mayAsk(app)).toBe(false); expect(mayAsk(app, "sessions")).toBe(false); }
+  });
+});
+
+describe("mayLook", () => {
+  it("answers Creative about one session's room, and no other app or room", () => {
+    for (const room of ["s.a", "s.cmb12x9a0f", "s.evt-1.2_x", `s.${"a".repeat(61)}`]) expect(mayLook(CREATIVE, room)).toBe(true);
+    for (const room of ["sessions", "s.", "s..a", "s.-a", "s.A", "s.a/b", "xs.a", "s.a\n", `s.${"a".repeat(62)}`]) expect(mayLook(CREATIVE, room), room).toBe(false);
+    for (const app of ["dev.mini.notes", "constructor", ""]) expect(mayLook(app, "s.a")).toBe(false);
   });
 });
 
@@ -85,5 +93,21 @@ describe("liveEntries", () => {
     expect(out).toHaveLength(PLACE_ENTRIES_MAX);
     expect(out[0]?.id).toBe(`e${PLACE_ENTRIES_MAX + 4}`);
     expect(out.at(-1)?.id).toBe("e5");
+  });
+});
+
+describe("lookEntries", () => {
+  const row = (value: unknown, at = 1) => ({ value, seq: 1, by: "u1", at });
+  it("passes on longer ids than a list, and says what it left out, with the ids of what was too large", () => {
+    const long = `v:${"c".repeat(36)}:${"p".repeat(100)}`;
+    expect(lookEntries([[long, row(1, 1)], ["i".repeat(257), row(1)], ["big", row("x".repeat(5000))], ["gone", { tomb: true, at: 9 }], ["new", row(2, 5)]]))
+      .toEqual({ ok: true, entries: [{ id: "new", value: 2 }, { id: long, value: 1 }], more: 2, large: ["big"] });
+    expect(lookEntries([["a", row(1)]])).toEqual({ ok: true, entries: [{ id: "a", value: 1 }] });
+  });
+  it("keeps the newest when there are too many", () => {
+    const r = lookEntries(Array.from({ length: LOOK_ENTRIES_MAX + 3 }, (_, i) => [`e${i}`, row(i, i)]));
+    expect(r.entries).toHaveLength(LOOK_ENTRIES_MAX);
+    expect(r.entries.at(-1)?.id).toBe("e3");
+    expect(r.more).toBe(3);
   });
 });

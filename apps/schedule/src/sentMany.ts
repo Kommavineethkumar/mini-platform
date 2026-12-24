@@ -116,9 +116,9 @@ export function rowEvent(r: ManyRow, o: { host: Person; from: Draft["from"] }): 
 
 const words = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 /** Under the title of the list: where the lines come from, and what was left out. */
-export function manySaid(m: Many): string {
+export function manySaid(m: Many, from = "what was sent"): string {
   return [
-    m.rows.every((r) => r.there) && m.rest === 0 ? "All of these are on your schedule already." : "Each line that names a day, read from what was sent. Change or leave out any of them.",
+    m.rows.every((r) => r.there) && m.rest === 0 ? "All of these are on your schedule already." : `Each line that names a day, read from ${from}. Change or leave out any of them.`,
     m.past > 0 ? `${words(m.past, "line is", "lines are")} over and left out.` : "",
     m.rest > 0 ? `${words(m.rest, "more line does", "more lines do")} not fit here.` : "",
   ].filter(Boolean).join(" ");

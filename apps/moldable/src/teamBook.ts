@@ -227,12 +227,17 @@ export class TeamBook {
     this.room.arrange({ [page]: ids }).catch((e) => this.failed(page, e));
   }
 
-  /** Only as it reads here: words a teammate wrote in it that had not arrived yet keep it (`clash` says so). */
-  removePart(page: string, part: string): void {
+  /**
+   * Only as it reads here: words a teammate wrote in it that had not arrived yet keep it (`clash` says so). `as`: what it said when it
+   * came, for an Undo; whoever wrote in it since keeps it. Answers why it is still here.
+   */
+  removePart(page: string, part: string, as?: string): string | undefined {
     const key = partKey(page, part), now = this.room.get(key);
+    if (as !== undefined && now && "kind" in now.value && (this.drafts.has(key) || wordsOf(now.value) !== cleanText(as))) return "This snippet was changed since, so it is still here.";
     this.notes.delete(page);
     this.drop(key);
     this.room.remove(key, now && !now.pending ? { ifSeq: now.seq } : undefined).catch((e) => { if (codeOf(e) !== "collab_conflict") this.failed(page, e); });
+    return undefined;
   }
 
   /** Take a page away for everyone. The page's own entry goes first, so nobody sees it empty out. */

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The faces in the top bar as a button, the list they open, the pill while following, and the same from the command bar.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Signal } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -10,7 +10,7 @@ vi.mock("../state/peopleHere", async () => {
   const { signal: s, computed } = await import("@preact/signals");
   const peopleHere = s<Person[]>([]), following = s<Following | null>(null), peopleOpen = s(false), showOpen = s<boolean | null>(true);
   return {
-    peopleHere, following, peopleOpen, showOpen, followedPerson: computed(() => peopleHere.value.find((p) => p.id === following.value?.id) ?? null),
+    peopleHere, following, peopleOpen, showOpen, followersHere: s([]), followedPerson: computed(() => peopleHere.value.find((p) => p.id === following.value?.id) ?? null),
     openPeopleHere: () => { peopleOpen.value = true; }, wirePeopleHere: vi.fn(), loadShowOpen: vi.fn(async () => {}),
     setShowOpen: vi.fn((on: boolean) => { showOpen.value = on; }), goToPerson: vi.fn(() => true),
     follow: vi.fn((p: Person) => { following.value = { id: p.id, name: p.name, seen: null, pane: null, key: null, landed: false, jumped: false }; }),
@@ -31,7 +31,13 @@ vi.mock("../state/agentAttention", async (orig) => ({ ...(await orig<typeof impo
 import * as here from "../state/peopleHere";
 import * as join from "../state/joinMe";
 import type { Ask, Asked, JoinItem } from "../state/joinMeLogic";
+import { awaySheet, closeAway } from "../state/coverStore";
+import { closeHand, handSheet } from "../state/handWorkStore";
+import { closeDiscussions, discussionSheet } from "../state/itemDiscussions";
 import { contexts, paletteOpen, toasts } from "../state/store";
+import { activitySheet, closeActivity } from "../state/teamActivity";
+import { closeShelf, shelfSheet } from "../state/teamShelf";
+import { askSheet, closeAsk } from "../state/whoToAskStore";
 import { FrameInbox, TopbarInbox } from "./Inbox";
 import { peoplePaletteCommands, runPeopleCommand, PEOPLE_PALETTE_COMMANDS } from "./peopleCommands";
 import { TeamSection } from "../pages/settings/PrivacyTeam";
@@ -47,12 +53,21 @@ const zed: Person = { id: "zed", name: "Zed", seenAt: 1, led: false };
 let root: HTMLElement;
 const draw = (c: unknown) => act(() => render(h(c as never, {}), root));
 const faces = () => root.querySelector<HTMLButtonElement>("button.tb-presence");
-const dialog = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Who is here"]');
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Here now"]');
 const button = (label: string) => must([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label), label);
 const row = (id: string) => must(document.querySelector<HTMLElement>(`[data-people-row="${id}"]`));
 const press = (key: string, on: Element = must(document.activeElement)) => act(() => { on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
 const openList = () => { draw(TopbarInbox); act(() => { must(faces()).focus(); must(faces()).click(); }); return must(dialog()); };
 
+// The list is loaded with its first opening; every test after that has it at once, as a person does.
+beforeAll(async () => {
+  root = document.createElement("div");
+  contexts.value = { active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [], accounts: [{ id: "acc", user: { id: "me", name: "Ana" }, orgs: [{ id: "org", name: "Org", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role: "member", projects: [] }] }] }] } as never;
+  here.peopleOpen.value = true;
+  draw(FrameInbox);
+  await vi.waitFor(() => expect(dialog()).not.toBeNull());
+  act(() => { here.peopleOpen.value = false; render(null, root); });
+});
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   contexts.value = { active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [], accounts: [{ id: "acc", user: { id: "me", name: "Ana" }, orgs: [{ id: "org", name: "Org", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role: "member", projects: [] }] }] }] } as never;
@@ -91,6 +106,12 @@ describe("the list", () => {
     expect(must(d.querySelector("h2")).textContent).toBe("Here now");
     expect([...d.querySelectorAll(".people-place")].map((e) => e.textContent)).toEqual(["In Terminal", "Sprint plan in Canvas", "Online"]);
     expect(["bo", "priya", "zed"].map((id) => [...row(id).querySelectorAll("button")].map((b) => b.getAttribute("aria-label")))).toEqual([["Follow Bo"], ["Go to Sprint plan", "Follow Priya"], []]);
+  });
+  it("says who follows this person", () => {
+    (here.followersHere as unknown as { value: { id: string; name: string }[] }).value = [{ id: "bo", name: "Bo" }];
+    openList();
+    expect(row("bo").querySelector(".people-place")?.textContent).toBe("Following you · In Terminal");
+    (here.followersHere as unknown as { value: unknown[] }).value = [];
   });
   it("goes there in one press, from the button, the row or Enter, and closes", () => {
     openList();
@@ -233,6 +254,39 @@ describe("asking them to come here", () => {
   });
 });
 
+describe("More", () => {
+  const more = () => button("More for your team");
+  const inside = () => [...must(dialog()).querySelectorAll(".people-more button")].map((b) => b.textContent);
+  it("holds the team's lists and dialogs, one press away", async () => {
+    openList();
+    expect([more().getAttribute("aria-expanded"), inside()]).toEqual(["false", []]);
+    act(() => more().click());
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Who to ask…", "Hand over your work…", "Going away…"]);
+    expect(document.activeElement?.textContent).toBe("Discussions");
+    press("Escape");
+    expect([dialog() !== null, inside(), document.activeElement === more()]).toEqual([true, [], true]);
+  });
+  it.each([["Discussions", () => discussionSheet.value?.mode === "list"], ["What changed", () => activitySheet.value !== null], ["Team shelf", () => shelfSheet.value !== null], ["Who to ask…", () => askSheet.value !== null], ["Hand over your work…", () => handSheet.value !== null], ["Going away…", () => awaySheet.value !== null]])("%s opens in the list's place", (name, up) => {
+    openList();
+    act(() => more().click());
+    act(() => must([...must(dialog()).querySelectorAll<HTMLButtonElement>(".people-more button")].find((b) => b.textContent === name)).click());
+    expect([dialog(), up()]).toEqual([null, true]);
+    act(() => { closeDiscussions(); closeActivity(); closeShelf(); closeAsk(); closeHand(); closeAway(); });
+  });
+  it("a person who may only look has no work to hand over, and choosing whom to ask puts More aside", () => {
+    openList();
+    const viewer = JSON.parse(JSON.stringify(contexts.value));
+    viewer.accounts[0].orgs[0].workspaces[0].role = "viewer";
+    act(() => { contexts.value = viewer; });
+    act(() => more().click());
+    expect(inside()).toEqual(["Discussions", "What changed", "Team shelf", "Who to ask…"]);
+    act(() => { joining.joinItem.value = { app: CANVAS.id, key: "plan", title: "Launch plan" } as never; joining.canAsk.value = [bo]; });
+    act(() => button("Ask to join you").click());
+    expect(must(dialog()).querySelector(".people-who")).toBeNull();
+  });
+});
+
 describe("without a top bar", () => {
   it("opens the list by itself", () => {
     draw(FrameInbox);
@@ -244,7 +298,7 @@ describe("without a top bar", () => {
 
 describe("the command bar", () => {
   it("lists the people with something that opens here, and stop while following", () => {
-    expect(PEOPLE_PALETTE_COMMANDS.map((c) => [c.title, c.available()])).toEqual([["Who is here", true], ["Set your status", true], ["Clear your status", false]]);
+    expect(PEOPLE_PALETTE_COMMANDS.map((c) => [c.title, c.available()])).toEqual([["Here now", true], ["Set your status", true], ["Clear your status", false]]);
     expect(peoplePaletteCommands().map((c) => c.title)).toEqual(["Go to Priya", "Follow Priya"]);
     here.follow(priya);
     expect(peoplePaletteCommands().map((c) => c.title)).toEqual(["Stop following Priya", "Go to Priya"]);

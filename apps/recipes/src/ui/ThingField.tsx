@@ -52,9 +52,9 @@ export function Closed({ label, shown, empty, icon, onClear, children }: { label
         <button ref={ref} id={id} type="button" class="inp mini-listbox" aria-haspopup="dialog" aria-expanded={at !== null} aria-labelledby={`${id}-l ${id}-v`} onClick={() => (at ? setAt(null) : open())}>
           <span class="tf-ic" aria-hidden="true"><Icon name={icon} size={14} /></span>
           <span id={`${id}-v`} class={shown ? "t" : "t tf-none"}>{shown || empty}</span>
-          <span class="mini-listbox-caret" aria-hidden="true"><Icon name="down" size={13} /></span>
+          <span class="mini-listbox-caret" aria-hidden="true"><Icon name="down" size={14} /></span>
         </button>
-        {onClear && <IconButton icon="x" size={13} label={`Clear ${label}`} onClick={() => { onClear(); ref.current?.focus(); }} />}
+        {onClear && <IconButton icon="x" size={14} label={`Clear ${label}`} onClick={() => { onClear(); ref.current?.focus(); }} />}
       </div>
       {at && <Popover role="dialog" modal x={at.x} y={at.y} width={at.width} label={empty} onClose={() => setAt(null)}><Panel>{children(() => { setAt(null); ref.current?.focus({ preventScroll: true }); })}</Panel></Popover>}
     </div>
@@ -71,7 +71,7 @@ function Panel({ children }: { children: ComponentChildren }) {
 /** `on`: whether it is the one chosen; absent on a row that only moves to another folder. */
 export const Row = ({ icon, title, sub, on, mark = on ? "check" : undefined, onClick }: { icon: string; title: string; sub?: string; on?: boolean; mark?: string; onClick: () => void }) => (
   <button type="button" class="tf-row" aria-pressed={on} onClick={onClick}>
-    <Icon name={icon} size={13} /><span class="tf-t">{title}</span>{sub && <span class="rc-sub">{sub}</span>}{mark && <Icon name={mark} size={13} />}
+    <Icon name={icon} size={14} /><span class="tf-t">{title}</span>{sub && <span class="rc-sub">{sub}</span>}{mark && <Icon name={mark} size={14} />}
   </button>
 );
 

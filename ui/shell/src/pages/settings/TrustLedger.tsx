@@ -77,7 +77,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { memo } from "preact/compat";
 import { useRowFill } from "../common/rowFill";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, csvForSaving, platformKind, textPx, useFocusScope } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, csvForSaving, platformKind, useFocusScope } from "@mini/kit";
 import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { openCore, openView, rulesTick } from "../../state";
@@ -187,7 +187,7 @@ export function useSaid(): [{ text: string; n: number }, (text: string) => void]
 
 /** The ledger's status line (a polite live region): each result once, drawn afresh each time it is said. */
 export function StatusLine({ said }: { said: { text: string; n: number } }) {
-  return <div role="status" class="tl-said" style={{ fontSize: textPx(12.5) }}>{said.text ? <span key={said.n}>{said.text}</span> : null}</div>;
+  return <div role="status" class="tl-said" style={{ fontSize: "var(--fs-sm)" }}>{said.text ? <span key={said.n}>{said.text}</span> : null}</div>;
 }
 
 /** Open the Agent's main view at a rewound run (view params `replay`); the Agent finds the run's chat and turn. */
@@ -1377,8 +1377,8 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       </div>
       <div class="tl-add-sentence" aria-live="polite">
         {current ? <>{current.sentence}{endsOn ? <span class="muted"> Ends {endsOn}.</span> : current.expiresAt === null ? <span class="muted"> It has no end.</span> : null}</>
-          : previewErr ? null : draft ? <span class="muted">Writing the sentence…</span>
-          : <span class="muted">{Object.keys(touched).length ? `Still needed: ${Object.values(problems).join(" ")}` : "Fill in the fields to see the permission as one sentence."}</span>}
+          : previewErr ? null : draft ? <span class="muted tl-add-hint">Writing the sentence…</span>
+          : <span class="muted tl-add-hint">{Object.keys(touched).length ? `Still needed: ${Object.values(problems).join(" ")}` : "Fill in the fields to see the permission as one sentence."}</span>}
       </div>
       {previewErr && <div class="tl-add-err" role="alert">{previewErr}</div>}
       {current && (

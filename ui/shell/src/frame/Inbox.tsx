@@ -1,5 +1,5 @@
 // The top-bar inbox: one button with the unread count, the panel of the team's Portal notifications. Beside it
-// stand the teammates who are here (PeopleHere.tsx). State is in state/inbox.ts, the rules in state/inboxLogic.ts; answering a row
+// stand the teammates who are here (PresenceStack.tsx). State is in state/inbox.ts, the rules in state/inboxLogic.ts; answering a row
 // where it is, InboxAnswer.tsx; snoozing and muting it, InboxMore.tsx; what is away, InboxSnoozed.tsx and InboxMuted.tsx, and what others have, InboxGiven.tsx.
 
 import { signal } from "@preact/signals";
@@ -20,13 +20,13 @@ import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
 import { openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
-import { InboxAnswer, InboxSaid, answerState, answerable } from "./InboxAnswer";
+import { InboxAnswer, InboxPicks, InboxSaid, answerState, answerable } from "./InboxAnswer";
 import { MoreButton, MoreChoices, closeMore, toggleMore } from "./InboxMore";
 import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
-import { FramePeopleHere, PresenceStack } from "./PeopleHere";
+import { FramePeopleHere, PresenceStack } from "./PresenceStack";
 import { wireJoinMe } from "../state/joinMe";
 import { wirePeopleHere } from "../state/peopleHere";
 import "./inbox.css";
@@ -265,6 +265,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
                         <div class="inbox-title" title={v.title}>{listed(v.title)}</div>
                         <InboxSaid it={v.item} said={v.said} fresh={v.unread} />
+                        <InboxPicks it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
                         <div class="inbox-foot">
                           <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.due && <><span class={v.due.late ? "inbox-late" : undefined}>{v.due.words}</span> · </>}{v.where} · {inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                           <InboxAnswer it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />

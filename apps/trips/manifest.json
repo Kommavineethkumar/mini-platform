@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -310,7 +310,7 @@
                     },
                     "open": {
                       "type": "boolean",
-                      "description": "On a shared trip, a booking that nobody made yet"
+                      "description": "A booking that nobody made yet"
                     },
                     "forYou": {
                       "type": "boolean",
@@ -345,6 +345,10 @@
                   "packed",
                   "total"
                 ]
+              },
+              "toBook": {
+                "type": "integer",
+                "description": "How many things the person still has to book"
               }
             },
             "required": [
@@ -389,7 +393,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -581,7 +585,7 @@
                       },
                       "open": {
                         "type": "boolean",
-                        "description": "On a shared trip, a booking that nobody made yet"
+                        "description": "A booking that nobody made yet"
                       },
                       "forYou": {
                         "type": "boolean",
@@ -593,6 +597,17 @@
                           "type": "string"
                         },
                         "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
+                      },
+                      "iSitOut": {
+                        "type": "boolean",
+                        "description": "On a shared trip, the user sits it out: it is on the plan for the others"
+                      },
+                      "sitOut": {
+                        "type": "array",
+                        "description": "On a shared trip, the teammates who sit it out",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -671,7 +686,7 @@
                 },
                 "open": {
                   "type": "boolean",
-                  "description": "On a shared trip, a booking that nobody made yet"
+                  "description": "A booking that nobody made yet"
                 },
                 "forYou": {
                   "type": "boolean",
@@ -683,6 +698,17 @@
                     "type": "string"
                   },
                   "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
+                },
+                "iSitOut": {
+                  "type": "boolean",
+                  "description": "On a shared trip, the user sits it out: it is on the plan for the others"
+                },
+                "sitOut": {
+                  "type": "array",
+                  "description": "On a shared trip, the teammates who sit it out",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -750,7 +776,7 @@
                 },
                 "open": {
                   "type": "boolean",
-                  "description": "On a shared trip, a booking that nobody made yet"
+                  "description": "A booking that nobody made yet"
                 },
                 "iWant": {
                   "type": "boolean",
@@ -871,7 +897,11 @@
                 },
                 "open": {
                   "type": "boolean",
-                  "description": "On a shared trip, whether nobody booked it yet"
+                  "description": "Whether it is still to book: nobody booked it yet"
+                },
+                "taker": {
+                  "type": "string",
+                  "description": "On a shared trip, who will book it while nobody did: an id from “people”"
                 },
                 "for": {
                   "type": "array",
@@ -1149,7 +1179,7 @@
     {
       "id": "trips.next.v1",
       "title": "Read the next trip",
-      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
+      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1640,7 +1670,7 @@
     {
       "id": "trips.duplicate.v1",
       "title": "Duplicate a trip",
-      "description": "Makes another trip with the same plan and packing list, nothing ticked and without the bookings. Use this for a trip the person makes again.",
+      "description": "Makes another trip with the same plan and packing list, nothing ticked. Of the bookings only what was still to book comes along. Use this for a trip the person makes again.",
       "input": {
         "type": "object",
         "properties": {
@@ -2183,7 +2213,7 @@
     {
       "id": "trips.booking.add.v1",
       "title": "Add a booking to a trip",
-      "description": "Keeps the details of a booking the person already has: flight, train, bus, car, stay or ticket, with times, code and address. It does not book anything. Give only what they gave you; leave out what you do not know.",
+      "description": "Keeps the details of a booking the person already has: flight, train, bus, car, stay or ticket, with times, code and address. Also notes something that is still to book, like “Hotel in Pisa”, with an empty “bookedBy”. It does not book anything. Give only what they gave you; leave out what you do not know.",
       "input": {
         "type": "object",
         "properties": {
@@ -2248,8 +2278,13 @@
           },
           "bookedBy": {
             "type": "string",
-            "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+            "description": "Empty when it is still to book. On a shared trip also who booked it, by their name, or “me”",
             "maxLength": 120
+          },
+          "willBook": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody"
           },
           "for": {
             "type": "array",
@@ -2339,7 +2374,11 @@
               },
               "open": {
                 "type": "boolean",
-                "description": "On a shared trip, whether nobody booked it yet"
+                "description": "Whether it is still to book: nobody booked it yet"
+              },
+              "taker": {
+                "type": "string",
+                "description": "On a shared trip, who will book it while nobody did: an id from “people”"
               },
               "for": {
                 "type": "array",
@@ -2394,7 +2433,7 @@
     {
       "id": "trips.booking.update.v1",
       "title": "Change a booking",
-      "description": "Changes the details kept of a booking. What you leave out stays as it is; an empty text takes it away. Nothing changes at the airline, hotel or shop.",
+      "description": "Changes the details kept of a booking. What you leave out stays as it is; an empty text takes it away. Also marks something still to book as booked, with “bookedBy” “me”. Nothing changes at the airline, hotel or shop.",
       "input": {
         "type": "object",
         "properties": {
@@ -2463,8 +2502,17 @@
           },
           "bookedBy": {
             "type": "string",
-            "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+            "description": "Who booked it: “me”, or on a shared trip a name. Empty when it is still to book",
             "maxLength": 120
+          },
+          "willBook": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody"
+          },
+          "instead": {
+            "type": "boolean",
+            "description": "With willBook: also when somebody else said that they will book it. Only when the person asks for that"
           },
           "for": {
             "type": "array",
@@ -2558,7 +2606,11 @@
               },
               "open": {
                 "type": "boolean",
-                "description": "On a shared trip, whether nobody booked it yet"
+                "description": "Whether it is still to book: nobody booked it yet"
+              },
+              "taker": {
+                "type": "string",
+                "description": "On a shared trip, who will book it while nobody did: an id from “people”"
               },
               "for": {
                 "type": "array",

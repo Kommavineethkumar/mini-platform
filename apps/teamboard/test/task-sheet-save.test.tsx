@@ -16,6 +16,7 @@ vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: {
 } }));
 
 const root = document.createElement("div");
+const menuRow = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === label);
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".mini-sheet button")]
   .find(b => b.textContent?.trim() === label);
 afterEach(() => { render(null, root); root.remove(); });
@@ -1102,18 +1103,13 @@ it("keeps edited shared Notes and the last shown base when the teammate updates 
   expect(root.textContent).toContain("A teammate changed notes.");
 });
 
-/** "Mark as decision" is a row of the task's More menu. */
-const markRow = async () => {
-  await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More task actions"]')).click());
-  return must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Mark as decision"));
-};
-
 it.each([false, true])("preserves the latest shared labels when toggling the Decision label before repaint: %s", async marked => {
   const fx = await sharedTitleFixture();
   const first = { ...fx.first, labels: marked ? ["Docs", "Decision"] : ["Docs"] };
   await fx.show(first);
   const input = must(root.querySelector<HTMLInputElement>("#ts-labels"));
-  const decision = marked ? must(button("Unmark decision")) : await markRow();
+  await act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="More task actions"]')).click());
+  const decision = must(menuRow(marked ? "Unmark decision" : "Mark as decision"));
   const wanted = marked ? ["Docs", "Release team"] : ["Docs", "Release team", "Decision"];
   await act(() => {
     editTaskText(input, marked ? "Docs, Release team, Decision" : "Docs, Release team");
@@ -1132,15 +1128,17 @@ it("waits for the labels input method before staging a Decision label", async ()
   const first = { ...fx.first, labels: ["Docs"] };
   await fx.show(first);
   const input = must(root.querySelector<HTMLInputElement>("#ts-labels"));
-  const mark = await markRow();
+  const openMenu = () => act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="More task actions"]')).click());
+  await openMenu();
+  const mark = must(menuRow("Mark as decision"));
   await act(() => {
     input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
     editTaskText(input, "Docs, 候補");
     mark.click();
   });
   expect(input.value).toBe("Docs, 候補");
-  const again = await markRow();
-  expect(again.disabled).toBe(true);
+  await openMenu();
+  expect(must(menuRow("Mark as decision")).disabled).toBe(true);
   expect(must(button("Save")).disabled).toBe(true);
   expect(fx.updateTask).not.toHaveBeenCalled();
 
@@ -1148,7 +1146,7 @@ it("waits for the labels input method before staging a Decision label", async ()
     input.value = "Docs, 設計";
     input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
   });
-  await act(async () => again.click());
+  await act(() => must(menuRow("Mark as decision")).click());
   expect(input.value).toBe("Docs, 設計, Decision");
   await act(async () => must(button("Save")).click());
   expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { labels: ["Docs", "設計", "Decision"], base: first });

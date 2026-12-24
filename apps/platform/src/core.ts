@@ -1,4 +1,6 @@
 // Pure rules for the Platform tools worker: what an agent may ask for, and how answers are cut to size. No I/O.
+import { dayKept, readDays, readRepeats, wallAt, type InZone, type Repeats } from "@mini/types/reminderDays";
+import { canonicalZone } from "@mini/types/zones";
 
 export const COMMANDS = ["git", "node", "npm", "pnpm", "python3", "cargo", "make", "ls", "cat", "grep", "rg", "wc", "head", "tail", "date", "uname", "which"] as const;
 /** Longest text one shorten call takes, as the host's condense capability sets it. */
@@ -159,8 +161,8 @@ export function reminderId(id: unknown, now: number): string {
   return id;
 }
 
-/** The schedule a reminder asks for: exactly one of `every` ("15m", "2h", "1d") or `daily` ("HH:MM"). */
-export function reminderWhen(input: { every?: unknown; daily?: unknown; tzOffsetMinutes?: unknown }): { every?: string; daily?: string; tzOffsetMinutes?: number } {
+/** The schedule a reminder asks for: exactly one of `every` ("15m", "2h", "1d") or `daily` ("HH:MM"), which `days` may narrow. */
+export function reminderWhen(input: { every?: unknown; daily?: unknown; days?: unknown; tzOffsetMinutes?: unknown }): { every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number } {
   const hasEvery = input.every != null && input.every !== "", hasDaily = input.daily != null && input.daily !== "";
   if (hasEvery === hasDaily) throw invalid('Say when: every (like "30m" or "2h"), daily (a time like "09:00") or at (a date and time), only one of them.');
   const out: ReturnType<typeof reminderWhen> = {};
@@ -170,6 +172,12 @@ export function reminderWhen(input: { every?: unknown; daily?: unknown; tzOffset
   } else {
     if (typeof input.daily !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.daily)) throw invalid('daily is a 24-hour time such as "09:00".');
     out.daily = input.daily;
+  }
+  if (input.days != null) {
+    if (!Array.isArray(input.days) || !input.days.length || !input.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) throw invalid("days are whole numbers from 0 (Sunday) to 6 (Saturday), such as [1, 4] for Monday and Thursday.");
+    if (!hasDaily) throw invalid("days go with daily, the time on those days.");
+    const days = readDays(input.days);
+    if (days) out.days = days;
   }
   if (input.tzOffsetMinutes != null) {
     const tz = Number(input.tzOffsetMinutes);
@@ -192,6 +200,20 @@ export function reminderAt(at: unknown, now: number): number | null {
   if (t <= now - MINUTE_MS) throw invalid("That time has already passed. Pick a later one.");
   if (t > now + 366 * 24 * 60 * MINUTE_MS) throw invalid("Pick a time within a year.");
   return t;
+}
+/** How a reminder for a moment comes again: by the month or the year, on which day of the month, at which minute of the day, and where. */
+export interface Again { repeats: Repeats; day: number; minute: number; zone: InZone }
+export function reminderAgain(input: { at?: unknown; repeats?: unknown; day?: unknown; timeZone?: unknown }, at: number | null): Again | null {
+  if (input.repeats == null || input.repeats === "") return null;
+  const repeats = readRepeats(input.repeats);
+  if (!repeats) throw invalid('repeats is "month" or "year".');
+  if (at === null || typeof input.at !== "string") throw invalid("repeats goes with at, the first time it shows.");
+  if (input.day != null && !(Number.isInteger(input.day) && Number(input.day) >= 1 && Number(input.day) <= 31)) throw invalid("day is a day of the month, from 1 to 31.");
+  const named = input.timeZone == null || input.timeZone === "" ? undefined : typeof input.timeZone === "string" ? canonicalZone(input.timeZone) : null;
+  if (named === null) throw invalid('timeZone is a time zone such as "Asia/Kolkata".');
+  const [, sign, h, m] = /([+-])(\d{2}):(\d{2})$/.exec(input.at) ?? [];
+  const zone = named ?? (sign ? (Number(h) * 60 + Number(m)) * (sign === "-" ? -1 : 1) : 0), wall = wallAt(at, zone);
+  return { repeats, day: dayKept(wall, input.day == null ? undefined : Number(input.day)), minute: wall.minute, zone };
 }
 /** How many minutes the timer waits: to the moment itself, or as far towards it as one wait goes. The host counts from the start of this minute. */
 export const reminderWait = (at: number, now: number): number => Math.max(1, Math.min(ONCE_MAX_MINUTES, Math.ceil(at / MINUTE_MS) - Math.floor(now / MINUTE_MS)));

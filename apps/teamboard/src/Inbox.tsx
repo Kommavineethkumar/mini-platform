@@ -629,7 +629,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         {brief && convs.length > 0
           ? <TriageSum t={triage} />
           : <span class="grow" />}
-        <Button size="sm" kind="ghost" icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })}>Board</Button>
+        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
         {!nothingYet && <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>}
       </div>
       <search class="tb-in-tools" hidden={nothingYet && !q}>
@@ -640,7 +640,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           {!brief && (draftRows.size > 0 || draftsOnly) && <Button size="sm" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
         </div>
         {brief && convs.length > 0 && <TriageTabs t={triage} value={attention} unread={convs.length ? triage.inside.filter(c => unreadOf(c, me) > 0).length : 0} drafts={draftRows.size} onChange={setAttention} />}
-        {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
+        {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
@@ -680,7 +680,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
                     <span class="tb-in-top">
                       <span class="tb-in-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
                       {localDraft && <Badge>Draft</Badge>}
-                      {remote && <Icon name="globe" size={11} color="var(--muted)" />}
+                      {remote && <Icon name="globe" size={12} color="var(--muted)" />}
                       {archiveTime
                         ? <time class="tb-in-time num" dateTime={archiveTime.iso} title={archiveTime.exact}>{archiveTime.label}</time>
                         : <span class="tb-in-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>}
@@ -1252,8 +1252,8 @@ function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipien
           return (
             <span key={c.address} class="tb-in-chip" title={c.address}>
               {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
-              <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`}
-                disabled={disabled} onClick={event => remove(event, c.address)}><Icon name="x" size={11} /></button>
+              <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`} title={`Remove ${c.label}`}
+                disabled={disabled} onClick={event => remove(event, c.address)}><Icon name="x" size={12} /></button>
             </span>
           );
         })}
@@ -1378,7 +1378,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const scope = !inOrganisation(ctx) ? undefined
     : bare(ctx.project) ? { kind: "project" as const, id: bare(ctx.project) }
     : bare(ctx.workspace) ? { kind: "workspace" as const, id: bare(ctx.workspace) } : undefined;
-  const outsideHint = directory.outside ? "To reach someone in another organisation, paste the full address they gave you." : scope ? "Only people in your organisation can be reached from here." : "Only you and your bots can be reached from here.";
+  const outsideHint = directory.outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${directory.orgName.charAt(0).toUpperCase()}${directory.orgName.slice(1)} does not send mail to other organisations, so only people here can be reached.`;
 
   const canOpen = (sent: SentMail) => visible.current && sentReceipt.current === sent &&
     sent.visit === visit.current && sent.context === contextKey();
@@ -1453,7 +1453,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
         <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
-          <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
+          <Segmented<ConversationKind> kind="choice" label="Kind" value={kind} onChange={(k) => {
             if (submitting.current || discardReview.current) return;
             if (k !== "channel" && titleComposition.current) {
               setTitleComposition(false);

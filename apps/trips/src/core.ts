@@ -42,8 +42,8 @@ export interface Trip {
   places?: string; note?: string;
   team?: TripTeam;
 }
-/** Without a day it is an idea. On a shared trip, `by`: who added it, and `wants`: who wants to do it. */
-export interface PlanItem { id: string; text: string; day?: string; time?: string; note?: string; by?: Teammate; wants?: Teammate[] }
+/** Without a day it is an idea. On a shared trip, `by`: who added it, `wants`: who wants to do it, and `out`: who of those who go sits it out. */
+export interface PlanItem { id: string; text: string; day?: string; time?: string; note?: string; by?: Teammate; wants?: Teammate[]; out?: Teammate[] }
 
 export const BOOKING_TYPES = ["flight", "train", "bus", "car", "stay", "ticket", "other"] as const;
 export type BookingType = (typeof BOOKING_TYPES)[number];
@@ -59,8 +59,8 @@ export interface Booking {
   mine?: true | "code" | "phone";
   /** On a shared trip: who booked it. Left out: whoever added it. */
   who?: Teammate;
-  /** On a shared trip: nobody booked it yet. */
-  open?: true;
+  /** Nobody booked it yet. On a shared trip, `taker`: who will do it (toBook.ts). */
+  open?: true; taker?: Teammate;
   /** On a shared trip: who it is for. Left out: everyone who goes. */
   for?: Teammate[];
 }
@@ -110,7 +110,7 @@ export function readTrip(v: unknown): Trip | null {
 const readMates = (v: unknown): Teammate[] | undefined => { const all = (Array.isArray(v) ? v : []).flatMap((w) => readTeammate(w) ?? []); return all.length ? all : undefined; };
 const readItems = (v: unknown): PlanItem[] => each(v, (o, id) => {
   const words = text(o.text);
-  return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note), by: readTeammate(o.by), wants: readMates(o.wants) }) } : null;
+  return words ? { id, text: words, ...some({ day: day(o.day), time: time(o.time), note: text(o.note), by: readTeammate(o.by), wants: readMates(o.wants), out: readMates(o.out) }) } : null;
 });
 const isType = (v: unknown): v is BookingType => (BOOKING_TYPES as readonly unknown[]).includes(v);
 const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
@@ -122,13 +122,17 @@ const readBookings = (v: unknown): Booking[] => each(v, (o, id) => {
     ...some({ from, fromTime: from && time(o.fromTime), to: from && to && to > from ? to : undefined, toTime: from && time(o.toTime) }),
     ...some({ code: text(o.code), place: text(o.place), phone: text(o.phone), note: text(o.note) }),
     ...some({ by: readTeammate(o.by), keeper: readTeammate(o.keeper), mine: o.mine === true || o.mine === "code" || o.mine === "phone" ? o.mine : undefined }),
-    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, for: readMates(o.for) }),
+    ...some({ who: o.open === true ? undefined : readTeammate(o.who), open: o.open === true ? (true as const) : undefined, taker: o.open === true ? readTeammate(o.taker) : undefined, for: readMates(o.for) }),
   };
 });
 /** Whether a booking is for `self`: on a shared trip, some are only for others. */
 export const isFor = (b: Pick<Booking, "for">, self: string | undefined): boolean => !self || !b.for || b.for.some((p) => p.id === self);
-/** What of a trip is this person's to know of when it comes near: without what is only for others. */
-export const forSelf = (c: Contents, self: string | undefined): Contents => (c.bookings.every((b) => isFor(b, self)) ? c : { ...c, bookings: c.bookings.filter((b) => isFor(b, self)) });
+/** Whether `self` sits something on the plan out. What they said is about the thing, so it stays with it on another day. As an idea there
+ *  is nothing to sit out: it is quiet there, and counts again once the thing is back on a day. */
+export const sitsOut = (p: Pick<PlanItem, "day" | "out">, self: string | undefined): boolean => !!self && !!p.day && !!p.out?.some((w) => w.id === self);
+/** What of a trip is this person's to know of when it comes near: without what is only for others, and what they sit out. */
+export const forSelf = (c: Contents, self: string | undefined): Contents =>
+  c.bookings.every((b) => isFor(b, self)) && !c.plan.some((p) => sitsOut(p, self)) ? c : { ...c, bookings: c.bookings.filter((b) => isFor(b, self)), plan: c.plan.filter((p) => !sitsOut(p, self)) };
 const amountOf = (v: unknown): number => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : 1);
 const readPacking = (v: unknown): PackItem[] => each(v, (o, id) => {
   const name = text(o.name);
@@ -274,7 +278,7 @@ export function withPlan(base: PlanItem, f: PlanFields): PlanItem {
 }
 
 /** What a person does not type into a booking. */
-type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "for";
+type NotTyped = "id" | "by" | "keeper" | "mine" | "who" | "open" | "taker" | "for";
 export type BookingFields = { [K in Exclude<keyof Booking, NotTyped>]?: unknown };
 export function withBooking(base: Booking, f: BookingFields): Booking {
   const next: Booking = { ...base };
@@ -361,7 +365,7 @@ export function full(c: Contents): Contents {
   return c;
 }
 
-/** The trip once more, from `from` on: its plan day for day and its packing list with nothing ticked, but no bookings. */
+/** The trip once more, from `from` on: its plan day for day, its packing list with nothing ticked, and of its bookings only what was still to book, with nobody on it. */
 export function duplicate(trip: Trip, c: Contents, id: string, name: string, from: string, newId: (n: number) => string): { trip: Trip; contents: Contents } {
   const by = trip.from && from ? daysBetween(trip.from, from) : null;
   const copy: Trip = { v: 1, id, name, ...some({ places: trip.places, note: trip.note }) };
@@ -369,8 +373,11 @@ export function duplicate(trip: Trip, c: Contents, id: string, name: string, fro
   let n = 0;
   // Without a first day there is no day to put a plan item on: in the order of the plan, they become ideas.
   const plan = (by === null ? [...c.plan].sort((a, b) => (`${a.day ?? "9"} ${a.time ?? "99"}` < `${b.day ?? "9"} ${b.time ?? "99"}` ? -1 : 1)) : c.plan)
-    .map(({ day: on, by: _by, wants: _wants, ...rest }): PlanItem => ({ ...rest, id: newId(n++), ...(on && by !== null ? { day: addDays(on, by) } : {}) }));
-  return { trip: copy, contents: { ...emptyContents(), plan, packing: [...c.packing, ...keptOf(c.bring, trip.team?.self.id)].slice(0, PACKING_MAX).map((p) => ({ ...p, id: newId(n++), packed: false })) } };
+    .map(({ day: on, by: _by, wants: _wants, out: _out, ...rest }): PlanItem => ({ ...rest, id: newId(n++), ...(on && by !== null ? { day: addDays(on, by) } : {}) }));
+  const bookings = c.bookings.filter((b) => b.open).map(({ type, title, from: start, to, fromTime, toTime, place, note }): Booking => ({
+    id: newId(n++), type, title, ...some({ place, note }), ...(start && by !== null ? some({ from: addDays(start, by), fromTime, to: to && addDays(to, by), toTime }) : {}), open: true,
+  }));
+  return { trip: copy, contents: { ...emptyContents(), plan, bookings, packing: [...c.packing, ...keptOf(c.bring, trip.team?.self.id)].slice(0, PACKING_MAX).map((p) => ({ ...p, id: newId(n++), packed: false })) } };
 }
 
 // ---------------------------------------------------------------- trips as every place shows them

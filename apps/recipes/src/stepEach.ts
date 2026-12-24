@@ -151,6 +151,8 @@ function looksAt(value: string, inputs: Named): { step: number } | { name: strin
   return { name: inputs.find((i) => i.name === path)?.label || path || value };
 }
 
+/** The step (0-based) whose yes or no this looks at (a question to the person, question.ts), or undefined. */
+const yesOf = (value: string): number | undefined => { const m = /^steps\.(\d{1,2})\.output\.yes$/.exec(wholePath(value) ?? ""); return m ? Number(m[1]) : undefined; };
 /** Does a condition look at one thing a step says ("changed", a note), rather than at what it found: a list, a count, a text? */
 function saysSo(value: string): boolean {
   const field = (wholePath(value) ?? "").split(".").slice(3).pop();
@@ -159,6 +161,8 @@ function saysSo(value: string): boolean {
 
 /** "only if step 1 found something", as part of a step's line. With `at` (the step's index), one about the step just before is "only if there are any". */
 export function whenWords(w: StepWhen, inputs: Named = [], at?: number): string {
+  const yes = yesOf(w.value);
+  if (yes !== undefined && (w.is === "some" || w.is === "none")) return `only if you answered ${w.is === "some" ? "yes" : "no"} to step ${yes + 1}`;
   const l = looksAt(w.value, inputs);
   const than = String(w.than ?? 0);
   if ("name" in l) {
@@ -172,6 +176,8 @@ export function whenWords(w: StepWhen, inputs: Named = [], at?: number): string 
 
 /** What was there instead, for a step that was left out (or, `fits`, why it runs): "step 1 found nothing". */
 export function whenFound(w: StepWhen, value: unknown, inputs: Named = []): string {
+  const yes = yesOf(w.value);
+  if (yes !== undefined && typeof value === "boolean") return `you answered ${value ? "yes" : "no"} to step ${yes + 1}`;
   const l = looksAt(w.value, inputs);
   const n = w.is === "above" || w.is === "below" ? amount(value) : undefined;
   if ("name" in l) return `“${l.name}” is ${n !== undefined ? n : some(value) ? "filled in" : "empty"}`;

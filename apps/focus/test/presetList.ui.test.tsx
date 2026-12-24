@@ -26,7 +26,7 @@ it("takes a saved length off, and Undo puts it back where it stood and picked as
   await press("40m, Wrting");
   expect(button("Start 40m focus")).toBeDefined();
   await press("Remove Wrting, 40 minutes");
-  expect(chips()).toEqual(["25m", "90m"]);
+  expect(chips()).toEqual(["25m", "90m", "Other"]);
   expect(host.store().get(KEY)).toEqual([SAVED[0], SAVED[2]]);
   expect(button("Start 25m focus")).toBeDefined();
   expect(root.querySelector("[aria-live]")?.textContent).toBe("Wrting removed.");

@@ -135,7 +135,7 @@ async function personalRoom(sdk, workspace) {
 // ---- in-frame instrumentation (runs inside the Canvas app frame)
 function installProbe() {
   if (window.__perf) return true;
-  const canvas = document.querySelector("canvas[role=img]");
+  const canvas = document.querySelector("canvas[role=application]");
   if (!canvas) return false;
   const P = (window.__perf = { origRaf: window.requestAnimationFrame.bind(window), rec: null, count: null, inPaint: false });
   const origGet = canvas.getContext.bind(canvas);
@@ -283,21 +283,21 @@ try {
   await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Canvas", exact: true }).click({ timeout: 15000 });
   const frame = () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${APP}/`)).at(-1);
   await until("the Canvas frame", () => frame(), 30000);
-  await frame().waitForSelector("canvas[role=img]", { timeout: 20000 });
-  const label = () => frame().getAttribute("canvas[role=img]", "aria-label");
+  await frame().waitForSelector("canvas[role=application]", { timeout: 20000 });
+  const label = () => frame().getAttribute("canvas[role=application]", "aria-label");
   await until(`the canvas to say ${N} shapes`, async () => new RegExp(`with ${N} shapes`).test((await label()) ?? ""), 30000, 200);
   await sleep(1500); // fonts, palette, first paint
   must(await frame().evaluate(installProbe), "probe: no canvas in the frame");
   const f = frame();
   const env = await f.evaluate(() => {
-    const c = document.querySelector("canvas[role=img]");
+    const c = document.querySelector("canvas[role=application]");
     let gpu = null;
     try { const gl = document.createElement("canvas").getContext("webgl"); const ext = gl.getExtension("WEBGL_debug_renderer_info"); gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); } catch { /* none */ }
     return { dpr: devicePixelRatio, stage: { w: c.clientWidth, h: c.clientHeight }, backing: { w: c.width, h: c.height }, gpu, ua: navigator.userAgent, capNote: document.querySelector(".cap-note")?.textContent ?? null };
   });
   metrics.meta.browser = { executable: CHROME, version: browser.version(), headless: !HEADED, ...env };
   say(`browser ${browser.version()} ${HEADED ? "headed" : "headless"} dpr ${env.dpr} stage ${env.stage.w}x${env.stage.h} gpu ${env.gpu}`);
-  const box = await (await f.$("canvas[role=img]")).boundingBox();
+  const box = await (await f.$("canvas[role=application]")).boundingBox();
   const run = async (fn) => { await f.evaluate(() => window.__perf.start()); const extra = await fn(); const raw = await f.evaluate(() => window.__perf.stop()); return { raw, extra }; };
   const zoomText = async () => (await f.getByRole("button", { name: /Zoom to fit/ }).getAttribute("aria-label")) ?? "";
 

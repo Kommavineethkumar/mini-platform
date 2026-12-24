@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.42.0",
+  "version": "1.45.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2904,6 +2904,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.readAloud.v1",
+      "title": "Read this page aloud",
+      "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Reads this page aloud in Voice" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.backToPin.v1",
       "title": "Back to the pinned page",
       "description": "Takes the front pinned tab back to the page it was pinned on. A tab that is not pinned, or is already there, is refused. Only a person can run this, from the command bar.",
@@ -3927,7 +3947,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",
@@ -4212,6 +4232,13 @@
       "default": false
     },
     {
+      "key": "labsPageCalls",
+      "type": "boolean",
+      "title": "Labs: See what a page asks its server for",
+      "description": "Lists the calls a page makes while the list is open, with the ones that failed or were slow in plain words. Watch what one press causes, open a call in Tests, or copy it for a bug report. Headers and what was sent are not known. Nothing is kept or sent, and agents get nothing new. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPlayer",
       "type": "boolean",
       "title": "Labs: Controls for what's playing",
@@ -4237,6 +4264,13 @@
       "type": "boolean",
       "title": "Labs: Compare pages",
       "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageLinks",
+      "type": "boolean",
+      "title": "Labs: What links to this page",
+      "description": "On a web page, the bar shows how many of your notes, tasks, events, boards and other things in Mini link to it, and opens each one. Mini compares on this computer, so neither the page nor any app is told what you are looking at. Private tabs and the Agent's tabs show nothing. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4274,6 +4308,13 @@
         "about",
         "item"
       ]
+    }
+  ],
+  "consumes": [
+    {
+      "id": "editor.saved",
+      "range": "^1.0.0",
+      "optional": true
     }
   ]
 }

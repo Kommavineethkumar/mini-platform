@@ -8,8 +8,6 @@ import { MINUTE, addDays, atMinute, dayFromKey, dayKey, spanInDay, startOfDay, t
 export const OVERLAY_SOURCES = ["board", "focus", "capital", "notes"] as const;
 export type OverlaySource = (typeof OVERLAY_SOURCES)[number];
 export const OVERLAY_LABEL: Record<OverlaySource, string> = { board: "Tasks due", focus: "Focus sessions", capital: "Capital hours", notes: "To-dos from Notes" };
-/** The row of the More menu that shows or hides a source. */
-export const OVERLAY_SHOW: Record<OverlaySource, string> = { board: "Show tasks due", focus: "Show focus sessions", capital: "Show Capital hours", notes: "Show to-dos from Notes" };
 export const OVERLAY_ICON: Record<OverlaySource, string> = { board: "kanban", focus: "clock", capital: "chart", notes: "note" };
 /** The words for the app an item comes from, as a person says them. */
 export const OVERLAY_APP: Record<OverlaySource, string> = { board: "Board", focus: "Focus", capital: "Capital", notes: "Notes" };

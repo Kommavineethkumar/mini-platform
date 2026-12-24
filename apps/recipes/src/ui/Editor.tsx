@@ -3,9 +3,10 @@
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
+import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, stepAllowed, appInfo, setAllowedAction, validateRecipe } from "../core";
 import { followersOf, goneWords, renamedWords } from "../chain";
 import { EarlierVersions } from "./EarlierVersions";
+import { QUESTION, QuestionError, cleanQuestion } from "../question";
 import { UNDO } from "../recentlyDeleted";
 import { KEPT_DAYS } from "../undo";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
@@ -190,7 +191,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   const known = useMemo(() => [...actions.filter((a) => !own.some((o) => o.id === a.id)), ...own], [actions, own]);
   const byApp = useMemo(() => {
     const m = new Map<string, ActionInfo[]>();
-    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own]) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
+    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own.filter((o) => o.id !== QUESTION)]) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
     return [...m.entries()];
   }, [actions]);
   const patterns = picked.filter((p) => p.endsWith(".*") || !actions.some((a) => a.id === p) && !own.some((o) => o.id === p));
@@ -215,7 +216,11 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
         return { action: BOT_TRIGGER, input: { botId: s.bot.botId, ...(s.bot.botTitle ? { botTitle: s.bot.botTitle } : {}), event: s.bot.event.trim() || STEP_EVENT, ...(Object.keys(payload).length ? { payload } : {}) }, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.when ? { when: s.when } : {}) };
       }
       const input = inputOf(s, i, stepWords);
-      if (!allowed(picked, s.action)) throw new StepError(i, undefined, `${stepAt(i, stepWords.steps[i])}: tick this action under “Actions it may use” first.`);
+      if (s.action === QUESTION) {
+        try { cleanQuestion(input, i); } catch (e) { throw e instanceof QuestionError ? new StepError(i, e.key, e.message, { key: e.key, text: e.message }) : e; }
+        return { action: QUESTION, input, ...(s.when ? { when: s.when } : {}) };
+      }
+      if (!stepAllowed(picked, s.action)) throw new StepError(i, undefined, `${stepAt(i, stepWords.steps[i])}: tick this action under “Actions it may use” first.`);
       return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each?.trim() ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}) };
     });
     const made = validateRecipe({
@@ -291,7 +296,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
       <PromptRefs prompt={prompt} words={stepWords} />
       <div>
         <div class="lbl">What it may do</div>
-        <Segmented<Mode> label="What it may do" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
+        <Segmented<Mode> kind="choice" label="What it may do" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
@@ -337,12 +342,12 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
         </div>
 
         <div class="rc-group" ref={list.box}>
-          <div class="rc-steps-head"><span class="cap">Steps (run first, in order)</span><span data-add><Button size="sm" icon="agent" onClick={() => list.add({ action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } })} disabled={steps.length >= 10}>Add Bot trigger</Button><Button size="sm" icon="plus" onClick={() => list.add({ action: stepActions[0] ?? "", label: "", input: "{}" })} disabled={!stepActions.length || steps.length >= 10}>Add step</Button></span></div>
+          <div class="rc-steps-head"><span class="cap">Steps (run first, in order)</span><span data-add><Button size="sm" icon="agent" onClick={() => list.add({ action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } })} disabled={steps.length >= 10}>Add Bot trigger</Button><Button size="sm" icon="hand" onClick={() => list.add({ action: QUESTION, label: "", input: JSON.stringify({ question: "", kind: "words" }) })} disabled={steps.length >= 10}>Add question</Button><Button size="sm" icon="plus" onClick={() => list.add({ action: stepActions[0] ?? "", label: "", input: "{}" })} disabled={!stepActions.length || steps.length >= 10}>Add step</Button></span></div>
           {steps.length === 0 && <div class="rc-sub">{stepActions.length ? "No steps: the agent does everything." : "Pick actions above to add steps."}</div>}
           {steps.map((s, n) => (
             <StepCard key={list.keys[n]} list={list} at={n} words={stepWords} actions={known} choices={stepActions} title={actionTitle} inputs={inputs} error={stepError?.at === n ? stepError : undefined}>
-              {failLab && <StepFail n={n + 1} action={s.action} actions={known} value={s.onFail} onChange={(onFail) => list.patch(list.keys[n] ?? "", { onFail })} />}
-              <StepMore n={n + 1} steps={steps} inputs={inputs} actions={known} bot={!!s.bot} onChange={(patch) => list.patch(list.keys[n] ?? "", patch)} />
+              {failLab && s.action !== QUESTION && <StepFail n={n + 1} action={s.action} actions={known} value={s.onFail} onChange={(onFail) => list.patch(list.keys[n] ?? "", { onFail })} />}
+              <StepMore n={n + 1} steps={steps} inputs={inputs} actions={known} bot={!!s.bot || s.action === QUESTION} onChange={(patch) => list.patch(list.keys[n] ?? "", patch)} />
             </StepCard>
           ))}
           <div class="sr-only" role="status">{list.said}</div>

@@ -99,7 +99,7 @@ export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?:
   }, [showAll]);
   const chip = (a: RemoteAppDescriptor, i: number) => (
     <button type="button" role="option" tabIndex={stop(lead + i)} aria-selected={a.id === current && !ctl.target.following} class={`chip app-chip${a.id === current ? " on" : ""}`} onClick={() => pick(a.id)}>
-      <AppGlyph app={a} size={14} via={ctl.via} />{a.name}
+      <AppGlyph app={a} size={14} via={ctl.via} /><span class="chip-name">{a.name}</span>
     </button>
   );
   return (
@@ -167,7 +167,7 @@ const scrubKey = (it: ScrubItem) => (it.kind === "topbar" ? `tb:${it.entry.topba
 const scrubTitle = (it: ScrubItem) => (it.kind === "topbar" ? it.entry.topbar.title : it.action.title);
 const scrubDanger = (it: ScrubItem) => (it.kind === "topbar" ? it.entry.action : it.action)?.sideEffect === "destructive";
 const scrubIcon = (it: ScrubItem) =>
-  it.kind === "topbar" ? it.entry.topbar.icon : it.kind === "pin" ? "star" : it.kind === "input" ? "edit" : it.action.sideEffect === "destructive" ? "trash" : "zap";
+  it.kind === "topbar" ? it.entry.topbar.icon : it.kind === "pin" ? "pin" : it.kind === "input" ? "edit" : it.action.sideEffect === "destructive" ? "trash" : "zap";
 
 /** Press one of the bar's actions, from the scrubber or from More. */
 function pressScrub(ctl: RemoteCtl, app: RemoteAppDescriptor, it: ScrubItem) {
@@ -270,7 +270,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   if (strip && ctl.sheet) {
     return (
       <div class="tb sub" role="toolbar" aria-label="Run action" onKeyDown={(e) => { if (e.key === "Escape") ctl.setSheet(null); }}>
-        <button type="button" class="tb-btn icon close" aria-label="Close" onClick={() => ctl.setSheet(null)}><Icon name="x" size={14} /></button>
+        <button type="button" class="tb-btn icon close" aria-label="Close" title="Close" onClick={() => ctl.setSheet(null)}><Icon name="x" size={14} /></button>
         <ActionSheet ctl={ctl} req={ctl.sheet} compact />
       </div>
     );
@@ -278,7 +278,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   if (strip && open && (open !== "more" || moreOpen)) {
     return (
       <div class="tb sub" role="toolbar" aria-label={open === "apps" ? "Choose an app" : open === "needs" ? "Needs you" : open === "more" ? "More" : "Top bar"} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
-        <button type="button" class="tb-btn icon close" aria-label="Close" onClick={close}><Icon name="x" size={14} /></button>
+        <button type="button" class="tb-btn icon close" aria-label="Close" title="Close" onClick={close}><Icon name="x" size={14} /></button>
         {open === "more" ? (
           <div class="tb-scrub tb-menu" role="menu" aria-label="More" onKeyDown={stripKeys}>{menu}</div>
         ) : (
@@ -301,7 +301,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
           <button type="button" class="tb-pill app-pill" data-opens="apps" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
             <AppGlyph app={app} size={16} via={ctl.via} />
             <span class="app-name">{app?.name ?? "No app"}</span>
-            <Icon name="down" size={11} />
+            <Icon name="down" size={12} />
           </button>
           {/* Following is how it starts and how it mostly is, so it is on the bar only when it is off, or when it could be another
               device's app that is followed; More has the way to stay on an app. */}
@@ -324,7 +324,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 
         <div class="tb-right">
           {showAlerts && (
-            <button type="button" class={`tb-pill alerts${dnd.enabled ? " dnd" : ""}`} data-opens="topbar" data-mini-region="bar/alerts" data-mini-region-label="Top-bar alerts" data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
+            <button type="button" class={`tb-pill alerts${dnd.enabled ? " dnd" : ""}`} data-opens="topbar" data-mini-region="bar/alerts" data-mini-region-label="Top-bar alerts" data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} title={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
               <Icon name={dnd.enabled ? "eyeoff" : presenting ? "eye" : "bell"} size={14} />
               {alerts > 0 && <span class="num">{alerts}</span>}
             </button>
@@ -372,7 +372,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
       {live && !named && (
         <span class={`live live-${live.kind}`} style={{ "--tint": live.tint ? `var(--${live.tint === "warn" ? "warn-ink" : live.tint})` : undefined } as never}>
           <button type="button" class="tb-btn live-main" onClick={() => (live.activity ? void ctl.send({ op: "activity_open", key: live.activity.key }, "live") : void focusOnDesktop(ctl, app.id, undefined, ctl.target.source === "relay" ? "relay" : undefined))}>
-            <Icon name={live.icon} size={13} /><span>{live.text}</span>
+            <Icon name={live.icon} size={14} /><span>{live.text}</span>
             {live.endsAt && <span class="num">{fmtCountdown(live.endsAt - now)}</span>}
             {typeof live.progress === "number" && <span class="mini-bar"><span style={{ width: `${Math.round(live.progress * 100)}%` }} /></span>}
           </button>
@@ -392,11 +392,11 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
       {shown.map((it) => it.kind === "topbar" ? (
         <button key={scrubKey(it)} type="button" data-opens={`act:${scrubKey(it)}`} class={`tb-btn act topbar${it.entry.topbar.hidden ? " hidden-tb" : ""}`} title={it.entry.topbar.shortcut ? `${it.entry.topbar.title} (${it.entry.topbar.shortcut})` : it.entry.topbar.title}
           onClick={() => pressScrub(ctl, app, it)}>
-          <FeedbackIcon state={fb(scrubKey(it))} icon={scrubIcon(it)} size={13} /><span>{it.entry.topbar.title}</span>
+          <FeedbackIcon state={fb(scrubKey(it))} icon={scrubIcon(it)} size={14} /><span>{it.entry.topbar.title}</span>
         </button>
       ) : (
         <button key={scrubKey(it)} type="button" data-opens={`act:${scrubKey(it)}`} class={`tb-btn act ${it.kind}`} title={it.action.description ?? it.action.title} onClick={() => pressScrub(ctl, app, it)}>
-          <FeedbackIcon state={fb(scrubKey(it))} icon={scrubIcon(it)} size={13} />
+          <FeedbackIcon state={fb(scrubKey(it))} icon={scrubIcon(it)} size={14} />
           <span>{it.action.title}</span>{it.kind === "input" && <span class="more" aria-label="needs input">…</span>}
         </button>
       ))}

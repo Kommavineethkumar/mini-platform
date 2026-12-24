@@ -26,6 +26,7 @@ import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, v
 import { VOICE_APP_ID } from "./voiceModel";
 import { keyWhen, takesKey } from "./providerKey";
 import { QuotaMeters } from "./QuotaMeters";
+import { RunCostsGroup } from "./RunCosts";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
 
@@ -166,6 +167,8 @@ export function Models(props: PageProps) {
         <ErrorNote error={route.error ?? routing.error} />
       </SettingGroup>}
 
+      <RunCostsGroup />
+
       {/* Simple first: which assistant runs the chats and the assistants on this computer are for people who use more than
           Mini's own. Open by itself once an assistant is registered or one is being set up. */}
       <MoreOptions groups name="models-more" summary="More options · which assistant runs your chats" open={!!registrations.data?.length || !!preset}>
@@ -235,7 +238,7 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
       {m.keyed && <Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => setF({ ...f, apiKey: v })} mono placeholder="Paste your key" error={errs.apiKey}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />}
       <Field label="Models" value={f.models} onInput={(v) => setF({ ...f, models: v })} mono placeholder={m.sample} error={errs.models} hint="Model names, separated by commas. The first is the default." />
-      <Button size="sm" disabled={catalog.busy || act.busy} onClick={fetchModels}>{catalog.busy ? "Fetching models…" : "Fetch models"}</Button>
+      <div><Button size="sm" disabled={catalog.busy || act.busy} onClick={fetchModels}>{catalog.busy ? "Fetching models…" : "Fetch models"}</Button></div>
       {hasSpeech(f.kind) && <>
         <Field label="Speech-to-text model (optional)" value={f.transcribe ?? ""} onInput={(v) => setF({ ...f, transcribe: v })} mono placeholder={f.kind === "openai" ? "whisper-1" : "ggml-base.en"} error={errs.transcribe}
           hint="Voice sends recordings to this model. Use the name your server expects." />
@@ -455,13 +458,13 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
   </>;
 
   return <SettingGroup boxRef={list} id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use.">
-    <Setting id="add-acp" title="Add an assistant" sub="Add one that is installed on this computer, or find more in the public list." control={<>
-      <Button size="sm" icon="plus" label="Add an assistant" disabled={action.busy} onClick={() => {
+    <Setting id="add-acp" title="Add an assistant" sub="Add one that is installed on this computer, or find more in the public list." control={<div class="set-acts">
+      <Button icon="plus" label="Add an assistant" disabled={action.busy} onClick={() => {
         action.setError(undefined);
         setAdding(true);
       }}>Add</Button>
-      <Button size="sm" onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide the list" : "Find more assistants"}</Button>
-    </>} />
+      <Button onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide the list" : "Find more assistants"}</Button>
+    </div>} />
     {showRegistry && <AcpRegistry list={api.acpRegistry} added={registrations.data?.map((r) => r.name)} register={async (id) => {
       const result = await api.registerAcpRegistry(id);
       await registrations.reload();
