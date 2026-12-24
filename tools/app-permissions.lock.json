@@ -286,7 +286,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.23.0",
+    "version": "1.25.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -310,6 +310,7 @@
           "files.picture.read.v1"
         ]
       },
+      "model": {},
       "shell.sidebar": {
         "create": "New note",
         "privacy": "private"
