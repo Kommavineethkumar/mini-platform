@@ -307,7 +307,7 @@ describe("who may do what", () => {
     await asha.do(() => { if (asha.comments) { asha.comments.readOnly = true; asha.comments.emit("access"); } });
     expect(asha.panel?.querySelector('[aria-label="Edit"]')).toBeNull();
     // Nothing the check of a Notes from before this turns away.
-    const { edited: _, added: __, ...before } = [...shared.entries.values()][0]?.value as ThreadValue;
+    const { edited: _, added: __, ...before } = ([...shared.entries.values()][0]?.value ?? {}) as ThreadValue;
     expect(before).toMatchObject({ t: "thread", v: 1, note: "n_a", text: "Is it paid for?", by: { id: "usr_asha" } });
   });
 
