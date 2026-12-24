@@ -181,7 +181,7 @@ export function PublishDialog(props: {
             && <Banner tone="warn" role="alert" title="Same version as the one sent back">Build it again with a newer version number before you resubmit.</Banner>}
           {inspected?.path === path.trim() && inspected.state === "loading" && <div class="muted pub-small" role="status">Reading what the package can use…</div>}
           {inspected?.path === path.trim() && inspected.state === "error" && <div class="muted pub-small" role="status">Mini could not read the package's permissions. Publishing will check the file again.</div>}
-          {info && lab && <section aria-label="What it can touch" class="pub-stack" data-testid="publish-touch">
+          {info && lab && <section aria-label="What it can touch" class="pub-stack lib-touch" data-testid="publish-touch">
             {touchDiff && <div class="muted pub-small" data-testid="publish-touch-diff">{touchDiff}</div>}
             <CapabilityMap lines={touchLines} appName={info.name} compact title={`What ${info.name} ${info.version} can touch`} />
             <div class="muted pub-small" data-testid="publish-touch-note">{publishNote({ needsApproval: approver.needsApproval, self })}</div>
@@ -199,11 +199,11 @@ export function PublishDialog(props: {
     <Dialog title={info ? `Submit ${info.name} ${info.version}?` : `Submit ${fileName(path)}?`} sub={sub} width={520} onClose={close}
       footer={<>{backBtn}<Button kind="primary" icon="upload" onClick={submit} disabled={act.busy}>{act.busy ? "Publishing…" : self ? "Publish" : "Submit for approval"}</Button></>}>
       <div class="pub-stack">
-        <ListRow title="Package" sub={path.trim()} />
-        <ListRow title="Account" sub={acctLabel} />
-        <ListRow title="Scope" sub={scope.label} />
-        <ListRow title="Approval" sub={!approver.needsApproval ? "None needed." : self ? "You can approve it yourself." : approver.who} />
-        {touchReach && <ListRow title="What it can touch" sub={touchReach} />}
+        <ListRow wrap title="Package" sub={path.trim()} />
+        <ListRow wrap title="Account" sub={acctLabel} />
+        <ListRow wrap title="Scope" sub={scope.label} />
+        <ListRow wrap title="Approval" sub={!approver.needsApproval ? "None needed." : self ? "You can approve it yourself." : approver.who} />
+        {touchReach && <ListRow wrap title="What it can touch" sub={touchReach} />}
         <ErrorNote error={act.error} />
       </div>
     </Dialog>
