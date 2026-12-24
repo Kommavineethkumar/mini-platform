@@ -26,6 +26,8 @@ export interface Undoable<R extends UndoRoom = UndoRoom> {
   day: number;
   /** A move or a resize: steps that follow each other closely are one change to take back. */
   step?: boolean;
+  /** What the message calls it: a "block" of time, unless it was added as an event. */
+  noun?: "event";
   /** Other events the same press changed: they are taken back with it. */
   also?: Undoable<R>[];
 }
@@ -112,11 +114,11 @@ const dayWords = (ts: number, now: number): string => new Date(ts).toLocaleDateS
 /** The message after an undo. */
 export const backSaid = (day: number, now: number): string => `Put back on ${dayWords(day, now)}`;
 
-/** The message after an undo of blocks of time that one press added, moved or took away. */
-export const blocksBackSaid = (n: number): string => (n === 1 ? "Undone for 1 block" : `Undone for ${n} blocks`);
+/** The message after an undo of blocks of time (or events) that one press added, moved or took away. */
+export const blocksBackSaid = (n: number, noun = "block"): string => (n === 1 ? `Undone for 1 ${noun}` : `Undone for ${n} ${noun}s`);
 /** What an undo left alone. */
-export const leftSaid = (n: number, of: number): string =>
-  of === 1 ? "That event has changed since, so it was left as it is." : `${n} of ${of} blocks changed since, so ${n === 1 ? "it was left as it is" : "they were left as they are"}.`;
+export const leftSaid = (n: number, of: number, noun = "block"): string =>
+  of === 1 ? "That event has changed since, so it was left as it is." : `${n} of ${of} ${noun}s changed since, so ${n === 1 ? "it was left as it is" : "they were left as they are"}.`;
 
 /** The message after a drag or its keys: where the event is now. A series says that every time of it changed. No title: it is on screen. */
 export function movedSaid(from: Span, to: Span, series: boolean, now: number, hour12: boolean): string {

@@ -110,4 +110,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bl-asker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
 .bl-ask { display: flex; flex-direction: column; flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
 .bl-ask b { font-weight: var(--fw-semibold); }
+.bl-booked { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.bl-booked > .bl-ask { flex-flow: row wrap; gap: 0 var(--sp-2); }
+.bl-booked > .bl-ask > span { color: var(--muted); }
+.bl-book { padding-top: var(--sp-2); }
 .bl-asks + .hint { padding-top: var(--sp-2); }
