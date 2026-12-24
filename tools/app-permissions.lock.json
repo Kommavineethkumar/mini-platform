@@ -740,7 +740,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.19.0",
+    "version": "2.20.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
