@@ -14,13 +14,13 @@ import type { KnowBy } from "./team";
 const about = (d: DeckRow, by: KnowBy | undefined, asked: number) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : "", by ? `Know it by ${dayWords(by.day, dayOf(Date.now()))}` : "", asked ? `${counted(asked, "card")} to check` : "", d.team?.news ? `${[d.team.news.added && `${grouped(d.team.news.added)} added`, d.team.news.changed && `${grouped(d.team.news.changed)} changed`].filter(Boolean).join(", ")} since you looked` : ""].filter(Boolean).join(" · ");
 
 /** The first screen: what is ready, and every deck. */
-export function DecksView({ library, focusDeck, limit, dayFor, askedOf, tell, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit, live, children }: {
+export function DecksView({ library, focusDeck, limit, dayFor, askedOf, tell, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onSample, onLimit, live, children }: {
   library: Library | null; focusDeck: string | null; limit: number; tell: Tell;
   /** By when people want to know a shared deck. */
   dayFor?: (id: string) => KnowBy | undefined;
   /** How many of its cards somebody asks about. */
   askedOf?: (id: string) => number;
-  onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onSample: () => void; onLimit: () => void;
+  onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; onSample: () => void; onLimit: () => void;
   /** The live rounds that are on. */
   live?: ComponentChildren;
   /** The decks that others share in the workspace. */
@@ -48,6 +48,7 @@ export function DecksView({ library, focusDeck, limit, dayFor, askedOf, tell, on
           action={<Button kind="primary" onClick={() => onNewDeck("one")}>Make a deck</Button>} />
         <div class="starters">
           <Button icon="list" onClick={() => onNewDeck("list")}>Paste a list</Button>
+          <Button icon="upload" onClick={onImport}>Import a file</Button>
           <Button icon="globe" label="Try a sample: countries and capitals" onClick={onSample}><span>Try a sample<span class="wide">: countries and capitals</span></span></Button>
           <AskAgent tell={tell} />
         </div>
@@ -65,6 +66,8 @@ export function DecksView({ library, focusDeck, limit, dayFor, askedOf, tell, on
         <More label="More" items={[
           { label: "New deck", icon: "layers", onSelect: () => onNewDeck("one") },
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
+          { label: "Import", icon: "upload", onSelect: onImport },
+          { label: "Export", icon: "download", onSelect: onExport },
           { label: `New cards a day: ${limit}`, icon: "sliders", onSelect: onLimit },
         ]} />
       </header>

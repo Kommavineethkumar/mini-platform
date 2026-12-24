@@ -1,6 +1,7 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
+import type { Context } from "@mini/types";
 import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
@@ -842,8 +843,9 @@ export class Store {
   /** The workspace on screen belongs to an organisation (read from the SDK's context, so it follows a workspace switch). */
   orgWorkspace(): boolean { return this.inOrg(); }
 
-  open(t: OpenTarget): void {
-    try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message, "warn"); }
+  /** `context`: where to open it, when that is not here. Never taken from what a widget sent. */
+  open(t: OpenTarget, context?: Context): void {
+    try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params, ...(context ? { context } : {}) }); } catch (e) { this.say(asDashError(e).message, "warn"); }
   }
 
   /** "Install and add" on a widget whose app is not installed: Mini installs the app from its Library, then places the widget. */
@@ -955,9 +957,9 @@ export class Store {
   }
 
   /** Another app's read-only action, unless other apps' actions were taken back. */
-  readOther(action: string, input: unknown): Promise<unknown> {
+  readOther(action: string, input: unknown, at?: Context): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
-    return stop ? Promise.reject(stop) : this.host.invokeRead(action, input);
+    return stop ? Promise.reject(stop) : at ? this.host.invokeRead(action, input, at) : this.host.invokeRead(action, input);
   }
 
   /** The same, asked once for several tiles that read the same thing (pinned tasks all come from one list). */
