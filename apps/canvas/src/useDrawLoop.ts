@@ -11,7 +11,7 @@ import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { tellGlide } from "./glideSignal";
-import { fingerOf, hoverOf } from "./handleHover";
+import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
@@ -779,6 +779,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(readout ? { readout } : {}),
       ...(look.look ? { handleLook: look.look } : {}),
       ...(group.box ? { groupBox: group.box } : {}),
+      ...(!flat && m.kind === "idle" && shapeUnder(mode) ? { under: shapeUnder(mode) } : {}),
     };
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();

@@ -717,7 +717,7 @@ export function App() {
     arrive(id);
     setSelection([id]);
     setTool("select");
-    if (kind === "text" && words === undefined) { fresh.current = id; dispatch({ type: "edit", id }); }
+    if ((kind === "text" || kind === "sticky") && words === undefined) { fresh.current = id; dispatch({ type: "edit", id }); }
     return id;
   };
   /** The canvas point in the middle of what the stage shows now. */
