@@ -42,8 +42,8 @@ const item = { value: "refunds@harbourferries-claims.example", origin: "harbourf
 describe("presses kept on this device (Labs: Stain)", () => {
   it("every press ends a day after it was made, and an ended press cleans nothing", () => {
     const rec = washValue(undefined, item, known, 1_000)!;
-    expect(rec.entries[0]!.until).toBe(1_000 + WASH_KEEP_MS);
-    expect(vouchValue(undefined, item, "s1", "wrote", 5)!.entries[0]!.until).toBe(5 + WASH_KEEP_MS);
+    expect(rec.entries[0].until).toBe(1_000 + WASH_KEEP_MS);
+    expect(vouchValue(undefined, item, "s1", "wrote", 5)!.entries[0].until).toBe(5 + WASH_KEEP_MS);
     expect(liveWashes(rec, 1_000 + WASH_KEEP_MS - 1)).toEqual(rec);
     expect(liveWashes(rec, 1_000 + WASH_KEEP_MS)).toBeUndefined();
   });
@@ -206,14 +206,14 @@ describe("presses kept on this device (Labs: Stain)", () => {
     const many: StainKeptEntry[] = [];
     for (let i = 0; i < MAX_STAIN_KEPT + 10; i++) {
       rec = vouchValue(undefined, { value: `v${i}@x.example`, origin: "a.example" }, "s", "checked", 1_000 + i);
-      many.push({ ...rec!.entries[0]!, runId: `r${i}`, conversationId: i % 2 ? "conv_a" : "conv_b", workspace: "ws1", until: rec!.entries[0]!.until! });
+      many.push({ ...rec!.entries[0], runId: `r${i}`, conversationId: i % 2 ? "conv_a" : "conv_b", workspace: "ws1", until: rec!.entries[0].until! });
     }
     const capped = cleanStainKept(many, 2_000);
     expect(capped).toHaveLength(MAX_STAIN_KEPT);
-    expect(capped[0]!.value).toBe("v10@x.example");
+    expect(capped[0].value).toBe("v10@x.example");
     const left = forgetStainKeptChat(capped, "conv_a");
     expect(left.every((e) => e.conversationId === "conv_b")).toBe(true);
-    expect(stainKeptIn(left, "ws1", 2_000)[0]!.value).toBe(`v${MAX_STAIN_KEPT + 8}@x.example`);
+    expect(stainKeptIn(left, "ws1", 2_000)[0].value).toBe(`v${MAX_STAIN_KEPT + 8}@x.example`);
     expect(stainKeptIn(left, "ws2", 2_000)).toEqual([]);
     expect(stainKeptIn(left, undefined, 2_000)).toEqual([]);
   });

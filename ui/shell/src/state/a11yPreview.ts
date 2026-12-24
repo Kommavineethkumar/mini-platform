@@ -183,15 +183,15 @@ export function readColor(css: string | null | undefined): Rgba | null {
   if (!m) return null;
   const n = (s: string) => Math.min(1, Math.max(0, Number(s)));
   const alpha = m[4] === undefined ? 1 : m[4].endsWith("%") ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
-  const rgb: Rgb = [n(m[1]!), n(m[2]!), n(m[3]!)];
+  const rgb: Rgb = [n(m[1]), n(m[2]), n(m[3])];
   return rgb.every(Number.isFinite) && Number.isFinite(alpha) ? { rgb, alpha: Math.min(1, Math.max(0, alpha)) } : null;
 }
 /** Layers from the element outwards, flattened onto `base` (the page behind everything): the colour the eye sees. */
 export function flattenLayers(layers: readonly Rgba[], base: Rgb): Rgb {
   let out: Rgb = base;
   for (let i = layers.length - 1; i >= 0; i--) {
-    const l = layers[i]!;
-    out = [0, 1, 2].map((k) => l.rgb[k]! * l.alpha + out[k]! * (1 - l.alpha)) as unknown as Rgb;
+    const l = layers[i];
+    out = [0, 1, 2].map((k) => l.rgb[k] * l.alpha + out[k] * (1 - l.alpha)) as unknown as Rgb;
   }
   return out;
 }

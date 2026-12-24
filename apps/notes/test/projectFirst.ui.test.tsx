@@ -50,7 +50,7 @@ document.body.append(host);
 beforeEach(() => {
   vi.clearAllMocks(); sdk.listeners.clear();
   apiMocks.list.mockResolvedValue(notes); apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
-  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id)!, text: patch.text ?? "", title: (patch.text ?? "").split("\n")[0]!, updatedAt: 20_000 }));
+  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id)!, text: patch.text ?? "", title: (patch.text ?? "").split("\n")[0], updatedAt: 20_000 }));
 });
 afterEach(() => render(null, host));
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };

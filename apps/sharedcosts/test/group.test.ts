@@ -269,6 +269,8 @@ describe("names", () => {
   it("are read from one line", () => {
     expect(splitNames(" Ana,  Ben and Carla;Dan & ana,, ")).toEqual(["Ana", "Ben", "Carla", "Dan"]);
     expect(splitNames("Sandy, Andrew")).toEqual(["Sandy", "Andrew"]);
+    expect(splitNames("ana & émile, van der Berg, ana")).toEqual(["Ana", "Émile", "van der Berg"]);
+    expect(splitNames("dj4, ben@example.com, अना")).toEqual(["dj4", "ben@example.com", "अना"]);
   });
   it("cannot be empty, too long, mine or taken", () => {
     expect(nameProblem("", [])).toBe("Type a name.");

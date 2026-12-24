@@ -2,11 +2,18 @@
 // Browser app when it is installed, otherwise with the system (window.open, which the desktop host hands to the default
 // browser); a Mini deep link (`mini://open?app=…&view=…`, openLink.ts) in the app and view it names.
 import type { Context } from "@mini/types";
-import { activeContext, appById, contexts, launchable, openView, refreshContexts, toast, type OpenRequest } from "./store";
+import { activeContext, appById, contexts, firstRun, launchable, openCore, openView, refreshContexts, toast, type OpenRequest } from "./store";
 import { surfaceAppFor } from "./layoutModeModel";
 import { safeUrl } from "./quicklinks";
 import { LINK_NOT_YOURS, itemLinkContext, linkContext, looksLikeMiniLink, parseOpenLink, placeParams, type LinkOrigin, type LinkPlace } from "./openLink";
+import { arrivedInvite, looksLikeJoinLink, parseJoinLink } from "./joinLink";
 import { openShared } from "./sharedItems";
+
+/** An invite goes where it can be used: to setup while that is still open (it takes `arrivedInvite` itself), else to the form in Settings. */
+function openInvite(invite: string): void {
+  arrivedInvite.value = invite;
+  if (!firstRun.peek()) openCore("settings", "accounts", { section: "accounts", join: "invite", n: Date.now() });
+}
 
 /**
  * Follow a Mini deep link: open (or focus) the view it names and hand it the link's params. A link Mini cannot use
@@ -18,6 +25,11 @@ import { openShared } from "./sharedItems";
  * link to a shared item opens it the way a teammate's item always opens (`openShared`): the app gets the key and nothing else.
  */
 export function openLink(text: string, from: LinkOrigin = "inside"): boolean {
+  if (looksLikeJoinLink(text)) {
+    const invite = parseJoinLink(text);
+    if (invite) openInvite(invite); else toast("That invite link is not complete. Copy it again from the message you were sent.", { icon: "warn" });
+    return invite !== null;
+  }
   const link = parseOpenLink(text, appById.value, from);
   if (!link.ok) { toast(link.reason, { icon: "warn" }); return false; }
   if (link.item !== undefined) {

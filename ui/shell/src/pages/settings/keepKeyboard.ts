@@ -39,10 +39,16 @@ export function useKeepKeyboard(ref: RefObject<HTMLElement>): void {
       if (e.relatedTarget) { place = null; return; }
       queueMicrotask(() => { if (was && place?.el === was && was.isConnected && canUse(was)) place = null; });
     };
-    const watch = new MutationObserver(() => {
+    const watch = new MutationObserver((records) => {
       const was = place;
       if (!was || !free()) return;
-      if (was.el.isConnected) { if (nobody() && canUse(was.el)) was.el.focus({ preventScroll: true }); return; }
+      if (was.el.isConnected) {
+        // While Tab goes from one control to the next nothing has focus for a moment, and a "?" takes its bubble away in that moment.
+        // Only a change to the control itself (off and on again, or moved) had its focus; otherwise one Tab would stay where it was.
+        const its = records.some((r) => (r.type === "attributes" ? r.target.contains(was.el) : [...r.addedNodes].some((n) => n.contains(was.el))));
+        if (its && nobody() && canUse(was.el)) was.el.focus({ preventScroll: true });
+        return;
+      }
       // The section's own code, which may know better, has its turn first.
       setTimeout(() => {
         if (place !== was) return;

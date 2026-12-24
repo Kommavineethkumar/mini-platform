@@ -8,14 +8,16 @@ Where to find them: **Here now** › **More** › **Team rules…**, the command
 
 One thing that starts it, and one to three things to do.
 
-- **It starts when** a task is finished, moved to a column by hand, added, or given to somebody (anybody, or one person). Or when something happens to any item a team shares, in any app: it is put on the team shelf, handed to somebody, looks good to somebody, needs changes, something is decided about it, or its discussion is resolved.
-- **It can** add a task (for nobody yet, whoever did it, or a person; with a day it is due), write a comment on it and tell somebody, give or hand it to somebody, move a task to a column, put it on the team shelf, start a note, or put half an hour on the Schedule.
+- **It starts when** a task is finished, moved to a column by hand, added, given to somebody (anybody, or one person), or is late. Each can be for the tasks with one label only. Or when something happens to any item a team shares, in any app: it is put on the team shelf, handed to somebody, looks good to somebody, needs changes, something is decided about it, or its discussion is resolved.
+- **It can** add a task (for nobody yet, whoever did it, or a person; with a day it is due), write a comment on it and tell somebody, give or hand it to somebody, move a task to a column, add a label to it, put it on the team shelf, start a note, or put half an hour on the Schedule.
 
-What does not go together is not offered: only a task has a column, and a hand-over does not hand over again.
+What does not go together is not offered: only a task has a column or a label, and a hand-over does not hand over again.
 
 It has no name to type: the rule in words is its name, with the names columns and people have now. A rule whose column or person is gone says so. Up to 20 in one place.
 
 A rule cannot finish a task. Only a person can say that work is done, and the Portal refuses it.
+
+**Use rules from another place…** takes the rules of another workspace or project of the same team that this person can open: they choose which, and Mini adds them switched on. They are then this place's own, so a change to one changes nothing in the other. A column is the one of the same name here. A rule that names a column or a person that is not here, or that is here already, says so and cannot be chosen. One **Undo** takes out all that came.
 
 ## What it may do
 
@@ -25,7 +27,10 @@ The words of a comment are the team's, not theirs, so it starts with "Team rule:
 
 What this costs: when that person did it from somewhere Mini is not running, the rule waits until their Mini is open again, up to a day. After that it is left.
 
+**A task that is late** is nobody's doing, so the Mini of whoever has it sees to it: soon after it opens and once an hour, as them. A task is late from the first moment of the day after the one it was due, on that person's clock. What was late before the rule was set, or for more than a week, is left alone, and so is a task nobody has. One rule sees to one due day of a task once, whoever has it by then: with another date it can be late again. The history says who had it, not that they set it off. Ten are seen to at a time, the rest an hour later.
+
 - **Not in a chain.** What a rule writes carries `via: "Team rule"`. An event with that in its detail starts nothing.
+- **Not one task after another.** A task that a rule added gets no further task from a rule when it is finished, moved, given to somebody or late, or "Check it" would have to be checked itself, and that again. The other steps still run for it.
 - **Once.** The first Mini to write the run's entry goes on (`ifSeq: 0`; the id is a hash of the rule and the event), so two computers do it once. The same rule leaves the same task alone for ten minutes after it ran, so moving it back and forth does not repeat it.
 - **After the task has come to rest.** The rule looks 2.5 seconds after the last change and goes by where the task is then. One that was moved on is not in the column it passed.
 - **Not for what was done before.** A rule sees to what is done after it was set, changed or switched on.
@@ -53,9 +58,9 @@ What this costs: when that person did it from somewhere Mini is not running, the
 
 Two core rooms (`sdk/types/coreRoom.ts`), with the Portal's rules for who may write:
 
-- `rules`: `rule-<id>` holds `{v, when, does, on, by, pos}`; `off-<userId>` holds a person's own switch and counts only when the Portal says they wrote it.
+- `rules`: `rule-<id>` holds `{v, when, does, on, by, pos}`, with `v: 2` when it is for one label, so that a Mini from before this does not run it for every task; `off-<userId>` holds a person's own switch and counts only when the Portal says they wrote it.
 - `ruleruns`: `run-<hash>` holds `{v, rule, words, item, steps, state, who}`. `who` must be the one who wrote it. The Mini that writes a run takes out what is old.
 
 A rule from a newer Mini that says something this one does not know is shown, can be switched off, and does not run here: a rule with a part left out would do something else than the team said.
 
-Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small: hears the Portal's task events, and `itemMoment` of `sharedItems.ts` for the rest), `teamRulesRun.ts` (runs them), `teamRulesMake.ts` (notes and events), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` and `frame/RulesDialog.tsx` (the dialog). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.
+Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small: hears the Portal's task events, and `itemMoment` of `sharedItems.ts` for the rest), `teamRulesRun.ts` (runs them), `teamRulesLate.ts` (late tasks), `teamRulesMake.ts` (notes and events), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` `frame/RulesDialog.tsx` (the dialog), and `ruleElsewhere.ts` with `frame/RulesTake.tsx` (rules from another place). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.

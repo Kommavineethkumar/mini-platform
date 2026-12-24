@@ -80,7 +80,7 @@ describe("suggest", () => {
 
   it("a host-prefix match can outrank a looser title match", () => {
     const rows = suggest("tauri", base);
-    expect(rows[0]!.url).toBe("https://tauri.app/plugins");
+    expect(rows[0].url).toBe("https://tauri.app/plugins");
   });
 
   it("prefers recent and frequent history", () => {
@@ -90,14 +90,14 @@ describe("suggest", () => {
       hist("https://freq.example/doc", "Doc notes", 20 * day), hist("https://freq.example/doc", "Doc notes", 19 * day), hist("https://freq.example/doc", "Doc notes", 18 * day), hist("https://freq.example/doc", "Doc notes", 17 * day),
     ];
     const rows = suggest("doc notes", { ...base, tabs: [], bookmarks: [], history });
-    expect(rows[0]!.url).toBe("https://new.example/doc");
+    expect(rows[0].url).toBe("https://new.example/doc");
     expect(rows.findIndex((r) => r.url.startsWith("https://freq"))).toBeLessThan(rows.findIndex((r) => r.url.startsWith("https://old")));
   });
 
   it("always ends with a web search row", () => {
     const rows = suggest("tauri webview memory", base);
     expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search DuckDuckGo" });
-    expect(rows[rows.length - 1]!.url).toContain("duckduckgo.com/?q=tauri+webview+memory");
+    expect(rows[rows.length - 1].url).toContain("duckduckgo.com/?q=tauri+webview+memory");
   });
 
   it("labels the web search row with the engine name", () => {

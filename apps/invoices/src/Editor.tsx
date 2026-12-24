@@ -96,12 +96,21 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
     setRemoved(null);
     requestAnimationFrame(() => form.current?.querySelectorAll<HTMLElement>('[name="what"]')[Math.min(at, rest.length)]?.focus());
   }
-  /** Enter in the last line adds the next one; in one that is still empty, and anywhere else, it saves. */
+  const goesOn = (e: KeyboardEvent): boolean => e.key === "Enter" && !e.isComposing && !e.metaKey && !e.ctrlKey && (e.target as HTMLElement).tagName === "INPUT";
+  /** Enter after the client goes to the first line while nothing is on the invoice: it would be saved empty. */
+  function clientKey(e: KeyboardEvent): void {
+    if (!goesOn(e) || (e.target as HTMLInputElement).name !== "client" || !client.trim() || !lines.every(isEmpty)) return;
+    e.preventDefault();
+    form.current?.querySelector<HTMLElement>('[name="what"]')?.focus();
+  }
+  /** Enter after the words goes to a price that is still missing. In the last line it adds the next one; in one that is still empty, and anywhere else, it saves. */
   function lineKey(e: KeyboardEvent, i: number): void {
     const l = lines[i];
-    if (e.key !== "Enter" || e.isComposing || e.metaKey || e.ctrlKey || i !== lines.length - 1 || !l || isEmpty(l) || (e.target as HTMLElement).tagName !== "INPUT") return;
-    e.preventDefault();
-    addLine();
+    if (!goesOn(e) || !l || isEmpty(l)) return;
+    if ((e.target as HTMLInputElement).name === "what" && !l.price.trim()) {
+      e.preventDefault();
+      (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[name="price"]')?.focus();
+    } else if (i === lines.length - 1) { e.preventDefault(); addLine(); }
   }
 
   // ---------------------------------------------------------------- saving
@@ -169,7 +178,8 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
         <section>
           <h3>Who it is for</h3>
           <div class="who">
-            <div class="who-name">
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter in the field goes on, as in the lines below */}
+            <div class="who-name" onKeyDown={clientKey}>
               <Field label="Client" name="client" value={client} onInput={(v) => put(setClient)(v.slice(0, NAME_MAX))} error={err("client")} placeholder="A person or a business" />
               {offered.length > 0 && <ChipGroup label="Clients you wrote to before">{offered.map((c) => <Chip key={c.id} onClick={() => take(c)}>{c.name}</Chip>)}</ChipGroup>}
               <Field label={`Their ${setup.details.taxLabel === "Tax number" ? "tax number" : setup.details.taxLabel}, if needed`} value={taxNumber} onInput={put(setTaxNumber)} />
@@ -187,7 +197,7 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
               <li key={l.key} class="line" onKeyDown={(e) => lineKey(e, i)}>
                 <Field ariaLabel={`Line ${i + 1}, description`} name="what" value={l.what} onInput={(v) => setLine(l.key, { what: v.slice(0, WHAT_MAX) })} placeholder={i === 0 ? "Logo design, June rent, 3 lessons" : undefined} error={err(`what ${l.key}`)} />
                 <Field ariaLabel={`Line ${i + 1}, quantity`} value={l.quantity} onInput={(v) => setLine(l.key, { quantity: v })} error={err(`quantity ${l.key}`)} />
-                <Field ariaLabel={`Line ${i + 1}, price of one in ${codeName}`} value={l.price} onInput={(v) => setLine(l.key, { price: v })} placeholder="Price" error={err(`price ${l.key}`)} />
+                <Field ariaLabel={`Line ${i + 1}, price of one in ${codeName}`} name="price" value={l.price} onInput={(v) => setLine(l.key, { price: v })} placeholder="Price" error={err(`price ${l.key}`)} />
                 <output class="line-sum" aria-label={`Line ${i + 1}, amount`}>{money(sums.lines[i] ?? 0)}</output>
                 <IconButton icon="x" label={`Remove line ${i + 1}`} disabled={lines.length === 1 && isEmpty(l)} onClick={() => removeLine(l, i)} />
               </li>

@@ -128,7 +128,7 @@ it.each([
     if (visible && surface === "keyboard") {
       await openMore();
       await act(() => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes("More…"))?.click());
-      await openMenuGroup("Snoozed (1)");
+      await openMenuGroup("Comes back by itself (1)");
       const wake = document.querySelector<HTMLElement>(`[data-snoozed-tab="${old}"]`)?.closest("button");
       if (!wake) throw new Error("Missing explicit Snoozed-tab row");
       await act(() => wake.click());

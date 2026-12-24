@@ -265,7 +265,7 @@ export function parseTimeWords(query: string, now: number): { clues: TimeClue[];
   const rest: string[] = [];
   const today = startOfDay(now);
   for (let k = 0; k < words.length; k++) {
-    const w = words[k]!;
+    const w = words[k];
     const next = words[k + 1];
     if (w === "last" && next === "week") { const s = startOfWeek(now); clues.push({ word: "last week", from: addDays(s, -7), to: s }); k++; continue; }
     if (w === "this" && next === "week") { clues.push({ word: "this week", from: startOfWeek(now), to: addDays(today, 1) }); k++; continue; }
@@ -276,7 +276,7 @@ export function parseTimeWords(query: string, now: number): { clues: TimeClue[];
     if (wd >= 0) {
       const back = ((new Date(today).getDay() - wd + 7) % 7) || 7;
       const s = addDays(today, -back);
-      clues.push({ word: WEEKDAYS[wd]!, from: s, to: addDays(s, 1) });
+      clues.push({ word: WEEKDAYS[wd], from: s, to: addDays(s, 1) });
       continue;
     }
     const part = PARTS[w];
@@ -333,7 +333,7 @@ export function searchRecall(r: RecallRecord, query: string, now: number, o: { l
   const out: RecallHit[] = [];
   const seen = new Set<string>();
   for (let k = r.entries.length - 1; k >= 0 && out.length < (o.limit ?? 5); k--) {
-    const e = r.entries[k]!;
+    const e = r.entries[k];
     if (seen.has(e.sig)) continue;
     if (!clues.every((c) => entryInTime(e, c))) continue;
     const words = entryWords(e, o.appName);
@@ -463,7 +463,7 @@ export function recallChoices(r: RecallRecord, appName: (appId: string, recorded
   const rooms = new Set<string>();
   const workspaces = new Map<string, string>();
   for (let k = r.entries.length - 1; k >= 0; k--) {
-    const e = r.entries[k]!;
+    const e = r.entries[k];
     for (const v of [...e.panes, ...(e.dock ? [e.dock] : [])]) if (!apps.has(v.appId)) apps.set(v.appId, appName(v.appId, v.app) || v.appId);
     if (e.room) rooms.add(e.room);
     const ws = e.workspaceName?.trim();
@@ -528,7 +528,7 @@ export function clueLine(r: Pick<RankedRecall, "sure" | "maybeFits" | "maybeMiss
 export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: { limit?: number; appName?: (appId: string, recorded: string) => string; hidden?: ReadonlySet<string>; notIt?: NotItMarks } = {}): RankedRecall[] {
   const name = (id: string) => {
     for (let k = r.entries.length - 1; k >= 0; k--) {
-      const v = [...r.entries[k]!.panes, ...(r.entries[k]!.dock ? [r.entries[k]!.dock!] : [])].find((x) => x.appId === id);
+      const v = [...r.entries[k].panes, ...(r.entries[k].dock ? [r.entries[k].dock!] : [])].find((x) => x.appId === id);
       if (v) return (o.appName ? o.appName(v.appId, v.app) : v.app) || id;
     }
     return id;
@@ -541,7 +541,7 @@ export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: 
   const wsSure = !!ws && clueLevel(clues, clueKey.workspace) === "sure";
   const best = new Map<string, RankedRecall>();
   for (let k = r.entries.length - 1; k >= 0; k--) {
-    const e = r.entries[k]!;
+    const e = r.entries[k];
     if (o.hidden?.has(e.sig)) continue;
     let sum = 0, weight = 0;
     const sure: string[] = [], maybeFits: string[] = [], maybeMisses: string[] = [];
@@ -696,8 +696,8 @@ export function markNotIt(m: NotItMarks, sig: string, now: number): NotItMarks {
   const next: Record<string, NotItMark> = { ...m, [sig]: { n: (m[sig]?.n ?? 0) + 1, at: now } };
   const keys = Object.keys(next);
   if (keys.length <= NOT_IT_MAX) return next;
-  const keep = keys.sort((a, b) => next[b]!.at - next[a]!.at).slice(0, NOT_IT_MAX);
-  return Object.fromEntries(keep.map((k) => [k, next[k]!]));
+  const keep = keys.sort((a, b) => next[b].at - next[a].at).slice(0, NOT_IT_MAX);
+  return Object.fromEntries(keep.map((k) => [k, next[k]]));
 }
 /** Read stored marks defensively; marks for layouts no longer in the record are dropped. */
 export function parseNotIt(raw: unknown, r?: RecallRecord): NotItMarks {

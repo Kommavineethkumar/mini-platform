@@ -2,16 +2,17 @@
 // worded, grouped, de-duplicated and ordered, what a row opens, and who counts as online. `inbox.ts` feeds these.
 // The rows are the Portal's own (`GET /orgs/{org}/notifications`); nothing here invents a notification type.
 
+import * as MINI from "@mini/types/appIds";
 import { addressParts, appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import type { ItemLink } from "@mini/types/itemLink";
 import { askedOf, asksHowOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
 import { dueWords } from "./crossSources";
 
-export const TEAMBOARD_APP = "dev.mini.teamboard";
-export const PORTAL_APP = "dev.mini.portal";
-export const CANVAS_APP = "dev.mini.canvas";
-export const BUILDER_APP = "dev.mini.builder";
+export const TEAMBOARD_APP = MINI.teamboard;
+export const PORTAL_APP = MINI.portal;
+export const CANVAS_APP = MINI.canvas;
+export const BUILDER_APP = MINI.builder;
 
 /** A notification with the account and organisation it came from (the inbox may read several). */
 export interface InboxItem {

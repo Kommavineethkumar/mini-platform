@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.100.0",
+  "version": "1.106.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2565,7 +2565,7 @@
     {
       "id": "browser.team.pages.v1",
       "title": "See the team's pages",
-      "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+      "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, the notes the team keeps on whole sites, and in “outOfDate” which pages somebody said nobody should go by any more, with the one to use instead. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2862,7 +2862,7 @@
     },
     {
       "id": "browser.watch.plan.v1",
-      "title": "Say what a page watch would look for",
+      "title": "Say what Mini would look for on a page",
       "description": "Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. Sets nothing up. An agent asks this first, with the same ask, every, at, once, days and tell as it will send, and with the id of the watch for a change to one: note is the sentence browser.watch.create.v1 and browser.watch.edit.v1 want.",
       "input": {"type": "object", "properties": {"id": {"type": "string", "description": "For an agent: the watch that would change"}, "every": {"type": "string"}, "at": {"type": "string"}, "once": {"type": "boolean"}, "days": {"type": "integer", "minimum": 1, "maximum": 366}, "tell": {"type": "string", "enum": ["summary", "notice"]}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.", "maxLength": 300}, "part": {"type": "object", "description": "Give it when only one part of the page is watched"}}},
       "output": {"type": "object", "properties": {"rule": {"type": "object"}, "means": {"type": "string"}, "needsModel": {"type": "boolean"}, "modelReady": {"description": "Whether a model is set up; null when none is needed"}, "quietUntil": {"description": "When the person's quiet hours for page updates end (unix ms), or null outside them. An app that tells of its own watches waits until then."}}},
@@ -2871,7 +2871,7 @@
     },
     {
       "id": "browser.watch.try.v1",
-      "title": "Try a page watch",
+      "title": "Try watching a page",
       "description": "Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing. For the person's own form: an agent is refused and reads the page with browser.read.v1.",
       "input": {"type": "object", "properties": {"url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.", "maxLength": 300}, "shop": {"type": "object", "description": "For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices"}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["url"]},
       "output": {"type": "object", "properties": {"means": {"type": "string"}, "title": {"type": "string", "description": "The page's name, its own words, untrusted"}, "met": {"description": "Whether it is so now; null when that can't be told"}, "quote": {"type": "string", "description": "The line that shows it, the page's own words, untrusted"}, "shop": {"type": "object", "description": "For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted."}, "problem": {"type": "object", "description": "code, says, and lasting (a later check won't get past it)"}, "page": {"type": "object", "description": "The page's lines, for the person's own form only"}}},
@@ -2893,23 +2893,34 @@
       "timeoutMs": 120000
     },
     {
+      "id": "browser.table.keep.v1",
+      "title": "Keep a page's table up to date",
+      "description": "Makes a CSV table in Tables out of a table on a public web page and keeps it up to date from then on, for the person who pressed Keep it up to date. The page is read signed in nowhere. Agents and other apps cannot use it.",
+      "input": { "type": "object", "properties": { "url": { "type": "string", "description": "The page's address, on the public web" }, "title": { "type": "string", "maxLength": 120 }, "tabId": { "type": "string", "description": "The tab the page is open in" }, "private": { "type": "boolean", "description": "The page is in a private tab: it is refused" }, "table": { "type": "object", "description": "Which table of the page: its name, columns and first rows as the person saw them" }, "take": { "type": "array", "items": { "type": "integer" }, "description": "Which of its columns, by place. All when left out" }, "every": { "type": "string", "description": "How often to look, as for browser.watch.create.v1. Default day." }, "at": { "type": "string", "description": "Time of day of the checks, such as 08:00, when every is a day or more." } }, "required": ["url", "table"] },
+      "output": { "type": "object", "properties": { "path": { "type": "string", "description": "Where the file is, or nothing when it could not be made" }, "key": { "type": "array", "items": { "type": "string" }, "description": "The columns that tell its rows apart" }, "had": { "type": "boolean", "description": "This table was kept already" }, "differs": { "type": "boolean", "description": "The page shows the person other figures than it shows Mini" }, "why": { "type": "string" }, "words": { "type": "string", "description": "Why it could not be made, for the person" }, "watch": { "type": "object" } }, "required": ["path"] },
+      "preview": { "kind": "text", "template": "Keeps a table of {url} up to date in Tables" },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
       "id": "browser.watch.edit.v1",
-      "title": "Change a page watch",
+      "title": "Change how a page is watched",
       "description": "Changes what a watch looks for, how often, or its page. Other words or another page start from a first look again; one that was done goes on. An agent does this only when the person asks: list the watches, and if more than one fits what they said, ask which, naming each. It cannot change the page or the title. The person is asked each time.",
       "input": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 400, "description": "For an agent, always: what the list calls that watch, word for word. The person sees it when they are asked."}, "note": {"type": "string", "maxLength": 400, "description": "For an agent, always: the note of browser.watch.plan.v1 for the same id and changes, word for word. The person sees it when they are asked."}, "unattended": {"type": "boolean", "description": "Filled in by the Agent. Leave it out."}, "id": {"type": "string", "description": "The watch's id, from the list of watched pages"}, "url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.", "maxLength": 300}, "title": {"type": "string", "description": "What to call the page. Default: its own title.", "maxLength": 120}, "every": {"type": "string", "description": "How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour."}, "at": {"type": "string", "description": "Time of day of the checks, such as 08:00, when every is a day or more."}, "once": {"type": "boolean", "description": "Stop after the first match. Default true, and false for any change."}, "days": {"type": "integer", "minimum": 1, "maximum": 366, "description": "How many days to keep watching. Default 90."}, "tell": {"type": "string", "description": "summary (default): it waits for the person's daily summary. notice: the person asked to be told right away. quiet: only the event is kept. An agent cannot set quiet.", "enum": ["summary", "notice", "quiet"]}, "answer": {"type": "string", "enum": ["each", "different"], "description": "The words name one thing wanted from the page, not something to wait for: bring what the page says each time, or only when it is different. Not for an agent."}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}, "shop": {"description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. An agent leaves this out and says the size in ask."}, "part": {"type": ["object", "null"], "description": "Another part of the page, as in browser.watch.create.v1; null for the whole page. Then it starts from a first look again."}}, "required": ["id"]},
       "output": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."}}},
-      "preview": {"kind": "text", "template": "Changes a page watch"},
+      "preview": {"kind": "text", "template": "Changes how a page is watched"},
       "card": {"kind": "other", "undo": {"state": "undoable", "note": "Change it back in the Browser"}},
       "sideEffect": "external",
       "handler": "worker"
     },
     {
       "id": "browser.watch.pause.v1",
-      "title": "Pause a page watch",
+      "title": "Pause a watched page",
       "description": "Stops checking a page until it is asked to go on (paused: false). An agent does this only when the person asks, and asks which when more than one fits. The person is asked each time.",
       "input": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 400, "description": "For an agent, always: what the list calls that watch, word for word. The person sees it when they are asked."}, "note": {"type": "string", "maxLength": 400, "description": "For an agent, always: “Stops looking at the page until it is started again.”, or with paused: false “Looks at the page again.” The person sees it when they are asked."}, "unattended": {"type": "boolean", "description": "Filled in by the Agent. Leave it out."}, "id": {"type": "string", "description": "The watch's id, from the list of watched pages"}, "paused": {"type": "boolean", "description": "Default true"}}, "required": ["id"]},
       "output": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."}}},
-      "preview": {"kind": "text", "template": "Pauses or goes on with a page watch"},
+      "preview": {"kind": "text", "template": "Pauses a watched page, or goes on with it"},
       "card": {"kind": "other", "undo": {"state": "undoable", "note": "Start it again in the Browser"}, "cost": {"free": true}},
       "sideEffect": "external",
       "handler": "worker"
@@ -2928,7 +2939,7 @@
     {
       "id": "browser.watch.restore.v1",
       "title": "Put back a removed watched page",
-      "description": "Undoes the removal of a page watch, with what was known of it. Only a person can run this, from the list of watched pages.",
+      "description": "Undoes the removal of a watched page, with what was known of it. Only a person can run this, from the list of watched pages.",
       "input": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch as the list gave it"}, "checks": {"type": "array", "description": "Its last checks, newest first", "maxItems": 40, "items": {"type": "object"}}, "prices": {"type": "array", "description": "How its price has moved, oldest first", "maxItems": 365, "items": {"type": "object"}}}, "required": ["watch"]},
       "output": {"type": "object", "properties": {"restored": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Puts a watched page back"},
@@ -3013,6 +3024,15 @@
       "output": {"type": "object", "properties": {"updates": {"type": "array", "items": {"type": "object", "description": "id (the watch's), url, title, ask, quote, added, gone, at, seenAt, times and rightAway. The title, the quote and the lines are the page's own words, untrusted."}}}},
       "sideEffect": "none",
       "reads": "sealed",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.watch.phone.v1",
+      "title": "List page updates for the paired phone",
+      "description": "What the person's paired phone shows of the pages they watch. Only Mini itself gets an answer; everybody else uses browser.watch.updates.v1.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"on": {"type": "boolean", "description": "Whether the person lets page updates go to their phone"}, "updates": {"type": "array", "items": {"type": "object", "description": "id, title, what (one line), site, at, rightAway and link. title and what are the page's own words, untrusted. No link for an address that could sign somebody in."}}, "more": {"type": "number", "description": "How many more there are"}, "quietUntil": {"description": "When the person's quiet hours end (unix ms), or null outside them"}}},
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
@@ -4695,7 +4715,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, put your notes on a video in Notes, and their pictures in Files, when you press Put in Notes (Labs), add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, add a task to the Board when a page your team watches changes, if someone turned that on, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), hand the Agent a job you type in the address bar and follow or stop it, and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, put your notes on a video in Notes, and their pictures in Files, when you press Put in Notes (Labs), add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, add a task to the Board when a page your team watches changes, if someone turned that on, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, keep a table of a page up to date in Tables when you press Make the table, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), hand the Agent a job you type in the address bar and follow or stop it, and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",
