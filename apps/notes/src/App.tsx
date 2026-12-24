@@ -25,6 +25,7 @@ import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 
 import { copyText } from "./duplicate";
 import { useDuplicate } from "./labs/useDuplicate";
+import { noteBlocks } from "./ink";
 import { noteLinkAt, titleSpan } from "./noteLink";
 import { useGravity } from "./labs/useGravity";
 import { useKin } from "./labs/useKin";
@@ -177,7 +178,9 @@ export function App() {
   const setConfirmDelete = (next: DeleteReview | null) => { deleteReview.current = next; paintDeleteReview(next); };
   const [deleting, setDeleting] = useState<string | null>(null);
   const [width, setWidth] = useState(9999);
-  const [mode, paintMode] = useState<Mode>("write");
+  const [ownMode, paintMode] = useState<Mode>("write");
+  /** The note opened from the notice of the app that just made it (`{ made: "app" }`), until another is opened or a mode is picked. */
+  const [handed, setHanded] = useState<string | null>(null);
   /** The #tags the list is filtered by: a note has all of them. One, until a kept list (labs) or "Also tagged…" asks for more. */
   const [tagsOn, setTagsOn] = useState<readonly string[]>([]);
   const tag = tagsOn[0] ?? null;
@@ -206,7 +209,18 @@ export function App() {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const composition = useRef<HTMLTextAreaElement | null>(null);
   const composingNote = (): boolean => !!composition.current && composition.current === taRef.current;
-  const setMode: typeof paintMode = next => { if (!composingNote()) paintMode(next); };
+  // A table another app wrote is made to be read, so such a note opens laid out, this once: the mode picked for the other notes stays.
+  const openId = sel.kind === "note" ? sel.id : null;
+  const laidOut = useMemo(() => handed !== null && handed === openId && noteBlocks(draft).some((b) => b.kind === "table"), [handed, openId]);
+  useEffect(() => { if (handed !== null && handed !== openId) setHanded(null); }, [openId]);
+  const mode: Mode = laidOut && ownMode === "write" ? "preview" : ownMode;
+  const setMode: typeof paintMode = next => {
+    if (composingNote()) return;
+    // What comes next follows from what is on screen.
+    const shown = laidOut && selRef.current.kind === "note" && selRef.current.id === handed;
+    setHanded(null);
+    paintMode((own) => (typeof next === "function" ? next(shown && own === "write" ? "preview" : own) : next));
+  };
   const previewRef = useRef<HTMLDivElement>(null);
   /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
   const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
@@ -784,20 +798,22 @@ export function App() {
     return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); window.clearTimeout(followOpen); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>, board = false) => {
+  const openAtTodo = async (id: string, todo: ReturnType<typeof openParamOf>, board = false, made = false) => {
     if (teamRoom.current) await reach.current(id);
+    const here = selRef.current.kind === "note" && selRef.current.id === id;
     if (!await openNote(id)) return;
+    if (made && !here) setHanded(id);
     if (todo) showTodo(refs, id, todo);
     if (board) askBoard(id);
   };
 
-  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one; `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `board: true, at`, with "Add to-dos to Board" open), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one; `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `board: true, at`, with "Add to-dos to Board" open; with `made: "app"`, laid out this once if it holds a table), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
     // Another app asks for one note (`show.note`): the same as opening it by its id, and nothing else it sent is read.
     const shown = shownId(p, SHOW_NOTE);
     if (shown) p = { noteId: shown };
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; todo?: unknown; ask?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; todo?: unknown; ask?: unknown; made?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -820,7 +836,7 @@ export function App() {
       if (selRef.current.kind === "new" && !pending.current) setTimeout(() => taRef.current?.focus(), 0);
       else void acts.current.startNew();
     }
-    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo), boardAsked(p, Date.now()))); }
+    if (typeof a.noteId === "string") { setRewindLook(rewindLookOf(p)); void (a.rename === true ? sideRows.current.rename(a.noteId) : openAtTodo(a.noteId, openParamOf(a.todo), boardAsked(p, Date.now()), a.made === "app")); }
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;

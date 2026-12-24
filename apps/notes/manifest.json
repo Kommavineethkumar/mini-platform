@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.47.0",
+  "version": "1.47.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2784,7 +2784,7 @@
         "kinPage": "$.kinPage",
         "kind": "$.kind"
       },
-      "result": { "view": "main", "params": { "noteId": "$.id" } }
+      "result": { "view": "main", "params": { "noteId": "$.id", "made": "app" } }
     }
   ],
   "capabilities": [
