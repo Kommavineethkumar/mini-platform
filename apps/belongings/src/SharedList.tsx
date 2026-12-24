@@ -106,7 +106,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
 
   return <>
     <header class="bl-head"><p class="bl-sum">{sumText(rows)}</p>{can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>{add.label}</Button>}
-      {can ? <IconButton icon="more" label={`More for what ${team} shares`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU), y: r.bottom + 4 }); }} />
+      {can ? <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU), y: r.bottom + 4 }); }} />
         : <IconButton icon="bell" label="Remind me in the morning" haspopup="dialog" onClick={onRemind} />}</header>
     <TeamNote shared={shared} />
     {shared.check && <CheckNote check={shared.check} rows={rows} shared={shared} today={today} left={onlyLeft} onLeft={setLeft} onEnd={onEndCheck} />}
@@ -123,7 +123,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
         <section aria-labelledby="bl-s-all"><h2 id="bl-s-all" class={waiting.length + withMe.length + toKeep.length ? "bl-group" : "sr-only"}>Everything shared</h2>{list(shown.slice(0, chunk.shown), "all")}
           {chunk.hasMore && <div ref={chunk.sentinelRef} class="bl-sentinel" aria-hidden="true" />}</section>
       </div>}
-    {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for what ${team} shares`} onClose={() => setMenu(null)}>
+    {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
       {me.manages && !shared.check && <MenuItem icon="eye" onClick={pick(onCheck)}>Check what is where</MenuItem>}
       {keepers(rows, me).length > 0 && <MenuItem icon="users" onClick={pick(onStepBack)}>{me.manages ? "Find someone to look after things" : "Find someone to look after yours"}</MenuItem>}
       <MenuItem icon="bell" onClick={pick(onRemind)}>Remind me in the morning</MenuItem>

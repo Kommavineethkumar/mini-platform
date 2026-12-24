@@ -151,7 +151,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await until("it works for everyone", () => !words(vic.root).includes("Does not work") && !words(ben.root).includes("Does not work"));
 
     // Asha asks everyone to look for what they have. Ben has it since yesterday, so he is the one asked; Vic only reads it.
-    await asha.press("More for what");
+    await asha.press("More");
     await asha.anywhere("Check what is where");
     await asha.anywhere("Ask everyone");
     for (const p of [ben, vic]) await p.says("Asha asks everyone to look");

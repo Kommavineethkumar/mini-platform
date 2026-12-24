@@ -20,7 +20,7 @@ vi.mock("@mini/sdk", () => {
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     onActive: (fn: (active: boolean) => void) => { shell.front = fn; fn(true); return () => {}; }, get settings() { return shell.settings; }, notify: { toast: async (t: { text: string }) => { shell.toasts.push(t); } },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { did: (words: string, item: { key: string; title: string }) => { shell.did.push(`${item.title}: ${words}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -360,7 +360,7 @@ describe("looking for what everyone has", () => {
     team.put("u1", "i:3", { ...camera, holder: { ...cleo, since: "2026-12-20" } });
     await mount(team.scope("owner"));
     await press("Studio");
-    await press("More for what Studio shares");
+    await press("More");
     await press("Check what is where");
     expect(text()).toContain("Everyone in Studio is asked where the 3 shared things are");
     await press("Ask everyone");
@@ -392,9 +392,9 @@ describe("looking for what everyone has", () => {
     await mount();
     await press("Studio");
     expect(text()).toContain("Asha asks everyone to look for what they have, since today.");
-    await press("More for what Studio shares");
+    await press("More");
     for (const no of ["Check what is where", "End the check"]) expect(buttons().map(nameOf)).not.toContain(no);
-    await press("More for what Studio shares");
+    await press("More");
     await press("Tent is there");
     expect(text()).toContain("It was found.");
   });
@@ -418,13 +418,14 @@ describe("somebody else to look after it", () => {
     team.put("u1", "i:9", camera);
     await mount();
     await press("Studio");
-    await press("More for what Studio shares");
+    await press("More");
     await press("Find someone to look after yours");
     await does(() => input("Lamp").click());
     await press("Ask everyone");
     expect(team.values()).toMatchObject({ "o:0": offer(me), "o:2": offer(me) });
     expect(team.values()).not.toHaveProperty("o:1");
     expect(text()).toContain("Studio sees that 2 things need someone");
+    expect(shell.did).toEqual(["asked for someone else to look after 2 things"]);
     await press("Undo");
     expect(Object.keys(team.values()).filter((k) => k.startsWith("o:"))).toEqual([]);
   });
@@ -456,7 +457,7 @@ describe("somebody else to look after it", () => {
     team.put("u1", "i:1", drill);
     await mount(team.scope("admin"));
     await press("Studio");
-    await press("More for what Studio shares");
+    await press("More");
     await press("Find someone to look after things");
     expect(text()).toContain("Looked after by");
     await press("Cancel");
