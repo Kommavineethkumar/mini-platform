@@ -19,6 +19,8 @@ export const WIDGET_SETS: readonly WidgetSet[] = [
     widgets: ["dev.mini.reader/continue", "dev.mini.browser/recent", "dev.mini.notes/recent", "dev.mini.flashcards/due"] },
   { id: "coding", title: "Coding", sub: "Your project, your terminals and the agent's work.",
     widgets: ["dev.mini.editor/project", "dev.mini.terminal/sessions", "dev.mini.agent/runs", "dev.mini.files/checkpoints"] },
+  { id: "people", title: "Friends and family", sub: "Who it is a good time to call, and the days to look forward to.",
+    widgets: ["dev.mini.people/yours", "dev.mini.keepintouch/coming", "dev.mini.schedule/days"] },
   { id: "money", title: "Money", sub: "This month's spending, the next bills and shared costs.",
     widgets: ["dev.mini.spending/month", "dev.mini.bills/upcoming", "dev.mini.sharedcosts/balances"] },
 ];

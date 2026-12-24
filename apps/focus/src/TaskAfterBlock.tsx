@@ -1,17 +1,17 @@
 // What a finished block that came from a Board task offers: the task opened, another block for it, or marked done on its board
-// with one press, with a way back. The board is read when this shows and again at every press, so nothing is decided on an old answer, and the task
+// with one press, with a way back. A team's task is finished on the board itself, so there it is only opened. The board is read when this shows and again at every press, so nothing is decided on an old answer, and the task
 // is moved back only while it still stands where the press put it.
 import { mini } from "@mini/sdk";
 import { Icon, LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { actionIds, personalPlace, samePlace, TASKS_ACTION, type BoardColumn, type TaskLink } from "./focusTasks";
+import { actionIds, samePlace, TASKS_ACTION, type BoardColumn, type TaskLink } from "./focusTasks";
 import { here, openTask } from "./FocusTasksView";
 import { isDone, MOVE_ACTION, refusalWords, standingOf, unsure, type Standing } from "./taskDone";
 
 type Step =
   /** Nothing to offer but opening it: it is done, gone, on another board, or Board is not here. */
   | { is: "none"; note?: string }
-  | { is: "open"; done: BoardColumn; note?: string; problem?: string }
+  | { is: "open"; done: BoardColumn; onBoard?: true; note?: string; problem?: string }
   | { is: "moved"; from: BoardColumn; done: BoardColumn; problem?: string }
   | { is: "moving"; from?: BoardColumn; done: BoardColumn; asking: boolean };
 
@@ -52,7 +52,7 @@ export function TaskAfterBlock({ link, disabled, onKeep, onMoved }: {
       const s = ids?.has(TASKS_ACTION) && ids.has(MOVE_ACTION) ? await readBoard(link.taskId).catch(() => null) : null;
       if (t !== turn || now.current !== was || !mine()) return;
       if (was.is === "moved" && s?.at.id === was.done.id) return;
-      show(s && !isDone(s) ? { is: "open", done: s.done } : { is: "none" });
+      show(s && !isDone(s) ? { is: "open", done: s.done, ...(s.onBoard ? { onBoard: true } : {}) } : { is: "none" });
     };
     void look();
     const offVisible = mini.on("visibility", (v: boolean) => { if (v) void look(); });
@@ -98,10 +98,10 @@ export function TaskAfterBlock({ link, disabled, onKeep, onMoved }: {
     (s) => (s?.at.id === done.id ? { to: from, from: done } : { is: "none", note: s ? `The task was moved to ${s.at.name} since, so it was left there.` : "The task is no longer on this board." }),
     (problem) => ({ is: "moved", from, done, problem }));
 
-  const team = !personalPlace(link.place), problem = "problem" in step ? step.problem : undefined;
-  const busy = step.is === "moving", marking = busy && !step.from;
+  const problem = "problem" in step ? step.problem : undefined;
+  const busy = step.is === "moving", marking = busy && !step.from, canMark = marking || (step.is === "open" && !step.onBoard);
   const said = busy ? (step.asking ? "Waiting for your answer in Requests." : marking ? "" : "Moving the task back…")
-    : step.is === "moved" ? `Moved to ${step.done.name} on Board${team ? ", where others can see it" : ""}.` : (step.note ?? "");
+    : step.is === "moved" ? `Moved to ${step.done.name} on Board.` : (step.note ?? "");
   return <div class="task-after" ref={box}>
     {!problem && (said || step.is === "moved") && <p>
       <span role="status">{said}</span>
@@ -109,10 +109,9 @@ export function TaskAfterBlock({ link, disabled, onKeep, onMoved }: {
     </p>}
     {problem && <p role="alert">{problem}{step.is === "moved" && <> <LinkButton size="inline" onClick={() => undo(step.from, step.done)}>Try again</LinkButton></>}</p>}
     <div class="actions">
-      {(step.is === "open" || marking) && <button type="button" class="sec-btn" disabled={disabled || busy} title={`Move this block's task to ${step.done.name} on Board`} onClick={() => markDone(step.done)}><Icon name="check" size={13} />{marking ? "Moving the task…" : "Mark done on Board"}</button>}
-      {onKeep && (step.is === "open" || marking) && <button type="button" class="sec-btn quiet" disabled={disabled || busy} title="Start another block for the same task" onClick={onKeep}><Icon name="play" size={13} />Keep going</button>}
-      <button type="button" class="sec-btn quiet" disabled={disabled} title="Open this block's task on Board" onClick={() => openTask(link)}><Icon name="kanban" size={13} />Open task</button>
+      {canMark && <button type="button" class="sec-btn" disabled={disabled || busy} title={`Move this block's task to ${step.done.name} on Board`} onClick={() => markDone(step.done)}><Icon name="check" size={14} />{marking ? "Moving the task…" : "Mark done on Board"}</button>}
+      {onKeep && (step.is === "open" || marking) && <button type="button" class="sec-btn quiet" disabled={disabled || busy} title="Start another block for the same task" onClick={onKeep}><Icon name="play" size={14} />Keep going</button>}
+      <button type="button" class="sec-btn quiet" disabled={disabled} title="Open this block's task on Board" onClick={() => openTask(link)}><Icon name="kanban" size={14} />Open task</button>
     </div>
-    {team && step.is === "open" && !problem && !step.note && <p>Others on this board will see the move.</p>}
   </div>;
 }

@@ -85,6 +85,16 @@ impl WorkerExecutor for EchoWorker {
                 }
             });
         }
+        // The same for the files capability: `op` and `args` as given, as the actor the host handed to the worker.
+        if action.ends_with(".look.v1") {
+            return Box::pin(async move {
+                let actor = input.get("actor").map(|a| serde_json::from_value(a.clone()).unwrap()).unwrap_or(actor);
+                match env.cap(actor, app.id, context, "host.fs".into(), input["op"].as_str().unwrap().into(), input["args"].clone()).await? {
+                    CapOutput::Json(v) => Ok(v),
+                    CapOutput::Stream(_) => unreachable!(),
+                }
+            });
+        }
         Box::pin(async move { Ok(json!({ "action": action, "input": input, "actor": actor, "context": context })) })
     }
 }
@@ -110,6 +120,7 @@ async fn start_with(dev: bool, seed: impl FnOnce(&Path)) -> T {
         .capability(Arc::new(StubKv))
         .capability(Arc::new(StubVault))
         .capability(Arc::new(mini_caps::net::NetCap))
+        .capability(Arc::new(mini_caps::web_pdf::WebPdfCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
         .write_runtime_file(false)
@@ -1407,6 +1418,7 @@ async fn platform_host() -> (T, String, PathBuf, PathBuf) {
         .capability(Arc::new(mini_caps::process::ProcessCap::default()))
         .capability(Arc::new(mini_caps::net::NetCap))
         .capability(Arc::new(mini_caps::git::GitCap))
+        .capability(Arc::new(mini_caps::fs::FsCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
         .write_runtime_file(false)
@@ -1460,6 +1472,73 @@ fn code(r: &Value) -> &str {
     r["error"]["code"].as_str().unwrap_or_default()
 }
 
+/// "When a file arrives" tells an app the names in a folder, so only an app that may already read that folder can ask for it:
+/// `host.fs` must be granted, and the folder must be inside its roots however the path is written. A grant taken back, or a
+/// folder swapped for a link to somewhere else, ends it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_cannot_wait_for_files_in_a_folder_it_may_not_read() {
+    let (t, _, ws, outside) = platform_host().await;
+    t.host.set_arrival_settle(20);
+    let app = |id: &str, caps: Value| {
+        let act = json!([{ "id": format!("{}.job.v1", id.rsplit('.').next().unwrap()), "title": "Job", "sideEffect": "local", "handler": "worker",
+            "input": { "type": "object", "properties": { "event": { "type": "object" } } } }]);
+        pkg(&t.pkgs, id, manifest(id, "test", act, caps))
+    };
+    t.install(&app("dev.test.nofiles", json!([{ "id": "schedule" }])), &["storage.kv", "schedule"]).await;
+    t.install(&app("dev.test.files", json!([{ "id": "schedule" }, { "id": "host.fs", "roots": ["${workspace}"] }])), &["storage.kv", "schedule", "host.fs"]).await;
+    let (none, files) = (t.app_token("dev.test.nofiles").await, t.app_token("dev.test.files").await);
+    let set = |app: &str, folder: &str| json!({ "id": "in", "action": format!("{app}.job.v1"), "when": { "folder": folder } });
+
+    let (st, r) = t.post("/api/v1/cap/schedule/set", &none, set("nofiles", "${workspace}")).await;
+    assert_eq!((st, code(&r)), (403, "capability_not_declared"), "{r}");
+    assert_eq!(r["error"]["message"], "dev.test.nofiles is not allowed to read files, so it cannot wait for files to arrive.");
+    for folder in [outside.to_str().unwrap(), "${workspace}/../outside", "../outside", "linked", "${workspace}/linked", "~", "/", "${workspace}/../nowhere"] {
+        let (st, r) = t.post("/api/v1/cap/schedule/set", &files, set("files", folder)).await;
+        assert_eq!((st, code(&r)), (403, "forbidden"), "{folder}: {r}");
+        assert_eq!(r["error"]["message"], "dev.test.files may not read that folder, so it cannot wait for files there. Pick a folder it can already use.", "{folder}");
+    }
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(l["schedules"], json!([]), "nothing refused was kept");
+
+    // Its own folder is fine, until it is swapped for a link that leads outside.
+    let inbox = ws.join("inbox");
+    std::fs::create_dir(&inbox).unwrap();
+    let (st, r) = t.post("/api/v1/cap/schedule/set", &files, set("files", "inbox")).await;
+    assert_eq!(st, 200, "{r}");
+    std::fs::rename(&inbox, ws.join("moved")).unwrap();
+    std::os::unix::fs::symlink(&outside, &inbox).unwrap();
+    std::fs::write(outside.join("private.txt"), "x").unwrap();
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    let runs = |l: &Value| l["schedules"][0]["runs"].clone();
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(runs(&l), 0, "{l}");
+    std::fs::remove_file(&inbox).unwrap();
+    std::fs::rename(ws.join("moved"), &inbox).unwrap();
+    // Its own folder again: it is looked for again after a moment.
+    tokio::time::sleep(Duration::from_millis(4_500)).await;
+    std::fs::write(inbox.join("a.txt"), "x").unwrap();
+    for _ in 0..200 {
+        let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+        if runs(&l) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // The person takes the grant back: nothing more is told.
+    let (st, grants) = t.get("/api/v1/grants?app=dev.test.files", &t.shell).await;
+    assert_eq!(st, 200, "{grants}");
+    let grant = grants["__body"].as_array().unwrap().iter().find(|g| g["capability"] == "host.fs").unwrap()["id"].as_str().unwrap().to_string();
+    let (url, auth) = (t.url(&format!("/api/v1/grants/{grant}")), format!("Bearer {}", t.shell));
+    let st = tokio::task::spawn_blocking(move || ureq::delete(&url).header("Authorization", &auth).call().unwrap().status().as_u16()).await.unwrap();
+    assert_eq!(st, 200);
+    std::fs::write(inbox.join("b.txt"), "x").unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let (_, l) = t.post("/api/v1/cap/schedule/list", &files, json!({})).await;
+    assert_eq!(runs(&l), 1, "one run for a.txt, none for b.txt: {l}");
+    let _ = t.host.stop().await;
+}
+
 /// (a) The destructive "Run a program" action: an external agent's call does not run. It waits for the person, a no stays
 /// a no, and it is never offered a yes that outlives one call. (`allow_once_covers_only_the_input_the_person_saw_and_only_once`
 /// covers the binding of the yes to the exact input for any destructive action; this is the platform action itself.)
@@ -1507,6 +1586,34 @@ async fn translating_needs_the_condense_capability() {
     let none = t.app_token("dev.test.tools").await;
     let (st, e) = t.post("/api/v1/cap/condense/translate", &none, json!({ "texts": ["Bonjour"], "to": "en" })).await;
     assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{e}");
+    t.host.stop().await.unwrap();
+}
+
+/// `web.pdf` (CONTRACT § 3.0.5): an app that did not declare it saves nothing from the web or from Downloads; one that asked but was not
+/// allowed neither; and with the person's yes it still reaches no address on their own network and no file outside Downloads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn saving_a_pdf_needs_its_capability_and_reaches_no_other_file_or_network() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let none = t.app_token("dev.test.tools").await;
+    let calls = |t: &str| [("get", json!({ "url": t })), ("keep", json!({ "path": "/etc/hosts" }))];
+    for (op, args) in calls("https://example.com/a.pdf") {
+        let (st, e) = t.post(&format!("/api/v1/cap/web.pdf/{op}"), &none, args).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{op}: {e}");
+    }
+    let caps = json!([{ "id": "web.pdf", "reason": "Saves PDFs" }]);
+    t.install(&pkg(&t.pkgs, "asks", manifest("dev.test.asks", "test", json!([]), caps.clone())), &[]).await;
+    let asks = t.app_token("dev.test.asks").await;
+    let (st, e) = t.post("/api/v1/cap/web.pdf/get", &asks, json!({ "url": "https://example.com/a.pdf" })).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+    t.install(&pkg(&t.pkgs, "pdfs", manifest("dev.test.pdfs", "test", json!([]), caps)), &["web.pdf"]).await;
+    let app = t.app_token("dev.test.pdfs").await;
+    for url in ["http://127.0.0.1:1/a.pdf", "http://localhost/a.pdf", "http://169.254.169.254/latest", "http://[::1]/a.pdf"] {
+        let (st, e) = t.post("/api/v1/cap/web.pdf/get", &app, json!({ "url": url })).await;
+        assert_eq!((st, code(&e)), (403, "forbidden"), "{url}: {e}");
+    }
+    let (st, e) = t.post("/api/v1/cap/web.pdf/keep", &app, json!({ "path": "/etc/hosts" })).await;
+    assert_eq!((st, code(&e)), (403, "forbidden"), "{e}");
     t.host.stop().await.unwrap();
 }
 
@@ -2108,4 +2215,240 @@ async fn a_servers_own_certificate_is_accepted_only_when_asked_for() {
     let (req, (st, r)) = s.answered(json!({ "url": format!("https://localhost:{port}/"), "ownCertificate": true }), "allow_once").await;
     assert_eq!((req["action"].as_str(), st), (Some("cap:net.fetch.local"), 200), "{r}");
     s.t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- allowing a declined access later
+
+const LATER: &str = "dev.test.later";
+const LATER_GRANTS: &str = "/api/v1/apps/dev.test.later/grants";
+
+fn later_pkg(dir: &Path) -> PathBuf {
+    pkg(dir, "later", manifest(LATER, "test", json!([]), json!([
+        { "id": "shell.launcher", "reason": "Adds commands" },
+        { "id": "host.fs", "reason": "Reads your notes", "roots": ["${workspace}"], "mode": "r" },
+        { "id": "schedule", "reason": "Reminds you" }
+    ])))
+}
+
+impl T {
+    /// A live token of another kind: the shell's own row with its kind, app and meta changed.
+    fn token_like(&self, kind: mini_store::TokenKind, app: Option<&str>, meta: Value) -> String {
+        use sha2::{Digest, Sha256};
+        let hash = |token: &str| hex::encode(Sha256::digest(token.as_bytes()));
+        let store = mini_store::Store::open(&self._dir.path().join("profile").join("mini.db")).unwrap();
+        let token = new_id("fixture");
+        let mut row = store.token_lookup(&hash(&self.shell)).unwrap().unwrap();
+        (row.hash, row.kind, row.app_id, row.meta) = (hash(&token), kind, app.map(String::from), meta);
+        row.expires_at = Some(now_ms() + 60_000);
+        store.token_insert(&row).unwrap();
+        token
+    }
+    async fn grants_of(&self, id: &str) -> Vec<Value> {
+        let (st, r) = self.get(&format!("/api/v1/grants?app={id}"), &self.shell).await;
+        assert_eq!(st, 200, "{r}");
+        r["__body"].as_array().cloned().unwrap_or_default()
+    }
+}
+
+/// What the person declined in the review can be allowed later, from the app's page: it is what the review would have
+/// written, it counts at the next call with the token the app already has, and it is in Activity like a revoke.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_person_allows_a_declined_access_later_and_it_counts_at_once() {
+    let t = start().await;
+    t.install(&later_pkg(&t.pkgs), &["schedule"]).await;
+    let app = t.app_token(LATER).await;
+    let ask = || t.post("/api/v1/cap/shell.launcher/get", &app, json!({}));
+    let (st, e) = ask().await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+    assert_eq!(e["error"]["message"], "dev.test.later is not allowed to change the launcher. You can allow it on dev.test.later's page in the Library.");
+    assert_eq!(e["error"]["detail"]["capability"], "shell.launcher", "the id is for programs");
+
+    let (st, r) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": "shell.launcher" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!((r["grant"]["decision"].as_str(), r["grant"]["grantedBy"].as_str(), r["grant"]["capability"].as_str()), (Some("allow"), Some("user"), Some("shell.launcher")), "{r}");
+    let (st, r) = ask().await;
+    assert_eq!(st, 200, "the running app has it, with no restart: {r}");
+
+    // The limits are the installed manifest's, and one decision stands in place of the refusal.
+    let (st, _) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": "host.fs" })).await;
+    assert_eq!(st, 200);
+    let rows = t.grants_of(LATER).await;
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    let files = rows.iter().find(|g| g["capability"] == "host.fs").unwrap();
+    assert_eq!((files["decision"].clone(), files["constraints"].clone()), (json!("allow"), json!({ "roots": ["${workspace}"], "mode": "r" })), "{files}");
+
+    // Again changes nothing, and says nothing in Activity.
+    let (st, r) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": "shell.launcher" })).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(t.grants_of(LATER).await.len(), 3);
+
+    // Revoked, it is refused in the same words; allowed again, it works again.
+    let id = rows.iter().find(|g| g["capability"] == "shell.launcher").unwrap()["id"].as_str().unwrap().to_string();
+    let (st, r) = t.delete(&format!("/api/v1/grants/{id}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, e) = ask().await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+    let (st, _) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": "shell.launcher" })).await;
+    assert_eq!(st, 200);
+    assert_eq!(ask().await.0, 200);
+
+    let (_, log) = t.get("/api/v1/activity?limit=200", &t.shell).await;
+    let kinds: Vec<(&str, &str)> = log["__body"].as_array().unwrap().iter()
+        .filter(|a| a["detail"]["capability"] == "shell.launcher")
+        .map(|a| (a["kind"].as_str().unwrap(), a["actor"]["kind"].as_str().unwrap())).collect();
+    let count = |k: &str| kinds.iter().filter(|x| **x == (k, "user")).count();
+    assert_eq!((count("grant.allowed"), count("grant.revoked")), (2, 1), "{kinds:?}");
+    t.host.stop().await.unwrap();
+}
+
+/// Only the person's window may allow: not the app itself, an agent run, an external agent, the command line (with or without
+/// an agent's name) or a remote session that may only look.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nobody_but_the_person_in_the_shell_can_allow_an_access() {
+    use mini_store::TokenKind;
+    let t = start().await;
+    t.install(&later_pkg(&t.pkgs), &[]).await;
+    t.install(&pkg(&t.pkgs, "helper", manifest("dev.test.helper", "test", json!([]), json!([{ "id": "actions.invoke", "as": "agent" }]))), &["actions.invoke"]).await;
+    let body = json!({ "capability": "shell.launcher" });
+    for (who, token) in [
+        ("the app itself", t.app_token(LATER).await),
+        ("another app that may act as an agent", t.app_token("dev.test.helper").await),
+        ("an agent run of the app", t.token_like(TokenKind::AgentRun, Some(LATER), json!({ "runId": "run_1" }))),
+        ("an external agent", t.external_token("Agent").await),
+        ("the command line", t.host.cli_token.clone()),
+        ("a view-only remote session", t.token_like(TokenKind::Shell, None, json!({ "relay": true, "relayScope": "read", "relaySession": "r", "relayEpoch": 0 }))),
+    ] {
+        let (st, e) = t.post(LATER_GRANTS, &token, body.clone()).await;
+        assert_eq!((st, code(&e)), (403, "forbidden"), "{who}: {e}");
+    }
+    let named = vec![("x-mini-as-agent", "Agent".to_string())];
+    let (st, e) = call_h("POST", t.url(LATER_GRANTS), Some(t.host.cli_token.clone()), Some(body.clone()), named).await;
+    assert_eq!(st, 403, "{e}");
+    let (st, _) = t.post(LATER_GRANTS, "nonsense", body).await;
+    assert_eq!(st, 401);
+    assert!(t.grants_of(LATER).await.iter().all(|g| g["decision"] == "deny"), "nothing was allowed");
+    t.host.stop().await.unwrap();
+}
+
+/// The name of a capability is all the host takes: one the installed version does not declare is refused, and so is a body
+/// that brings limits, a scope or a decision of its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_what_the_installed_version_asks_for_can_be_allowed_and_only_with_its_own_limits() {
+    let t = start().await;
+    t.install(&later_pkg(&t.pkgs), &[]).await;
+    for cap in ["host.pty", "vault", "made.up", "topbar.alerts", "", "host.fs "] {
+        let (st, e) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": cap })).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{cap}: {e}");
+    }
+    for extra in [json!({ "constraints": { "roots": ["/"], "mode": "rw" } }), json!({ "scope": { "kind": "public" } }), json!({ "decision": "allow" }), json!({ "expiresAt": 1 })] {
+        let mut body = json!({ "capability": "host.fs" });
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let (st, e) = t.post(LATER_GRANTS, &t.shell, body).await;
+        assert_eq!((st, code(&e)), (400, "invalid_input"), "{extra}: {e}");
+    }
+    let (st, e) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": "storage.kv" })).await;
+    assert_eq!((st, code(&e)), (400, "invalid_input"), "nothing to decide about what every app has: {e}");
+    let (st, e) = t.post("/api/v1/apps/dev.test.nothere/grants", &t.shell, json!({ "capability": "host.fs" })).await;
+    assert_eq!((st, code(&e)), (404, "not_found"), "{e}");
+    assert!(t.grants_of(LATER).await.iter().all(|g| g["decision"] == "deny"), "nothing was allowed");
+    t.host.stop().await.unwrap();
+}
+
+/// The organisation's no wins over the person's yes: where its rule keeps apps from a capability, Allow is refused and says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_organisations_rule_wins_over_allow() {
+    let t = start_with(false, |profile| {
+        let s = mini_store::Store::open(&profile.join("mini.db")).unwrap();
+        s.account_upsert(&mini_store::AccountRow {
+            id: "acct1".into(),
+            portal_url: "http://127.0.0.1:9".into(),
+            user: json!({ "id": "u1", "email": "a@acme.test", "name": "A" }),
+            me: json!({ "orgs": [{ "id": "org1", "name": "Acme", "workspaces": [{ "id": "w1", "name": "Eng", "projects": [] }] }] }),
+            status: "online".into(),
+            token_item: None,
+            created_at: now_ms(),
+            updated_at: now_ms(),
+        })
+        .unwrap();
+        for (source, pattern) in [("org:org1", "cap:host.fs.*"), ("local", "cap:shell.launcher.*")] {
+            s.rule_insert(&Rule {
+                id: new_id("rule"), actor_kind: "any".into(), action_pattern: pattern.into(), r#where: "*".into(), decision: RuleDecision::Deny, scope: None,
+                source: source.into(), created_at: now_ms(), expires_at: None, created_from: None, kind: None, risk: None, constraints: None,
+            })
+            .unwrap();
+        }
+    })
+    .await;
+    t.install(&later_pkg(&t.pkgs), &[]).await;
+    let files = json!({ "capability": "host.fs" });
+    let (st, r) = t.put("/api/v1/contexts/active", &t.shell, json!({ "account": "acct1", "org": "org1", "workspace": "acct1/w1" })).await;
+    assert_eq!(st, 200, "{r}");
+    let (st, e) = t.post(LATER_GRANTS, &t.shell, files.clone()).await;
+    assert_eq!((st, code(&e), e["error"]["detail"]["reason"].as_str()), (403, "denied_by_rule", Some("org_policy")), "{e}");
+    assert_eq!(e["error"]["message"], "Your organisation does not let apps use your files, so it can't be allowed here.");
+    assert!(t.grants_of(LATER).await.iter().all(|g| g["decision"] == "deny"), "nothing was allowed");
+    // A rule of the person's own is theirs: it does not stop their yes, and still decides each call it covers.
+    let (st, r) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": "shell.launcher" })).await;
+    assert_eq!(st, 200, "{r}");
+    t.host.stop().await.unwrap();
+}
+
+/// `host.fs` `db*` (CONTRACT § 3.12.1): an app with the files capability looks inside a database in the workspace folder. An
+/// agent does not, whether it calls the app's action or runs the app itself; an app without the capability does not; and no
+/// path, link or SQL leads out of the folder or into the file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_database_is_read_by_its_app_only_and_never_by_an_agent_or_outside_the_folder() {
+    let (t, without, ws, outside) = platform_host().await;
+    for dir in [&ws, &outside] {
+        let c = rusqlite::Connection::open(dir.join("shop.db")).unwrap();
+        c.execute_batch("CREATE TABLE orders (id INTEGER PRIMARY KEY, note TEXT); INSERT INTO orders VALUES (1, 'private words')").unwrap();
+    }
+    let action = json!([{ "id": "reader.look.v1", "title": "Look", "sideEffect": "none", "handler": "worker", "input": { "type": "object", "properties": { "op": { "type": "string" }, "args": { "type": "object" }, "actor": { "type": "object" } } } }]);
+    t.install(&pkg(&t.pkgs, "reader", manifest("dev.test.reader", "test", action, json!([{ "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Read files" }]))), &["host.fs"]).await;
+    let app = t.app_token("dev.test.reader").await;
+    let ops = ["dbTables", "dbRows", "dbCell", "dbQuery", "dbMark", "dbChanges", "dbUnmark"];
+    let args = |path: &str| json!({ "path": path, "table": "orders", "sql": "SELECT * FROM orders", "key": { "row": "1" }, "column": "note", "markId": "dbm_0" });
+
+    for op in ["dbTables", "dbRows", "dbCell", "dbQuery", "dbMark"] {
+        let (st, r) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &app, args("shop.db")).await;
+        assert_eq!(st, 200, "{op}: {r}");
+    }
+    let before = std::fs::read(ws.join("shop.db")).unwrap();
+    for op in ops {
+        // Not declared, so no grant can exist.
+        let (st, e) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &without, args("shop.db")).await;
+        assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{op}: {e}");
+    }
+    for path in ["../outside/shop.db", outside.join("shop.db").to_str().unwrap(), "linked/shop.db"] {
+        for op in ["dbTables", "dbRows", "dbCell", "dbQuery", "dbMark", "dbChanges"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &app, args(path)).await;
+            assert_eq!((st, code(&e)), (403, "forbidden"), "{op} {path}: {e}");
+            assert!(!e.to_string().contains("private words"), "{op} {path}: {e}");
+        }
+    }
+    for sql in ["DELETE FROM orders", "ATTACH 'made.db' AS m", "PRAGMA journal_mode = WAL", "VACUUM INTO 'made.db'", "SELECT load_extension('x')"] {
+        let (_, e) = t.post("/api/v1/cap/host.fs/dbQuery", &app, json!({ "path": "shop.db", "sql": sql })).await;
+        assert_eq!(why(&e), ("forbidden", "read_only"), "{sql}: {e}");
+    }
+
+    // An agent, whichever way it comes: a connected one that runs the app's action, and a run of Mini's own.
+    let ext = t.external_token("Agent").await;
+    for op in ops {
+        let input = json!({ "op": op, "args": args("shop.db") });
+        let (_, e) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "reader.look.v1", "input": input })).await;
+        assert_eq!(why(&e), ("forbidden", "agent"), "{op}: {e}");
+        for runs in ["dev.test.reader", "dev.mini.agent"] {
+            let mut input = input.clone();
+            input["actor"] = serde_json::to_value(Actor::Agent { run_id: "r1".into(), app_id: runs.into() }).unwrap();
+            let (_, e) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "reader.look.v1", "input": input })).await;
+            assert_eq!(why(&e), ("forbidden", "agent"), "{op} as {runs}: {e}");
+            assert!(!e.to_string().contains("private words"), "{e}");
+        }
+        // Its own token opens no capability at all.
+        let (st, _) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &ext, args("shop.db")).await;
+        assert!(matches!(st, 401 | 403), "{op}: {st}");
+    }
+    assert_eq!(std::fs::read(ws.join("shop.db")).unwrap(), before);
+    assert!(!ws.join("made.db").exists() && !ws.join("shop.db-wal").exists() && !ws.join("shop.db-journal").exists());
+    t.host.stop().await.unwrap();
 }

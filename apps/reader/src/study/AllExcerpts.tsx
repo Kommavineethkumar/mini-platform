@@ -86,6 +86,7 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
         <MoreMenu label="More for the selected excerpts" up>{(close) => <>
           <MenuItem icon="agent" onClick={() => { close(); share.ask(docs()); }}>Ask the Agent about these</MenuItem>
           <MenuItem icon="grid" onClick={() => { close(); share.toBoard(docs()); }}>Put on a board</MenuItem>
+          {share.session && <MenuItem icon="users" onClick={() => { close(); share.session?.(docs()); }}>Talk about these in a session</MenuItem>}
           <MenuItem icon="copy" onClick={() => { close(); share.copy(docs()); }}>Copy excerpts</MenuItem>
           <MenuItem icon="send" onClick={() => { close(); share.send(docs()); }}>{SEND_TO}</MenuItem>
           <MenuSep />

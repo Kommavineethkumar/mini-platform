@@ -15,6 +15,8 @@ async function textOf(file: File): Promise<string> {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); }
 }
 
+const leftOutWords = (n: number): string => `${n} ${n === 1 ? "row is" : "rows are"} left out`;
+
 export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
   const { money, today, setup } = desk;
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
@@ -64,7 +66,7 @@ export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
 
   const adds = preview?.adds ?? 0;
   return (
-    <Dialog title="Import a file" width={480} onClose={onClose} sub="A CSV file from your bank, or one that Spending exported. You see what it would add before anything changes." footer={
+    <Dialog title="Import a file" width={480} typed={adds ? [file?.name, choices] : []} onClose={onClose} sub="A CSV file from your bank, or one that Spending exported. You see what it would add before anything changes." footer={
       <>
         <Button onClick={onClose}>{preview && !adds ? "Close" : "Cancel"}</Button>
         {adds > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{`Add ${entriesWord(adds)}`}</BusyButton>}
@@ -86,8 +88,9 @@ export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
             <Segmented kind="choice" label="Money spent in this file" value={preview.spentHasMinus ? "minus" : "plain"} items={[{ value: "minus", label: "With a minus" }, { value: "plain", label: "Without a minus" }]} onChange={(v) => void look(file, { ...choices, spentHasMinus: v === "minus" })} />
           </div>
         )}
+        <p class="sr-only" role="status">{preview ? `${preview.message}${preview.leftOut ? ` ${leftOutWords(preview.leftOut)}.` : ""}` : ""}</p>
         {preview && (
-          <div class="found" role="status">
+          <div class="found">
             <p><b>{preview.message}</b></p>
             {preview.sample.length > 0 && (
               <table class="sample">
@@ -98,8 +101,9 @@ export function ImportDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
             {preview.newCategories.length > 0 && <p>{`${preview.newCategories.length === 1 ? "New category" : "New categories"}: ${preview.newCategories.join(", ")}.`}</p>}
             {preview.alreadyHere > 0 && <p>{knownWords(preview.alreadyHere)}</p>}
             {preview.leftOut > 0 && (
-              <Disclosure title={`${preview.leftOut} ${preview.leftOut === 1 ? "row is" : "rows are"} left out`} sub={preview.leftReasons.join(" ")}>
-                <ul class="left">{preview.leftRows.map((r) => <li key={r.line}><span class="num muted">Row {r.line}</span> <span>{r.text || "(empty)"}</span> <span class="muted">{r.reason}</span></li>)}</ul>
+              <Disclosure title={leftOutWords(preview.leftOut)} sub={preview.leftReasons.join(" ")}>
+                {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+                <ul class="left" role="list">{preview.leftRows.map((r) => <li key={r.line}><span class="num muted">Row {r.line}</span> <span>{r.text || "(empty)"}</span> <span class="muted">{r.reason}</span></li>)}</ul>
                 {preview.leftOut > preview.leftRows.length && <p class="hint">{`And ${preview.leftOut - preview.leftRows.length} more.`}</p>}
               </Disclosure>
             )}

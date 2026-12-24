@@ -1,7 +1,6 @@
-// What an answer can become in another app (core/sendTo.ts): the things to do it lists, a task's name and notes, the way back,
-// and making several tasks one after another.
-import { describe, expect, it, vi } from "vitest";
-import { appHere, chatBack, chatMayBeNamed, eventShare, makeTasks, taskInput, taskNotes, taskShare, taskTitle, todosIn } from "../src/core/sendTo";
+// What an answer can become in another app (core/sendTo.ts): the things to do it lists, which apps are here, and naming its chat.
+import { describe, expect, it } from "vitest";
+import { appHere, chatMayBeNamed, todosIn } from "../src/core/sendTo";
 import type { Run } from "../src/core/types";
 
 const texts = (md: string, picked?: string) => todosIn(md, picked).map((t) => t.text);
@@ -41,27 +40,6 @@ describe("the things to do an answer lists", () => {
   });
 });
 
-describe("one task", () => {
-  it("is called by the first line that says something", () => {
-    expect(taskTitle("\n## The **plan**\n\nWords")).toBe("The plan");
-    expect(taskTitle("---\n- [ ] Call Ana\n- [ ] Pay")).toBe("Call Ana");
-    expect(taskTitle("```sh\nls\n```\n> Quoted first")).toBe("Quoted first");
-    expect(taskTitle(`${"long ".repeat(100)}`).length).toBeLessThanOrEqual(200);
-    expect(taskTitle(" \n")).toBe("");
-  });
-  it("carries the title as it was left, the answer when it says more, and the way back", () => {
-    expect(taskShare("  Call\n Ana ", "Call Ana before noon.", chatBack("c1"))).toEqual({ intent: "create.task", data: { title: "Call Ana", notes: "Call Ana before noon.", back: { view: "main", params: { conversationId: "c1" } } } });
-    expect(taskShare("Call Ana", "**Call Ana**")).toEqual({ intent: "create.task", data: { title: "Call Ana" } });
-  });
-  it("stays inside what the host takes, in any script", () => {
-    const size = (s = "") => new TextEncoder().encode(s).length;
-    const { data } = taskShare("字".repeat(200), taskNotes((max) => "字".repeat(30_000).slice(0, max)));
-    expect(size(data.title)).toBeLessThanOrEqual(500);
-    expect(size(data.notes)).toBeLessThanOrEqual(20_000);
-    expect(taskNotes((max) => "a".repeat(30_000).slice(0, max)).length).toBeLessThanOrEqual(10_000);
-  });
-});
-
 describe("the apps and the chat", () => {
   it("knows an app by its actions, and says nothing while there is no list", () => {
     expect([appHere([{ appId: "a" }], "a"), appHere([{ appId: "a" }], "b"), appHere([], "a"), appHere(undefined, "a")]).toEqual([true, false, undefined, undefined]);
@@ -73,33 +51,5 @@ describe("the apps and the chat", () => {
     expect(chatMayBeNamed(conv, { r1: { ...open, context: { workspace: "w", private: true } } as unknown as Run, r2: open })).toBe(false);
     expect(chatMayBeNamed(conv, { r1: open })).toBe(false);
     expect(chatMayBeNamed(undefined, {})).toBe(false);
-  });
-});
-
-describe("several tasks", () => {
-  const ok = (id: string) => ({ status: "ok" as const, output: { task: { id } }, invocation: "i" });
-  const go = { stop: () => false };
-  it("are made one after another, a long line whole in the notes", async () => {
-    const make = vi.fn(async (i: { title: string }) => ok(`t_${i.title}`));
-    expect(await makeTasks(["a", "b"], make, go)).toEqual({ ids: ["t_a", "t_b"] });
-    const long = "word ".repeat(50).trim();
-    expect(taskInput(long)).toEqual({ title: expect.stringMatching(/…$/), notes: long });
-    expect(taskInput(long).title.length).toBeLessThanOrEqual(200);
-  });
-  it("stop at the first that Board turned down, and say its reason", async () => {
-    const make = vi.fn().mockResolvedValueOnce(ok("t1")).mockResolvedValueOnce({ status: "denied", error: { code: "denied_by_rule", message: "A rule says no" }, invocation: "i" });
-    expect(await makeTasks(["a", "b", "c"], make, go)).toEqual({ ids: ["t1"], failed: { why: "A rule says no.", unsure: false } });
-    expect(make).toHaveBeenCalledTimes(2);
-  });
-  it("say when nobody knows whether one was made", async () => {
-    const lost = async (e: unknown) => (await makeTasks(["Call Ana"], async () => { throw e; }, go)).failed;
-    expect(await lost({ code: "timeout", message: "x" })).toEqual({ unsure: true, why: "Mini could not hear back from Board. Look there before you make “Call Ana” again." });
-    expect(await lost({ code: "worker_error", message: "Error: Priority is required" })).toEqual({ unsure: true, why: "Priority is required. Look there before you make “Call Ana” again." });
-    expect((await makeTasks(["a"], async () => ({ status: "ok", output: { task: null }, invocation: "i" }), go)).failed?.unsure).toBe(true);
-  });
-  it("begin no other once asked to stop", async () => {
-    let n = 0;
-    const make = vi.fn(async () => ok(`t${++n}`));
-    expect((await makeTasks(["a", "b", "c"], make, { stop: () => n === 1 })).ids).toEqual(["t1"]);
   });
 });

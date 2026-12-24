@@ -24,6 +24,9 @@ describe("the task on an event", () => {
   it("is what the event is for, when that is a Board task", () => {
     expect(boardTaskOf(block())).toBe("t1");
     expect(boardTaskOf(block({ about: { app: "dev.mini.notes", task: "n1", title: "A note" } }))).toBeNull();
+    const shape = { about: { app: "dev.mini.canvas", task: "go=ab12:3&ws=ws1", title: "A shape" } };
+    expect(boardTaskOf(block(shape))).toBeNull();
+    expect(blocksOf([mine("c", shape), mine("e")], true, now).map((b) => b.of[0]?.task)).toEqual(["t1"]);
     const { about: _, ...plain } = block();
     expect(boardTaskOf(plain)).toBeNull();
   });
@@ -121,8 +124,8 @@ describe("the panel's lists", () => {
 describe("words", () => {
   it("say when a task is due", () => {
     const due = (d?: string) => dueSaid(d ? { due: d } : {}, now);
-    expect([due(), due("2024-02-07"), due("2024-02-08"), due("2024-02-10"), due("2024-02-14"), due("2024-02-06")])
-      .toEqual(["No due date", "Due today", "Due tomorrow", "Due Sat", "Due Feb 14", "Was due Feb 6"]);
+    expect([due(), due("2024-02-07"), due("2024-02-08"), due("2024-02-10"), due("2024-02-14"), due("2024-02-06"), due("2024-02-05")])
+      .toEqual(["No due date", "Due today", "Due tomorrow", "Due Sat", "Due Feb 14", "Was due yesterday", "Was due Feb 5"]);
   });
   it("say times with the weekday, and the date when it is further off", () => {
     expect(whenSaid({ start: at(8, 10), end: at(8, 11, 30) }, now, true)).toBe("Thu 10 – 11:30 AM");

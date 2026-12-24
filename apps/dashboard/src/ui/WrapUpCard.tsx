@@ -1,7 +1,7 @@
 // Wrap up the day (Labs, `labsWrapup`): the card that closes the day, the small lines it leaves for the next morning, and the
 // folded state between them. App.tsx mounts it only while the lab is on and the dashboard is the person's own to look at. The
 // words and what they rest on are in core/ (wrapup.ts, finished.ts, settle.ts, closeDay.ts). While the card is open, or the morning says what
-// was carried over, the suggestion shelves wait (`wrapOpen`), and while the setup checklist shows this waits: one block at a time.
+// was carried over, and once the day is done, the suggestion shelves wait (`wrapOpen`), and while the setup checklist shows this waits: one block at a time.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useListMotion } from "@mini/kit";
 import { planAgain, writeCheckin } from "../core/closeDay";
@@ -40,7 +40,8 @@ export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean 
   // The morning's line gives way to the evening's card: what is still open by then stands there again.
   const morning = record && seen && phase === "not-yet" && !setupOn ? morningOf(wrap.carried.value, wrap.morningBoard.value, now) : null;
   const carried = morning?.ids.length ? morning : null;
-  const holds = open || !!carried;
+  // "Done for today" is no moment for a new suggestion either: the shelves stay one press away until the next day.
+  const holds = open || !!carried || (seen && phase === "folded");
   useEffect(() => { wrapOpen.value = holds; return () => { wrapOpen.value = false; }; }, [holds]);
   useEffect(() => { wrap.rescope(); }, [scope, wrap]);
   const away = store.hiddenSince.value !== null;
@@ -172,10 +173,9 @@ function Lines({ lines, go, by }: { lines: WrapLine[]; go: Go; by: string }) {
     <ul class="wu-lines" aria-labelledby={by}>
       {lines.map((l) => (
         <li key={l.id}>
-          <button type="button" class="wu-line" onClick={() => go(l.open)}>
+          <button type="button" class="wu-line wu-fin" onClick={() => go(l.open)}>
             <span class="li-ic"><Icon name={l.icon} size={14} /></span>
-            <span class="wu-line-t" dir="auto">{l.text}</span>
-            {l.note && <span class="wu-when">{l.note}</span>}
+            <span class="wu-two"><span class="wu-line-t" dir="auto">{l.text}</span>{l.note && <span class="wu-when">{l.note}</span>}</span>
           </button>
         </li>
       ))}
@@ -253,7 +253,6 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
         </ul>
       )}
       {more > 0 && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${more} more`}</Button>}
-      {w.waits.length > 0 && <Lines lines={w.waits} go={go} by="wu-h-open" />}
       {!w.settle.length && !w.waits.length && !undone && <p class="wu-none">{w.openEmpty}</p>}
       {running ? (
         <div class="wu-settle">
@@ -280,6 +279,8 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
           {told && told.notes.length > 0 && <ul class="wu-left">{told.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
         </>
       )}
+      {/* Under the button, which settles only the rows above it. */}
+      {w.waits.length > 0 && <Lines lines={w.waits} go={go} by="wu-h-open" />}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={PICK_WIDTH} label={`What happens to ${menu.item.title}`} onClose={() => closeMenu(false)}>
           {(menu.item.canMove ? days : []).map((d) => <MenuItem key={d.id} check={choiceOf(menu.item, chosen, days) === d.id} sub={d.sub} onClick={() => { choose(menu.item, d.id); closeMenu(true); }}>{d.label}</MenuItem>)}

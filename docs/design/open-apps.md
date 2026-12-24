@@ -59,7 +59,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | Notes | The pinned notes, the nine newest others, the open one wherever it stands, and All notes | New note |
 | Browser, Agent and the others that did before | As before | none |
 | Builder | Every kept app, the ones pinned on Start first, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight. Its menu has Start's Pin to top and Name and icon… | New app |
-| Canvas | The shared board, pinned boards, and boards of the person's own | New board |
+| Canvas | The team's first board, its other boards, pinned boards, and boards of the person's own | New board |
 | Editor | The open files, each with a close button, beside the pinned ones | none |
 | Creative | The sessions of the workspace | New session |
 
@@ -67,7 +67,9 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 **Several views of one app at work.** An app has one view until it is at work on something that must not stop. Builder builds one app per view. Asked for another app while it builds, it answers `{another: params}`: Mini opens a second Builder view on those params in the same place, and the first goes on hidden. A row carries the view it belongs to (`ownerInstance`), so a press brings back that view and not the one used last. A hidden view whose row says it is loading is not let go to save memory. Closing the app ends its builds.
 
-**Boards of your own.** Canvas had one board per workspace or project. A new board is a room on this device, the same kind that Copy already made; until now such a copy could not be found again once its pane was closed. Boards have a name, changed in the header or with Rename… in the row's menu. Delete board takes it off the list at once, offers Undo for ten seconds, and then empties it. These boards are not shared with a team; the shared board stays the place for that.
+**Boards of your own.** Canvas had one board per workspace or project. A new board is a room on this device, the same kind that Copy already made; until now such a copy could not be found again once its pane was closed. Boards have a name, changed in the header or with Rename… in the row's menu. Delete board takes it off the list at once, offers Undo for ten seconds, and then empties it. These boards are not shared with a team.
+
+**The team's boards.** A workspace or project starts with one board, the room `canvas`, and it stays first. Anyone who may edit there can make more: New team board in the More menu, or the plus, which then asks for a name and whether the board is for the team or only for them. Everyone there gets the row at once; its second line says "Team board" or "Board on this device". Each is a room of the workspace or project, `canvas.team.<id>`, with that place's own permissions, and one more room, `canvas.boards`, is the list: `{title, by, at, gone?}` per board, at most 50. Remove for everyone only marks the entry `gone`. Nothing on the board is touched, so Undo works, and whoever has it open keeps it, with a line that says who removed it and Put it back. Comments, chat, versions, history, tasks and the workshop have a room per board (`besideBoard`), and links, teammates' faces and mentions open the board they were made on. Share with the team copies a board of your own into a new team board; yours stays. An older Canvas shows only the first board. The Agent's live drawing, pins, and Builder's feedback stay on the first board.
 
 **One view for each thing open** (`sdk/js/src/openItems.ts`). Files, Reader, Moldable, Recipes and Board share one small module for this. A view shows one thing (a folder, a PDF, a page, a recipe being written, a task) and says so with a row it owns. A press on the row of something else never takes its place: that opens in a view of its own, and the first stays as it was, with what was typed in it. A row stays when its view goes, and opens the thing again. What the Agent, another app or a link opens in Files or Reader goes into a view that is there, and what that view showed keeps its row. A task on another project's board opens in a pane beside when the open task has unsaved words, since showing it here would take the whole window to that board. At most 20 are kept, the ones left alone longest go first. An app that lists other rows as well publishes those with `setRest`, because `set` would take the open ones away.
 
@@ -117,5 +119,6 @@ Each view says which row it shows, because the views of one app publish one list
 | Which row each pane shows | `ui/shell/src/state/viewRows.ts` |
 | Builder's rows | `apps/builder/src/core/sideRows.ts`, `apps/builder/src/ui/useSideRows.ts` |
 | Canvas's boards | `apps/canvas/src/boards.ts`, `apps/canvas/src/useBoards.ts` |
+| The team's boards in Canvas | `apps/canvas/src/teamBoards.ts`, `apps/canvas/src/useTeamBoards.ts`, `apps/canvas/src/NewBoardDialog.tsx` |
 | The Editor's files | `apps/editor/src/openRows.ts` |
 | Creative's sessions | `apps/creative/src/sideSessions.ts` |

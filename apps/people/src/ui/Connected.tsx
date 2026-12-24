@@ -41,10 +41,11 @@ const sayWord = (word: string, mine: boolean): string => (mine ? word.replace(/ 
 export function Connected({ picking, onPick, ...p }: ConnectedProps & { picking: At | null; onPick: (at: At | null) => void }) {
   const [all, setAll] = useState(false);
   const [menu, setMenu] = useState<(At & { c: Connection }) | null>(null);
+  const kept = useRef<Kept | null>(null);
   const list = p.list ?? [];
   const shown = all ? list : list.slice(0, SIGHT);
   const under = (e: MouseEvent): At => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left, y: r.bottom + 4 }; };
-  const said = (c: Connection) => <><bdi>{c.name}</bdi>{c.word && <>, <bdi>{sayWord(c.word, p.mine)}</bdi></>}</>;
+  const said = (c: Connection) => <span class="pp-linked-said"><bdi>{c.name}</bdi>{c.word && <span>, <bdi>{sayWord(c.word, p.mine)}</bdi></span>}</span>;
   // Someone with exactly this name has a card by now. The person says whether it is them.
   const there = useMemo(() => {
     const id = menu && whoIsNamed(p.people)(menu.c.name, p.contact.id);
@@ -75,7 +76,7 @@ export function Connected({ picking, onPick, ...p }: ConnectedProps & { picking:
       )}
       {picking && (
         <Popover x={picking.x} y={picking.y} width={300} role="dialog" modal label={`Connect someone with ${shownName(p.contact)}`} onClose={() => onPick(null)}>
-          <ConnectForm {...p} list={list} onDone={() => onPick(null)} />
+          <ConnectForm {...p} list={list} kept={kept} onDone={() => onPick(null)} />
         </Popover>
       )}
     </>
@@ -83,13 +84,17 @@ export function Connected({ picking, onPick, ...p }: ConnectedProps & { picking:
 }
 
 type Who = { to: string; name: string } | { to?: undefined; name: string };
+/** Own words that were typed for someone and not saved when the picker closed, which Escape or a press beside it does at once. They are there again when it opens. */
+interface Kept { on: string; who: Who; text: string }
 
 /** Two steps in one place: who it is, then what they are to the person on the page, which can be left out. */
-function ConnectForm({ contact, mine, people, list, onConnect, onDone }: ConnectedProps & { list: Connection[]; onDone: () => void }) {
+function ConnectForm({ contact, mine, people, list, kept, onConnect, onDone }: ConnectedProps & { list: Connection[]; kept: { current: Kept | null }; onDone: () => void }) {
+  const [left] = useState(kept.current?.on === contact.id ? kept.current : null);
   const [query, setQuery] = useState("");
-  const [who, setWho] = useState<Who | null>(null);
+  const [who, setWho] = useState<Who | null>(left?.who ?? null);
   /** `own`: typed, and not one of the words that are offered. */
-  const [word, setWord] = useState({ text: "", own: false });
+  const [word, setWord] = useState({ text: left?.text ?? "", own: !!left });
+  const keep = (text: string) => { kept.current = who && text.trim() ? { on: contact.id, who, text } : null; };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -102,6 +107,7 @@ function ConnectForm({ contact, mine, people, list, onConnect, onDone }: Connect
   const step = useRef(false);
   useEffect(() => { if (step.current) root.current?.querySelector<HTMLElement>(who ? "[data-words] button, .btn.primary" : "input")?.focus(); step.current = true; }, [who]);
   const choose = (next: Who) => {
+    kept.current = null;
     const had = next.to ? now.get(next.to) : list.find((c) => !c.id && nameKey(c.name) === nameKey(next.name));
     setError(null); setWord({ text: had?.word ?? "", own: !!had?.word && !WORDS.includes(had.word) }); setWho(next);
   };
@@ -109,7 +115,7 @@ function ConnectForm({ contact, mine, people, list, onConnect, onDone }: Connect
   const save = async () => {
     if (busy || !who) return;
     setBusy(true); setError(null);
-    try { await onConnect(who.to ? { to: who.to } : { name: who.name }, word.text.trim()); onDone(); } catch (e) { setError(explain(e)); setBusy(false); }
+    try { await onConnect(who.to ? { to: who.to } : { name: who.name }, word.text.trim()); kept.current = null; onDone(); } catch (e) { setError(explain(e)); setBusy(false); }
   };
   /** Arrows go from the box through the rows and back. */
   const arrows = (e: KeyboardEvent) => {
@@ -141,11 +147,11 @@ function ConnectForm({ contact, mine, people, list, onConnect, onDone }: Connect
   return (
     <div class="pp-linked-form" ref={root}>
       <p class="pp-linked-ask" id="pp-linked-ask">What is <b><bdi>{who.name}</bdi></b> to {mine ? "you" : <b><bdi>{shownName(contact)}</bdi></b>}?</p>
-      <div data-words=""><ChipGroup labelledBy="pp-linked-ask">{WORDS.map((w) => { const on = !word.own && word.text === w; return <Chip key={w} size="sm" pressed={on} onClick={() => setWord({ text: on ? "" : w, own: false })}>{w}</Chip>; })}</ChipGroup></div>
-      <Field label="Or in your own words" value={word.own ? word.text : ""} onInput={(v) => setWord({ text: v.slice(0, LIMITS.tag), own: true })} placeholder="Godparent" onEnter={() => void save()} />
+      <div data-words=""><ChipGroup labelledBy="pp-linked-ask">{WORDS.map((w) => { const on = !word.own && word.text === w; return <Chip key={w} size="sm" pressed={on} onClick={() => { keep(""); setWord({ text: on ? "" : w, own: false }); }}>{w}</Chip>; })}</ChipGroup></div>
+      <Field label="Or in your own words" value={word.own ? word.text : ""} onInput={(v) => { keep(v.slice(0, LIMITS.tag)); setWord({ text: v.slice(0, LIMITS.tag), own: true }); }} placeholder="Godparent" onEnter={() => void save()} />
       {error && <ErrorNote error={error} />}
       <div class="pp-linked-acts">
-        <LinkButton onClick={() => { setWho(null); }}>Choose someone else</LinkButton>
+        <LinkButton onClick={() => { keep(""); setWho(null); }}>Choose someone else</LinkButton>
         <Button kind="primary" size="sm" disabled={busy} onClick={() => void save()}>{had ? "Save" : "Connect"}</Button>
       </div>
       <p class="pp-quiet">You can leave this out.</p>

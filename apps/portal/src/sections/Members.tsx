@@ -1,11 +1,13 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Icon, IconButton, LinkButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
+import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, QuietSelect, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
+import { MemberPage } from "./MemberPage";
 import { OffboardSheet } from "./Offboarding";
 import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
 import { AccessReviews } from "./AccessReviews";
@@ -56,6 +58,9 @@ export function Members() {
   const [inviting, setInviting] = useState(s.nav.params.invite === "1");
   const [offboard, setOffboard] = useState<Member | null>(null);
   const [resetting, setResetting] = useState<Member | null>(null);
+  /** The person whose row was pressed. A guest sees names only, so there is no page to open for them. */
+  const [opened, setOpened] = useState<Member | null>(null);
+  const openRow = s.role === "guest" ? undefined : setOpened;
   const [busy, wrap] = useBusy();
 
   const [breadcrumbs, setBreadcrumbs] = useState<{ filter: string; cursors: string[] }>({ filter: "", cursors: [] });
@@ -210,7 +215,7 @@ export function Members() {
 
   const more: PageHeadMoreItem[] = [
     ...(emails.length > 1 ? [{ label: `Copy ${plural(emails.length, "email address", "email addresses")}`, icon: "copy", onClick: () => void copyAddresses() }] : []),
-    ...(manage ? [{ label: "Removed people", icon: "history", onClick: () => pickTab("removed") }, { label: "Access reviews", icon: "check", onClick: () => pickTab("reviews") }] : []),
+    ...(manage ? [{ label: "Removed people", icon: "history", onClick: () => pickTab("removed") }, { label: "Access reviews", icon: "shield", onClick: () => pickTab("reviews") }] : []),
     { label: "What each role can do", icon: "info", check: roleHelp, sep: manage, onClick: () => {
       // From another view it opens the list on Members; on Members it switches the list on or off.
       setRoleHelp(tab !== "active" || !roleHelp);
@@ -228,12 +233,15 @@ export function Members() {
           // Removed people and access reviews open from More; while one is open it shows here, selected, so the person sees where they are.
           ...(tab === "removed" ? [{ value: "removed" as const, label: "Removed" }] : []),
           ...(tab === "reviews" ? [{ value: "reviews" as const, label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }] : [])]} />}
-        {tab === "active" && <>
-          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" page />
-          <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
-        </>}
+        {tab === "active" && <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" page />}
       </div>
-      {tab === "active" && <p class="muted" role="status" style={{ margin: 0, minHeight: "1lh", fontSize: "var(--fs-sm)" }}>{settled && rows.length > 0 ? membersLine(rows.length, { filtered: !!(q.trim() || role), paged: !!nextCursor || cursors.length > 0 }) : ""}</p>}
+      {tab === "active" && <div class="portal-sentence-line">
+        <fieldset class="portal-sentence" aria-label="Which members">
+          <QuietSelect label="Role" value={role} set={role !== ""} words={(name, r) => (r ? `With the role ${name}` : "With any role")} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
+          {role !== "" && <LinkButton tone="muted" onClick={() => setRole("")}>Clear</LinkButton>}
+        </fieldset>
+        <p class="muted" role="status" style={{ margin: 0, minHeight: "1lh", fontSize: "var(--fs-sm)" }}>{settled && rows.length > 0 ? membersLine(rows.length, { filtered: !!(q.trim() || role), paged: !!nextCursor || cursors.length > 0 }) : ""}</p>
+      </div>}
       {tab === "active" && roleHelp && (
         <Arrive><dl class="portal-rolehelp" aria-label="What each role can do">
           {ORG_ROLES.map((r) => <div key={r}><dt>{ROLE_LABEL[r]}</dt><dd>{ROLE_BLURB[r]}</dd></div>)}
@@ -244,21 +252,21 @@ export function Members() {
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
-            <TableRows key="active" keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" columns={narrow ? [
+            <TableRows key="active" keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" onRowClick={openRow} columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
-                    {roleCell(m)}
+                    <OwnPress>{roleCell(m)}</OwnPress>
                     <StatusPill status={m.status} />
-                    {manage && narrowActions(m)}
+                    {manage && <OwnPress>{narrowActions(m)}</OwnPress>}
                   </div>
                 </div>) },
             ] : [
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} /> },
-              { key: "role", title: "Role", width: 140, render: roleCell },
+              { key: "role", title: "Role", width: 140, render: (m) => <OwnPress>{roleCell(m)}</OwnPress> },
               { key: "status", title: "Status", width: 100, render: (m) => <StatusPill status={m.status} /> },
-              ...(manage ? [{ key: "act", title: <span class="sr-only">Actions</span>, width: 150, align: "right" as const, render: actions }] : []),
+              ...(manage ? [{ key: "act", title: <span class="sr-only">Actions</span>, width: 150, align: "right" as const, render: (m: Member) => <OwnPress>{actions(m)}</OwnPress> }] : []),
             ]} /></TableRows>
           )}
         </Async>
@@ -312,10 +320,17 @@ export function Members() {
       </Panel>
 
       {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
+      {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }} />}
       {offboard && <OffboardSheet member={offboard} onClose={() => setOffboard(null)} onDone={refresh} />}
       {resetting && <MemberPasswordResetDialog org={org} member={resetting} onClose={() => setResetting(null)} />}
     </Page>
   );
+}
+
+/** A control in a row that opens: its press is its own, and does not open the row as well. */
+function OwnPress({ children }: { children?: ComponentChildren }) {
+  // biome-ignore lint/a11y/noStaticElementInteractions: it only holds back the press of the button or list inside; nothing here is pressed
+  return <span role="presentation" onClick={(e) => e.stopPropagation()}>{children}</span>;
 }
 
 const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 days" }, { value: "7", label: "In 7 days" }, { value: "14", label: "In 14 days" }, { value: "30", label: "In 30 days" }];
@@ -751,8 +766,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 var(--bw-md) var(--danger)" : "var(--pill-shadow)" }}>
-          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => { if (isCurrent() && !running.current) setEmails(currentEmails.current.filter(x => x !== e)); }}>×</button></span>)}
-          <input id="invite-emails" disabled={busy} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
+          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} title={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => { if (isCurrent() && !running.current) setEmails(currentEmails.current.filter(x => x !== e)); }}><Icon name="x" size={12} /></button></span>)}
+          <input id="invite-emails" aria-invalid={bad.length > 0 || undefined} aria-describedby={bad.length > 0 ? "invite-emails-e" : undefined} disabled={busy} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onCompositionStart={() => { if (isCurrent() && !running.current) composingRecipient.current = true; }}
             onCompositionEnd={e => {
               if (!isCurrent() || running.current) return;
@@ -780,7 +795,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
             }} />
         </div>
         {sendError && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{sendError}</div>}
-        {bad.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{bad.join(", ")} {bad.length === 1 ? "is not a valid email address" : "are not valid email addresses"}.</div>}
+        {bad.length > 0 && <div id="invite-emails-e" class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{bad.join(", ")} {bad.length === 1 ? "is not a valid email address" : "are not valid email addresses"}.</div>}
       </div>
       <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         <legend class="lbl" style={{ padding: 0 }}>Role</legend>

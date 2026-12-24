@@ -214,3 +214,21 @@ describe("international hosts in rows", () => {
     expect(suggest("xn--bcher", input).some((r) => r.url === idn)).toBe(true);
   });
 });
+
+describe("many pages of one site", () => {
+  const many = Array.from({ length: 12 }, (_, i) => tab(`m${i}`, `https://travel.example.com/${i}`, `Soup stop ${i}`));
+  it("leaves room for the other sites that match", () => {
+    const rows = suggest("soup", { ...base, tabs: many, history: [hist("https://recipes.example.org/lentil", "Lentil soup with lemon", day)], bookmarks: [bm("b9", "https://kitchen.example.net/s", "All my soup")] });
+    expect(rows.map((r) => r.sub)).toEqual(["travel.example.com", "travel.example.com", "travel.example.com", "travel.example.com", "kitchen.example.net", "recipes.example.org", undefined]);
+    expect(rows[0]).toMatchObject({ top: true, kind: "tab" });
+  });
+  it("fills the list from one site when nothing else matches", () => {
+    expect(suggest("soup", { ...base, tabs: many, history: [], bookmarks: [] }).filter((r) => r.kind === "tab")).toHaveLength(6);
+  });
+  it("finds the other site among many older visits too", () => {
+    const visits = [hist("https://recipes.example.org/lentil", "Lentil soup with lemon", 40 * day), ...Array.from({ length: 40 }, (_, i) => hist(`https://travel.example.com/${i}`, `Soup stop ${i}`, (40 - i) * 60_000))];
+    const rows = suggest("soup", { ...base, tabs: [], bookmarks: [], history: visits });
+    expect(rows.map((r) => r.title)).toContain("Lentil soup with lemon");
+    expect(rows.filter((r) => r.kind === "history")).toHaveLength(6);
+  });
+});

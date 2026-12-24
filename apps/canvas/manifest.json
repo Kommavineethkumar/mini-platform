@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.17.1",
+  "version": "0.20.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
@@ -14,18 +14,29 @@
   ],
   "intents": [
     { "intent": "share.text", "title": "Put on a board", "view": "main" },
-    { "intent": "share.url", "title": "Put on a board", "view": "main" }
+    { "intent": "share.url", "title": "Put on a board", "view": "main" },
+    { "intent": "share.file", "title": "Put on a board", "view": "main", "types": ["image/png", "image/jpeg", "image/webp"] }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard, and list the people of this workspace or project so you can ask one of them to look at a comment and see who changed the board" },
-    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included" },
+    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, and read when the meetings that have a frame on the canvas are)" },
     { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
-    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
+    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
     { "id": "shell.sidebar", "create": "New board", "reason": "Show your boards in Mini's sidebar, so you can go from one to another" }
   ],
+  "launcher": { "search": { "action": "canvas.launcher.boards.v1" } },
   "actions": [
+    {
+      "id": "canvas.launcher.boards.v1",
+      "title": "Find a board in the launcher",
+      "description": "How Mini's launcher finds a board the person made by its name. Names only, nothing that is on a board.",
+      "input": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
     {
       "id": "canvas.widget.boards.v1",
       "title": "Canvas widget",
@@ -45,7 +56,7 @@
           "doc": {
             "type": "object",
             "properties": {
-            "now": {"type": "object", "properties": {"state": {"type": "string", "enum": ["working", "paused", "asking", "approval", "waiting", "done", "stopped"]}, "ask": {"type": "object", "properties": {"request": {"type": "string", "maxLength": 200}, "prompt": {"type": "string", "maxLength": 600}, "choices": {"type": "array", "maxItems": 8, "items": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 40}, "label": {"type": "string", "maxLength": 100}}, "required": ["id", "label"]}}, "words": {"type": "boolean"}, "elsewhere": {"type": "boolean"}}, "required": ["request", "prompt", "choices"]}, "review": {"type": "object", "properties": {"request": {"type": "string", "maxLength": 200}, "title": {"type": "string", "maxLength": 200}}, "required": ["request", "title"]}, "taken": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "memory": {"type": "object", "properties": {"full": {"type": "number"}, "mark": {"type": "number"}, "usual": {"type": "boolean"}}, "required": ["full", "mark"]}, "kept": {"type": "object", "properties": {"of": {"type": "string", "maxLength": 100}, "lines": {"type": "array", "maxItems": 40, "items": {"type": "string", "maxLength": 300}}}, "required": ["of", "lines"]}, "atOnce": {"type": "number"}, "helpers": {"type": "array", "maxItems": 12, "items": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 200}, "card": {"type": "string", "maxLength": 100}, "title": {"type": "string", "maxLength": 200}, "own": {"type": "boolean"}, "state": {"type": "string", "enum": ["waiting", "working", "done", "failed", "stopped"]}, "line": {"type": "string", "maxLength": 300}}, "required": ["id", "title", "state"]}}, "heard": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "late": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "failed": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}}, "required": ["state"]},
+            "now": {"type": "object", "properties": {"state": {"type": "string", "enum": ["working", "paused", "asking", "approval", "waiting", "done", "stopped"]}, "ask": {"type": "object", "properties": {"request": {"type": "string", "maxLength": 200}, "prompt": {"type": "string", "maxLength": 600}, "choices": {"type": "array", "maxItems": 8, "items": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 40}, "label": {"type": "string", "maxLength": 100}}, "required": ["id", "label"]}}, "words": {"type": "boolean"}, "elsewhere": {"type": "boolean"}}, "required": ["request", "prompt", "choices"]}, "review": {"type": "object", "properties": {"request": {"type": "string", "maxLength": 200}, "title": {"type": "string", "maxLength": 200}}, "required": ["request", "title"]}, "by": {"type": "object", "description": "The helper that asks, when it is not the agent itself.", "properties": {"id": {"type": "string", "maxLength": 200}, "title": {"type": "string", "maxLength": 200}, "card": {"type": "string", "maxLength": 100}, "bot": {"type": "boolean"}}, "required": ["id", "title"]}, "also": {"type": "array", "maxItems": 6, "description": "What else waits on the person at the same time, each as ask or review with by.", "items": {"type": "object"}}, "noPictures": {"type": "boolean"}, "unseen": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "taken": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "memory": {"type": "object", "properties": {"full": {"type": "number"}, "mark": {"type": "number"}, "usual": {"type": "boolean"}}, "required": ["full", "mark"]}, "kept": {"type": "object", "properties": {"of": {"type": "string", "maxLength": 100}, "lines": {"type": "array", "maxItems": 40, "items": {"type": "string", "maxLength": 300}}}, "required": ["of", "lines"]}, "atOnce": {"type": "number"}, "helpers": {"type": "array", "maxItems": 12, "items": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 200}, "card": {"type": "string", "maxLength": 100}, "title": {"type": "string", "maxLength": 200}, "own": {"type": "boolean"}, "state": {"type": "string", "enum": ["waiting", "working", "asking", "done", "failed", "stopped"]}, "line": {"type": "string", "maxLength": 300}}, "required": ["id", "title", "state"]}}, "heard": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "late": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}, "failed": {"type": "array", "maxItems": 20, "items": {"type": "string", "maxLength": 100}}}, "required": ["state"]},
               "v": { "type": "number" },
               "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 },
               "title": { "type": "string", "maxLength": 200 },
@@ -79,6 +90,15 @@
       "input": { "type": "object", "properties": { "session": { "type": "string", "minLength": 1, "maxLength": 200 } }, "required": ["session"] },
       "output": { "type": "object", "properties": { "forgotten": { "type": "boolean" } }, "required": ["forgotten"] },
       "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.meeting.ready.v1",
+      "title": "Can a meeting have a board",
+      "description": "Whether Canvas opens a board for a meeting here: on is true while Time on the board (Labs) is turned on. Says nothing about any board or meeting. Schedule asks before it shows Open its board on an event.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "on": { "type": "boolean" } }, "required": ["on"] },
+      "sideEffect": "none",
       "handler": "worker"
     },
     {
@@ -391,6 +411,117 @@
       },
       "sideEffect": "none",
       "handler": "ui"
+    },
+    {
+      "id": "canvas.kept.list.v1",
+      "title": "List your boards",
+      "description": "For Notes (kept.items): the boards of this workspace or project by name, each opening in Canvas. Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets none. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.kept.about.v1",
+      "title": "Boards with something from a page or PDF",
+      "description": "For Notes (kept.items 1.2): the boards of this workspace or project that hold a shape or link card made from the page or PDF that source names, each opening at those shapes. Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
+      "input": {
+        "type": "object",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "subject": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "page",
+                  "chat",
+                  "document"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "chatId": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 2100,
+            "description": "The page or PDF as a sourceKey: page:<address> or document:<path>."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array"
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -640,6 +771,20 @@
       "default": false
     },
     {
+      "key": "labsThings",
+      "type": "boolean",
+      "title": "Labs: Cards from your other apps",
+      "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. On a board other people can open, only tasks from that board's own Board can be added. Canvas reads your other apps only to list what you can add and to show the cards on the open board, and keeps nothing but each card's title. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBoardTime",
+      "type": "boolean",
+      "title": "Labs: Time on the board",
+      "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",
@@ -726,7 +871,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.11.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board"] }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true },

@@ -110,3 +110,47 @@ it("closes the share dialog and the shortcuts sheet before giving focus back to 
     expect(document.activeElement).toBe(button("More for one"));
   } finally { inert.mockRestore(); }
 });
+
+it("a long backlog is one stop for Tab, and the arrows go from item to item on the same button", async () => {
+  db.backlog = Array.from({ length: 12 }, (_, i) => item(`item ${i}`));
+  await open("Backlog");
+  const rows = () => [...host.querySelectorAll<HTMLElement>("article.cap-row")], stops = () => rows().filter((r) => r.querySelector('.row-acts button[tabindex="0"], .row-acts button:not([tabindex])'));
+  const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  expect(rows()).toHaveLength(12);
+  expect(stops()).toEqual([rows()[0]]);
+  rows()[0]?.querySelector<HTMLElement>(".ib")?.focus();
+  await key("ArrowDown");
+  expect(document.activeElement).toBe(rows()[1]?.querySelector(".ib"));
+  expect(stops()).toEqual([rows()[1]]);
+  await key("End");
+  expect(document.activeElement).toBe(rows()[11]?.querySelector(".ib"));
+  await key("Home");
+  expect(document.activeElement).toBe(rows()[0]?.querySelector(".ib"));
+});
+
+it("the Agent queue is one stop for Tab, with the arrows between its tasks", async () => {
+  db.tasks = Array.from({ length: 10 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, status: i === 1 ? "completed" : "inbox", createdAt: new Date().toISOString() }));
+  await open("Agent queue");
+  const rows = () => [...host.querySelectorAll<HTMLElement>("article.cap-row")];
+  expect(rows()).toHaveLength(10);
+  expect(rows().filter((r) => [...r.querySelectorAll<HTMLElement>("button")].some((b) => b.tabIndex === 0))).toEqual([rows()[0]]);
+  rows()[0]?.querySelector<HTMLElement>(".row-acts button")?.focus();
+  await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(document.activeElement?.closest("article")).toBe(rows()[1]);
+});
+
+it("a year of days in History is one stop for Tab, with the arrows, Home and End between the days", async () => {
+  const { HistoryList } = await import("../src/HistoryList");
+  const hours = Array.from({ length: 12 }, (_, i) => ({ id: `h${i}`, date: `2026-11-${String(28 - i).padStart(2, "0")}`, startTime: "09:00", intention: `Hour ${i}`, category: "Learning", status: "completed" }));
+  await act(async () => render(<HistoryList hours={hours} today="2026-12-24" />, host));
+  const days = () => [...host.querySelectorAll<HTMLElement>(".ch-hist-toggle")];
+  const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  expect(days()).toHaveLength(12);
+  expect(days().filter((b) => b.tabIndex === 0)).toEqual([days()[0]]);
+  act(() => days()[0]?.focus());
+  await key("ArrowDown");
+  expect(document.activeElement).toBe(days()[1]);
+  await key("End");
+  expect(document.activeElement).toBe(days()[11]);
+  expect(days().filter((b) => b.tabIndex === 0)).toEqual([days()[11]]);
+});

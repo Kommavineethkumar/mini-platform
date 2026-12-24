@@ -320,7 +320,7 @@ export function WhereFrom({ c, run, reply, chat, ask, item, onClose }: Props) {
   const title = ask.kind === "words" ? "Where this comes from" : "This answer and its sources";
   return createPortal(
     <div ref={box} class="ag-where" data-kind={ask.kind} role="dialog" aria-label={title} tabIndex={-1}>
-      <div class="wf-top"><h3>{title}</h3><IconButton icon="x" size={13} label="Close" onClick={onClose} /></div>
+      <div class="wf-top"><h3>{title}</h3><IconButton icon="x" size={14} label="Close" onClick={onClose} /></div>
       <div class="wf-body">
         {ask.kind === "words" && <p class="wf-claim">{shownMasked(ask.text)}</p>}
         {r === undefined ? <p class="wf-line wf-wait" role="status"><Spinner label="" />Looking through what it read</p>

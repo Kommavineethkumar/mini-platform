@@ -66,7 +66,7 @@ describe("a button that goes once it is pressed", () => {
     for (let i = 0; i < 6; i++) await run("spending.category.save.v1" as keyof typeof worker, { name: `Extra ${i}` });
     await open();
     await type(LINE, "80 lunch");
-    await press("More", ".entry-panel button");
+    await press("More categories", ".entry-panel button");
     expect(document.activeElement?.closest(".entry-panel")).not.toBeNull();
     expect(at()).toMatch(/^Extra|Other/);
   });
@@ -104,4 +104,20 @@ it("leaves search open for an Escape that only ends a composition", async () => 
   expect(box.isConnected).toBe(true);
   await key("Escape", box);
   expect(box.isConnected).toBe(false);
+});
+
+it("the categories of a month are one stop for Tab, and the arrows pass over the empty ones", async () => {
+  for (const [amount, what] of [[500, "rent"], [80, "lunch"], [30, "taxi"]] as const) await run("spending.add.v1", { amount, what, date: "2026-12-03" });
+  await open();
+  const bars = () => all<HTMLButtonElement>(".bars button").filter((b) => !b.disabled);
+  expect(bars().length).toBeGreaterThan(1);
+  expect(bars().filter((b) => b.tabIndex === 0)).toEqual([bars()[0]]);
+  bars()[0]?.focus();
+  await key("ArrowDown");
+  expect(document.activeElement).toBe(bars()[1]);
+  await key("End");
+  expect(document.activeElement).toBe(bars().at(-1));
+  expect(bars().filter((b) => b.tabIndex === 0)).toEqual([bars().at(-1)]);
+  await key("Home");
+  expect(document.activeElement).toBe(bars()[0]);
 });

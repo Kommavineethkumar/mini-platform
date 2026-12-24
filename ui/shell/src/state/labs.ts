@@ -4,7 +4,7 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labMolt, labUnfold, labProjects, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance } from "./labSignals";
+import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labMolt, labUnfold, labProjects, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance } from "./labSignals";
 import { formatShortcut, isApplePlatform, keyClick, keyWord, platformKind, dockName } from "@mini/kit";
 import { api } from "../api/client";
 import type { LabGuestApp, LabPart } from "./labPlaces";
@@ -78,6 +78,8 @@ export type LabId =
   | "boardfind"
   | "listnotes"
   | "speakernotes"
+  | "boardtime"
+  | "boardthings"
   | "porthole"
   | "leash"
   | "desktop"
@@ -118,6 +120,58 @@ export type LabId =
   | "together"
   | "lanelife"
   | "thumbreach"
+  | "sessionlooks"
+  | "faces"
+  | "teamspace"
+  | "draw"
+  | "undotogether"
+  | "activity"
+  | "hostnotes"
+  | "livenotify"
+  | "pointers"
+  | "creativeprofile"
+  | "creativesound"
+  | "stickers"
+  | "steady"
+  | "actionitems"
+  | "welcome"
+  | "rewind"
+  | "park"
+  | "agree"
+  | "coins"
+  | "hostplan"
+  | "followhost"
+  | "givefloor"
+  | "templates"
+  | "namesoff"
+  | "decide"
+  | "calmroom"
+  | "launchcard"
+  | "sorttogether"
+  | "kudos"
+  | "buildalong"
+  | "boardmap"
+  | "mediacards"
+  | "remix"
+  | "huddle"
+  | "breakout"
+  | "cardlinks"
+  | "tipscreative"
+  | "games"
+  | "creativecommands"
+  | "wrapupcreative"
+  | "tactile"
+  | "asks"
+  | "livedoor"
+  | "present"
+  | "warmups"
+  | "lobby"
+  | "reveal"
+  | "heard"
+  | "overdays"
+  | "crmotion"
+  | "livewindow"
+  | "livewindownotes"
   | "pour"
   | "pourcreative"
   | "pourbuilder"
@@ -175,12 +229,13 @@ export type LabId =
   | "designpick"
   | "practice"
   | "pagechecks"
+  | "pagecalls"
   | "testrows"
   | "testcompare"
   | "testwatch"
   | "pagemarkup"
   | "islandcc"
-  | "runcard"
+  | "runcard" | "phonetoday"
   | "street"
   | "phoneshell"
   | "termdrop"
@@ -223,6 +278,7 @@ export type LabId =
   | "outsideboards"
   | "boardkits"
   | "projects"
+  | "otherschedules"
   | "closedtabs"
   | "sitecards"
   | "stepnarrate"
@@ -235,6 +291,7 @@ export type LabId =
   | "fanoutcreative"
   | "togetherbuilder"
   | "appsends"
+  | "appopens"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
@@ -251,9 +308,16 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
+  | "pdfreferences"
+  | "pdfreviewmarks"
+  | "teammarks"
+  | "jsonview"
+  | "logview"
+  | "database"
   | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "elsewhere"
+  | "take"
   | "findtime"
   | "holdfocus"
   | "secondclock"
@@ -297,6 +361,9 @@ export type LabId =
   | "severaltasks"
   | "dueahead"
   | "inboxbrief"
+  | "walkcheckin"
+  | "herealready"
+  | "comesround"
   | "messagesbrief"
   | "findnote"
   | "relatednotes"
@@ -333,10 +400,13 @@ export type LabId =
   | "nexttotasks"
   | "fittasks"
   | "plantoday"
+  | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
-  | "pdfreviewmarks"
-  | "teammarks"
+  | "phonepresent"
+  | "passon"
+  | "readto"
+  | "papertag"
   | "scripts"
   | "runerrors"
   | "codeleftoff"
@@ -350,24 +420,23 @@ export type LabId =
   | "comparepages"
   | "newsshort"
   | "pageguide"
-  | "jsonview"
-  | "logview"
   | "siteswait"
   | "picturesready"
   | "zipfiles"
   | "cleanpapers"
   | "widgetglance"
   | "repeatweek"
-  | "appdates" | "weekwent"
+  | "appdates" | "datetime" | "datedone" | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat"
+  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "keptlists" | "reword"
   | "editpicture"
   | "morekinds"
-  | "filefinder"
+  | "filefinder" | "fileflags" | "foldersetup" | "newhere"
   | "focusgoal"
   | "pagewatch"
+  | "recipewhen"
   | "sessionnote"
   | "comparesources"
   | "recipeshere"
@@ -377,10 +446,13 @@ export type LabId =
   | "notecomments"
   | "notereads"
   | "foldercheckpoint" | "getready"
+  | "cookienotices"
+  | "darkpages"
+  | "filldetails"
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "findSaid" | "catchUp";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -598,7 +670,7 @@ export const LABS: readonly Lab[] = [
     id: "wentto",
     name: "Remember where you sent things",
     sentence: "When you send a note, a task or an event to another app, Mini remembers on this device which app it went to, so you can open what was made from it. It keeps the apps and which item it was, never a title or any text. Nothing is remembered from a private tab or while you present, and turning this off forgets it all.",
-    where: "The command bar: Actions on a note, task or event you found",
+    where: "Under an open note, task or check-in, and in the command bar: Actions on something you found",
     switch: { kind: "core", key: "labs.wentto" },
     place: "commands",
   },
@@ -656,15 +728,15 @@ export const LABS: readonly Lab[] = [
   {
     id: "copycall",
     name: "See the command behind an action",
-    get sentence() { return `${isApplePlatform() ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show calls in the command bar's footer${isApplePlatform() ? "" : ` (${formatShortcut("Mod+Shift+.")})`} to see the command line behind each one, ready to copy.`; },
-    get where() { return `Command bar (${formatShortcut("Mod+K")}) and top-bar actions, ${isApplePlatform() ? "holding Option or with" : "with"} Show calls`; },
+    get sentence() { return `${isApplePlatform() ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show commands in the command bar's footer${isApplePlatform() ? "" : ` (${formatShortcut("Mod+Shift+.")})`} to see the command line behind each one, ready to copy.`; },
+    get where() { return `Command bar (${formatShortcut("Mod+K")}) and top-bar actions, ${isApplePlatform() ? "holding Option or with" : "with"} Show commands`; },
     switch: { kind: "core", key: "labs.copycall" },
     place: "commands",
   },
   {
     id: "hyper",
-    name: "Hyper key",
-    get sentence() { return `A layer of Hyper chords (${hyperKeys(osOf(platformKind()))} held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.`; },
+    name: "A spare key for shortcuts",
+    get sentence() { return `A layer of Hyper shortcuts (${hyperKeys(osOf(platformKind()))} held together, or Caps Lock), and a map of the window that lights every Hyper shortcut while you hold it.`; },
     where: "Settings › Shortcuts",
     switch: { kind: "core", key: "labs.hyper" },
     place: "commands",
@@ -792,7 +864,7 @@ export const LABS: readonly Lab[] = [
   // Not from the hub's ranking: a design post's before-and-after line that sweeps a redesign in (state/themeWipe.ts).
   {
     id: "wipe",
-    name: "Theme wipe",
+    name: "New themes sweep across",
     sentence: "A line sweeps across the window and brings in the new theme. Hold both Shift keys to go back to the theme you used before, and let go before the line lands to stay as you are.",
     where: "Settings › Appearance, the Themes gallery, the Look panel, or both Shift keys held",
     switch: { kind: "core", key: "labs.wipe" },
@@ -1015,6 +1087,20 @@ export const LABS: readonly Lab[] = [
     sentence: "Write what to say over each slide, and read it while you present, with the next slide and your pace beside it.",
     where: "Canvas, presenting",
     switch: { kind: "app", app: CANVAS_APP, key: "labsSpeakerNotes" },
+  },
+  {
+    id: "boardtime",
+    name: "Time on the board",
+    sentence: "Set time aside on your Schedule for a sticky note, a shape or a frame, and see under it when that is. From an event in Schedule, open a board for that meeting.",
+    where: "Canvas, right-click a sticky note: Plan time; Schedule, in an event: Open its board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsBoardTime" },
+  },
+  {
+    id: "boardthings",
+    name: "Cards from your other apps",
+    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
+    where: "Canvas, the shapes menu or a right-click on the board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsThings" },
   },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
@@ -1239,7 +1325,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pdfreviewmarks",
     name: "Review notes on the page",
-    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, and see who says it looks good or needs changes.",
+    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, see who says it looks good or needs changes, and make a task of a comment.",
     where: "Reader, with a review open: a marker in the margin, or a comment in the panel, and \"Ask teammates to look…\" at its top; what waits for you is on Reader's start screen in a project",
     switch: { kind: "app", app: READER_APP, key: "labsReviewMarks" },
   },
@@ -1249,6 +1335,34 @@ export const LABS: readonly Lab[] = [
     sentence: "Share the passages you highlight in a PDF, and your notes, with teammates who have the same file. You see each other's on the page and in the reading view, and can reply.",
     where: "Reader, with a PDF open in a team workspace: More, \"Share highlights with …\"",
     switch: { kind: "app", app: READER_APP, key: "labsTeamMarks" },
+  },
+  {
+    id: "phonepresent",
+    name: "Present from your phone",
+    sentence: "While you present a PDF, your paired phone turns the pages and shows your own notes for the one on screen. It can also turn the screen black.",
+    where: "Reader, More › More… › Present, with a phone paired in Remote",
+    switch: { kind: "app", app: READER_APP, key: "labsPhonePresent" },
+  },
+  {
+    id: "passon",
+    name: "Turn words into a task, event or card",
+    sentence: "Select words in a PDF and add them to Board, Schedule or Flashcards. The page keeps a pen mark round them, and a note in the margin says where the task or event stands now.",
+    where: "Reader, with a PDF of your workspace open: select some words",
+    switch: { kind: "app", app: READER_APP, key: "labsPassOn" },
+  },
+  {
+    id: "readto",
+    name: "Read to here",
+    sentence: "Pull a ribbon down to where you will stop in a long PDF, by chapters and minutes. Then start, or set a time aside for it on your Schedule. The ribbon shows what is left, and a line on the page marks your stop.",
+    where: "Reader, with a PDF of five pages or more open: the ribbon at the top right, or More › Read to here…",
+    switch: { kind: "app", app: READER_APP, key: "labsReadTo" },
+  },
+  {
+    id: "papertag",
+    name: "Put a PDF where it belongs",
+    sentence: "When you open a bill, a receipt, a booking or a recipe as a PDF, a small tag hangs at the top of its first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook.",
+    where: "Reader, open a bill, a receipt, a booking or a recipe: the tag at the top of page 1",
+    switch: { kind: "app", app: READER_APP, key: "labsPaperTag" },
   },
   {
     id: "fillsign",
@@ -1318,6 +1432,14 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the people at the top of a session and the People list",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsDoorway" },
   },
+  // Creative: Live sessions at the top of Mini (apps/creative/src/liveDoor.ts, docs/design/live-door.md).
+  {
+    id: "livedoor",
+    name: "Live sessions at the top of Mini",
+    sentence: "While Creative is open but out of sight, the sessions on now wait as one calm entry at the top of Mini, with Join to step straight in, or Back to a session you stepped out of. Sessions that start together arrive together, and one that ends says so for a moment before the entry goes.",
+    where: "The top of Mini, while Creative is open in another pane or window",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLiveDoor" },
+  },
   // Creative: Invite people (apps/creative/src/invite.ts).
   {
     id: "invite",
@@ -1326,6 +1448,31 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the Invite button at the top of a shared session",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsInvite" },
   },
+  // Creative: Faces (apps/creative/src/faces.ts), from the "Apps made together" prototype's tonal avatars.
+  {
+    id: "faces",
+    name: "Faces in Creative",
+    sentence: "Everyone in a Creative session wears a pebble in their own colour, each colour with a shape of its own. A newcomer drops into the people row with a ripple and a short \"Ben is here\" tag, someone who leaves rolls away, and the cards each person wrote carry their colour. Someone who steps away settles quietly with a small moon, and hops back up with \"Ben is back\" when they return. Rest the pointer on a pebble to see who it is and what they are looking at.",
+    where: "Creative, the people at the top of a session, the People list and the cards",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsFaces" },
+  },
+  // Creative: Team space (apps/creative/src/TeamSpace.tsx).
+  {
+    id: "teamspace",
+    name: "Team space",
+    sentence: "A Team button in Creative opens your team's own page: the sessions going right now and who is adding to them, what is coming up, what the team made lately, who has been around, and a four-week pulse of how lively the team has been. Reading it never shows you inside a session.",
+    where: "Creative, the Team button at the top of the sessions list, in a workspace or project you share",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsTeamSpace" },
+  },
+  // The five design revamps of Vinny's "Apps made together" prototype (midnight studio, gazette, sticker board, bubble float,
+  // ascii aurora), taken further: a look is the room's mood, picked by whoever runs it and seen by everyone, made of Mini's tokens.
+  {
+    id: "sessionlooks",
+    name: "Session looks",
+    sentence: "Whoever runs a Creative session can give it a look for everyone: Night studio, Newspaper, Sticker board, Bubbles or Aurora. The new look sweeps across the board from where it was picked and says its name for a moment. Each look works in light and dark, and More contrast keeps the plain look.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLooks" },
+  },
   // Creative: Light up (apps/creative/src/lightUp.ts).
   {
     id: "lightup",
@@ -1333,6 +1480,15 @@ export const LABS: readonly Lab[] = [
     sentence: "The card with the most votes is brightest, with the faces of the people who voted on its edge. Dim cards without votes, in the session's More menu, changes your own screen only.",
     where: "Creative, the cards of a session and its More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsLightUp" },
+  },
+  // Creative: Draw together (apps/creative/src/ink.ts), sketching from Vinny's "Apps made together" prototype taken onto the
+  // cards: strokes travel live to everyone as they are drawn, and a sketch can become a card in one move.
+  {
+    id: "draw",
+    name: "Draw together",
+    sentence: "Draw on any Creative card with a pen that feels like one, or sketch a new card straight into a lane. In a live session everyone watches the strokes arrive as you draw, with a small dot and your name at the tip of the pen, and a faint card fills in where someone is sketching.",
+    where: "Creative, a card's menu (Draw on this card) and Sketch beside a lane's add field",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsDraw" },
   },
   // Creative: Catch me up (apps/creative/src/catchMeUp.ts), from the "catch up" on the home of Vinny's "Apps made
   // together" prototype. Worked out on this device; nothing is sent.
@@ -1343,6 +1499,15 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the top of a session's board",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCatchMeUp" },
   },
+  // Creative: Undo together (apps/creative/src/history.ts): Undo takes back only your own step and keeps what others did
+  // after you; removed cards wait on a shelf in the session's own room for anyone to put back.
+  {
+    id: "undotogether",
+    name: "Undo together",
+    get sentence() { return `In a Creative session, ${formatShortcut("Mod+Z")} takes back only your own last change, and anything someone changed after you stays. Changes, in the session's More menu, lists what everyone did while you were there and lets anyone put back a card that was removed.`; },
+    where: "Creative, the More menu of a session",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsUndoTogether" },
+  },
   // Creative: Catch up on a session (apps/creative/src/catchUp.ts); when you were last here is kept on this device only.
   {
     id: "catchup",
@@ -1350,6 +1515,24 @@ export const LABS: readonly Lab[] = [
     sentence: "Opening a Creative session you have been in before says in one line what other people added since you were last here, and from whom, marks those cards, and walks you through them one at a time with Show me.",
     where: "Creative, the top of a session's board",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCatchUp" },
+  },
+  // Creative: What's happening (apps/creative/src/activity.ts, ActivityLine.tsx), from Vinny's "Apps made together" prototype.
+  // Who is writing where rides on the session's own presence; nothing new is stored.
+  {
+    id: "activity",
+    name: "What's happening in a session",
+    sentence: "A calm line at the top of a Creative session says the newest thing someone else did there and counts a burst up in place; press it for the last few happenings. Kenji is writing shows under a lane while someone types in it, and coming back after a while says what happened meanwhile. On Creative's list, Live now shows who is in a session right now and what they are doing, with Hop in.",
+    where: "Creative, the top of a session, under its lanes, and Live now on the list",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsActivity" },
+  },
+  // Creative: How it went, for the host (apps/creative/src/hostNotes.ts), from the team pulse in Vinny's "Apps made together"
+  // prototype, turned into the host's quiet reading after a session. Worked out and kept on the host's device only.
+  {
+    id: "hostnotes",
+    name: "How it went, for the host",
+    sentence: "Once a live Creative session ends, whoever hosted it can open a few notes from the recap: who took part, how evenly the cards came from the people here, which ideas drew the most people in, how the time flowed, and one or two things to try next time. Nobody is ranked or named as quiet, and hidden votes stay hidden.",
+    where: "Creative, the recap of a session you hosted, once it has ended",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsHostNotes" },
   },
   // "Apps made together" (Vinny's live-building prototype): comment pins on the board, taken further for Creative: pins on a
   // card follow it, close pins gather into one bubble, replies wiggle a pin, and resolving lets it go (pins.ts in Creative).
@@ -1368,6 +1551,24 @@ export const LABS: readonly Lab[] = [
     where: "Creative, under each card's text",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsReactions" },
   },
+  // "Apps made together" (Vinny's live-building prototype) has live rooms you hop into; Creative tells the people who care,
+  // wherever they are in Mini, the moment one starts: a bell per session, Do Not Disturb kept, one tap to hop in.
+  {
+    id: "livenotify",
+    name: "Tell me when it's live",
+    sentence: "Ring the bell on a Creative session and Mini tells you, once and calmly, when someone starts it: a small note while you're in Creative, or a toast wherever else you are, with Hop in. Do Not Disturb holds it back, and you hear afterwards only about sessions still going.",
+    where: "Creative, the bell on a session in the list",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLiveNotify" },
+  },
+  // Creative: Everyone's pointers (pointers.ts in the Creative app), from the live cursors of the "Apps made together"
+  // prototype, placed by card so a pointer means the same card on every screen, and calm in a crowd.
+  {
+    id: "pointers",
+    name: "Everyone's pointers",
+    sentence: "In a Creative session you see where everyone else is on the board: each person's pointer with their name, landing on the same card on every screen. Press P, or use a card's menu, to point at a card for everyone. Press someone's name, or Shift+P, to follow their view until you move the board yourself.",
+    where: "Creative, over a session's board",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsPointers" },
+  },
   // Creative: Card stacks (stacks.ts in the Creative app), from Dribbble shots of affinity mapping, where like notes pile up
   // into themes.
   {
@@ -1376,6 +1577,32 @@ export const LABS: readonly Lab[] = [
     sentence: "Similar Creative cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto another, or use Stack onto in its menu; the top card counts what is under it and opens to show the pile.",
     where: "Creative, on each lane's cards",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsStacks" },
+  },  // Creative: Sound for live moments (apps/creative/src/sound.ts): tones made on the spot, tuned to the session's kind, each
+  // person with a two-note motif from their presence colour; calmer, not louder, as the room fills.
+  {
+    id: "creativesound",
+    name: "Sound for live moments",
+    sentence: "Creative plays small, soft sounds for what other people do in a live session: someone joining is heard as two notes of their own, cards land from the side of their lane, and votes shown, the start and the end each have a moment. Every sound is in the session's own key, and a busy room gets quieter, not louder. Loudness is in Creative's settings, and More › Play sounds in a session is the same switch.",
+    where: "Creative, in a session (Quiet, Medium or Loud in Creative's settings)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsSound" },
+  },
+  // Creative: Your Creative profile (profile.ts in the Creative app), from the "Apps made together" prototype's profile page:
+  // the sessions a person was in, what they made there, who they made it with, and remixes.
+  {
+    id: "creativeprofile",
+    name: "Your Creative profile",
+    sentence: "The avatar on Creative's list opens your profile: a sky with a star for each session you were in, what you made there, the people you made things with and the remixes of your work. Press someone you made things with to open theirs.",
+    where: "Creative, the avatar on the list of sessions",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsProfile" },
+  },
+  // Creative: Stickers and stamps (stickers.ts in the Creative app), from the "Apps made together" prototype's playful room,
+  // taken further: original Mini stickers and ink stamps that stay on a card, put on with a stamp motion everyone sees.
+  {
+    id: "stickers",
+    name: "Stickers and stamps",
+    sentence: "Put a sticker on a Creative card, a star, a heart or a question, or stamp it Ship it or Later. Stickers stay on the card for everyone and land with a little thump; pick up the sticker sheet to stamp card after card.",
+    where: "Creative, in each card's menu and the session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsStickers" },
   },
   // Creative: Session marks (marks.ts in the Creative app), from vibrant.design's "ASCII Glow Focus Cards", whose generated
   // glyph art glows on each card.
@@ -1386,6 +1613,34 @@ export const LABS: readonly Lab[] = [
     where: "Creative, on the list of sessions and beside a session's title",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsMarks" },
   },
+  // The "Apps made together" prototype's "what we leave with", taken past a list: any card becomes an action item with
+  // who and by when, stamped on the card for everyone, and goes to the Board as a task that says where it came from.
+  {
+    id: "actionitems",
+    name: "Action items to Tasks",
+    sentence: "Any card in a Creative session can become an action item: who does it and by when, guessed from its words and set with a press. It shows as a small stamp on the card for everyone, and Send to Tasks puts the items on your Board, each saying which session it came from.",
+    where: "Creative, a card's menu and the action items line in a session",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsActionItems" },
+  },
+  // "Apps made together" (Vinny's live-building prototype) assumes everyone stays connected; a live session has to hold
+  // up when someone's link drops. The room already keeps offline changes; this is how it feels: what is waiting and that
+  // it is safe, each change ticking in when the link is back, and both versions shown when two people changed one card.
+  {
+    id: "steady",
+    name: "Calm when the connection drops",
+    sentence: "When your link to a live Creative session drops, a small pill says how many of your changes are kept on this device, and cards waiting to send have a dashed edge. Coming back, each one ticks in, cards others added glow once, and if someone changed the same card, both versions show side by side so you choose one.",
+    where: "Creative, at the top of a session's board",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsSteady" },
+  },
+  // Creative: Present a board (present.ts in the Creative app). The host walks the room through the board one stop at a
+  // time; everyone's view goes with them, and the room reacts while it plays.
+  {
+    id: "present",
+    name: "Present a board",
+    sentence: "Whoever runs a live Creative session can walk the room through the board one stop at a time: a card, a stack or a lane flies out of its place into the middle of everyone's window, and the next one slides in as they move on. People react as it plays, can step out to explore on their own and rejoin, and the show ends on the stops the room reacted to most.",
+    where: "Creative, in a live session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsPresent" },
+  },
   // vibrant.design's "Letterfield Lamp-Lit Writing" (Anirudh Pareek), taken further for a group: a timed round of quiet writing
   // in which other people's cards wait face down and turn over together at the end.
   {
@@ -1394,6 +1649,33 @@ export const LABS: readonly Lab[] = [
     sentence: "Whoever runs the session starts it for everyone. Other people's new cards wait face down in their lane and turn over when the time is up. This is a courtesy, not a lock: anyone with this switch off still sees the cards.",
     where: "Creative, in a session's More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsRound" },
+  },
+  // Vinny's own "Apps made together" prototype (a warm greeting, who is building now, live rooms to hop into), taken into
+  // Creative's Home: a greeting that follows the hour, the sessions on now as tiles, and templates whose cards fan out.
+  {
+    id: "welcome",
+    name: "Welcome home",
+    sentence: "Creative's Home greets you for the time of day and says in one sentence what is going on. Sessions on now, just started or with people inside become tiles to hop into, sessions starting soon get a ring that fills as they near, and a deck of templates fans out the cards each one starts with, ready to open in one press.",
+    where: "Creative, on the Home screen",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsWelcome" },
+  },
+  // Not from a reference on its own: the first minute of the "Apps made together" live rooms, taken into Creative as quick
+  // games that run live for everyone and leave their result on the board as a card.
+  {
+    id: "warmups",
+    name: "Warm-ups",
+    sentence: "Whoever runs a Creative session can start a quick game for everyone: This or that, Quick poll, One word, a timed Idea sprint or Pass the pen. A prompt for the session is dealt and ready, everyone answers live above the board, and the result goes on the board as a card.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsWarmups" },
+  },
+  // Writing round taken further (Creative stream "private drafting, then reveal"): who is writing where, "I'm done", a
+  // shared count before the cards turn over, and the cards written apart that turned out to say the same thing.
+  {
+    id: "reveal",
+    name: "Reveal together",
+    sentence: "During a writing round in Creative, everyone sees who is writing, in which lane, and who is done, but never a word. Anyone can say they are done, and when everyone is the round ends itself. Every ending counts down on every screen at once, and cards from different people that say the same thing light up together.",
+    where: "Creative, during a writing round (needs Writing round on too)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsReveal" },
   },
   // "Apps made together" (Vinny's live-building prototype): waves, reactions that fly up, a room that feels alive, taken
   // further for Creative: reactions from where each person is, combos, a chorus when the room agrees, and waves back.
@@ -1414,6 +1696,17 @@ export const LABS: readonly Lab[] = [
     where: "Creative, at the top of a session's board",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsOccasions" },
   },
+  // Vinny's "Apps made together" prototype catches people up on what shipped while they were away. Taken further for
+  // Creative: a session that runs over days for people in different time zones, moving through its parts on a clock of its
+  // own, with everyone who has been here riding a day arc at their own hour, and a note left for whoever comes next
+  // (overDays.ts, OverDaysStrip.tsx).
+  {
+    id: "overdays",
+    name: "Sessions over days",
+    sentence: "Run a Creative session over a day, three days or a week, for people in different time zones. It moves through its parts on its own clock, shows everyone who has been here at their hour of the day, and lets you leave a note for whoever comes next. Coming back, you see who came by and what opened. Everyone in the session sees when you were last there and how far your clock is from theirs.",
+    where: "Creative, in a session's More menu (Run over days)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsOverDays" },
+  },
   // The helper beside the builders in Vinny's "Apps made together" prototype, taken into a Creative session as a bot the
   // group invites: it works on each device from the cards alone, with no model and no new permission (helper.ts).
   {
@@ -1423,6 +1716,52 @@ export const LABS: readonly Lab[] = [
     where: "Creative, in a session's More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsHelper" },
   },
+  // Vinny's "Apps made together" prototype, taken further: a hosted session laid out as a path of steps, each as long as
+  // its minutes and calling a lane of the board, moved on with one button that names the next step.
+  {
+    id: "hostplan",
+    name: "Session plan",
+    sentence: "Whoever runs a live Creative session can lay it out in a few steps. Everyone sees them as a path under the live bar that fills as each step's time goes, the lane a step calls is lit, and one button moves the room on to the next step.",
+    where: "Creative, under the live bar of a running session",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsHostPlan" },
+  },
+  // From Vinny's "Apps made together" prototype (a host builds live while the others watch): the room's boards follow the
+  // card the host is on, as a ring in the host's colour, and one press brings everyone to a card. Never a lock.
+  {
+    id: "followhost",
+    name: "Follow the host",
+    sentence: "Whoever runs a live Creative session can have everyone's board follow the card they are on, shown as a ring in their colour that glides from card to card, and can bring everyone to one card with a press. Anyone can step away to look around on their own and follow again.",
+    where: "Creative, under the live bar of a running session",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsFollowHost" },
+  },
+  // Give the floor: the host hands the floor to one person (raised hands first); everyone sees whose turn it is and for how
+  // long, and the room can rest its reactions while they speak, then cheer them together when they pass it back.
+  {
+    id: "givefloor",
+    name: "Give the floor",
+    sentence: "Whoever runs a live Creative session can hand the floor to one person, raised hands first, and everyone sees a banner in that person's colour with how long they have had it. With the room quiet, floating reactions rest while they speak and rise together for them when they pass the floor back.",
+    where: "Creative, under the live bar of a running session",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsGiveFloor" },
+  },
+  // "Apps made together" (Vinny's live-building prototype) asks for honest ideas from everyone in the room. Mini's take:
+  // whoever runs a Creative session can take names off new cards entirely, so nobody, not even the host, can see who
+  // wrote one, and live presence stops showing which card each person is on (namesOff.ts).
+  {
+    id: "namesoff",
+    name: "Names off",
+    sentence: "Whoever runs a Creative session can turn names off, so new cards go in without a name and people can say what they really think. A pill in the header shows it is on, and nobody can see who wrote an anonymous card, the host included; only its writer can put their name on it later.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsNamesOff" },
+  },
+  // The ready-to-remix spirit of Vinny's "Apps made together" prototype, taken to how a session is run: a gallery of
+  // sessions drawn as the board they become, steps that refit to the time there is, and one step line over the board.
+  {
+    id: "templates",
+    name: "Session templates",
+    sentence: "Start a Creative session from a template, such as a retro, a design crit or a hack day. Each one is drawn as the board it becomes and plays through its steps as you point at it. It opens with cards in their lanes, a warm-up and its steps, refitted to the time you have, and one line over the board shows the step on now and the time left. A session that went well can be saved as a template for everyone in the workspace.",
+    where: "Creative, the Templates button on the list of sessions",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsTemplates" },
+  },
   // Narrow windows and touch: HTML drag and drop does nothing under a finger, so on a touch screen Creative's cards could
   // not be moved at all. Holding one now lifts it into a ghost that follows the finger (holdMove.ts, HoldMove.tsx).
   {
@@ -1431,6 +1770,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Rest a finger on a card until it lifts, then drop it in another lane, or on a card to stack them when Card stacks is on. With one lane showing, hold it over another lane's name to open that lane.",
     where: "Creative, holding a card in a session on a touch screen",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsHoldMove" },
+  },
+  // "Apps made together" (Vinny's live-building prototype): its publish flow turned into a launch card for a finished
+  // session, drawn from the board itself and crediting everyone from what they did, on a Launches shelf of the workspace.
+  {
+    id: "launchcard",
+    name: "Launch cards",
+    sentence: "Turn a Creative session into a card that credits everyone who took part, worked out from who wrote, voted and reacted. The card's picture is the session drawn small, with its top pick as a sticker. Post it to the Launches shelf on Creative's Home, where everyone in the workspace sees it; nothing leaves Mini.",
+    where: "Creative, in a session's recap (Make a launch card) and on Home",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLaunchCard" },
   },
   // Narrow windows and touch, part two: with one lane at a time the other lanes are out of sight, and so is what happens
   // in them. Their tabs say it instead (laneLife.ts, LaneLifeWatch.tsx).
@@ -1448,6 +1796,26 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the foot of a session in a narrow window",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsThumbReach" },
   },
+  // Vinny's "Apps made together" prototype (build-alongs with a host, RSVPs, people hopping into a room), taken to the moment
+  // before a live Creative session starts: a round table of who is here and who is on the way, a countdown, waves, and a
+  // start that gathers everyone into the board.
+  {
+    id: "lobby",
+    name: "Waiting room for live sessions",
+    sentence: "A live Creative session opens on a waiting room until someone starts it: the people here sit round a table, the host is marked, and the people invited wait on an outer ring until they come in. A countdown runs to the start; you can wave at someone or say you're ready. Joining late, one line says who started it.",
+    where: "Creative, a live session before it starts (Join in Mini from Schedule)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLobby" },
+  },
+  // One feel for everything that moves in a Creative session: each moment a live room has (something lands, makes room,
+  // goes, is picked up or put down, asks for a look, or the room cheers) gets one curve sampled from a real spring, the same
+  // springs the kit animates with in code (apps/creative/src/motion.ts, motion.css).
+  {
+    id: "crmotion",
+    name: "Lively motion in Creative",
+    sentence: "Everything that moves in a Creative session moves with one feel. New cards, pins and faces land with a soft bounce, a card you put down settles like paper on a table, a nudge wiggles, and the room's celebrations spring up. Each movement follows a real spring, so the same moment always moves the same way. Reduced motion turns it all into gentle fades.",
+    where: "Creative, everywhere in a session",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsMotion" },
+  },
   // "Apps made together" (Vinny's live-building prototype), taken further: the group votes on what to build, one person steers
   // at a time, one person's Builder builds it live for everyone (planned steps, the part being changed, the screen growing)
   // over the work.together link (docs/design/creative-build-together.md).
@@ -1458,6 +1826,185 @@ export const LABS: readonly Lab[] = [
     where: "Creative build sessions, above the lanes (More › Build an app together)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsTogether" },
     alsoNeeds: "togetherbuilder",
+  },
+  // Sorting cards into groups together, from Vinny's "Apps made together" prototype (people's work shown as it happens:
+  // "Kenji is wiring the RSVP table"). Brings Card stacks with it.
+  {
+    id: "sorttogether",
+    name: "Sort together",
+    sentence: "In a Creative session you see other people's hands as they sort: a card someone is dragging glides across the board in their colour with their name, its place stays outlined, and the card it is about to stack with is ringed. Find groups, in the session's More menu, offers the groups the board sees, named, and gathers each into a stack with one press. Card stacks come with it.",
+    where: "Creative, on a session's board",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsSortTogether" },
+  },
+  // Creative: Wrap-up when a session ends (apps/creative/src/wrapUp.ts and WrapUpDialog.tsx).
+  {
+    id: "wrapupcreative",
+    name: "Wrap-up when a session ends",
+    sentence: "When a live Creative session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person and what they brought, what happens next ready to send to Builder or Canvas or copy as a checklist, and the board filling up again over time, to play or scrub through.",
+    where: "Creative, when a live session ends, and Wrap-up in the session's recap",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsWrapUp" },
+  },
+  // The "Apps made together" prototype's kudos wall, taken further: a thank-you with a reason lands for everyone in the room
+  // and stays on a wall that outlives the session.
+  {
+    id: "kudos",
+    name: "Kudos",
+    sentence: "Thank someone in a Creative session for an idea, a question or a save, from their card or the kudos chip. It lands for everyone in the room with a small warm moment, and each thank-you stays on a kudos wall after the session ends.",
+    where: "Creative, the kudos chip in a session's header and a card's menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsKudos" },
+  },
+  // The sticker-board revamp of Vinny's "Apps made together" prototype, taken further: a card is picked up, swings on the
+  // pointer, and is pressed down where it lands, on springs (apps/creative/src/tactile.ts).
+  {
+    id: "tactile",
+    name: "Cards you can pick up",
+    sentence: "Creative's cards rest at a slight tilt like stickers on a board. Picking one up lifts it with a soft shadow and lets it swing with your hand; letting go flies it to where it lands and presses it down, and new cards stick on with a little bounce.",
+    where: "Creative, the cards on a session's board",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsTactile" },
+  },
+  // Vinny's "Apps made together" prototype, where a build-along is a session someone hosts and others join. Inside it is
+  // Mini's own: a trail of steps with everyone's place on it, private tries shown when ready, and catching up in one press.
+  {
+    id: "buildalong",
+    name: "Build-alongs",
+    sentence: "Whoever runs a Creative session can lead the room through building something, one step at a time. Everyone ticks steps off at their own pace, sees where the room is on a trail of steps, writes their try privately and shows it when ready, and can catch up with the host in one press.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsBuildAlong" },
+  },
+  // "Apps made together" (Vinny's live-building prototype) shows the whole build at once with everyone on it; taken into
+  // Creative as a board that zooms and pans as one plane, with a map of where people are and where things are happening.
+  {
+    id: "boardmap",
+    name: "Zoom and board map",
+    sentence: "A Creative session's board zooms and pans as one plane: pinch or drag to move around, and see the whole board at once. A small map shows where everyone is looking and glows where cards were just added or voted on; press a face to fly to that person's card, or Busiest to fly to where most is happening.",
+    where: "Creative, a session's board (the zoom pill at the bottom left)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsBoardMap" },
+  },
+  // Pictures, links and files on the board: a board you can throw things at. Pictures are made small on the device (which drops
+  // where and when they were taken), links are never fetched, and a file shares only its name, kind, size and first lines.
+  {
+    id: "mediacards",
+    name: "Pictures, links and files on the board",
+    sentence: "Paste or drop a picture, a link or a file onto a Creative session and it becomes a card everyone sees live. A picture is made small on your device first and develops on the card like an instant photo; a link shows its site and is never fetched; a file shows its name, kind and size.",
+    where: "Creative, a session's board",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsMediaCards" },
+  },
+  // The "Apps made together" prototype's remixes, taken into Creative: a remix is an invitation that keeps credit to the people
+  // who wrote the cards, and the family tree shows how a session travelled.
+  {
+    id: "remix",
+    name: "Remix a session",
+    sentence: "Take any Creative session into a new one of your own: pick which cards come along and what it becomes. Every card keeps who wrote it, the new session says where it came from, and a family tree shows every remix back to the first.",
+    where: "Creative, under a session's title",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsRemix" },
+  },
+  // Open asks: a person posts what they need help with on Creative's home, others hop in, and the asker turns the ask into
+  // a live session of the right kind with the people who answered.
+  {
+    id: "asks",
+    name: "Open asks",
+    sentence: "Say what you need help with on Creative's home, and others press to hop in. Once enough people are in, start a session of the right kind with the ask as its first question, and everyone who hopped in can join with one press.",
+    where: "Creative, above the sessions on its home",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsAsks" },
+  },
+  // A voice huddle on the board, from Vinny's "Apps made together" prototype (people building while they talk): who is in,
+  // who is talking and which card they mean, ringed on every screen, and what they said as short clips (huddle.ts).
+  {
+    id: "huddle",
+    name: "Huddle",
+    sentence: "Join a small huddle in a live Creative session to talk while you work. Hold Talk or the Space bar and your face lifts and ripples, everyone sees you're talking, and the card you're on is ringed in your colour on every screen. Let go and everyone else in the huddle hears what you said. Creative uses the microphone only while you hold Talk, once you allow it in the Library. Mute keeps you in with Talk locked.",
+    where: "Creative, in a live session (More › Join the huddle)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsHuddle" },
+  },
+  // Breakout groups from Vinny's "Apps made together" prototype: a host splits a session into small tables, each with its
+  // own colour, patch of the board and timer, then brings everyone back with each table's cards landing in turn (breakout.ts).
+  {
+    id: "breakout",
+    name: "Breakout groups",
+    sentence: "Split a Creative session into small tables for a few minutes. People are dealt to tables with a shuffle, each table works on its own patch of the board against one timer, and the host can float between them, add time or send a note to every table. When everyone comes back, each table's cards land on the shared board in turn, still wearing their table's colour.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsBreakout" },
+  },
+  // From vibrant.design's "Earth Deep-Time Scroll Timeline" by manu (ideas only): a session's own rhythm as a line of ticks
+  // that puts the board back as it was at any moment. Creative's own switch (rewind.ts).
+  {
+    id: "rewind",
+    name: "Rewind a session",
+    sentence: "Look back through a Creative session on a line of ticks, each as tall as the writing then. Your board goes back to that moment, read only and for you alone, and Play walks the whole session again in a few seconds.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsRewind" },
+  },
+  // From vibrant.design's "Sardine Tin Mini-Projects" by Anni Wang (ideas only): a session's parking lot, cards set aside
+  // as numbered tickets that come back when their time comes. Creative's own switch (park.ts).
+  {
+    id: "park",
+    name: "Parking lot",
+    sentence: "Park a Creative card for later instead of deleting it. It waits as a numbered ticket under the lanes, votes and all, until you bring it back, and Surprise me brings one back at random.",
+    where: "Creative, in a card's menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsPark" },
+  },
+  // From vibrant.design's "Hold to Delete Confirmation" by aadi (ideas only): a hold button cut into segments, turned
+  // into a group's agreement, one segment per person here. Creative's own switch (agree.ts).
+  {
+    id: "agree",
+    name: "Agree together",
+    sentence: "Put one Creative card on the table and let everyone here hold a button to agree, one segment each, so the room sees who is still to say. Decide moves it to Decided with the names of those who agreed.",
+    where: "Creative, in a card's menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsAgree" },
+  },
+  // From vibrant.design's "Skeuomorphic Swipe Action Buttons" by Adi. (ideas only): a coin slid into a slot to pay,
+  // turned into votes as coins a person spends, up to three on one card. Creative's own switch (coins.ts).
+  {
+    id: "coins",
+    name: "Several votes on a card",
+    sentence: "In a Creative session with a vote limit, put up to three of your votes on one card, so the board shows how strongly people feel as well as how many. Your votes show as coins.",
+    where: "Creative, beside a card's vote",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsCoins" },
+  },
+  // Moderation for a live Creative session (stream 48 of Vinny's "Apps made together" work): calm tools a host keeps out
+  // of sight until something goes wrong. Each one is a courtesy every Creative screen honours (calm.ts), not a permission.
+  {
+    id: "calmroom",
+    name: "Keep the room calm",
+    sentence: "When a live Creative session gets out of hand, the host can pause the board or lock one lane while votes still count, pause one person's reactions, ask someone to step out, keep the session to the people already here, and hide a card from everyone. One press undoes each, and nobody is told who it was.",
+    where: "Creative, in a session's More menu (host only)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsCalmRoom" },
+  },
+  // Not from the hub's ranking: ways for a group to decide in Creative that are not voting (pros and cons on a balance, a
+  // live impact and effort square, a decided moment with a record). One switch in Creative's own settings.
+  {
+    id: "decide",
+    name: "Weigh up a choice",
+    sentence: "Put a question to two to six cards in a Creative session and decide together without voting. Give reasons for and against each choice and watch its balance tip, drag each choice onto an impact and effort square with everyone at once, then decide: the session keeps a record of what was chosen and why.",
+    where: "Creative, in a session's More menu",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsDecide" },
+  },
+  // An idea map made together: links drawn between cards that follow them as they move (the live board in Vinny's "Apps
+  // made together" prototype, taken from building into thinking). Links are their own relation, beside stacks.
+  {
+    id: "cardlinks",
+    name: "Idea maps",
+    sentence: "Draw links between cards in a Creative session to show how the ideas hang together. Pull a thread from one card onto another, name the link in one press, and watch the lines follow the cards as they move. A link someone else makes draws itself on in their colour.",
+    where: "Creative, on a session's cards (or Connect to… in a card's menu)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLinks" },
+  },
+  // Tips while you learn Creative (apps/creative/src/tips.ts, SessionTips.tsx): short, one-at-a-time tips beside the real control,
+  // each shown once and gone when you do the thing. Not a tour; Don't show tips stops them all.
+  {
+    id: "tipscreative",
+    name: "Tips while you learn Creative",
+    sentence: "The first time you can add a card, move one, vote, react in a live session, put a card on everyone's screen or pile similar cards, a short tip appears beside that control with a small moving picture of the move. It goes as soon as you do it and is shown once. Don't show tips turns them all off.",
+    where: "Creative, beside the control a tip is about",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsTips" },
+  },
+  // Game modes from Vinny's "Apps made together" prototype, taken into a Creative session: whole-session ways for a room to
+  // decide together (an idea battle, a bracket and a hot seat) over the session's own cards (games.ts).
+  {
+    id: "games",
+    name: "Game modes",
+    sentence: "Whoever runs a Creative session can turn it into a game over its cards. In an idea battle two cards face off at a time and everyone picks one; in a bracket cards knock each other out until one is left; in the hot seat each card gets a minute while everyone builds on it. Picks are never votes.",
+    where: "Creative, in a session's More menu (Play a game)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsGames" },
   },
   // Not from the hub's ranking: a browser's hovering "+ Add" pill whose new panes pour out of it (Dia's Splits). One menu
   // in the kit (pour.tsx), built on the shared springs; one switch per app, as each app reads its own.
@@ -1474,6 +2021,15 @@ export const LABS: readonly Lab[] = [
     sentence: "A small Add pill rests at the top of a session's board. Pick a lane and its Add box pours out of the pill, ready to type; cards dragged onto the pill are kept in its pocket to pour back as new cards.",
     where: "Creative, the top of a session's board (or Alt+A)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsPour" },
+  },
+  // Mini's own ⌘K stays the shell's palette; a session gets its own bar on K that reaches what the session already does,
+  // with the keys it teaches as it is used (commands.ts in Creative).
+  {
+    id: "creativecommands",
+    name: "Session commands",
+    sentence: "Press K in a Creative session to find any action, card or person by typing, or to write a card straight into a lane. 1 to 5 react and H raises your hand while the session runs, and each command shows its own key so the next time is one key away.",
+    where: "Creative, in a session (press K, or More › Commands)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsCommands" },
   },
   {
     id: "pourbuilder",
@@ -1748,11 +2304,40 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
   },
   {
+    id: "taskseverywhere",
+    name: "My tasks everywhere",
+    sentence: "My tasks shows your open tasks from every workspace you have in one list, by day: each organisation's on every account, and your personal boards'. Press one to open it on its own board.",
+    where: "Board: My tasks in the sidebar, Everywhere",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsEverywhere" },
+  },
+  {
     id: "inboxbrief",
     name: "Conversations as briefs",
     sentence: "Open a conversation to see what is still asked, the dates in it and what was agreed, and answer one question beside it. You can put one aside until a day, and undo what you just sent.",
     where: "Board: Inbox",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsInboxBrief" },
+  },
+  {
+    id: "walkcheckin",
+    name: "Stand-up to check-in",
+    sentence: "The summary at the end of Walk the board also opens a small check-in form filled in from the walk: what is done, next and blocked, with who has it. You edit it, choose how it is going, and post it to the project's check-ins; nothing is sent before you press Post.",
+    where: "Board: More, Walk the board, at the end under Summary",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWalkCheckin" },
+    alsoNeeds: "walkboard",
+  },
+  {
+    id: "herealready",
+    name: "Is it here already?",
+    sentence: "While you type a new task's title, up to three tasks on this board whose titles mean nearly the same show under the box, to open with one press or to ignore.",
+    where: "On a board you can change: New task, or Add task under a column",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsHereAlready" },
+  },
+  {
+    id: "comesround",
+    name: "Tasks that come round",
+    sentence: "Set a task to come round every week, two weeks, month or few days; when its day has come, one line at the top of the board offers a new copy to add, skip or stop.",
+    where: "On a board you can change: open a task, More, then Comes round…",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsComesRound" },
   },
   {
     id: "messagesbrief",
@@ -1904,6 +2489,16 @@ export const LABS: readonly Lab[] = [
     where: "Schedule, Week and Day, More menu: Fit my tasks",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsFitTasks" },
   },
+  // Core, because an app's view knows only its own workspace: the shell reads the others and tells Schedule (frame/otherScheduleFrames.ts;
+  // docs/design/other-schedules.md). Off by default: it shows titles of one workspace while another is in front.
+  {
+    id: "otherschedules",
+    name: "Your events from other workspaces",
+    sentence: "Schedule shows your own events from your other workspaces and projects beside this one's, says where each one lives, and tells you when two of them clash. Only you see them, only on this device, and nothing is copied: people in this workspace don't see them, and the Agent is not told. They step out of sight while you present or someone is beside you.",
+    where: "Schedule: Week, Day, Month and Agenda",
+    switch: { kind: "core", key: "labs.otherSchedules" },
+    place: SCHEDULE_APP,
+  },
   {
     id: "repeatweek",
     name: "Repeat a week",
@@ -1914,9 +2509,23 @@ export const LABS: readonly Lab[] = [
   {
     id: "appdates",
     name: "Dates from your apps",
-    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick. Press one to open it in its app. Only you see them.",
-    where: "Schedule, More menu: Dates from your apps…",
+    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick, and when you ask the launcher about a day. Press one to open it in its app. Only you see them.",
+    where: "Schedule, More menu: Dates from your apps…; the launcher: \"friday\", \"next week\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
+  },
+  {
+    id: "datetime",
+    name: "Time for your dates",
+    sentence: "Press a trip, a bill or a chore in Schedule to set aside an hour before it. When the date moves in its app, Schedule offers to move your time too. Needs Dates from your apps. Only you see these times.",
+    where: "Schedule: press a date from another app; Trips, Bills and Chores: \"Set aside time\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsDateTime" },
+  },
+  {
+    id: "datedone",
+    name: "Tick off from Schedule",
+    sentence: "Press a chore, a bill you pay yourself or a day to say hello in Schedule and mark it done there. Its own app records it, and you can undo it. Needs Dates from your apps.",
+    where: "Schedule: press a date from another app",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsDateDone" },
   },
   {
     id: "weekwent",
@@ -1945,6 +2554,41 @@ export const LABS: readonly Lab[] = [
     sentence: "A repeating meeting keeps its thread: what was decided on earlier dates, what was to happen next and what nobody got to. One press talks about something again this time.",
     where: "Schedule, in a repeating event: \"Earlier\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsEarlier" },
+  },
+  {
+    id: "afterwards",
+    name: "After a meeting",
+    sentence: "Once a meeting is over, plan a follow-up with the same people in one press. Its notes start with the next steps and what was not reached. You can also send what came of it to Notes or another app you pick.",
+    where: "Schedule, in an event that is over: \"After it\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsAfterwards" },
+  },
+  {
+    id: "during",
+    name: "While a meeting is on",
+    sentence: "While one of your meetings is on, its card in Up next says which point you are at, about how long each open one has, and what comes next. Tick it off, write down what came of it or add a next step right there. Near the end it says what is still open.",
+    where: "Schedule, on the card of the meeting that is on, in Up next",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsDuring" },
+  },
+  {
+    id: "nextSteps",
+    name: "Your next steps",
+    sentence: "One list of what you said you would do, over all of your meetings: what is due first, then the rest. Tick a step off there or in the event, make it a task, or open the meeting it came from. What others took on in your meetings is below it.",
+    where: "Schedule, More, \"Your next steps…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsNextSteps" },
+  },
+  {
+    id: "findSaid",
+    name: "Find what was said",
+    sentence: "Searching your schedule also finds what was written down in its meetings: decisions, next steps and what there was to talk about. Each line says which meeting it is from, and a press opens it.",
+    where: "Schedule, type in the search at the top",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsFindSaid" },
+  },
+  {
+    id: "catchUp",
+    name: "Catch up on meetings",
+    sentence: "What came of your meetings in the last two weeks, as one list to read: what was decided and who does what next. It marks what is new since you last looked, and the meetings you could not come to.",
+    where: "Schedule, More, \"Catch up on meetings…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsCatchUp" },
   },
   {
     id: "todos",
@@ -2031,6 +2675,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
   },
   {
+    id: "keptlists",
+    name: "Lists you keep",
+    sentence: "Press Keep this list when the notes list shows what you often look for, such as #work with to-dos. It stays in the list of sources with a count, always up to date. A list can ask for several tags, and a new note made in it gets them.",
+    where: "Notes list: \"Keep this list\", while a search or filter is on",
+    switch: { kind: "app", app: NOTES_APP, key: "labsKeptLists" },
+  },
+  {
     id: "notepictures",
     name: "Pictures in notes",
     sentence: "The picture is saved in your Pictures folder, and the note stays plain text with a line that names it. Pictures on the web stay links.",
@@ -2066,6 +2717,34 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsFormat" },
   },
   {
+    id: "livemarks",
+    name: "Text that looks like what it means",
+    sentence: "While you write, headings stand out, bold looks bold, ticked to-dos fade and the marks around them step back. The note stays plain text, and it looks the same width and place as before, so nothing jumps.",
+    where: "Open note: Write",
+    switch: { kind: "app", app: NOTES_APP, key: "labsLiveMarks" },
+  },
+  {
+    id: "bringback",
+    name: "Bring a note back later",
+    sentence: "Say when you want to see a note again: tomorrow, next week or any day. It waits out of the way and stands at the top of your notes that day, with why you kept it, until you say done or later.",
+    where: "Open note: More, \"Bring back…\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsBringBack" },
+  },
+  {
+    id: "movewords",
+    name: "Move words to another note",
+    sentence: "Choose some lines and send them to another note, under the heading you pick or at its end. Find the note by typing. The words leave here and arrive there in one step, and one Undo puts both back.",
+    where: "Open note: choose lines, then More, \"Move to another note…\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsMoveWords" },
+  },
+  {
+    id: "notecards",
+    name: "See your notes as cards",
+    sentence: "Lay your notes out as cards, with the first lines, open to-dos and picture of each. Group them by day, tag or kind, and see more of them at once. Press one to open it, and go back to where you were.",
+    where: "Notes list: the button beside the sort button, \"Show as cards\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
+  },
+  {
     id: "printnote",
     name: "Print a note",
     sentence: "Print the open note, or save it as a PDF from the print window. Headings, to-dos, tables and pictures come out in black on white, with a page number and none of Mini around them.",
@@ -2080,10 +2759,17 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
   },
   {
+    id: "reword",
+    name: "Reword what you choose",
+    sentence: "Choose some words in a note and have your model fix the spelling, make them shorter, clearer or friendlier, or change them the way you say. You see what goes and what comes, word by word, and nothing changes until you take it. Only the words you chose are sent.",
+    where: "Open note: choose some words, then \"Reword\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsReword" },
+  },
+  {
     id: "notecomments",
     name: "Comments on the text",
-    sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. A teammate you name is told in their inbox. A comment stays with its words as the text changes, and is kept when they are removed.",
-    where: "Open note of a team: choose words and press \"Comment\", or More, \"Comments on the text\"",
+    sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. Or suggest a change: write other words, and a teammate accepts them into the note or declines. A teammate you name is told in their inbox, and so are you when somebody decides on your suggestion. A comment stays with its words as the text changes, and is kept when they are removed.",
+    where: "Open note of a team: choose words and press \"Comment\" or \"Suggest a change\", or More, \"Comments on the text\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteComments" },
   },
   {
@@ -2166,7 +2852,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "sharedfiles",
     name: "Shared files",
-    sentence: "Put a copy of a file where your team can look at it, comment on it and save their own copy. Your file stays where it is, nothing is shared until you press Share, and you can stop at any time. When you update a shared file, teammates see what changed. You can also ask teammates for a file.",
+    sentence: "Put a copy of a file where your team can look at it, comment on it and save their own copy. Your file stays where it is, nothing is shared until you press Share, and you can stop at any time. Teammates see what changed when you update it, and you can ask them for a file. Send to… in other apps puts words there too.",
     where: "Files, in a team workspace: a file's More, \"Share with …\"; the folder's More, \"Shared files\", with \"Ask for a file…\" in it; and \"Share with …\" under the list with several files picked",
     switch: { kind: "app", app: FILES_APP, key: "labsShelf" },
   },
@@ -2204,6 +2890,27 @@ export const LABS: readonly Lab[] = [
     sentence: "Say what you still know: the kind of file, when it changed, how big it was, or a word inside it. Files looks through every folder and shows what fits, newest first. Keep a search to run it again.",
     where: "Files: the folder's More, \"Find a file…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsFinder" },
+  },
+  {
+    id: "fileflags",
+    name: "Files to come back to",
+    sentence: "Mark a file with a colour and a few words on what it waits for, like \"to sign by Friday\". Marked files stand together in one list with their days, wherever they are kept. The file itself never changes.",
+    where: "Files: a file's More, \"Mark…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsFlags" },
+  },
+  {
+    id: "foldersetup",
+    name: "Start a folder the way you always do",
+    sentence: "Keep the layout of a folder, its subfolders and the files you always start with. Next time, make a new one in a press, with the name, date and client filled in where you want them.",
+    where: "Files: the folder's More or the + button, \"New from a layout…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsFolderSetup" },
+  },
+  {
+    id: "newhere",
+    name: "What is new here",
+    sentence: "See what was added, changed or went away in a folder since you last looked. New files carry a small dot, and one page lists them by day. Look back over a day, a week or since a day you choose.",
+    where: "Files: the folder's More, \"What is new here…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsNewHere" },
   },
   {
     id: "foldercheckpoint",
@@ -2339,6 +3046,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: EDITOR_APP, key: "labsLogView" },
   },
   {
+    id: "database",
+    name: "Look inside a database file",
+    sentence: "SQLite files open as their tables. Find and sort rows, and press a value to open the row it points to. Press Start, use your program, press Stop, and every row it added, changed or removed is listed. It only reads the file, and agents can't use it.",
+    where: "Editor, a .db or .sqlite file: the tables, and \"What changed\"",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsDatabase" },
+  },
+  {
     id: "filelines",
     name: "Lines you can work with",
     sentence: "Sort lines, number them, join them, change capitals, or remove repeated lines, empty lines and stray spaces. You see how the lines will read before you choose, and one Undo takes it back.",
@@ -2348,7 +3062,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "linecomments",
     name: "Comments on a line",
-    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. The file is not sent, only the lines you see in the box. While a file has comments, teammates can see its name and that you have it open.",
+    sentence: "Leave your team a comment on a line of a file, or suggest a change they can put into their own copy. Name someone with @, or make a task of a comment. The file is not sent, only the lines you see in the box. While a file has comments, teammates can see its name and that you have it open.",
     where: "Editor, in a team workspace: More, \"Comment on this line\"",
     switch: { kind: "app", app: EDITOR_APP, key: "labsComments" },
   },
@@ -2403,7 +3117,7 @@ export const LABS: readonly Lab[] = [
     id: "door",
     name: "See an organisation before you join",
     sentence: "It shows who invited you, your role, and what the organisation can manage, can see and never sees, from the invite and Portal's rules. It also says what Mini cannot know. Nothing changes until you press Accept.",
-    where: "Settings › Accounts › Connect a portal › I have an invite, and the Join step of setup",
+    where: "Settings › Accounts › Join an organisation › I have an invite, and the Join step of setup",
     switch: { kind: "core", key: "labs.door" },
     place: "start",
   },
@@ -2571,6 +3285,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Make “Watch a web page” a routine: it opens the page at the times you choose and tells you what changed. Browser has to be open. Not yet seen in Mini's own window.",
     where: "Recipes, Watch a web page: Make it a routine",
     switch: { kind: "app", app: RECIPES_APP, key: "labsPageWatch" },
+  },
+  {
+    id: "recipewhen",
+    name: "Start a recipe from a file, an event or a download",
+    sentence: "Besides what happens in an app, a routine can start when a file arrives in a folder, before an event on your Schedule or when a download finishes. Try it first to see what would have started it. Every run says why it started, and it works while Mini is open.",
+    where: "Recipes, a routine: When",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsWhen" },
   },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {
@@ -2788,9 +3509,9 @@ export const LABS: readonly Lab[] = [
   // (state/cueSheet.ts, state/cueSheetStore.ts, frame/CueSheet.tsx). No following other people's desks: that would send data.
   {
     id: "cuesheet",
-    name: "Cue sheet",
+    name: "Meeting plan",
     get sentence() { return `Each step sets out your panes, with a brief for the Agent. ${formatShortcut("Mod+Shift+G")} opens the list, then moves on, with Undo. The Agent sees a step, or drafts minutes, only when you press. Kept on this device, shared with no one.`; },
-    get where() { return `Sidebar: the Cue sheet chip while you are in a Room, ${formatShortcut("Mod+Shift+G")}, or the command bar: "Open the cue sheet"`; },
+    get where() { return `Sidebar: the Meeting plan chip while you are in a Room, ${formatShortcut("Mod+Shift+G")}, or the command bar: "Open the meeting plan"`; },
     switch: { kind: "core", key: "labs.cuesheet" },
     place: "sidebar",
   },
@@ -2864,6 +3585,14 @@ export const LABS: readonly Lab[] = [
     where: "Browser menu: \"Record a page check\" and \"Page checks\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageChecks" },
   },
+  // Calls this page makes: the Browser's own setting (apps/browser src/pagecalls). Off, no menu entry is shown and no engine is asked.
+  {
+    id: "pagecalls",
+    name: "See what a page asks its server for",
+    sentence: "In the Browser, see the calls a page makes, the failed and slow ones first, in words. Press Watch what this does, do one thing, and see only what that sent. Open a call in Tests or copy it for a bug report, keys covered. It can't see headers or what was sent. Nothing is kept.",
+    where: "Browser menu: \"Calls this page makes\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPageCalls" },
+  },
   // Run once for each row: Tests' own setting (apps/testing src/core/rows.ts, table.ts, src/ui/Rows.tsx). Off, no way to give a table is
   // shown, a table given before is not used, and a check compares with what is typed in it.
   {
@@ -2899,6 +3628,33 @@ export const LABS: readonly Lab[] = [
     sentence: "Tick 2 to 6 open tabs and see what they say side by side: price, weight, check-in, with what differs first. Press a value to see its place on the page. A price that changes while you look says what it was. Pages are read on this device, with no model, and never from a private tab or an Agent's tab.",
     where: "Browser menu: \"Compare pages…\"; a tab group's menu, or several picked tabs, in the sidebar; the command bar",
     switch: { kind: "app", app: BROWSER_APP, key: "labsComparePages" },
+  },
+  // Say no to cookie notices (docs/design/cookie-notices.md): the Browser's own setting (apps/browser noticesLab.ts, notices.ts,
+  // core/notices*, ui/NoticeSection.tsx). Off by default: it presses a button in the person's pages.
+  {
+    id: "cookienotices",
+    name: "Say no to cookie notices",
+    sentence: "When a site opens with a box that asks to allow cookies, Mini presses the site's own \"Reject all\" or \"Only necessary\" for you, or switches the optional choices off and saves. It never says yes: a box with no way to say no stays for you. A hand at the top shows where it did, and Site information brings the notice back or leaves that site alone. Works in private tabs too, with nothing about them kept, and never in the Agent's tabs.",
+    where: "Browser: as a page opens; the hand at the top, and Site information",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsNotices" },
+  },
+  // Dark websites (docs/design/dark-pages.md): the Browser's own setting (apps/browser darkPagesLab.ts, darkPages.ts). Off by
+  // default: it changes how other people's pages look.
+  {
+    id: "darkpages",
+    name: "Dark websites",
+    sentence: "While Mini is dark, websites with no dark look of their own are shown dark too. Brand colours stay, and photos and videos are not changed. A site that looks better as it was made can stay that way: untick Dark page in the menu, and Mini remembers it for that site. Private tabs, the Agent's tabs and printed pages stay as the site made them, and everything happens on this device.",
+    where: "Browser menu: \"Dark page\", and Site information, while Mini is dark",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsDarkPages" },
+  },
+  // Fill in your details (docs/design/fill-details.md): the Browser's own setting (apps/browser detailsGate.ts, details.ts, core/details*.ts,
+  // ui/Details*.tsx). Off, no field is looked at, nothing is offered and nothing new is kept.
+  {
+    id: "filldetails",
+    name: "Fill in your details",
+    sentence: "Keep your name, address, phone and email once, as one set or a few, like Home and Work. When a form asks for them, see exactly what goes where, untick what you don't want to give, and fill it in with one press. Undo puts back what was there. They stay on this device, sealed: no Agent or other app can read them there. Card numbers, birth dates, ID numbers and passwords are never kept or filled.",
+    where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
   },
   {
     id: "pagemarkup",
@@ -2959,6 +3715,17 @@ export const LABS: readonly Lab[] = [
     sentence: "The card on your paired phone shows titles and progress, never page or file content. Stop takes two presses, and edits so far stay on your computer. You can also skip a step or slow it down; it cannot approve anything.",
     where: "Remote on your paired phone: the top of Controls",
     switch: { kind: "core", key: "labs.runcard" },
+    place: REMOTE_APP,
+  },
+  // Remote: what the day holds, on the paired phone's first screen. It spans the shell (state/phoneTodayStore.ts) and the phone
+  // (apps/remote: src/today.ts, ui/Today.tsx), so one core switch gates both: with it off the computer asks no app about the day,
+  // publishes nothing of it and takes no tick. It sends more to the phone than Remote does without it, so it is off by default.
+  {
+    id: "phonetoday",
+    name: "Today on your phone",
+    sentence: "Remote on your paired phone starts with your day: the next event with Join, and what is due, with a box that ticks it here too. For this your computer sends the phone the names, times and call links of today's events and the names of what is due, in the workspace in front. In a team workspace, an event only you can see goes without its name. A phone paired for approvals or some apps gets none of it, and nothing goes while Mini is locked.",
+    where: "Remote on your paired phone: the top of Controls",
+    switch: { kind: "core", key: "labs.phonetoday" },
     place: REMOTE_APP,
   },
   // Portal hub: A street, not a store (portal.html "A street, not a store"). Core, not the Portal's own setting, because the Library
@@ -3094,7 +3861,7 @@ export const LABS: readonly Lab[] = [
   // fields the host does not send yet, and nothing stops or rolls back an installed copy on a block.
   {
     id: "libblocked",
-    name: "Blocked or yanked, in words",
+    name: "Why a version was blocked",
     sentence: "The app's card says whether your copy keeps working, cannot be installed again or will be moved by an update. It shows what the Library reports; nothing is stopped, removed or sent.",
     where: "Library › Apps: the card and detail sheet of a blocked or yanked app",
     switch: { kind: "core", key: "labs.libblocked" },
@@ -3264,6 +4031,16 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, ask for an app whose buttons add a task to Board or save a note in Notes. Each time you press one, Mini shows what is sent and which app takes it, and nothing is added until you confirm. An event opens in Schedule, filled in, for you to save. An app that has such a button keeps it when you turn this off.",
     where: "Builder: ask for it, like \"a button that adds this to my tasks\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsSends" },
+  },
+  // Open things in their own app (docs/design/builder-app-opens.md): Builder's model is told about `mini.show`, with which a made app
+  // opens a note, a task, an event or a file where it lives, through this shell's own hand-off. Off: a new app cannot have it, and one
+  // that has it already keeps it (apps/builder/src/core/app/shows.ts).
+  {
+    id: "appopens",
+    name: "Open things in their own app",
+    sentence: "In Builder, ask for an app that shows your notes, tasks, events or files. Press one, and it opens in Notes, Board, Schedule or Files, beside the app. Nothing opens until you press it. An app that can do this keeps it when you turn this off.",
+    where: "Builder: ask for it, like \"press a note to open it\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsOpens" },
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).
@@ -3541,6 +4318,16 @@ export const LABS: readonly Lab[] = [
     where: "Creative, under the list of sessions",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsElsewhere" },
   },
+  // Creative: Take to another project (state/takeStore.ts, frame/TakeDialog.tsx) and Bring cards from another project
+  // (`places.look`, state/elsewhereStore.ts). The chooser's mark, which slides under the
+  // pointer, comes from vibrant.design's "Playful Language Switcher Menu" (ozkan).
+  {
+    id: "take",
+    name: "Take a session to another project",
+    sentence: "Take the cards you choose, or only a session's shape, to another of your projects, or bring cards from a session there into the one you are in. You see everything before it is added, and nothing changes where the cards came from. A team's cards stay in its organisation.",
+    where: "Creative, in a session's More menu and on the bar over chosen cards",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsCarry" },
+  },
   {
     id: "togetherbuilder",
     name: "Build together from Creative",
@@ -3557,6 +4344,31 @@ export const LABS: readonly Lab[] = [
     where: "Mini's tray icon, Chat, the + under the box",
     switch: { kind: "core", key: "labs.winpicture" },
     place: "commands",
+  },
+  // Creative: Everyone heard (HeardRing.tsx in the Creative app), from the "Apps made together" prototype's team pulse, turned
+  // into something only the host sees: a ring of everyone here and a few kind ways to bring quieter people in.
+  {
+    id: "heard",
+    name: "Everyone heard",
+    sentence: "While you run a live Creative session, a small ring that only you see shows a dot for each person here: filled once they have added a card, open while they are quiet, with a soft halo on whoever is writing most of the cards. Open it for a few calm words and gentle ways to bring people in, like giving everyone two minutes to add a card or waving at someone quieter. Nobody is ranked or named to the room.",
+    where: "Creative, beside the people in a live session you run",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsHeard" },
+  },
+  // Live windows (docs/design/live-windows.md): a Creative session, alive inside a note. Creative serves the window
+  // (work.glance.creative) and Notes draws it; each app has its own switch, and both are needed.
+  {
+    id: "livewindow",
+    name: "Live windows",
+    sentence: "A session's More menu gets Copy a live window. Paste the link on a line of its own in a note and the note shows the session as it fills: its lanes growing, new cards arriving as people write them, who is there, and Hop in. Who wrote a card and how people voted never leave the session.",
+    where: "Creative, a session's More menu (turn on Live windows in Notes too)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsLiveWindow" },
+  },
+  {
+    id: "livewindownotes",
+    name: "Live windows in Notes",
+    sentence: "A Creative session's link on a line of its own in a note's preview becomes a small live window on the session, with Hop in to open it beside the note. When Creative is not running it shows the last look and when it was seen. The note's text never changes.",
+    where: "Notes, the preview of a note with a session link",
+    switch: { kind: "app", app: NOTES_APP, key: "labsLiveWindow" },
   },
   // Fledge (state/fledge.ts, frame/fledge.css, frame/Standalone.tsx; docs/design/fledge.md): like Open in new window, but the
   // app leaves Mini as an app of its own, with its own process, window and icon, borrowing the Mini that is running.
@@ -3646,9 +4458,9 @@ export function appLabOn(lab: Lab, settings: Record<string, unknown>): boolean {
 export const labCameOn = (lab: Lab): boolean => (lab.comesWith ? labById(lab.comesWith) : lab)?.defaultOn === true;
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labMolt, labUnfold, labProjects, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance };
+export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labLibRollBack, labTypedFields, labWentTo, labMolt, labUnfold, labProjects, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, sitecards: labSiteCards, librollback: labLibRollBack, typedfields: labTypedFields, wentto: labWentTo, molt: labMolt, unfold: labUnfold, projects: labProjects, tilt: labTilt, fledge: labFledge, tabcards: labTabCards, winpicture: labWinPicture, siteswait: labSitesWait, widgetglance: labWidgetGlance };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, phonetoday: labPhoneToday, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, sitecards: labSiteCards, librollback: labLibRollBack, typedfields: labTypedFields, wentto: labWentTo, molt: labMolt, unfold: labUnfold, projects: labProjects, otherschedules: labOtherSchedules, tilt: labTilt, fledge: labFledge, tabcards: labTabCards, winpicture: labWinPicture, siteswait: labSitesWait, widgetglance: labWidgetGlance };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

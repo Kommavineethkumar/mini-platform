@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayName, dayTitle } from "./days";
 import { useChanged } from "./motion";
 import { costs, type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
-import { paymentWords, questionWords } from "./words";
+import { countWord, paymentWords, questionWords } from "./words";
 
 /** Entries drawn at first; a button draws the rest. */
 const FIRST = 120;
@@ -69,15 +69,17 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed
     <div ref={box} class="days" onKeyDown={onKeyDown}>
       {(rows.length >= SEARCH_FROM || query) && <Field ariaLabel="Search costs" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+      <p class="sr-only" role="status">{wanted.length && found.length ? `${countWord(found.length, "entry", "entries")} found` : ""}</p>
       {!found.length && <EmptyPanel size="compact" icon="search" announce title={`Nothing found for “${query.trim()}”`} action={{ label: "Show all", onClick: () => setQuery("") }} />}
       {days.map((d) => (
-        <section key={d} aria-label={dayTitle(d, today)}>
+        <section key={d}>
           <h3 class="day" data-flip-key={d}>{dayTitle(d, today)}</h3>
-          <ul class="card-list">
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul class="card-list" role="list">
             {shown.filter((r) => r.e.date === d).map(({ e, title, about, amount, asks }) => (
               <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
-                <ListRow wrap tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
-                  lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={15} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
+                <ListRow wrap aria-label={[title, amount, about, e.note, asks].filter(Boolean).join(", ")} tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
+                  lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={14} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
                   trail={<span class="num amount">{amount}</span>}
                   actions={!fixed && (
                     <button type="button" class="ib mini-ib" aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}
@@ -90,7 +92,7 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
       ))}
       {shown.length < found.length && <Button kind="ghost" onClick={() => setAll(true)}>{`Show ${found.length - shown.length} more`}</Button>}
       {menu && (
-        <Popover label="More" x={menu.x} y={menu.y} width={menu.spend ? MENU_WIDE : MENU} onClose={() => setMenu(null)}>
+        <Popover label={`More for ${menu.entry.kind === "payment" ? paymentWords(personCalled(g, menu.entry.from), personCalled(g, menu.entry.to)) : menu.entry.what}`} x={menu.x} y={menu.y} width={menu.spend ? MENU_WIDE : MENU} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={() => { setMenu(null); onOpen(menu.entry); }}>Edit</MenuItem>
           {menu.spend === "add" && <MenuItem icon="chart" onClick={() => { setMenu(null); onSpend(menu.entry); }}>Add my share to Spending</MenuItem>}
           {menu.spend === "there" && <MenuItem icon="check" disabled>In Spending</MenuItem>}

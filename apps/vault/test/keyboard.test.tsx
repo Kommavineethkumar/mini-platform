@@ -151,3 +151,19 @@ it("keeps the keyboard on Save item when the item could not be saved", async () 
     await vi.waitFor(() => expect(focused()).toBe(named("Save item")));
   } finally { watch.disconnect(); }
 });
+
+it("draws a long list a part at a time, and End still goes to its last item", async () => {
+  act(() => { render(null, host); });
+  mock.items = Array.from({ length: 300 }, (_, i) => ({ id: `i${i}`, kind: "login", name: `Item ${String(i).padStart(3, "0")}`, site: `https://s${i}.example`, username: "ava", hasTotp: false }));
+  await act(async () => render(<App />, host));
+  await settle();
+  expect(rows().length).toBeLessThan(100);
+  expect(host.textContent).toContain("300");
+  const last = rows().length - 1;
+  rows()[last]?.focus();
+  await key("ArrowDown");
+  expect(focused().textContent).toContain(`Item ${String(last + 1).padStart(3, "0")}`);
+  await key("End");
+  expect(focused().textContent).toContain("Item 299");
+  expect(rows().filter(row => row.tabIndex === 0)).toEqual([focused()]);
+});

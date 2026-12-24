@@ -13,7 +13,7 @@ import { useLabSwitch } from "../labSwitch";
 import type { NotesRefs, Sel } from "../ui/types";
 import { runWrites, type JobEnd, type Write } from "./job";
 import { readLibrary, readNotes, type NotesKv } from "./library";
-import { entryOf, tagRows, type Entry, type Library } from "./model";
+import { entryOf, renamedBy, tagRows, type Change, type Entry, type Library } from "./model";
 import type { TagsPageProps } from "./TagsPage";
 import "./tags.css";
 
@@ -27,7 +27,7 @@ const SAY_MS = 120;
 export type Reading = { state: "reading"; done: number; total: number } | { state: "ready" } | { state: "error"; words: string };
 export interface Running { undo: boolean; done: number; total: number; stopping: boolean }
 /** What the last change did, and what its Undo would put back. */
-export interface Outcome extends JobEnd { ws: string | undefined; words: string; undo: boolean; back: Write[] }
+export interface Outcome extends JobEnd { ws: string | undefined; words: string; undo: boolean; back: Write[]; /** Puts back what went by the old names elsewhere (`renamed`). */ follow?: (() => void) | undefined }
 
 export interface Tags {
   /** The page is in the editor's place. */
@@ -35,6 +35,7 @@ export interface Tags {
   /** The way in, for the notes list. */
   row: ComponentChildren;
   page: ComponentChildren;
+  close: () => void;
 }
 
 let Page: ComponentType<TagsPageProps> | undefined;
@@ -52,7 +53,7 @@ function useTagsPage(wanted: boolean): ComponentType<TagsPageProps> | undefined 
 
 export function useTags(
   { selRef, draftRef, workspace, store, pending, saving }: NotesRefs,
-  { sel, notes, blocked, compact, shared, other, upsert, setDraft, openNote, leaveNote, showInList }: {
+  { sel, notes, blocked, compact, shared, other, upsert, setDraft, openNote, leaveNote, showInList, renamed }: {
     sel: Sel; notes: NoteView[] | null; compact: boolean;
     /** Trash or another app's source is in view. */
     blocked: boolean;
@@ -65,6 +66,8 @@ export function useTags(
     /** Save and close the open note; false when it could not be saved and stays open. */
     leaveNote: () => Promise<boolean>;
     showInList: (tag: string) => void;
+    /** Tags have other names now, and no note has the old ones: for what else goes by them. Answers how to put that back. */
+    renamed?: ((now: (tag: string) => string) => () => void) | undefined;
   },
 ): Tags {
   const on = useLabSwitch(TAGS_LAB);
@@ -155,8 +158,17 @@ export function useTags(
   /** Every note is in `all`: the count beside the way in is the whole truth. */
   const whole = library?.ws === ws || (notes !== null && notes.length < LISTED);
 
-  const run = async (writes: readonly Write[], words: string, undo: boolean): Promise<Outcome | null> => {
+  /** The names are new only once no note has an old one: a note that was left out, or could not be written, keeps its tag in use. */
+  const oldNamesLeft = async (now: (tag: string) => string, fresh: ReadonlyMap<string, Entry>, at: string | undefined) => {
+    const old = (e: Entry) => [...e.tags.keys()].some((t) => now(t) !== t);
+    const ids = [...new Map([...(all ?? []), ...fresh]).values()].filter(old).map((e) => e.id);
+    return ids.length > 0 && await readNotes(kv, ids, at).then((notes) => notes.some((n) => old(entryOf(n))), () => true);
+  };
+  /** `change`: what is done, or null for the Undo of the last one. */
+  const run = async (writes: readonly Write[], words: string, change: Change | null): Promise<Outcome | null> => {
     if (working.current || !writes.length) return null;
+    const undo = change === null, now = change && renamedBy(change);
+    let follow = undo ? outcome?.follow : undefined;
     working.current = true;
     stop.current = false;
     const at = workspace.current, source = store.current;
@@ -175,8 +187,10 @@ export function useTags(
         wrote: (n: Note, w) => {
           fresh.set(n.id, entryOf(n));
           const s = selRef.current;
-          if (s.kind === "note" && s.id === n.id && pending.current === null && draftRef.current === w.before) { draftRef.current = n.text; setDraft(n.text); }
+          const mine = s.kind === "note" && s.id === n.id, typed = mine && (pending.current !== null || draftRef.current !== w.before);
+          if (mine && !typed) { draftRef.current = n.text; setDraft(n.text); }
           if (notes?.some((l) => l.id === n.id)) upsert(n as NoteView, true);
+          return !typed;
         },
       }, (done) => {
         const now = Date.now();
@@ -188,7 +202,11 @@ export function useTags(
       // What an Undo did not come to can still be put back.
       const put = new Set(end.written.map((w) => w.id));
       const rest = undo && end.ended !== "done" ? writes.filter((w) => !put.has(w.id)) : [];
-      const result: Outcome = { ...end, ws: at, words, undo, back: undo ? rest : back };
+      if (here() && end.written.length) {
+        if (undo && end.ended === "done") { follow?.(); follow = undefined; }
+        else if (now && renamed && !await oldNamesLeft(now, fresh, at) && here()) follow = renamed(now);
+      }
+      const result: Outcome = { ...end, ws: at, words, undo, back: undo ? rest : back, follow };
       if (at === workspace.current) setLibrary((cur) => (cur && cur.ws === at ? { ws: at, all: new Map([...cur.all, ...fresh]) } : cur));
       setOutcome(result);
       return result;
@@ -211,9 +229,9 @@ export function useTags(
     other.close();
     setOpen({});
   };
-  if (!on) return { shown: false, row: null, page: null };
+  if (!on) return { shown: false, row: null, page: null, close: () => {} };
   return {
-    shown,
+    shown, close: () => setOpen(null),
     row: notes && (
       <div class="tags-way" data-mini-region="note-list/tidy-tags" data-mini-region-label="Tags">
         <button ref={row} type="button" class="rail-row" aria-pressed={shown} onClick={() => void toggle()}>
@@ -231,9 +249,9 @@ export function useTags(
         apart={apart && apart.ws === ws ? apart.pairs : null} keepApart={keepApart}
         read={(ids) => readNotes(kv, ids, workspace.current)}
         running={running} stop={() => { stop.current = true; setRunning((r) => (r ? { ...r, stopping: true } : r)); }}
-        run={(items, words) => run(items, words, false)}
+        run={(items, words, change) => run(items, words, change)}
         outcome={outcome?.ws === ws ? outcome : null} dismiss={() => setOutcome(null)}
-        undo={() => (outcome ? run(outcome.back, outcome.words, true) : Promise.resolve(null))}
+        undo={() => (outcome ? run(outcome.back, outcome.words, null) : Promise.resolve(null))}
         onBack={() => { setOpen(null); setTimeout(() => row.current?.focus(), 0); }} />
     ) : <section class="editor tags-page" aria-label="Tags" aria-busy="true" />),
   };

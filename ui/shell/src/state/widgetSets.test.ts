@@ -77,7 +77,7 @@ describe("the sets Mini ships", () => {
   });
   it("come in an order that puts something to add first, then what needs an app, then what is there", () => {
     const all = known.map((k) => w(k.key, { availability: ["dev.mini.spending", "dev.mini.bills", "dev.mini.sharedcosts"].includes(k.key.split("/")[0] ?? "") ? "catalog" : "installed" }));
-    expect(setOrder(all, [])).toEqual(["day", "team", "home", "reading", "coding", "money"]);
-    expect(setOrder(all, side(...must(WIDGET_SETS.find((s) => s.id === "day")).widgets))).toEqual(["team", "home", "reading", "coding", "money", "day"]);
+    expect(setOrder(all, [])).toEqual(["day", "team", "home", "reading", "coding", "people", "money"]);
+    expect(setOrder(all, side(...must(WIDGET_SETS.find((s) => s.id === "day")).widgets))).toEqual(["team", "home", "reading", "coding", "people", "money", "day"]);
   });
 });

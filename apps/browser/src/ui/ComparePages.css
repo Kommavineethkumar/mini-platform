@@ -25,9 +25,12 @@
 .cmp-none { display: block; padding: var(--sp-05) var(--sp-1); color: var(--muted); }
 .cmp-was { display: block; font-size: var(--fs-meta); color: var(--ink); }
 .cmp-was::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: var(--sp-1); border-radius: 50%; /* style-ok: a dot */ background: var(--accent); vertical-align: middle; }
-.cmp-row { display: flex; align-items: flex-start; gap: var(--sp-05); }
-.cmp-row > span { flex: 1; min-width: 0; padding: var(--sp-05) 0; color: var(--ink); overflow-wrap: anywhere; }
+.cmp-row { position: relative; display: flex; align-items: flex-start; gap: var(--sp-05); }
+.cmp-row > span:first-child { flex: 1; min-width: 0; padding: var(--sp-05) 0; color: var(--ink); overflow-wrap: anywhere; }
 .cmp-row .cmp-more { opacity: 0; }
+/* With a pointer the menu arrives over the end of the label, on the row's own ground, so a row's name has the whole column to itself
+   and is not broken in the middle of a word. */
+@media (hover: hover) { .cmp-row .cmp-more { position: absolute; top: 0; right: calc(-1 * var(--sp-1)); background: var(--ground); border-radius: var(--r-sm); } }
 .cmp-t tr:hover .cmp-more, .cmp-more:focus-within { opacity: 1; }
 @media (hover: none) { .cmp-row .cmp-more { opacity: 1; } }
 .cmp-t tr[data-drop] > * { border-top: var(--bw-strong) solid var(--a-drop-edge); }
@@ -37,7 +40,8 @@
 .cmp-fold svg { flex: none; }
 .cmp-t .cmp-foldrow { border-right: 0; border-bottom: 0; width: auto; max-width: none; white-space: nowrap; }
 .cmp-edit { display: flex; flex-direction: column; gap: var(--sp-1); }
-.cmp-edit input { box-sizing: border-box; width: 100%; min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-1); border: var(--bw) solid var(--hair3); border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; }
+.cmp-edit input { box-sizing: border-box; width: 100%; min-height: var(--hit-sm); padding: calc(var(--sp-05) + 1px) calc(var(--sp-1) + 1px); border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--field-ring); color: var(--ink); font: inherit; }
+@media (forced-colors: active) { .cmp-edit input { border: 1px solid CanvasText; } }
 .cmp-edit input:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
 
 .cmp-pick { display: flex; flex-direction: column; gap: var(--sp-3); }

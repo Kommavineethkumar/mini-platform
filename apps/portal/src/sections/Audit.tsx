@@ -2,12 +2,13 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, LinkButton, Pill, Sheet, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, QuietSelect, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
+import { eventsPerHourLabel } from "../chartWords";
+import { Async, CopyButton, EmptyState, Note, Page, QuietSelect, SaysFound, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
 import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
 import { bare, fmtTime, hourlyBuckets, plural } from "../util";
-import { auditAbout, auditBeyond, auditPackage, auditRuns, auditWords, byDay, dayWords, isAuditNoun, runAbout, runWords, timeWords, type AuditNames, type AuditRun } from "../adminWords";
+import { auditAbout, auditBeyond, auditPackage, auditPerson, auditRuns, auditWords, byDay, dayWords, isAuditNoun, runAbout, runWords, timeWords, type AuditNames, type AuditRun } from "../adminWords";
 import { AUDIT_GROUPS, auditGroup, auditGroupCounts, eventMatches, portalTerms, type AuditGroup } from "../auditFilter";
 import { usePackageNames } from "./common";
 import type { AuditRow } from "../types";
@@ -45,6 +46,8 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
     return () => { active.current = false; };
   }, []);
   const [actor, setActor] = useState("");
+  // The name that was pressed: someone who left is not in the list of people, but the log still names them.
+  const [pressed, setPressed] = useState("");
   const [text, setText] = useState("");
   const [range, setRange] = useState(() => RANGES.find((r) => r.value === linked.range)?.value ?? START_RANGE);
   // What a link asked for, in the portal's own terms. The sentence says it, and Clear drops it.
@@ -105,7 +108,14 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   const [log, logWidth] = useWidth<HTMLDivElement>();
   const narrow = logWidth > 0 && logWidth <= NARROW, slim = narrow && logWidth <= SLIM;
   const when = (l: Line, cls: string) => <span class={`num muted ${cls}${l.within ? " adm-run-in" : ""}`} title={fmtTime(l.first.at)}>{timeWords(l.first.at)}</span>;
-  const lineWhat = (l: Line, cls: string) => { const what = lineAbout(l); return what && <span class={cls} title={l.rows.length > 1 ? what : `${what} · ${targetText(l.first)}`}>{what}</span>; };
+  /** A name in the log: pressing it leaves only what that person did. */
+  const person = (id: string, name: string, size: number, sub?: ComponentChildren) => (bare(id) === bare(actor) ? <Who name={name} size={size} sub={sub} />
+    : <button type="button" class="adm-person" title={`Show only what ${name} did`} aria-label={`Show only what ${name} did`} onClick={(e) => { e.stopPropagation(); setPressed(name); changeFilter(setActor)(id); }}><Who name={name} size={size} sub={sub} /></button>);
+  const lineWhat = (l: Line, cls: string) => {
+    const who = l.rows.length === 1 ? auditPerson(l.first, known) : undefined;
+    if (who) return <span class={cls} title={targetText(l.first)}>{person(who.id, who.name, 18)}{who.also && ` · ${who.also}`}</span>;
+    const what = lineAbout(l); return what && <span class={cls} title={l.rows.length > 1 ? what : `${what} · ${targetText(l.first)}`}>{what}</span>;
+  };
   const lineOpener = (l: Line) => {
     const isOpen = openRuns.has(l.key);
     return l.rows.length > 1
@@ -119,7 +129,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       const under = slim && when(l, "adm-when");
       // Under an open run the person is on its line; the name stays for a screen reader.
       if (l.within) return <><span class="sr-only">{whoWords(r)}</span>{under}</>;
-      return r.actorKind === "user" && r.actorUserId ? <Who name={whoWords(r)} size={22} sub={under || undefined} /> : <><Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{whoWords(r)}</Pill>{under}</>;
+      return r.actorKind === "user" && r.actorUserId ? person(r.actorUserId, whoWords(r), 22, under || undefined) : <><Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{whoWords(r)}</Pill>{under}</>;
     } },
     { key: "d", title: "Did", render: (l) => <><span title={l.first.action}>{runWords(l)}</span>{narrow && lineWhat(l, "muted adm-about")}</> },
     ...(narrow ? [] : [{ key: "w", title: "What", render: (l: Line) => lineWhat(l, "muted") }]),
@@ -170,6 +180,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   const peakHour = new Date(Date.now() - (23 - peakAt) * 3_600_000);
 
   const actorOptions = [{ value: "", label: "Anyone" }, ...s.people.map((p) => ({ value: p.userId, label: p.name || p.email }))];
+  if (actor && !actorOptions.some((o) => o.value === actor)) actorOptions.push({ value: actor, label: pressed });
 
   return (
     <Page>
@@ -189,9 +200,10 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
         <QuietSelect label="Time range" value={range} set={range !== START_RANGE} words={rangeWords} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
         {(!!actor || !!link || range !== START_RANGE) && <LinkButton tone="muted" onClick={clearSentence}>Clear</LinkButton>}
       </fieldset>
+      <SaysFound text={filtered && current ? (rows.length ? `${plural(rows.length, "event")} found` : "No events match") : ""} />
       <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
         <div class="cap adm-keep">Events per hour</div>
-        <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
+        <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars label={current ? eventsPerHourLabel(hourly) : "Events per hour: count not confirmed"} values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{!current ? "Event count not confirmed" : peak > 0 ? `Peak ${peak} at ${new Date(peakHour.setMinutes(0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "No events in the last 24 hours"}</div>
       </Card>
       {cutOff && <Note icon="info">{searching

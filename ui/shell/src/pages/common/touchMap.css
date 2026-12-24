@@ -13,6 +13,8 @@
 .cmap-title { flex: 1; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .cmap-legend { display: flex; gap: var(--sp-25); font-size: var(--fs-meta); color: var(--muted); flex-wrap: wrap; }
 .cmap-key { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-sm); margin-right: var(--sp-1); vertical-align: -1px; background: var(--fill2); }
+/* Out of reach is a pale tile: its key keeps the tile's outline, or it is a key to nothing. */
+.cmap-key[data-k="dim"] { box-shadow: inset 0 0 0 1px var(--hair3); }
 .cmap-key[data-k="lit"] { background: color-mix(in srgb, var(--sys-accent) 40%, transparent); }
 /* Sensitive is a diamond here and in the plain-words list, so it is told apart by shape as well as by colour. */
 .cmap-key[data-k="amber"] { background: var(--warn-ink); border-radius: var(--r-2xs); transform: rotate(45deg) scale(.8); }
@@ -33,7 +35,7 @@
 button.cmap-tile { cursor: default; }
 button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-top { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; }
-.cmap-name { flex: 1; min-width: 0; font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmap-name { flex: 1; min-width: 0; font-weight: var(--fw-medium); overflow-wrap: break-word; }
 .cmap-sentence { font-size: var(--fs-meta); line-height: 1.3; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .cmap-tags { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
 .cmap-tag { padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; }
@@ -55,7 +57,7 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap[data-mode="across"] button.cmap-tile[data-state="lit"]:hover { filter: brightness(.97); }
 .cmap-foot { font-size: var(--fs-meta); }
 /* Last use by an agent, on a lit tile (activity log). */
-.cmap-last { font-size: var(--fs-meta); color: var(--muted); }
+.cmap-last { max-width: 100%; overflow-wrap: anywhere; font-size: var(--fs-meta); color: var(--muted); }
 /* A tile revoked a moment ago: "Revoked · Undo" under it while the undo window lasts. */
 .cmap-undo { font-size: var(--fs-meta); color: var(--muted); padding: 0 var(--sp-05); overflow-wrap: anywhere; }
 .cmap-undo-btn { border: 0; padding: 0; background: none; font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
@@ -64,8 +66,18 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 .cmap-undo-btn[aria-disabled="true"] { cursor: default; color: var(--muted); }
 .cmap-undo-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+/* Under a finger a tile that can be pressed, and Undo, are as tall as any button. */
+:root[data-pointer="coarse"] button.cmap-tile { min-height: var(--hit); }
+:root[data-pointer="coarse"] .cmap-undo-btn { min-height: var(--hit-sm); padding: 0 var(--sp-1); }
 /* Focus wins over the new and off outlines. */
 .cmap .cmap-tile[data-state]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The brief map's one row: each part as wide as its words, its tag beside its name, wrapping when they run out of room. */
+.cmap-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.cmap[data-row] .cmap-tiles { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.cmap[data-row] .cmap-cell { flex: 0 1 auto; max-width: 100%; }
+.cmap[data-row] .cmap-tile { flex-direction: row; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25); }
+.cmap[data-row] .cmap-top { width: auto; align-items: center; }
 
 /* The map and "In plain words": stacked by default, side by side from 680px (screen 14's 1.55 : 1). */
 .cmap-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
@@ -92,6 +104,7 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 
 @container cmap (min-width: 680px) {
   .cmap-body { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+  .cmap-body:not(:has(> .cmap-says)) { grid-template-columns: minmax(0, 1fr); } /* no list to stand beside: the whole width */
 }
 /* Stacked: the list right under the map carries the sentences, so the tiles keep them for screen readers and hover only. */
 @container cmap (max-width: 679.98px) {
