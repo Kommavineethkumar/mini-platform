@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, Pill, Select, Table, Toggle } from "@mini/kit";
 import { HostError, api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
-import { contexts, modelsTick } from "../../state";
+import { contexts, modelsTick, vaultTick } from "../../state";
 import { visibleInterval } from "../../state/visibleInterval";
 import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
@@ -19,6 +19,8 @@ import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError, type RuntimePreset } from "./harnessLogic";
 import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
+import { ProviderKeyDialog } from "./ProviderKeyDialog";
+import { keyWhen, takesKey } from "./providerKey";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
@@ -38,6 +40,11 @@ export function Models(props: PageProps) {
   const [removing, setRemoving] = useState<ModelProvider | undefined>();
   // A preset picked under Agent harness › Set up another opens the Add an assistant dialog with it filled in.
   const [preset, setPreset] = useState<RuntimePreset>();
+  const [keying, setKeying] = useState<ModelProvider | undefined>();
+  // When each key was last changed is in the vault's own list, which names no key; a locked vault says nothing.
+  const anyKey = !!providers.data?.some((p) => p.apiKeyItem);
+  const keys = useLoad(() => (anyKey ? api.vaultItems().catch(() => []) : Promise.resolve([])), [anyKey]);
+  useWatch(() => vaultTick.value, () => { void keys.reload(); });
   const rm = useAction();
   const route = useAction();
   const opts = [
@@ -105,11 +112,14 @@ export function Models(props: PageProps) {
                 columns={[
                   { key: "p", title: "Provider", render: (p) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b> },
                   { key: "s", title: "Sign-in", render: (p) => p.kind === "ollama" ? <span>Local <span class="muted">{p.baseUrl?.replace(/^https?:\/\//, "")}</span></span>
-                    : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill></span>
+                    : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill>{keyWhen(p, keys.data) && <span class="muted" data-key-when="" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{keyWhen(p, keys.data)}</span>}</span>
                     : <span>{p.baseUrl?.replace(/^https?:\/\//, "") ?? "No key"} {p.kind === "openai_compatible" ? <Pill>No key</Pill> : <Pill kind="warn">Key missing</Pill>}</span> },
                   { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{p.models.join(", ")}</span> },
                   { key: "d", title: "Default", render: (p) => defaultText(p.default) ?? <span class="muted">None</span> },
-                  { key: "x", title: "", align: "right", width: 90, render: (p) => <Button size="sm" kind="ghost" onClick={() => { rm.setError(undefined); setRemoving(p); }}>Remove</Button> },
+                  { key: "x", title: "", align: "right", width: 150, render: (p) => <span class="set-row-acts">
+                    {takesKey(p) && <Button size="sm" label={`${p.apiKeyItem ? "Change key" : "Add key"} for ${kindLabel(p.kind)}`} onClick={() => setKeying(p)}>{p.apiKeyItem ? "Change key" : "Add key"}</Button>}
+                    <RowMenu label={`More for ${kindLabel(p.kind)}`} items={[{ text: "Remove", icon: "trash", danger: true, run: () => { rm.setError(undefined); setRemoving(p); } }]} />
+                  </span> },
                 ]} />
             )}
         </div>
@@ -119,7 +129,7 @@ export function Models(props: PageProps) {
         {labPremended.value && routeFix ? <ErrorState title="Some tasks use a model that is gone" error={routeFix.message} fix={routeFix} />
           : routeErr ? <ErrorState title="Some tasks use a model that is gone" error={routeErr.message} todo="Pick a model for each task below." /> : null}
         {labPremended.value && keyFix ? <ErrorState title="A task uses a provider with no key" error={keyFix.message} fix={keyFix} />
-          : keyErr ? <ErrorState title="A task uses a provider with no key" error={keyErr.message} todo="Pick a model from a provider that has a key below, or add the provider again with its key." /> : null}
+          : keyErr ? <ErrorState title="A task uses a provider with no key" error={keyErr.message} todo="Pick a model from a provider that has a key below, or press Add key beside the provider above." /> : null}
         {routing.loading && !routing.data ? <Loading rows={3} /> : ROUTING_TASKS.map((t) => (
           <Setting id={`routing-${t.key}`} title={t.title} sub={t.sub}
             control={<Select ariaLabel={t.title} width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
@@ -140,11 +150,16 @@ export function Models(props: PageProps) {
       </MoreOptions>
 
       {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); props.toast("Provider added. Its key is in the vault."); void providers.reload(); }} />}
+      {keying && <ProviderKeyDialog provider={keying} onClose={() => setKeying(undefined)} onSaved={() => {
+        props.toast(keying.apiKeyItem ? `The ${kindLabel(keying.kind)} key was changed.` : `${kindLabel(keying.kind)} has a key now.`);
+        setKeying(undefined);
+        void providers.reload(); void keys.reload();
+      }} />}
       {removing && (
         <ConfirmDialog title={`Remove ${kindLabel(removing.kind)}?`} sub="Tasks that use its models move to another provider." confirm="Remove" danger
           busy={rm.busy} error={rm.error} onClose={() => setRemoving(undefined)}
           onConfirm={async () => { const ok = await rm.run(() => api.deleteProvider(removing.id)); if (ok !== undefined) { setRemoving(undefined); props.toast("Provider removed"); void providers.reload(); void routing.reload(); } }}>
-          <div style={{ fontSize: "var(--fs-body)" }}>The key stays in the vault until you delete it there.</div>
+          {removing.apiKeyItem && <div style={{ fontSize: "var(--fs-body)" }}>Its key is deleted from the vault too.</div>}
         </ConfirmDialog>
       )}
     </>
