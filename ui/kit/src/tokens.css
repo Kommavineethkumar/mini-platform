@@ -330,6 +330,7 @@
 }
 :root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
 /* A code field too: at 12 px iOS zoomed into it. */
+@media (pointer: coarse) { :root:not([data-pointer="fine"]) { --field-mono-fs: var(--field-fs); } }
 :root[data-pointer="coarse"] { --field-mono-fs: var(--field-fs); }
 /* Compact (Settings › Appearance › Density, html[data-density], also sent to apps): a mouse's targets and rows a clear
    step tighter (28 → 24 px rows and buttons, 30 → 26 px fields), never under the kit's 24 px floor. Fine pointer only:
@@ -808,6 +809,9 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-sheet .db[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
 
+/* Only the body scrolls. A hidden overflow can still be scrolled by focus or by script, and then the whole sheet slid up by its head's height and
+   left a white band under its buttons; a clipped one cannot. */
+.mini-dialog, .mini-sheet { overflow: clip; }
 /* A tab strip and a wide table scroll sideways, so a full body squeezed them to a line: they keep their height and the body scrolls. */
 :is(.mini-dialog, .mini-sheet) > .db > :is(.mini-tabs, .tbl-fit[data-wide]) { flex: none; }
 /* A dialog opened from inside a body leaves the fade: a mask clips what is inside it, fixed boxes too, so on a phone the dialog lost its

@@ -312,6 +312,13 @@ const ADDED_RULES: readonly string[] = [
   ".mk-rewind-count{color: var(--muted);}",
   ':root[data-pointer="coarse"]{--field-mono-fs: var(--field-fs);}',
   // A banner's buttons go under its words in a narrow pane; a cut menu label takes a second line under a finger.
+  // A banner's buttons go under its words in a narrow pane; a cut menu label takes a second line under a finger; a sheet's frame never scrolls.
+  ".mini-banner[data-controls]{flex-wrap: wrap;row-gap: 0;}",
+  ".mini-banner[data-controls] > .mini-banner-text{flex: 1 1 50%;}",
+  ".mini-banner[data-controls] > .mini-banner-actions{margin-inline-start: auto;}",
+  '@media (pointer: coarse){:root:not([data-pointer="fine"]){--field-mono-fs: var(--field-fs);}}',
+  ':root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: var(--lh-tight);overflow-wrap: anywhere;}',
+  ".mini-dialog, .mini-sheet{overflow: clip;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
