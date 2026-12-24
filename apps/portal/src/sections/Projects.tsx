@@ -128,7 +128,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
 
       <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
-        <SearchBox value={q} onInput={setQ} placeholder="Search projects" />
+        <SearchBox value={q} onInput={setQ} placeholder="Search projects" page />
       </div>
       {chips.length > 1 && <ChipGroup label="Show">
         {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}
@@ -208,6 +208,8 @@ function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: Proje
   const showsHealth = !isClosed(row) && (row.healthFrom !== "tasks" || (countsStatus === "known" && row.total > 0));
   // "At risk" is a health and a status: once on a card is enough.
   const saidByHealth = showsHealth && !!row.status && STATUS_LABEL[row.status] === HEALTH_LABEL[row.health];
+  // Work left in a closed project is a fact about it, not something late.
+  const closed = isClosed(row), shown = closed ? { ...row, overdue: 0 } : row;
   return (
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
@@ -223,18 +225,19 @@ function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: Proje
         {showsHealth && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
       </div>
       {row.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.description}</div>}
-      {countsStatus === "known" ? <Progress row={row} /> : <span class="muted">
+      {countsStatus === "known" ? <Progress row={shown} /> : <span class="muted">
         {countsStatus === "loading" ? "Checking task counts…" : "Task counts unavailable"}
       </span>}
       {/* At most three pills, the most pressing first. The rest, and the person's role, are in the project's sheet. */}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {[
           row.status && row.status !== "active" && !saidByHealth && <Pill key="status" kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>,
-          row.overdue > 0 && <Pill key="overdue" kind="danger">{plural(row.overdue, "overdue task")}</Pill>,
-          row.blocked > 0 && <Pill key="blocked" kind="warn">{row.blocked} blocked</Pill>,
+          closed && countsStatus === "known" && row.open > 0 && <Pill key="left" kind="neutral">{plural(row.open, "task")} left open</Pill>,
+          shown.overdue > 0 && <Pill key="overdue" kind="danger">{plural(row.overdue, "overdue task")}</Pill>,
+          !closed && row.blocked > 0 && <Pill key="blocked" kind="warn">{row.blocked} blocked</Pill>,
           row.mineOpen > 0 && <Pill key="yours" kind="progress">{row.mineOpen} yours</Pill>,
-          row.nextMilestone && <Pill key="milestone" kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).toLowerCase()}</Pill>,
-          !row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill key="due" kind="neutral">{dueText(row.nextDue, today)}</Pill>,
+          !closed && row.nextMilestone && <Pill key="milestone" kind="neutral" icon="flag">Milestone {dueText(row.nextMilestone, today).toLowerCase()}</Pill>,
+          !closed && !row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill key="due" kind="neutral">{dueText(row.nextDue, today)}</Pill>,
         ].filter(Boolean).slice(0, 3)}
       </div>
       <div style={{ display: "flex", gap: "var(--sp-15)", marginTop: "auto", flexWrap: "wrap" }}>

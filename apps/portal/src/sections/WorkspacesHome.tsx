@@ -366,7 +366,7 @@ function MemberWorkspaces() {
           const words = q.trim().toLowerCase();
           const joinable = askable.filter((o) => o.name.toLowerCase().includes(words));
           const search = (items.length + askable.length >= FIND_FROM || q !== "") &&
-            <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" /></search>;
+            <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" page /></search>;
           if (words && !mine.length && !available.length && !joinable.length) return <>
             {search}
             <EmptyState icon="search" title="No workspaces match" sub="Try its name, what it is for, or a project in it." action={<Button onClick={() => setQ("")}>Show all workspaces</Button>} />

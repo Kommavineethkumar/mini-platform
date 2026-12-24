@@ -1,9 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { addBookmark, addFolder, BOOKMARK_TABS_MAX, defaultFolderName, emptyBookmarks, FOLDER_NAME_MAX, folderUrls, moveBookmark, OPEN_ALL_CAP, planTabBookmarks, readBookmarkOrder, removeBookmark, removeFolder, restoreBookmark, restoreFolder, sortBookmarks, undoTabBookmarks, uniqueFolderName } from "./bookmarks";
+import { addBookmark, addFolder, BOOKMARK_TABS_MAX, bookmarkAddressTaken, defaultFolderName, editBookmark, emptyBookmarks, FOLDER_NAME_MAX, folderUrls, moveBookmark, OPEN_ALL_CAP, planTabBookmarks, readBookmarkOrder, removeBookmark, removeFolder, restoreBookmark, restoreFolder, sortBookmarks, undoTabBookmarks, uniqueFolderName } from "./bookmarks";
 import type { Bookmark, BookmarksState } from "./types";
 
 const mark = (id: string, url: string, folder: string | null): Bookmark => ({ id, url, title: id, folder, addedAt: 1 });
 const state = (items: Bookmark[]): BookmarksState => ({ folders: [{ id: "f", name: "Folder" }, { id: "g", name: "Other" }], items });
+
+describe("editBookmark", () => {
+  const s = state([{ ...mark("a", "https://a.test/x", "f"), private: true }, mark("b", "https://b.test/", null)]);
+  it("changes the name, folder and address in place, and keeps the rest", () => {
+    expect(editBookmark(s, "a", { title: "New", folder: "g", url: "https://c.test/" }).items).toEqual([{ id: "a", url: "https://c.test/", title: "New", folder: "g", addedAt: 1, private: true }, s.items[1]]);
+    expect(editBookmark(s, "a", { title: "", folder: null }).items[0]).toMatchObject({ title: "a", folder: null, url: "https://a.test/x" });
+  });
+  it("knows an address another bookmark has, however it is written, and not the bookmark's own", () => {
+    expect(bookmarkAddressTaken(s, "a", "http://www.B.test")).toBe(true);
+    expect(bookmarkAddressTaken(s, "a", "http://a.test/x/")).toBe(false);
+  });
+});
 
 describe("folderUrls", () => {
   it("lists one folder's pages in the order kept and leaves other folders out", () => {
