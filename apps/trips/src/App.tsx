@@ -63,6 +63,8 @@ export function App() {
   const sharing: Sharing | null = team && !team.personal ? {
     place: team.place, canWrite: team.canWrite, offline: team.offline, canStop: team.canStop(id),
     share: (codes) => team.share(id, codes), stop: () => team.stop(id), going: (yes) => team.going(id, yes),
+    // An Undo that is still on screen has nothing left to undo then.
+    gone: { past: named && team.past(id), there: (of) => team.inRoom(id, of), back: async (item) => { await team.bringBack(id, item); setToasts([]); await reload(); } },
   } : null;
 
   const desk: Desk = {

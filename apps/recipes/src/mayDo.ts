@@ -12,7 +12,7 @@ export interface MayDo {
   changes: string[];
   /** What goes out of this computer. */
   sends: string[];
-  /** The steps the person is asked about first; in a routine they are left out, because nobody may be there. */
+  /** The steps the person is asked about first; in a routine with a time they are left out, and in one that something starts the run waits there. */
   asks: string[];
   /** The steps that do not run, with why. */
   leftOut: string[];
@@ -23,8 +23,8 @@ export interface MayDo {
 }
 
 export interface MayDoOf {
-  /** As a routine: its own list of allowed steps, and no step that asks first. */
-  routine?: { allow: readonly string[] };
+  /** As a routine: its own list of allowed steps, and no step that asks first, unless something starts it (`waits`): its run waits for the yes. */
+  routine?: { allow: readonly string[]; waits?: boolean };
   /** The answers there are now, for the folder or the address a step works on. */
   values?: Readonly<Record<string, string>>;
 }
@@ -123,9 +123,10 @@ export function mayDo(recipe: Pick<Recipe, "steps" | "prompt" | "actions" | "mod
     const a = all.get(step.action);
     if (!a?.sideEffect) { lists.unknown.add(name); continue; }
     const side: SideEffect = a.sideEffect;
-    if (!mayRun(recipe.mode, side)) { lists.leftOut.add(`${name}: ${recipe.mode === "read" ? "this recipe only reads" : "this recipe may not send out or delete"}`); continue; }
-    if (step.ask && o.routine) { lists.leftOut.add(`${name}: it asks you first`); continue; }
-    if (step.ask) lists.asks.add(name);
+    const waits = o.routine?.waits === true && recipe.mode !== "read", beyond = !mayRun(recipe.mode, side);
+    if (beyond && !waits) { lists.leftOut.add(`${name}: ${recipe.mode === "read" ? "this recipe only reads" : "this recipe may not send out or delete"}`); continue; }
+    if (step.ask && o.routine && !waits) { lists.leftOut.add(`${name}: it asks you first`); continue; }
+    if (step.ask || beyond) lists.asks.add(name);
     danger(a);
     const address = addressOf(step, recipe, values);
     if (address) lists.sends.add(address);

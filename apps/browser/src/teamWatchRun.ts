@@ -7,6 +7,7 @@
 import { collabScopeKey, type CollabEntry } from "@mini/types";
 import { boardTaskId, BOARD_APP } from "./core/boardTask";
 import { isObj, type Person } from "./core/teamPages";
+import { quietUntil, readPrefs } from "./core/updateSummary";
 import { SEEN_ID, TEAM_WATCH_ROOM, afterLook, aimOf, dueHere, isSeen, keptLines, newsOf, newsWords, seenLine, seenRoom, taken, taskOwed, teamWatchProblem, teamWatchRows, watchTask, type TeamSeen, type TeamWatchEntry, type TeamWatchRow, type TeamWatchTask } from "./core/teamWatches";
 import type { Settled } from "./watch/core/step";
 import type { ProblemCode } from "./watch/core/types";
@@ -25,6 +26,7 @@ export interface RunCtx {
   context?: { account?: string; org?: string; workspace: string; project?: string };
   /** The organisation's published policy, by area. */
   policy?: Record<string, Record<string, unknown>>;
+  settings?: Record<string, unknown>;
 }
 /** The page watcher, as the round uses it (teamWatchLook.ts). */
 export interface Looker {
@@ -121,16 +123,22 @@ export async function runTeamWatches(ctx: RunCtx, looker: Looker, only?: string,
     if (only) { out.page = found.check.problem ?? "read"; out.n = room.row(r.id)?.state?.n ?? 0; }
   }
 
-  out.told = await tell(ctx, room, scope);
+  // In the person's quiet hours it waits: the first round after them tells it (docs/design/page-updates.md).
+  out.told = await tell(ctx, room, scope, !only && quietUntil(now(), readPrefs(ctx.settings).quiet) !== null);
   for (const r of room.rows()) if (taskOwed(r, now()) && await makeTask(ctx, room, r, me, now)) out.tasks++;
   return out;
 }
 
 /** One notice for what is new to the person. What somebody else's computer found is as new to them as what this one did. */
-async function tell(ctx: RunCtx, room: Room, scope: string): Promise<number> {
+async function tell(ctx: RunCtx, room: Room, scope: string, quiet: boolean): Promise<number> {
   const rows = room.rows().filter((r) => r.told && r.state);
   if (!rows.length) return 0;
   const { values } = await ctx.cap("storage.kv", "getMany", { keys: rows.map((r) => heardKey(scope, r.id)) }) as { values: Record<string, unknown> };
+  // Quiet hours: only where the person starts hearing from is kept.
+  if (quiet) {
+    for (const r of rows) if (values[heardKey(scope, r.id)] === undefined) await ctx.cap("storage.kv", "set", { key: heardKey(scope, r.id), value: r.state?.n });
+    return 0;
+  }
   const news = rows.flatMap((r) => {
     const was = values[heardKey(scope, r.id)], c = newsOf(r, typeof was === "number" ? was : undefined);
     return c ? [{ r, c }] : [];
