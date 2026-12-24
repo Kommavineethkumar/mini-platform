@@ -1614,7 +1614,7 @@ export function App() {
     setMoreMenu(null);
     gridLink.commit(); // a cell still being typed in the table is part of the file
     const v = view.current, t = tabsRef.current.find((x) => x.path === activeRef.current);
-    if (!t || t.kind !== "text") return;
+    if (t?.kind !== "text") return;
     const editing = v && showEditor, ext = extname(t.name), main = v?.state.selection.main;
     const s = editing && main && !main.empty ? selectionOf(v.state, t.path, ext) : null;
     const req = fileRequest({ path: t.path, name: t.name, ext, draft: t.draft }, stateOf(t.path)?.doc.toString() ?? "", s, editing && main ? v.state.doc.lineAt(main.head).number : undefined);

@@ -1953,7 +1953,7 @@ function TerminalMenu(p: {
       <MenuItem icon="up" onClick={p.leave} shortcut={sk("leave")}>Go to the tabs</MenuItem>
       {(p.send || p.closePane) && <MenuSep />}
       {p.send && <MenuItem icon="send" onClick={p.send}>{SEND_TO}</MenuItem>}
-      {p.closePane && <><MenuItem icon="x" onClick={p.closePane} shortcut={sk("closePane")}>Close this pane</MenuItem></>}
+      {p.closePane && <MenuItem icon="x" onClick={p.closePane} shortcut={sk("closePane")}>Close this pane</MenuItem>}
     </Popover>
   );
 }

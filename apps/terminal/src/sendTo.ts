@@ -82,7 +82,10 @@ export function coverText(text: string, around?: Around): { text: string; covere
 export function endOf(text: string): { text: string; left: number } {
   const lines = text.replace(/\s+$/, "").replace(/^(?:[ \t]*\n)+/, "").split("\n");
   let from = Math.max(0, lines.length - SEND_LINES), size = 0;
-  for (let i = lines.length - 1; i >= from; i--) if ((size += (lines[i]?.length ?? 0) + 1) > SEND_CHARS) { from = Math.min(i + 1, lines.length - 1); break; }
+  for (let i = lines.length - 1; i >= from; i--) {
+    size += (lines[i]?.length ?? 0) + 1;
+    if (size > SEND_CHARS) { from = Math.min(i + 1, lines.length - 1); break; }
+  }
   return { text: lines.slice(from).join("\n").slice(-SEND_CHARS), left: from };
 }
 

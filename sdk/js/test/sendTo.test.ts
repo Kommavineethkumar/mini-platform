@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { IntentRequest } from "../src/intents";
 import { SEND_TEXT_MAX, sendBlock, sendFileText, sendProblem, sendTextRequest, sendTitle, sendTo } from "../src/sendTo";
 
 describe("Send to…", () => {
@@ -17,8 +18,8 @@ describe("Send to…", () => {
     expect(sendTextRequest({ text: "x", title: "t", back: { view: "main", params: { id: "a".repeat(5000) } } })?.data).not.toHaveProperty("back");
   });
   it("cuts long text and says so, never in the middle of a character", () => {
-    const t = sendTextRequest({ text: `${"a".repeat(SEND_TEXT_MAX - 1)}😀 more`, title: "t" })!.data.text;
-    expect(t.endsWith("a\n\n(The rest was too long to send.)")).toBe(true);
+    const t = sendTextRequest({ text: `${"a".repeat(SEND_TEXT_MAX - 1)}😀 more`, title: "t" })?.data.text;
+    expect(t?.endsWith("a\n\n(The rest was too long to send.)")).toBe(true);
   });
   it("makes a one-line title from the first that says something", () => {
     expect(sendTitle("", undefined, "a\u0007\tb")).toBe("a b");
@@ -44,7 +45,7 @@ describe("Send to…", () => {
   it("puts the focus back when nothing was handed over, and not after it was", async () => {
     const send = vi.fn(), toastError = vi.fn(), stay = vi.fn();
     const mini = { intents: { send }, ui: { toastError } };
-    const req = sendTextRequest({ text: "x", title: "t" })!;
+    const req = sendTextRequest({ text: "x", title: "t" }) as IntentRequest;
     send.mockResolvedValueOnce({ ok: true, handler: "a" });
     expect(await sendTo(mini, req, stay)).toBe(true);
     expect(stay).not.toHaveBeenCalled();
