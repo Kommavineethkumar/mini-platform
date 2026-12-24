@@ -1,7 +1,8 @@
 // The workspace switcher: personal workspaces, each organisation's workspaces and projects, and a new personal workspace. The
 // sidebar's workspace button opens it, and so does the theme frames' menu (frames/FrameMenu.tsx), which cannot import
 // Sidebar.tsx: it reaches Panes, which imports the frame registry. The environments and joining an organisation live in the
-// account menu (AccountMenu.tsx). A long list shows the open workspace and the next few, and the rest wait behind More….
+// account menu (AccountMenu.tsx). The open workspace can be renamed or removed here when it is a personal one: a team's is managed
+// by its organisation. A long list shows the open workspace and the next few, and the rest wait behind More….
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { contextFor, contexts, newWorkspaceOpen, switchContext } from "../../state/store";
@@ -10,6 +11,7 @@ import { WorkspaceMenuItem } from "./WorkspaceMosaic";
 import { keyFor, shortcutOs } from "../../state/shortcuts";
 import { formatChord, workspaceGoCommand, WORKSPACE_JUMPS } from "../../state/shortcutsModel";
 import { canSplitWorkspaces, openOtherWorkspace, otherWorkspaces } from "../../state/otherWorkspace";
+import { workspaceEdit, type WorkspaceEdit } from "../../state/workspaceEdit";
 import { orderedWorkspaces, stepWorkspace } from "../../state/workspaceStep";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
 
@@ -57,6 +59,8 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
   const near = new Set(fold ? Array.from({ length: WORKSPACE_ROWS + 1 }, (_, i) => order[(onAt + i) % order.length]) : order);
   const shows = (id: string) => near.has(id);
   const local = t?.local.filter((w) => shows(w.id)) ?? [];
+  const mine = t?.local.find((w) => w.id === act?.workspace);
+  const edit = (kind: WorkspaceEdit["kind"]) => () => { onClose(); if (mine) workspaceEdit.value = { id: mine.id, kind }; };
   return (
     <Popover x={x} y={y} up={up} width={284} onClose={onClose} label="Switch workspace">
       {local.length > 0 && <div class="sb-mh">Personal</div>}
@@ -88,6 +92,8 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
         <MenuSep />
       </>}
       <MenuItem icon="plus" onClick={() => { onClose(); newWorkspaceOpen.value = true; }}>New personal workspace…</MenuItem>
+      {mine && <MenuItem icon="edit" onClick={edit("rename")}>Rename this workspace…</MenuItem>}
+      {mine && (t?.local.length ?? 0) > 1 && <MenuItem icon="trash" danger onClick={edit("remove")}>Remove this workspace…</MenuItem>}
     </Popover>
   );
 }

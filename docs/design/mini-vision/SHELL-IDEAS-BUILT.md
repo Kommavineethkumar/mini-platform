@@ -3867,7 +3867,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   Trash)" is not built; nothing in this flow deletes anything the host did not already delete, and `crates/` is unchanged.
 - Built, the remove step: the row menu says Remove…, and the dialog "Remove “Name”?" asks "Choose what happens to its
   data." with two cards. "Remove it, keep its data" (chosen first): "Mini keeps its name, folder and layout on this Mac, so
-  you can add it back from this page." "Remove it and delete its data": "Its layout is deleted and it cannot be added
+  you can add it back in Settings › Workspaces." "Remove it and delete its data": "Its layout is deleted and it cannot be added
   back." Under both: files in its folder are not touched, and apps installed only for it are uninstalled (their own data
   stays). Delete needs a second confirm: a field "Type “Name” to delete its data" ("This cannot be undone."); the button
   ("Remove and delete data") stays off until the name is typed as it is. The only local workspace still cannot be removed.
