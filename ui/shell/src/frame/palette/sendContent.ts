@@ -8,6 +8,8 @@
 import type { ActionInfo, Context, IntentBack, InvokeRequest, InvokeResponse } from "@mini/types";
 import { hitTarget, type CrossHit, type CrossKind } from "../../state/crossSearch";
 import { TEAM_PAGES, stillShared } from "../../state/teamPageHits";
+import { EVENTS_LIST } from "../../state/crossSources";
+import { dateWords } from "../../state/dateWords";
 import type { PaletteItem } from "../../state/rank";
 import type { ClipboardEntry } from "../../state/desktopBridge";
 import { selectionUrl, type BarSelection } from "./barRows";
@@ -22,7 +24,7 @@ export type SendSource =
 /** The read-only action each kind of row is read with. */
 const READS: Partial<Record<CrossKind, string>> = {
   tab: "browser.tabs.list.v1", bookmark: "browser.kept.about.v1", teampage: TEAM_PAGES, history: "browser.history.search.v1",
-  note: "notes.get.v1", file: "files.read.v1", recent: "editor.read.v1", chat: "agent.conversations.read.v1", task: "teamboard.tasks.list.v1",
+  note: "notes.get.v1", file: "files.read.v1", recent: "editor.read.v1", chat: "agent.conversations.read.v1", task: "teamboard.tasks.list.v1", event: EVENTS_LIST,
 };
 
 type Reader = Pick<ActionInfo, "id" | "appId" | "sideEffect">;
@@ -36,6 +38,8 @@ export function sendSource(it: PaletteItem | undefined, words: { typed: string; 
   if (!it) return null;
   if (it.kind in READS) {
     const hit = it.data as CrossHit | undefined;
+    // An event that is only for the person stays with them.
+    if (hit?.kind === "event" && hit.facts?.private) return null;
     return hit?.appId && canRead(actions, hit.appId, READS[hit.kind]) ? { kind: "hit", hit } : null;
   }
   if (it.kind === "clipboard") {
@@ -134,8 +138,17 @@ export async function gatherHit(h: CrossHit, deps: GatherDeps): Promise<Gathered
 
 /** What opens the row again in its own app (CONTRACT § 3.8, `back`), as choosing the row does: for a thing with an id of its own there. */
 function wayBack(h: CrossHit): IntentBack | null {
-  const to = h.ref && (h.kind === "note" || h.kind === "task" || h.kind === "chat") ? hitTarget(h, () => false) : null;
+  const to = h.ref && (h.kind === "note" || h.kind === "task" || h.kind === "chat" || h.kind === "event") ? hitTarget(h, () => false) : null;
   return to ? { view: "main", params: to.params } : null;
+}
+
+const daySaid = dateWords({ weekday: "long", day: "numeric", month: "long", year: "numeric" }), clockSaid = dateWords({ hour: "numeric", minute: "2-digit" }, true);
+/** "Friday 25 December 2026, 09:30 to 10:00". */
+function eventWhen(start: string, end: string): string {
+  const from = Date.parse(start), to = Date.parse(end);
+  if (!Number.isFinite(from)) return "";
+  const until = !(to > from) ? "" : daySaid(to) === daySaid(from) ? ` to ${clockSaid(to)}` : ` to ${daySaid(to)}, ${clockSaid(to)}`;
+  return `${daySaid(from)}, ${clockSaid(from)}${until}`;
 }
 
 async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown>) => Promise<unknown>, ws: string): Promise<Gathered> {
@@ -183,6 +196,15 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
       if (!t) return no("That task is no longer on the board.");
       const notes = str(t.notes).trim(), due = str(t.due);
       return textData([str(t.title), notes, due && `Due ${due}`].filter(Boolean).join("\n\n"), str(t.title));
+    }
+    case "event": {
+      // The day it was found on, as Schedule lists it: a repeating event is sent as it is that day. Who is on it and its call stay.
+      const day = str(h.params?.day);
+      const e = list((await ask(id, { from: day, to: day, limit: 100 }) as { events?: unknown } | null)?.events).find((x) => x.id === ref);
+      if (!e) return no("That event is no longer in your calendar.");
+      if (e.private === true || e.busy === true || e.redacted === true) return no("That event is private, so it stays in your calendar.");
+      const title = str(e.title) || h.title;
+      return textData([title, eventWhen(str(e.start), str(e.end)), str(e.notes).trim()].filter(Boolean).join("\n\n"), title);
     }
     default: return no("That cannot be sent to another app.");
   }

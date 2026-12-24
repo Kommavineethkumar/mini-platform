@@ -1,4 +1,5 @@
 // Pure rules for the Platform tools worker: what an agent may ask for, and how answers are cut to size. No I/O.
+import { readDays } from "@mini/types/reminderDays";
 
 export const COMMANDS = ["git", "node", "npm", "pnpm", "python3", "cargo", "make", "ls", "cat", "grep", "rg", "wc", "head", "tail", "date", "uname", "which"] as const;
 /** Longest text one shorten call takes, as the host's condense capability sets it. */
@@ -159,8 +160,8 @@ export function reminderId(id: unknown, now: number): string {
   return id;
 }
 
-/** The schedule a reminder asks for: exactly one of `every` ("15m", "2h", "1d") or `daily` ("HH:MM"). */
-export function reminderWhen(input: { every?: unknown; daily?: unknown; tzOffsetMinutes?: unknown }): { every?: string; daily?: string; tzOffsetMinutes?: number } {
+/** The schedule a reminder asks for: exactly one of `every` ("15m", "2h", "1d") or `daily` ("HH:MM"), which `days` may narrow. */
+export function reminderWhen(input: { every?: unknown; daily?: unknown; days?: unknown; tzOffsetMinutes?: unknown }): { every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number } {
   const hasEvery = input.every != null && input.every !== "", hasDaily = input.daily != null && input.daily !== "";
   if (hasEvery === hasDaily) throw invalid('Say when: every (like "30m" or "2h"), daily (a time like "09:00") or at (a date and time), only one of them.');
   const out: ReturnType<typeof reminderWhen> = {};
@@ -170,6 +171,12 @@ export function reminderWhen(input: { every?: unknown; daily?: unknown; tzOffset
   } else {
     if (typeof input.daily !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.daily)) throw invalid('daily is a 24-hour time such as "09:00".');
     out.daily = input.daily;
+  }
+  if (input.days != null) {
+    if (!Array.isArray(input.days) || !input.days.length || !input.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) throw invalid("days are whole numbers from 0 (Sunday) to 6 (Saturday), such as [1, 4] for Monday and Thursday.");
+    if (!hasDaily) throw invalid("days go with daily, the time on those days.");
+    const days = readDays(input.days);
+    if (days) out.days = days;
   }
   if (input.tzOffsetMinutes != null) {
     const tz = Number(input.tzOffsetMinutes);

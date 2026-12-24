@@ -9,17 +9,21 @@ import { labRowId, labWords } from "../pages/settings/labsGroups";
 
 export const LAB_ROWS_MAX = 3;
 
+/** The words each lab is found by: they are the same for every key, so they are read once. */
+let names: { lab: (typeof LABS)[number]; name: string; starts: string[] }[] | null = null;
+const labNames = () => (names ??= LABS.map((lab) => {
+  const name = lab.name.toLowerCase();
+  return { lab, name, starts: ` ${name} ${labWords(lab.id)}`.split(/[^\p{L}\p{N}]+/u) };
+}));
+
 export function labPaletteItems(query: string): PaletteItem[] {
   const q = query.trim().toLowerCase();
   if (q.length < 3) return [];
   const words = q.split(/\s+/);
   const here = boot.value.state === "ready" || apps.value.length ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
-  const hits = LABS.flatMap((lab) => {
-    if (labNeeds(lab, here)) return [];
-    const name = lab.name.toLowerCase();
+  const hits = labNames().flatMap(({ lab, name, starts }) => {
     // Every typed word starts a word of the name or of its other names: a match in the middle of a word is noise in the bar.
-    const starts = ` ${name} ${labWords(lab.id)}`.split(/[^\p{L}\p{N}]+/u);
-    if (!words.every((w) => starts.some((s) => s.startsWith(w)))) return [];
+    if (!words.every((w) => starts.some((s) => s.startsWith(w))) || labNeeds(lab, here)) return [];
     return [{ lab, at: name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2 }];
   });
   return hits.sort((a, b) => a.at - b.at).slice(0, LAB_ROWS_MAX).map(({ lab }) => ({

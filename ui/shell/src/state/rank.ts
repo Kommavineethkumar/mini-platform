@@ -98,7 +98,7 @@ function isSep(ch: string): boolean {
 }
 
 /** 32-bit bitmask of ASCII letters (a-z -> bits 0-25) and digits (0-9 -> bits 26-31 mod 6) for O(1) rejection. */
-function asciiMask(s: string): number {
+export function asciiMask(s: string): number {
   let mask = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
