@@ -48,6 +48,8 @@ export interface CrossHit {
   params?: Record<string, unknown>;
   /** A file hit: the line the text was found on, when the app says. */
   line?: number;
+  /** One matching line of a file or a note (state/fileLines.ts): the exact words it was found by. `line` is its number, `hay` the line. */
+  phrase?: string;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
   /** A live session: what it came to, in its app's words (its row's `about`), shown beside the list. */
@@ -202,6 +204,13 @@ export function hitsFromBots(out: unknown, q: string, appId: string, max = PER_K
       look: botLookOf(b.look, str(b.id)), state: avatar,
     };
   });
+}
+
+/** The file or note a matching line stands in, for what is remembered or named by the whole of it. Any other hit as it is. */
+export function wholeHit(h: CrossHit): CrossHit {
+  if (!h.phrase) return h;
+  const { phrase: _phrase, line: _line, hay: _hay, ...rest } = h;
+  return { ...rest, id: `${h.kind}:${h.appId}:${h.ref ?? ""}` };
 }
 
 export interface HitTarget { appId: string; params: Record<string, unknown>; viewId?: string }
