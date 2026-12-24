@@ -119,12 +119,12 @@ it("answers its question with a no on Escape, and leaves the sheet for the next 
   await act(() => render(<Detail recipe={recipe} actions={ACTIONS} installed={new Set()} onClose={onClose} onEdit={() => {}} onRoutine={() => {}} />, root));
   await press(buttons("Run")[0]);
   await press(buttons("Undo this run")[0]);
-  const escape = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await wait(); });
-  await escape();
+  const pressEscape = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await wait(); });
+  await pressEscape();
   expect(did().querySelector("fieldset")).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(buttons("Undo this run")[0]);
-  await escape();
+  await pressEscape();
   expect(onClose).toHaveBeenCalledOnce();
   expect(undoRun).not.toHaveBeenCalled();
 });

@@ -33,7 +33,7 @@ describe("two at the same moment", () => {
     expect(undone.every((u) => u.undone.length === 1)).toBe(true);
     expect(t.recent()).toHaveLength(7);
     expect(t.recent().filter((r) => r.undone)).toHaveLength(6);
-    expect((await worker["recipes.run.undo.v1"]({ runId: runs[0]!.id, recipeId: runs[0]!.recipeId }, person)).text).toBe("This run was already undone.");
+    expect((await worker["recipes.run.undo.v1"]({ runId: runs[0]?.id ?? "", recipeId: runs[0]?.recipeId }, person)).text).toBe("This run was already undone.");
   });
 });
 

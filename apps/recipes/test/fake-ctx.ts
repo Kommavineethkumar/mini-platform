@@ -39,7 +39,7 @@ export function fakeCtx(o: FakeOpts = {}) {
           case "compareExchange": {
             const same = args.expected.present ? store.has(args.key) && JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value) : !store.has(args.key);
             if (same) store.set(args.key, clone(args.replacement.value));
-            return { swapped: same } as any;
+            return { swapped: same } as never;
           }
           case "list": return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort() } as any;
         }
