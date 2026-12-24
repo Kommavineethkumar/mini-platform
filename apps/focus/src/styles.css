@@ -82,6 +82,8 @@ body {
 .from-line .still { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .from-line .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .from-line svg { flex: none; }
+.from-line.small { justify-content: flex-start; max-width: 100%; }
+.from-line.small .from-open { min-height: 0; padding: 0 var(--sp-1); margin-inline-start: calc(-1 * var(--sp-1)); color: var(--muted); }
 .from-line .from-off { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-15); }
 
 /* Architectural 204px SVG ring, larger with larger text so the time stays inside it */
@@ -167,7 +169,7 @@ body {
   padding: 0 11px;
   border-radius: var(--c-field-r, var(--r-md));
   background: var(--raised);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
   cursor: text;
 }
 .intention:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
@@ -214,7 +216,7 @@ body {
 .duration[aria-pressed="true"] {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
-  box-shadow: var(--c-thumb-sh, var(--card-shadow));
+  box-shadow: var(--c-thumb-sh, var(--pill-shadow));
 }
 
 /* Primary & secondary controls */
@@ -260,6 +262,12 @@ body {
   justify-content: center;
   align-items: center;
   gap: var(--sp-15);
+}
+/* On the narrowest phones the three stay on one line: Cancel alone under them read as something else. */
+@media (max-width: 340px) {
+  .stage-card.timer .actions { gap: var(--sp-05); }
+  .stage-card.timer .actions .cta { padding-inline: var(--sp-35); }
+  .stage-card.timer .actions .sec-btn { padding-inline: var(--sp-25); }
 }
 /* When the block ends and the button that moves it, on one quiet line under the dial. */
 .ends-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: var(--sp-1); }
@@ -335,7 +343,7 @@ body {
   border: 0;
   border-radius: var(--c-field-r, 7px);
   background: var(--raised);
-  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
+  box-shadow: var(--c-field-sh, var(--field-ring));
 }
 /* A field that stopped the preset from being saved has the kit's red edge, as well as the words under it. */
 .custom-row input[aria-invalid="true"] { box-shadow: 0 0 0 var(--bw-strong) var(--danger); }
@@ -361,7 +369,6 @@ body {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.focus > .stats { max-width: 540px; } /* style-ok: wider than the timer card, so they stay on one line where the window has room */
 /* Three or more may take a second line, which must not begin with a dot: room between them parts them instead. */
 .stats:has(> .stat:nth-child(3)) { gap: var(--sp-1) var(--sp-4); }
 .stats:has(> .stat:nth-child(3)) > .stat::before { content: none; }
@@ -467,6 +474,11 @@ body {
 .propose-row .inp { min-width: 0; }
 .propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
 
+/* One line for the note a block came from. */
+.line-note { width: 100%; max-width: 420px; display: grid; gap: var(--sp-15); }
+.line-note-row { display: flex; gap: var(--sp-2); }
+.line-note-row input { flex: 1; min-width: 0; }
+.line-note-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); outline: none; }
 .recent {
   display: grid;
   gap: var(--sp-15);
@@ -629,7 +641,7 @@ body {
 
 /* Leave yourself a next step: the line under a finished block, and the one card that offers it later (NextStep.tsx). */
 .next-ask, .next-step { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: center; }
-.next-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); width: 100%; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
+.next-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); width: 100%; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .next-say { margin: 0; font-size: var(--fs-body); line-height: var(--lh-tight); color: var(--ink); overflow-wrap: anywhere; }
 .next-title { font-weight: var(--fw-medium); }
 .next-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
@@ -679,7 +691,7 @@ body {
 
 /* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
 /* What a block of to-dos is for, under the timer and once it has ended (BlockTodosView.tsx). */
-.block-todos { width: min(100%, 420px); text-align: start; }
+.block-todos { width: min(100%, 380px); text-align: start; }
 .block-todos .planned-t { white-space: normal; text-wrap: pretty; overflow-wrap: anywhere; }
 .block-todos .ticked .planned-t { color: var(--muted); }
 .block-todo-acts { flex: none; display: flex; gap: var(--sp-3); }
@@ -729,7 +741,7 @@ body {
 .btn.sites-choose { font-weight: var(--fw-regular); }
 .sites-acts { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--sp-3); }
 .sites-acts .btn { font-weight: var(--fw-medium); }
-.sites-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); width: 100%; max-width: 320px; padding: var(--sp-4); justify-items: center; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
+.sites-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); width: 100%; max-width: 320px; padding: var(--sp-4); justify-items: center; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .sites-edit h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); text-align: center; }
 .sites-how { margin: calc(-1 * var(--sp-15)) 0 0; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); text-align: center; text-wrap: balance; }
 .sites-chips { justify-content: center; min-width: 0; max-width: 100%; }

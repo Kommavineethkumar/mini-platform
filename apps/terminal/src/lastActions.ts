@@ -33,6 +33,8 @@ export const byPerson = (ctx: Pick<UiHandlerCtx, "actor" | "task"> | undefined):
 export interface LastActions {
   /** Run the last command again. Null when it runs (or waits at the prompt), else why not. */
   again(id?: string | null): Promise<string | null>;
+  /** Run only the tests of the last command that failed (testTries.ts): on the person's press, by the rules of `again`. Null when it runs. */
+  only(id: string, command: string, cwd: string): string | null;
   /** Labs, Run again when you save: the same run, with nobody pressing now. It moves no focus and shows nothing. Null when it was typed. */
   repeat(id: string, command: string, cwd: string, taken: boolean): string | null;
   /** Ask the Agent about it, in the chat that waits for this command when one does. False when no command has finished here. */
@@ -77,6 +79,20 @@ export function lastActions(d: LastActionsDeps): LastActions {
       // Without bracketed paste a shell runs each line as it arrives, and this must only put them there.
       if (!s.term.modes.bracketedPasteMode) return "This command has several lines, and this shell would run them at once. Press the up arrow in the terminal to bring it back";
       if (await s.pasteText(plan.command)) d.toast("It has several lines, so it is at the prompt. Press Enter to run it");
+      s.focus();
+      return null;
+    },
+    only(id, command, cwd) {
+      const s = d.session(id), entry = s?.last.entry ?? null;
+      if (!s) return "No terminal session is open";
+      if (!s.ended && d.held()) return "The Terminal can no longer run commands here";
+      const here = s.cwd || (d.view(id)?.cwd ?? "");
+      // The files in the command are named from the folder it ran in.
+      if (cwd && here && cwd !== here) return "This terminal is in another folder now. Go back there to run only these again";
+      const plan = rerunPlan(entry && { ...entry, command }, s.rerunNow(d.view(id)?.agent ?? false), here);
+      if (plan.do !== "run") return plan.do === "no" ? plan.say : "These names can't be typed in one line. Use Run again";
+      d.showTerminal(id);
+      s.runAgain(plan.command);
       s.focus();
       return null;
     },

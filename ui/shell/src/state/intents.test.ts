@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
-import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, intentPress, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -153,7 +153,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(linkChoices(d)).toEqual([]); // the Settings card is about links
   });
   it("opens at once with one app that shows it, and never an action", () => {
-    for (const intent of ["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places"]) {
+    for (const intent of ["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text"]) {
       expect(opensDirectly(intent, [h("a/view:main")])).toBe(true);
       expect(opensDirectly(intent, [h("a/view:main"), h("b/view:main")])).toBe(false);
       expect(opensDirectly(intent, [h("a/do.v1", { kind: "action" })])).toBe(false);
@@ -176,6 +176,9 @@ describe("files, folders and terminals from other apps", () => {
     expect(summarize("show.changes", {})).toBe("Everything changed since your last commit");
     expect(noAppWords("show.changes", {})).toBe("No app here shows what changed in your files yet. Get one in the Library.");
     expect(noAppWords("open.places", { text: "a.ts:1" })).toBe("No app here opens the places a text names yet. Get one in the Library.");
+    expect(noAppWords("find.text", { text: "price" })).toBe("No app here finds text in your files yet. Get one in the Library.");
+    expect(summarize("find.text", { text: "price" })).toBe("price");
+    expect(intentPress("find.text")).toBe("Find");
     expect(noAppWords("open.file", { path: "/w/a.ts" })).toBe("No app here opens text and code files yet. Get one in the Library.");
     expect(noAppWords("show.file", {})).toBe("No app here shows files in their folder yet. Get one in the Library.");
     expect(noAppWords("open.terminal", {})).toBe("No app here opens a terminal yet. Get one in the Library.");

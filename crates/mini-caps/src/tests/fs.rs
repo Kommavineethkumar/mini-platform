@@ -4,6 +4,7 @@ use mini_contract::*;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 struct Fx {
     env: Arc<FakeEnv>,
@@ -690,7 +691,6 @@ async fn no_folder_error_carries_a_reason() {
 
 #[tokio::test]
 async fn watch_reports_file_and_folder_changes_and_unwatch_stops_them() {
-    use std::time::Duration;
     let f = fx();
     f.call("write", json!({"path": "n.txt", "content": "1"}))
         .await
@@ -742,4 +742,90 @@ async fn watch_refuses_paths_outside_roots_and_missing_paths() {
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
+}
+
+// ---------------------------------------------------------------- folders the host watches (schedule/set with `when`)
+
+fn told() -> (Arc<std::sync::atomic::AtomicUsize>, impl Fn() + Send + Sync + 'static) {
+    let n = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let m = n.clone();
+    (n, move || {
+        m.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    })
+}
+
+fn until(n: &std::sync::atomic::AtomicUsize, more_than: usize) -> usize {
+    let t = std::time::Instant::now();
+    loop {
+        let now = n.load(std::sync::atomic::Ordering::SeqCst);
+        if now > more_than {
+            return now;
+        }
+        assert!(t.elapsed() < Duration::from_secs(5), "the watch said nothing");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_host_watch_tells_of_files_and_of_a_folder_that_goes_and_comes_back() {
+    use crate::fs::{folder_files, FolderFile, FolderWatch, Listing};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().canonicalize().unwrap().join("in");
+    std::fs::create_dir(&dir).unwrap();
+    let (n, tell) = told();
+    let watch = FolderWatch::start(&dir, tell).unwrap();
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("a.txt"), "abc").unwrap();
+    until(&n, 0);
+    assert_eq!(folder_files(&dir), Listing::Files(vec![FolderFile { name: "a.txt".into(), size: 3 }]), "no folders");
+    // empty, gone and empty again are three different things to hear of
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(folder_files(&dir), Listing::Missing);
+    let before = n.load(std::sync::atomic::Ordering::SeqCst);
+    std::fs::create_dir(&dir).unwrap();
+    let before = until(&n, before);
+    std::fs::write(dir.join("b.txt"), "x").unwrap();
+    until(&n, before);
+    drop(watch);
+    std::thread::sleep(Duration::from_millis(300));
+    let end = n.load(std::sync::atomic::Ordering::SeqCst);
+    std::fs::write(dir.join("c.txt"), "x").unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(n.load(std::sync::atomic::Ordering::SeqCst), end, "a dropped watch is over");
+}
+
+#[tokio::test]
+async fn host_watches_take_none_of_an_apps_own() {
+    let f = fx();
+    let _host: Vec<_> = (0..20).map(|_| crate::fs::FolderWatch::start(&f.ws, || {}).unwrap()).collect();
+    let mut ids = Vec::new();
+    for _ in 0..16 {
+        ids.push(f.call("watch", json!({"path": "."})).await.unwrap()["watchId"].clone());
+    }
+    let e = f.call("watch", json!({"path": "."})).await.unwrap_err();
+    assert_eq!(e.detail.unwrap()["reason"], "too_many_watches");
+    for id in ids {
+        f.call("unwatch", json!({"watchId": id})).await.unwrap();
+    }
+}
+
+#[test]
+fn a_folder_to_watch_follows_the_grant_and_says_where_it_is() {
+    let f = fx();
+    let ctx = ctx("local:ws_1");
+    std::fs::create_dir_all(f.ws.join("in/deep")).unwrap();
+    std::fs::write(f.ws.join("file"), "x").unwrap();
+    let both = json!({"roots": [s(&f.outside), "${workspace}"]});
+    let at = |raw: &str| crate::fs::folder_to_watch(&both, f.env.as_ref(), &ctx, raw).map(|w| (w.path, w.shown, w.exists));
+    assert_eq!(at("${workspace}/in/deep").unwrap(), (f.ws.join("in/deep"), "in/deep".into(), true));
+    assert_eq!(at("in/../in").unwrap(), (f.ws.join("in"), "in".into(), true), "a bare name is in the workspace, whichever root is first");
+    assert_eq!(at("${workspace}").unwrap(), (f.ws.clone(), String::new(), true));
+    assert_eq!(at(&s(&f.outside)).unwrap(), (f.outside.clone(), s(&f.outside), true));
+    assert_eq!(at("later").unwrap(), (f.ws.join("later"), "later".into(), false));
+    assert_eq!(at("file").unwrap_err().code, ErrorCode::InvalidInput);
+    let own = json!({"roots": ["${workspace}"]});
+    for raw in ["../outside", "${workspace}/../outside", "/", "~"] {
+        assert_eq!(crate::fs::folder_to_watch(&own, f.env.as_ref(), &ctx, raw).unwrap_err().code, ErrorCode::Forbidden, "{raw}");
+    }
 }

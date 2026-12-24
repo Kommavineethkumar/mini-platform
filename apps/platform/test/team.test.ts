@@ -3,6 +3,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { entryValue, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { parseItemLink } from "@mini/types/itemLink";
+import { activityId } from "@mini/types/teamActivity";
 import { shelfValue, type ShelfEntry } from "@mini/types/teamShelf";
 import worker from "../src/worker";
 import { fakePortal, type FakePortal } from "./fakePortal";
@@ -31,6 +32,66 @@ describe("where the actions run", () => {
     const [items, recap, people] = [await run("platform.team.items.v1", {}, p), await run("platform.team.recap.v1", { hours: 1 }, p), await run("platform.team.people.v1", {}, p)];
     expect(items.items[0].link).toMatch(/^mini:\/\/open\?/);
     expect([recap.untrusted, people.untrusted].every(Boolean)).toBe(true);
+  });
+});
+
+describe("platform.team.item", () => {
+  const link = (over = "&ws=w1&prj=p1", key = "a") => `mini://open?app=${APP}&item=${encodeURIComponent(key)}${over}`;
+  const setup = () => {
+    const now = Date.now();
+    const p = fakePortal({
+      shelf: [onShelf("a", { note: "Read this first" }), onShelf("b")],
+      items: [talk("a", { count: 2, with: { to: { id: "u_asha", name: "Asha" }, by: { id: "u_ben", name: "Ben" }, at: T }, decided: [{ id: "m_c_1_2", seq: 2, text: "Friday it is", by: { id: "u_ben", name: "Ben" }, at: T }] }), talk("b")],
+      here: { listeningSince: now - 60_000, windows: [
+        { id: "u_ben", name: "Ben", seenAt: now, projectId: "p1", live: { v: 1, app: APP, key: "a", title: "Board a", since: now - 5000 } },
+        { id: "u_vic", name: "Vic", seenAt: now, projectId: "p1", live: { v: 1, app: APP, key: "b", title: "Board b", since: now - 5000 } },
+      ] },
+    });
+    const c = p.channel(discussionTitle(APP, "a"), ["u_ben", "u_asha"]);
+    p.say(c, "u_ben", "When do we ship?"); p.say(c, "u_ben", "Friday it is");
+    return p;
+  };
+  it("answers what the team has on the item a link names, and changes nothing", async () => {
+    const p = setup(), r = await run("platform.team.item.v1", { link: ` ${link()} ` }, p);
+    expect(r).toMatchObject({
+      place: { kind: "project", name: "Launch" }, app: APP, key: "a", title: "Board a", shelf: { keptBy: "Ben", note: "Read this first" }, discussion: { messages: 2, with: { to: "You", from: "Ben", me: true } },
+      decided: [{ text: "Friday it is", decidedBy: "Ben" }], openBy: ["Ben"], messages: [{ from: "Ben", text: "When do we ship?" }, { text: "Friday it is", decided: true }], gaps: [], untrusted: { source: "your team" },
+    });
+    expect(parseItemLink(r.link)).toMatchObject({ app: APP, key: "a", workspace: "w1", project: "p1" });
+    expect(p.sent).toEqual([]);
+    // The same by app and key; one message, then none.
+    expect((await run("platform.team.item.v1", { app: APP, key: "a", messages: 1 }, p))).toMatchObject({ messages: [{ seq: 2 }], before: 2 });
+    expect(await run("platform.team.item.v1", { app: APP, key: "a", messages: 0 }, p)).not.toHaveProperty("messages");
+  });
+  it("finds the item when the link leads to a place inside it", async () => {
+    expect(await run("platform.team.item.v1", { link: link(undefined, "a#t.c1") }, setup())).toMatchObject({ key: "a", title: "Board a" });
+    // One the team knows by its whole key is that one, whatever the key holds.
+    const p = fakePortal({ shelf: [onShelf("a"), onShelf("a#1.md")] });
+    expect(await run("platform.team.item.v1", { link: link(undefined, "a#1.md") }, p)).toMatchObject({ key: "a#1.md", shelf: { keptBy: "Ben" } });
+  });
+  it("says what is missing: a discussion never opened, and an item the team has nothing on", async () => {
+    const r = await run("platform.team.item.v1", { app: APP, key: "b" }, setup());
+    expect(r).toMatchObject({ title: "Board b", discussion: { messages: 2 }, openBy: ["Vic"], gaps: [expect.stringMatching(/Asha has not opened this discussion yet/)] });
+    expect(r).not.toHaveProperty("messages");
+    const none = await run("platform.team.item.v1", { app: APP, key: "zzz" }, setup());
+    expect(none).toMatchObject({ key: "zzz", gaps: [expect.stringMatching(/The team has nothing on this item in the project “Launch”/)] });
+    for (const k of ["title", "shelf", "discussion", "messages", "openBy"]) expect(none).not.toHaveProperty(k);
+    // What the person's own window calls it.
+    const told = (by: string, byName: string, did: string[], at: number): [string, unknown, string, number] => [activityId(APP, "n", by), { v: 1, app: APP, key: "n", title: "New board", by, byName, did }, by, at];
+    const changed = await run("platform.team.item.v1", { app: APP, key: "n" }, fakePortal({ activity: [told("u_ben", "Ben", ["added a frame"], 1000), told("u_asha", "Asha", [], 2000)] }));
+    expect(changed).toMatchObject({ title: "New board", changed: [{ who: "You", what: "changed it", at: "1970-01-01T00:00:02.000Z" }, { who: "Ben", what: "added a frame" }], gaps: [expect.stringMatching(/^Beside these changes, the team has nothing on this item/)] });
+    expect((await run("platform.team.item.v1", { app: APP, key: "new" }, fakePortal({ open: { known: true, items: [{ app: APP, key: "new", title: "Fresh idea" }] } }))).title).toBe("Fresh idea");
+  });
+  it("names another place only when the person is in it, and refuses what is no link", async () => {
+    const p = setup();
+    expect(await failed(run("platform.team.item.v1", { link: link("&ws=w1") }, p))).toMatchObject({ code: "invalid_input", message: expect.stringMatching(/an item in the workspace “Product”, and Mini is in the project “Launch” now/) });
+    const unknown = await failed(run("platform.team.item.v1", { link: link("&ws=w9") }, p));
+    expect(unknown).toMatchObject({ code: "not_found", message: "That link is for a workspace you are not in." });
+    expect((await failed(run("platform.team.item.v1", { link: link("&ws=w1&prj=p9") }, p))).message).toBe(unknown.message);
+    expect((await run("platform.team.item.v1", { link: link("") }, p)).key).toBe("a");
+    expect((await failed(run("platform.team.item.v1", { link: "https://example.com" }, p))).message).toMatch(/not a link to an item in Mini/);
+    expect((await failed(run("platform.team.item.v1", { link: link(), app: APP, key: "a" }, p))).message).toMatch(/not both/);
+    expect((await failed(run("platform.team.item.v1", {}, p))).message).toMatch(/app must be an app's id/);
   });
 });
 

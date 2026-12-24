@@ -10,7 +10,7 @@
 import { readGlance } from "./dayGlance";
 import { addDays, atMinute, dateOrder, dayAlone, startOfDay, type Reading } from "./quickAdd";
 
-export type ByKind = "note" | "file" | "pdf" | "picture" | "task" | "page" | "bookmark" | "chat" | "notebook" | "event" | "any";
+export type ByKind = "note" | "file" | "pdf" | "picture" | "task" | "page" | "bookmark" | "chat" | "notebook" | "event" | "session" | "any";
 /** What happened to it in that time. `""`: whatever its app keeps a time of. */
 export type ByWhat = "" | "changed" | "made" | "opened" | "done" | "due";
 /** How a stretch of time is said: words as they are, or a day or a month to write in this person's way. */
@@ -31,6 +31,8 @@ export interface ByTime {
 export interface ByTimeReading extends Reading {
   /** The first day of this person's week, 0 for Sunday. */
   weekStart: number;
+  /** An app with live sessions is on (liveSessions.ts). Without one, "sessions" is a word like any other. */
+  sessions?: boolean;
 }
 
 /** The first day of the week where the person is, as the Schedule has it. Monday when the device does not say. */
@@ -43,7 +45,7 @@ export function weekStartOf(locale?: string): number {
 
 let kept: Omit<ByTimeReading, "now"> | null = null;
 /** How this person writes dates and starts a week, worked out once. */
-export const readingAt = (now: number): ByTimeReading => { kept ??= { order: dateOrder(), weekStart: weekStartOf() }; return { now, ...kept }; };
+export const readingAt = (now: number, sessions = false): ByTimeReading => { kept ??= { order: dateOrder(), weekStart: weekStartOf() }; return { now, ...kept, sessions }; };
 
 // ---------------------------------------------------------------- when
 
@@ -152,6 +154,10 @@ const NOUNS: readonly [ByKind, string][] = [
 ];
 const ENDS = NOUNS.map(([kind, n]) => [kind, new RegExp(`^(?:(.+)\\s+)??(?:${n})$`)] as const);
 const STARTS = NOUNS.map(([kind, n]) => [kind, new RegExp(`^(?:${n})\\s+(.+)$`)] as const);
+// Live sessions are asked for only when no other thing is named ("notes from the design session last week" are notes).
+const SESSION_ENDS = /^(?:(.+)\s+)??(?:(?:live|creative)\s+)*(?:sessions?|brainstorms?)$/, SESSION_STARTS = /^(?:(?:live|creative)\s+)*(?:sessions|brainstorms)\s+(.+)$/;
+/** Sessions of something else: a terminal's, a coding agent's. */
+const OTHER_SESSION = /^(?:terminal|shell|agent|browser|browsing|coding|claude|codex)(?:\s|$)/;
 const WHAT: readonly [ByWhat, string][] = [
   ["changed", "edited|edit|changed?|modified|modify|updated?|work(?:ed|ing)?(?:\\s+on)?"],
   ["made", "created?|made|make|added|add|wrote|written|write|saved?|bookmarked|took|taken"],
@@ -172,7 +178,7 @@ const PAST_ONLY: ReadonlySet<ByKind> = new Set<ByKind>(["note", "file", "pdf", "
 /** What each kind can be asked by: what its app keeps a time of. */
 const CAN: Record<ByKind, readonly ByWhat[]> = {
   note: ["", "changed", "made"], file: ["", "changed"], picture: ["", "changed"], pdf: ["", "changed", "opened"], task: ["", "changed", "done", "due"],
-  page: ["", "opened"], bookmark: ["", "made"], chat: ["", "changed", "opened"], notebook: ["", "changed"], event: [""], any: ["", "changed", "done", "opened"],
+  page: ["", "opened"], bookmark: ["", "made"], chat: ["", "changed", "opened"], notebook: ["", "changed"], event: [""], session: [""], any: ["", "changed", "done", "opened"],
 };
 const LONGEST = 80, WORDS_MOST = 5;
 
@@ -192,7 +198,7 @@ function* cuts(line: string): Generator<Cut & { front: boolean }> {
 
 type Read = Omit<ByTime, "span">;
 /** Which thing the words beside the time name; null when they name none. */
-function thingOf(text: string): Read | null {
+function thingOf(text: string, sessions = false): Read | null {
   let s = text, mine = false, open = false, late = false, what: ByWhat = "";
   const day = DAY_ASK.exec(s);
   if (day) {
@@ -225,11 +231,14 @@ function thingOf(text: string): Read | null {
     } else if (/^(?:edited|changed|updated)$/.test(state) && ENDS.some(([, re]) => re.test(after))) { what ||= "changed"; s = after; }
   }
   const end = ENDS.map(([kind, re]) => ({ kind, m: re.exec(s) })).find((x) => x.m), start = end ? undefined : STARTS.map(([kind, re]) => ({ kind, m: re.exec(s) })).find((x) => x.m);
-  const kind = (end ?? start)?.kind;
+  const live = sessions && !end && !start ? SESSION_ENDS.exec(s) ?? SESSION_STARTS.exec(s) : null;
+  const kind = live ? "session" : (end ?? start)?.kind;
   // "task call mum friday" and "event lunch friday" are things to make.
   if (!kind || (start && /^(?:task|event|meeting|note)\s/.test(s))) return null;
-  const words = ((end?.m ?? start?.m)?.[1] ?? "").replace(new RegExp(`^(?:${ABOUT})\\s+|\\s+(?:${ABOUT})$`, "g"), "").replace(/^(?:my|the)\s+/, "").replace(/^["“'‘]|["”'’]$/g, "").trim();
+  const words = ((live ?? end?.m ?? start?.m)?.[1] ?? "").replace(new RegExp(`^(?:${ABOUT})\\s+|\\s+(?:${ABOUT})$`, "g"), "").replace(/^(?:my|the)\s+/, "").replace(/^["“'‘]|["”'’]$/g, "").trim();
   if (words.split(" ").length > WORDS_MOST) return null;
+  // Which kind of session it is stands in its row, so it is a word to look for.
+  if (live) return OTHER_SESSION.test(words) || /^(?:by|on|in|for|from|with|about)$/.test(words) ? null : { kind: "session", what, words: /(?:^|\s)brainstorms?$|^(?:(?:live|creative)\s+)*brainstorms\s/.test(s) ? `${words} brainstorm`.trim() : words };
   return { kind, what, words, ...(open ? { open: true as const } : {}), ...(late ? { late: true as const } : {}), ...(mine && kind === "task" ? { mine: true as const } : {}) };
 }
 
@@ -240,9 +249,9 @@ function fitted(t: Read, span: TimeSpan, link: string, words: string, r: ByTimeR
   if (!CAN[t.kind].includes(t.what)) return null;
   // Pages are searched as any other thing until the words say that they were visited, or are the history itself.
   if (PAST_ONLY.has(t.kind)) return span.from <= r.now ? { ...t, span } : null;
-  if (t.kind === "event") {
-    // A day of the week alone is the one ahead for a meeting, unless "from" or "last" looks back.
-    const at = named && link !== "from" && !/^last\s/.test(words) ? aheadOf(words, r) ?? span : span;
+  if (t.kind === "event" || t.kind === "session") {
+    // A day of the week alone is the one ahead for a meeting or a session, unless "from" or "last" looks back.
+    const at = named && !(t.kind === "session" && span.said.prep === "since") && link !== "from" && !/^last\s/.test(words) ? aheadOf(words, r) ?? span : span;
     return { ...t, span: at };
   }
   if (t.what === "done" || t.what === "changed") return span.from <= r.now ? { ...t, span } : null;
@@ -282,10 +291,12 @@ function readParts(line: string, r: ByTimeReading): ByTime | null {
     if (!span) continue;
     if (!rest) return null;
     // "by friday" is up to that day, from now.
-    const by = link === "by", thing = thingOf(link === "due" || by ? `${rest.replace(/\s+due$/, "")} due` : rest);
+    const by = link === "by", named = thingOf(link === "due" || by ? `${rest.replace(/\s+due$/, "")} due` : rest, r.sessions);
+    // "Yoga session tomorrow" is one to make; "sessions tomorrow" are those there are. One session is looked for only behind us.
+    const thing = named?.kind === "session" && !/\b(?:sessions|brainstorms)\b/.test(rest) && (span.to > r.now || (link !== "from" && !LOOKS_BACK.test(words))) ? null : named;
     const page = thing?.kind === "page" && thing.what === "" && !/history$/.test(rest);
     // "files march" and "notes may" are names; "tasks friday" and "files edited monday" are not.
-    if (thing && !link && !front && ALONE.test(words) && !thing.what && thing.kind !== "task" && thing.kind !== "event") continue;
+    if (thing && !link && !front && ALONE.test(words) && !thing.what && thing.kind !== "task" && thing.kind !== "event" && thing.kind !== "session") continue;
     if (thing && !page) {
       const f = fitted(thing, span, link, words, r);
       if (f) return by && f.span && f.what === "due" && f.span.from > r.now ? { ...f, span: { from: startOfDay(r.now), to: f.span.to, said: f.span.said } } : f;
@@ -301,14 +312,14 @@ function readParts(line: string, r: ByTimeReading): ByTime | null {
 
 // ---------------------------------------------------------------- the wider time
 
-const WORD: Record<ByKind, string> = { note: "notes", file: "files", pdf: "pdfs", picture: "pictures", task: "tasks", page: "pages", bookmark: "bookmarks", chat: "chats", notebook: "notebook pages", event: "events", any: "" };
+const WORD: Record<ByKind, string> = { note: "notes", file: "files", pdf: "pdfs", picture: "pictures", task: "tasks", page: "pages", bookmark: "bookmarks", chat: "chats", notebook: "notebook pages", event: "events", session: "sessions", any: "" };
 const VERB: Record<ByWhat, string> = { "": "", changed: " changed", made: " made", opened: " opened", done: " done", due: " due" };
 
 /** The phrase to offer when this one found nothing, and how its time is said; null when there is none wider. */
 export function widerPhrase(b: ByTime, r: ByTimeReading): { typed: string; says: string } | null {
   if (!b.span || b.late) return null;
   if (b.what === "due") return { typed: `${b.mine ? "my " : ""}open tasks`, says: `${b.mine ? "your" : "all"} open tasks` };
-  const today = startOfDay(r.now), ahead = b.span.from >= today && b.kind === "event";
+  const today = startOfDay(r.now), ahead = b.span.from >= today && (b.kind === "event" || b.kind === "session");
   const covers = (n: number): boolean => (ahead ? addDays(today, n + 1) >= (b.span?.to ?? 0) : addDays(today, 1 - n) <= (b.span?.from ?? 0));
   const long = ([[7, "7 days"], [30, "30 days"], [365, "12 months"]] as const).find(([n, says]) => covers(n) && b.span?.said.text !== `the ${ahead ? "next" : "last"} ${says}`)?.[1];
   if (!long) return null;
