@@ -13411,6 +13411,13 @@
           "default": false
         },
         {
+          "key": "labsBoardMap",
+          "type": "boolean",
+          "title": "Labs: Zoom and board map",
+          "description": "Zoom and board map in a Creative session, on a window wide enough for the lanes side by side: the whole board becomes one plane that zooms and pans together. Pinch, or Ctrl/⌘ and scroll, zooms at the pointer; drag any empty part of the board to move it, and a quick drag throws it; double-click empty board to see the whole board or go back to 100%. The pill at the bottom left zooms out, in, to 100% and to fit (also − + 0 and Shift+1). While some of the board is out of view a small map shows the lanes, the cards, the part on screen, where each person is looking, and a soft glow where cards were just added, edited, moved or voted on; press or drag on the map to move there, press a face to fly to that person's card, or Busiest to fly to where most is happening. Under reduced motion nothing glides. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTrail",
           "type": "boolean",
           "title": "Labs: Where work has been",
