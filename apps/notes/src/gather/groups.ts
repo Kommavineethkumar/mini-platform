@@ -8,7 +8,7 @@ import { flat, whereOf, type Gathered } from "./model";
 
 export interface GatherGroup { key: string; title: string; /** The page's site, where its title does not say it. */ site: string; rows: Gathered[] }
 
-const placeKey = (g: Gathered): string => (g.place ? sourceKey(g.place) : g.key);
+const placeKey = (g: Gathered): string => (g.place ? sourceKey(g.place) : g.book?.key ?? g.key);
 
 /** A page or PDF with something that goes with the note comes whole: its other rows are taken from the rest. */
 export function withSiblings({ related, rest }: { related: readonly Gathered[]; rest: readonly Gathered[] }): { related: Gathered[]; rest: Gathered[] } {
@@ -45,7 +45,7 @@ export function firstGroups(groups: readonly GatherGroup[], most: number): Gathe
 }
 
 /** The line under a row that stands under its page's or PDF's name: only what the name does not say. */
-export const whereInGroup = (g: Gathered): string => [g.place?.kind === "document" && g.place.page ? `Page ${g.place.page}` : "", g.words ? "" : whereOf(g), g.note ? `in ${g.note}` : ""].filter(Boolean).join(" · ");
+export const whereInGroup = (g: Gathered): string => [g.place?.kind === "document" && g.place.page ? `Page ${g.place.page}` : "", g.book?.at.replace(/^./, (c) => c.toUpperCase()) ?? "", g.words ? "" : whereOf(g), g.note ? `in ${g.note}` : ""].filter(Boolean).join(" · ");
 
 /** How much of a text the three lines of a found row hold. */
 const SEEN = 78;

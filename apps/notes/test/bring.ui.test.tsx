@@ -55,6 +55,27 @@ async function choose(...files: { file: File }[]) {
 const toastAction = async (action: string) => { await act(async () => { for (const h of sdk.on.get("command") ?? []) h({ name: "toast.action", args: { action } }); }); await tick(); };
 
 describe("importing notes", () => {
+  it("brings a Kindle's highlights in through a window of their own, from Mini and from the button, and takes them back", async () => {
+    const clips = "Dune (Herbert, Frank)\n- Your Highlight on page 12 | location 170-172 | Added on Sunday, March 3, 2019 8:24:11 PM\n\nFear is the mind-killer.\n==========\nDune (Herbert, Frank)\n- Your Bookmark on page 14 | Added on Sunday, March 3, 2019 8:24:11 PM\n\n\n==========\n";
+    await mount();
+    await act(async () => { sdk.handled["file.bring"]?.({ id: "k", file: file("My Clippings.txt", clips).file }); });
+    await vi.waitFor(() => { if (!button("Add 1 highlight")) throw new Error(said()); }, 5_000);
+    expect(said()).toContain("1 highlight from 1 book to add.");
+    expect(said()).toContain("1 entry is a bookmark with no words.");
+    expect(said()).toContain("Line 6");
+    expect(live()).toEqual([]);
+    await press(button("Add 1 highlight"));
+    await vi.waitFor(() => { expect(live().map((n) => n.text)).toEqual(["# Dune\n\nby Frank Herbert\n\n> Fear is the mind-killer.\n\n> — Source: Dune, by Frank Herbert · page 12, location 170-172 · via Kindle"]); });
+    await vi.waitFor(() => expect(sdk.toast).toHaveBeenCalledWith("1 highlight added from Kindle", "Take them back"));
+    // Chosen in the window for notes, the file goes to the same place, and nothing is new.
+    await openMore(); await openImport();
+    await choose(file("My Clippings.txt", clips));
+    await vi.waitFor(() => { if (!said().includes("These highlights are already here")) throw new Error(said()); }, 5_000);
+    expect(dialog()?.getAttribute("aria-label") ?? said()).toContain("Import highlights");
+    await press(button("Close"));
+    await toastAction("Take them back");
+    await vi.waitFor(() => expect(live()).toEqual([]));
+  });
   it("opens the window with files brought in from Mini, each with its place in the folder, and adds nothing by itself", async () => {
     await mount();
     let said: unknown;

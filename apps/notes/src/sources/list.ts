@@ -2,6 +2,7 @@
 // the end of the note ("## Sources"). A PDF is named in the list by its file, never by the folders it is in.
 import { sourceKey, type SourceRef } from "@mini/sdk/source";
 import type { Edit } from "../insert/rules";
+import type { ListedBook } from "./books";
 import { atQuote, siteOf, type Cite, type Quote } from "./parse";
 
 /** The panel is offered from this many source lines on: with one, the line itself says it all. */
@@ -58,14 +59,14 @@ export function detailOf(s: ListedSource): string {
 const label = (s: string): string => s.replace(/\[/g, "(").replace(/\]/g, ")");
 
 /** The sources as a numbered Markdown list. */
-export function listMarkdown(sources: readonly ListedSource[]): string {
-  return sources.map((s, i) => {
+export function listMarkdown(sources: readonly ListedSource[], books: readonly ListedBook[] = []): string {
+  return [...sources.map((s, i) => {
     if (s.open.kind === "page") {
       const link = `[${label(s.title)}](${s.open.url.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
       return `${i + 1}. ${link}${s.where ? ` · ${s.where}` : ""}`;
     }
     return `${i + 1}. ${[label(s.title), s.where].filter(Boolean).join(" · ")}${s.pages.length ? `, ${pagesWords(s.pages)}` : ""}`;
-  }).join("\n");
+  }), ...books.map((b, i) => `${sources.length + i + 1}. ${b.name} (book)`)].join("\n");
 }
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
@@ -80,7 +81,7 @@ function written(line: string): boolean {
   if (!NUMBER.test(line)) return false;
   const words = line.replace(NUMBER, "").trim(), link = /^\[(.*)\]\((https?:\/\/\S+)\)(?: · (\S+))?$/i.exec(words);
   if (link) return siteOf(link[2] ?? "") === (link[3] ?? link[1]);
-  return PDF_LINE.test(words);
+  return PDF_LINE.test(words) || words.endsWith(" (book)");
 }
 
 export interface Section { /** Where its heading starts, where the heading's line ends, and where the section ends. */ at: number; from: number; to: number; lines: string[] }
@@ -116,16 +117,16 @@ export const hasList = (text: string): boolean => !!sectionOf(text)?.lines.some(
  * The edit that writes the source list: into the note's "Sources" section, whose own lines are kept under it, or as a new
  * section at the end. Null when the list there already says this.
  */
-export function listEdit(text: string, sources: readonly ListedSource[]): Edit | null {
-  if (!sources.length) return null;
-  const list = listMarkdown(sources), s = sectionOf(text);
+export function listEdit(text: string, sources: readonly ListedSource[], books: readonly ListedBook[] = []): Edit | null {
+  if (!sources.length && !books.length) return null;
+  const list = listMarkdown(sources, books), s = sectionOf(text);
   const edit = (from: number, to: number, insert: string): Edit | null =>
     text.slice(from, to) === insert ? null : { from, to, insert, selFrom: from + insert.length, selTo: from + insert.length };
   if (!s) {
     const from = text.trimEnd().length;
     return edit(from, text.length, `${from ? "\n\n" : ""}## Sources\n\n${list}`);
   }
-  let n = sources.length;
+  let n = sources.length + books.length;
   const now = new Set(list.split("\n").map((l) => l.replace(NUMBER, "")));
   const own = s.lines.filter((l) => l.trim() && !written(l) && !now.has(l.replace(NUMBER, "").trim())).map((l) => (NUMBER.test(l) ? l.replace(NUMBER, `${++n}. `) : l));
   const last = s.to >= text.length, body = `\n\n${[list, ...own].join("\n")}`;

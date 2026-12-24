@@ -35,7 +35,8 @@ import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
 import { addBeside, findBeside, undoBeside, type BesideStore } from "./beside/serve";
-import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
+import { exportAll, importAdd, importCheck, importUndo, recordOf, type BringStore } from "./bring/serve";
+import { addWorks, checkWorks } from "./highlights/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -1101,6 +1102,9 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
   "notes.import.check.v1": (input, ctx) => importCheck(input, ctx, bringStore(ctx)),
   "notes.import.add.v1": (input, ctx) => importAdd(input, ctx, bringStore(ctx)),
   "notes.import.undo.v1": (input, ctx) => importUndo(input, ctx, bringStore(ctx)),
+  // Highlights from a Kindle, Readwise and others (highlights/): one note for each book, which grows with the next import.
+  "notes.highlights.check.v1": (input, ctx) => checkWorks(input, ctx, bringStore(ctx)),
+  "notes.highlights.add.v1": (input, ctx) => addWorks(input, ctx, bringStore(ctx), recordOf),
   "notes.export.all.v1": (input, ctx) => exportAll(input, bringStore(ctx)),
 
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is
