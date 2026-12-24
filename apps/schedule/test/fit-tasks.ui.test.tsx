@@ -415,7 +415,7 @@ it("says why there is nothing to list", async () => {
   await start();
   await press("More");
   await click([...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((x) => x.textContent === "Fit my tasks"), "the row in More");
-  expect(panel()?.textContent).toContain("Board is not installed here");
+  expect(panel()?.textContent).toContain("Board is not installed or is turned off");
   expect(button("Find times")).toBeUndefined();
 });
 
