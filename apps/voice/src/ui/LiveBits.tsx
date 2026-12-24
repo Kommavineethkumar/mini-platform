@@ -63,6 +63,17 @@ export function ListenTimer({ now = Date.now }: { now?: () => number }) {
   return <span class="listen-timer num" title="Time listening" data-mini-region="talk/timer" data-mini-region-label="Time listening"><Pill kind="neutral">{clock}</Pill></span>;
 }
 
+/** How long a call has been going ("2:05"), from when it was picked up. As with `ListenTimer`, the seconds are not read out. */
+export function CallClock({ since, now = Date.now }: { since: number; now?: () => number }) {
+  const [t, setT] = useState(now);
+  useEffect(() => {
+    setT(now());
+    const id = setInterval(() => setT(now()), 1000);
+    return () => clearInterval(id);
+  }, [since]);
+  return <span class="num" title="Time on the call" aria-hidden="true">{talkClock(t - since)}</span>;
+}
+
 /**
  * What was asked lately. Each row has one quiet More button (shown on hover or focus, always on touch) with Replay answer (Mini's
  * answer, spoken again through the same path as any reply, `say`), Keep in Notes and Stop this session (only on the session that is
