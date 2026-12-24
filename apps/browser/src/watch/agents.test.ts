@@ -127,6 +127,12 @@ describe("let me know when tickets open", () => {
 });
 
 describe("changing and stopping", () => {
+  it("knows nothing of the watch behind a snoozed tab", async () => {
+    const { watch } = await act["browser.watch.create.v1"]({ url: URL_, ask: "", title: "Snoozed", tell: "off", ref: "snooze:1" }, person()) as any;
+    expect((await act["browser.watch.list.v1"]({}, ctx()) as any).watches).toEqual([]);
+    expect(await code(act["browser.watch.remove.v1"]({ id: watch.id, name: "Snoozed", ...asked } as never, ctx()))).toBe("not_found");
+    expect(watches()).toHaveLength(1);
+  });
   const two = async () => { await setUp({ title: "Tickets" }); await setUp({ title: "Tickets", url: "https://rail.example/night" }); toasts = []; return watches().map((w) => w.id) as [string, string]; };
   it("changes what the card said, on the watch it named", async () => {
     const [id] = await two(), name = "Tickets (hall.example)", ask = "when it says “Sold out”";

@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -217,7 +217,9 @@ const REST_MS = 500;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
 /** The header's More menu, in pixels. */
-const MORE_WIDTH = 240;
+const MORE_WIDTH = 270;
+/** Rows the More menu shows in one list. With more than this, those about a person's own time fold under one name (docs/dev/SIMPLE_FIRST.md). */
+const MORE_ROWS = 10;
 /** How often other apps are asked again. */
 const OVERLAY_REFRESH_MS = 5 * 60_000;
 
@@ -2429,6 +2431,9 @@ export function App() {
     if (seenKey) mini.cap("storage.kv", "set", { key: seenKey, value: { at } }).catch(() => { /* called new again next time */ });
   };
   const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan;
+  const moreGroups = useMenuGroups("schedule-more");
+  const moreRows = offered.length + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
+    offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -2868,20 +2873,22 @@ export function App() {
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
             {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
-            {catchShown && <MenuItem icon="clock" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
+            {catchShown && <MenuItem icon="history" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
             {fitRow && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
             {wentShown && <MenuItem icon="chart" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
+            <MenuGroup id="time" label="Your time" icon="clock" groups={moreGroups} flat={moreRows <= MORE_ROWS}>
             {offersAway && <MenuItem icon="user" onClick={() => moreRow(() => { setNotice(null); setInfo(null); setTeamAwayOpen({}); })}
               sub={nextAway ? `${spanAlone(nextAway, now)}${teamAway.mine.length > 1 ? ` and ${teamAway.mine.length - 1} more` : ""}` : "Everyone here sees which days"}>{nextAway ? "Your days away…" : "Say you are away…"}</MenuItem>}
             {teamAway.state === "failed" && <MenuItem icon="refresh" sub="They could not be loaded" onClick={() => moreRow(teamAway.retry)}>Retry days away</MenuItem>}
             {offersKept && <KeptRow kept={kept} hour12={hour12} onOpen={() => moreRow(openKeptTimes)} onRetry={() => moreRow(kept.retry)} />}
             <OpenHoursRows hours={meets} onOpen={(at) => moreRow(() => openMeets(at))} onRetry={() => moreRow(meets.retry)} />
             {offersBusy && <MenuItem icon="share" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
-              sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
+              sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE.replace(/\.$/, "")}>Share when I’m busy</MenuItem>}
             {labs.shareFree && <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>}
             {labs.workHours && <MenuItem icon="clock" sub={hours ? hoursShort(hours, { hour12, weekStart }) : `Monday to Friday, ${commonSaid(hour12)}`} onClick={() => moreRow(() => setHoursOpen(true))}>My working hours…</MenuItem>}
+            </MenuGroup>
           </>}
         </Popover>
       )}

@@ -68,7 +68,7 @@ export function agentUrl(v: unknown): void {
 export function noteOf(w: Pick<Watch, "rule" | "ask" | "every" | "at" | "once" | "tell" | "part">, days?: number): string {
   return `${ruleWords(w.rule, w.ask, !!w.part)} Looks ${everyWords(w.every, w.at)}${days ? ` for ${days === 1 ? "a day" : `${days} days`}` : ""}${w.once ? ", and stops when it has told you" : ""}.${HEARD[w.tell]}`;
 }
-const HEARD: Record<Watch["tell"], string> = { notice: " You hear of it right away.", summary: " You hear of it in your daily summary.", quiet: "" };
+const HEARD: Record<Watch["tell"], string> = { notice: " You hear of it right away.", summary: " You hear of it in your daily summary.", quiet: "", off: "" };
 export const PAUSE_NOTE = "Stops looking at the page until it is started again.", GO_ON_NOTE = "Looks at the page again.";
 export function sameNote(given: unknown, note: string): void {
   if (plain(given) !== note) throw fail("conflict", `Nothing was changed: note has to be what the person says yes to, word for word: ${note}`, { reason: "note", note });

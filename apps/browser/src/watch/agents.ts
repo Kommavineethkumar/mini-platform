@@ -16,6 +16,8 @@ type AgentCtx = Ctx & Caller;
 
 const fail = (code: string, message: string, detail?: Record<string, unknown>) => Object.assign(new Error(message), { code, ...(detail ? { detail } : {}) });
 const invalid = (message: string) => fail("invalid_input", message);
+/** The watches an agent may know of. A snoozed tab's own (`off`) is in no list. */
+const known = async (ctx: Ctx): Promise<Watch[]> => (await readWatches(ctx)).filter((w) => w.tell !== "off");
 const byAgent = (ctx: Ctx): boolean => ownerOf(ctx).kind === "agent";
 
 /** The parts of the sentence on the card, from what was asked for or, for a change, from the watch as it is. */
@@ -46,7 +48,7 @@ const notForAgents = (input: AgentInput, keys: readonly (keyof AgentInput)[]) =>
 const agentActions = {
   /** What the person will be asked to say yes to. With the id of a watch: for that change to it. */
   async "browser.watch.plan.v1"(input: AgentInput | undefined, ctx: AgentCtx) {
-    const was = input?.id === undefined || !personAsked(ctx, { unattended: false }) ? undefined : (await readWatches(ctx)).find((x) => x.id === input.id);
+    const was = input?.id === undefined || !personAsked(ctx, { unattended: false }) ? undefined : (await known(ctx)).find((x) => x.id === input.id);
     if (input?.id !== undefined && !was) throw fail("not_found", "There is no page watch with that id. List them again.");
     const { w, days } = wanted(input ?? {}, was);
     const plan = await watchActions["browser.watch.plan.v1"]({ ask: w.ask }, ctx);
@@ -61,7 +63,7 @@ const agentActions = {
     agentUrl(i.url);
     const title = agentTitle(i.title), { w, days } = wanted(i);
     sameNote(i.note, noteOf(w, days));
-    const url = watchUrl(i.url), before = await readWatches(ctx);
+    const url = watchUrl(i.url), before = await known(ctx);
     const twin = before.find((x) => x.url === url && !x.part && x.ask.toLowerCase() === w.ask.toLowerCase() && (x.status === "on" || x.status === "paused"));
     if (twin) return { created: false, id: twin.id, name: watchNames(before).get(twin.id), summary: "Already watched", hint: twin.status === "paused" ? "This page is watched for that already, but the watch is paused. Offer to start it again." : "This page is watched for that already. Nothing was added." };
     // Whether the person's AI service reads the page is in the note they said yes to.
@@ -74,7 +76,7 @@ const agentActions = {
       return { created: false, site, problem: problemWords(problem), summary: "Not set up", hint: "Mini cannot watch this page, so nothing was set up. Tell the person why, and ask whether another page would do." };
     }
     if (made.created) await tell(ctx, `The agent set up a page watch on ${site}.`);
-    const seen: string[] = [], tz = tzOf(i.tzOffsetMinutes), name = watchNames(await readWatches(ctx)).get(made.watch.id) ?? title;
+    const seen: string[] = [], tz = tzOf(i.tzOffsetMinutes), name = watchNames(await known(ctx)).get(made.watch.id) ?? title;
     const first: Found | undefined = made.check && foundView(made.check, tz, seen);
     return asData({
       created: made.created, summary: `Watching ${site}`, watch: watchView(made.watch, name, tz, seen), ...(first ? { first } : {}), alreadyTrue: made.alreadyTrue,
@@ -87,7 +89,7 @@ const agentActions = {
     const i = input ?? {};
     notForAgents(i, ["url", "title", "allowModel", "private", "tabId", "shop", "part"]);
     if (![i.ask, i.every, i.at, i.once, i.days, i.tell].some((v) => v !== undefined)) throw invalid("Say what to change: ask, every, at, once, days or tell. For another page, set up a new watch.");
-    const { watch, name } = pickWatch(await readWatches(ctx), i), { w, days } = wanted(i, watch);
+    const { watch, name } = pickWatch(await known(ctx), i), { w, days } = wanted(i, watch);
     sameNote(i.note, noteOf(w, days));
     // Only how the person hears of it: the watcher keeps where it stands, so nothing else is sent.
     const same = [i.ask, i.every, i.at, i.once, i.days].every((v) => v === undefined);
@@ -100,7 +102,7 @@ const agentActions = {
     asked(ctx, input);
     const paused = input?.paused ?? true;
     if (typeof paused !== "boolean") throw invalid("paused must be true or false.");
-    const { watch, name } = pickWatch(await readWatches(ctx), input);
+    const { watch, name } = pickWatch(await known(ctx), input);
     sameNote(input?.note, paused ? PAUSE_NOTE : GO_ON_NOTE);
     await watchActions["browser.watch.pause.v1"]({ id: watch.id, paused }, ctx);
     await tell(ctx, `The agent ${paused ? "paused" : "started"} the page watch on ${hostName(watch.url)}.`);
@@ -109,38 +111,38 @@ const agentActions = {
 
   async "browser.watch.remove.v1"(input: AgentInput | undefined, ctx: AgentCtx) {
     asked(ctx, input);
-    const { watch, name } = pickWatch(await readWatches(ctx), input);
+    const { watch, name } = pickWatch(await known(ctx), input);
     const { removed } = await watchActions["browser.watch.remove.v1"]({ id: watch.id }, ctx);
     if (removed) await tell(ctx, `The agent stopped the page watch on ${hostName(watch.url)}.`);
     return { name, removed, summary: removed ? "Stopped a page watch" : "It was stopped already" };
   },
 
   async "browser.watch.list.v1"(input: (ListAsk & AgentInput) | undefined, ctx: AgentCtx) {
-    const [watches, events] = await Promise.all([readWatches(ctx), readEvents(ctx)]);
+    const [watches, events] = await Promise.all([known(ctx), readEvents(ctx)]);
     return listForAgent(watches, events, input, Date.now());
   },
 
   async "browser.watch.check.v1"(input: AgentInput | undefined, ctx: AgentCtx) {
-    const { watch, name } = pickWatch(await readWatches(ctx), input), r = await watchActions["browser.watch.check.v1"]({ id: watch.id }, ctx);
+    const { watch, name } = pickWatch(await known(ctx), input), r = await watchActions["browser.watch.check.v1"]({ id: watch.id }, ctx);
     const seen: string[] = [], tz = tzOf(input?.tzOffsetMinutes);
     return asData({ summary: "Looked at a watched page", watch: watchView(r.watch, name, tz, seen), found: foundView(r.check, tz, seen) }, seen, ["watch", "found"]);
   },
 
   async "browser.watch.results.v1"(input: (AgentInput & { limit?: unknown }) | undefined, ctx: AgentCtx) {
-    const r = await watchActions["browser.watch.results.v1"](input, ctx), names = watchNames(await readWatches(ctx));
+    const r = await watchActions["browser.watch.results.v1"](input, ctx), names = watchNames(await known(ctx));
     const seen: string[] = [], tz = tzOf(input?.tzOffsetMinutes);
     return asData({ watch: watchView(r.watch, names.get(r.watch.id) ?? hostName(r.watch.url), tz, seen), checks: r.checks.map((c) => foundView(c, tz, seen)) }, seen, ["watch", "checks"]);
   },
 
   async "browser.watch.events.v1"(input: (AgentInput & { after?: unknown; limit?: unknown; kind?: unknown }) | undefined, ctx: AgentCtx) {
-    const r = await watchActions["browser.watch.events.v1"](input, ctx), names = watchNames(await readWatches(ctx));
+    const r = await watchActions["browser.watch.events.v1"](input, ctx), names = watchNames(await known(ctx));
     const seen: string[] = [], tz = tzOf(input?.tzOffsetMinutes);
     return asData({ events: r.events.map((e) => ({ id: e.watch.id, name: names.get(e.watch.id) ?? hostName(e.watch.url), ...foundView(e, tz, seen) })), next: r.next, more: r.more }, seen, ["events"]);
   },
 
   /** What the person has not looked at yet. */
   async "browser.watch.updates.v1"(input: AgentInput | undefined, ctx: AgentCtx) {
-    const { updates } = await watchActions["browser.watch.updates.v1"](input, ctx), names = watchNames(await readWatches(ctx));
+    const { updates } = await watchActions["browser.watch.updates.v1"](input, ctx), names = watchNames(await known(ctx));
     const seen: string[] = [], tz = tzOf(input?.tzOffsetMinutes);
     return asData({ updates: updates.map((u) => ({ id: u.id, name: names.get(u.id) ?? hostName(u.url), times: u.times, ...foundView(u, tz, seen) })) }, seen, ["updates"]);
   },
