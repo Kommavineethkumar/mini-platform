@@ -47,6 +47,7 @@ Each kind has three lanes, and a card always starts in the first:
 - **On a card.** Its label, if it has one, the author, the vote button with its count, and the card's `⋯` menu. Marks may show: `On screen`, `New` (someone else just added it, for 3 seconds), `Moved here`, `Top` (the clear leader by votes in a lane of 3 cards or more) and `Saved`. A long card folds behind `Show more`.
 - **The card menu.** Who voted (`Voted by Asha, Ben and 4 others`), then `Put on screen` or `Take off screen` (the host, while the session runs), `Edit`, `Label`, `Move to <lane>` for each other lane, and `Delete`.
 - **Labels.** A card can carry one label: `Idea`, `Question`, `Risk` or `Action`. It shows at the top of the card as a small chip with its icon and word (colour is never the only signal). `Label` in the card menu opens the four labels and `No label` in place, with `Back`; L on a card steps to the next label and, after `Action`, back to none. The summary and the recap name each card's label. Cards written before labels existed have none.
+- **Keys.** With the keyboard on a card, 1, 2 or 3 moves it to that lane, and Delete deletes it (see [Keyboard](#keyboard)).
 - **Delete and Undo.** `Card deleted` with `Undo` for 6 seconds. Undo brings the card back with its votes and gives it the keyboard. A deleted card, whoever deleted it, folds away where it stood (it fades and shrinks a little) while the cards under it close the gap; a card moved to another lane does not. A picture of the card does this, so nothing in it can be pressed or is read out, and when more than 3 cards go at once they simply go.
 - **Drag.** With a mouse or a pen, a card can be dragged onto another lane. Lanes that take it are marked, the one under the pointer says `Drop here`, and a line shows where the card will stand. A lane's list scrolls when the card is held near its top or bottom. Escape calls the drag off. A drop does what `Move to` does, and the status line says `Moved to <lane>.`
 
@@ -295,6 +296,8 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | V | On a card | Vote, or take your vote back |
 | E | On a card | Edit |
 | L | On a card | Next label: Idea, Question, Risk, Action, none |
+| `1`, `2`, `3` | On a card | Move it to the first, second or third lane; the keyboard goes with it |
+| Delete or Backspace | On a card | Delete it, with `Undo` for 6 seconds |
 | F | Anywhere outside a field, while a card is on screen | Open or close Full view |
 | Escape | Full view | Close it |
 | C | On a card, or anywhere outside a field (Comment pins, Labs) | Comment on the card, or start placing a comment pin |
@@ -304,7 +307,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | Escape | While dragging a card | Put it back |
 | Escape | People | Return to what opened it |
 
-A lane is one Tab stop: Tab lands on the last card focused there, or its first card. The card keys never act in a field, with a modifier held, or while a menu or dialog is open. These keys are read from one list (`src/shortcuts.ts`), which the `Keyboard shortcuts` sheet shows; `test/session-voting.test.tsx` checks that every key there is in this table. Once someone reaches a card from the keyboard, a line under the board says `Arrow keys move between cards. V votes, E edits, L labels` (view-only: `Arrow keys move between cards`); using the pointer puts it away.
+A lane is one Tab stop: Tab lands on the last card focused there, or its first card. The card keys never act in a field, with a modifier held, or while a menu or dialog is open. These keys are read from one list (`src/shortcuts.ts`), which the `Keyboard shortcuts` sheet shows; `test/session-voting.test.tsx` checks that every key there is in this table. Once someone reaches a card from the keyboard, a line under the board says `Arrow keys move between cards. V votes, E edits, L labels, 1 to 3 pick the lane` (view-only: `Arrow keys move between cards`); using the pointer puts it away.
 
 ## Rules for contributors
 

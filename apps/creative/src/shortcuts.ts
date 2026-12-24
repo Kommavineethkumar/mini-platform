@@ -18,6 +18,15 @@ export const KEYS = {
   label: "l",
 } as const;
 
+/** On a card: these keys delete it (the key a Mac calls "delete" is Backspace). Undo is offered, as from the card's menu. */
+export const DELETE_KEYS: readonly string[] = ["Delete", "Backspace"];
+
+/** On a card: 1, 2 or 3 moves it to that lane, counted from the first. Which lane a key names, or null for any other key. */
+export function laneOfKey(key: string, lanes: number): number | null {
+  const n = /^[1-9]$/.test(key) ? Number(key) : 0;
+  return n >= 1 && n <= lanes ? n - 1 : null;
+}
+
 export interface Shortcut {
   /** The keys as they are written on the screen ("Shift+Enter", "V"). Two or more are alternatives. */
   keys: readonly string[];
@@ -48,6 +57,8 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
+      { keys: ["1", "2", "3"], what: "Move the card to the first, second or third lane", writes: true },
+      { keys: DELETE_KEYS, what: "Delete the card; Undo shows for a few seconds", writes: true },
     ],
   },
   {
