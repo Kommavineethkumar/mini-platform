@@ -66,7 +66,7 @@ Never two: the entry `k.<thread>` is taken first, only if it is free (`ifSeq`), 
 
 Everyone then sees "Task made" on the comment. The row is offered only to people who can write, when the Board app is installed here.
 
-**Opening the task.** An app needs the `shell.views` permission to open another app, and the Editor does not ask for it. While that is so, the comment has "Copy link to task", for Mini's search or a message. The button reads the Editor's own manifest, so it becomes "Open" by itself if that permission is ever added.
+**Opening the task.** The Editor may open another app (`shell.views`, since "Work on a task"), so the comment has "Open", which shows the task on the Board. Without the permission it has "Copy link to task", which leads there from Mini's search.
 
 ### A link to a comment
 

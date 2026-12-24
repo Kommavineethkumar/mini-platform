@@ -36,7 +36,7 @@ export function useFileMenu(onOpen?: () => void) {
   return { at, onMenu, onMenuKey, close: () => setAt(null) };
 }
 
-export function FileMenu({ at, two, to, draft, onOpen, onRename, onNew, onTrash, onCloseTab, onCloseOthers, onNear, onClose }: { /** To its tests, or from tests to the code. */ onNear?: (path: string) => void; at: MenuAt; two: TwoFiles; to: Neighbours; /** Not a file yet: nowhere to go with it. */ draft?: boolean; onOpen: (path: string) => void; onRename: (path: string, folder: boolean) => void; /** Start a new file in this folder. */ onNew?: (folder: string) => void; /** Absent where Files, which keeps Trash, is not there. */ onTrash?: (path: string) => void; onCloseTab: (path: string) => void; /** Absent while it is the only one open. */ onCloseOthers?: (path: string) => void; onClose: () => void }) {
+export function FileMenu({ at, two, to, draft, onDraw, onOpen, onRename, onNew, onTrash, onCloseTab, onCloseOthers, onNear, onClose }: { /** To its tests, or from tests to the code. */ onNear?: (path: string) => void; at: MenuAt; two: TwoFiles; to: Neighbours; /** Not a file yet: nowhere to go with it. */ draft?: boolean; /** Draw it on a canvas (Labs, ../codemap). */ onDraw?: (what: { kind: "file" | "folder"; path: string }) => void; onOpen: (path: string) => void; onRename: (path: string, folder: boolean) => void; /** Start a new file in this folder. */ onNew?: (folder: string) => void; /** Absent where Files, which keeps Trash, is not there. */ onTrash?: (path: string) => void; onCloseTab: (path: string) => void; /** Absent while it is the only one open. */ onCloseOthers?: (path: string) => void; onClose: () => void }) {
   const run = (fn: () => void) => () => { onClose(); fn(); };
   const { path, tab, folder } = at, near = !draft && !folder && onNear ? nearWords(path) : null;
   return (
@@ -47,6 +47,7 @@ export function FileMenu({ at, two, to, draft, onOpen, onRename, onNew, onTrash,
         : <MenuItem icon="beside" shortcut={tab ? undefined : formatShortcut("Mod+Click")} onClick={run(() => two.keep(path))}>Keep beside</MenuItem>)}
       {near && <MenuItem icon="code" onClick={run(() => onNear?.(path))}>{near}</MenuItem>}
       {!draft && <MenuItem icon="edit" shortcut="F2" onClick={run(() => onRename(path, folder))}>Rename</MenuItem>}
+      {!draft && onDraw && <MenuItem icon="lay1" onClick={run(() => onDraw({ kind: folder ? "folder" : "file", path }))}>Draw this on a canvas</MenuItem>}
       {!draft && <><GoRows path={path} folder={folder} to={to} run={run} /><CopyPathRow path={path} folder={folder} run={run} /></>}
       {tab && <>{(!draft || two.on) && <MenuSep />}<MenuItem icon="x" onClick={run(() => onCloseTab(path))}>Close</MenuItem>
         {onCloseOthers && <MenuItem icon="layers" onClick={run(() => onCloseOthers(path))}>Close others</MenuItem>}</>}
