@@ -97,7 +97,8 @@
         "kind": "text",
         "template": "Removes the contacts from People; Undo brings them back for 30 days"
       },
-      "handler": "worker"
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "people.import.v1",
@@ -136,7 +137,8 @@
         "kind": "text",
         "template": "Adds the contacts of {fileName} on this device; one Undo takes all of them back"
       },
-      "handler": "worker"
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "people.merge.v1",
@@ -233,7 +235,8 @@
         "kind": "text",
         "template": "Takes back the change; a contact edited since stays as it is"
       },
-      "handler": "worker"
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "people.changes.v1",
@@ -364,19 +367,22 @@
         "dashboard"
       ],
       "privacy": "private",
+      "needs": [
+        "storage.person"
+      ],
       "preview": {
         "kind": "list",
         "title": "Days to remember",
         "updatedAt": 1794400000000,
         "glance": {
-          "text": "1 day this week",
+          "text": "2 days this week",
           "icon": "users"
         },
         "items": [
           {
             "id": "p1",
             "title": "Asha Rao",
-            "subtitle": "Birthday tomorrow",
+            "subtitle": "Birthday · tomorrow",
             "icon": "star",
             "private": true,
             "open": {
@@ -390,7 +396,7 @@
           {
             "id": "p2",
             "title": "Tomas Lind",
-            "subtitle": "Talk again by Friday",
+            "subtitle": "Talk again · in 3 days",
             "icon": "clock",
             "private": true,
             "open": {
