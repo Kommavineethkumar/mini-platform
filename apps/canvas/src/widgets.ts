@@ -45,12 +45,12 @@ export const ownBoardsKey = (workspace: string): string => `mini.canvas.boards.v
 const OWN_BOARD = /^canvas\.copy\.[a-z0-9._-]{1,52}$/;
 
 /** The person's own boards from what `ownBoardsKey` holds, the one opened last first. A deleted one waits under `gone` and is not here. */
-export function ownBoards(raw: unknown): { id: string; title: string; at: number }[] {
+export function ownBoards(raw: unknown, max = OWN_BOARDS): { id: string; title: string; at: number }[] {
   const v = raw as { v?: unknown; boards?: unknown } | null | undefined;
   if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.boards)) return [];
   return (v.boards as { id?: unknown; title?: unknown; at?: unknown }[])
     .flatMap((b) => (b && typeof b.id === "string" && OWN_BOARD.test(b.id) && typeof b.title === "string" && num(b.at) ? [{ id: b.id, title: b.title.trim().slice(0, 80) || "Board", at: b.at }] : []))
-    .sort((a, b) => b.at - a.at).slice(0, OWN_BOARDS);
+    .sort((a, b) => b.at - a.at).slice(0, max);
 }
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);

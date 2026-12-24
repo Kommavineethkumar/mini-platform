@@ -68,9 +68,9 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * `task` (MakeTask.tsx) makes the shape's task on the team's Board or opens it. It takes the place of Copy link, which the toolbar
  * shows too and which waits behind "More…" then, so the menu keeps its ten rows.
  * `time` (PlanTime.tsx) sets time aside for the shape on the person's own Schedule: first behind "More…", and in the open on a
- * view-only board, whose short menu has no "More…".
+ * view-only board, whose short menu has no "More…". `dates` (TimelinePanels.tsx) are a timeline's own: its days, and the date of a thing on it.
  */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; dates?: readonly ContextRow[]; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
@@ -95,7 +95,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
   ];
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
-  return { more: [...time, ...(o.task ? [link] : []), ...task, ...(frame ? tidy : []), ...steps, ...change, ...around, ...off, ...same, zoom], groups: [
+  return { more: [...time, ...(o.dates ?? []), ...(o.task ? [link] : []), ...task, ...(frame ? tidy : []), ...steps, ...change, ...around, ...off, ...same, zoom], groups: [
     only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },

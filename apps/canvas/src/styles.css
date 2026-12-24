@@ -87,6 +87,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Starter layouts (FirstRun.tsx): four cards, each a sketch in the chrome's greys and a name. */
 .canvas-app .starter-row, .canvas-starters .starter-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); width: 100%; margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
 .canvas-starters .starter-row { margin: 0; }
+.canvas-app .starter-row[data-five], .canvas-starters .starter-row[data-five] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .starter-card { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); width: 100%; box-sizing: border-box; padding: var(--sp-2) var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: transform var(--dur-layout) var(--ease), background-color var(--dur-layout) var(--ease), border-color var(--dur-layout) var(--ease); }
 .starter-card:hover { transform: translateY(-1px); background: var(--hover); border-color: var(--hair3); }
 .starter-card:active { transform: scale(.98); }
@@ -95,10 +96,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .starter-sketch .sk-note { fill: var(--hair3); }
 .starter-sketch .sk-ink { fill: var(--muted); }
 .starter-sketch .sk-frame { fill: none; stroke: var(--hair3); stroke-width: 1; }
+.starter-sketch .sk-rule { fill: none; stroke: var(--hair3); stroke-width: 1; }
 .starter-sketch .sk-line { fill: var(--ground); stroke: var(--muted); stroke-width: 1.2; }
 .starter-sketch .sk-arrow { fill: none; stroke: var(--muted); stroke-width: 1.2; }
 .starter-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-@media (max-width: 560px) { .canvas-app .starter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .canvas-app .starter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .canvas-app .starter-row[data-five], .canvas-starters .starter-row[data-five] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .canvas-app .first-run-key { display: inline-flex; align-items: center; gap: var(--sp-15); white-space: nowrap; }
 
 .canvas-app .text-edit { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: transparent; color: var(--ink); font-family: var(--font); line-height: 1.3; outline: 2px solid var(--focus-ring); outline-offset: 2px; }

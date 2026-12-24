@@ -26,8 +26,8 @@ export const ALT = "Alt";
 export interface KeyRow { label: string; keys: readonly string[]; hold?: boolean }
 export interface KeyGroup { title: "Tools" | "Edit" | "Selection" | "View"; rows: KeyRow[] }
 
-/** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key. */
-export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean }): KeyGroup[] {
+/** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key, `dates` those of a timeline. */
+export function shortcutGroups({ tools, readOnly, comment, dates }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean; dates?: boolean }): KeyGroup[] {
   const groups: KeyGroup[] = [];
   if (!readOnly) {
     groups.push({ title: "Tools", rows: tools.filter((t) => t.key).map((t) => ({ label: t.label, keys: [t.key.toUpperCase()] })) });
@@ -66,6 +66,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Tidy up in even rows", keys: [TIDY_UP_KEY] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
     );
+    if (dates) selection.push({ label: "Move earlier or later on a timeline", keys: ["Mod+Left", "Mod+Right"] });
     if (comment) selection.push({ label: "Comment for the Agent", keys: ["C"] });
   }
   groups.push({ title: "Selection", rows: selection });

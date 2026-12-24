@@ -53,6 +53,8 @@ export interface KeyActs {
   pan?(dir: Dir, far: boolean): void;
   /** Mod+Shift+arrow makes the one selected shape wider, narrower, taller or shorter by a step. */
   resize?(dir: Dir): void;
+  /** Mod+Left and Mod+Right move what stands on a timeline a day, a week or a month earlier or later; false when nothing selected does. */
+  dateStep?(by: -1 | 1): boolean;
   /** Enter with a drawing tool picked: puts its shape in the middle of the view, or joins the two selected shapes with
    * the Connector tool. False when the tool is Select. */
   place?(): boolean;
@@ -147,6 +149,7 @@ export function useBoardKeys(host: KeyHost): void {
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
+      if (mod && !e.shiftKey && !e.altKey && (dir === "left" || dir === "right") && a.dateStep?.(dir === "left" ? -1 : 1)) { e.preventDefault(); return; }
       if (mod || e.altKey) return;
       if (dir && onStage && !selRef.current.length && a.pan) { e.preventDefault(); a.pan(dir, e.shiftKey); return; }
       // Enter on one selected sticky, text box or session board card types into it, as a double-click does, with the caret after
