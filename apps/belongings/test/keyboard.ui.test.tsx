@@ -16,7 +16,7 @@ const shell = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.belongings" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
+    app: { id: "dev.mini.belongings" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, onActive: () => () => {},
     typed: () => ({ call }), call, cap: async (capability: string, op: string, args: { keys: string[] }) => {
       if (capability !== "schedule") { shell.reads.push(...args.keys); return shell.cap(op, args); }
       if (shell.refuse) throw new Error(shell.refuse);

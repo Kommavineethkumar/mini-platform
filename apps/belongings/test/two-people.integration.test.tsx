@@ -14,6 +14,10 @@ const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, "
 /** Belongings' own page, on this person's `mini`. Every page has its own copy of the app. */
 async function openApp(mini: Mini) {
   vi.resetModules();
+  // Nothing here puts another app in front of this one, so the test says when that is so.
+  let front = (_active: boolean) => {};
+  const notices = vi.spyOn(mini.notify, "toast");
+  vi.spyOn(mini, "onActive").mockImplementation((cb) => { front = cb; cb(true); return () => {}; });
   vi.doMock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini }));
   const [{ App }, { h, render }] = await Promise.all([import("../src/App"), import("preact")]);
   const root = document.createElement("div");
@@ -23,7 +27,8 @@ async function openApp(mini: Mini) {
   const find = (name: string, at: ParentNode = root) => [...at.querySelectorAll<HTMLButtonElement>("button,[role=menuitem]")].find((b) => (b.getAttribute("aria-label") ?? words(b)).trim().includes(name) && !b.disabled);
   const press = async (name: string, at?: ParentNode) => { (await until(`the button ${name}`, () => find(name, at))).click(); };
   return {
-    root, find, press,
+    root, find, press, front: (active: boolean) => front(active),
+    told: () => notices.mock.calls.map(([t]) => (typeof t === "string" ? t : t.text)),
     anywhere: (name: string) => press(name, document),
     fill: async (label: string, value: string) => {
       const input = await until(label, () => [...document.querySelectorAll<HTMLInputElement>("input,textarea")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label)));
@@ -75,12 +80,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await ben.anywhere("Cancel");
     await ben.press("Ask for it");
     await ben.fill("When or what for (optional)", "Friday's demo");
+    for (const p of [asha, vic]) p.front(false);
     [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].filter((b) => words(b) === "Ask for it").pop()?.click();
+    // Asha has another app in front: she is told, by the host of her own Mini. Vic, whom nobody asked, is not.
+    await until("the notice", () => asha.told().includes("Ben asks for Projector"));
+    asha.front(true);
+    ben.front(false);
     await teamTab(asha);
     await asha.says("asks for it: Friday's demo");
     await asha.press("Hand Projector to");
     await ben.says("You have it since today");
     await vic.says("has it since today");
+    expect([asha.told(), ben.told(), vic.told()]).toEqual([["Ben asks for Projector"], ["Asha handed you Projector"], []]);
     // The answered ask is gone from the room: Ben's page took it away.
     await until("one entry left", () => things().length === 1);
 
