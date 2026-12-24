@@ -715,7 +715,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .att-imgs { display: flex; gap: var(--sp-15); flex-wrap: wrap; margin-bottom: var(--sp-15); }
 .att-img { display: block; max-width: 180px; max-height: 140px; border-radius: var(--r-md); object-fit: cover; box-shadow: var(--canvas-shadow); background: var(--raised); }
 .msg-user-edit { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-2xl); background: var(--raised); box-shadow: 0 0 0 2px var(--progress); }
-.msg-user-edit textarea { border: 0; outline: none; resize: vertical; background: transparent; font: inherit; font-size: var(--fs-title); color: var(--ink); line-height: 1.45; min-height: 60px; padding: var(--sp-05); }
+.msg-user-edit textarea, .msg-user-edit textarea:focus { border: 0; outline: none; box-shadow: none; }
+.msg-user-edit textarea { resize: none; max-height: 45vh; background: transparent; font: inherit; font-size: var(--fs-title); color: var(--ink); line-height: 1.45; min-height: 60px; padding: var(--sp-05); }
 .msg-edit-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: calc(11.5px * var(--text-scale)); }
 
 /* ---------------------------------------------------------------- questions answered inline, step limit, retry */

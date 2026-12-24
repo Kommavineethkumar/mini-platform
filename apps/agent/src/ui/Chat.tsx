@@ -104,6 +104,13 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
       el.setSelectionRange(el.value.length, el.value.length);
     }
   }, [editing]);
+  // The box opens as tall as the message (agent.css caps it), so a long one is not edited through three lines.
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!editing || !el) return;
+    el.style.height = "auto";
+    if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`;
+  }, [editing, text]);
   useEffect(() => { if (!canEdit && !busy) setEditing(false); }, [canEdit, busy]);
   const all = it.attachments ?? [];
   const images = all.filter((a) => !!imageSrc(a));
@@ -118,6 +125,8 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   if (editing) {
     return (
       <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        {images.length > 0 && <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} />)}</div>}
+        {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>}
         <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => {
@@ -325,7 +334,10 @@ function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number
       mo?.disconnect();
     };
   }, []);
+  const said = useRef({ chatId, sent });
   useEffect(() => {
+    if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
+    said.current = { chatId, sent };
     const node = el.current;
     if (node && pinned.current) node.scrollTop = node.scrollHeight;
   }, [dep]);
@@ -334,10 +346,7 @@ function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number
 
 const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", ""] };
 
-  const said = useRef({ chatId, sent });
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
-    if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
-    said.current = { chatId, sent };
 
 function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
