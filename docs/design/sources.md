@@ -140,6 +140,31 @@ opens. A toast says which note they went to, with Undo add and Open note.
 * A note marked so that other apps only read it is left alone, and the toast says so. A private tab and a PDF picked from the
   computer are never offered.
 
+## A reading table
+
+Labs, Notes' `labsReadingTable`, off. Comparing several papers or pages in one note: a row for each, a column for each question, and in
+each cell a short answer with the number of the passage it rests on (`apps/notes/src/readtable/`; the text it writes is at the top of
+`model.ts`).
+
+* **Why a note, and not a file in Tables.** A cell needs a way back to its passage. A note has that already as readable text, while a CSV
+  cell holds only words. So the passages stand under the table, under "Passages", as numbered quotes over the same source lines as
+  everywhere else, and Sources in this note, References and "Where you used this" read them with nothing added. A row with no
+  passage yet is only in the table, so those lists do not name it. "Save as CSV" takes the answers to a spreadsheet.
+* **Starting one:** "Compare in a table" on the Reader's start screen (the person ticks the PDFs), under ticked excerpts in Study, in a
+  Browser collection's More, and in Sources in this note. Rows get title, authors and year from what the Reader knows of a PDF
+  (`reader.cite.details.v1`). One it never opened starts with its file's name, and gets the rest with its first answer. The same step adds rows
+  to a table that is there.
+* **Filling it in:** words selected in a PDF or on a page that has a row offer "Add to “Reading table”". The table opens beside, the
+  words can be shortened, and the column pressed is where they go, with Undo. The words themselves stay whole under the table. With a
+  note chosen by "Take notes beside this" as well, Mini's card names that note, and the More menu has both.
+* **In Preview** an empty cell says "Empty" and opens its paper, a number opens its passage, and the count of filled cells stands under the
+  table. In Write it is plain Markdown.
+* **Which places have a row** is kept in Notes' storage on this device (`readtable:notes`), written again from the note each time the
+  table is on screen, and checked against the note before a table is named. `notes.beside.find.v1` answers it as `tables` and `table`,
+  only while the switch is on and to the same callers as before. `tables` being there is how the other apps know that tables can be made.
+* **In a note other people read** a PDF's row ends in "PDF", never its path. Which PDF it is stays on the device that made the row, so
+  only there does the row open it, and only there is it offered for its words. A page's row works for everyone.
+
 ## Where you used it
 
 "Where you used this page" (the page's menus in the Browser) and "Where you used this PDF" (More in the Reader) open Notes' panel

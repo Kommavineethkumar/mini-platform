@@ -2881,6 +2881,28 @@
               "type": "string"
             }
           },
+          "tables": {
+            "type": "array",
+            "description": "The pages or PDFs with a row in a reading table. Left out while reading tables are off",
+            "items": {
+              "type": "string"
+            }
+          },
+          "table": {
+            "type": "object",
+            "description": "The reading table with a row for key: its note's id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
+            }
+          },
           "note": {
             "type": "object",
             "description": "The note: its id, its title and, when other people read it, the name of the team or project",
@@ -4429,6 +4451,13 @@
       "type": "boolean",
       "title": "Labs: Ask a table in a note",
       "description": "In Preview, press a heading of a table to sort it, and read what each column of numbers adds up to under it. Ask about this table takes a question in plain words, such as cost for each person; the answer opens under the table, worked out on this device from the table's own cells. Keep this answer in the note writes it under the table as a sentence and a small table, with Undo. Nothing else changes the note, and no model is called. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReadingTable",
+      "type": "boolean",
+      "title": "Labs: Compare papers and pages in a table",
+      "description": "Makes a note with a row for each PDF or page and a column for each question, such as Method or Limits. Start one from the Reader's start screen, a Browser collection or Sources in this note. While you read, select words, choose “Add to” with the table's name, then the column. The answer goes in the cell, and your words stay under the table with their source: the number in the cell opens them where you found them. In Preview an empty cell says so, and a press opens the paper to fill it. Save the table as CSV when you need it elsewhere. No model is asked. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -6,6 +6,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { SourceRef } from "@mini/sdk";
+import { START_TABLE } from "@mini/sdk/readingTable";
 import { formatReferences } from "@mini/sdk/cite";
 import { Button, ListRow, Portal, Segmented, Sheet, useMakesRoom } from "@mini/kit";
 import { MAX_TEXT, titleOf } from "../core";
@@ -50,9 +51,11 @@ export interface SourcesPanelProps {
   onOpen: (source: SourceRef) => void;
   /** Ask the Agent about exactly these (askset/ask.ts). Answers whether it opened. */
   onAsk?: (sources: readonly ListedSource[]) => Promise<boolean>;
+  /** Start a reading table with them as its rows (readtable/; labs). Answers whether it opened. */
+  onTable?: (sources: readonly ListedSource[]) => boolean;
 }
 
-export function useSourcesPanel({ sel, draft, text, taRef, previewRef, composition, fixed, shared = false, previewing, onInput, onOpen, onAsk }: SourcesPanelProps): { start?: () => void; sheet: ComponentChildren } {
+export function useSourcesPanel({ sel, draft, text, taRef, previewRef, composition, fixed, shared = false, previewing, onInput, onOpen, onAsk, onTable }: SourcesPanelProps): { start?: () => void; sheet: ComponentChildren } {
   const key = sel.kind === "note" ? sel.id : sel.kind;
   const [open, setOpen] = useState<string | null>(null);
   const offered = useMemo(() => { const cites = citesOf(text); return offersPanel(cites) || cites.length + booksOf(text).length >= 2; }, [text]) && (sel.kind === "note" || sel.kind === "new") && !previewing;
@@ -90,18 +93,18 @@ export function useSourcesPanel({ sel, draft, text, taRef, previewRef, compositi
     start: offered ? () => setOpen(key) : undefined,
     sheet: shown && (
       <Portal>
-        <SourcesSheet text={draft} shared={shared} now={() => taRef.current?.value ?? draft} write={fixed ? undefined : write} goTo={goTo} onOpen={onOpen} onAsk={onAsk && ((list) => void onAsk(list).then((ok) => { if (ok) setOpen(null); }))}
+        <SourcesSheet text={draft} shared={shared} now={() => taRef.current?.value ?? draft} write={fixed ? undefined : write} goTo={goTo} onOpen={onOpen} onAsk={onAsk && ((list) => void onAsk(list).then((ok) => { if (ok) setOpen(null); }))} onTable={onTable && ((list) => { if (onTable(list)) setOpen(null); })}
           onClose={() => { setOpen(null); setTimeout(focusMore, 0); }} />
       </Portal>
     ),
   };
 }
 
-function SourcesSheet({ text, shared, now, write, goTo, onOpen, onAsk, onClose }: {
+function SourcesSheet({ text, shared, now, write, goTo, onOpen, onAsk, onTable, onClose }: {
   text: string; shared: boolean; now: () => string;
   /** Make an edit of the note; answers what it was and became, or null when it was not made. Absent where the note is view only. */
   write?: (edit: Edit) => { before: string; after: string } | null;
-  goTo: (q: Quote) => void; onOpen: (source: SourceRef) => void; onAsk?: (sources: readonly ListedSource[]) => void; onClose: () => void;
+  goTo: (q: Quote) => void; onOpen: (source: SourceRef) => void; onAsk?: (sources: readonly ListedSource[]) => void; onTable?: (sources: readonly ListedSource[]) => void; onClose: () => void;
 }) {
   const sources = useMemo(() => listSources(citesOf(text)), [text]), books = useMemo(() => listBooks(booksOf(text)), [text]), total = sources.length + books.length;
   const [all, setAll] = useState<ReadonlySet<string>>(new Set());
@@ -197,6 +200,7 @@ function SourcesSheet({ text, shared, now, write, goTo, onOpen, onAsk, onClose }
       {total ? <>
         <div class="sources-sides"><Segmented label="Show" items={[{ value: "sources", label: "Sources" }, { value: "references", label: "References" }]} value={side} onChange={(v) => { setSide(v); setSaid(""); }} />
           {!citing && onAsk && sources.length > 0 && <Button size="sm" kind="ghost" icon="agent" title="Opens the Agent with these sources. Nothing is sent until you ask." onClick={() => onAsk(sources)}>Ask about these</Button>}
+          {!citing && onTable && <Button size="sm" kind="ghost" icon="grid" onClick={() => onTable(sources)}>{START_TABLE}</Button>}
         </div>
         {citing ? <ReferencesList refs={refs} canAdd={!!write} /> : pick.body || <><SourceTools sources={sources} copies={copies} shared={shared} all={openAll} onOpen={onOpen} say={setDid} said={did} onPick={pick.start} /><ul class="sources-list">{sources.map(row)}{books.map(bookRow)}</ul></>}
       </> : <p class="muted">This note names no sources now.</p>}

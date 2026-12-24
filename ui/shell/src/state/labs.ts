@@ -469,6 +469,7 @@ export type LabId =
   | "herealready"
   | "comesround"
   | "tableask"
+  | "readingtable"
   | "edittogether"
   | "bring"
   | "taskseverywhere"
@@ -2812,6 +2813,13 @@ export const LABS: readonly Lab[] = [
     sentence: "In Preview, press a table's heading to sort it, read what its number columns add up to, and ask it something in plain words. The answer opens under the table, and one press keeps it in the note. Looking never changes the note, and no model is called.",
     where: "Open note: Preview, under a table",
     switch: { kind: "app", app: NOTES_APP, key: "labsTableAsk" },
+  },
+  {
+    id: "readingtable",
+    name: "Compare papers and pages in a table",
+    sentence: "A note with a row for each PDF or page and a column for each question. Words you select while reading go in a cell with one press, and their number there opens them where you found them. No model is asked.",
+    where: "Reader's start screen, a Browser collection's More, or a note's Sources: \"Compare in a table\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsReadingTable" },
   },
   {
     id: "asknotes",
