@@ -4,6 +4,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
+import { APP_IDEAS, type OfferedIdea } from "../core/appIdeas";
 import { neverMade } from "../core/neverMade";
 import type { ProjectInfo } from "../core/persist";
 import { type AppMark, faceFrom } from "../core/appIcon";
@@ -18,6 +19,7 @@ import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
 import { useFolds } from "./motion";
 import { useReplace } from "./useReplace";
+import { AppIdeaCard } from "./AppIdeas";
 import { StarterPicture } from "./StarterPictures";
 import { READY, READY_CARDS } from "../core/ready";
 import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
@@ -51,7 +53,7 @@ export function editedOn(at: number): string {
   } catch { return "Last edited"; }
 }
 
-const IDEAS: ReadonlySet<string> = new Set([...[...WORK_STARTERS, ...HOME_STARTERS].map((x) => x.text), ...SURPRISES]);
+const IDEAS: ReadonlySet<string> = new Set([...[...WORK_STARTERS, ...HOME_STARTERS, ...APP_IDEAS].map((x) => x.text), ...SURPRISES]);
 
 /** The line under the describe box: how to send; for a word or two, a nudge to say more; for an idea as it came, that it can be changed. */
 export function startHint(text: string): string {
@@ -75,6 +77,8 @@ export interface StartScreenProps {
   model: ModelStatus | null;
   onSend: (ask: string) => void;
   onContinue: () => void;
+  /** Ideas made from the apps on this Mini (core/appIdeas.ts): each takes the place of a starter. */
+  appIdeas?: readonly OfferedIdea[];
   /** Mini's "Connect a model" sheet (Settings › Models in an older Mini). Absent outside Mini, where the line has no action. */
   onChooseModel?: () => void;
   /** Builder's page in the Library, where its model grant lives. Absent outside Mini. */
@@ -136,10 +140,11 @@ export interface StartScreenProps {
 }
 
 /** The pictures of what you can make, each a button. `titled`: pressing one puts its words in the box, and the title says which. */
-function StarterCards({ onPick, titled, aria }: { onPick: (ex: (typeof WORK_STARTERS)[number], from: HTMLElement) => void; titled?: boolean; aria?: (ex: (typeof WORK_STARTERS)[number]) => Record<string, unknown> }) {
+function StarterCards({ onPick, titled, aria, ideas = [], onIdea }: { onPick: (ex: (typeof WORK_STARTERS)[number], from: HTMLElement) => void; titled?: boolean; aria?: (ex: (typeof WORK_STARTERS)[number]) => Record<string, unknown>; ideas?: readonly OfferedIdea[]; onIdea?: (text: string, from: HTMLElement) => void }) {
   return (
     <ul class="bd-start-cards">
-      {WORK_STARTERS.map((ex) => (
+      {ideas.map((idea) => <AppIdeaCard key={idea.label} idea={idea} onPick={(from) => onIdea?.(idea.text, from)} />)}
+      {WORK_STARTERS.slice(0, WORK_STARTERS.length - ideas.length).map((ex) => (
         <li key={ex.label}>
           <button type="button" class="bd-start-card" data-picture={ex.picture} title={titled ? ex.text : undefined} onClick={(e) => onPick(ex, e.currentTarget)} {...aria?.(ex)}
             aria-labelledby={`bd-start-${ex.picture}`} aria-describedby={`bd-start-${ex.picture}-gives`}>
@@ -260,11 +265,12 @@ export function StartScreen(p: StartScreenProps) {
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
         {!noModel && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
           <div class="bd-start-ideas-head">
-            <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">{p.onUseReady ? "Or start with a ready-made app" : "Or start from an idea"}</h2>
+            <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">{!p.onUseReady ? "Or start from an idea" : p.appIdeas?.length ? "Or start with one of these" : "Or start with a ready-made app"}</h2>
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
             <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
-          <StarterCards titled={!p.onUseReady} aria={(ex) => choice.aria(READY_CARDS[ex.picture])} onPick={(ex, from) => choice.press(READY_CARDS[ex.picture], ex.text, from)} />
+          <StarterCards titled={!p.onUseReady} aria={(ex) => choice.aria(READY_CARDS[ex.picture])} onPick={(ex, from) => choice.press(READY_CARDS[ex.picture], ex.text, from)}
+            ideas={p.appIdeas} onIdea={(text, from) => choice.press(undefined, text, from)} />
           {choice.open && !choice.fromChip && <ReadyChoice {...choice.open} />}
           {moreIdeas && (
             <ChipGroup class="bd-start-chips" label="More ideas">
