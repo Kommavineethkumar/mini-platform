@@ -49,6 +49,7 @@ import { SinceChip, SinceLine, SinceNotice, useSinceYou } from "./SinceYou";
 import { seenKey } from "./since";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
+import { olderDone, olderLabel } from "./doneFold";
 import { applyDue } from "./dueAhead";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { PickBox, SelectBar, useSeveral } from "./SelectBar";
@@ -764,8 +765,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     () => new Map(milestones.map((m) => [m.id, milestoneProgress(m, tasks, doneColumn)])),
     [milestones, tasks, doneColumn],
   );
-  const { groups, heads } = useMemo(() => {
+  const filteringBy = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!quietOnly || !!sinceOnly || !!effMs;
+  const filtering = filteringBy || !!due.only;
+  // What was finished a while ago waits behind one row of the Done column. Never while something is looked for, or grouped.
+  const [olderOpen, setOlderOpen] = useState(false);
+  const foldDone = view === "board" && columns.length > 1 && !filtering && !groupDef;
+  const { groups, heads, older } = useMemo(() => {
     const g = groupByColumn(columns, shown);
+    const past = foldDone && doneColumn ? olderDone(g[doneColumn] ?? [], today) : null;
+    if (past?.size && !olderOpen && doneColumn) g[doneColumn] = (g[doneColumn] ?? []).filter((t) => !past.has(t.id));
     const h = new Map<string, TaskGroup>();
     if (groupDef) {
       for (const c of columns) {
@@ -774,10 +782,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
         for (const x of gs) if (x.tasks[0]) h.set(x.tasks[0].id, x);
       }
     }
-    return { groups: g, heads: h };
-  }, [columns, shown, groupDef, people]);
-  const filteringBy = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!quietOnly || !!sinceOnly || !!effMs;
-  const filtering = filteringBy || !!due.only;
+    return { groups: g, heads: h, older: past?.size ?? 0 };
+  }, [columns, shown, groupDef, people, foldDone, olderOpen, doneColumn, today]);
   // filters and grouping that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
   const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (sinceOnly ? 1 : 0) + (effMs ? 1 : 0) + (groupDef ? 1 : 0);
   /** Clears the search and every filter (grouping stays: it hides nothing). */
@@ -1758,7 +1764,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
-            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} quietDays={quiet.days} since={sinceOnly} several={several}
+            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} quietDays={quiet.days} since={sinceOnly} several={several}
               roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
               heads={heads} cardDefs={groupedCardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} nothingMatches={nothingMatches} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
@@ -2005,7 +2011,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 }
 
 function ColumnView(p: {
-  column: Column; completed: boolean; draftProbe: { current: ReadQuickAddDraft | undefined }; tasks: Task[]; total: number; filtered: boolean; /** No task on the whole board matches: said once above the columns, not in each. */ nothingMatches: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
+  column: Column; completed: boolean; /** Done cards from a while ago (doneFold.ts), and whether they show. */ older: number; olderOpen: boolean; onOlder: () => void; draftProbe: { current: ReadQuickAddDraft | undefined }; tasks: Task[]; total: number; filtered: boolean; /** No task on the whole board matches: said once above the columns, not in each. */ nothingMatches: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
   heads: Map<string, TaskGroup>; cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string; msTitles: Map<string, string>; personal: boolean;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn: (taskId: string) => string;
@@ -2057,6 +2063,9 @@ function ColumnView(p: {
           : (p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length} of ${p.total}` : <RollingNumber value={p.total} />}</span>}
       </div>
       <div class="col-body" ref={body} onScroll={cue}>
+        {p.older > 0 && <button type="button" class="col-older" data-flip-key={`older:${p.column.id}`} aria-expanded={p.olderOpen} onClick={p.onOlder}>
+          <Icon name={p.olderOpen ? "down" : "right"} size={12} /> {olderLabel(p.older, p.olderOpen)}
+        </button>}
         {items.length > 0 && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
           <ul class="col-cards" role="list" aria-label={`Tasks in ${p.column.name}`}>{items}</ul>
