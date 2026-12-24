@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { atOf, everyOf, everyWords, nextAfterFail, nextCheck, retryAfterMs, tickMinutes } from "./cadence";
+import type { Watch } from "./types";
+import { atOf, everyOf, everyWords, isDue, mended, nextAfterFail, nextCheck, retryAfterMs, tickMinutes } from "./cadence";
 import { readingProblem, statusProblem } from "./health";
 import { answerOf, linesToSend, question, SEND_CHARS, SYSTEM } from "./meaning";
 import { readAnswer, readHtml, watchUrl } from "./page";
@@ -126,6 +127,30 @@ describe("the schedule", () => {
     expect(nextCheck({ every: 1440, at: "08:00" }, at + 7 * MINUTE)).toBe(at + DAY);
     expect(nextCheck({ every: 1440, at: "08:00" }, at + 6 * HOUR)).toBe(at + DAY);
     expect(nextCheck({ every: 60 }, at)).toBe(at + HOUR);
+    // A look in the evening does not cost the next morning's, and one long before eight does not stand for today's.
+    expect(nextCheck({ every: 1440, at: "08:00" }, at + 13 * HOUR)).toBe(at + DAY);
+    expect(nextCheck({ every: 1440, at: "08:00" }, at - HOUR)).toBe(at);
+    expect(nextCheck({ every: 1440, at: "08:00" }, at - 30_000)).toBe(at + DAY);
+    expect([at, at + 13 * HOUR].map((t) => nextCheck({ every: 7 * 1440, at: "08:00" }, t))).toEqual([at + 7 * DAY, at + 7 * DAY]);
+    expect(nextCheck({ every: 2 * 1440, at: "00:00" }, new Date(2026, 11, 23, 23, 59, 40).getTime())).toBe(new Date(2026, 11, 26).getTime());
+  });
+  it("takes a watch in the round nearest to its time, but never early when a site or the person named the time", () => {
+    const now = 1_000 * HOUR, w = { status: "on" as const, lastAt: now - HOUR, nextAt: now + 4 * MINUTE };
+    expect(isDue(w, now)).toBe(true);
+    expect(isDue({ ...w, nextAt: now + 6 * MINUTE }, now)).toBe(false);
+    expect(isDue({ ...w, at: "08:00" }, now)).toBe(false);
+    expect(isDue({ ...w, problem: { code: "slow_down", since: 0, n: 1, first: 0, at: 0 } }, now)).toBe(false);
+    expect(isDue({ ...w, lastAt: now - 10 * MINUTE }, now)).toBe(false); // looked at by hand just before
+    expect(isDue({ ...w, status: "paused", nextAt: null }, now)).toBe(false);
+  });
+  it("puts right what a clock that was ahead left behind, and nothing else", () => {
+    const now = new Date(2026, 11, 24, 8, 0).getTime();
+    const w = { id: "w_1", url: "https://a.example/", every: 60, status: "on", createdAt: now - DAY, updatedAt: now - DAY, lastAt: now - HOUR, lastOkAt: now - HOUR, nextAt: now + MINUTE, until: now + DAY } as Watch;
+    expect(mended(w, now)).toBe(w);
+    expect(mended({ ...w, lastAt: now + 30 * DAY, lastOkAt: now + 30 * DAY, nextAt: now + 30 * DAY + HOUR }, now)).toMatchObject({ lastAt: now, lastOkAt: now, nextAt: now, until: now + DAY });
+    expect(mended({ ...w, status: "ended", nextAt: null }, now)).toMatchObject({ status: "on", nextAt: now });
+    expect(mended({ ...w, status: "done", nextAt: null, lastAt: now + DAY }, now)).toMatchObject({ status: "done", nextAt: null });
+    expect(mended({ ...w, createdAt: now + 3 * DAY, updatedAt: now + 3 * DAY, until: now + 93 * DAY }, now).until).toBe(now + 90 * DAY);
   });
   it("tries again sooner after a failure, then less and less, and does what the site asks", () => {
     const w = { every: 60 };
