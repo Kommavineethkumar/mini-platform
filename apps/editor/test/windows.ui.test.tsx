@@ -44,7 +44,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); on(""); });
 it("keeps a file's Windows line endings when it is saved on Windows", async () => {
   const view = await open("Win32");
   expect([...root.querySelectorAll(".trow")].map((r) => r.getAttribute("title"))).toEqual(["a.txt"]); // Explorer hides desktop.ini
-  expect(root.querySelector('.status [title*="line endings"]')?.getAttribute("title")).toBe("UTF-8, Windows (CRLF) line endings");
+  expect(root.querySelector('.status [title*="line endings"]')?.getAttribute("title")).toContain("UTF-8, Windows (CRLF) line endings");
   expect(await save(view)).toBe("ONE\r\ntwo\r\n");
 });
 

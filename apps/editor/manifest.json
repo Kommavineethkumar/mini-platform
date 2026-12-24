@@ -732,6 +732,13 @@
       "title": "Labs: Replace in every file",
       "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsGuides",
+      "type": "boolean",
+      "title": "Labs: See how code is nested",
+      "description": "Faint lines show each step of indentation, a little stronger for the block you are in. Scroll inside a long function and its name, and the class it is in, stay at the top: press one to go there. Spaces left at the end of a line and tabs mixed with spaces are marked, only on lines you are on or have changed. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "extensionPoints": [

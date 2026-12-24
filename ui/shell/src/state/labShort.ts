@@ -324,6 +324,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
+  codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
 };

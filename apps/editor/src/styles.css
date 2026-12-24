@@ -302,8 +302,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .status .sb { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ed .status .sb.sel { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 /* In a narrow pane the bar wrapped onto two cut lines: what the file says for itself gives way first. */
-@media (max-width: 560px) { .ed .status:has(.sel) .sb:is(.lines, .lang) { display: none; } }
+@media (max-width: 560px) { .ed .status:has(.sel) .sb:is(.lines, .pick) { display: none; } }
 @media (max-width: 400px) { .ed .status .sb.lines, .ed .status .sb.unsaved .kbd { display: none; } }
+/* What a press on the bar changes: the indentation and the language (indent/, langs/). */
+.ed .status .sb.pick { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .status .sb.pick:hover, .ed .status .sb.pick[aria-expanded="true"] { color: var(--ink); text-decoration: underline; }
+.ed .status .sb.pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.menu-says { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .ed .status .sb.unsaved { color: var(--warn-ink); }
 .ed .status .sb.saved { color: var(--ok-ink); }
 
@@ -323,7 +328,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-change-removed:hover::before { width: 9px; }
 .ed .ed-changes-count { border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
 /* A narrow status bar has room for the count or the language's name, not both. */
-.ed.compact .status:has(.ed-changes-count) .sb:not(button, .num, .sel, .unsaved, .saved) { display: none; }
+.ed.compact .status:has(.ed-changes-count) .sb:is(.pick, :not(button, .num, .sel, .unsaved, .saved)) { display: none; }
 .ed.compact .status:has(.ed-changes-count) .sb { white-space: nowrap; }
 .ed .ed-changes-count:hover { color: var(--ink); text-decoration: underline; }
 .ed .ed-changes-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
@@ -617,7 +622,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Going to a problem can scroll the text sideways, under its line numbers. */
 .ed .cm-editor:has(.cm-problem) .cm-gutters { background: var(--ed-surface, var(--ground)); }
 /* A narrow status bar has room for the count or the language's name, not both. */
-.ed.compact .status:has(.ed-problems-count) :is(.sb.lang, .sb.lines) { display: none; }
+.ed.compact .status:has(.ed-problems-count) :is(.sb.pick, .sb.lines) { display: none; }
 .ed.compact .status:has(.ed-problems-count) .sb { white-space: nowrap; }
 @media (forced-colors: active) { .ed .cm-problem { text-decoration-color: Highlight; } }
 /* Lines you can work with (Labs, lines/): the commands, and how the first lines would read beside them. */
@@ -640,7 +645,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .ed .lines-in { flex-direction: column-reverse; }
   .ed .lines .qo-list { flex: 0 1 auto; width: auto; border-right: 0; border-top: 1px solid var(--hair); }
   .ed .lines-see { flex: none; height: calc(224px * var(--text-scale)); }
-  .ed .status:has(.lines-said) .sb:is(.lines, .lang) { display: none; }
+  .ed .status:has(.lines-said) .sb:is(.lines, .pick) { display: none; }
 }
 @media (forced-colors: active) { .ed .lines .res[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
 
