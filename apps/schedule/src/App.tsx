@@ -71,6 +71,7 @@ import { CatchUpDialog } from "./CatchUpDialog";
 import { findSaid } from "./saidFound";
 import { SaidFound } from "./SaidLines";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
+import { homeDates } from "@mini/types/region";
 import { StartLine, readsEnglish } from "./StartLine";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
 import { blockEvents, firstChoice, ghostsOf, namesSaid, type BlocksChoice } from "./weekBlocks";
@@ -186,6 +187,7 @@ import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type Create
 import { beforeStore, bindChanger, changeAsked, planWayBack, putBackAsked, removeAsked, type Changer } from "./askedChange";
 import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
+import { useLastLive } from "./lastLive";
 import { localeHour12, localeWeekStart } from "./locale";
 
 type Room = CollabRoom<ScheduleEvent, never>;
@@ -725,6 +727,7 @@ export function App() {
       })
       .catch(() => { /* not remembered: every event here then counts as taking their time */ });
   }, [selfId, scopeKey, rs.readOnly]);
+  useLastLive(room && room.scope.kind !== "personal" ? room.scope.key : null, rs.status === "live");
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
   useEffect(() => mini.activeInterval(() => setNow(Date.now()), 30_000, { resume: "always" }), []);
@@ -2893,8 +2896,8 @@ export function App() {
       onChange={setBlocks} onAdd={() => void addBlocks()} onClose={() => setBlocks(null)} />
   ) : stored.length === 0 && eventsRead && !canCreate ? <p class="hint">Nothing is planned here yet.</p>
     : stored.length === 0 && eventsRead && !q && !fitSays ? (
-      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(navigator.language) ? () => setOpen({ mode: "paste" }) : undefined}
-        typed={readsEnglish(navigator.language) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
+      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(homeDates()) ? () => setOpen({ mode: "paste" }) : undefined}
+        typed={readsEnglish(homeDates()) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
           onOpen: (draft, exact) => openNew(draft, exact) } : undefined} />
     ) : null;
 

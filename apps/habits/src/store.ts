@@ -49,7 +49,7 @@ export async function changeHabit(ctx: WorkerCtx, id: string, next: (h: Habit) =
     const was = readHabit(stored);
     if (!was) throw notFound("That habit is not there any more.");
     const now = next(was);
-    return { store: now === was ? stored : storeHabit(now), answer: now };
+    return { store: now === was ? stored : habitOver(stored, was, now), answer: now };
   });
 }
 
@@ -73,10 +73,39 @@ export async function putDetailsBack(ctx: WorkerCtx, id: string, wanted: string,
   return h;
 }
 
+type Row = Record<string, unknown>;
+const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const lost = (what: string) => conflict(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.`);
+
+/** A habit as it is written over what is stored. What a change left alone stays as it stands there, whether or not it can be read,
+ *  and so does one plan or break that cannot be. */
+function habitOver(stored: unknown, before: Habit, after: Habit): Row {
+  const was: Row = storeHabit(before), out: Row = storeHabit(after), known = { id: "x", name: "x", from: "2026-01-01" };
+  for (const [k, v] of Object.entries(isRow(stored) ? stored : {})) {
+    if (v === undefined || v === null) continue;
+    if (same(was[k], out[k])) out[k] = v;
+    else if (k === "plans" || k === "pauses") {
+      if (!Array.isArray(v)) throw lost(`The ${k === "plans" ? "plans" : "breaks"} of “${before.name}”`);
+      out[k] = [...(out[k] as unknown[]), ...v.filter((x) => (k === "plans" ? !isRow(x) : !readHabit({ ...known, pauses: [x] })?.pauses.length))];
+    }
+  }
+  return out;
+}
+/** A year as it is written over what is stored: days in it that cannot be read stay. */
+export function yearOver(stored: unknown, next: YearPage): Row {
+  const was = readPage(stored), kept = isRow(stored) ? stored : {}, { skipped } = kept, days = isRow(kept.days) ? kept.days : {}, odd = skipped !== undefined && skipped !== null && !Array.isArray(skipped);
+  if (odd && !same(was.skipped, next.skipped)) throw lost("The days you skipped this year");
+  return {
+    ...kept, v: 1, days: { ...Object.fromEntries(Object.entries(days).filter(([k]) => !Object.hasOwn(was.days, k))), ...next.days },
+    skipped: odd ? skipped : [...next.skipped, ...(Array.isArray(skipped) ? skipped : []).filter((k) => !was.skipped.includes(k))],
+  };
+}
+
 /** A year that is about to be written. One that cannot be read is left as it is: writing it would lose every tick in it. */
 export function pageToChange(stored: unknown): YearPage {
   const days = (stored as { days?: unknown } | undefined)?.days;
-  if (stored !== undefined && stored !== null && (typeof days !== "object" || days === null || Array.isArray(days))) throw conflict("The ticks of this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
+  if (stored !== undefined && stored !== null && (typeof days !== "object" || days === null || Array.isArray(days))) throw lost("The ticks of this year");
   return readPage(stored);
 }
 
@@ -84,7 +113,7 @@ export function pageToChange(stored: unknown): YearPage {
 export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (was: Mark) => Mark): Promise<{ was: Mark; now: Mark }> {
   return change(ctx, ticksKey(h.id, yearOf(day)), (stored) => {
     const page = pageToChange(stored), was = markIn(page, day), now = next(was);
-    return { store: now.n === was.n && now.skip === was.skip ? stored : withMark(page, day, now), answer: { was, now } };
+    return { store: now.n === was.n && now.skip === was.skip ? stored : yearOver(stored, withMark(page, day, now)), answer: { was, now } };
   });
 }
 
@@ -152,7 +181,8 @@ export async function removeHabit(ctx: WorkerCtx, h: Habit, now: number): Promis
     checks: { [habitKey(h.id)]: slot(stored) }, entries: { [`${GONE}${h.id}`]: { v: 1, at: now, habit: stored } }, deleteKeys: [habitKey(h.id)],
   });
   if (!r.swapped) throw conflict(`${h.name} just changed. Try again.`);
-  const old = (await getPrefix(ctx, GONE)).filter((e) => !(Number((e.value as { at?: unknown } | null)?.at) > now - KEEP_DELETED_MS));
+  // One that does not say when it went cannot be read: it stays, and its ticks with it.
+  const old = (await getPrefix(ctx, GONE)).filter((e) => Number((e.value as { at?: unknown } | null)?.at) <= now - KEEP_DELETED_MS);
   for (const e of old) {
     const { keys } = await kv<{ keys: string[] }>(ctx, "list", { prefix: `${TICKS}${e.key.slice(GONE.length)}:` });
     await kv(ctx, "deleteMany", { keys: [e.key, ...keys] });

@@ -1,5 +1,6 @@
 // The block of properties many Markdown files begin with (YAML between two `---` lines), read as far as people use it: plain
 // values and simple lists. It is never run or resolved: no anchors, no types. What is not understood is kept as it was written. Pure.
+import { dayOrder, readDay } from "@mini/bring/day";
 
 export interface FrontMatter {
   title?: string;
@@ -36,10 +37,15 @@ function listOf(raw: string): string[] | null {
   return parts.map(unquote).map((s) => s.trim()).filter(Boolean);
 }
 
-/** A date or a time as files write them. A day alone is that day here, not in Greenwich. */
+/** A date or a time as files write them. A day alone is that day here, not in Greenwich. 04/03/2026 fits two days, so it is not one; 04.03.2026 is 4 March. */
 export function timeOf(raw: string | undefined): number | undefined {
   const v = raw?.trim() ?? "";
   if (!/\d{4}/.test(v) || v.length > 60) return undefined;
+  const numbers = /^\d{1,2}([-/.])\d{1,2}\1\d{4}(?:[ ,T]+(\d.*))?$/.exec(v);
+  if (numbers) {
+    const { dayFirst, unclear } = dayOrder([v]), day = unclear === undefined ? readDay(v, dayFirst ?? true) : null, on = day ? Date.parse(`${day.replaceAll("-", "/")} ${numbers[2] ?? "00:00"}`) : Number.NaN;
+    return Number.isFinite(on) && on > 0 ? on : undefined;
+  }
   const at = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00` : v.replace(/^(\d{4}-\d{2}-\d{2}) +(\d)/, "$1T$2").replace(/ at /i, " "));
   return Number.isFinite(at) && at > 0 ? at : undefined;
 }

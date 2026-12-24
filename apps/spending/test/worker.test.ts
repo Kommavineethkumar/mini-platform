@@ -78,7 +78,7 @@ describe("adding", () => {
   });
   it.each([
     [{}, "Give text like “12.50 lunch”, or an amount."],
-    [{ text: "lunch" }, "Start with the amount, like 12.50 lunch."],
+    [{ text: "lunch" }, "Start with the amount, like 600 lunch."],
     [{ text: 5 }, "text must be text, like “12.50 lunch”."],
     [{ amount: -5 }, "amount must be a number above 0, like 12.5. For a refund, keep it above 0 and set moneyBack."],
     [{ amount: "5" }, "amount must be a number above 0, like 12.5. For a refund, keep it above 0 and set moneyBack."],
@@ -491,7 +491,7 @@ describe("the launcher and the widget", () => {
     const empty = await run("spending.widget.month.v1", {});
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty.empty?.text).toBe("Nothing written down in December yet.");
-    expect(empty.add).toMatchObject({ field: "text", placeholder: "12.50 lunch" });
+    expect(empty.add).toMatchObject({ field: "text", placeholder: "600 lunch" });
     await host.run(worker, empty.add?.id ?? "", { [empty.add?.field ?? ""]: "12 coffee" });
     const typed = await run("spending.widget.month.v1", {});
     expect(typed).toMatchObject({ value: "₹12", add: { id: "spending.add.v1" }, glance: { text: "1 entry today" } });

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.45.2",
+  "version": "1.45.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1801,7 +1801,7 @@
     {
       "id": "platform.reminder.set.v1",
       "title": "Set a reminder",
-      "description": "Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). One for a moment can come again every month or year (repeats). Give one of at, inMinutes, every and daily. Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.",
+      "description": "Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). One for a moment can come again every month or year (repeats). Use this when they say “remind me tomorrow”, “in an hour” or “every Monday”. Give one of at, inMinutes, every and daily. Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.",
       "input": {
         "type": "object",
         "properties": {

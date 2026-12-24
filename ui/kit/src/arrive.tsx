@@ -6,19 +6,13 @@
 import type { JSX, RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { motionLevel } from "./motion";
+import { toMs } from "./ms";
 import { FEEDBACK_MS } from "./pending";
 
 const FALLBACK_MS = 170;
 /** More new elements than this beside a skeleton is a long flat list; one fade each would cost more than it explains. */
 const MANY = 24;
 const now = () => (typeof performance === "undefined" ? Date.now() : performance.now());
-
-function toMs(raw: string, fallback: number): number {
-  const m = /^([\d.]+)(ms|s)$/.exec(raw.trim());
-  if (!m) return fallback;
-  const n = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
-  return Number.isFinite(n) ? n : fallback;
-}
 
 /** Fade `el` in once, in place. Leaves alone what already has an entrance of its own (a Banner, an empty state). */
 export function arrive(el: HTMLElement): Animation | null {
