@@ -152,11 +152,13 @@ describe("what was kept goes along", () => {
     expect(movePin(crowded, "old.pdf", "new.pdf", "")).toBeNull();
   });
   it("says it in one line, by names a person can tell apart", () => {
-    const none = { excerpts: 0, pin: false, page: 0 };
+    const none = { excerpts: 0, pin: false, page: 0, bookmarks: 0 };
     expect(carriedLine({ ...none, excerpts: 12 }, "a/quay-old.pdf", "a/quay.pdf")).toBe("Your 12 excerpts from quay-old.pdf are here now.");
     expect(carriedLine({ ...none, excerpts: 1 }, "in/quay.pdf", "done/quay.pdf")).toBe("Your excerpt from in/quay.pdf is here now.");
     expect(carriedLine({ ...none, pin: true, page: 3 }, "a.pdf", "b.pdf")).toBe("Your pin and your places from a.pdf are here now.");
     expect(carriedLine({ ...none, page: 3 }, "a.pdf", "b.pdf")).toBe("Back at page 3, where you were in a.pdf.");
+    expect(carriedLine({ ...none, bookmarks: 1, page: 3 }, "a.pdf", "b.pdf")).toBe("Your bookmark from a.pdf is here now.");
+    expect(carriedLine({ ...none, bookmarks: 2 }, "a.pdf", "b.pdf")).toBe("Your 2 bookmarks from a.pdf are here now.");
     expect(carriedLine({ ...none, page: 1 }, "a.pdf", "b.pdf")).toBe("");
     expect(renamedLine("a.pdf", "b.pdf")).toBe("This PDF was renamed. It is b.pdf now.");
     expect(renamedLine("a.pdf", "x/y/a.pdf")).toBe("This PDF was moved. It is in x/y now.");

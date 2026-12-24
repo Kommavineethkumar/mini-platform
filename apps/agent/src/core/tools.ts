@@ -98,7 +98,8 @@ export function actionNamespace(a: ActionInfo): string {
   return a.id.split(".", 1)[0] || a.appId;
 }
 
-export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<string>, activeNamespaces: Set<string>): string {
+/** `canvas`: how this run draws on Canvas (`drawHint`), said beside an app whose own tools only read. */
+export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<string>, activeNamespaces: Set<string>, canvas = ""): string {
   const counts = new Map<string, number>();
   const previouslyUsed = new Set<string>();
   for (const a of actions) {
@@ -110,7 +111,7 @@ export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<str
   if (!groups.length) return "";
   const shown = groups.map(([name, count]) => `${name} (${count})`);
   const hint = counts.has("platform") ? ` ${PLATFORM_NAMESPACE_HINT}` : "";
-  return `Additional tool namespaces: ${shown.join(", ")}. Call activate_tools with namespace names to load their schemas.${hint}`;
+  return `Additional tool namespaces: ${shown.join(", ")}. Call activate_tools with namespace names to load their schemas.${hint}${canvas && counts.has("canvas") ? ` ${canvas}` : ""}`;
 }
 
 /** Build the initially active subset of `allTools` when progressive tool discovery is enabled. */

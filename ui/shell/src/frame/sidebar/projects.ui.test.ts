@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { labProjects } from "../../state/labSignals";
-import { addToProject, currentProject, enterProject, envSheet, expectMade, leaveProject, newProject, openEnvSheet, projectPick, projects, projectsKey, projectsLocked, projectsState, saveEnvironment } from "../../state/projectsStore";
+import { addToProject, currentProject, enterProject, envSheet, expectMade, leaveProject, newProject, openEnvSheet, pairSheet, pairUp, projectPick, projects, projectsKey, projectsLocked, projectsState, saveEnvironment } from "../../state/projectsStore";
 import { emptyProjects } from "../../state/projects";
 import { presenting } from "../../state/audience";
 import { apps, boot, contexts, focusedId, layout, toasts } from "../../state/store";
@@ -15,6 +15,7 @@ import { paletteCommands, runCommand } from "../commands";
 import { Sidebar } from "../Sidebar";
 import { sidebarCommand } from "./commands";
 import { ProjectPickMount } from "./ProjectPanels";
+import { ProjectAsksMount } from "./ProjectAsks";
 import { EnvironmentSheetMount } from "./ProjectEnvironment";
 import { sbDrag, sbDragAll } from "./dnd";
 import { api } from "../../api/client";
@@ -47,7 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => render(null, root)); root.remove();
-  projectPick.value = null; envSheet.value = null; labProjects.value = false; presenting.value = false; toasts.value = []; sbDrag.value = null; sbDragAll.value = [];
+  projectPick.value = null; envSheet.value = null; pairSheet.value = null; labProjects.value = false; presenting.value = false; toasts.value = []; sbDrag.value = null; sbDragAll.value = [];
   sidebarEntries.value = []; contexts.value = null; vi.unstubAllGlobals(); vi.clearAllMocks();
 });
 
@@ -152,6 +153,26 @@ describe("in a project", () => {
     draw();
     expect(rows(".pj-list")).toEqual(["An item"]);
     expect(root.querySelector(".pj-list")?.innerHTML).not.toContain("Note n");
+  });
+
+  it("lists the projects it may ask, and takes a yes back", () => {
+    newProject([note("n")], { name: "Budget" });
+    newProject([tab("a")], { name: "Trip", enter: true });
+    act(() => render(h("div", {}, h(Sidebar, {} as never), h(ProjectAsksMount, {})), root));
+    const item = () => [...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.startsWith("Can ask"));
+    press($('[aria-label="More for Trip"]'));
+    expect(item()).toBeUndefined();
+    const id = (name: string) => projects.value.find((p) => p.name === name)?.id ?? "";
+    act(() => { pairUp(id("Trip"), id("Budget"), true); });
+    expect(item()?.textContent).toBe("Can ask 1 project…");
+    press(item());
+    act(() => { presenting.value = true; });
+    expect($(".pj-pairs")).toBeNull();
+    act(() => { presenting.value = false; });
+    press($('[aria-label="Stop Trip and Budget asking each other"]'));
+    expect($(".pj-pairs")).toBeNull();
+    expect(localStorage.getItem(projectsKey("local:w1"))).not.toContain("asks");
+    expect(projects.value).toHaveLength(2);
   });
 
   it("taking out and deleting close nothing, and can be undone", () => {
@@ -352,7 +373,8 @@ describe("the environment of a project", () => {
     expect(button("New terminal")).toBeUndefined();
     expect(button("New note")).toBeDefined();
     press(button("New chat"));
-    const view = layout.value.items.find((i) => i.appId === AGENT) as { params?: { attachments?: { title: string; text: string }[]; prefill?: string } } | undefined;
+    const view = layout.value.items.find((i) => i.appId === AGENT) as { params?: { attachments?: { title: string; text: string }[]; prefill?: string; source?: string } } | undefined;
+    expect(view?.params?.source).toBe("project");
     expect(view?.params?.attachments).toHaveLength(1);
     expect(view?.params?.attachments?.[0]?.text).toContain("How to work here: Name the source.");
     expect(view?.params?.prefill).toBeUndefined();

@@ -1079,7 +1079,7 @@ export function Panes() {
             <div class={`zone xz${xh("dock")}`} data-drop="dock" aria-hidden="true"
               style={dock ? { ...dockStyle, zIndex: 48 } : { gridColumn: "1 / -1", gridRow: 1, alignSelf: "end", height: "24%", margin: 0, zIndex: 48 }}>Bottom dock</div>
           )}
-          {takes(dock) && <div class={`zone xz take${xh("take:dock")}`} data-drop="take:dock" aria-hidden="true" style={{ ...dockStyle, zIndex: 49 }}><TakeWords into={pageTakers.value.get(dock.id)} /></div>}
+          {takes(dock) && <div class={`zone xz take${xh("take:dock")}`} data-drop="take:dock" aria-hidden="true" style={{ ...dockStyle, zIndex: 49 /* style-ok: one above the dock zones it lies on (48) */ }}><TakeWords into={pageTakers.value.get(dock.id)} /></div>}
           <div class={`tear-rim${xh("tear")}`} aria-hidden="true">
             {rims.map((r) => <i key={r} data-rim={r} data-drop="tear" />)}
           </div>

@@ -186,6 +186,9 @@ describe("when it cannot be changed", () => {
     expect(has("Add a subscription")).toBe(false);
     await press("Keep or cancel Hosting");
     for (const no of ["I use it", "Keep it", "More for Hosting"]) expect(has(no)).toBe(false);
+    // A viewer without bills of their own can still be reminded.
+    await press("Remind me in the morning");
+    expect(text()).toContain("also for a team subscription you look after");
   });
   it("shows the last list while offline", async () => {
     team.put("u1", "s:1", hosting);
@@ -227,6 +230,12 @@ describe("a teammate's link", () => {
     expect(text()).toContain("Everyone in Studio sees this page.");
     await does(() => shell.open?.("s:9"));
     expect(text()).toContain("That subscription is no longer on the team's list.");
+  });
+  it("opens one chosen in the launcher or the widget", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount();
+    await does(() => shell.listeners.get("params")?.forEach((fn) => { fn({ shared: "s:1" }); }));
+    expect(text()).toContain("Everyone in Studio sees this page.");
   });
   it("says that it belongs to a team when there is none", async () => {
     await mount(team.scope("owner", "personal"));

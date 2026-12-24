@@ -31,13 +31,15 @@ import { blockSaid } from "./taskBlocks";
 import { goesBy } from "./findTime";
 import { ShareFreeDialog } from "./ShareFreeDialog";
 import type { OnlyMeRead } from "./shareFree";
-import { ImportDialog } from "./ImportDialog";
 import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDialog";
 import { WeekWentDialog } from "./WeekWentDialog";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
+import { CalendarImport, TAKE_BACK } from "./CalendarImport";
+import { ExportDialog } from "./ExportDialog";
+import { isPast } from "./calendarPlan";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
-import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
+import { ICS_MIME, toIcs } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
 import { AskTimesDialog, WhichTimeDialog, WhichTimeLine, useWhichTime } from "./WhichTimeView";
@@ -76,8 +78,11 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { RecipeThis } from "./RecipeThis";
-import { TakeNotes } from "./TakeNotes";
-import { meetingFacts, meetingId } from "./meetingNotes";
+import { StripNotes, TakeNotes } from "./TakeNotes";
+import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
+import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
+import { bindNoter, type Noter } from "./aroundPress";
+import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
@@ -88,8 +93,6 @@ type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
 type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
-/** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
-type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
 /** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question. */
 type Open = NewEvent | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
@@ -267,6 +270,7 @@ export function App() {
   const undos = useRef(new UndoStack<Room>());
   const restTimer = useRef<number>();
   const undoLast = useRef<(() => void) | null>(null);
+  const importBack = useRef<(() => void) | null>(null);
   const [onlyThis, setOnlyThis] = useState<OnlyThis | null>(null);
   const onlyTimer = useRef<number>();
   useEffect(() => () => window.clearTimeout(onlyTimer.current), []);
@@ -301,7 +305,8 @@ export function App() {
     if (view === "agenda") searchRegion.current?.querySelector("input")?.focus();
   }, [view]);
   const [open, setOpen] = useState<Open | null>(null);
-  const [importReview, setImportReview] = useState<ImportReview | null>(null);
+  /** The import window, or the export's question, is open. */
+  const [moving, setMoving] = useState<"import" | "export" | null>(null);
   /** "Share when you are free" (Labs): its panel is open. */
   const [sharing, setSharing] = useState(false);
   /** "Repeat a week" (Labs): its dialog is open. */
@@ -310,7 +315,6 @@ export function App() {
   const [wentOpen, setWentOpen] = useState(false);
   /** "Everyone's day" (Labs): Day has a column for each person. */
   const [together, setTogether] = useState(false);
-  const filePicker = useRef<HTMLInputElement>(null);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
   const [weekStart] = useState(localeWeekStart);
@@ -369,6 +373,7 @@ export function App() {
       room.subscribe("access", () => retire(!room.capabilities.canRead, !room.capabilities.canRead || room.readOnly)),
       room.subscribe("change", ({ removed }) => retire(!!watch.review && removed.includes(watch.review.id),
         !!watch.edit && removed.includes(watch.edit.id))),
+      room.subscribe("refused", ({ message }) => setNotice(message)),
       // A pending overlay can mask a remote deletion; never trust equality after our queued draft is refused.
       room.subscribe("conflict", ({ id }) => retire(false, watch.edit?.id === id)),
       c.onScope(s => {
@@ -396,7 +401,7 @@ export function App() {
       setPrivateRoom(null);
       setGathered(null);
       setOpen(null);
-      setImportReview(null);
+      setMoving(null);
       setSharing(false);
       setRepeating(false);
       setWentOpen(false);
@@ -779,6 +784,13 @@ export function App() {
     bindJoiner((id) => (joiner.current ? joiner.current(id) : Promise.resolve(null)));
     return () => bindJoiner(null);
   }, []);
+  // The Notes button on the reminder card (aroundPress.ts): bound the same way.
+  const noter = useRef<Noter | null>(null);
+  noter.current = null;
+  useEffect(() => {
+    bindNoter((press) => (noter.current ? noter.current(press) : Promise.resolve(null)));
+    return () => bindNoter(null);
+  }, []);
   // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
   const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
   useEffect(() => {
@@ -798,7 +810,9 @@ export function App() {
     let off: (() => void) | undefined;
     try {
       off = mini.on("command", ({ name, args }) => {
-        if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) undoLast.current?.();
+        const action = name === "toast.action" ? (args as { action?: unknown } | undefined)?.action : undefined;
+        if (action === UNDO) undoLast.current?.();
+        else if (action === TAKE_BACK) importBack.current?.();
       });
     } catch { /* not hosted yet */ }
     return () => { off?.(); window.clearTimeout(restTimer.current); };
@@ -848,7 +862,7 @@ export function App() {
   // The open event as one of the team's shared items (sharedEvent.ts): only one that is on the shared schedule, by its title there.
   const openShared = shared && open?.mode === "edit" && !open.reviewed.private && ownsOverlayRoom() ? stored.find((s) => !s.private && s.id === open.reviewed.id) : undefined;
   useSharedEvent(openShared ? { key: openShared.id, title: openShared.value.title } : null, {
-    ready: !!room && rs.status !== "loading", busy: !!open || !!importReview || sharing,
+    ready: !!room && rs.status !== "loading", busy: !!open || !!moving || sharing,
     onWait: (key) => {
       const title = shared && stored.find((s) => !s.private && s.id === key)?.value.title;
       if (!title) return;
@@ -922,7 +936,7 @@ export function App() {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
-  onShortcut.current = open || importReview || sharing || (repeating && repeatShown) || wentOpen ? null : (s) => {
+  onShortcut.current = open || moving || sharing || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
     else if (s === "undo") undoLast.current?.();
@@ -1342,6 +1356,17 @@ export function App() {
     });
   };
 
+  noter.current = async ({ id, onlyMe, day }) => {
+    const source = roomFor(onlyMe);
+    if (!source || (onlyMe ? ps : rs).status === "loading") return null;
+    const s = stored.find((e) => e.private === onlyMe && e.id === id), meeting = s && meetingId(id, onlyMe, s.value, day);
+    if (!s || !meeting) return { message: "This event is not on your schedule any more." };
+    const place = scheduleContext();
+    const facts = () => (scheduleContext() === place ? meetingFacts(meeting, source.get(id)?.value ?? s.value, day, me, hour12) : null);
+    const answer = await notesOf(notesClient, meeting, facts, mini.context?.workspace);
+    return scheduleContext() === place ? answer : { message: "Schedule changed while the notes were opening. Try again." };
+  };
+
   const openItem = (it: OverlayItem) => {
     if (!ownsOverlayRoom()) return;
     setNotice(null);
@@ -1493,46 +1518,14 @@ export function App() {
   // in a shared schedule the events become Only me events, in a personal one they join the schedule (already theirs alone).
   const importTo: "private" | "own" | null = privateRoom !== null ? (ps.readOnly ? null : "private") : scope.kind === "personal" && !rs.readOnly ? "own" : null;
   const canExport = stored.length > 0;
-  const exportEvents = () => {
-    setNotice(null); setInfo(null);
+  const exportEvents = (fromToday: boolean) => {
+    setNotice(null); setInfo(null); setMoving(null);
+    const going = fromToday ? stored.filter((s) => !isPast(s.value, todayStart)) : stored;
     const name = `schedule-${dayKey(Date.now())}.ics`;
-    const text = toIcs(stored.map((s) => ({ id: s.id, value: s.value })), { now: Date.now() });
+    const text = toIcs(going.map((s) => ({ id: s.id, value: s.value })), { now: Date.now() });
     if (!downloadText(name, text, ICS_MIME)) { setNotice("Schedule could not save a file here."); return; }
-    const mine = scope.kind !== "personal" && stored.some((s) => s.private);
-    setInfo(`Exported ${eventsSaid(stored.length)} to ${name}.${mine ? " The file includes your Only me events." : ""}`);
-  };
-  const readCalendarFile = async (file: File) => {
-    setNotice(null); setInfo(null);
-    const target = importTo ? roomFor(importTo === "private") : null;
-    if (!importTo || !target) { setNotice("Events cannot be imported here right now."); return; }
-    // The size is checked before the file is read at all.
-    if (file.size > ICS_LIMITS.bytes) { setNotice(`This file is too large to import. The limit is ${ICS_LIMITS.bytes / (1024 * 1024)} MB.`); return; }
-    let text: string;
-    try { text = await file.text(); } catch { setNotice("The file could not be read."); return; }
-    if (roomFor(importTo === "private") !== target) return;
-    const read = parseIcs(text, { host: me });
-    if ("problem" in read) { setNotice(read.problem); return; }
-    setImportReview({ fileName: file.name.slice(0, 120), read, target, private: importTo === "private", plan: planImport(read.events, (id) => target.get(id)?.value) });
-  };
-  const runImport = async (review: ImportReview) => {
-    const total = review.plan.add.length;
-    let failure: unknown;
-    if (roomFor(review.private) !== review.target) failure = new Error("This schedule changed. Choose the file again.");
-    else {
-      // Create only (`ifSeq: 0`): an event that appeared here since the file was read is not overwritten.
-      try { await review.target.batch(review.plan.add.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 }))); }
-      catch (e) { failure = e; }
-    }
-    if (roomFor(review.private) !== review.target) return;
-    // What is in the schedule now is what was imported, whatever the reply said.
-    const done = review.plan.add.filter((e) => review.target.get(e.id) !== undefined).length;
-    setImportReview(null);
-    if (failure !== undefined || done < total) {
-      setNotice(`${done} of ${eventsSaid(total)} ${done === 1 ? "was" : "were"} imported. ${failure !== undefined ? `The rest could not be saved: ${explain(failure)}` : "The rest could not be saved."}`);
-      return;
-    }
-    const left = review.read.skipped.length + review.plan.same + review.plan.changed.length;
-    setInfo(`Imported ${eventsSaid(done)}${review.private ? " as Only me events" : ""}.${left > 0 ? ` ${left} in the file ${left === 1 ? "was" : "were"} left out.` : ""}`);
+    const mine = scope.kind !== "personal" && going.some((s) => s.private);
+    setInfo(`Exported ${eventsSaid(going.length)} to ${name}.${mine ? " The file includes your Only me events." : ""}`);
   };
   // The choice is made where an Only me event is; here it can always be found again, and one press takes back everything.
   const sharesBusy = busy.on || busy.elsewhere;
@@ -1600,14 +1593,22 @@ export function App() {
     return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now) };
   };
 
-  /** "Take notes" on the event that is open: its own occurrence, from the event as it is stored. */
-  const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
+  /** The notes of one occurrence, from the event as it is stored. */
+  const notesUse = (s: Stored, day: string): MeetingNotesUse | undefined => {
     const meeting = meetingId(s.id, s.private, s.value, day), source = s.private ? privateRoom : room;
-    if (!meeting) return undefined;
-    return (changed) => <TakeNotes meeting={meeting} changed={changed} shared={!s.private && scope.kind !== "personal"}
-      current={() => roomFor(s.private) === source}
-      facts={() => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12)}
-      also={(alone) => <RecipeThis alone={alone} id={meeting.key} title={s.value.title} onlyMe={s.private || scope.kind === "personal"} />} />;
+    return meeting ? { meeting, current: () => roomFor(s.private) === source, facts: () => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12) } : undefined;
+  };
+  /** "Take notes" on the event that is open. */
+  const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
+    const use = notesUse(s, day);
+    return use && ((changed) => <TakeNotes {...use} changed={changed} shared={!s.private && scope.kind !== "personal"}
+      also={(alone) => <RecipeThis alone={alone} id={use.meeting.key} title={s.value.title} onlyMe={s.private || scope.kind === "personal"} />} />);
+  };
+  /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
+  const stripActs = (o: Occurrence) => {
+    const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
+    const s = offersNotes(o) && stored.find((e) => e.private === o.private && e.id === o.eventId), use = s ? notesUse(s, o.day) : undefined;
+    return use ? <StripNotes key={use.meeting.key} title={o.value.title} join={toJoin} {...use} /> : toJoin && <span class="card-acts">{toJoin}</span>;
   };
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   // Without it the form still says when someone on the event shares that they are busy then.
@@ -1706,8 +1707,8 @@ export function App() {
           </>}
           {(canExport || importTo !== null) && <>
             {(offered.length > 0 || portfolio.applies) && <MenuSep />}
-            {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
-            {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
+            {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
+            {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
           </>}
           {(offersBusy || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
@@ -1721,9 +1722,6 @@ export function App() {
           </>}
         </Popover>
       )}
-
-      {importTo !== null && <input ref={filePicker} class="sr-only" type="file" accept=".ics,text/calendar" aria-hidden="true" tabIndex={-1}
-        onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void readCalendarFile(file); }} />}
 
       {portfolio.controls}
 
@@ -1756,8 +1754,7 @@ export function App() {
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
-                  <span class="grow" />
-                  {(v.link || v.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
+                  {stripActs(o)}
                 </div>
               </article>
             );
@@ -1935,10 +1932,9 @@ export function App() {
           answers={replies.state === "off" ? "none" : replies.state === "failed" ? "missing" : replies.state === "opening" ? "opening" : "read"}
           declined={(o) => whoOf(o)?.mine?.answer === "no"} offline={rs.status === "offline"} now={now} hour12={hour12} onClose={() => setWentOpen(false)} />
       )}
-      {importReview && (
-        <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private} othersSeeBusy={busyShown}
-          onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />
-      )}
+      <CalendarImport open={moving === "import"} onClose={() => setMoving(null)} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack}
+        held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
+      {moving === "export" && <ExportDialog all={stored.length} coming={stored.filter((s) => !isPast(s.value, todayStart)).length} onExport={exportEvents} onClose={() => setMoving(null)} />}
       {open?.mode === "line" && labs.typeEvent && (
         <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}
           asOpened={(draft, exact) => early(draft, exact).draft}

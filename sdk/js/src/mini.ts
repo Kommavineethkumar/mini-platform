@@ -49,6 +49,7 @@ import { installSwipeWatch } from "./swipes";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
+import { watchThrown } from "./thrown";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
 import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
@@ -225,6 +226,7 @@ function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
 }
 
 export function createMini(envOverride?: Partial<MiniEnv>) {
+  if (!envOverride && typeof window !== "undefined") watchThrown(window); // before the app's code: what it throws later can be said
   nameShiftTab(); // an app without the kit, too: Shift+Tab is "Tab" for every key listener it adds after this
   let env: MiniEnv | null = envOverride && envOverride.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
   const getEnv = (): MiniEnv => (env ??= { ...defaultEnv(), ...envOverride } as MiniEnv);
