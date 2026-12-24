@@ -2307,6 +2307,17 @@
     {
       "id": "notify",
       "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Show the time you set aside for a chore in Schedule",
+      "actions": [
+        "schedule.about.list.v1"
+      ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Schedule when you set time aside for a chore"
     }
   ],
   "provides": [

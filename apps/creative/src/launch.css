@@ -37,7 +37,7 @@
 .creative-app .launch-pitch { margin: 0; color: var(--ink2); font-size: var(--fs-body); overflow-wrap: anywhere; }
 .creative-app .launch-credits { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: var(--sp-1); }
 .creative-app .launch-faces { display: flex; margin: 0; padding: 0; list-style: none; }
-.creative-app .launch-face { display: grid; place-items: center; width: 24px; height: 24px; margin-inline-start: calc(-1 * var(--sp-15)); border: 2px solid var(--c-card-c, var(--raised)); border-radius: var(--r-round); background: var(--peer, var(--fill2)); color: var(--on-peer, var(--ground)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); animation: creative-launch-face var(--dur-enter) var(--ease-pop) both; animation-delay: calc(var(--dur-enter) + var(--i, 0) * var(--t-stagger) * 3); }
+.creative-app .launch-face { display: grid; place-items: center; width: 24px; height: 24px; margin-inline-start: calc(-1 * var(--sp-15)); border: 2px solid var(--raised); border-radius: var(--r-round); background: var(--peer, var(--fill2)); color: var(--on-peer, var(--ground)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); animation: creative-launch-face var(--dur-enter) var(--ease-pop) both; animation-delay: calc(var(--dur-enter) + var(--i, 0) * var(--t-stagger) * 3); }
 .creative-app .launch-face:first-child { margin-inline-start: 0; }
 .creative-app .launch-face.me { box-shadow: 0 0 0 1px var(--ink); }
 .creative-app .launch-face.more { background: var(--fill2); color: var(--ink2); }
