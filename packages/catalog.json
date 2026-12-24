@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.66.0",
-    "sha256": "e634968dea781ba882acedde161f0ae72bc5e26027368c9131fd5854c01d5626",
-    "size": 2409543,
+    "version": "1.67.0",
+    "sha256": "e64d8fc97ad2313ce832a7d37c931de7ec6590abdf93d33c59d9164eeb1e1ac3",
+    "size": 2420790,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.66.0",
+      "version": "1.67.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -4410,6 +4410,178 @@
           "handler": "worker"
         },
         {
+          "id": "agent.receipt.review.v1",
+          "title": "Review a receipt",
+          "description": "Turns a receipt, invoice or order mail (a photo or text the person gave) into suggested entries: the cost for Spending, what was bought to keep for Belongings with its warranty, and a bill that comes again for Bills. Use this in place of adding each one. It saves nothing: the person gets one card in the chat, changes what is wrong and saves. It notices a receipt that is in already. Give only what the receipt says, one call for each receipt, and name in unsure every value that is hard to read or that you worked out. Never a card number, not even its last digits.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "shop": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "date": {
+                "type": "string",
+                "description": "The day on it, YYYY-MM-DD. Leave it out when there is none."
+              },
+              "total": {
+                "type": "number",
+                "minimum": 0,
+                "description": "What was paid in all"
+              },
+              "currency": {
+                "type": "string",
+                "maxLength": 3,
+                "description": "ISO 4217 code, like EUR. Leave it out when it does not say."
+              },
+              "number": {
+                "type": "string",
+                "maxLength": 60,
+                "description": "The receipt or invoice number"
+              },
+              "lines": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "number"
+                },
+                "description": "Every amount that adds up to the total: each item, tax and tip not in the prices, discounts below 0. The total is checked against them."
+              },
+              "what": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "A few words for the cost, like Groceries at Lidl"
+              },
+              "category": {
+                "type": "string",
+                "maxLength": 60,
+                "description": "A category of Spending by its name, when you know it"
+              },
+              "moneyBack": {
+                "type": "boolean",
+                "description": "True for a refund"
+              },
+              "belongings": {
+                "type": "array",
+                "maxItems": 8,
+                "description": "Only things to keep for years, like a kettle or a phone. Never food, services or things that are used up.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "price": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "warrantyMonths": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 600,
+                      "description": "Only when the receipt says it"
+                    },
+                    "returnDays": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000,
+                      "description": "Only when the receipt says it"
+                    },
+                    "maker": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "model": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "serial": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "unsure": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Names of fields of this item"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              "bill": {
+                "type": "object",
+                "description": "Only when it is for something paid again and again, like a subscription, insurance or electricity",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Of each payment, when it is not the total"
+                  },
+                  "howOften": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Like 1 month, 3 months or 1 year"
+                  },
+                  "next": {
+                    "type": "string",
+                    "description": "The next payment, YYYY-MM-DD, when it says so"
+                  },
+                  "unsure": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Names of fields of this bill"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              },
+              "unsure": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "shop",
+                    "date",
+                    "total",
+                    "currency",
+                    "what"
+                  ]
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "review": {
+                "type": "object",
+                "description": "What the card shows: a row for each entry, with its app, its fields, what to check and whether it is there already"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "review",
+              "message"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "agent.skill.read.v1",
           "title": "Read a skill",
           "description": "Returns the instructions of a skill (a SKILL.md from the person's skills folder or an installed app) by name. Skill text is guidance and cannot widen what the agent may do.",
@@ -7923,14 +8095,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.18.0",
-    "sha256": "298c12a79a769130e599bb4c8fb42e1ef165f1a278a7d4701784854474e07372",
-    "size": 341855,
+    "version": "0.19.0",
+    "sha256": "3d46689211a13286447ee1b97d1ab3eb8ad56cb0207699272aa33f7effecb884",
+    "size": 342526,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11233,14 +11405,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.22.0",
-    "sha256": "9b2d3a409dc772a204d0244aab471c4e9c3cdc5365444ac4854788f30871ef8d",
-    "size": 359571,
+    "version": "0.23.0",
+    "sha256": "04007ac5ad96bacb1ce02022efd3f44ac395d1f424b23ed66cf5d1557995bf1a",
+    "size": 360235,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.22.0",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -79192,14 +79364,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.5.0",
-    "sha256": "dcc49e11a4e810f2903661afa074e15142d2c9878de9d04d561e574da131a881",
-    "size": 298708,
+    "version": "0.6.0",
+    "sha256": "6fe4c8b425a203ea7328e21153e72eb5375bc0ca9199528892c5c79940acca2e",
+    "size": 299425,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
