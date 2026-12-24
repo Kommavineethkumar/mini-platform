@@ -281,3 +281,22 @@ export function formatReferences(list: readonly CiteDetails[], style: CiteStyle,
     return bibtex(d, key);
   });
 }
+
+const TITLE_WORDS = 6;
+/** The first words of a title, enough to find it in a list. */
+const shortTitle = (title: string): string => { const w = title.split(/\s+/).filter(Boolean); return w.length > TITLE_WORDS ? `${w.slice(0, TITLE_WORDS).join(" ").replace(/[,;:.]+$/, "")}…` : w.join(" "); };
+
+/**
+ * What stands in brackets after a quote, without the brackets: "Lee & Kim, 2020, p. 3". It leads to the entry `formatReferences`
+ * writes, so a work with no author is named by its title. `title`: name it too, for two works that would read the same.
+ * BibTeX has no such form; it reads as APA here.
+ */
+export function formatInText(d: CiteDetails, style: CiteStyle, { title = false }: { title?: boolean } = {}): string {
+  const names = (d.authors ?? []).map((a) => nameParts(a)?.family ?? a), named = `“${shortTitle(d.title ?? UNTITLED)}”`, year = yearOf(d), many = style === "chicago" ? 3 : 2;
+  const who = !names.length ? named : names.length > many ? `${names[0]} et al.` : names.length === 2 ? `${names[0]} ${style === "mla" || style === "chicago" ? "and" : "&"} ${names[1]}` : andList(names, "and");
+  const more = title && names.length ? named : "", page = d.page ? `${d.page}${d.pageTo ? `–${d.pageTo}` : ""}` : "";
+  if (style === "mla") return [[who, more].filter(Boolean).join(", "), page].filter(Boolean).join(" ");
+  const when = year || (names.length ? "n.d." : "");
+  if (style === "chicago") return [[who, when].filter(Boolean).join(" "), more, page].filter(Boolean).join(", ");
+  return [who, when, more, pagesOf(d)].filter(Boolean).join(", ");
+}
