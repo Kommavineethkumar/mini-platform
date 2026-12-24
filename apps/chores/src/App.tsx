@@ -215,7 +215,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
       {dialogs}
       {stack}
     </>}>
-      {!list ? (error ? <ErrorNote error={error} /> : <div aria-hidden="true" class="ch-wait"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+      {!list ? (error ? <EmptyPanel fill kind="error" title="Your chores could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div aria-hidden="true" class="ch-wait"><Skeleton width="40%" height={24} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>)
         : <>
           {switcher}
           {error && <ErrorNote error={error} />}

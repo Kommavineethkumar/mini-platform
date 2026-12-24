@@ -260,6 +260,18 @@ Added 2026-12-24. "Add to…" beside a message in Portal's Messages can also pin
 - It follows live, also when a pinned message is corrected. One that is taken back leaves the list. Someone who joined later does not see what was written before.
 - There is no pinning where someone in the conversation is on another portal or in another organisation, since they would not see it. A portal from before this shows none.
 
+### Words not sent yet
+
+What somebody has written in a conversation and not sent stays with that conversation: the words, the subject, the tasks and
+projects added, and the message it answers. It is there again when they come back from another conversation, and after Mini was
+closed. In the list the conversation says "Draft: …" in place of its last words, unless somebody has written there since.
+Sending or emptying the box forgets it, also when the message goes out after its conversation was left; one that could not be
+sent stays.
+
+It is kept in Portal's own `storage.kv` (`apps/portal/src/unsent.ts`), one entry for each conversation under the account,
+organisation and person, in the workspace it was written in. Nothing is sent to the portal and nobody else sees it. The hundred
+newest are kept, for thirty days.
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
@@ -291,7 +303,7 @@ A task in "Waiting on you" says its date first in its last line, and what is due
 
 **What a teammate asks for on a task** is worded the same way and waits on the reader (`askedOf`, `requestNote`): "Ana wants you to look at", "Ana wants back" and "Ana sent back", then the title, with what Ana wrote under it. The first is read once the reader sends the work back or it is done; the other two once the task goes to somebody else or is done, and the second also once the reader says that they still have it.
 
-**What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays until it is read or answered: a question is still a question when the task is done. A snoozed task that settled meanwhile does not come back.
+**What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays until it is read or answered: a question is still a question when the task is done. What a teammate wrote to the reader in a comment is read once that comment was in sight in the task on Team Board (`apps/teamboard/src/inboxSeen.ts`, `notifications_looked`), and nobody is told; a question, a hand-over and a request stay, because they wait for an answer. A snoozed task that settled meanwhile does not come back.
 
 ### Waiting on others
 
