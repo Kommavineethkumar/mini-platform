@@ -70,6 +70,19 @@ return {
 - **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it.
 - **`done`** is what Mini says once the action worked (at most 80 characters), and **`undo`** names the action that takes it back. Give `undo` for anything that makes a row disappear.
 
+What `add` made is only known once it is made, so there the action itself says how to take it back. Answer with `undo`, the same field Mini's command bar reads:
+
+```ts
+"board.create.v1": async (ctx, { title }) => {
+  const task = await create(ctx, title);
+  return { task, undo: { action: "board.delete.v1", input: { id: task.id }, title: "Remove the task again" } };
+},
+```
+
+Mini offers Undo beside `done` when `action` is one of your own app's actions and is not `external`. This works for buttons and tick boxes too; an `undo` on the button itself comes first. Without a `done` nothing is said, so there is no Undo either.
+
+An action may take its time (asking a model, fetching a page). After about two seconds the box clears by itself, says that it was sent, and takes the next line while yours goes on. If it fails later, Mini says why and gives the words back.
+
 Each one names an action **your own app** declares. It runs as the person who pressed it, with the usual approvals, and the widget refreshes after it. Mini draws none of them while it is locked or Presenting. Do not offer an action that deletes something without a way back.
 
 ## Suggest your widget
