@@ -70,6 +70,8 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 * **With the keyboard.** Press ⌘K (Ctrl+K on Windows and Linux) and type "widget", or a widget's name.
 * **All at once.** Turn on Widgets at a glance in Settings › Advanced › Labs, then press ⇧⌘' (Ctrl+Shift+').
 
+**The launcher: find and do anything.** Press ⌘K (Ctrl+K on Windows and Linux) and type a name, a sentence or a question. Type `?` to see examples. The [launcher guide](docs/apps/launcher.md) shows everything it does.
+
 **Library and apps.** Every app ships inside the `mini` binary. You find them in the Library and install or turn them on there.
 
 ![The Library, where you find and install apps](docs/assets/readme/library.png)
