@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Rect } from "./model";
-import { coveredWords, findDetails, numberKind, openDetails, readWords, safeAddress, shownWords, steadyWords, textOf, wordsScript, type PageWords, type Word } from "./words";
+import { coveredWords, findDetails, numberKind, openDetails, readWords, safeAddress, safeTitle, shownWords, steadyWords, textOf, wordsScript, type PageWords, type Word } from "./words";
 
 const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("It is not there"); return v; };
 /** Lines of text as words: 10 px a letter, 20 px a line, one block a line unless it starts with "+". */
@@ -86,5 +86,15 @@ describe("the page's answer", () => {
   });
   it("comes from a script that is one expression with nothing of the page in it", () => {
     for (const whole of [true, false]) expect(() => new Function(`return ${wordsScript(whole)}`)).not.toThrow();
+  });
+});
+
+describe("safeTitle", () => {
+  it("leaves out what is under a cover, and the separator beside it", () => {
+    const hidden = new Set(["marta@sousa.example", "marta", "to"]);
+    expect(safeTitle("Inbox (3) - marta@sousa.example - Mail", hidden)).toBe("Inbox (3) - Mail");
+    expect(safeTitle("Orders for Marta", hidden)).toBe("Orders for");
+    expect(safeTitle("marta@sousa.example", hidden)).toBe("");
+    expect(safeTitle("Welcome to  Harbour Roastery", hidden)).toBe("Welcome to Harbour Roastery");
   });
 });

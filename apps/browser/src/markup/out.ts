@@ -1,7 +1,7 @@
 // Mark up a page (Labs, `labsMarkup`): what leaves the editor, for each place it can go. Pure: no DOM, no SDK. The rule that matters: page
 // words come only from `shownWords` (words.ts), and the address only from `safeAddress`, so nothing under a cover is in any of them.
 import { covers, keptArea, meet, numbered, within, type Doc, type NotedMark, type Rect } from "./model";
-import { coveredWords, safeAddress, shownWords, textOf, touches, type Filled, type Word } from "./words";
+import { coveredWords, safeAddress, safeTitle, shownWords, textOf, touches, type Filled, type Word } from "./words";
 
 export interface Picture { mediaType: "image/png" | "image/jpeg"; data: string }
 /** The page a picture is of, and what was read from it. */
@@ -27,12 +27,13 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).replace(
 export function outgoing(doc: Doc, s: Source): Outgoing {
   const area = keptArea(s.picture, doc.cut), rects = covers(doc).map((c) => c.rect);
   const shown = shownWords(s.words, area, rects);
-  const address = safeAddress(s.url, coveredWords(s.words, rects), s.fields, rects);
+  const hidden = coveredWords(s.words, rects);
+  const address = safeAddress(s.url, hidden, s.fields, rects);
   let full = "", host = "";
   try { const u = new URL(s.url); full = u.href; host = u.host.replace(/^www\./, ""); } catch { /* no address */ }
   return {
     area, address, host, addressCut: address !== full,
-    title: clip(oneLine(s.title) || host || "Web page", 200),
+    title: clip(safeTitle(s.title, hidden) || host || "Web page", 200),
     remarks: numbered(doc, area).map(({ n, mark }) => ({ n, note: oneLine(mark.note), at: pointsAt(mark, shown) })),
     words: textOf(shown),
   };

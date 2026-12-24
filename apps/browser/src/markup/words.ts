@@ -274,3 +274,12 @@ export function safeAddress(url: string, hidden: ReadonlySet<string>, fields: re
   if (field === 1 || holds(u.search + u.hash)) return `${u.origin}${u.pathname}`;
   return u.href;
 }
+
+/** The page's title as it may travel: without the words that are under a cover on the page, and the separators they leave behind. */
+export function safeTitle(title: string, hidden: ReadonlySet<string>): string {
+  const tell = [...hidden].filter((h) => telling(h));
+  const covered = (t: string) => { const b = bare(t); return !!b && ((b.length >= 3 && hidden.has(b)) || tell.some((h) => b.includes(h))); };
+  const all = title.split(/\s+/).filter(Boolean), kept = all.filter((t) => !covered(t));
+  if (kept.length === all.length) return all.join(" ");
+  return kept.join(" ").replace(/^[\s|·:,–—-]+|[\s|·:,(–—-]+$/g, "").replace(/([|·–—-])(\s+[|·–—-])+/g, "$1");
+}

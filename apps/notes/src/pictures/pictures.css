@@ -27,6 +27,13 @@
 .md-pic-small img { display: block; height: 100%; width: auto; max-width: 120px; object-fit: cover; }
 :is(.md-pic-small, .note-pic):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
+/* On the "Save to Notes" sheet: what goes above the text. */
+.capture-picture { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-1) 0 0; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.capture-picture.ready { flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.capture-picture img { display: block; max-width: 100%; max-height: 180px; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--hair); }
+.capture-picture figcaption { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; color: var(--ink2); }
+.capture-picture > svg { flex: none; }
+
 /* Under the text while writing. */
 .note-pics { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
 .note-pics-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); overflow-x: auto; padding: var(--sp-2) var(--sp-35); }
@@ -64,10 +71,3 @@
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .md-pic-open img { animation: mini-fade var(--dur-base) var(--ease); }
 }
-
-/* On the "Save to Notes" sheet: what goes above the text. */
-.capture-picture { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-1) 0 0; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
-.capture-picture.ready { flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
-.capture-picture img { display: block; max-width: 100%; max-height: 180px; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--hair); }
-.capture-picture figcaption { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; color: var(--ink2); }
-.capture-picture > svg { flex: none; }
