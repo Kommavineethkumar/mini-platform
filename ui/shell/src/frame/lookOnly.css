@@ -4,3 +4,5 @@
 .look-only > .btn { flex: none; }
 .look-only.on-shelf { padding: var(--sp-1) var(--sp-3) var(--sp-2); }
 .look-only.idisc-foot { flex-direction: row; }
+.look-only.in-welcome { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
+.look-only.in-welcome > p { color: var(--ink2); font-size: var(--fs-body); }

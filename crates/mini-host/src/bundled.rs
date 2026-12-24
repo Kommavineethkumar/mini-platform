@@ -32,8 +32,20 @@ pub struct BundledAssets {
     pub local_package_ids: fn() -> Vec<&'static str>,
     /// A bundled package's bytes, exactly as it was packed.
     pub local_package: fn(&str) -> Option<Vec<u8>>,
-    pub local_catalog: &'static [u8],
+    /// The local catalogue's JSON, gzipped (empty when there is none): read it with [`BundledAssets::local_catalog`].
+    pub local_catalog_gz: &'static [u8],
     pub third_party_licenses_gz: &'static [u8],
+}
+
+impl BundledAssets {
+    /// The local catalogue's JSON. It is read a few times while the host starts and not kept.
+    pub(crate) fn local_catalog(&self) -> Vec<u8> {
+        let mut json = Vec::new();
+        if std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(self.local_catalog_gz), &mut json).is_err() {
+            json.clear();
+        }
+        json
+    }
 }
 
 static REGISTERED: OnceLock<BundledAssets> = OnceLock::new();
@@ -61,7 +73,7 @@ fn default_assets() -> BundledAssets {
         shell_build_id: mini_assets::SHELL_BUILD_ID,
         local_package_ids: || mini_assets::LOCAL_PACKAGES.iter().map(|p| p.id).collect(),
         local_package: |id| mini_assets::local_package(id).map(|p| p.bytes()),
-        local_catalog: mini_assets::LOCAL_CATALOG,
+        local_catalog_gz: mini_assets::LOCAL_CATALOG_GZ,
         third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
     }
 }
@@ -74,7 +86,7 @@ fn default_assets() -> BundledAssets {
         shell_build_id: "",
         local_package_ids: Vec::new,
         local_package: |_| None,
-        local_catalog: &[],
+        local_catalog_gz: &[],
         third_party_licenses_gz: &[],
     }
 }

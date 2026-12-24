@@ -14,7 +14,7 @@ import { SidebarWidgets } from "../../frame/sidebar/Widgets";
 import { presenting } from "../../state/audience";
 import { labProjects, labsKnown } from "../../state/labSignals";
 import { NO_SETS } from "../../state/mySets";
-import { askTheClock, forgetPlace, keepShown, setAsk } from "../../state/mySetsStore";
+import { askTheClock, forgetPlace, keepShown, removeMySet, setAsk } from "../../state/mySetsStore";
 import { emptyProjects } from "../../state/projects";
 import { enterProject, leaveProject, newProject, projectsState } from "../../state/projectsStore";
 import { apps, contexts, toasts } from "../../state/store";
@@ -157,4 +157,16 @@ it("shows nothing of projects to someone without one, and names no note while pr
   await go(() => { setAsk.value = { kind: "when", id: must(mySets.value.sets[0]).id }; });
   expect(dialog().textContent).not.toContain("project");
   expect(dialog().querySelectorAll('[role="switch"]')).toHaveLength(0);
+});
+
+it("a removed set put back by Undo still ends with its project, and one that waits to come back still does", async () => {
+  mySets.value = { sets: [{ id: "own", name: "Own", items: OWN, one: false }, { ...must(PLAN.sets[0]), project: trip }], on: "own" };
+  await draw();
+  await go(() => enterProject(trip));
+  expect(keys()).toEqual(["todos"]);
+  const undo = () => go(() => { must(toasts.value.at(-1)).onAction?.(); });
+  await go(() => removeMySet("plan")); await undo();
+  await go(() => removeMySet("own")); await undo();
+  await go(leaveProject);
+  expect(keys()).toEqual(["active", "next"]);
 });

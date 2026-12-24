@@ -168,7 +168,7 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
   for (let i = 0; i < TRIES; i++) {
     const why = no?.(current);
     if (why) throw new Error(why);
-    if (change.kind === "decide" && decisionsFull(current, change.decision.id)) throw new Error(`This item has ${DECISIONS_MAX} decisions already. Take one off first.`);
+    if (change.kind === "decide" && decisionsFull(current, change.decision.id, change.instead)) throw new Error(`This item has ${DECISIONS_MAX} decisions already. Replace one, or take one off first.`);
     const next = applyChange(current, base, change), value = entryValue(next);
     // Nobody's Mini reads an entry without a name, so writing one would hide the discussion.
     if (!next.title) throw new Error("Mini does not know this item's name yet. Open the item, then try again.");

@@ -1,6 +1,6 @@
 import { Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Row, Weekly } from "./core";
+import { categoryName, type Row, type Weekly } from "./core";
 import { bestTimeOfDay, categoryShares, lastWeekCount, streakDays, streakLabel, vsLastWeekLabel, weekSummaryText } from "./patternsMath";
 import "./patterns-compare.css";
 import "./patterns.css";
@@ -128,12 +128,12 @@ export function PatternsView({weekly, sentences, hours, onToday, quiet}: {weekly
     <h3>Categories</h3>
     <ul class="pt-cats" aria-label="Closed hours by category">
       {shares.filter(s => s.hours > 0).map(({ name, hours, share }) => <li key={name} data-ref={`cat:${name}`} class={`cat${on(`cat:${name}`) ? " cw-lit" : ""}`}>
-        <span>{name}</span>
+        <span>{categoryName(name)}</span>
         <span class="pt-cat-nums"><span class="cat-n">{hours}</span><span class="pt-unit"> h</span><span class="pt-share">{share}%</span></span>
         <span class="pt-bar" aria-hidden="true"><span style={{ width: `${hours ? Math.max(share, 2) : 0}%` }} /></span>
       </li>)}
     </ul>
-    {unused.length > 0 && <p class="pt-rest">No closed hours in {unused.map(s => s.name).join(", ")}.</p>}
+    {unused.length > 0 && <p class="pt-rest">No closed hours in {unused.map(s => categoryName(s.name)).join(", ")}.</p>}
     </>}
     {human + agent + oversight > 0 && <>
     <h3>Who did it</h3>

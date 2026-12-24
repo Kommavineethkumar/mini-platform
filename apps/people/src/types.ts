@@ -199,7 +199,7 @@ export interface PeopleActions {
   "people.launcher.reach.v1": { input: { id: string; what: "phone" | "email" }; output: { value: string | null } };
   /** One typed line as a new person's name, kept as it was typed. */
   "people.add.v1": { input: { name: string }; output: { contact: Contact; undo: { action: string; input: { change: string }; title: string } } };
-  "people.star.v1": { input: { id: string; starred: boolean }; output: { changed: boolean } };
+  "people.star.v1": { input: { id: string; starred: boolean }; output: { changed: boolean; /** Only when it was so already: there is nothing to take back. */ undo?: null } };
   /** "Your people" (widget.ts), for the person's own sidebar and Dashboard. */
   "people.widget.yours.v1": { input: Record<string, never> | undefined; output: WidgetData };
 }

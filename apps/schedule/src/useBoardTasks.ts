@@ -1,18 +1,23 @@
 // The Board's tasks for "Fit my tasks" (Labs): every task it has, finished ones too, and which are the person's own. Read when the
 // switch goes on, when Schedule comes back into view (a task may have been finished on the Board a moment ago) and now and then
-// while it is open. Schedule only reads: it never changes a task.
+// while it is open. Nothing here changes a task.
 import { MiniApiError, mini } from "@mini/sdk";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { boardRows } from "./overlays";
 import { boardTasks, type BoardTask } from "./taskBlocks";
 
 const TASKS_ACTION = "teamboard.tasks.list.v1";
+/** Changes a task: only "Days away" (useDaysAway.ts) asks for it, on a press. */
+export const UPDATE_ACTION = "teamboard.task.update.v1";
 const FOCUS_ACTION = "focus.session.start.v1";
 const REFRESH_MS = 5 * 60_000;
+/** The most tasks the Board names in one answer. */
+const MOST = 500;
 
 export type BoardState = "loading" | "ok" | "missing" | "denied" | "failed";
-export interface BoardRead { state: BoardState; tasks: BoardTask[]; /** Focus is here, so a block can be started from a task. */ focus: boolean }
-const NONE: BoardRead = { state: "loading", tasks: [], focus: false };
+export interface BoardRead { state: BoardState; tasks: BoardTask[]; /** Focus is here, so a block can be started from a task. */ focus: boolean; /** Every task of the board is in `tasks`. */ whole: boolean; /** This person may give a task another date on this board. */ canChange?: boolean }
+const NONE: BoardRead = { state: "loading", tasks: [], focus: false, whole: false };
 
 /** The ids of the actions other apps offer here, from `actions.invoke/list`; null when the answer is not a list. */
 export function actionIds(listing: unknown): ReadonlySet<string> | null {
@@ -38,15 +43,17 @@ export function useBoardTasks(place: string | null): BoardRead & { retry: () => 
       const ids = actionIds(await mini.cap("actions.invoke", "list", {}));
       if (mine !== turn.current) return;
       const focus = !!ids?.has(FOCUS_ACTION);
-      if (!ids?.has(TASKS_ACTION)) { settle({ state: ids ? "missing" : "failed", tasks: [], focus }); return; }
+      if (!ids?.has(TASKS_ACTION)) { settle({ ...NONE, state: ids ? "missing" : "failed", focus }); return; }
       const team = isTeamWorkspace(context);
       const [all, own] = await Promise.all([
-        mini.call<unknown>(TASKS_ACTION, { limit: 500 }),
-        team ? mini.call<unknown>(TASKS_ACTION, { assignee: "me", limit: 500 }) : null,
+        mini.call<unknown>(TASKS_ACTION, { limit: MOST }),
+        team ? mini.call<unknown>(TASKS_ACTION, { assignee: "me", limit: MOST }) : null,
       ]);
       const tasks = boardTasks(all, own);
-      settle(tasks ? { state: "ok", tasks, focus } : { state: "failed", tasks: [], focus });
-    })().catch((e) => settle({ state: refused(e) ? "denied" : "failed", tasks: [], focus: false }));
+      const count = boardRows(all)?.length ?? 0;
+      const canChange = ids.has(UPDATE_ACTION) && (all as { board?: { readOnly?: unknown } | null } | null)?.board?.readOnly !== true;
+      settle(tasks ? { state: "ok", tasks, focus, whole: count > 0 && count < MOST, canChange } : { ...NONE, state: "failed", focus });
+    })().catch((e) => settle({ ...NONE, state: refused(e) ? "denied" : "failed" }));
   };
   useEffect(() => {
     if (place === null) return;
@@ -54,5 +61,5 @@ export function useBoardTasks(place: string | null): BoardRead & { retry: () => 
     return () => { turn.current++; stop(); };
   }, [place]);
   const shown = read.place === place && place !== null ? read : NONE;
-  return { state: shown.state, tasks: shown.tasks, focus: shown.focus, retry: () => { setRead({ ...NONE, place }); ask.current(); } };
+  return { state: shown.state, tasks: shown.tasks, focus: shown.focus, whole: shown.whole, canChange: !!shown.canChange, retry: () => { setRead({ ...NONE, place }); ask.current(); } };
 }

@@ -1,6 +1,6 @@
 // The "To-dos in notes" widget and what its box and tick boxes do to a note's text. Pure logic: worker.ts reads and saves.
 import { APP_ID, TASK_LINE, scanLines, titleOf, type UndoHint } from "../core";
-import { addDays, dateOf, findTodo, openParam, setTodo, withoutDate, type Todo } from "./model";
+import { addDays, dateOf, findTodo, openParam, setTodo, standsAt, withoutDate, type Todo } from "./model";
 import { TODO_CHANGED, laterDays, movedWords, type TodoWords } from "./move";
 
 /**
@@ -128,7 +128,8 @@ function drawTodos(todos: readonly Todo[], today: string, { limit, more, now, no
 export function tickIn(text: string, input: TodoTick): string {
   if (!Number.isSafeInteger(input?.line) || input.line < 0) throw new Error('"line" must be a line number, 0 for the first');
   if (typeof input.text !== "string" || !input.text) throw new Error('"text" must be the words after the box');
-  const next = setTodo(text, { line: input.line, text: input.text }, input.done !== false);
+  const todo = { line: input.line, text: input.text }, done = input.done !== false;
+  const next = standsAt(text, todo, done) ? null : setTodo(text, todo, done);
   if (!next) throw new Error(TODO_CHANGED);
   return next.text;
 }
@@ -145,12 +146,14 @@ export function todoWords(v: unknown): string {
   return words;
 }
 
-/** A note with one more to-do, after the last one it has (an indented part of a to-do included), else at its end. */
+/** A note with one more to-do, after the last one it has and what is indented under that, else at its end. */
 export function withTodo(text: string, words: string): string {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = text.split(/\r?\n/);
   let last = -1;
   scanLines(text).forEach((l, i) => { if (!l.code && TASK_LINE.test(l.text)) last = i; });
+  // What is written indented under it is part of it, and stays with it.
+  while (last >= 0 && /^\s+\S/.test(lines[last + 1] ?? "")) last++;
   if (last >= 0) { lines.splice(last + 1, 0, `- [ ] ${words}`); return lines.join(eol); }
   const body = text.replace(/\s+$/, "");
   return `${body}${body ? `${eol}${eol}` : ""}- [ ] ${words}`;
@@ -166,8 +169,10 @@ export function withoutTodo(text: string, input: TodoRemove): { text: string; ba
   const line = findTodo(text, { line: input.line, text: input.text }, false);
   if (line < 0) throw new Error(TODO_CHANGED);
   const eol = text.includes("\r\n") ? "\r\n" : "\n", lines = text.split(/\r?\n/);
+  // Added at the end of a note with no to-dos it has an empty line before it, which goes too. Elsewhere only the line goes.
+  const last = lines.slice(line + 1).every((l) => !l.trim()) && line > 0 && !lines[line - 1]?.trim();
   lines.splice(line, 1);
-  const next = lines.join(eol).replace(/\s+$/, "");
+  const next = last ? lines.join(eol).replace(/\s+$/, "") : lines.join(eol);
   return { text: next, bare: input.made === true && next === "To-dos" };
 }
 /**
