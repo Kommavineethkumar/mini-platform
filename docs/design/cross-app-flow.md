@@ -58,6 +58,25 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
 
+## Notes and Board
+
+"Send to…" in a note's or a task's More menu asks Mini which app takes it (`mini.intents.send({ intent: "share.text", choose: true })`). `back`
+is `{ view, params }`, the view params that open the thing again in the sending app, ids only; which app that is comes from the host's `from`.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/notes/src/sendTo.ts` `noteShare`, `sendNote` | the open note's More, "Send to…" (the selected text when there is some, and the row says so) | `title` (at most 160), `text` as it is written (at most 100,000 characters, cut at the end of a line and said), `back?: { view: "main", params: { noteId } }` (left out while the note has no id) | the app the person picks that takes `share.text` | where the note was captured from, its kind, tags kept beside it, pin, links by id (Kin), earlier versions, who edits it. Notes has no private or locked notes; a note in Trash has no More menu, one being deleted turns the row off, and one from a workspace that was left is refused in words | `apps/notes/test/sendTo.ui.test.tsx` |
+| `apps/teamboard/src/sendTo.ts` `taskShare`, `TaskSheet.tsx` | an open task's More, "Send to…" (the task as last saved) | `title`, `text` (one line of column, due date and project, then the notes), `back: { view: "main", params: { task } }` | the app the person picks that takes `share.text` | who has it, who wrote it, comments, labels, fields, risk, approvals, ids of people, board and workspace | `apps/teamboard/test/arrive.test.ts`, `addarrived.ui.test.tsx` |
+| `apps/teamboard/src/sendTo.ts` `taskFocus`, `TaskSheet.tsx` | an open task's More, "Start a focus block" (not for a finished task) | `focus.start`: `title`, `back` as above | Focus | everything else on the task | as above |
+
+**Text into Board** (`share.text`, "Add as a task", `apps/teamboard/src/arrive.ts` `readArrival`): opens the new-task form over the board, filled
+in, and makes nothing until the person presses Add task. Only `text`, `title` and `back` are read, cut to the board's limits, and shown as text.
+A text of one line is the task itself; a due date is read only at the end of the text's first line. With Labs' Tasks from a list on, two or more
+to-dos also offer "Make N tasks", which opens that lab's own list. "From Notes: Launch plan" opens the source again when the sender gave a `back`.
+On a personal board the way back is kept beside the task on this device (`teamboard.from` in Board's `storage.kv`: app, title and `back`, the last
+200, dropped with the task), never on the task, so no action hands it out. On a team's board nothing of it is stored: a link to a private note must
+not reach the team. A finished hand-off is remembered by view and a digest of its words (`teamboard.arrived`), so a restored layout does not offer it again.
+
 ## Canvas, Creative and Builder
 
 Three apps that make things together hand work to each other with one press. The same words and the same icon name each
