@@ -90,13 +90,14 @@ import { kitAdoptions } from "../state/kitActions";
 import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
-import { toggleMenubarWindow } from "../state/desktopBridge";
+import { sendMenubarAction, toggleMenubarWindow } from "../state/desktopBridge";
 import { isDesktop } from "../state/popWindows";
 import { MENUBAR_COMMAND, PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
 import { stepPane } from "../state/gesturesModel";
 import { announce } from "../state/announce";
 import { focusView } from "../state/store";
+import { askUnsaved } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
@@ -112,6 +113,7 @@ import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, dis
 import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
 import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
+import { TEAM_PREFIX, runTeamCommand } from "./teamFindCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
 /** Put the keyboard in the pane beside the one in focus, going round at the end. Does nothing with one pane. */
@@ -245,6 +247,8 @@ export const COMMANDS: Record<string, () => void> = {
   },
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeMainWindow(),
+  /** The desktop, before it quits Mini: an app in this window holds changes that are not saved. */
+  quitUnsaved: () => { const quit = () => sendMenubarAction("quit"); if (!askUnsaved("quit", quit)) quit(); },
   lockMini: () => {
     void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e));
   },
@@ -621,6 +625,8 @@ export function runCommand(name: string): boolean {
   if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
   // The team shelf (frame/shelfCommands.ts).
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
+  // A team's item found in the launcher (frame/teamFindCommands.ts).
+  if (name.startsWith(TEAM_PREFIX)) return runTeamCommand(name);
   // Sets of sidebar widgets (frame/widgetSetCommands.ts).
   if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);

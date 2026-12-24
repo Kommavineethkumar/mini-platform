@@ -58,7 +58,7 @@ export default async function stain(t) {
     model.scripts.push(plan("STAINPLAIN", { to: "harbour.master@quayside.test", body: "The ferry timetable is unchanged this week." }));
 
     const mark = () => agent.locator('[role="group"][aria-label="Text from other sites"]');
-    const review = () => agent.getByRole("button", { name: "Review", exact: true });
+    const review = () => agent.getByRole("button", { name: "Review to allow or deny", exact: true });
     /** Send a cue in a new chat and wait for it to finish or to wait on the person. Returns what the waiting request showed. */
     const run = async (cue) => {
       await openAgent();

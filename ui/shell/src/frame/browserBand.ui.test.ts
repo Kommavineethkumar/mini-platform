@@ -491,6 +491,19 @@ it("completes a suggestion only with plain Tab and leaves tab switching to the s
   expect(input.value).toBe("a.test");
 });
 
+it("a page the team collected has the team's sign, not the globe of a plain address", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "url", title: "a.test", url: "https://a.test/", label: "Open" }, { kind: "team", title: "Tide tables", url: "https://b.test/", label: "From the team" }];
+  act(() => { input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  const signs = [...document.querySelectorAll('[data-testid="band-address"] [role="option"] svg')].map((e) => e.innerHTML);
+  expect(signs).toHaveLength(2);
+  expect(signs[1]).not.toBe(signs[0]);
+});
+
 it("moving the highlight commits that row; Escape closes, and gives the page the keyboard back", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");

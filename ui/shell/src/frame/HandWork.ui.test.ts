@@ -12,6 +12,7 @@ import { askSheet, resetAskForTests } from "../state/whoToAskStore";
 import { paletteCommands, runCommand } from "./commands";
 import { HandWorkDialog } from "./HandWorkDialog";
 import { HandedWorkCard } from "./HandedWorkCard";
+import { WorkLeftCard } from "./WorkLeftCard";
 
 const BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -69,7 +70,7 @@ const tree = (role = "member") => ({
   active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [{ id: "local:me", name: "Mine" }],
   accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Asha" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }],
 }) as never;
-const show = async (quiet = false) => { await act(async () => { render(h("div", {}, h(HandedWorkCard, { quiet }), h(HandWorkDialog, {})), root); }); await flush(); };
+const show = async (quiet = false) => { await act(async () => { render(h("div", {}, h(HandedWorkCard, { quiet }), h(WorkLeftCard, { quiet }), h(HandWorkDialog, {})), root); }); await flush(); };
 const open = async () => { await show(); await act(async () => { openHand(); }); await flush(20); };
 const task = (id: string, title: string, assignee: string | null = null, due: string | null = null) => ({ id, title, column: "todo", due, assignee, updatedAt: 1 });
 const members = (...l: [string, string, string?][]) => { portal.answers["workspaces/ws/members"] = { members: l.map(([userId, name, role = "member"]) => ({ userId, name, role })) }; };
@@ -217,5 +218,44 @@ describe("what was handed to me", () => {
     leave({ words: "Two", tasks: T, talks: [], topics: [] });
     await click(must([...must(card()).querySelectorAll("button")].find((b) => b.textContent === "Got it")));
     expect(must(card()).querySelector(".handed-words")?.textContent).toBe("Two");
+  });
+});
+
+describe("what somebody who left still has", () => {
+  const left = () => root.querySelector<HTMLElement>(".work-left"), act1 = (name: string) => click(must([...must(left()).querySelectorAll("button")].find((b) => b.textContent === name)));
+  const board = () => (portal.answers["workspaces/ws/board"] as { tasks: unknown[] }).tasks;
+  const again = async () => { await act(async () => { render(null, root); }); const kept = localStorage.getItem("mini.workleft.v1"); resetHandForTests(); if (kept) localStorage.setItem("mini.workleft.v1", kept); await show(); await flush(20); };
+  beforeEach(() => { board().push(task("g1", "Old thing", "user:u_gone"), task("g2", "Older thing", "user:u_gone")); portal.answers["orgs/org/members/u_gone"] = { member: { name: "Cal", role: "member" } }; });
+  it("is said on Home, opens on that person's work, and goes once it is given away", async () => {
+    await show(); await flush(20);
+    expect(must(left()).querySelector("h2")?.textContent).toBe("Cal left, and 2 things in Design are still theirs");
+    await act1("Give it to a teammate…"); await flush(20);
+    expect(select("Whose work").value).toBe("u_gone");
+    await choose("Who takes it on", "u_ben");
+    await click(primary()); await flush(30);
+    expect(patched()).toEqual([["tasks/g1", "user:u_ben"], ["tasks/g2", "user:u_ben"]]);
+    expect(left()).toBeNull();
+  });
+  it("stays away after Not now, until somebody else leaves", async () => {
+    await show(); await flush(20);
+    await act1("Not now");
+    await again();
+    expect(left()).toBeNull();
+    board().push(task("h1", "Hers", "user:u_other")); portal.answers["orgs/org/members/u_other"] = 404;
+    await again();
+    expect(must(left()).querySelector("h2")?.textContent).toBe("Someone left, and 1 thing in Design is still theirs");
+  });
+  it("is not said to a viewer, nor in a large place to somebody who does not look after it", async () => {
+    contexts.value = tree("viewer");
+    await show(); await flush(20);
+    expect(left()).toBeNull();
+    contexts.value = tree();
+    members(["u_me", "Asha"], ...Array.from({ length: 30 }, (_, i): [string, string] => [`u_${i}`, `P${i}`]));
+    portal.answers["workspaces/ws"] = { workspace: { leadUserId: "u_1", createdBy: "u_2" } };
+    await again();
+    expect(left()).toBeNull();
+    portal.answers["workspaces/ws"] = { workspace: { leadUserId: "u_me", createdBy: "u_2" } };
+    await again();
+    expect(left()).not.toBeNull();
   });
 });

@@ -68,8 +68,11 @@ it("shows a document as a page, says what is left out, and copies its text", asy
 it("Find in this file looks through a document, and is not offered before there is one", async () => {
   h.files = { "lease.docx": office(word(p("The rent is due. Rent rises."))) };
   await mount("The rent is due");
-  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true })); });
-  const field = must<HTMLInputElement>(".find-bar input");
+  // The page learns that the document can be searched a moment after its words are drawn; until then the keys do nothing.
+  const field = await vi.waitFor(async () => {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true })); });
+    return must<HTMLInputElement>(".find-bar input");
+  });
   await act(async () => { field.value = "rent"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await vi.waitFor(() => expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2"));
 });

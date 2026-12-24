@@ -24,6 +24,8 @@ export const liveEntry = (id: string): string => `r:${id}`;
 export const planEntry = (id: string): string => `t:${id}`;
 /** Beside it, when somebody set a day by which people want to know its cards. */
 export const byEntry = (id: string): string => `b:${id}`;
+/** Beside it, how many of its cards somebody asks about (checks.ts). */
+export const askedEntry = (id: string): string => `q:${id}`;
 /** A room holds 2,000 entries: this many cards and some room to spare. */
 export const TEAM_CARDS_MAX = 1900;
 /** How many cards one answer of the worker sends on. */
@@ -59,6 +61,8 @@ export interface Listed extends Head { cards: number }
 export interface Live extends Head { at: number }
 /** `day` is a day of the calendar, the same one for people in different places (days.ts). */
 export interface KnowBy extends Head { day: number }
+/** `asked`: how many cards of it wait for somebody to say that they are right, or to change them. */
+export interface Asked extends Head { asked: number }
 export interface TeamCard extends Pair { who: string }
 
 export const TAG = /^[a-z0-9]{6,24}$/;
@@ -72,6 +76,7 @@ export function indexProblem(id: string, v: unknown): string | null {
   if (id.startsWith("r:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isFinite(v.at) ? null : "not a live round";
   if (id.startsWith("t:")) return TAG.test(id.slice(2)) && isHead(v) && isMoment(v.at) ? null : "not a time for a live round";
   if (id.startsWith("b:")) return TAG.test(id.slice(2)) && isHead(v) && isDay(v.day) ? null : "not a day to know a deck by";
+  if (id.startsWith("q:")) return TAG.test(id.slice(2)) && isHead(v) && Number.isInteger(v.asked) && (v.asked as number) > 0 ? null : "not how many cards are asked about";
   const good = id.startsWith("d:") && TAG.test(id.slice(2)) && isHead(v) && Number.isInteger((v as unknown as Listed).cards) && (v as unknown as Listed).cards >= 0;
   return good ? null : "not a shared deck";
 }

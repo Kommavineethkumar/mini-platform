@@ -3,7 +3,7 @@
 import { Icon, Pill } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ChangeSet } from "../core/change-set";
-import type { Conversation, Step, TodoItem, TodoStatus } from "../core/types";
+import type { Conversation, Run, Step, TodoItem, TodoStatus } from "../core/types";
 import { newlyDone } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { tookWords } from "./agents/family";
@@ -253,6 +253,19 @@ export function todoSummary(p: TodoProgress): string {
 }
 
 /**
+ * How the checklist stands over the message box. While its run works, and while any item is left, it shows as it is. Once
+ * every item is done and that run has ended it folds to its one line (`folded`), and once a later message started another
+ * run it is not shown there any more (`undefined`): the inspector and the run's own page still have it.
+ * `run`: the chat's run at work, or else its last one.
+ */
+export function checklistOverBox(items: readonly TodoItem[], run: Pick<Run, "todo" | "status"> | undefined): { folded: boolean } | undefined {
+  if (!items.length) return undefined;
+  if (items.some((i) => i.status !== "done")) return { folded: false };
+  if (!run?.todo?.length) return undefined;
+  return { folded: run.status !== "running" && run.status !== "waiting" };
+}
+
+/**
  * The checklist the model keeps for the task. Shown above the composer (where it can be folded) and, `expanded`, in the
  * inspector and the run view with every note and owner in full.
  */
@@ -260,7 +273,7 @@ export function todoSummary(p: TodoProgress): string {
  * The checklist. `plan` (How the plan went, labs; ui/planActualModel.ts) adds what each item took, marks the items added
  * along the way and puts one line under the list; one row of `plan.rows` per item, in order.
  */
-/** `folded`: starts as its one line (Chat and Vibe, core/chat-mode.ts); the person's own click wins from then on. */
+/** `folded`: shown as its one line (Chat and Vibe, core/chat-mode.ts; a finished one, `checklistOverBox`); the person's own click wins from then on. */
 export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[]; expanded?: boolean; folded?: boolean; plan?: PlanActual | null }) {
   const [chosen, setChosen] = useState<boolean | undefined>(undefined);
   const open = chosen ?? !folded;

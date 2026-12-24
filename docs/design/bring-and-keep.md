@@ -31,6 +31,9 @@ Mini. The shared parts are in `ui/bring` (`@mini/bring`).
 | Bytes and text with a size limit, old encodings | `readBytes`, `readText`, `decodeText` |
 | Why a file was refused, in words | `FileRefusal`, `refusalWords` |
 | CSV in and out | `readTable`, `parseCsv`, `toCsv`, `unguard` |
+| Words out of a piece of HTML, nothing run | `htmlText`, `unescapeHtml` |
+| Days as other tools write them, and which number is the day | `readDay`, `dayOrder` |
+| What an import shows first, and the way back later | `BringPreview`, `LastImport` (`preview.tsx`) |
 | ZIP in and out, one gzip file | `openZip`, `gunzip`, `zipFile` |
 | A calendar file | `icsFile` |
 | Save a file | `saveFile`, `saveCsv`, `saveIcs`, `saveJson`, `saveMarkdown`, `saveZip` |

@@ -41,7 +41,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
   const place = useMemo(() => launcherPlace(initialParams) ?? placeOf(initialParams), [initialParams]);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParamsinitialMessages={messagesParam(initialParams)} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} initialMessages={messagesParam(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -91,9 +91,9 @@ function NoOrganisation() {
 
 // ---------------------------------------------------------------- connected
 
-function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, initialPage, initialSpotinitialMessages, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; initialPage?: string; initialSpotinitialMessages?: Record<string, string>; answer?: AnswerLaunch }) {
+function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, initialPage, initialSpot, initialMessages, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; initialPage?: string; initialSpot?: Record<string, string>; initialMessages?: Record<string, string>; answer?: AnswerLaunch }) {
   // A row from Notes (`kept.items`, kept.ts) opens Knowledge on one entry: `{ section: "knowledge", entry }`, checked by `entryParam`.
-  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}), ...(initialPage ? { tab: "snapshots", snapshot: initialPage } : {}), ...initialSpotinitialMessages } };
+  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}), ...(initialPage ? { tab: "snapshots", snapshot: initialPage } : {}), ...initialSpot, ...initialMessages } };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
   // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
   useEffect(() => { if (canOpenSection(first.section, "member")) void loadSection(first.section); }, []);

@@ -43,25 +43,25 @@ describe("Settings › Hand-off", () => {
     act(() => render(h(Handoff, props), root));
     await settle();
     expect(root.textContent).toContain(HANDOFF_STAY);
-    expect(root.textContent).toContain("Private windows never draft a stone.");
+    expect(root.textContent).toContain("Mini never drafts one for a private window.");
     expect(root.textContent).toContain("Pick up the edit in Venue shortlist.");
     expect(root.textContent).toContain("Notes: Venue shortlist · waits on this computer");
     expect(root.textContent).toContain("Pixel");
-    expect(root.textContent).toContain("holds no stones");
-    expect(root.textContent).not.toContain("Cairn is off");
+    expect(root.textContent).toContain("holds no pane notes");
+    expect(root.textContent).not.toContain("“A note when you leave a pane” is off");
     expect(root.textContent).not.toMatch(/[—–]/);
   });
 
-  it("Keep my stones is off by default and saves the core setting", async () => {
+  it("Keep my pane notes is off by default and saves the core setting", async () => {
     act(() => { labCairn.value = true; });
     act(() => render(h(Handoff, props), root));
     await settle();
-    const sw = root.querySelector<HTMLElement>('[role="switch"][aria-label="Keep my stones"]')!;
+    const sw = root.querySelector<HTMLElement>('[role="switch"][aria-label="Keep my pane notes"]')!;
     expect(sw.getAttribute("aria-checked")).toBe("false");
     await act(async () => { sw.click(); });
     await settle();
     expect(JSON.stringify(saved)).toContain("keepStones");
-    expect(root.querySelector('[role="switch"][aria-label="Keep my stones"]')!.getAttribute("aria-checked")).toBe("true");
+    expect(root.querySelector('[role="switch"][aria-label="Keep my pane notes"]')!.getAttribute("aria-checked")).toBe("true");
   });
 
   it("revokes a paired device", async () => {
@@ -78,10 +78,10 @@ describe("Settings › Hand-off", () => {
     expect(api.forgetRelayDevice).toHaveBeenCalledWith("d1");
   });
 
-  it("points to Labs while Cairn is off", async () => {
+  it("points to Labs while “A note when you leave a pane” is off", async () => {
     act(() => render(h(Handoff, props), root));
     await settle();
-    expect(root.textContent).toContain("Cairn is off");
+    expect(root.textContent).toContain("“A note when you leave a pane” is off");
     byText("button", "Turn it on in Labs")!.click();
     expect(props.navigate).toHaveBeenCalledWith("settings", { section: "labs", row: "lab-cairn" });
   });

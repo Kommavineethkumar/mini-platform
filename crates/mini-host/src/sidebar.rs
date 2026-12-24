@@ -217,6 +217,18 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
             out.insert(k.into(), json!(t));
         }
     }
+    // `time` (additive): when what the row stands for takes place. The shell says it in words, so it stays true while the app is closed.
+    match o.get("time") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(t)) => match (opt_time(t, "start")?, opt_time(t, "end")?) {
+            (Some(start), Some(end)) if end > start => {
+                out.insert("time".into(), json!({ "start": start, "end": end }));
+            }
+            (Some(_), Some(_)) => return Err(bad(format!("entry {id}: time must end after it starts"))),
+            _ => return Err(bad(format!("entry {id}: time needs a start and an end"))),
+        },
+        Some(_) => return Err(bad(format!("entry {id}: time must be an object with a start and an end"))),
+    }
     match o.get("state") {
         None | Some(Value::Null) => {}
         Some(Value::Object(s)) => {
@@ -885,6 +897,30 @@ mod kin_tests {
         }
         let none = normalize(&json!({"id":"t", "kind":"tab", "title":"T", "actions":[{"id":"pin", "label":"Pin tab"}]})).unwrap();
         assert!(none["actions"][0].get("hint").is_none());
+    }
+
+    #[test]
+    fn a_time_is_kept_only_with_an_end_after_its_start() {
+        let with = |t: Value| normalize(&json!({"id":"s", "kind":"item", "title":"Standup", "time":t}));
+        assert_eq!(with(json!({"start": 1_000, "end": 2_000.9, "zone": "x"})).unwrap()["time"], json!({"start": 1_000, "end": 2_000}));
+        assert!(with(json!(null)).unwrap().get("time").is_none());
+        assert!(normalize(&json!({"id":"s", "kind":"item", "title":"Standup"})).unwrap().get("time").is_none());
+        for (bad, says) in [
+            (json!(5), "must be an object"),
+            (json!([1, 2]), "must be an object"),
+            (json!({}), "needs a start and an end"),
+            (json!({"start": 1}), "needs a start and an end"),
+            (json!({"start": null, "end": 2}), "needs a start and an end"),
+            (json!({"start": 2, "end": 2}), "end after it starts"),
+            (json!({"start": 3, "end": 2}), "end after it starts"),
+            (json!({"start": -1, "end": 2}), "start must be a time"),
+            (json!({"start": 1, "end": "2"}), "end must be a time"),
+            (json!({"start": 1, "end": 1e15}), "end must be a time"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
     }
 
     #[test]

@@ -164,7 +164,7 @@ try {
   await lab("tape", {
     present: () => paletteHas("Rewind the desk"),
     act: async () => {
-      await paletteRun("Tape");
+      await paletteRun("Desk history");
       await until("the Tape panel in the sidebar", () => shown(".tp-head, [data-testid='time-ribbon']"));
       const kept = await page.evaluate(() => localStorage.getItem("mini.deskTape.v1"));
       expect(kept === null || !/password|token=/.test(kept), "the stored film holds something it should not");

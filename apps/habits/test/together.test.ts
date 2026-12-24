@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { DayState, HabitView } from "../src/core";
 import { dateText, parseDate } from "../src/days";
-import { awayNow, cheersFor, entryProblem, goalNow, goalWords, groups, lastDays, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, sharedOf, type SharedHabit, timesIn, unlinked, wanted, weekDays, wordsOf } from "../src/together";
+import { awayNow, cheersFor, countFor, endWords, entryProblem, goalNow, goalWords, groups, lastDays, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, sharedOf, type SharedHabit, timesIn, unlinked, untilWords, wanted, weekDays, wordsOf } from "../src/together";
 
 const TODAY = parseDate("2026-12-24") as number, day = (back: number) => dateText(TODAY - back);
 const read: SharedHabit = { name: "Read", every: "day", days: [], times: 0, amount: 1, unit: "" };
@@ -12,6 +12,9 @@ const m = (id: string, by: string, done: number[] = [], o: { tag?: string; name?
 const c = (id: string, to: string, by: string, back = 0, as = by): RoomEntry => ({ id: `c:${id}:${to}:${as}`, by, value: { name: by, day: day(back) } });
 const goal = (id: string, times: number, by = "asha"): RoomEntry => ({ id: `g:${id}`, by, value: { times } });
 const n = (id: string, by: string, text: string, back = 0, as = by): RoomEntry => ({ id: `n:${id}:${as}`, by, value: { day: day(back), text } });
+/** Kept together until `-until` days from now, agreed `from` days ago. */
+const end = (id: string, until: number, from = 10): RoomEntry => ({ id: `u:${id}`, by: "asha", value: { from: day(from), until: day(until) } });
+const counted = (e: RoomEntry, days: number, from = 10): RoomEntry => ({ ...e, value: { ...(e.value as object), sum: { from: day(from), days } } });
 /** Away since `from` days ago, back in `-back` days. */
 const off = (by: string, from: number, back: number, as = by): RoomEntry => ({ id: `a:${as}`, by, value: { name: by, from: day(from), back: day(back) } });
 const view = (id: string, states: DayState[], o: Partial<HabitView> = {}): HabitView => ({
@@ -93,6 +96,23 @@ describe("what everyone sees", () => {
     expect(goalNow(g({ every: "days", days: ["mon", "fri"] }, 4, off("ben", 0, -4)), TODAY)).toBe(3); expect(goalNow(g({ every: "week", times: 7 }, 14, off("ben", 0, -4)), TODAY)).toBe(10);
     expect(goalNow(g({}, 2, off("ben", 9, -9), off("me", 9, -9)), TODAY)).toBe(1); expect(noteWith(g({}, 14, off("ben", 0, -4)), TODAY)).toBe("with ben, 0 of 10 together this week");
   });
+  it("adds up what they did until the last day they agreed on, and names nobody", () => {
+    const g = (...e: RoomEntry[]) => groups([h("a"), counted(m("a", "me"), 4), counted(m("a", "ben"), 3), ...e], "me")[0] as never;
+    expect(endWords(g(), TODAY)).toBeNull(); expect(untilWords(g(), TODAY)).toBe("");
+    expect(endWords(g(end("a", -7)), TODAY)).toEqual({ when: "Until Thursday 31 December, 7 days left.", came: "Done 7 times between you so far." });
+    expect(endWords(g(end("a", -1)), TODAY)?.when).toBe("Until Friday 25 December, 1 day left."); expect(endWords(g(end("a", 0)), TODAY)?.when).toBe("Today is the last day.");
+    expect(endWords(g(end("a", 1)), TODAY)).toEqual({ when: "You kept it together until Wednesday 23 December.", came: "Done 7 times between you." });
+    expect(noteWith(g(end("a", -7)), TODAY)).toBe("with ben, until 31 December"); expect(noteWith(g(end("a", 1)), TODAY)).toBe("with ben, done 7 times together");
+    expect(noteWith(g(end("a", -7), goal("a", 5)), TODAY)).toBe("with ben, 0 of 5 together this week");
+    // Counted from another day, it is not part of this. Nobody can have done it on more days than there were.
+    expect(endWords(g(end("a", -7, 3)), TODAY)?.came).toBe(""); expect(endWords(g(end("a", 9), counted(m("a", "zoe"), 90)), TODAY)?.came).toBe("Done 6 times between you.");
+    // A person's two computers are one person.
+    expect(endWords(g(end("a", 1), counted(m("a", "ben", [], { tag: "t2" }), 5)), TODAY)?.came).toBe("Done 9 times between you.");
+  });
+  it("counts the days done in between only, and none from before the person joined", () => {
+    const days = [12, 10, 8, 5, 2, 0].map((b) => ({ date: day(b), state: b === 5 ? "skipped" : "done" })), at = (from: number, until: number, since: number) => countFor({ from: TODAY - from, until: TODAY - until }, day(since), days);
+    expect(at(10, 2, 30)).toEqual({ from: day(10), days: 3 }); expect(at(10, 2, 9)).toEqual({ from: day(10), days: 2 }); expect(at(10, -5, 30).days).toBe(4);
+  });
   it("knows how often it is when everybody does it as often as they mean to", () => {
     const most = (habit: Partial<SharedHabit>) => mostInWeek(groups([h("a", habit), m("a", "x"), m("a", "y")], undefined)[0] as never);
     expect([most({}), most({ every: "days", days: ["mon", "thu"] }), most({ every: "week", times: 3 })]).toEqual([14, 4, 6]);
@@ -122,6 +142,15 @@ describe("what a computer writes", () => {
     const out = settle([], links(link("h1", "a", { since: day(3), made: true })), habits);
     expect(out).toEqual([{ id: "m:a:t1:me", by: "me", value: { name: "Me", since: day(3), done: [day(3), day(0)] } }, { id: "h:a", by: "me", value: sharedOf(view("h1", [])) }]);
     expect(JSON.stringify(out)).not.toContain("Secret");
+  });
+  it("says how many days it was only while there is a last day, and leaves a count it does not know yet", () => {
+    const l = links(link("h1", "a")), habits = [view("h1", ["done"])], me = { ...m("a", "me", [0]), value: { name: "Me", since: day(30), done: [day(0)] } };
+    const say = (entries: RoomEntry[], days?: number, from = 10) => wanted({ entries, me: "me", name: "Me", place: "p", links: l, habits, today: TODAY, ...(days === undefined ? {} : { counts: new Map([["a", { from: day(from), days }]]) }) });
+    expect(say([h("a"), me], 4)).toEqual([]);
+    expect(say([h("a"), me, end("a", -7)], 4)).toMatchObject([{ id: "m:a:t1:me", value: { sum: { from: day(10), days: 4 } } }]);
+    expect(say([h("a"), counted(me, 4), end("a", -7)])).toEqual([]); expect(say([h("a"), counted(me, 4), end("a", -7)], 4)).toEqual([]); expect(say([h("a"), counted(me, 4), end("a", -7)], 9, 40)).toEqual([]);
+    expect(say([h("a"), counted(me, 4)], 4)).toEqual([{ op: "set", id: "m:a:t1:me", value: me.value }]);
+    expect(wanted({ entries: [h("a"), counted(me, 4), end("a", -7)], me: "me", name: "Me", place: "p", links: links(), habits, today: TODAY }).map((o) => o.id)).toEqual(["m:a:t1:me", "h:a", "u:a"]);
   });
   it("follows a tick, a tick taken back, and a new name from where it was first shared", () => {
     const l = links(link("h1", "a", { made: true })), was = settle([], l, [view("h1", ["done"])]);

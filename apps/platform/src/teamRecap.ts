@@ -7,11 +7,11 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Names } from "@mini/sdk/conversations";
 import { notificationWords, parseConversation, parseMessage, userAddress, type MailItem, type Message, type OrgNotification } from "@mini/types";
-import { parseEntry, type Actor, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { parseEntry, type Actor, type Decision, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
-import { askedPerson, linkTo, orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamMessage, type Untrusted } from "./team";
+import { askedPerson, decisionOf, linkTo, orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamDecision, type TeamMessage, type Untrusted } from "./team";
 
 const HOUR = 3_600_000;
 /** A recap is read in one go: past these, it says how many more there are. */
@@ -29,6 +29,8 @@ export interface RecapDiscussion {
   notOpened?: true;
   handedOver?: { to: string; from: string; via?: string; at: string; toYou: boolean };
   resolved?: { by: string; via?: string; at: string };
+  /** What was marked as decided since then, the newest first. */
+  decided?: TeamDecision[];
 }
 export interface RecapKept { app: string; key: string; title: string; link?: string; keptBy: string; via?: string; at: string; note?: string }
 export interface RecapTask { id: string; title: string; column?: string; assignee?: string; isNew?: true; removed?: true; at: string; did: { who: string; what: string; at: string }[] }
@@ -68,9 +70,10 @@ export function sinceOf(input: { since?: unknown; hours?: unknown }, now: number
 /** What a recap tells of: since when, and whose doings. Every teammate's but the person's own, or those of the `one` asked about. */
 interface Ask { since: number; by: (id: string) => boolean; one: Actor | null; /** Discussions where that one may have written too: nobody can say. */ unsure: Set<string> }
 
-/** What of an entry is news: talk since then, or a hand-over or a resolve by one of them. */
+const newlyDecided = (e: DiscussionEntry, { since, by }: Pick<Ask, "since" | "by">): Decision[] => (e.decided ?? []).filter((d) => d.at > since && by(d.by.id));
+/** What of an entry is news: talk since then, or a hand-over, a resolve or a decision by one of them. */
 const isNews = (e: DiscussionEntry, { since, by }: Ask): boolean =>
-  e.lastAt > since || (!!e.with && e.with.at > since && by(e.with.by.id)) || (!!e.resolved && e.resolved.at > since && by(e.resolved.by.id));
+  e.lastAt > since || (!!e.with && e.with.at > since && by(e.with.by.id)) || (!!e.resolved && e.resolved.at > since && by(e.resolved.by.id)) || !!newlyDecided(e, { since, by }).length;
 
 async function newMessages(ctx: WorkerCtx, at: Place, id: string, since: number): Promise<{ got: Message[]; names: Names; more: boolean }> {
   const base = orgPath(at, `conversations/${enc(id)}`);
@@ -82,17 +85,18 @@ async function newMessages(ctx: WorkerCtx, at: Place, id: string, since: number)
 
 async function discussion(ctx: WorkerCtx, at: Place, e: DiscussionEntry, mine: readonly MailItem[], ask: Ask): Promise<RecapDiscussion | null> {
   const { since, by, one } = ask;
-  const me = at.me.id, who = (a: { id: string; name: string }) => (a.id === me ? "You" : a.name);
+  const me = at.me.id, who = (a: { id: string; name: string }) => (a.id === me ? "You" : a.name), newly = newlyDecided(e, ask);
   const row: RecapDiscussion = {
     app: e.app, key: e.key, title: e.title, ...linkTo(at, e), lastBy: who(e.last), lastAt: iso(e.lastAt),
     ...(e.with && e.with.at > since && by(e.with.by.id) ? { handedOver: { to: who(e.with.to), from: who(e.with.by), ...(e.with.via ? { via: e.with.via } : {}), at: iso(e.with.at), toYou: e.with.to.id === me } } : {}),
     ...(e.resolved && e.resolved.at > since && by(e.resolved.by.id) ? { resolved: { by: who(e.resolved.by), ...(e.resolved.via ? { via: e.resolved.via } : {}), at: iso(e.resolved.at) } } : {}),
+    ...(newly.length ? { decided: newly.map((d) => decisionOf(d, me)) } : {}),
   };
   const title = discussionTitle(e.app, e.key), channel = mine.find((c) => c.open && c.title === title && c.scope.kind === at.kind && c.scope.id === at.id);
   if (!channel) {
     const wrote = e.lastAt > since && by(e.last.id);
     if (one && !wrote && e.lastAt > since) ask.unsure.add(e.id);
-    return wrote || row.handedOver || row.resolved ? { ...row, notOpened: true } : null;
+    return wrote || row.handedOver || row.resolved || row.decided ? { ...row, notOpened: true } : null;
   }
   if (e.lastAt > since) {
     const { got, names, more } = await newMessages(ctx, at, channel.id, since), self = userAddress(me);
@@ -101,7 +105,7 @@ async function discussion(ctx: WorkerCtx, at: Place, e: DiscussionEntry, mine: r
     if (one && more) ask.unsure.add(e.id);
     if (theirs.length > shown.length || (more && !one)) row.earlier = Math.max(1, theirs.length - shown.length);
   }
-  return row.messages || row.handedOver || row.resolved ? row : null;
+  return row.messages || row.handedOver || row.resolved || row.decided ? row : null;
 }
 
 // ---------------------------------------------------------------- tasks

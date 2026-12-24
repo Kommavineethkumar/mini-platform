@@ -105,16 +105,16 @@ export function pinProblem(key: string, value: unknown): string | null {
 const more = (n: unknown, than: number): number | undefined => (typeof n === "number" && Number.isSafeInteger(n) && n > than ? n : undefined);
 
 /** The pins in a room's entries, newest first. One that stands under another person's name is left out. */
-export function pinsOf(entries: readonly { id: string; value: PinEntry; by: string; at: number; pending?: boolean }[], me: string | undefined): Pin[] {
+export function pinsOf(entries: readonly { id: string; value: unknown; by: string; at: number; pending?: boolean }[], me: string | undefined): Pin[] {
   const count = new Map<string, number>(), out: Pin[] = [];
   for (const e of [...entries].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))) {
     const [, owner, page, part] = KEY.exec(e.id) ?? [], n = count.get(e.by) ?? 0;
     if (!page || !part || owner !== e.by || n >= MINE_MOST || pinProblem(e.id, e.value)) continue;
     count.set(e.by, n + 1);
-    const { spec } = copyOf(asSpec(e.value.spec)), [had, across] = sizeOf(spec), of = more(e.value.of, had), wide = more(e.value.wide, across), mine = e.by === me;
-    const by = cleanLine(e.value.by, 60).trim();
+    const value = e.value as PinEntry, { spec } = copyOf(asSpec(value.spec)), [had, across] = sizeOf(spec), of = more(value.of, had), wide = more(value.wide, across), mine = e.by === me;
+    const by = cleanLine(value.by, 60).trim();
     // A teammate who calls themselves "You" would read as oneself.
-    out.push({ key: e.id, page, part, spec, ...(of ? { of } : {}), ...(wide ? { wide } : {}), mark: e.value.mark, at: e.at, by: !by || /^you$/i.test(by) ? "A teammate" : by, mine, waiting: !!e.pending });
+    out.push({ key: e.id, page, part, spec, ...(of ? { of } : {}), ...(wide ? { wide } : {}), mark: value.mark, at: e.at, by: !by || /^you$/i.test(by) ? "A teammate" : by, mine, waiting: !!e.pending });
   }
   return out;
 }

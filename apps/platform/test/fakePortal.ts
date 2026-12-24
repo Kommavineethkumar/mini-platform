@@ -10,7 +10,7 @@ export type FakePortal = ReturnType<typeof fakePortal>;
 
 const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
 
-export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
+export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** The project's board, its change feed (with when the Portal started, and how many it dropped) and what was sent to Asha. */ board?: Record<string, unknown>; events?: Record<string, unknown>[]; epoch?: number; dropped?: number; notifications?: unknown[]; /** What the host answers to `peopleHere`. An error is one an older Mini gives. */ here?: { listeningSince: number | null; windows: unknown[] } | Error; /** What the host answers to `openItems`. */ open?: { known: boolean; items: unknown[] }; /** A Portal from before it could search messages, or one that did not look at all of them. */ oldPortal?: true; partial?: true; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
   const room = (list: [string, unknown][] = []) => new Map<string, Entry>(list.map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }]));
   const rooms: Record<string, Map<string, Entry>> = { shelf: room(init.shelf), items: room(init.items), people: room() };
   const channels: Channel[] = [];
@@ -64,6 +64,12 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
         const c = channels.find((x) => x.title === body.title) ?? channel(body.title, []);
         if (!c.members.includes("u_asha")) c.members.push("u_asha");
         return ok({ conversation: wire(c) });
+      }
+      if (at === "/search") {
+        if (init.oldPortal) return no({ status: 404, code: "not_found", message: "Conversation not found." });
+        const q = Object.fromEntries(query.split("&").map((x) => x.split("=").map(decodeURIComponent))) as Record<string, string>;
+        const hits = channels.filter((c) => c.members.includes("u_asha")).flatMap((c) => c.messages.filter((m) => (!q.by || m.from === `user:${q.by}`) && q.q.toLowerCase().split(" ").every((w) => String(m.body).toLowerCase().includes(w))).map((m) => ({ conversation: c.id, title: c.title, id: m.id, seq: m.seq, from: m.from, at: m.at, text: m.body, ...(m.via ? { via: m.via } : {}) }))).sort((a, b) => Number(b.at) - Number(a.at));
+        return ok({ org: "o1", matches: hits.slice(0, Number(q.limit)), names: Object.fromEntries(Object.entries(PEOPLE).map(([id, n]) => [`user:${id}`, n])), more: hits.length > Number(q.limit), partial: init.partial === true });
       }
       const [, id, what] = at.split("/");
       const c = channels.find((x) => x.id === id);

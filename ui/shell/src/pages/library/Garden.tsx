@@ -1,6 +1,6 @@
 // Apps that grow (labs.grow): Library › Installed as a garden of tiles (state/grow.ts, state/growStore.ts). A tile's size follows how
 // much the app helps you on this device; it fades, then wilts, when unused; and it always says why in a sentence, so size and grey
-// are never the only signal. A wilted tile may ask "Remove it?": the press only opens the app's own Uninstall with its usual
+// are never the only signal. A wilted tile may ask "Uninstall it?": the press only opens the app's own Uninstall with its usual
 // confirmation. "Not now" keeps the nudge quiet. Nothing here removes, disables or hides an app, and nothing is sent anywhere.
 //
 // "Weeks from now" (the hub's slider) previews the garden ahead if use goes on as it is (state/grow.ts `projectTile`). While it is
@@ -76,7 +76,7 @@ export function Garden({ list, tiles, preview, counting, onOpen, onRemove, onNot
                 <div class="grow-nudge">
                   <span>{nudgeText(t.weeks)}</span>
                   <span class="grow-nudge-acts">
-                    <Button size="sm" label={`Remove ${a.manifest.name}…`} onClick={() => onRemove(a.id)}>Remove…</Button>
+                    <Button size="sm" label={`Uninstall ${a.manifest.name}…`} onClick={() => onRemove(a.id)}>Uninstall…</Button>
                     <Button size="sm" kind="ghost" label={`Not now for ${a.manifest.name}`} onClick={() => onNotNow(a.id)}>Not now</Button>
                   </span>
                 </div>

@@ -17,6 +17,8 @@ import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
 import type { RoutineStart } from "../offer";
+import { RunBeside } from "./Runners";
+import type { Team } from "./useTeam";
 import { WHEN_NEEDED, tellAtFirst, tellChoices } from "../tellWhen";
 import { ScheduleFields, ScheduleMoreControls, tzName, useActiveSheet, useScheduleFields } from "./scheduleFields";
 
@@ -25,8 +27,8 @@ export { tzName };
 const NONE: readonly Recipe[] = [];
 const NO_ROWS: readonly RoutineRow[] = [];
 
-export function RoutineSheet({ recipe, routine, presetInputs, start, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, routine, presetInputs, start, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
   const sug: ScheduleForm = routine?.schedule ?? start?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
   const [label, paintLabel] = useState(routine?.label ?? start?.label ?? recipe.title);
@@ -239,6 +241,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, recipes = N
       <WhenSwitch value={when} onChange={pickWhen} />
       {onEvent ? <div class="rc-ev-in"><EventTrigger main events={events} value={trigger} onChange={pickEvent} />{trigger === FINISHED && <AfterPick value={after} onChange={pickAfter} recipes={recipes} routines={routines} self={{ recipeId: recipe.id, ...(routine ? { routineId: routine.id } : {}) }} />}<BurstLine event={trigger} cooldown={cooldown} />
         {!routine && notify === WHEN_NEEDED && <div class="rc-sub">You hear from it only when it needs you. Change “When done” under More options.</div>}</div> : <ScheduleFields s={sched} />}
+      {!routine && <RunBeside team={team} recipe={recipe} />}
 
       {recipe.inputs.length > 0 && <div class="rc-group"><div class="cap">Inputs</div>
         {onEvent ? <EventInputs recipe={recipe} event={trigger} fill={fill} gives={givesOfNow()} onFill={setFill} values={values} onChange={setValues} onComposition={composing} />
