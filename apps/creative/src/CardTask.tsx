@@ -231,9 +231,9 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
   const create = async (fields: TaskFields): Promise<Outcome> => {
     const at = now.current.place;
     if (!asking || !at) return { is: "gone" };
-    const { card, room: r } = asking, notes = fields.notes.trim(), on = r.get(card)?.value;
+    const { card, room: r } = asking, notes = fields.notes.trim();
     // The way back to this very card, which the task keeps as a link.
-    const work = on?.t === "card" && CARD_ID.test(card) ? cardWork(o.back, card, on.text) : undefined;
+    const work = CARD_ID.test(card) ? cardWork(o.back, card) : undefined;
     kept.current.set(card, fields);
     const out = await makeCardTask({
       room: r as unknown as TaskRoom, card, by: me,

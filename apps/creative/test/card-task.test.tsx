@@ -92,7 +92,7 @@ it("makes a task from a card with the session's name in its notes, shows it on t
   await flush();
   // The card's words and the session's name go; who wrote the card and its votes do not.
   expect(calls(CREATE)).toEqual([[CREATE, { title: "Fix login", notes: "Only on Safari\n\nFrom the session “Offsite ideas”.", assignee: "user:u2", due: "2027-01-08",
-    work: { from: "creative", title: "Fix login Only on Safari", back: { session: "s-offsite", title: "Offsite ideas", kind: "brainstorm", card: "c1" } } }, expect.objectContaining({ context: CONTEXT })]]);
+    work: { from: "creative", title: "A card in Offsite ideas", back: { session: "s-offsite", title: "Offsite ideas", kind: "brainstorm", card: "c1" } } }, expect.objectContaining({ context: CONTEXT })]]);
   expect(shared.value(cardTaskId("c1"))).toMatchObject({ t: "task", card: "c1", state: "made", task: "tsk_1", by: asha });
   expect([dialog(), document.activeElement === cardEl("c1"), chip()?.textContent, chip("c2")]).toEqual([null, true, "Ben · To do", null]);
   expect(chip()?.getAttribute("aria-label")).toBe("Task: Fix login. Ben has it, in To do. Open it on the Board");
@@ -193,7 +193,7 @@ it("uses this device's own Board on a personal workspace, with nobody to give it
   await press(button("Create task"));
   await flush();
   expect(calls(CREATE)).toEqual([[CREATE, { title: "Hack week", notes: "From the session “Offsite ideas”.",
-    work: { from: "creative", title: "Hack week", back: { session: "s-offsite", title: "Offsite ideas", kind: "brainstorm", card: "c2" } } }, { timeoutMs: expect.any(Number) }]]);
+    work: { from: "creative", title: "A card in Offsite ideas", back: { session: "s-offsite", title: "Offsite ideas", kind: "brainstorm", card: "c2" } } }, { timeoutMs: expect.any(Number) }]]);
   expect(calls(WHO)).toHaveLength(0);
   expect(chip("c2")?.textContent).toBe("To do");
 });

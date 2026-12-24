@@ -24,8 +24,8 @@ export function toTask(s: SessionBack, at: number, id: string = handoffId()): Ad
 }
 
 /** The way back from a task to the one card it was made from: what `teamboard.task.create.v1` takes as `work` and keeps on the task as
- *  a link. The card's words are its title there, cut to one line. */
-export function cardWork(s: SessionBack, card: string, words: string): CardWork {
+ *  a link. Its title there says which session the card is in: the task has the card's words already. */
+export function cardWork(s: SessionBack, card: string): CardWork {
   const { back } = toTask(s, 0, "").addWork;
-  return { from: "creative", title: oneLine(words.replace(CONTROL, " "), LIMITS.title) || back.title, back: { ...back, card } };
+  return { from: "creative", title: oneLine(`A card in ${back.title}`, LIMITS.title), back: { ...back, card } };
 }
