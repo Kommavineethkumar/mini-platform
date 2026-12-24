@@ -246,12 +246,12 @@ describe("Live board: the Agent's view", () => {
     await c.session.idle();
     expect(calls.filter((x) => x.action === APPLY_ACTION)).toHaveLength(drawn);
     expect(side(await show(c))).toBe("Canvas");
-    expect(lastRun(c).canvas).toBe(true);
+    expect(c.state.conv?.canvas).toBe(true);
 
     await act(async () => { pick(await show(c), "Chat").click(); });
     await c.send("And the weather there?");
     await c.session.idle();
-    expect(lastRun(c).canvas).toBe(false);
+    expect(c.state.conv?.canvas).toBe(false);
     expect(side(await show(c))).toBe("Chat");
   });
 
@@ -262,6 +262,46 @@ describe("Live board: the Agent's view", () => {
     await c.send("Plan the launch");
     await c.session.idle();
     expect(calls.filter((x) => x.action.startsWith("canvas."))).toEqual([]);
+  });
+
+  it("keeps the side with its chat: another chat and a queued message do not change it", async () => {
+    const { c, calls } = await boot({ labsLiveBoard: true, liveBoard: "always" });
+    const drawn = () => calls.filter((x) => x.action === APPLY_ACTION).length;
+    await act(async () => { pick(await show(c), "Chat").click(); });
+    await c.send("one");
+    await c.send("two");
+    await c.session.idle();
+    expect(drawn()).toBe(0);
+    const plain = c.state.conv?.id as string;
+    c.newChat();
+    expect(side(await show(c))).toBe("Canvas");
+    await c.open(plain);
+    expect(side(await show(c))).toBe("Chat");
+    await act(async () => { pick(await show(c), "Canvas").click(); });
+    await until(() => c.state.conv?.canvas === true);
+    expect(c.state.boardChoice).toEqual({ draw: true, chat: plain });
+    c.newChat();
+    await act(async () => { pick(await show(c), "Chat").click(); });
+    await c.send("three");
+    await c.session.idle();
+    expect(drawn()).toBe(0);
+  });
+
+  it("a message to a running task still steers it in a chat that was switched, and an old checklist draws nothing", async () => {
+    const { c, calls, hold } = await boot({ labsLiveBoard: true });
+    await act(async () => { pick(await show(c), "Canvas").click(); });
+    await c.send("Plan the launch");
+    await c.session.idle();
+    const id = c.state.conv?.id as string, drawn = calls.filter((x) => x.action === APPLY_ACTION).length;
+    await c.store.modifyConversation(id, (x) => { x.todo = ["a", "b", "c"].map((t) => ({ id: t, text: t, status: "done" })) as never; });
+    const release = hold(), send = vi.spyOn(c.session, "send");
+    await c.send("Thanks");
+    await until(() => c.state.session.running);
+    await c.send("In blue, please", { how: "steer" });
+    expect(send.mock.calls.map((x) => (x[3] as { liveBoard?: unknown } | undefined)?.liveBoard)).toEqual([undefined, undefined]);
+    release();
+    await c.session.idle();
+    expect(calls.filter((x) => x.action === APPLY_ACTION)).toHaveLength(drawn);
   });
 
   it("offers Canvas once a task has several steps, and only says so", async () => {

@@ -541,6 +541,8 @@ export interface Conversation {
   projectWorkspace?: string;
   /** Memory is off for this chat: nothing is recalled or saved (the chat's "Don't remember" switch). */
   memoryOff?: boolean;
+  /** Labs (Live board): the side the person left the chat's Chat | Canvas switch on. Absent: never moved, so the setting decides. */
+  canvas?: boolean;
   /** When the last run ended; unread while it is newer than `seenAt`. */
   doneAt?: number;
   seenAt?: number;
@@ -2060,8 +2062,8 @@ export interface Run { unresolved?: string[] }
 
 /** Labs (Live board): how much an agent that Mini starts was told of the board in this chat (core/liveboard/words.ts), so that it is told once. */
 export interface Conversation { boardTold?: "may" | "on" }
-/** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. `canvas`: the side the person chose on the Chat | Canvas switch. */
-export interface Run { canvas?: boolean; liveBoard?: import("./liveboard/types").LiveBoardState }
+/** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
+export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
 export interface RunOptions {
   /** Labs (off by default, app setting `labsLiveBoard`): draw the run's thinking on a Canvas board. Absent: the feature is off. */
   liveBoard?: import("./liveboard/types").LiveBoardOptions;

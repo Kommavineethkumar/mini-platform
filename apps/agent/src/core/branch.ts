@@ -302,6 +302,7 @@ export async function forkConversation(store: AgentStore, convId: string, opts: 
     ...(src.projectWorkspace ? { projectWorkspace: src.projectWorkspace } : {}),
     ...(src.worktree ? { worktree: { ...src.worktree } } : {}),
     ...(src.memoryOff ? { memoryOff: true } : {}),
+    ...(src.canvas !== undefined ? { canvas: src.canvas } : {}),
     ...(src.pinnedContext?.length ? { pinnedContext: clone(src.pinnedContext) } : {}),
     ...(src.interactionMode ? { interactionMode: src.interactionMode } : {}),
   };

@@ -33,7 +33,7 @@ import { LIVEBOARD_ROOM, isTaskEntry } from "../src/liveboard";
 import type { BoxShape } from "../src/model";
 import { DRAW_ACTION, READ_BOARD_ACTION, planDraw, sessionOf, whoDraws, type DrawInput, type DrawOutput, type ReadBoardOutput } from "../src/outside";
 import { QUIET_MS } from "../src/useLiveboard";
-import { joinHarness, tick, violations, type Schema } from "./liveboardJoin";
+import { AGENT, joinHarness, tick, violations, type Schema } from "./liveboardJoin";
 
 const join = joinHarness(mocks as never);
 const CLAUDE = { kind: "external", agentId: "ag_1", name: "Claude Code" }, CODEX = { kind: "external", agentId: "ag_2", name: "Codex" };
@@ -161,11 +161,26 @@ describe("an agent from outside Mini", () => {
   });
 });
 
+describe("another agent's board, or a chat's", () => {
+  it("cannot be read or drawn on by naming it, with the lab on or off", { timeout: 30_000 }, async () => {
+    await draw({ title: "Move orders", picture: PICTURE });
+    const session = sessionOf(whoDraws(CLAUDE as never) as never, "main"), call = (action: string, input: unknown, actor: unknown) => mocks.handlers.get(action)?.(input, { actor });
+    const doc = { v: 1, task: "run_x", title: "Mine now", status: "active", steps: [] };
+    for (const actor of [CODEX, { kind: "user" }, { kind: "app", appId: "dev.mini.notes" }, undefined]) for (const target of [session, "conv_44444444-aaaa-4bbb-8ccc-000000000004"]) {
+      expect(await call("canvas.liveboard.read.v1", { task: "x", board: { session: target } }, actor)).toEqual({ frames: [] });
+      expect(await call("canvas.liveboard.apply.v1", { doc, board: { session: target } }, actor)).toEqual({ applied: false });
+    }
+    expect(await call("canvas.liveboard.apply.v1", { doc, board: { session } }, AGENT)).toEqual({ applied: false });
+    expect(await words(own(CLAUDE))).not.toContain("Mine now");
+  });
+});
+
 describe("who draws", () => {
   it("is what the host says, cleaned, and never two callers as one", () => {
     expect(whoDraws({ kind: "external", agentId: "a", name: " Evil\n· Agent " + "x".repeat(80) })?.name).toMatch(/^Evil - Agent x+$/);
     expect(whoDraws({ kind: "external", agentId: "a", name: "x".repeat(80) })?.name).toHaveLength(40);
     expect(whoDraws({ kind: "system" })).toBeNull();
+    expect(whoDraws({ kind: "agent", appId: "dev.mini.agent" } as never)).toBeNull();
     const long = "z".repeat(300);
     const ids = [sessionOf({ key: `outside:${long}`, name: "" }, "main"), sessionOf({ key: `outside:${long}y`, name: "" }, "main"), sessionOf({ key: "outside:a", name: "" }, "main"), sessionOf({ key: "app:a", name: "" }, "main")];
     expect(new Set(ids).size).toBe(4);

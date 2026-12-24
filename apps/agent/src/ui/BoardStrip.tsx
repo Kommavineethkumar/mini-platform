@@ -8,7 +8,7 @@
 import { Button, Icon, Segmented, Select } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
-import { BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardOffer, boardPhase, boardPicks, boardWhy, canvasOn, pickKey, runLive, stripRun } from "./boardModel";
+import { BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardOffer, boardPhase, boardPicks, boardWhy, canvasOn, choiceOf, pickKey, runLive, stripRun } from "./boardModel";
 
 export { stripRun };
 
@@ -33,7 +33,7 @@ export function useBoardSettings(c: Controller): Record<string, unknown> | undef
 function BoardPicker({ c, s }: { c: Controller; s: UiState }) {
   const picks = boardPicks(s.contexts);
   if (picks.length < 2) return null;
-  const value = pickKey(s.boardChoice?.board);
+  const value = pickKey(choiceOf(s)?.board);
   return (
     <Select
       ariaLabel="Board to draw on"
@@ -68,7 +68,7 @@ export function BoardStrip({ c, s }: { c: Controller; s: UiState }) {
     try { await fn(); } finally { acting.current = false; setBusy(false); }
   };
 
-  const canvas = canvasOn(run, s.boardChoice, boardMode(settings));
+  const canvas = canvasOn(s, run, boardMode(settings));
   const ctl = boardControls(run);
   const line = phase === "none" ? "" : boardLine(run, s.contexts);
   const why = boardWhy(run);

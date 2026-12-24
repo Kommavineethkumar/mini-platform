@@ -19,7 +19,9 @@ export const boardMode = (settings: Record<string, unknown> | null | undefined):
 
 /** What the person chose for the next message's run. All absent: the setting decides. */
 export interface BoardChoice {
-  /** The Chat | Canvas switch, moved since the last message: true draws the next one, false keeps it off the board. */
+  /** The chat it was made in; absent: the new chat. */
+  chat?: string;
+  /** true: start drawing with the next message. false (a new chat, which cannot keep its side yet): start on Chat. */
   draw?: boolean;
   /** The workspace's or project's board to use (the picker). */
   board?: BoardTarget;
@@ -40,24 +42,12 @@ export function stripRun(s: UiState): Run | undefined {
   return last && !last.parentRunId ? last : undefined;
 }
 
-/** The side the person left the switch on: their last move, else what the chat's last run was sent with. */
-const chosen = (run: Pick<Run, "liveBoard" | "canvas"> | undefined, choice: BoardChoice | undefined): boolean | undefined =>
-  choice?.draw ?? (run?.liveBoard?.closed ? false : run?.canvas);
+/** What the person chose for the next message of the chat that is open. A choice made in another chat is not this one's. */
+export const choiceOf = (s: Pick<UiState, "boardChoice" | "conv">): BoardChoice | undefined => (s.boardChoice && s.boardChoice.chat === s.conv?.id ? s.boardChoice : undefined);
 
-/** Is this chat on Canvas? A chat starts as a plain chat, unless the setting draws every task. */
-export const canvasOn = (run: Pick<Run, "liveBoard" | "canvas"> | undefined, choice: BoardChoice | undefined, mode: BoardMode): boolean =>
-  chosen(run, choice) ?? (run?.liveBoard?.on === true || mode === "always");
-
-/**
- * How the next message is sent. Switching to Canvas starts the drawing; after that a message is drawn when there is something
- * to draw, so that a short "thanks" does not leave an empty frame. A chat the person keeps as a chat is never drawn.
- */
-export function boardSend(run: Pick<Run, "liveBoard" | "canvas"> | undefined, choice: BoardChoice | undefined, mode: BoardMode): { mode: BoardMode; draw?: true; canvas?: boolean } {
-  const side = chosen(run, choice);
-  if (side === false) return { mode: "ask", canvas: false };
-  if (side !== true) return { mode };
-  return { mode: mode === "always" ? mode : "auto", canvas: true, ...(canvasOn(run, undefined, "ask") ? {} : { draw: true as const }) };
-}
+/** Is the open chat on Canvas? The side it was left on; one that was never switched is a plain chat, unless the setting draws it. */
+export const canvasOn = (s: Pick<UiState, "boardChoice" | "conv">, run: Pick<Run, "liveBoard"> | undefined, mode: BoardMode): boolean =>
+  choiceOf(s)?.draw ?? s.conv?.canvas ?? (run?.liveBoard?.on === true || mode === "always");
 
 /** The steps of a running task that is not on a board, once there are enough of them for a picture to help. */
 export const boardOffer = (run: Pick<Run, "liveBoard" | "status" | "todo"> | undefined): string => {

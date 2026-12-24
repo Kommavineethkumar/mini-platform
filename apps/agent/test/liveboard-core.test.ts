@@ -4,9 +4,10 @@ import { applyDraw, newDoc, renderDoc, syncDoc } from "../src/core/liveboard/doc
 import { boardChangesBlock, holdReason, isRiskyClass, respond, takeEdits } from "../src/core/liveboard/edits";
 import { clearInbox, deliverEdits, parseEdit, readInbox, requestBoard } from "../src/core/liveboard/inbox";
 import { MAX_EDITS, MAX_STEPS, type BoardEdit, type LiveBoardState } from "../src/core/liveboard/types";
-import { liveBoardOptions } from "../src/core/liveboard/view";
+import { liveBoardOptions, onSide } from "../src/core/liveboard/view";
 import { applyToCanvas, Coalescer } from "../src/core/liveboard/writer";
 import { readSettings } from "../src/core/settings";
+import { filterActions } from "../src/core/tools";
 import { MemoryKv } from "../src/core/store";
 import type { Run, TodoItem } from "../src/core/types";
 
@@ -223,6 +224,32 @@ describe("live board settings", () => {
 
   it("keeps the edit limit the manifest declares", () => {
     expect(MAX_EDITS).toBe(200);
+  });
+});
+
+describe("a chat the person switched to Chat", () => {
+  const three = ["a", "b", "c"].map((id) => ({ id, text: id, status: "pending" as const }));
+  it("gets no board from a task that has none yet, until the person asks", async () => {
+    const kv = new MemoryKv(), run = { id: "run_1", conversationId: "conv_0123456789ab" } as unknown as Run;
+    const b = new LiveBoard({ p: { invoke: async () => ({ status: "ok", output: { applied: true } }) } as never, kv, run, title: "T", mode: () => "full", now: () => 1, newId: (p: string) => `${p}_1`, save: () => {} }, { mode: "auto" });
+    await requestBoard(kv, "run_1", { cmd: "close", at: 1 });
+    await b.boundary();
+    b.sync(undefined, three);
+    expect(b.on).toBe(false);
+    expect(b.specs()).toEqual([]);
+    await requestBoard(kv, "run_1", { cmd: "draw", at: 2 });
+    await b.boundary();
+    expect(b.on).toBe(true);
+  });
+  it("is never drawn, whatever the setting or the message says", () => {
+    expect(onSide({ mode: "always", draw: true }, false)).toEqual({ mode: "ask" });
+    expect(onSide({ mode: "ask" }, true)).toEqual({ mode: "auto" });
+    expect(onSide({ mode: "always" }, true)).toEqual({ mode: "always" });
+    expect(onSide({ mode: "ask" }, undefined)).toEqual({ mode: "ask" });
+  });
+  it("leaves the actions that carry a board out of what the model may call", () => {
+    const a = (id: string) => ({ id, appId: "dev.mini.canvas", title: id, sideEffect: "none" }) as never;
+    expect(filterActions([a("canvas.board.draw.v1"), a("canvas.board.read.v1"), a("canvas.liveboard.apply.v1"), a("canvas.liveboard.read.v1"), a("canvas.read.v1")], { mode: "full" } as never).map((x) => x.id)).toEqual(["canvas.read.v1"]);
   });
 });
 

@@ -18,7 +18,7 @@ import {
   type Stamp, type TaskEntry,
 } from "./liveboard";
 import { isBox, type Doc, type DocOp, type ShapeId } from "./model";
-import {
+import { isAgentApp,
   DRAW_ACTION, READ_BOARD_ACTION, boardName, changesOf, isOutsideTask, noteOn, outsideDoc, outsideTask, planDraw, sessionOf as sessionFor, whoDraws,
   type DrawInput, type DrawOutput, type Drawing, type ReadBoardOutput,
 } from "./outside";
@@ -506,8 +506,14 @@ export function useLiveboard(
       return ready ?? (onScreen() ? null : await chats.current?.engine(board) ?? null);
     };
     const sessionOf = (input: { board?: unknown } | null | undefined): unknown => (input?.board as { session?: unknown } | null | undefined)?.session;
+    /** A chat's board is its person's alone: only the Agent may name one, and never a board that an outside agent keeps. */
+    const named = (input: { board?: unknown } | null | undefined, ctx: UiHandlerCtx | undefined): boolean => {
+      const session = sessionOf(input);
+      return isAgentApp(ctx?.actor) && typeof session === "string" && !/^(outside|app|user):/.test(session);
+    };
     const apply = async (input: ApplyInput, ctx?: UiHandlerCtx) => {
       const no = { applied: false };
+      if (sessionOf(input) !== undefined && !named(input, ctx)) return no;
       if (sessionOf(input) !== undefined) return await (await chatEngine(sessionOf(input)))?.apply(input) ?? no;
       if (pending.current) return no;
       if (engine.current) return engine.current.apply(input);
@@ -556,8 +562,8 @@ export function useLiveboard(
       handle(APPLY_ACTION, apply),
       // A cold completion is not readable until its receipts settle. The SDK can expose the
       // optimistic book row while the Portal is still deciding whether to accept that write.
-      handle(READ_ACTION, (input: ReadInput) => sessionOf(input) !== undefined
-        ? chatEngine(sessionOf(input)).then((e) => e?.read(input) ?? { frames: [] })
+      handle(READ_ACTION, (input: ReadInput, ctx?: UiHandlerCtx) => sessionOf(input) !== undefined
+        ? !named(input, ctx) ? { frames: [] } : chatEngine(sessionOf(input)).then((e) => e?.read(input) ?? { frames: [] })
         : pending.current ? { frames: [] } : engine.current?.read(input) ?? { frames: [] }),
     ];
     return () => { pending.current?.(null); for (const off of offs) off(); };

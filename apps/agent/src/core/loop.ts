@@ -22,6 +22,7 @@ import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { LiveBoard } from "./liveboard/board";
 import { isRiskyClass } from "./liveboard/edits";
+import { onSide } from "./liveboard/view";
 import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
 import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "./virtual-names";
 import { runWasPrivate } from "./run-card";
@@ -1550,10 +1551,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
   const wakeConversationId = conv.id;
   // Labs (Live board, off by default): the run draws its thinking on a Canvas board and answers people's edits there.
+  if (opts.liveBoard?.canvas !== undefined && !isSub) conv.canvas = opts.liveBoard.canvas;
   const board = opts.liveBoard && !isSub
-    ? new LiveBoard({ p, kv: p.store, run, title: run.title, mode: () => guard.mode, context: runContext, now, newId, save: () => saveRun(), signal, inWords: () => drawsInWords(activeProvider) }, opts.liveBoard)
+    ? new LiveBoard({ p, kv: p.store, run, title: run.title, mode: () => guard.mode, context: runContext, now, newId, save: () => saveRun(), signal, inWords: () => drawsInWords(activeProvider) }, onSide(opts.liveBoard, conv.canvas))
     : undefined;
-  if (board && opts.liveBoard?.canvas !== undefined) run.canvas = opts.liveBoard.canvas;
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
@@ -1697,7 +1698,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let agentItems: ReturnType<typeof planItems> | undefined;
   const syncBoard = () => {
     if (!board) return;
-    board.sync(boardPlan(), agentItems ?? run.todo ?? conv.todo);
+    // A checklist left over from an earlier task never starts a board: only one that is there already is drawn from it.
+    board.sync(boardPlan(), agentItems ?? run.todo ?? (board.on ? conv.todo : undefined));
     const offered = boardTools();
     if (offered === boardOffered) return;
     boardOffered = offered;
@@ -3784,6 +3786,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       thinkSeg = undefined;
       let asm = new TurnAssembler();
       let words: BoardBlocks | undefined;
+      /** An agent did something of its own since its last words, which did not end their line: the next ones start a new paragraph. */
+      let midLine = false, workedMidLine = false;
       let reply = new AbortController();
       // What a local agent reports about its own tool calls and plan during this reply. The agent did that work with
       // its own access, so each report is a step of its own kind: shown where it happened, and never counted, checked,
@@ -3796,6 +3800,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         run.segments.push({ type: "step", stepId: step.id });
         textSeg = undefined;
         thinkSeg = undefined;
+        workedMidLine = midLine;
         return step;
       };
       const noteAgentReport = (chunk: unknown): boolean => {
@@ -3920,8 +3925,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             if (next.done) drained = true;
             if (next.done || link.signal.aborted) break;
             firstChunk = false;
-            const chunk = next.value;
+            let chunk = next.value;
             const type = (chunk as { type?: unknown }).type;
+            // Not every agent ends its line before it works, and a board block only opens on a line of its own.
+            if (words && type === "text" && (chunk as { text?: string }).text) {
+              const said = (chunk as { text: string }).text;
+              if (workedMidLine && !/^\r?\n/.test(said)) chunk = { ...(chunk as object), text: `\n\n${said}` };
+              workedMidLine = false;
+              midLine = !said.endsWith("\n");
+            }
             if (type === "agent_tool" || type === "agent_plan") externalAgent = true;
             // An agent that has reported work is under way: trying the reply again would make it do that work twice.
             if (noteAgentReport(chunk)) {

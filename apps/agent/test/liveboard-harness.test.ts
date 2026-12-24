@@ -94,6 +94,14 @@ describe("live board: an agent that Mini starts", () => {
     expect(p.events.filter((e) => e.type === "text").map((e) => (e as { delta: string }).delta).join("")).not.toContain("goal");
   });
 
+  it("draws a block that comes right after the agent did something in the middle of a line", async () => {
+    const p = platform([[text("Let me read it."), { type: "agent_tool", id: "a1", title: "Read orders.sql", kind: "read", status: "completed" } as never, text(fence(PICTURE)), text("Done."), done()]]);
+    const r = await runTurn(p, { text: "Plan the move", options: board() });
+    expect(lastDoc(p)).toMatchObject({ board: { goal: PICTURE.goal } });
+    expect(r.text).not.toContain("goal");
+    expect(r.text).toMatch(/^Let me read it\.\s+Done\.$/);
+  });
+
   it("a built-in provider keeps its tools and its prompt", async () => {
     const p = platform([[text(`${fence(PICTURE)}`), done()]]);
     const r = await runTurn(p, { text: "Plan", options: opts({ liveBoard: { mode: "always" } }) });

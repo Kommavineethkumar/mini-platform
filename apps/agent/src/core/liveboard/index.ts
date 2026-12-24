@@ -8,4 +8,4 @@ export { boardInboxKey, clearInbox, deliverEdits, parseEdit, readInbox, requestB
 export { boardSpecs } from "./tools";
 export { applyToCanvas, Coalescer } from "./writer";
 export { BoardBlocks, drawsInWords, planItems, readBlock } from "./words";
-export { boardStatus, liveBoardOptions, type BoardStatus } from "./view";
+export { boardStatus, liveBoardOptions, onSide, type BoardStatus } from "./view";

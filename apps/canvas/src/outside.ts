@@ -12,6 +12,9 @@ export const READ_BOARD_ACTION = "canvas.board.read.v1";
 /** The Canvas app's own Labs switch: only an explicit `true` turns it on. */
 export const outsideOn = (settings: unknown): boolean => !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsOutsideBoards === true;
 
+/** Mini's own Agent: the only one that may name a chat's board. */
+const AGENT_APP = "dev.mini.agent";
+export const isAgentApp = (actor: Actor | undefined): boolean => (actor?.kind === "app" || actor?.kind === "agent") && actor.appId === AGENT_APP;
 const MAX_NAME = 40, MAX_BOARD = 60, MAX_REASON = 500, MAX_SESSION = 200;
 const VERDICTS = ["follow", "decline", "owner"] as const;
 
@@ -27,6 +30,7 @@ export interface Drawing { key: string; name: string }
 const tidyName = (v: string, max: number): string => [...v.replace(/[\p{C}\p{Z}]+/gu, " ").replace(/·/g, "-").trim()].slice(0, max).join("");
 export function whoDraws(actor: Actor | undefined): Drawing | null {
   if (actor?.kind === "external" && actor.agentId) return { key: `outside:${actor.agentId}`, name: tidyName(actor.name ?? "", MAX_NAME) || "An agent" };
+  if (isAgentApp(actor)) return null; // its runs draw on their own chat's board (canvas.liveboard.apply.v1)
   if ((actor?.kind === "app" || actor?.kind === "agent") && actor.appId) return { key: `app:${actor.appId}`, name: tidyName(actor.appId.split(".").pop() ?? "", MAX_NAME) || "An app" };
   return actor?.kind === "user" ? { key: "user:me", name: "You" } : null;
 }

@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   commands: new Set<(c: unknown) => void>(),
   titles: [] as (string | undefined)[],
-  handlers: new Map<string, (input: unknown) => unknown>(),
+  handlers: new Map<string, (input: unknown, ctx?: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
 vi.mock("@mini/sdk", async (actual) => {
@@ -40,7 +40,7 @@ import type { CanvasRoom } from "../src/collab";
 import { APPLY_ACTION, type BoardEdit } from "../src/liveboard";
 import type { Shape, ShapeId } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
-import { joinHarness, tick, until } from "./liveboardJoin";
+import { AGENT, joinHarness, tick, until } from "./liveboardJoin";
 import { fakeCollab, teamScope } from "./teamNet";
 
 const join = joinHarness(mocks);
@@ -98,7 +98,7 @@ const edit = async (card: string, fields: Record<string, string>, then?: () => u
 const OTHER = "conv_44444444-aaaa-4bbb-8ccc-000000000004", OTHER_BOARD = chatBoard(OTHER) as string;
 const DOC = { v: 1, task: "run_x", title: "Move orders", status: "active", focus: "a", steps: STEPS, board: MOVE };
 type Applied = { applied: boolean; frame?: string };
-const send = async (doc: unknown = DOC, more: Record<string, unknown> = {}): Promise<Applied> => await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { session: CHAT }, ...more }) as Applied;
+const send = async (doc: unknown = DOC, more: Record<string, unknown> = {}): Promise<Applied> => await mocks.handlers.get(APPLY_ACTION)?.({ doc, board: { session: CHAT }, ...more }, { actor: AGENT }) as Applied;
 const drawn = async (doc?: unknown, more?: Record<string, unknown>) => { expect(await send(doc, more)).toMatchObject({ applied: true }); await tick(60); };
 const withCard = (id: string, change: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ ...DOC, ...more, board: { ...MOVE, picture: { ...MOVE.picture, parts: MOVE.picture.parts.map((p) => (p.id === id ? { ...p, ...change } : p)) } } });
 let heard: BoardEdit[] = [];

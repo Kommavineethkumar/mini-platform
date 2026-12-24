@@ -64,6 +64,8 @@ export class LiveBoard {
   private riskyRan: { step?: string; title: string } | undefined;
   private background: string | undefined;
   private noted = false;
+  /** The person switched to Chat before there was a board: nothing starts one but the person. */
+  private shut = false;
   private wordFixes = 0;
   private toldHow = false;
 
@@ -82,7 +84,7 @@ export class LiveBoard {
   }
   /** The model may start a board itself (Automatic, not closed by the person). */
   get available(): boolean {
-    return !this.on && this.options.mode === "auto" && this.state?.closed !== true;
+    return !this.on && !this.shut && this.options.mode === "auto" && this.state?.closed !== true;
   }
 
   private start(by: NonNullable<LiveBoardState["startedBy"]>): LiveBoardState {
@@ -97,6 +99,7 @@ export class LiveBoard {
     if (!prior && !state.board && !this.options.continueFrom) state.board = chatTarget(run.conversationId);
     run.liveBoard = state;
     this.refused = false;
+    this.shut = false;
     return state;
   }
 
@@ -170,7 +173,7 @@ export class LiveBoard {
         } else if (state0) {
           this.close();
           state0.requestAt = req.at;
-        }
+        } else this.shut = true;
       }
       const state = this.state;
       if (!state?.on) return "";

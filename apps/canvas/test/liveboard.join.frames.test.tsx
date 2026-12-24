@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown,
-  handlers: new Map<string, (input: unknown) => unknown>(),
+  handlers: new Map<string, (input: unknown, ctx?: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
 // These tasks go on the team's shared board, as when the person picks it. A task's own board: liveboard.session.test.tsx.
