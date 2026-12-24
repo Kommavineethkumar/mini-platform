@@ -14,6 +14,7 @@ import { SAMPLE, SAMPLE_NAME } from "./sample";
 import { readSent, type Sent } from "./sent";
 import { RoundView } from "./RoundView";
 import { newTag } from "./teamRoom";
+import { RoundPlans } from "./RoundPlans";
 import { deckOfRound, questions, roundKey } from "./round";
 import { LiveRounds, SharedDecks } from "./TeamView";
 import { Follow, useTeamDecks } from "./useTeamDecks";
@@ -157,7 +158,10 @@ export function App() {
     toRound(d.team.id, d.name, d.id);
   };
   const forAll = (d: DeckRow) => (d.team && (d.team.place !== team?.key || team.mayWrite) ? `Shared with ${d.team.where}: everyone there who has this deck gets what you add.` : "");
-  const live = team && <LiveRounds team={team} onJoin={(r) => toRound(r.id, r.name)} />;
+  const live = team && <>
+    <LiveRounds team={team} onJoin={(r) => toRound(r.id, r.name)} />
+    <RoundPlans team={team} tell={tell} onStart={(id) => { const d = team.deckOf(id); return d && (() => startRound(d).catch((e) => tell(words(e)))); }} />
+  </>;
   const shared = team && <SharedDecks team={team} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
     const { id, name } = await team.add(d);
     await refresh();

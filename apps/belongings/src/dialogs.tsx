@@ -104,7 +104,7 @@ export function MorningDialog({ morning, onSave, onClose }: { morning: Morning; 
   return (
     <Dialog title="Remind me in the morning" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Checkbox checked={on} onChange={(v) => { setOn(v); setError(""); }} label="Remind me" sub="One notice, on a morning when something can soon no longer be returned, a warranty is about to end, or something you lent is due back. It never says which thing." />
+        <Checkbox checked={on} onChange={(v) => { setOn(v); setError(""); }} label="Remind me" sub="One notice, on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. It never says which thing." />
         <TimeField label="At" value={at} disabled={!on} onInput={setAt} hint="Only while Mini is open." />
         <ErrorNote error={error} />
         <button type="submit" hidden>Save</button>
