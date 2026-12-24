@@ -303,12 +303,24 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
  */
 export const SETTING_WANTED = "mini-setting-wanted";
 
-/** `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries` times. Returns the cancel. */
+/**
+ * `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries`
+ * times. With `focus`, a row whose switch is still off limits (its value is being read) gets the keyboard once it can be used,
+ * unless the person has moved on. Returns the cancel.
+ */
 export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false }: { tries?: number; every?: number; focus?: boolean } = {}): () => void {
   let n = 0;
   let t: ReturnType<typeof setTimeout> | undefined;
+  const land = (from: Element | null) => {
+    const el = settingEl(id, root);
+    if (!el || el.contains(document.activeElement) || document.activeElement !== from) return;
+    const control = el.querySelector<HTMLElement>(CONTROL);
+    if (control) control.focus({ preventScroll: true });
+    else if (++n < tries) t = setTimeout(() => land(from), every);
+  };
   const look = () => {
-    if (focusSetting(id, root, { focus }) || ++n >= tries) return;
+    if (focusSetting(id, root, { focus })) { if (focus) land(document.activeElement); return; }
+    if (++n >= tries) return;
     if (n === 1) document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: id }));
     t = setTimeout(look, every);
   };

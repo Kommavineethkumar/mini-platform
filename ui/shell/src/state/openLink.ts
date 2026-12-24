@@ -12,6 +12,13 @@
 //   - every size is bounded, a name appears once, and nothing is guessed: a link Mini cannot use says why and opens
 //     nothing.
 //
+// Two shorter spellings are read by the same parser, under the same rules:
+//
+//   - `ai://chat/<chat id>` opens that chat in the Agent, and `ai://` (or `ai://chat`) the Agent as it is (D92). It is
+//     another way to write a `mini://open?app=dev.mini.agent&view=main…` link (`agentLink`) and can do nothing that one
+//     cannot: it never writes in the message box, never sends and never starts work;
+//   - `mini://settings` and `mini://settings/<section>` open Settings, as the desktop already does on a Mac.
+//
 // parseOpenLink is pure (no DOM, no store); openLink hands a good link to the store's openView, which is the same path
 // the launcher and `mini.ui.openView` take (CONTRACT § 5): a view already open is focused and gets `view.params`.
 
@@ -26,7 +33,23 @@ export const LINK_MAX_PARAMS = 8;
 export const LINK_MAX_VALUE = 1024;
 
 const PREFIX = /^mini:\/\/open\/?\?/i;
-const LOOKS_LIKE = /^mini:/i;
+/** `ai:` alone is ordinary typing ("ai: sum this up"), so only `ai://` claims to be a link. */
+const LOOKS_LIKE = /^(?:mini:|ai:\/\/)/i;
+const SETTINGS = /^mini:\/\/settings(?:\/([a-z-]{1,32}))?\/?$/i;
+/** The sections `mini://settings/<section>` may name: the ones Settings has (openLink.test.ts holds the two together). */
+export const LINK_SETTINGS_SECTIONS: readonly string[] = [
+  "about", "accounts", "agent", "agents", "appearance", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso",
+  "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "tabs", "vault", "voice", "workspaces",
+];
+
+export const AGENT_LINK_APP = "dev.mini.agent";
+const AGENT_LINK = /^ai:\/\/(?:chat(?:\/([A-Za-z0-9_-]{1,64}))?\/?)?(?:\?([^?]*))?$/i;
+/** An `ai://` link in the one spelling the parser below reads, or null when it is not one. */
+function agentLink(text: string): string | null {
+  const m = AGENT_LINK.exec(text);
+  if (!m) return null;
+  return `mini://open?app=${AGENT_LINK_APP}&view=main${m[1] ? `&conversationId=${m[1]}` : ""}${m[2] ? `&${m[2]}` : ""}`;
+}
 const APP_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+){1,7}$/;
 const VIEW_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const PARAM_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
@@ -45,6 +68,9 @@ const CANVAS_SHAPE = "[a-z0-9]{1,16}:\\d{1,9}";
  * when this copy and the Canvas's list differ in a name or a pattern. Browser (`TAB_LINK_PARAM`,
  * apps/browser/src/core/outsideTab.ts): `tab` is the id of one open tab to bring forward; the Browser applies its own
  * rule to it again (openLink.test.ts fails when the two differ).
+ * Agent (`CHAT_LINK_RULES`, apps/agent/src/core/chatLink.ts): `conversationId` is the chat to show and `ws` the workspace
+ * it is in. Nothing the Agent would write or send (`prefill`, `send`, `source`, `mode` …) is listed, so a link cannot put
+ * words in the message box or start a run (openLink.agent.test.ts).
  * Creative (`INVITE_RULES`, apps/creative/src/
  * invite.ts): `session` is the session an invite opens, `ws` and `prj` where it lives; a link carries no title or
  * cards, so it cannot rename a session or put words into one (openLink.creative.test.ts ties the two).
@@ -59,6 +85,10 @@ export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp
   "dev.mini.browser": {
     tab: /^[A-Za-z0-9_-]{1,64}$/,
   },
+  "dev.mini.agent": {
+    conversationId: /^[A-Za-z0-9_-]{1,64}$/,
+    ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
+  },
   "dev.mini.creative": {
     session: /^[a-z0-9][a-z0-9._-]{0,60}$/,
     ws: /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/,
@@ -71,7 +101,8 @@ export const LINK_PARAMS: Readonly<Record<string, Readonly<Record<string, RegExp
  * ordinary listed params (bounded, matched, refused when repeated) that the shell also reads itself, to open the view
  * in that workspace. An app with no entry here opens in the workspace the reader is in.
  */
-export const LINK_PLACE: Readonly<Record<string, { workspace: string; project: string }>> = {
+export const LINK_PLACE: Readonly<Record<string, { workspace: string; project?: string }>> = {
+  "dev.mini.agent": { workspace: "ws" },
   "dev.mini.canvas": { workspace: "ws", project: "prj" },
   "dev.mini.creative": { workspace: "ws", project: "prj" },
 };
@@ -100,7 +131,7 @@ export type LinkOrigin = "inside" | "outside";
 export type LinkRefusal =
   | "too_long" | "not_a_link" | "malformed" | "repeated" | "no_app" | "bad_app" | "bad_view" | "too_many"
   | "unknown_app" | "app_off" | "no_ui" | "unknown_view" | "param_refused" | "bad_value" | "no_workspace"
-  | "not_from_outside";
+  | "not_from_outside" | "bad_section";
 
 export type OpenLink =
   | { ok: true; appId: string; appName: string; viewId: string; params: Record<string, string>; place?: LinkPlace }
@@ -117,9 +148,17 @@ export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, Link
   if (text.length > LINK_MAX_LENGTH * 2) return no("too_long", "That link is too long to be a Mini link.");
   const t = text.trim();
   if (t.length > LINK_MAX_LENGTH) return no("too_long", "That link is too long to be a Mini link.");
-  const m = PREFIX.exec(t);
+  const settings = SETTINGS.exec(t);
+  if (settings) {
+    const section = settings[1]?.toLowerCase();
+    if (section && !LINK_SETTINGS_SECTIONS.includes(section)) return no("bad_section", `Settings has no section called ${show(section)}.`);
+    return { ok: true, appId: "core", appName: "Settings", viewId: "settings", params: section ? { section } : {} };
+  }
+  const plain = /^ai:/i.test(t) ? agentLink(t) : t;
+  if (plain === null) return no("not_a_link", "Agent links look like ai://chat/ and the chat's id. Copy it again.");
+  const m = PREFIX.exec(plain);
   if (!m) return no("not_a_link", "Mini links start with mini://open?app=");
-  const query = t.slice(m[0].length);
+  const query = plain.slice(m[0].length);
   if (!query || /[\s#]/.test(query) || UNSEEN.test(query) || BAD_ESCAPE.test(query)) return no("malformed", "That link is damaged. Copy it again.");
 
   const seen = new Map<string, string>();
@@ -168,7 +207,7 @@ export function parseOpenLink(text: unknown, installed: ReadonlyMap<string, Link
   }
   const names = Object.hasOwn(LINK_PLACE, appId) ? LINK_PLACE[appId] : undefined;
   const workspace = names ? params[names.workspace] : undefined;
-  const project = names ? params[names.project] : undefined;
+  const project = names?.project ? params[names.project] : undefined;
   if (project !== undefined && workspace === undefined) return no("no_workspace", "That link names a project without its workspace. Copy it again.");
   const place = workspace === undefined ? undefined : { workspace, ...(project === undefined ? {} : { project }) };
   return { ok: true, appId, appName, viewId, params, ...(place ? { place } : {}) };

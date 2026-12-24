@@ -46,6 +46,7 @@ mod datacmd;
 mod doctor;
 mod guides;
 mod relay;
+mod setup;
 mod shortcuts;
 
 use anyhow::{anyhow, bail, Context as _, Result};
@@ -59,6 +60,7 @@ use std::time::Duration;
 const USAGE: &str = "Usage:
   mini doctor [--json] [--egress] [--profile DIR]     check runtime.json, the host, model providers and MCP servers
                                                      (contacts no provider); --egress adds the network targets
+  mini setup [<https-address>] [--no-wait] [--profile DIR]  open the Mini on this server in a browser, step by step
   mini relay status|start|stop|test|sessions [--json] [--profile DIR]
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
@@ -268,6 +270,7 @@ fn run() -> Result<()> {
             // reads the link itself (mini_desktop::second_launch::link_argument); whatever follows it is not read.
             link if mini_host::links::is_link_argument(link) => desktop(None, false),
             "doctor" => doctor::run(p),
+            "setup" => setup::run(p),
             "relay" => relay::run(p),
             "accounts" => accounts::run(p),
             "repl" => shortcuts::repl(p),

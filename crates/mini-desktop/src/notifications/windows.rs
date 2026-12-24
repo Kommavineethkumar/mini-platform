@@ -6,9 +6,8 @@
 //! `HKCU\Software\Classes\AppUserModelId\dev.mini.Mini` (`DisplayName`, `IconUri`, `ShowInSettings`) and removes it on uninstall,
 //! all per user and without administrator rights. A portable `mini.exe` that was never installed registers the same key itself
 //! the first time notifications are used ([`register_aumid`]); the process also sets the ID with
-//! `SetCurrentProcessExplicitAppUserModelID` so the taskbar and the toast agree. A Start menu shortcut that carries the ID
-//! (`System.AppUserModel.ID`) is the stronger registration but needs a shell-link property store; the registry key is enough for
-//! toasts on Windows 10 1607 and later.
+//! `SetCurrentProcessExplicitAppUserModelID` so the taskbar and the toast agree. The setup program also puts the ID on the Start
+//! menu and desktop shortcuts (`System.AppUserModel.ID`), so a pinned icon belongs to the same app.
 //!
 //! One thread owns the WinRT objects (`RoInitialize` multithreaded); calls from Mini's blocking threads go to it over a channel.
 //! A click arrives on the toast's `Activated` event (only while Mini runs, which background Mini is for); the toast's tag is our id.

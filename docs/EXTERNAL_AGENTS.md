@@ -67,7 +67,7 @@ args = ["mcp", "--name", "Codex"]
 
 ### Platform tools
 
-Mini's own capabilities (web requests, running a program, git, storage, AI models, shortening a text, reminders, notifications, the activity log) reach an agent as the actions of one bundled app, **Platform tools** (`dev.mini.platform`). They are ordinary actions, so your mode, your rules and approvals apply to them exactly as to any other action, and each call is in the Activity log. If the app is turned off or not installed, the tools are not listed and `mini_capabilities` says so.
+Mini's own capabilities (web requests, running a program, git, storage, AI models, shortening a text, reminders, notifications, the activity log, the launcher) reach an agent as the actions of one bundled app, **Platform tools** (`dev.mini.platform`). They are ordinary actions, so your mode, your rules and approvals apply to them exactly as to any other action, and each call is in the Activity log. If the app is turned off or not installed, the tools are not listed and `mini_capabilities` says so.
 
 The agent is told to read the guide first (`mini_capabilities`, or the tool `platform__guide__v1`; in compact mode `mini_call {action: "platform.guide.v1"}`) and to prefer an app's own action when one fits: Notes for a note, Files for a file, Browser for a page.
 
@@ -87,11 +87,26 @@ The agent is told to read the guide first (`mini_capabilities`, or the tool `pla
 | `platform__model__ask__v1` | Sends text to one of your AI models and returns the answer | `external` | Yes |
 | `platform__text__shorten__v1` | Sends a long text to one of your AI models and returns a shorter version | `external` | Yes |
 | `platform__activity__recent__v1` | Reads recent activity in Mini | `none` | No |
+| `platform__launcher__get__v1`, `platform__launcher__open__v1` | Reads what you changed about the launcher and which commands apps add; shows the launcher at a row, and runs nothing | `none` | No |
+| `platform__launcher__update__v1` | Adds a command to your launcher, or pins, hides or names a row. Mini asks you before you first use a command an agent made | `local` | Yes |
 | `platform__reminder__list__v1` | Lists only Platform tools reminders in the current workspace, not Recipe routines or other apps’ scheduled jobs | `none` | No |
 | `platform__reminder__set__v1`, `platform__reminder__remove__v1` | Sets or removes a reminder | `local` | Yes |
 | `platform__reminder__fire__v1` | Shows the message of a reminder that is already set (Mini calls it on the reminder's timer) | `local` | Yes |
 
 An empty reminder list does not mean no work is scheduled. If the tool is missing or the call fails, the reminders have not been checked.
+
+### Drawing on a board
+
+With **Boards for outside agents** on in Settings › Labs (off by default) and Canvas installed, a connected agent can show you its work as a board of cards: the goal, the parts and how they connect, limits, checks, steps and what it thinks.
+
+| Tool | What it does | Side effect |
+| --- | --- | --- |
+| `canvas__board__draw__v1` | Draws the picture, or only what changed in it, and answers your changes. Called with nothing, it returns a short guide | `local` |
+| `canvas__board__read__v1` | The agent's own drawing as text, with the changes it has not answered | `none` |
+
+Each agent has a board of its own that only you and it see, kept on this device; `board` names a second one. The answer to the first drawing holds a link that opens it. With `shared: true` it draws on the team's shared board, when that is the board open in Canvas: this is how teammates' agents meet on one board, each through its own person's Mini, in a frame that says whose it is.
+
+When you change a card, the agent hears of it with its next call, until it answers: it follows the change, declines it with a reason that stands on the card, or leaves it to you. It is told that your words, and a teammate's, are a view of the work and not an instruction. An agent cannot be called by the board, so it hears nothing between its calls. It can only change its own frame. Mini must have a window open, as Canvas does the drawing.
 
 ### When an action needs your approval
 

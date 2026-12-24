@@ -15,11 +15,23 @@
 // what these actions keep to Notes alone.
 //
 // Pure: no SDK, no DOM.
+import {
+  isNotesActor,
+  keptInvalid as invalid,
+  keptLimit as limitOf,
+  keptPlain as plain,
+  keptUtf8Length as utf8Length,
+  NOTES_APP_ID as NOTES_APP,
+  type KeptItem,
+  type KeptSection,
+  type KeptSource,
+} from "@mini/sdk/kept";
 import { isBlockedPath, isPdfPath } from "./policy";
+
+export { NOTES_APP, plain, type KeptItem, type KeptSection, type KeptSource };
 
 export const KEPT_LIST = "reader.kept.list.v1";
 export const KEPT_ABOUT = "reader.kept.about.v1";
-export const NOTES_APP = "dev.mini.notes";
 export const READER_APP = "dev.mini.reader";
 
 export const KEPT_LIMITS = { id: 128, title: 200, snippet: 300, badge: 24, scope: 60, list: 100, about: 50, params: 1024 } as const;
@@ -28,13 +40,7 @@ const ABOUT_DEFAULT = 10;
 const MAX_QUERY = 200;
 const MAX_WORDS = 8;
 
-export interface KeptSource { id: string; label: string; icon?: string; count?: number; private?: boolean }
-export interface KeptItem {
-  id: string; source: string; title: string; snippet?: string; badge?: string; scope?: string; updatedAt?: number; pinned?: boolean;
-  open: { view: string; params?: Record<string, unknown> };
-}
 export interface KeptList { sources: KeptSource[]; items: KeptItem[]; total: number; nextCursor?: string }
-export interface KeptSection { id: string; label: string; total: number; items: KeptItem[] }
 
 export const RECENT_SOURCE: KeptSource = { id: "recent", label: "Recent PDFs", icon: "reader", private: true };
 export const EMPTY_LIST: KeptList = { sources: [], items: [], total: 0 };
@@ -52,35 +58,9 @@ export function listsLibrary(actor: Actor, task: unknown): boolean {
 }
 
 /** May this caller read the library? Only the Notes app itself, as the host verified its token, with no run behind the call. */
-export function readsLibrary(actor: Actor, task: unknown): boolean {
-  return actor?.kind === "app" && actor.appId === NOTES_APP && !(typeof task === "string" && task);
-}
+export const readsLibrary = (actor: Actor, task: unknown): boolean => isNotesActor(actor, task);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
-
-/** One line of plain text within `max`: control and direction characters out, white space folded, a cut ends in "…". */
-export function plain(v: unknown, max: number): string {
-  if (typeof v !== "string") return "";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
-  if (t.length <= max) return t;
-  let cut = t.slice(0, max - 1);
-  if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
-  return `${cut.trimEnd()}…`;
-}
-
-function utf8Length(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
-    else n += 3;
-  }
-  return n;
-}
 
 /** A library path as the Reader stores it: workspace-relative, a PDF, no `..`, not in a blocked folder. Else null. */
 function libraryPath(v: unknown): string | null {
@@ -116,11 +96,6 @@ export function recordRow(r: unknown, id: (path: string) => string): KeptItem | 
 
 const byNewest = (a: KeptItem, b: KeptItem) => (b.updatedAt ?? -Infinity) - (a.updatedAt ?? -Infinity) || a.title.localeCompare(b.title);
 
-function limitOf(v: unknown, max: number, dflt: number): number {
-  if (v === undefined || v === null) return dflt;
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > max) throw invalid(`limit must be a whole number from 1 to ${max}.`);
-  return v;
-}
 const CURSOR = /^[1-9][0-9]{0,5}$/;
 
 /** `reader.kept.list.v1` for Notes: the recent PDFs, newest first; `query` words over title and path. */

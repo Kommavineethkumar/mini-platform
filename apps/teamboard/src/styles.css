@@ -252,8 +252,9 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .task-wrap .t-title { padding-right: 22px; }
 /* A card lifts a little under the pointer, so it reads as something you can pick up. Still for reduced motion and touch. */
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .task-wrap { transition: transform var(--dur-layout) var(--ease); }
-  .task-wrap:not(.dragging):hover { transform: translateY(-2px); }
+  /* `translate`, not `transform`: the card's own slide (boardMotion.ts) ends where the lift has it, with no jump. */
+  .task-wrap { transition: translate var(--dur-layout) var(--ease); }
+  .task-wrap:not(.dragging, [data-flying]):hover { translate: 0 -2px; }
   .task-wrap:not(.dragging):hover > .task:not(.sel) { box-shadow: 0 0 0 1px var(--hair2), var(--card-lift); }
 }
 .t-run { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); opacity: 0; transition: opacity 120ms ease, background-color var(--t-swap, 0ms), color var(--t-swap, 0ms); }
@@ -261,6 +262,20 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .t-run:hover { background: var(--hover); color: var(--ink); }
 .t-run:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); outline: none; }
 @media (hover: none) { .t-run { opacity: 1; } }
+
+/* A card on its way to another column (boardMotion.ts): a copy makes the trip above the board, the card itself waits
+   unseen in its place. Only made at full motion; `both` covers the frame between its end and its removal. */
+.task-wrap[data-flying] { opacity: 0; }
+.task-wrap[data-flying] .t-run { opacity: 0; }
+.col-body[data-moving][data-moving] { overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.task-fly { position: absolute; margin: 0; box-sizing: border-box; pointer-events: none; animation: tb-fly var(--dur-settle) var(--ease-settle) both; }
+.task-fly .task { height: 100%; opacity: 1; box-shadow: var(--card-lift); }
+.task-wrap.task-fly .t-run { visibility: hidden; }
+.task-fly.away { animation-name: tb-fly-away; }
+@keyframes tb-fly { from { transform: translate(var(--fly-x), var(--fly-y)); } }
+@keyframes tb-fly-away { from { transform: translate(var(--fly-x), var(--fly-y)); } 60% { opacity: 1; } to { opacity: 0; } }
+:root[data-motion="reduced"] .task-fly { display: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .task-fly { display: none; } }
 
 /* ---------------------------------------------------------------- search, quick filters, sync status */
 .tb-find { position: relative; }
@@ -349,6 +364,12 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .ms-bar { display: inline-block; width: 44px; height: 4px; border-radius: var(--r-2xs); background: var(--hair2); overflow: hidden; }
 .ms-bar i { display: block; height: 100%; background: var(--ok); transform-origin: left center; }
 @media (prefers-reduced-motion: no-preference) { .ms-bar i { transition: transform 180ms ease; } }
+/* A step between the list and one milestone: one sheet stays, its content settles (Milestones.tsx). */
+.tb > .mini-sheet[data-step] { animation: none; }
+.tb > .mini-sheet[data-step="out"] { --exit: none; }
+.tb > .mini-sheet[data-step] > :is(.dh, .db, .df) { animation: mini-settle-sm var(--dur-settle) var(--ease-settle) backwards; }
+:root[data-motion="reduced"] .tb > .mini-sheet[data-step] > :is(.dh, .db, .df) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tb > .mini-sheet[data-step] > :is(.dh, .db, .df) { animation-name: mini-fade; } }
 .ms-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .ms-row { display: flex; align-items: center; gap: var(--sp-25); width: 100%; box-sizing: border-box; padding: 9px var(--sp-3); border: 0; border-radius: var(--c-row-r, var(--r-md)); background-color: var(--wash); color: var(--ink); font: inherit; text-align: left; box-shadow: inset 0 0 0 1px var(--hair); }
 .ms-row:hover { background: var(--c-row-hov-c, var(--hover)); }
@@ -767,3 +788,87 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .t-quiet { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
 .t-quiet > svg { flex: none; }
 .tb-quiet-hint { flex: 1 1 100%; font-size: var(--fs-sm); }
+
+/* Since you last looked (Labs): one line on coming back, and what changed on the cards while only those are shown. */
+.tb-since { flex: none; padding: var(--sp-2) var(--sp-4) 0; }
+.t-since { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; color: var(--info-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.t-since > svg { flex: none; margin-top: var(--sp-05); }
+.task.lit:not(.sel, :focus-visible) { outline: 2px solid var(--info); outline-offset: -1px; }
+@media (max-width: 640px) { .tb-since { padding-left: var(--sp-3); padding-right: var(--sp-3); } }
+@media (forced-colors: active) { .task.lit:not(.sel, :focus-visible) { outline-color: Highlight; } }
+
+/* Tasks from a list (Labs): the lines as rows to check, in a dialog. */
+.lst { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.lst-note { margin: 0; font-size: var(--fs-body); }
+.lst-note:empty { display: none; }
+.lst-note:focus { outline: none; }
+.lst > .lbl { margin: 0 0 calc(-1 * var(--sp-15)); }
+.lst-hint { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.lst-prog { flex: 1; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.lst-req { margin: 0; padding: var(--sp-3); min-inline-size: 0; border: 0; border-radius: var(--r-md); background: var(--wash); display: flex; flex-direction: column; gap: var(--sp-25); }
+.lst-req > legend { float: left; padding: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.lst-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.lst-row { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.lst-row > .mini-check { flex: none; padding-top: var(--sp-15); }
+.lst-ok { flex: none; width: 16px; padding-top: var(--sp-05); color: var(--ok-ink); }
+.lst-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.lst-main > .inp { width: 100%; box-sizing: border-box; }
+.lst-row[data-off] .inp { color: var(--muted); }
+.lst-t { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.lst-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); min-width: 0; }
+
+/* Room in a column (Labs): the count is a button, and a column that holds too many says so in words, with an icon and a soft tint. */
+.col-room { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: pointer; }
+.col-room:hover, .col-room[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.col-room:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.col-over { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--warn-ink); font-weight: var(--fw-medium); }
+.col-head:has(.col-room) { flex-wrap: wrap; row-gap: 0; }
+.col-head:has(.col-room) > .name { max-width: calc(100% - var(--sp-4)); } /* beside its dot, however long: only the count goes to a second line */
+.col[data-room-over]:not(.over) > .col-head { background: var(--warn-wash); border-radius: var(--c-card-r, var(--r-lg)) var(--c-card-r, var(--r-lg)) 0 0; }
+.col-room-form { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
+.col-room-form > p { margin: 0; font-size: var(--fs-sm); }
+.col-room-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); }
+@media (forced-colors: active) { .col-room { border: 1px solid ButtonText; } }
+
+/* Change several tasks (Labs): a small box on a card or row, and one bar under the board. */
+.pick { position: absolute; top: 6px; right: var(--pick-right, 34px); left: var(--pick-left, auto); width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--ink); opacity: var(--pick-seen, 0); cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
+/* By touch it is there only while something is being selected: an unseen box would catch presses meant for the card. */
+@media (hover: none) { .pick { display: var(--pick-shape, none); } }
+@media (prefers-reduced-motion: reduce) { .pick { transition: none; } }
+.pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.pick > .box { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.task-wrap.can-pick:is(:hover, :focus-within), .can-pick tr:is(:hover, :focus-within) { --pick-seen: 1; }
+.can-pick[data-picking] { --pick-seen: 1; --pick-shape: inline-flex; }
+.task-wrap.can-pick .t-title { padding-right: var(--sp-12); }
+:where([data-picked]) > :is(.task, .pick) { background: var(--sel); }
+.tv.can-pick .tv-c-title { position: relative; padding-left: var(--sp-8); --pick-left: 4px; --pick-right: auto; }
+.tv.can-pick th.tv-c-title { position: sticky; }
+.tv.can-pick tr[data-picked] > td { background: var(--c-row-sel-c, var(--sel)); }
+.sel-bar { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-4) calc(var(--sp-2) + var(--safe-bottom)); border-top: 1px solid var(--hair); background: var(--ground); outline: none; }
+.sel-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); min-width: 0; min-height: var(--hit); }
+.sel-words { min-width: 0; margin-right: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.sel-notes { list-style: none; margin: 0; padding: 0 0 var(--sp-1); display: flex; flex-direction: column; gap: var(--sp-05); max-height: 96px; overflow-y: auto; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+/* The line that says a card moved stands under the bar instead of over it. */
+:where(.sel-bar) + .tb-undo { position: relative; left: auto; bottom: auto; transform: none; align-self: center; flex: none; margin: 0 var(--sp-4) var(--sp-2); animation: none; }
+@media (max-width: 640px) { .sel-bar { padding-left: var(--sp-3); padding-right: var(--sp-3); } }
+@media (forced-colors: active) { .task-wrap[data-picked] > .task { outline: 2px solid Highlight; } }
+
+/* Due dates ahead (Labs): one slim row of days. It scrolls sideways where they do not fit. */
+.due-strip { flex: none; padding: var(--sp-15) var(--sp-4); border-bottom: 1px solid var(--hair); }
+.due-days { list-style: none; margin: 0; padding: var(--sp-05); display: flex; gap: var(--sp-05); overflow-x: auto; }
+.due-li { flex: 1 0 auto; min-width: 48px; max-width: 96px; display: flex; }
+.due-li[data-week] { border-left: 1px solid var(--hair2); padding-left: var(--sp-05); }
+.due-day { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: var(--hit-lg); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; white-space: nowrap; }
+.due-top { font-size: var(--fs-meta); color: var(--ink2); }
+.due-n { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.due-none { color: var(--faint); font-weight: var(--fw-medium); }
+button.due-day { background: var(--wash); cursor: pointer; }
+button.due-day:hover { background: var(--hover); }
+button.due-day[aria-pressed="true"] { background: var(--sel); box-shadow: inset 0 0 0 1px var(--ink); }
+button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.due-li[data-weekend] .due-top { color: var(--muted); }
+.due-li[aria-current] .due-top { color: var(--ink); font-weight: var(--fw-semibold); }
+.due-past > .due-n { color: var(--danger-ink); }
+.due-words { margin: var(--sp-1) 0 0; padding: 0 var(--sp-05); font-size: var(--fs-sm); color: var(--ink2); }
+@media (max-width: 640px) { .due-strip { padding-left: var(--sp-3); padding-right: var(--sp-3); } }
+@media (forced-colors: active) { button.due-day[aria-pressed] { border: 1px solid ButtonText; } button.due-day[aria-pressed="true"] { border-color: Highlight; } }

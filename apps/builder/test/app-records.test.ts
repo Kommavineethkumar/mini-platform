@@ -2,10 +2,11 @@
 // Records (core/app/records.ts): the declaration, the page's `mini.table`, and the worker's actions, run as they ship:
 // both are evaluated from the package's own text, over one pretend Mini storage.
 import { Window } from "happy-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkApp } from "../src/core/app/check";
 import { readCatalog } from "../src/core/app/crossApp";
 import { deriveCaps } from "../src/core/app/permissions";
+import { FILE_LIMITS } from "../src/core/app/files";
 import { readTables, recordNotes, tableProblems, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
 import { sampleOf } from "../src/core/app/smoke";
@@ -367,7 +368,7 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
   const shared = (over: Record<string, unknown> = {}) => fakeMini({
     "tb:leads:A": { id: "A", company: "Private", createdAt: 1, updatedAt: 1 },
     "team/v1/in-use": { at: "collab/v1/t/w:a/o/ws/k3y9.t-" },
-    "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "Shared", stage: "Won", contact: "P", createdAt: 5 }, seq: 2, at: 9, by: "kim" },
+    "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "Shared", stage: "Won", contact: "P", createdAt: 5, addedBy: "Kim", addedById: "u1" }, seq: 2, at: 9, by: "kim" },
     "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/T": { tomb: true, seq: 3, at: 9, by: "kim" },
     "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/P": { value: { name: "Priya", createdAt: 5 }, seq: 1, at: 9, by: "kim" },
     ...over,
@@ -375,7 +376,8 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
   it("a look-up answers from the shared copy, never from the private records, and says how fresh it is", async () => {
     const run = worker(shared());
     const all = await run("leads.list");
-    expect(all.items).toMatchObject([{ id: "S", company: "Shared", stage: "Won", contactName: "Priya" }]);
+    expect(all.items).toMatchObject([{ id: "S", company: "Shared", stage: "Won", contactName: "Priya", addedBy: "Kim" }]);
+    expect(all.items[0]).not.toHaveProperty("addedById");
     expect(all.total).toBe(1);
     expect(all.note).toMatch(/shared with the workspace.*last time Pipeline was open/);
     expect((await run("leads.list", { id: "S" })).note).toBe(all.note);
@@ -384,7 +386,7 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
   it("a change is refused in words, and touches nothing", async () => {
     const mini = shared(), run = worker(mini), before = JSON.stringify([...mini.kv]);
     for (const [name, input] of [["leads.add", { company: "X" }], ["leads.update", { id: "S", company: "X" }], ["leads.remove", { id: "S" }]] as const)
-      await expect(run(name, input)).rejects.toThrow("These leads are shared with the workspace. Open Pipeline to change them.");
+      await expect(run(name, input)).rejects.toThrow(/^These leads are shared with the workspace\. Change them in Pipeline, or with com\.acme\.pipeline\.leads\.(change|remove)-shared\.v1\.$/);
     expect(JSON.stringify([...mini.kv])).toBe(before);
   });
 
@@ -396,5 +398,95 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     expect(all).not.toHaveProperty("note");
     await run("leads.update", { id: "A", company: "Changed" });
     expect(mini.kv.get("tb:leads:A")).toMatchObject({ company: "Changed" });
+  });
+});
+
+describe("files kept with a record (core/app/files.ts)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const FILES = page(
+    { claims: { one: "claim", title: "what", fields: { what: "text!", receipt: "file!" } } },
+    'const claims = mini.table("claims"); mini.keepFile;',
+  );
+  interface Files { keepFile(f: unknown): Promise<{ id: string; name: string; type: string; size: number }>; fileUrl(k: unknown): Promise<string> }
+  /** The page over `mini`'s storage, with a browser's own file reading. */
+  async function openFiles(mini: ReturnType<typeof fakeMini>, html = FILES) {
+    const win = new Window();
+    Object.defineProperty(win, "parent", { value: { postMessage: () => undefined } });
+    vi.stubGlobal("FileReader", win.FileReader);
+    vi.stubGlobal("Blob", win.Blob);
+    new Function("window", "document", appBootSource(surfacesOf(html)))(win, win.document);
+    const mb = (win as unknown as { __mb: { kv(h: unknown): void; start(fn: (l: unknown, s: unknown, m: Files & { table(n: string): Table }) => void): Promise<void>; flush(): Promise<void> } }).__mb;
+    mb.kv(mini.host);
+    let m = null as unknown as Files & { table(n: string): Table };
+    await mb.start((_l, _s, given) => { m = given; });
+    return { mini: m, claims: m.table("claims"), flush: () => mb.flush() };
+  }
+  const pdf = (words = "a receipt") => new Blob([words], { type: "application/pdf" });
+  const keysOf = (mini: ReturnType<typeof fakeMini>) => [...mini.kv.keys()].filter((k) => k.startsWith("fl:"));
+
+  it("is written only when a record names it, and read back after a restart", async () => {
+    const mini = fakeMini();
+    const a = await openFiles(mini);
+    const kept = await a.mini.keepFile(Object.assign(pdf(), { name: "Taxi <1>.pdf" }));
+    expect(kept).toMatchObject({ name: "Taxi 1 .pdf", type: "application/pdf", size: 9 });
+    await settle();
+    expect(keysOf(mini)).toEqual([]);
+    const claim = a.claims.add({ what: "Taxi", receipt: kept });
+    await a.flush();
+    await settle();
+    expect(keysOf(mini)).toEqual([`fl:${kept.id}`]);
+    expect(mini.kv.get(`tb:claims:${claim.id}`)).toMatchObject({ receipt: kept });
+    const again = await openFiles(mini);
+    const src = await again.mini.fileUrl(again.claims.all()[0]?.receipt);
+    expect(src).toMatch(/^data:application\/pdf;base64,/);
+    expect(atob(src.split(",")[1] ?? "")).toBe("a receipt");
+  });
+
+  it("refuses what is no file or too large, in a sentence for the person", async () => {
+    const a = await openFiles(fakeMini());
+    await expect(a.mini.keepFile(undefined)).rejects.toThrow("Choose a file first.");
+    await expect(a.mini.keepFile(new Blob([new Uint8Array(FILE_LIMITS.bytes + 10)], { type: "application/pdf" }))).rejects.toThrow('"File" is too large: a file can be up to 2 MB.');
+    await expect(a.mini.fileUrl(null)).rejects.toThrow("There is no file here.");
+    await expect(a.mini.fileUrl({ id: "abcdefgh12" })).rejects.toThrow("not on this computer");
+    expect(() => a.claims.add({ what: "Taxi", receipt: "taxi.pdf" })).toThrow("The receipt must be a file, kept with mini.keepFile() first.");
+    expect(a.claims.add({ what: "Taxi" }).receipt).toBeNull();
+  });
+
+  it("goes a day after no record names it, and never once records were shared", async () => {
+    const old = `${(Date.now() - 2 * FILE_LIMITS.spare).toString(36)}aaaaaa`;
+    const fresh = `${Date.now().toString(36)}bbbbbb`;
+    const used = `${(Date.now() - 2 * FILE_LIMITS.spare).toString(36)}cccccc`;
+    const seed = {
+      [`fl:${old}`]: "data:a/b;base64,", [`fl:${fresh}`]: "data:a/b;base64,", [`fl:${used}`]: "data:a/b;base64,",
+      "tb:claims:c1": { id: "c1", createdAt: 1, updatedAt: 1, what: "Taxi", receipt: { id: used, name: "t.pdf", type: "a/b", size: 0 } },
+    };
+    const mini = fakeMini(seed);
+    await openFiles(mini);
+    await settle();
+    expect(keysOf(mini).sort()).toEqual([`fl:${fresh}`, `fl:${used}`].sort());
+    const shared = fakeMini({ ...seed, "team/v1/in-use": null });
+    await openFiles(shared);
+    await settle();
+    expect(keysOf(shared)).toHaveLength(3);
+  });
+
+  it("is read, never set, by the Agent's actions", async () => {
+    const kept = { id: "abcdefgh12", name: "taxi.pdf", type: "application/pdf", size: 9 };
+    const mini = fakeMini({ "tb:claims:c1": { id: "c1", createdAt: 1, updatedAt: 1, what: "Taxi", receipt: kept } });
+    const d = draft(FILES);
+    const run = worker(mini, d);
+    expect(await run("claims.list", { find: "taxi.pdf" })).toEqual({ items: [{ id: "c1", what: "Taxi", receipt: { name: "taxi.pdf", type: "application/pdf", size: 9 } }], total: 1 });
+    await expect(run("claims.add", { what: "Bus", receipt: kept })).rejects.toThrow('There is no "receipt"');
+    await run("claims.update", { id: "c1", what: "Taxi home" });
+    expect(mini.kv.get("tb:claims:c1")).toMatchObject({ what: "Taxi home", receipt: kept });
+    const add = (draftToManifest(d) as { actions: { id: string; input: { properties: object; required?: string[] } }[] }).actions.find((a) => a.id.endsWith("claims.add.v1"));
+    expect(Object.keys(add?.input.properties ?? {})).toEqual(["what"]);
+    expect(add?.input.required).toEqual(["what"]);
+    expect(manifestProblems(draftToManifest(d))).toEqual([]);
+  });
+
+  it("is only there for an app whose table has a file field, and a script that forgets one is told", () => {
+    expect(appBootSource(surfacesOf(APP))).not.toContain("readAsDataURL");
+    expect(tableProblems(APP, 'mini.table("leads"); await mini.keepFile(f)').join(" ")).toContain('no table has a field of type "file"');
   });
 });

@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -70,6 +70,10 @@ function recommendationScope(tree: ContextsTree | null | undefined, relay: strin
   return { account:account.id, orgId:active.org, workspaceId:workspace.portalId,
     key:JSON.stringify([account.id, account.portalUrl, account.user.id, active.org, workspace.id]) };
 }
+
+/** The first two names, then how many more: "Canvas and Notes", "Canvas, Notes and 1 more". */
+const nameTwo = (list: readonly { name: string }[]): string =>
+  list.length > 2 ? `${list.slice(0, 2).map((a) => a.name).join(", ")} and ${list.length - 2} more` : list.map((a) => a.name).join(" and ");
 
 /** `nameOf` gives the app's name when the catalogue knows the package; otherwise the list shows the id itself. */
 function WorkspaceRecommendations({ nameOf }: { nameOf: (id: string) => string | undefined }) {
@@ -287,7 +291,6 @@ export function LibraryPage(props: PageProps) {
     });
   }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data, browserUpdate]); // eslint-disable-line react-hooks/exhaustive-deps
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
-  const uncheckedNames = unchecked.slice(0, 2).map((app) => app.name).join(" and ");
   const scopeOptions = scopeFilterOptions(tree.data);
   const scopeUnavailable = !!tree.data && scope.startsWith("org:") && !scopeOptions.some(o => o.value === scope);
   const filtersActive = !!query.trim() || scope !== "all" || kind !== "all";
@@ -352,7 +355,7 @@ export function LibraryPage(props: PageProps) {
       openApp={(id, view, params) => props.openApp(id, view, params)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }}
       openLedgerLine={(line) => { const at = { section: "agent", row: "trust", line }; openLedgerLinkOr(at, () => props.navigate("settings", at)); }}
       openLedger={(at) => props.navigate("settings", { section: "agent", row: "trust", areasOf: at })}
-      openLabs={(id) => props.navigate("settings", { section: "labs", row: labGroupId(id) })} />;
+      openLabs={(id) => props.navigate("settings", { section: "labs", row: labGroupId(id), rowAt: Date.now() })} />;
   }
 
   const openEngineSettings = () => props.navigate("settings", { section: "engine" });
@@ -378,6 +381,10 @@ export function LibraryPage(props: PageProps) {
     const own = entries.find((e) => e.packageId === a.id && e.installed);
     return (labLibBlocked.value ? installedBlockNote(a, own) : undefined) ?? installedNote(a, own);
   };
+  const statusOf = (a: ShellApp) => {
+    const s = blockedHostNotice(a) ? installedStatus(a) : noteOf(a)?.status ?? installedStatus(a);
+    return s.text === "On" || s.text === "Disabled" ? undefined : s;
+  };
   const installedAll = dedupedApps(tree.data);
   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
   const notices = installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => ({ a, n })));
@@ -392,11 +399,11 @@ export function LibraryPage(props: PageProps) {
       return (
         <>
           {inventory?.kind === "checking" && <p role="status">Checking installed apps…</p>}
-          {inventory?.kind === "unavailable" && <div role="status">
+          {inventory?.kind === "unavailable" && <div role="status" class="lib-strip">
             <p>Mini couldn’t check installed apps.{installedAll.length ? " Showing the last checked list." : ""}</p>
             <Button size="sm" onClick={retryInventory}>Check installed apps again</Button>
           </div>}
-          {catalog.error && <div role="status">
+          {catalog.error && <div role="status" class="lib-strip">
             <p>Mini could not check the catalogue.{installedApps.length ? " Installed apps are still listed below." : ""}</p>
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check catalogue again</Button>
           </div>}
@@ -409,28 +416,31 @@ export function LibraryPage(props: PageProps) {
           {growOn && growView === "garden" ? (installedApps.length ? <Garden list={installedApps} tiles={growTiles.value} preview={growPreview} counting={usageInfo.value?.enabled !== false}
             onOpen={openSettings} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })}
             onNotNow={snoozeGrowNudge} onStartOver={forgetGrow} /> : installedEmpty) :
-          (installedApps.length > 0 || !inventory) && <Table rows={installedApps}
+          (installedApps.length > 0 || !inventory) && <div class="lib-installed"><Table rows={installedApps}
             empty={installedEmpty}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
               { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })} /></span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
+                // One copy that runs here is the usual case: plain words, so a coloured pill still means something needs a look.
+                if (!blocked && i.active && i.enabled && e.installs.length === 1) return <span>{i.label}<span class="muted"> · <span class="num">{i.version}</span></span></span>;
                 return <span title={blocked ? "Selected, but incompatible with this Mini version" : e.installs.length > 1 ? (i.active && i.enabled ? "This one runs here" : "Installed, but not running here") : undefined}>
                   <Pill kind={blocked ? "warn" : i.active && i.enabled ? "ok" : "neutral"}>{i.label} · <span class="num">{i.version}</span></Pill>
                 </span>;
               })}</span> },
               // Where an app appears is in its settings and its details sheet. "On" and "Disabled" are what the toggle beside says already.
-              { key: "status", title: "Status", render: ({ app: a }) => { const s = blockedHostNotice(a) ? installedStatus(a) : noteOf(a)?.status ?? installedStatus(a); return s.text === "On" || s.text === "Disabled" ? null : <Pill kind={s.kind}>{s.text}</Pill>; } },
-              { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
-            ]} />}
+              // With nothing to say about any app, the column is not there.
+              ...(installedApps.some(({ app: a }) => statusOf(a)) ? [{ key: "status", title: "Status", render: ({ app: a }: (typeof installedApps)[number]) => { const s = statusOf(a); return s && <Pill kind={s.kind}>{s.text}</Pill>; } }] : []),
+              { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span class="lib-on" role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
+            ]} /></div>}
           {installedAll.some((e) => e.installs.length > 1) && <details class="set-disc"><summary>Some apps are installed more than once</summary>
             <p class="muted" style={{ fontSize: "var(--fs-sm)", margin: "var(--sp-1) 0 0" }}>Mini selects the most specific copy that is turned on. An incompatible copy stays selected but cannot run. Removing one copy never removes the others.</p></details>}
         </>
       );
     }
     if (catalog.error && hostDown && !entries.length) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
-    if (catalog.loading && !catalog.data && !entries.length) return <Loading rows={5} />;
+    if (catalog.loading && !catalog.data && !entries.length) return tab === "apps" ? <CardsLoading /> : <Loading rows={5} />;
     if (!shown.length) {
       const unavailable = scopeUnavailable ? <Empty icon="search" title="Selected organization is unavailable" sub="Choose another scope to see results." /> : undefined;
       if (tab === "updates") {
@@ -440,7 +450,9 @@ export function LibraryPage(props: PageProps) {
         if (unavailable) return unavailable;
         if (filtersActive) return <Empty icon="search" title="No updates match" sub="Try another search, scope or kind." />;
         if (browserUnverified || unchecked.length || !catalog.data?.uncheckedUpdates) return <Empty icon="grid" title="No confirmed updates to show" />;
-        return <Empty icon="check" title="Everything is up to date" sub="When an app has a new version, it shows here with any new permissions." />;
+        return <Empty icon="check" title="Everything is up to date"
+          sub={`${installedAll.length > 1 ? `Your ${installedAll.length} apps have their newest versions. ` : ""}A new version shows here, with anything new it asks for.`}
+          action={<Button icon="refresh" onClick={() => void catalog.reload()}>Check for updates</Button>} />;
       }
       if (unavailable) return unavailable;
       // One clear next step: with only a search typed, clearing the search; with a scope or kind picked too, clearing them all.
@@ -468,25 +480,25 @@ export function LibraryPage(props: PageProps) {
       <Body max={1180}>
         <PageHead icon="grid" title="Library" sub="Apps you can add to Mini"
           right={agentInstalled() ? <Button icon="plus" onClick={() => { openAgentToBuild(); }}>Build with the Agent</Button> : undefined} />
-        <div class="lib-bar" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
+        <div class="lib-barbox"><div class="lib-bar">
           <Tabs<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
             { value: "apps", label: "Apps" },
             { value: "installed", label: `Installed${apps.data && !inventory ? ` · ${installedAll.length}` : ""}` },
             { value: "updates", label: `Updates${updates.length ? ` · ${updates.length}` : ""}` },
           ]} />
-          <span style={{ flex: 1 }} />
+          <span class="lib-bar-gap" />
           {/* Everywhere and Global are always there; the select is a choice only once an organisation adds its own row (or one was chosen). */}
           {tab !== "installed" && (scopeOptions.length > 2 || scope !== "all") && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
             options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
           {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
           <div ref={searchBox} class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
-            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder={tab === "apps" && appsTotal > 1 ? `Search ${appsTotal} apps` : "Search library"} ariaLabel="Search library"
+            <Field width={240} icon="search" value={query} onInput={setQuery} placeholder={tab === "apps" && appsTotal > 1 ? `Search ${appsTotal} apps` : tab === "installed" ? "Search installed apps" : tab === "updates" ? "Search updates" : "Search library"} ariaLabel="Search library"
               trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
                 : <kbd class="lib-search-key" aria-hidden="true" title="Press / to search">/</kbd>} />
           </div>
           <LibraryMenu installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />
-        </div>
+        </div></div>
         {/* The chips count the whole catalog, so on Updates ("26 apps" over "Everything is up to date") they only mislead; they stay while a kind is picked, to undo it. */}
         {tab !== "installed" && (tab !== "updates" || kind !== "all") && (kindChips.length > 2 || kind !== "all") && (
           // Left and Right (Home, End) move between the chips, so a keyboard person need not Tab through each one.
@@ -522,19 +534,20 @@ export function LibraryPage(props: PageProps) {
         </fieldset>}
         {tab === "apps" && <WorkspaceRecommendations nameOf={(id) => entries.find((e) => e.packageId === id)?.name} />}
         {tab === "apps" && <OfflineNote />}
-        {tab === "apps" && <CatalogSources rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} />}
+        {/* With nothing to list, the error below says it and has the same button: not twice. */}
+        {tab === "apps" && !(hostDown && !entries.length) && <CatalogSources rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} />}
         {tab === "apps" && updates.length > 0 && (
           // A quiet line, not a banner: the Updates tab carries the count and the review shows new permissions first.
           <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
-            <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{updates.length} {updates.length === 1 ? "update" : "updates"} ready:</b> <span class="muted">{updates.slice(0, 2).map((u) => u.name).join(" and ")}{updates.length > 2 ? ` and ${updates.length - 2} more` : ""}</span></span>
+            <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{updates.length} {updates.length === 1 ? "update" : "updates"} ready:</b> <span class="muted">{nameTwo(updates)}</span></span>
             <Button size="sm" onClick={() => setTab("updates")}>Review updates</Button>
           </div>
         )}
-        {tab === "updates" && browserUnverified && <div role="status">Couldn’t verify the built-in Browser update.</div>}
+        {tab === "updates" && browserUnverified && <div role="status" class="lib-strip">Couldn’t verify the built-in Browser update.</div>}
         {tab === "updates" && unchecked.length > 0 && (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--warn-wash)" }}>
-            <span style={{ flex: 1 }}>Couldn’t check updates for {uncheckedNames}{unchecked.length > 2 ? ` and ${unchecked.length - 2} more` : ""}. Installed versions are unchanged.</span>
+            <span style={{ flex: 1 }}>Couldn’t check updates for {nameTwo(unchecked)}. Installed versions are unchanged.</span>
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check again</Button>
           </div>
         )}
@@ -555,16 +568,17 @@ export function LibraryPage(props: PageProps) {
         )}
         {tab === "apps" && shown.length > 0 && (
           <div class="lib-meta">
-            <span class="lib-count muted" role="status" data-testid="lib-count">{countLine(shown.length, appsTotal, filtersActive)}</span>
+            <span class="lib-count muted" role="status" data-testid="lib-count">{countLine(shown.length, appsTotal, filtersActive, kind === "theme")}</span>
             <span style={{ flex: 1 }} />
-            <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<CatalogSort> width={140} ariaLabel="Sort apps" value={sort} onChange={setSort} options={SORT_OPTIONS} /></span>
+            {/* One result has no order to choose. */}
+            {shown.length > 1 && <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<CatalogSort> width={140} ariaLabel="Sort apps" value={sort} onChange={setSort} options={SORT_OPTIONS} /></span>}
           </div>
         )}
         <div ref={panel} class="lib-panel">{body()}</div>
         {/* A long catalogue ends with a way back up to the search, so nobody scrolls all the way back by hand. */}
         {tab === "apps" && shown.length > 24 && (
           <div class="lib-backtop">
-            <Button size="sm" kind="ghost" onClick={() => { const input = searchBox.current?.querySelector("input"); searchBox.current?.scrollIntoView({ block: "start", behavior: "smooth" }); input?.focus({ preventScroll: true }); }}>Back to top</Button>
+            <Button size="sm" kind="ghost" onClick={() => { const input = searchBox.current?.querySelector("input"); searchBox.current?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" }); input?.focus({ preventScroll: true }); }}>Back to top</Button>
           </div>
         )}
       </Body>
@@ -631,7 +645,8 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
   const id = useFieldId("lib");
   // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Get.
   const block = labLibBlocked.value && !dev ? blockLine(e, installedApp) : undefined;
-  const can = canSummary(e);
+  // An engine pack's card already says what it is and whether it runs here; its asks are on the details sheet.
+  const can = engine ? undefined : canSummary(e);
   const tags = appTags(e, hostStatus.value?.capabilityAvailability);
   // One update control per card: when the "Update" button (review flow) shows, the one-click icon steps aside.
   // It is still on the launcher tile, the sidebar and the Updates tab rows; UpdateStatus below still shows progress and retry.
@@ -662,7 +677,6 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
       </div>
       <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
       {engine && <EngineFacts engine={engine} />}
-      {can && <div class="lib-sum muted" data-testid="lib-can">{can}</div>}
       {e.installed && !dev && showUpdate && <UpdateStatus appId={e.packageId} name={e.name} offer={offer} mayStart={mayStartUpdate} />}
       {block && <BlockWords id={`${id}-blk`} block={block} />}
       <span style={{ flex: 1 }} />
@@ -675,6 +689,25 @@ function CatalogCard({ entry: e, engine, all, sources, tree, installedApp, onOpe
         {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
       </div>
       <AddsToFoot entry={e} all={all} />
+      {/* What it can reach is the card's foot, so the line sits level across a row however long the summaries are. */}
+      {can && <div class="lib-can muted" data-testid="lib-can"><Icon name="shield" size={13} /><span title={can}>{can}</span></div>}
+    </div>
+  );
+}
+
+/** The catalogue while its first answer is on the way: the cards' own shape, so nothing jumps when they arrive. */
+function CardsLoading() {
+  return (
+    <div role="status">
+      <span class="sr-only">Loading…</span>
+      <div class="lib-grid lib-grid-wait" aria-hidden="true">
+        {Array.from({ length: 8 }, (_, i) => (
+          <div key={i} class="card lib-card">
+            <div class="lib-top"><Skeleton width={40} height={40} radius={9} /><div class="lib-name"><Skeleton width={i % 2 ? "62%" : "78%"} height={12} /></div></div>
+            <Skeleton width="100%" height={10} /><Skeleton width={i % 3 ? "70%" : "52%"} height={10} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -106,17 +106,17 @@
 
 .creative-app .play-saybox { position: fixed; left: 50%; bottom: var(--sp-4); z-index: 4; display: flex; align-items: center; gap: var(--sp-1); width: min(420px, calc(100vw - 2 * var(--sp-4))); padding: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow, none); transform: translateX(-50%); animation: play-saybox-in var(--dur-base) var(--ease-pop, var(--ease)) both; } /* style-ok: the field floats over the board, below dialogs and menus */
 .creative-app .play-saybox-field { flex: 1; min-width: 0; min-height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); }
-.creative-app .play-saybox-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-.creative-app .play-saybox-send { min-height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; transition: opacity var(--dur-fast) var(--ease), transform var(--t-press) var(--e-press, var(--ease)); }
-.creative-app .play-saybox-send:disabled { opacity: .45; cursor: default; }
+.creative-app .play-saybox-field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.creative-app .play-saybox-send { min-height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; transition: opacity var(--dur-fast) var(--ease), transform var(--t-press) var(--e-press, var(--ease)); }
+.creative-app .play-saybox-send:disabled { opacity: var(--op-disabled); cursor: default; }
 .creative-app .play-saybox-send:not(:disabled):active { transform: scale(.96); }
-.creative-app .play-saybox-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .play-saybox-send:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @keyframes play-saybox-in { from { opacity: 0; transform: translateX(-50%) translateY(12px) scale(.97); } to { opacity: 1; transform: translateX(-50%); } }
 
 .creative-app .play-says { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: visible; } /* style-ok: notes ride over the cards, under menus */
 .creative-app .play-say { position: absolute; display: inline-flex; align-items: baseline; gap: var(--sp-1); max-width: min(260px, 70vw); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-lg) var(--r-lg) var(--r-lg) var(--r-2xs); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font-size: var(--fs-sm); line-height: var(--lh-tight); transform: translateY(-100%); transform-origin: 0 100%; animation: play-say-in var(--dur-slow) var(--ease-pop, var(--ease)) both; }
 .creative-app .play-say[data-centre] { transform: translate(-50%, -100%); transform-origin: 50% 100%; animation-name: play-say-in-c; }
-.creative-app .play-say[data-me] { background: var(--accent); color: var(--on-accent); }
+.creative-app .play-say[data-me] { background: var(--accent-fill); color: var(--on-accent); }
 .creative-app .play-say-who { flex: none; font-weight: var(--fw-semibold); }
 .creative-app .play-say-text { overflow-wrap: anywhere; }
 .creative-app .play-dots { display: inline-flex; gap: var(--sp-05); align-self: center; }

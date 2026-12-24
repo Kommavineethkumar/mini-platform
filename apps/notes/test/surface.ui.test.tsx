@@ -31,6 +31,7 @@ vi.mock("@mini/sdk", async () => {
   };
 });
 import { App } from "../src/App";
+import { leave } from "./focus";
 
 /** The value, or a failed test that says what was missing. */
 function need<T>(v: T | null | undefined, what: string): T {
@@ -161,7 +162,7 @@ describe("One surface in Notes", () => {
     await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
     await tick();
     expect(sent("surface.edit")).toEqual([]);
-    await act(async () => { ta.dispatchEvent(new Event("blur")); });
+    await act(async () => { leave(ta); });
     await tick();
     expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: "Plan\ntyped here" }]);
   });

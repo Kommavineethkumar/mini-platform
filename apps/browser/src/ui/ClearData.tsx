@@ -47,21 +47,24 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
     }
   };
   return (
-    <section aria-label="Clear browsing data" class="clear-data" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25)", margin: "var(--sp-2) 0", border: "1px solid var(--hair)", borderRadius: "var(--r-md, 8px)" }}>
+    <section aria-label="Clear browsing data" class="clear-data">
+      <h2 class="clear-data-title">Clear browsing data</h2>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>In your personal profile, in the engine Mini browses with. History stays: Clear history deletes it.</div>
-      <fieldset style={{ border: 0, margin: 0, padding: 0, display: "flex", gap: "var(--sp-25)", flexWrap: "wrap" }}>
-        <legend class="sec-title" style={{ padding: 0 }}>Time</legend>
+      {/* The group names are plain lines, not legends: in a column like this one WebKit counts a legend's height twice, which left an
+          empty band under the buttons. */}
+      <fieldset aria-labelledby={`${name}-time`} style={{ border: 0, margin: 0, padding: 0, display: "flex", gap: "var(--sp-1) var(--sp-25)", flexWrap: "wrap" }}>
+        <span id={`${name}-time`} class="clear-data-group">Time</span>
         {HISTORY_RANGES.map((r) => <Radio key={r.value} name={`${name}-range`} checked={range === r.value} disabled={busy} onChange={() => setRange(r.value)} label={r.label} />)}
       </fieldset>
-      <fieldset style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-        <legend class="sec-title" style={{ padding: 0 }}>Sites</legend>
+      <fieldset aria-labelledby={`${name}-sites`} style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+        <span id={`${name}-sites`} class="clear-data-group">Sites</span>
         <Radio name={`${name}-scope`} checked={scope === "all"} disabled={busy} onChange={() => setScope("all")} label="All sites" />
         <Radio name={`${name}-scope`} checked={scope === "site"} disabled={busy} onChange={() => setScope("site")} label="One site" />
         {scope === "site" && <Field ariaLabel="Site to clear" value={site} placeholder="example.com" disabled={busy} onInput={setSite} onEnter={() => void clear()}
           invalid={siteBad} error={siteBad ? "Type a site such as example.com." : undefined} />}
       </fieldset>
-      <fieldset style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-        <legend class="sec-title" style={{ padding: 0 }}>What to clear</legend>
+      <fieldset aria-labelledby={`${name}-what`} style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+        <span id={`${name}-what`} class="clear-data-group">What to clear</span>
         {DATA_KINDS.map((k) => <Checkbox key={k} checked={kinds.includes(k)} disabled={busy} onChange={(on) => toggle(k, on)} label={KIND_LABELS[k]} />)}
       </fieldset>
       {!outcome?.ok && <div id={summaryId} class="muted" data-testid="clear-summary" style={{ fontSize: "var(--fs-sm)" }}>

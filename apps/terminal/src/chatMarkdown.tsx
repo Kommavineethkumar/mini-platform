@@ -3,7 +3,9 @@
 // Nothing here ever sets HTML: tags in the text show as the text they are, and only http, https and mailto links open.
 // The parser never throws and stays near linear on long or hostile input; text past the cap is left out.
 import { type ComponentChildren, h, type JSX } from "preact";
-import { useMemo } from "preact/hooks";
+import { useMemo, useState } from "preact/hooks";
+import { Icon, IconButton } from "@mini/kit";
+import { copyToClipboard } from "./live";
 import "./chatMarkdown.css";
 
 /** One piece of a line: plain text, code, a line break, a styled run or a link. */
@@ -486,13 +488,55 @@ const drawInline = (nodes: MdInline[]): ComponentChildren =>
     }
   });
 
+/** `- [x] Fix it`: a task's state and its words without the marker. `null` for an ordinary item. */
+export function taskOf(it: MdListItem): { done: boolean; children: MdInline[] } | null {
+  const first = it.children[0];
+  const m = first?.type === "text" ? /^\[([ xX])\](?:\s+|$)/.exec(first.text) : null;
+  if (!m || first?.type !== "text") return null;
+  return { done: m[1] !== " ", children: [{ type: "text", text: first.text.slice(m[0].length) }, ...it.children.slice(1)] };
+}
+
+/** A block of code with a button that copies it. */
+function Code(p: { lang?: string | null; text: string }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void copyToClipboard(p.text).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
+  return (
+    <div class="md-codewrap">
+      <pre class="md-code">
+        {p.lang ? <span class="md-lang">{p.lang}</span> : null}
+        <code>{p.text}</code>
+      </pre>
+      <span class="md-codecopy">
+        <IconButton icon={copied ? "check" : "copy"} label={copied ? "Copied" : "Copy this code"} size={14} onClick={copy} />
+      </span>
+    </div>
+  );
+}
+
 const drawList = (b: MdList): JSX.Element => {
-  const items = b.items.map((it) => (
-    <li>
-      {drawInline(it.children)}
-      {drawBlocks(it.blocks)}
-    </li>
-  ));
+  const items = b.items.map((it) => {
+    const task = taskOf(it);
+    return task ? (
+      <li class="md-task">
+        <span class="md-box" role="img" aria-label={task.done ? "Done" : "To do"} data-done={task.done ? "" : undefined}>
+          {task.done ? <Icon name="check" size={10} /> : null}
+        </span>
+        {drawInline(task.children)}
+        {drawBlocks(it.blocks)}
+      </li>
+    ) : (
+      <li>
+        {drawInline(it.children)}
+        {drawBlocks(it.blocks)}
+      </li>
+    );
+  });
   return b.ordered ? <ol start={b.start}>{items}</ol> : <ul>{items}</ul>;
 };
 
@@ -505,12 +549,7 @@ const drawBlocks = (list: MdBlock[]): ComponentChildren =>
         // The view already owns h2, so written levels 1 to 4 sit under it as h3 to h6.
         return h(`h${b.level + 2}`, null, drawInline(b.children));
       case "code":
-        return (
-          <pre class="md-code">
-            {b.lang ? <span class="md-lang">{b.lang}</span> : null}
-            <code>{b.text}</code>
-          </pre>
-        );
+        return <Code lang={b.lang} text={b.text} />;
       case "list":
         return drawList(b);
       case "quote":

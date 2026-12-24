@@ -176,6 +176,7 @@ describe("downloading", () => {
     expect(items().some((b) => b.textContent?.startsWith("Download slides"))).toBe(false);   // a rect is no slide
     await click(item("Whole board"));
     await click(item("Download slides"));
+    await settle();
     expect(items()).toHaveLength(0);
     expect(w.downloads.map((d) => d.name)).toEqual(["canvas-board.pptx"]);
     const bytes = await w.file();
