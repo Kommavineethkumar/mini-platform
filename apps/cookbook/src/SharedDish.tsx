@@ -1,14 +1,14 @@
 // The dish of a dinner on the team's week: read, cooked from and, on a press, kept among one's own. It is as it was when it was
 // planned; whoever planned it still has their own, with their notes.
-import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, LinkButton, NumberField, Skeleton, Waiting } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import type { Desk } from "./api";
 import { dayInWords } from "./days";
 import { About, copying, Ingredients, Steps, textOfDish } from "./DishPage";
 import { LIMITS } from "./dish";
 import { More, Top, useEscape } from "./parts";
+import { useOnShow } from "./told";
 import type { SharedDinners } from "./useDinners";
 
 export const servingsAsked = (n: number | null): number | undefined => (n !== null && Number.isInteger(n) && n >= 1 && n <= LIMITS.serves ? n : undefined);
@@ -40,7 +40,7 @@ export function SharedDish({ id, servings, shared, desk, onCook, onBack }: { id:
   const valid = servingsAsked(asked);
   const there = shared?.plan ? shared.dish(id) : null, name = there?.dish.name;
   useEscape(onBack);
-  useEffect(() => { mini.shared?.show(name ? { key: `dinner:${id}`, title: name } : null); return () => mini.shared?.show(null); }, [id, name]);
+  useOnShow(`dinner:${id}`, name);
 
   const back = { label: "The shared week", go: onBack };
   if (!there) {

@@ -151,7 +151,7 @@ it("plans an hour on an empty day, says where it went, and Undo takes it off", a
   await press("Plan an hour for Sat, Dec 26");
   expect(document.activeElement?.id).toBe("intention");
   expect([field("Date").value, field("Start time").value]).toEqual([SAT, "09:00"]);
-  await type(field("Intention"), "Call the bank"); await submit(field("Intention"));
+  await type(field("What will you do?"), "Call the bank"); await submit(field("What will you do?"));
   expect(names(SAT)).toEqual(["Call the bank"]);
   expect(toast()).toContain("Planned “Call the bank” for Sat, Dec 26 at 9:00 AM");
   await press("Undo");
