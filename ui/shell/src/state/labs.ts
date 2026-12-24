@@ -1190,7 +1190,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "downloads",
     name: "A card for finished downloads",
-    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: drag it into another pane or app, open a PDF in Reader, or copy its location. A shelf keeps recent ones.",
+    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: one press keeps a copy in your workspace, in the project's folder, and opens it in Tables, Reader or Editor, or shows it in Files. You can also drag it or copy its location. A shelf keeps recent ones.",
     where: "Browser, under the page when a download finishes",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDownloads" },
   },
