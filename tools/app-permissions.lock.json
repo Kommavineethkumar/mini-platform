@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.44.0",
+    "version": "1.45.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -230,7 +230,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.16.0",
+    "version": "1.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -257,7 +257,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.12.0",
+    "version": "0.13.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -362,7 +362,7 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.4.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -373,7 +373,8 @@
           "keepintouch.people.search.v1",
           "keepintouch.person.get.v1",
           "keepintouch.person.add.v1",
-          "keepintouch.talked.v1"
+          "keepintouch.talked.v1",
+          "keepintouch.undo.v1"
         ]
       },
       "shell.views": {},
@@ -495,7 +496,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.31.0",
+    "version": "0.32.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
