@@ -6,7 +6,7 @@ import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isId, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, readListed, reads, roomOf, rowsFor, toOwn, toShare, tripProblem, unreadCopy, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isId, leftWith, LIST_ROOM, listedFrom, listProblem, type Listed, readListed, reads, roomOf, rowsFor, toOwn, toShare, tripProblem, unreadCopy, wantsOf, wantsRow, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -211,7 +211,7 @@ export class TeamTrips {
   /** A change that waited for a connection and was then refused. It is said once, and let go. */
   private lost(r: Room, rows = r.unsent().map((w) => w.id), by?: string): void {
     if (!rows.length) return;
-    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? v?.name; return typeof says === "string" ? `“${says}”` : "the trip"; });
+    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? (/^[gw]\./.test(id) ? null : v?.name); return typeof says === "string" ? `“${says}”` : "the trip"; });
     this.deps.tell(`Your change to ${[...new Set(names)].slice(0, 3).join(", ")} was not kept, because ${by ? this.teammate(r, by) : "a teammate"} changed the trip first. Look at it again.`);
     if (r.unsent().length) void r.discardUnsent();
   }
@@ -415,6 +415,21 @@ export class TeamTrips {
       if (!self) return;
       const { id: row, value } = goingRow(self), there = r.get(row);
       if (!!there !== yes) await this.send(r, [yes ? { op: "set", id: row, value } : { op: "del", id: row }]);
+      await this.mirror(id);
+    });
+  }
+  /** Says whether the person wants to do something on the plan. All they want is in one entry that only they write. */
+  async want(id: string, item: string, yes: boolean): Promise<void> {
+    const self = this.scope?.self;
+    await this.within(id, async (r) => {
+      this.writable(r, this.listed(id)?.head.name ?? "This trip");
+      if (!self) return;
+      if (yes && !r.get(`p.${item}`)) throw refuse("A teammate deleted this idea.", "not_found");
+      // Their Mini on another computer can write at the same moment: then it is read once more.
+      for (let again = false; ; again = true) {
+        const there = r.get(wantsRow(self, []).id), had = wantsOf(there?.value).filter((x) => r.get(`p.${x}`)), { id: row, value } = wantsRow(self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
+        try { if (had.includes(item) !== yes) await this.send(r, [{ op: "set", id: row, value, ...(there?.pending ? {} : { ifSeq: there?.seq ?? 0 }) }]); break; } catch (e) { if (again || codeOf(e) !== "collab_conflict") throw e; }
+      }
       await this.mirror(id);
     });
   }

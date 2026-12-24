@@ -17,6 +17,7 @@ import { takePadDigest } from "./phonepad";
 
 export const AGENT_APP_ID = "dev.mini.agent";
 export const TERMINAL_APP_ID = "dev.mini.terminal";
+export const FILES_APP_ID = "dev.mini.files";
 
 export const PREFS_KEY = "remote.prefs";
 export const RELAY_PREFS_KEY = "remote.prefs.relay";
