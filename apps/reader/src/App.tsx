@@ -2049,7 +2049,7 @@ export function App() {
           {/* The rest of the menu folds behind More…, which shows it in place and moves focus to its first row; the fold
               closes again with the menu. */}
           {moreAll ? (
-            <>
+            <div role="none" class="fold">
               <hr />
               <button type="button" role="menuitem" ref={moreFirst} disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="print" size={14} />Print</button>
               {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="present" size={14} />Present</button>}
@@ -2071,7 +2071,7 @@ export function App() {
               <hr />
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
-            </>
+            </div>
           ) : <button type="button" role="menuitem" aria-expanded={false} onClick={() => setMoreAll(true)}><Icon name="more" size={14} />More…</button>}
           <hr />
           <button type="button" role="menuitem" onClick={event => {

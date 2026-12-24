@@ -1,11 +1,11 @@
 // The month in numbers: the total, how it compares, what is left of the limit, and a bar for each category that filters the
 // list when pressed.
-import { LinkButton, listStep, useListMotion } from "@mini/kit";
+import { LinkButton, listStep, useListMotion, RollingFigures } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { MonthOut } from "./answers";
 import { monthName } from "./days";
 import { compareWords, limitShort, limitWords } from "./month";
-import { Figures, Sum, useChanged } from "./motion";
+import { Sum, useChanged } from "./motion";
 import { type Desk, minorOf } from "./shared";
 
 /** Bars that show in a narrow window before "All categories" (styles.css hides the rest there), so the entries stay near. */
@@ -36,11 +36,11 @@ export function MonthSide({ desk, data, filter, setFilter }: { desk: Desk; data:
   return (
     <section class="side" aria-label={`${monthName(data.month, today)} in numbers`}>
       <p class="total"><b class="num"><Sum key={data.month} money={money} minor={total} /></b> <span class="muted">spent</span></p>
-      {data.compared && <p class="side-line muted"><Figures key={data.month} text={compareWords(minor(data.compared.now), minor(data.compared.before), data.month, today, money.say)} /></p>}
+      {data.compared && <p class="side-line muted"><RollingFigures key={data.month} text={compareWords(minor(data.compared.now), minor(data.compared.before), data.month, today, money.say)} /></p>}
       {limit !== null && (
         <div class="limit" data-over={total > limit || undefined}>
           <div class="track" aria-hidden="true"><span style={{ width: `${Math.min(100, Math.max(0, (total / limit) * 100))}%` }} /></div>
-          <p class="side-line"><Figures key={data.month} text={words ?? ""} /></p>
+          <p class="side-line"><RollingFigures key={data.month} text={words ?? ""} /></p>
         </div>
       )}
       {data.byCategory.length > 0 && (
@@ -54,7 +54,7 @@ export function MonthSide({ desk, data, filter, setFilter }: { desk: Desk; data:
                   <span class="bar-name ell">{c.name}</span>
                   <span class="num"><Sum key={data.month} money={money} minor={sum} /></span>
                   <span class="track" aria-hidden="true"><span style={{ width: `${Math.max(0, (sum / most) * 100)}%` }} /></span>
-                  {cap !== null && <span class="bar-limit muted num"><Figures key={data.month} text={limitShort(sum, cap, money.say)} /></span>}
+                  {cap !== null && <span class="bar-limit muted num"><RollingFigures key={data.month} text={limitShort(sum, cap, money.say)} /></span>}
                 </button>
               </li>
             );

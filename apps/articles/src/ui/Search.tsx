@@ -81,7 +81,7 @@ export function SearchResults({ store, state, run, reading, onOpen }: { store: S
     );
   return (
     <div class="found-list">
-      <Rows>
+      <Rows keys={rows.map((f) => keyOf(readingOf(f)))}>
         {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
         <ul role="list" class="group">
           {rows.map((f) => {
