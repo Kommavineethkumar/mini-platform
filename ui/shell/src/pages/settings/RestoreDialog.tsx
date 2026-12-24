@@ -15,7 +15,7 @@ const column = { display: "flex", flexDirection: "column", gap: "var(--sp-25)" }
 /** The host found the restore too large to keep a way back (`mini_store::restore_undo`). */
 const tooLarge = (e: unknown) => ((e as { detail?: { reason?: string } } | undefined)?.detail?.reason === "no_way_back");
 
-export function RestoreDialog({ onClose, onDone }: { onClose: () => void; onDone: (msg: string, workspaces?: { id: string; name: string }[]) => void }) {
+export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in "Bring something in". */ given?: File; onClose: () => void; onDone: (msg: string, workspaces?: { id: string; name: string }[]) => void }) {
   const [file, setFile] = useState<{ name: string; b64: string } | undefined>();
   const [info, setInfo] = useState<BackupInfo | undefined>();
   const [typed, setTyped] = useState("");
@@ -38,6 +38,7 @@ export function RestoreDialog({ onClose, onDone }: { onClose: () => void; onDone
     });
     if (i) setInfo(i);
   };
+  useEffect(() => { if (given) void pick(given); }, [given]);
   const look = async () => {
     if (!file || !info || !typed.trim() || act.busy) return;
     const p = await act.run(() => api.dpRestorePreview(file.b64, secret));

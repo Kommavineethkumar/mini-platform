@@ -1,0 +1,55 @@
+// @vitest-environment happy-dom
+// Who can see this, with real people on one Portal (tools/e2e/two-people.ts): what each one is told about everybody is held against
+// what the Portal then lets that person do. Opt in with a binary:
+//   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/whoCanSee.e2e.test.ts
+import { expect, it, vi } from "vitest";
+import type { ContextsTree } from "@mini/types";
+import { team } from "../../../../tools/e2e/two-people";
+
+type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
+const as = vi.hoisted(() => ({ call: null as Call | null }));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  const req = async (method: string, path: string, body?: unknown) => {
+    try { return await as.call?.(method, path.replace(/^\/api\/v1/, ""), body); }
+    catch (e) { const status = Number(/\b(4\d\d|5\d\d)\b/.exec(String(e))?.[1] ?? 500); throw new m.HostError(status, { code: "failed", message: String(e) } as never); }
+  };
+  return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
+});
+
+import { writeCoreRoom } from "./coreRooms";
+import { activeTeamScope } from "./itemDiscussions";
+import { connection, contexts } from "./store";
+import { namesOf, whoCanLift, whoSees } from "./whoCanSee";
+import { askFor, readLists } from "./whoCanSeeStore";
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("says of an admin, a member, a viewer and a guest what the Portal then lets each of them do", async () => {
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vic", role: "viewer" }, { name: "Gia", role: "guest" }], apps: [], project: "Launch" });
+  try {
+    const everyone = ["Asha", "Ben", "Vic", "Gia"] as const, told: Record<string, unknown> = {};
+    for (const name of everyone) {
+      const p = t.of(name);
+      as.call = p.call as Call; connection.value = "online";
+      contexts.value = (await p.call("GET", "/contexts")) as ContextsTree;
+      const scope = activeTeamScope.value;
+      if (!scope?.self) throw new Error(`${name} has no team`);
+      const lists = await readLists(scope), seen = whoSees(lists, namesOf(scope), scope.self, scope.capabilities.canWrite), me = seen.people.find((x) => x.id === scope.self?.id);
+      told[name] = Object.fromEntries(seen.people.filter((x) => everyone.some((n) => n === x.name)).map((x) => [x.name, `${x.reach}${x.guest ? ", guest" : ""}`]));
+
+      // What they are told about themselves is what the Portal does when they try.
+      const wrote = await writeCoreRoom(scope, "starters", `probe-${p.id}`, [{ op: "set", id: "probe", value: { by: name } } as never]).then((r) => !!r, () => false);
+      expect([name, wrote]).toEqual([name, me?.reach === "change"]);
+
+      // Whoever can only look is given somebody who really can change that; the message goes from a viewer, and never from a guest.
+      if (me?.why) {
+        const lift = whoCanLift(me.why, lists, me.id);
+        expect(lift.length).toBeGreaterThan(0);
+        expect(lift.map((x) => x.name)).not.toContain("Ben");
+        if (name === "Vic") expect(lift[0]?.name).toBe("Asha"); else expect(lift.map((x) => x.name)).not.toContain("Asha");
+        expect([name, await askFor(scope, lift[0].userId, "Could you let me change things here?")]).toEqual([name, name === "Vic" ? null : expect.any(String)]);
+      }
+    }
+    const all = { Asha: "change", Ben: "change", Vic: "look", Gia: "look, guest" };
+    expect(told).toEqual({ Asha: all, Ben: all, Vic: all, Gia: all });
+  } finally { await t.end(); }
+}, 240_000);

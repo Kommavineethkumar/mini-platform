@@ -44,6 +44,7 @@ import { foundPageMenu } from "./kinFoundPage";
 import { actIcon } from "./actIcon";
 import { AcrossMenuItem, acrossMenuFor, useAcross } from "./AcrossMenu";
 import { projectMenuFor, shareRowMenu } from "./projectMenu";
+import { homeMenuFor } from "../../state/homeKeptStore";
 import { folds, MENU_BUDGET, MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
 
@@ -513,7 +514,9 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   // Pages across workspaces (labs.pagesacross): to another of the person's workspaces.
   useAcross();
   const across = acrossMenuFor([e], m);
-  const shellRows = [true, inProject, toTeam, across, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
+  // Keep things on Home (labs.keptOnHome): onto the home page, or off it.
+  const onHome = homeMenuFor(e);
+  const shellRows = [true, inProject, onHome, toTeam, across, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
     + dangerActs.length + runDangerActs.length;
   // Into what is on screen, near the top while there is room for it beside More…; behind it in a menu that is full already.
   const takersLate = shellRows + takers.length >= MENU_BUDGET ? takers.length : 0;
@@ -555,6 +558,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {!takersLate && takerRows}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {inProject && <MenuItem icon="folder" shortcut="P" onClick={() => { onClose(); inProject.run(); }}>{inProject.words}</MenuItem>}
+      {onHome && <MenuItem icon="star" onClick={() => { onClose(); onHome.run(); }}>{onHome.words}</MenuItem>}
       {toTeam && <MenuItem icon="share" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
       {across && <AcrossMenuItem row={across} onPick={onClose} />}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}

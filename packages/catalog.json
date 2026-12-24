@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.64.1",
-    "sha256": "d7f153535dca7bb49bdc649d191ebc61ebf454a9302944188765a2864c80bf0c",
-    "size": 2265745,
+    "version": "1.66.0",
+    "sha256": "e634968dea781ba882acedde161f0ae72bc5e26027368c9131fd5854c01d5626",
+    "size": 2409543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.64.1",
+      "version": "1.66.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7923,14 +7923,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.17.0",
-    "sha256": "ee74e7ef2a6f69224aeb152cdc4570cab523454ef0bc49f610254727b068c985",
-    "size": 336701,
+    "version": "0.18.0",
+    "sha256": "298c12a79a769130e599bb4c8fb42e1ef165f1a278a7d4701784854474e07372",
+    "size": 341855,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11233,14 +11233,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.21.0",
-    "sha256": "b0bd5cc3abadb62bd14eae22dafb24ae51eab3a6ab40028b3b9de19456223cca",
-    "size": 354703,
+    "version": "0.22.0",
+    "sha256": "9b2d3a409dc772a204d0244aab471c4e9c3cdc5365444ac4854788f30871ef8d",
+    "size": 359571,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18329,14 +18329,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.59.0",
-    "sha256": "f27363846040ec9a496989940813f4fe8f2128e6feccb3792a37db114052a58e",
-    "size": 1582996,
+    "version": "1.61.0",
+    "sha256": "0ed8198db2b59334dd49bfff48106414264b765051b73befe76a4678e407de44",
+    "size": 1407478,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.59.0",
+      "version": "1.61.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28709,14 +28709,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.20.0",
-    "sha256": "4a694623c630d6ffb0464e237a9e92c68065400a0633d2793ee81dde32b69364",
-    "size": 312142,
+    "version": "0.21.0",
+    "sha256": "60e3fd6605745d7730b502a2f0c9fe718983db0e43773ed3216e052cf03ae286",
+    "size": 317643,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30665,7 +30665,7 @@
         {
           "id": "chores.dates.list.v1",
           "title": "Give Schedule its dates",
-          "description": "For the person's Schedule: the day each chore is next due. Schedule asks only when the person picked Chores there; other apps and assistants are refused. To answer a question, use chores.list.v1 instead.",
+          "description": "For the person's Schedule: the day each chore is next due, and the next day it is their turn on each shared chore. Schedule asks only when the person picked Chores there; other apps and assistants are refused. To answer a question, use chores.list.v1 instead.",
           "input": {
             "type": "object",
             "properties": {
@@ -31529,14 +31529,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.19.0",
-    "sha256": "d815dc36f1c9ae2a50cef4edaad54bfa83fd980f693a736f24192939b7d8e717",
-    "size": 368573,
+    "version": "0.21.0",
+    "sha256": "b2b9f04f6f313beddfdbb8683130023b87ce489fbde9305833327eb7cc7bab48",
+    "size": 373740,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32609,6 +32609,10 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "whoGets": {
+                      "type": "string",
+                      "description": "Who said they get it, if anyone"
                     }
                   },
                   "required": [
@@ -41080,14 +41084,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.19.0",
-    "sha256": "9e92d5e1238e690fcc5501ad4b39480ae2481ceb676d43273ea582dbfb33e590",
-    "size": 320618,
+    "version": "0.20.0",
+    "sha256": "7674b6f27a77b9ede63116adb77187761bd1184bd65feeaa9effa6f3ba0010dd",
+    "size": 323039,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -45137,14 +45141,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.13.0",
-    "sha256": "8d9c6644e3206afc1d98e3ede1aa29616c389f1c368b81ffd6de689e603f3328",
-    "size": 299714,
+    "version": "0.14.0",
+    "sha256": "16e69a130173c2f72417b4449cedb9188814e3ff9ac9fe4887952756226bdc17",
+    "size": 304339,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48823,14 +48827,14 @@
   },
   {
     "packageId": "dev.mini.island",
-    "version": "1.3.1",
+    "version": "1.4.0",
     "sha256": "7b3015abbcccbb7de9f66852323dd0bc503037de947e699917068f1390120bde",
     "size": 198088,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
       "name": "Island",
-      "version": "1.3.1",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48915,14 +48919,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.7.0",
-    "sha256": "def6673d1a1a0eb33b4b4427c90efce768fb433e923ba1e9f80d4822573c7357",
-    "size": 288205,
+    "version": "0.8.0",
+    "sha256": "1827a62dd222e231ee795ca5bef20e0228d55b4fc3a7494d8098d8ea7f5a9459",
+    "size": 291883,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52712,14 +52716,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.55.0",
+    "version": "1.56.0",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.55.0",
+      "version": "1.56.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -69442,14 +69446,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "sha256": "2f5dab2f5becbc70216acf57dabde75fc7cb69e747030683ba4af432aa54f166",
     "size": 386102,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -71976,14 +71980,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.17.0",
-    "sha256": "9a87a6ca8cf662fbd1a70f814171f6cf69768d578e4b6e582bd832ab7aac06ee",
-    "size": 372958,
+    "version": "0.18.0",
+    "sha256": "4f416ced8859eac05e404a2d468eb2f8585855558acc6ea70f55f61fbea48381",
+    "size": 375167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -79188,14 +79192,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.4.0",
-    "sha256": "31d0bddb59bddd61acb2fee95191773e01009e1c2b3bc7489dab840a0d82d5af",
-    "size": 296797,
+    "version": "0.5.0",
+    "sha256": "dcc49e11a4e810f2903661afa074e15142d2c9878de9d04d561e574da131a881",
+    "size": 298708,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -86969,14 +86973,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.17.0",
-    "sha256": "52eb3edeb6a14f2f0a07e4ade46e8d206dc19068d72af9f8d2f8b3a982a0236c",
-    "size": 377598,
+    "version": "0.19.0",
+    "sha256": "d4a49aed781baef90ac7e33d74f8c0d5dfa2513ec387a588c9c272ee71e3ca03",
+    "size": 384186,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.17.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -88572,14 +88576,14 @@
               },
               "movePlan": {
                 "type": "boolean",
-                "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
+                "description": "True to move everything on the plan, and the days of what is still to do before the trip, by as many days as the first day moves. Bookings keep their dates"
               },
               "moveOnly": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
-                "description": "With movePlan, the ids of the only things on the plan to move. Left out: everything"
+                "description": "With movePlan, the ids of the only things on the plan or to do before to move. Left out: everything"
               }
             },
             "required": [
