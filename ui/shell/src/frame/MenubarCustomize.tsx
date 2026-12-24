@@ -10,7 +10,7 @@ import {
 } from "../state/menubarPrefs";
 import { menubarNote, readForNotes } from "../state/menubarNote";
 import { appById, apps } from "../state/store";
-import { canChoose, goneLine, menubarId, openChoices, titleWithChoice } from "../state/widgetOptions";
+import { canChoose, choiceLine, menubarId, openChoices, titleWithChoice } from "../state/widgetOptions";
 import { instanceKey } from "../state/widgetsModel";
 import { AppIcon } from "../pages/common/ui";
 import "./topbarActions.css";
@@ -18,7 +18,7 @@ import "./menubarCustomize.css";
 
 /** What the row says now, or that it waits until there is something to say; and that what the person chose is not there any more. */
 function WidgetNote({ w }: { w: { app: string; widget: string; input?: Record<string, unknown> } }) {
-  const note = goneLine(w)?.text ?? menubarNote(w);
+  const note = choiceLine(w)?.text ?? menubarNote(w);
   return note ? <p class="mbc-note">{note}</p> : null;
 }
 

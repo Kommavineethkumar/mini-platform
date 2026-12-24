@@ -25,7 +25,7 @@ export function ProjectWidgetsDialog({ project }: { project: string }) {
     if (!p) return;
     let live = true;
     // An app that does not answer is no reason to stop: its widget then shows what it shows by itself, and the list says so.
-    void Promise.all(toAsk(p, offeredNow()).map(async (x) => [askKey(x), await askChoices(x.app, x.option, undefined).catch(() => [])] as const))
+    void Promise.all(toAsk(p, offeredNow()).map(async (x) => [askKey(x), await askChoices(x.app, x.option, undefined).then((a) => a.list, () => [])] as const))
       .then((all) => { if (live) setAnswers(Object.fromEntries(all)); });
     return () => { live = false; };
   }, []);
