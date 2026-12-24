@@ -199,6 +199,14 @@ pub(crate) async fn call_in(
         }
     }
 
+    // Said before the rules below, so nobody is asked about a request that is certain to be refused.
+    if cap == "net.fetch" {
+        if let Err(e) = crate::net_ask::refuse_agents(&actor, &args) {
+            state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Refused {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
+            return Err(e);
+        }
+    }
+
     // Rules and agent mode apply when the agent drives its own app (the agent app's view or
     // worker). When another app's worker implements an action the agent already got through the
     // dispatcher, that action's decision covers its implementation; grants still apply.
@@ -548,6 +556,7 @@ async fn ask_for_capability(
                 asked
             }
         }
+        ("vault", "list") => format!("{who} wants to see the names of your saved logins and keys"),
         ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
         _ => format!("{who} wants to use {cap} ({op})"),
@@ -1407,6 +1416,7 @@ mod tests {
         assert_eq!(out["context"]["org"], "org_b");
         let ev = rx.try_recv().unwrap();
         assert_eq!(ev.kind, "view.open");
+        assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "reminders" }), &Actor::User).is_ok());
         let plain = open_view(&h.state, &here(), "core", &json!({ "viewId": "library" }), &Actor::User).unwrap();
         assert!(plain.get("context").is_none());
         assert!(open_view(&h.state, &here(), "dev.mini.teamboard", &json!({ "context": { "workspace": "local:ws_nope" } }), &Actor::User).is_err());

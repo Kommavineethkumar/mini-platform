@@ -259,7 +259,7 @@ export const glanceEnv: GlanceEnv = {
     if (r.status === "refused") throw new Error(r.why);
     // One that needs a yes is now listed under Needs you, above the row.
     if (r.status === "pending") return;
-    offerUndo(button.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...button.undo, label: "Undo" } } : null);
+    offerUndo(r.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...r.undo, label: "Undo" } } : null);
     // The answer waits for what the press changed, but not for long: a slow widget is no reason to say the press failed.
     await Promise.race([readWidget({ app: appId, widget }, true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
   },

@@ -8836,6 +8836,13 @@ export class Controller {
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
   }
 
+  /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */
+  async useSuggestion(chatId: string, text: string): Promise<void> {
+    if (this.openId() !== chatId) await this.open(chatId);
+    if (this.disposed || this.openId() !== chatId) return;
+    this.applyLaunch({ prefill: text, attachments: [], send: false, source: "team" });
+  }
+
   /** Hand the next message to a bot: an `@bot` chip, which `send` turns into the message's target. One bot at a time. */
   attachBotMention(botId: string) {
     const bot = this.state.convs.find((c) => c.id === botId && c.bot);

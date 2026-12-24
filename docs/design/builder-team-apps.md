@@ -37,9 +37,15 @@ It is there where Builder is open in a workspace or project, and nothing about i
    can be changed before anything is sent. The maker reads "Ben suggests a version of this app", tries it beside their own (a switch in
    the header goes between the two), and sees what more it would ask people for. **Use this version** makes it the next version in the
    maker's own chat, under the app's own name and icon, and Undo goes back. If the maker changed the app after the copy was made, the
-   screen says that those changes are not in it. The teammate reads "Asha used the version you suggested", and what they suggest next
+   switch also has **Both**: the app with what each of them changed, to try and then to use with **Use both**. When they changed the
+   same part there is no such version; the screen says so, and that the maker's changes are not in the suggested one. The teammate reads "Asha used the version you suggested", and what they suggest next
    starts from there. A copy can also be shown as an app of its own.
-9. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
+9. A copy hears of the maker's newer version: "Asha shows version 5 of Habits, which you copied", with what is new in it. **See it**
+   opens that version beside the copy, with the same switch. **Use both** puts what the maker changed into the copy and keeps what was
+   changed there; **Use this version** takes the maker's as it is. Either is the next version in the copy's own chat, Undo takes it out
+   again, and what is suggested after it starts from there. The line shows once; **Suggest to Asha…** goes on saying which version the
+   copy has and which one Asha shows.
+10. **Stop showing it** says first that the comments go too, then removes the page, the comments, the answers and the card.
 
 The open app is one of the team's shared items (CONTRACT § 5), so Mini can show who else has it open, keep its discussion and hand it
 to a teammate. Only an app that its maker shows is ever named there.
@@ -53,6 +59,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
 | Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
 | A copy of one's own, and what it started from | `src/core/teamCopy.ts`, `teamBase.ts` |
+| Two people's changes in one page | `src/core/teamMerge.ts` |
 | Suggesting that copy back, and using it | `src/core/teamSuggest.ts`, `src/ui/TeamSuggested.tsx` |
 
 - One room, `team-apps`, has a card for each app, the comments, the answers and the maker's ticks. A
@@ -76,5 +83,10 @@ to a teammate. Only an app that its maker shows is ever named there.
 - What a person has read is kept on each device, so an app can be new again on another one.
 - Showing needs a connection. A comment written offline waits on the device and says so.
 - The team has one version of each app at a time, and one suggested version from each copy.
-- A suggested version takes the place of the whole page: two people's changes are not merged into one.
+- Two people's changes go together line by line, from the version that both started from. Lines that both changed, or that lie beside
+  each other, and a name that both added, are not put together: nothing is guessed. That the two work well together is not checked, so
+  the screen asks people to try it first. When the version that both started from is no longer kept, there is only the other person's
+  version to use. A copy keeps one page of the maker's beside its own versions, the last that it took in.
+- A copy that took in a version doesn't know what the maker's app asked for then. When the next one is put together with it, everything
+  that either asks for stays, also what one of them took away.
 - Someone who may arrange a workspace can remove any entry in its rooms, as in every room.
