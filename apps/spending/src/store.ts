@@ -3,9 +3,9 @@
 // without opening one, and can never disagree with them. Every change reads what it touches, works on it, and is written in
 // one step only if nothing else changed it meanwhile; otherwise it starts again.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { type Book, type Entry, readBook, readMonth, writeBook, writeMonth, MONTH_MAX, newestFirst } from "./book";
 import { ASIDE } from "./aside";
-import { guessCurrency, isCurrency } from "./currencies";
+import { type Book, type Entry, readBook, readMonth, writeBook, writeMonth, MONTH_MAX, newestFirst } from "./book";
+import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { isMonth, monthOf, monthTitle } from "./days";
 
 const BOOK = "book";

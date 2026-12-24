@@ -1,6 +1,6 @@
 // A long list is one stop for Tab, not one for every button in it. Tab comes to the row the keyboard was on last, else the first,
 // and goes through that row's own buttons; the arrow keys go from row to row.
-import { listStep } from "@mini/kit";
+import { listStep } from "./keys";
 import type { RefObject } from "preact";
 import { useEffect } from "preact/hooks";
 
