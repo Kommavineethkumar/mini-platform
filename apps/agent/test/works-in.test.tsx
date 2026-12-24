@@ -21,7 +21,6 @@ const here = { workspace: HOME, project: "prj_kitchen" };
 const tied = { project: "Launch", projectId: "prj_launch", projectWorkspace: WORK };
 const there = { workspace: WORK, project: "prj_launch" };
 const sibling = { project: "Garden", projectId: "prj_garden", projectWorkspace: HOME };
-const known = [{ workspace: HOME, workspaceName: "Home", projects: [{ id: "acct_1/prj_kitchen", name: "Kitchen" }] }, { workspace: WORK, workspaceName: "Work", projects: [{ id: "prj_launch", name: "Launch" }] }];
 
 describe("where a chat works", () => {
   it("is named only when the window shows another project or workspace", () => {
