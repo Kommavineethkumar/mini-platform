@@ -62,6 +62,18 @@ function read(html: string): Read {
 /** Each opening tag of a kind, with its attributes. */
 const tags = (body: string, name: string): string[] => body.match(new RegExp(`<${name}\\b[^>]*>`, "g")) ?? [];
 
+/** Recognise nonempty name attributes, without reading text inside other attribute values.
+ * This remains a markup hint, not an accessible-name or reference resolver. */
+function hasNameAttribute(source: string, allowTitle = false): boolean {
+  const attributes = /(?:^|\s+)([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/g;
+  for (const [, rawName, double, single, bare] of source.matchAll(attributes)) {
+    const name = rawName.toLowerCase();
+    if (name !== "aria-label" && name !== "aria-labelledby" && !(allowTitle && name === "title")) continue;
+    if ((double ?? single ?? bare ?? "").trim()) return true;
+  }
+  return false;
+}
+
 /** Buttons in the markup whose only content is an icon and that carry no name. Buttons made in script are read the same way. */
 function namelessIconButtons(r: Read): number {
   let n = 0;
@@ -70,7 +82,7 @@ function namelessIconButtons(r: Read): number {
     for (let m = re.exec(src); m; m = re.exec(src)) {
       const attrs = m[1] ?? "";
       const inner = m[2] ?? "";
-      if (/aria-label(ledby)?\s*=|title\s*=/.test(attrs)) continue;
+      if (hasNameAttribute(attrs, true)) continue;
       if (!/<svg\b/.test(inner)) continue;
       const words = inner.replace(/<svg\b[\s\S]*?<\/svg>/g, "").replace(/<[^>]*>/g, "").replace(/\$\{[^}]*\}/g, "x").trim();
       if (!words) n += 1;
@@ -87,7 +99,7 @@ function unlabelledFields(r: Read): number {
   let n = 0;
   for (const t of [...tags(r.body, "input"), ...tags(r.body, "textarea"), ...tags(r.body, "select")]) {
     if (/type\s*=\s*["']?(hidden|submit|button|checkbox|radio|color|range|file|reset|image)\b/.test(t)) continue;
-    if (/aria-label(ledby)?\s*=/.test(t)) continue;
+    if (hasNameAttribute(t)) continue;
     const id = /\bid\s*=\s*["']?([^"'\s>]+)/.exec(t)?.[1];
     if (id && fors.has(id)) continue;
     if (wrapped.includes(t)) continue;

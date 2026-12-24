@@ -1,7 +1,7 @@
 // Versions in pictures (Labs): a row of small pictures of each version of the app, above the chat. See core/versions.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { pictureDoc } from "../core/pictures";
-import { earlierLine, rowKey, type VersionRow, versionLabel } from "../core/versions";
+import { earlierLine, rowKey, type Version, type VersionRow, versionLabel } from "../core/versions";
 
 export interface VersionsProps {
   row: VersionRow;
@@ -39,6 +39,8 @@ export function Versions({ row, onGoTo, busy = false }: VersionsProps) {
   if (versions.length < 2) return null;
   const named = looked ?? current;
   const tabId = focused?.turnId ?? currentId;
+  // Metadata can outlive a pruned snapshot. It remains browsable, but cannot be restored.
+  const canRestore = (v: Version) => !busy && !v.current && v.html !== undefined;
   const onKey = (e: KeyboardEvent, i: number) => {
     const next = rowKey(i, e.key, versions.length);
     if (next === null) return;
@@ -53,8 +55,8 @@ export function Versions({ row, onGoTo, busy = false }: VersionsProps) {
         {versions.map((v, i) => (
           <li key={v.turnId} class={v.current ? "is-current" : v.undone ? "is-undone" : undefined}>
             <button type="button" tabIndex={v.turnId === tabId ? 0 : -1} aria-label={versionLabel(v)}
-              {...(v.current ? { "aria-current": "true" } : {})} aria-disabled={busy || v.current}
-              onClick={() => { if (!busy && !v.current) onGoTo(v.index); }}
+              {...(v.current ? { "aria-current": "true" } : {})} aria-disabled={!canRestore(v)}
+              onClick={() => { if (canRestore(v)) onGoTo(v.index); }}
               onKeyDown={(e) => onKey(e, i)} onFocus={() => { setFocusId(v.turnId); setLooking(v.turnId); }} onBlur={() => setLooking(null)}
               onMouseEnter={() => setLooking(v.turnId)}>
               {v.html
@@ -68,7 +70,7 @@ export function Versions({ row, onGoTo, busy = false }: VersionsProps) {
       <p class="bd-versions-name" aria-live="polite">
         {earlier > 0 && !looked ? `${earlierLine(earlier)} before these. ` : ""}
         {named ? versionLabel(named) : ""}
-        {named && !named.current && !busy ? " Press to show it." : ""}
+        {named && canRestore(named) ? " Press to show it." : named && !named.current && !busy && named.html === undefined ? " Not kept." : ""}
       </p>
     </nav>
   );
