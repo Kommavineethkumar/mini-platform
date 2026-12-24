@@ -1,0 +1,201 @@
+// @vitest-environment node
+// Opening an app at one record (core/app/openRecord.ts): the page's `mini.onOpen`, what Mini draws when the app has none, the
+// check of what arrives from outside, and the way it takes from the shell's messages (core/installedRuntime.ts).
+import { Window } from "happy-dom";
+import { checkWidgetData } from "@mini/sdk";
+import { describe, expect, it, vi } from "vitest";
+import { installedHost } from "../src/core/installedRuntime";
+import { OPEN_RECORD_USE, type OpenedAt } from "../src/core/app/openRecord";
+import { appBootSource } from "../src/core/app/runtime";
+import { surfacesOf, widgetDataOf } from "../src/core/app/surfaces";
+
+const TABLES = {
+  customers: { one: "customer", title: "name", fields: { name: "text!", stage: "choice: New | Regular", vip: "yesno", tags: "list", notes: "long" } },
+  timeEntries: { one: "time entry", title: "what", fields: { what: "text!", customer: "link: customers", hours: "number" } },
+};
+const page = (script: string) => `<!doctype html><html><head><title>Shop</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(TABLES)}</script><script>${script}</script></body></html>`;
+const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+const rec = (id: string, fields: object) => ({ id, createdAt: 1, updatedAt: 1, ...fields });
+
+/** The page's boot and the app's script, over a storage and a Mini that opens it somewhere. */
+async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt) {
+  const html = page(script);
+  const win = new Window();
+  const posted: Array<{ type: string; message?: string }> = [];
+  Object.defineProperty(win, "parent", { value: { postMessage: (m: { type: string }) => posted.push(m) } });
+  // The window's own shadow root is closed to the page; the test holds on to it.
+  let root: any = null;
+  const attach = win.Element.prototype.attachShadow;
+  win.Element.prototype.attachShadow = function (this: any, init: any) { root = attach.call(this, init); return root; };
+  win.document.body.innerHTML = "<main>the app</main>";
+  new Function("window", "document", appBootSource(surfacesOf(html), html))(win, win.document);
+  const mb = (win as any).__mb;
+  const kv = new Map(Object.entries(seed));
+  const watchers: Array<(keys: string[] | null) => void> = [];
+  let to: (at: OpenedAt) => void = () => undefined;
+  mb.kv({
+    watch: (fn: any) => void watchers.push(fn),
+    onOpen: (fn: any) => { to = fn; if (first) fn(first); },
+    cap: async (_c: string, op: string, args: any) => {
+      if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(args.prefix)).map(([key, value]) => ({ key, value })) };
+      if (op === "getMany") return { values: Object.fromEntries(args.keys.map((k: string) => [k, kv.get(k)])) };
+      if (op === "setMany") for (const [k, v] of Object.entries(args.entries)) kv.set(k, v);
+      return { ok: true };
+    },
+  });
+  await mb.start(new Function("localStorage", "sessionStorage", "mini", "window", `return (function(){${script}}).call(null)`).bind(null) as never);
+  await settle();
+  const dialog = () => root?.querySelector("dialog");
+  return {
+    win, posted, kv,
+    /** Someone else writes a record: the Agent, or the launcher's own form. */
+    write: (key: string, value: unknown) => { kv.set(key, value); for (const w of watchers) w([key]); },
+    at: async (table: unknown, record: unknown, ms?: number) => { to({ table, record } as OpenedAt); await settle(ms); },
+    shown: () => (win.document.querySelector("mini-record") ? String(dialog()?.textContent ?? "") : null),
+    dialog,
+    press: (name: string) => { const b = [...dialog().querySelectorAll("button")].find((x: any) => x.textContent === name || x.getAttribute("aria-label") === name); if (!b) throw new Error(`no button ${name}`); (b as any).click(); },
+  };
+}
+const SEED = {
+  "tb:customers:c1": rec("c1", { name: "Bo Lind", stage: "Regular", vip: true, tags: ["a", "b"], notes: "One.\nTwo." }),
+  "tb:timeentries:t1": rec("t1", { what: "Garden plan", customer: "c1", hours: 3 }),
+};
+const SILENT = 'mini.table("customers"); mini.table("timeEntries");';
+
+describe("an app with mini.onOpen", () => {
+  it("gets the record and the table's name as it wrote it: when Mini opens it there, and while it is open", async () => {
+    const box: unknown[] = [];
+    vi.stubGlobal("__box", box);
+    const script = `${SILENT} mini.onOpen(function (record, table) { globalThis.__box.push([table, record.name || record.what, record.id]); return table === "timeEntries" ? false : undefined; });`;
+    const p = await open(script, SEED, { table: "customers", record: "c1" });
+    expect(box).toEqual([["customers", "Bo Lind", "c1"]]);
+    expect(p.shown()).toBeNull();
+    await p.at("timeentries", "t1");
+    expect(box[1]).toEqual(["timeEntries", "Garden plan", "t1"]);
+    // It said it has no page for that one, so Mini shows it.
+    expect(p.shown()).toContain("Garden plan");
+    await p.at("customers", "c1");
+    expect(box).toHaveLength(3);
+    expect(p.shown()).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("whose function fails is told so, and the record shows anyway", async () => {
+    const p = await open(`${SILENT} mini.onOpen(function () { throw new Error("no such page"); });`, SEED, { table: "customers", record: "c1" });
+    expect(p.posted.filter((m) => m.type === "app-error").map((m) => m.message)).toEqual(["no such page"]);
+    expect(p.shown()).toContain("Bo Lind");
+  });
+
+  it("is known by its call and nothing that looks like it", () => {
+    for (const yes of ["mini.onOpen(fn)", "mini . onOpen (fn)", "if (mini.onOpen) {}"]) expect(OPEN_RECORD_USE.test(yes), yes).toBe(true);
+    for (const no of ["gemini.onOpen(fn)", "mini.onOpened(fn)", "mini.open(url)", "x.mini.onOpen()"]) expect(OPEN_RECORD_USE.test(no), no).toBe(false);
+  });
+});
+
+describe("an app without it", () => {
+  it("shows the record in Mini's own window, in words, and leaves the app's page alone", async () => {
+    const p = await open(SILENT, SEED, { table: "customers", record: "c1" });
+    expect(p.shown()).toMatch(/^CustomerBo Lind.*StageRegular.*VipYes.*Tagsa, b.*NotesOne\.\nTwo\..*Time entriesGarden plan.*Edit$/s);
+    expect(p.win.document.querySelector("main")?.innerHTML).toBe("the app");
+    expect(p.win.document.querySelectorAll("body > *:not(mini-record):not(main):not(script)")).toHaveLength(0);
+    p.press("Close");
+    expect(p.shown()).toBeNull();
+  });
+
+  it("goes on to what a record belongs to, and back", async () => {
+    const p = await open(SILENT, SEED, { table: "timeEntries", record: "t1" });
+    p.press("Bo Lind");
+    expect(p.shown()).toContain("CustomerBo Lind");
+    p.press("Back");
+    expect(p.shown()).toContain("Time entryGarden plan");
+  });
+
+  it("Edit changes only what was changed, and says what does not fit", async () => {
+    const p = await open(SILENT, SEED, { table: "customers", record: "c1" });
+    p.press("Edit");
+    const field = (n: number) => p.dialog().querySelector(`#f${n}`);
+    const submit = () => p.dialog().querySelector("form").dispatchEvent(new (p.win as any).Event("submit", { cancelable: true, bubbles: true }));
+    field(0).value = "";
+    submit();
+    expect(p.dialog().querySelector("[role=alert]").textContent).toBe("Give the name of the customer.");
+    field(0).value = "Bo Lindh";
+    field(2).checked = false;
+    // The Agent changes another field while the form is open.
+    p.write("tb:customers:c1", { ...(SEED["tb:customers:c1"] as object), stage: "New" });
+    await settle(80);
+    submit();
+    await vi.waitFor(() => expect(p.kv.get("tb:customers:c1")).toMatchObject({ name: "Bo Lindh", vip: false, stage: "New", tags: ["a", "b"], notes: "One.\nTwo." }));
+    expect(p.shown()).toContain("CustomerBo Lindh");
+  });
+
+  it("hostile text is text", async () => {
+    const p = await open(SILENT, { "tb:customers:x": rec("x", { name: "<img src=x onerror=alert(1)>", notes: "</p><script>1</script>", tags: ["<b>"] }) }, { table: "customers", record: "x" });
+    expect(p.dialog().querySelectorAll("img,script,b")).toHaveLength(0);
+    expect(p.shown()).toContain("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("what arrives from outside", () => {
+  it("a record that is gone is said, after a moment for one that was only just added", async () => {
+    const p = await open(SILENT, SEED);
+    await p.at("customers", "later");
+    p.write("tb:customers:later", rec("later", { name: "Just added" }));
+    await settle(300);
+    expect(p.shown()).toContain("Just added");
+    await p.at("customers", "gone", 2900);
+    expect(p.shown()).toContain("That customer was deleted");
+    p.press("Close");
+    expect(p.shown()).toBeNull();
+  });
+
+  it("a table that is not declared, or an id that is none, opens nothing", async () => {
+    const p = await open(SILENT, SEED);
+    for (const [t, r] of [["secrets", "c1"], ["__proto__", "c1"], ["customers", ""], ["customers", { id: "c1" }], ["customers", "x".repeat(201)], [null, "c1"]]) await p.at(t, r);
+    expect(p.shown()).toBeNull();
+    expect(p.posted.filter((m) => m.type === "app-error")).toEqual([]);
+  });
+
+  it("only the last of two presses counts", async () => {
+    const p = await open(SILENT, SEED);
+    void p.at("customers", "nobody");
+    await p.at("timeentries", "t1", 2900);
+    expect(p.shown()).toContain("Garden plan");
+  });
+
+  it("the installed page hears it from the shell: at its start, while it is open, and not again after a move", async () => {
+    const run = (view: object) => {
+      const win = new Window({ url: "http://127.0.0.1:1/" });
+      const parent = { postMessage: () => undefined };
+      const listeners: Array<(e: any) => void> = [];
+      const host = new Function("window", "parent", "document", "addEventListener", "fetch", "setInterval", "clearInterval", `return (${installedHost.toString()})()`)(
+        win, parent, win.document, (_t: string, fn: any) => listeners.push(fn), () => undefined, () => 0, () => undefined,
+      ) as ReturnType<typeof installedHost>;
+      const say = (data: object) => listeners.forEach((l) => l({ source: parent, data: { mini: 1, ...data }, stopImmediatePropagation: () => undefined }));
+      say({ type: "init", token: "t".repeat(12), hostUrl: "http://127.0.0.1:1", view });
+      const got: unknown[] = [];
+      host.opens((at) => got.push(at));
+      return { got, say };
+    };
+    const at = { table: "customers", record: "c1" };
+    const { got, say } = run({ params: { ...at, more: 1 } });
+    expect(got).toEqual([at]);
+    say({ type: "command", name: "view.params", args: { ...at, record: "c2", params: { ...at, record: "c2" } } });
+    say({ type: "command", name: "view.params", args: { record: 3, table: "customers" } });
+    expect(got).toEqual([at, { table: "customers", record: "c2" }]);
+    expect(run({ params: at, resume: true }).got).toEqual([]);
+    expect(run({}).got).toEqual([]);
+  });
+});
+
+describe("a row of the widget", () => {
+  const limits = { value: 40, label: 60, caption: 120, items: 8, itemText: 80, points: 31 };
+  const saved = { label: "To do", items: [{ title: "Garden plan", table: "timeEntries", record: "t1" }, { title: "Elsewhere", table: "secrets", record: "t1" }, { title: "Odd", table: "timeEntries", record: { a: 1 } }, "Plain"] };
+  it("opens its record, only in a table of the app and only in the app itself", () => {
+    const data = widgetDataOf(saved, "Shop", limits, { app: "com.acme.shop", tables: ["customers", "timeentries"] }) as { items: Array<{ open?: unknown }> };
+    expect(data.items.map((i) => i.open)).toEqual([{ app: "com.acme.shop", view: "main", params: { table: "timeentries", record: "t1" } }, undefined, undefined, undefined]);
+    expect(checkWidgetData(data as never)).toBeNull();
+  });
+  it("without tables nothing opens", () => {
+    expect(JSON.stringify(widgetDataOf(saved, "Shop", limits))).not.toContain("open");
+  });
+});

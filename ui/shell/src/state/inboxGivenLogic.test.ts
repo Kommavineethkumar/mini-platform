@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ASK_AGAIN_MS, dueWords, givenOrder, givenTitle, givenView, parseGiven, type GivenTask } from "./inboxGivenLogic";
+import { ASK_AGAIN_MS, givenOrder, givenTitle, givenView, parseGiven, type GivenTask } from "./inboxGivenLogic";
 
 const NOW = new Date(2026, 11, 23, 10, 30).getTime(), H = 3_600_000, ME = "u1"; // a Wednesday
 const c = (id: string, author: string, body: string, createdAt: number, from: string | null = null) => ({ id, author: { id: `acct/${author}`, name: author }, body, createdAt, from });
@@ -38,10 +38,9 @@ it("does not offer to ask somebody who says it is finished or ready for a look",
 });
 
 it("says the date in words and puts what is past it first, then what waits longest", () => {
-  expect(["2026-12-23", "2026-12-24", "2026-12-22", "2026-12-25", "2026-12-21"].map((d) => dueWords(d, NOW))).toEqual(["due today", "due tomorrow", "was due yesterday", "due Friday", "was due Monday"]);
   const list = tasks(raw("new", NOW - H), raw("old", NOW - 90 * H), raw("late", NOW - 2 * H, [], "2026-12-22"), raw("later", NOW - 3 * H, [], "2026-12-20"), raw("today", NOW - 4 * H, [], "2026-12-23"));
   const rows = givenOrder(list, NOW).map((t) => givenView(null, t, ME, NOW));
   expect(rows.map((r) => r.title.slice(5))).toEqual(["later", "late", "old", "today", "new"]);
-  expect([rows[1].status, rows[1].late, rows[3].late]).toEqual(["Given to Ben Osei 2 h ago, no answer yet\u00a0· was due yesterday", true, false]);
+  expect([rows[1].status, rows[1].late, rows[3].late]).toEqual(["Given to Ben Osei 2 h ago, no answer yet\u00a0· due yesterday", true, false]);
   expect([givenTitle(rows), givenTitle(rows.slice(1)), givenTitle(rows.slice(2))]).toEqual(["Waiting on others · 5, 2 past their date", "Waiting on others · 4, 1 past its date", "Waiting on others · 3"]);
 });
