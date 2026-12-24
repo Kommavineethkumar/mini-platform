@@ -3,7 +3,7 @@
 import { effect, signal, untracked } from "@preact/signals";
 import { ago } from "@mini/kit";
 import { hereRef, markSeen, parseLooks, putLook, teamRows, type Look, type TeamNote, type TeamRow, type Thing } from "./homeTeam";
-import { inboxHeard, inboxMutes, inboxTeam } from "./inbox";
+import { inboxHeard, inboxMutes, inboxSnoozed, inboxTeam } from "./inbox";
 import { TEAMBOARD_APP, bare, group, isDiscussion, targetOf, type InboxItem } from "./inboxLogic";
 import { activeTeamScope, indexOf, noteWords, readSeq } from "./itemDiscussions";
 import { unreadIn } from "./itemDiscussionsLogic";
@@ -87,8 +87,9 @@ export function teamNews(look: Look | null, covered: (t: Thing) => boolean, now:
   const scope = activeTeamScope.value;
   if (!scope?.self) return [];
   const me = scope.self.id, layout = layoutHere();
-  // A discussion muted in the inbox stays off this list too, until something in it is given to this person.
+  // A discussion snoozed or muted in the inbox stays off this list too, until something in it is given to this person.
   const muted = new Set(inboxMutes.value.filter((m) => m.kind === "conversation").map((m) => bare(m.id)));
+  for (const { snooze: s } of inboxSnoozed.value) if (s.item.note.kind === "message") muted.add(bare(s.item.note.conversationId));
   for (const { note: n } of muted.size ? inboxHeard.value : []) if (n.readAt === null && n.kind === "message") muted.delete(bare(n.conversationId));
   return teamRows({
     me, look, covered, now, people: peopleHere.value, gone: gone.value,

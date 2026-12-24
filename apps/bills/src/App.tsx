@@ -292,6 +292,7 @@ export function App() {
           {shown}</div>
         </aside>
       )}
+      <p class="sr-only" role="status">{wide && shown ? `${shownName} is open beside the list` : ""}</p>
       {!wide && shown && <Sheet title={shownName} width={420} scrim onClose={close}>{shown}</Sheet>}
       {menu && <Popover x={menu.x} y={menu.y} width={team ? 250 : 210} label={`More for ${menu.bill.name}`} onClose={() => setMenu(null)}>
         {team && (theirs(menu.bill) ? <MenuItem icon="users" onClick={pick(() => openTeams(subKey(menu.bill.id)))}>{`Open it on ${team}'s list`}</MenuItem>

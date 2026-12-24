@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { h, render } from "preact";
 import { AppIcon } from "./ui";
-import { svgDataUrl } from "./svg";
+import { isLineIcon, svgDataUrl } from "./svg";
 import { DEFAULT_ICON_PACK, iconPack, packIcon } from "../../state/iconPacks";
 
 const root = document.createElement("div");
@@ -32,6 +32,16 @@ describe("the Library's app icon", () => {
     await mount({ icon: own, appId: "com.example.later", name: "Later", size: 40 });
     expect(root.querySelector(".mini-icon-stack")).toBeNull();
     expect(root.querySelector("img.mini-app-icon")?.getAttribute("src")).toBe(svgDataUrl(own));
+  });
+
+  it("draws an icon made only of currentColor as a mask in the text's colour, so it is not black on a dark card", async () => {
+    const line = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 5L8 2"/></svg>';
+    await mount({ icon: line, name: "Dusk", size: 40 });
+    expect(root.querySelector("img.mini-app-icon")).toBeNull();
+    expect(root.querySelector("span.mini-app-icon")).not.toBeNull();
+    expect(isLineIcon(svgDataUrl(line) ?? "")).toBe(true);
+    expect(isLineIcon(svgDataUrl(line.replace('fill="none"', 'fill="red"')) ?? "")).toBe(false);
+    expect(isLineIcon(svgDataUrl(line.replace('fill="none"', 'fill="#123456"')) ?? "")).toBe(false);
   });
 
   it("uses no stack under Classic, where every app keeps its own icon", async () => {

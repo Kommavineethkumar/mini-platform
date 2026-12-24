@@ -31,7 +31,7 @@ pub mod language_pack; // CR IDE4: the `pack.languagePack` block of language pac
 pub mod background; // AK11: the `background` block, triggers and budgets of services and background work
 pub use background::{BackgroundBlock, BackgroundTrigger};
 pub mod events_allowlist; // AK11/AK18: the one registry of host events third-party code may subscribe to
-pub use launcher::{LauncherArgument, LauncherBlock, LauncherCommand, LauncherOption};
+pub use launcher::{LauncherArgument, LauncherBlock, LauncherCommand, LauncherOption, LauncherSearch};
 pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
@@ -888,6 +888,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.desktop",
     "skills.write",
     "shell.launcher",
+    "web.pdf",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
@@ -1856,6 +1857,10 @@ pub trait HostEnv: Send + Sync {
     /// a failed read, or a folder that is set but gone from the disk is false: none of those prove there is no folder.
     fn personal_workspace_unbound(&self, _context: &Context) -> bool {
         false
+    }
+    /// The person's Downloads folder, where the Browser's pages save (`web.pdf/keep`). `None` when it is not known.
+    fn downloads_dir(&self) -> Option<PathBuf> {
+        None
     }
     fn emit(&self, event: Event);
     fn log_activity(&self, event: ActivityEvent);

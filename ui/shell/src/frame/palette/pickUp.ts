@@ -16,7 +16,7 @@ const hostOf = (url: string) => { try { return new URL(url).host.replace(/^www\.
 /** The second line: the site, the folder, or the app it is in. Nothing of what is inside it is kept, so nothing is shown. */
 const whereIs = (o: Opened, appName: string): string => {
   if (o.url) return hostOf(o.url) || appName;
-  const path = o.kind === "file" || o.kind === "recent" ? o.ref ?? "" : "", cut = path.lastIndexOf("/");
+  const path = o.kind === "file" || o.kind === "recent" || o.kind === "folder" ? o.ref ?? "" : "", cut = path.lastIndexOf("/");
   return cut > 0 ? path.slice(0, cut) : appName;
 };
 

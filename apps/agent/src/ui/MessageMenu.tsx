@@ -2,15 +2,17 @@
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
 // version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
+// Send to… (a finished answer) hands it, or the part selected in it, to an app the person picks (sendTo.ts).
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
 import { createPortal } from "preact/compat";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
 import { isKept } from "../core/kept-answers";
 import { savedPromptOf } from "../core/templates";
 import type { Run, Source } from "../core/types";
+import { TeamDoor } from "./team/door";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
 import { copyText } from "./copy";
@@ -19,6 +21,9 @@ import { answerTitle, saveAsSlides } from "./slides";
 import { lazyModule } from "./lazy";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
+import { SEND_TO } from "@mini/sdk/sendTo";
+import { answerRequest, questionOf, replySelection, sendAnswer } from "./sendTo";
+import { WORDS_EVENT, type WordsAsk } from "./selectionWords";
 import type { WhereAsk } from "./WhereFrom";
 import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
 import { hasReads } from "./whereFromReads";
@@ -125,7 +130,7 @@ export interface MessageMenuProps {
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; at?: { x: number; y: number } };
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number } };
 
 const pickedFor = (row: Element | null): Pick<MessageOverlay, "picked" | "words"> => { const words = pickedIn(row); return words ? { picked: words.text, words } : {}; };
 
@@ -171,6 +176,18 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     row.addEventListener(WHERE_EVENT, show);
     return () => row.removeEventListener(WHERE_EVENT, show);
   }, [readable]);
+  // "Send to…" on the shell's card beside the selection sends what "Send to…" in this menu would (selectionWords.ts).
+  const wordsAsked = useRef<(ask: WordsAsk) => void>();
+  wordsAsked.current = notes && text.trim() ? (ask) => {
+    const part = replySelection(button.current?.closest("[data-item]")), conv = c.state.conv?.id === notes.id ? c.state.conv : undefined;
+    if (part) ask.request = answerRequest(notes, itemId, text, part, questionOf(conv, itemId), sources);
+  } : undefined;
+  useEffect(() => {
+    const row = button.current?.closest<HTMLElement>("[data-item]");
+    const tell = (e: Event) => wordsAsked.current?.((e as CustomEvent<WordsAsk>).detail);
+    row?.addEventListener(WORDS_EVENT, tell);
+    return () => row?.removeEventListener(WORDS_EVENT, tell);
+  }, []);
   // A right-click on the message opens the same menu where the pointer is; on selected words, a link or a picture it does not.
   const pointed = useRef<(e: MouseEvent) => void>();
   pointed.current = (e) => {
@@ -245,6 +262,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     const problem = openSaveToNotes(c, notes, text, picked, sources);
     if (problem) toastError(c, problem);
   };
+  const toApp = () => {
+    const back = open?.anchor, part = open?.part;
+    close();
+    if (notes) void sendAnswer(c, notes, itemId, text, { picked: part, sources }, () => { if (back?.isConnected) back.focus({ preventScroll: true }); });
+  };
+  const door = useContext(TeamDoor);
   // A message of yours, kept to send again: "/" in the message box lists it.
   const kept = open?.kind === "menu" && what === "message" ? savedPromptOf(text, c.state.templates) : undefined;
   const keepPrompt = async () => {
@@ -290,7 +313,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const label = `More actions for this ${what}`;
   return (
     <>
-      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")) }); }} /></span>
+      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")), ...(notes ? { part: replySelection(a.closest("[data-item]")) } : {}) }); }} /></span>
       {where && run && notes && <LazyWhereFrom c={c} run={run} reply={text} chat={notes} ask={where} item={answerRow} onClose={() => { setWhere(undefined); button.current?.querySelector("button")?.focus({ preventScroll: true }); }} />}
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
@@ -321,6 +344,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                   {!kept && <span class="s">Bring it back by typing / in an empty box</span>}
                 </button>
               )}
+              {door?.scope.capabilities.canWrite && text.trim() && what === "message" && (
+                <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); door.prompts(text.trim()); }}>
+                  <span class="l"><Icon name="users" size={13} />Share as a prompt…</span>
+                  <span class="s">{door.team} can use it too</span>
+                </button>
+              )}
               {text.trim() && what === "answer" && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => void keepThis()}>
                   <span class="l"><Icon name="bookmark" size={13} />{marked ? "Remove from kept answers" : "Keep this answer"}</span>
@@ -331,6 +360,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={toNotes}>
                   <span class="l"><Icon name="note" size={13} />{SAVE_TO_NOTES_LABEL}</span>
                   {open.picked ? <span class="s">The part you selected, or all of it</span> : null}
+                </button>
+              )}
+              {notes && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={toApp}>
+                  <span class="l"><Icon name="send" size={13} />{SEND_TO}</span>
+                  {open.part || sources.length ? <span class="s">{open.part ? `Only the part you selected${sources.length ? ", with its sources" : ""}` : `With the ${plural(sources.length, "source")} it read`}</span> : null}
                 </button>
               )}
               {readable && open.words && (

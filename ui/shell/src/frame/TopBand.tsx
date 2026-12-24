@@ -34,6 +34,7 @@ import { lazyComponent } from "./lazy";
 import { playerOn } from "../state/playerLab";
 import { lockedNow, presenting, setPresenting } from "../state/audience";
 import { labPremended } from "../state/labSignals";
+import { hostQuiet } from "../state/hostQuiet";
 import { offlineSince } from "../state/offline";
 import { appUpdate } from "../state/appUpdate";
 import { GlanceChip } from "./GlanceSafe";
@@ -354,7 +355,7 @@ export function TopBand() {
   // One status slot: an app's status item shows only while nothing more urgent already shows in the band; the rest wait in
   // Controls › Now behind "N more".
   const above = ([
-    (connection.value === "reconnecting" || (labPremended.value && offlineSince.value != null)) && "offline",
+    (connection.value === "reconnecting" || hostQuiet.value || (labPremended.value && offlineSince.value != null)) && "offline",
     !!appUpdate.value?.available && "update",
     !relayIdle && relayChip && relayLive && "relay",
     !!collab && "collab",
@@ -450,7 +451,8 @@ export function TopBand() {
       {/* First in the group, so nothing in it moves when a tab starts to play. */}
       {playerOn.value && !voiceUp && <PlayerPill />}
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
-      {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
+      {connection.value === "reconnecting" && <span class="conn" role="status" title="Mini on this computer is not answering. This window connects again by itself.">Reconnecting…</span>}
+      {connection.value === "online" && hostQuiet.value && <span class="conn host-quiet" role="status" title="What you do now waits until Mini answers. This goes away by itself.">Mini is not answering</span>}
       <OfflineChip />
       <BandSearch />
       {!(bv && stripApp === bv.appId) && <TopbarActions />}

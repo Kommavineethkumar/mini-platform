@@ -55,7 +55,7 @@ const lastBeat = new Map<string, number>();
 /** Passes with a read or a move in flight, so a slow app is not asked twice. */
 const busy = new Set<string>();
 
-const OFF = "Passing paper is off.";
+const OFF = "“Lend or copy a pane” is off.";
 const near = (a: ReadingSpot, b: ReadingSpot) => Math.abs(a.x - b.x) <= MOVED && Math.abs(a.y - b.y) <= MOVED;
 const same = (a: ReadonlySet<string>, b: Set<string>) => a.size === b.size && [...b].every((x) => a.has(x));
 const passOf = (id: string): PanePass | undefined => paper.peek().passes.find((p) => p.id === id);

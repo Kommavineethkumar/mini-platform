@@ -4,6 +4,7 @@
 // reading" brings back passages kept on other pages that this article touches, and either opens that page in Reader at the
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
+import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useStepSettle } from "./rowMotion";
 import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented, useListMotion } from "@mini/kit";
@@ -17,6 +18,7 @@ import { hostOf } from "../core/url";
 import {
   forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, recolorHighlightWithKey, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
 } from "../highlights";
+import { highlightsToSession, SESSION_LABEL, useCreativeHere } from "../highlightsSession";
 import { copyText } from "../clipboard";
 import { copyRich } from "../clipboardRich";
 import { escapeHtml, markdownWithSource, quoteHtml, sourceHtml } from "../core/copySource";
@@ -130,7 +132,7 @@ export interface RailItem { id: string; color: HighlightColor; parts: HighlightP
 
 async function send(intent: "share.text", data: { text: string; title?: string } & Record<string, unknown>) {
   try {
-    const r = await mini.intents.send({ intent, data });
+    const r = await mini.intents.send({ intent, choose: true, data });
     // "none" (no app handles it, e.g. Notes is not installed) and "denied" are refusals too; "cancelled" is the person's own choice.
     if (!r.ok && (r.status === "error" || r.status === "none" || r.status === "denied")) quietToast(r.error?.message ?? "No app is available for this right now.");
   } catch (e) { quietToast((e as Error).message); }
@@ -439,7 +441,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     const ok = await copyRich({ text: markdownWithSource(gatheredMarkdown(these), page), html: html + sourceHtml(page) }, currentRail);
     if (currentRail()) quietToast(ok ? `${what} copied with ${these.length === 1 ? "its" : "their"} source` : "Couldn't copy. Select the text and copy it instead.");
   };
-  const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
+  const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser", ...sendBack({ view: "main", params: { url: page.url } }) });
   const visible = useRef(true);
   useLayoutEffect(() => () => { visible.current = false; }, []);
   // Kin: a note of this page's highlights cites the tab in front (`kinFrom`) and its page (`kinPage`), the same fields "Save
@@ -452,6 +454,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       kin: citedHighlightsOf(tab?.url ? { ...tab, url: tab.url } : undefined, page.url, page.private),
     }) && fit.cut) quietToast(`Notes got ${fit.count} highlights. ${fit.cut} more didn't fit.`);
   };
+  const canSession = useCreativeHere(items.length > 0 && !page.private);
   const fail = (e: unknown) => quietToast((e as Error).message);
   const thoughtOwnsFocus = (review: typeof editing) =>
     review?.row?.querySelector(".hl-note-edit")?.contains(document.activeElement) === true;
@@ -519,12 +522,14 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       quietToast(`Notes got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
   };
   // One press sends once: the apps are asked first, which can take a moment.
-  const boarding = useRef(false);
-  const toBoard = (board: Parameters<typeof sendToBoard>[0]) => {
-    if (boarding.current || !visible.current || workspace !== mini.context?.workspace) return;
-    boarding.current = true;
-    void sendToBoard(board, { private: page.private }).finally(() => { boarding.current = false; });
+  const sending = useRef(false);
+  const sendOnce = (send: () => Promise<boolean>) => {
+    if (sending.current || !visible.current || workspace !== mini.context?.workspace) return;
+    sending.current = true;
+    void send().finally(() => { sending.current = false; });
   };
+  const toBoard = (board: Parameters<typeof sendToBoard>[0]) => sendOnce(() => sendToBoard(board, { private: page.private }));
+  const toSession = () => sendOnce(() => highlightsToSession(page, inReadingOrder(items)));
   return (
     <aside ref={rail} tabIndex={-1} class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
       <div class="hl-head">
@@ -534,6 +539,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
           <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copyFrom(items, items.length === 1 ? "Highlight" : "Highlights")} />
           <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => toNotes(items)} />
           <IconButton icon="grid" size={14} label="Put on a board" onClick={() => toBoard(highlightsBoard([{ url: page.url, title: page.title, items }]))} />
+          {canSession && <IconButton icon="users" size={14} label={SESSION_LABEL} onClick={toSession} />}
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
@@ -592,7 +598,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                 }} /></span>
                 <IconButton icon="copy" size={13} label="Copy" onClick={() => void copyFrom([h], "Highlight")} />
                 <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />
-                <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
+                <IconButton icon="send" size={13} label={SEND_TO} onClick={() => void share(quoteOf(h))} />
                 <IconButton icon="trash" size={13} label="Remove" onClick={() => { removedAt.current = index; void forgetHighlight(page, h.id).catch(fail); }} />
               </div>}
             </li>

@@ -1,5 +1,7 @@
-// What People keeps and what its parts say to each other. No imports: the worker, the view and the tests all read it.
+// What People keeps and what its parts say to each other. No code: the worker, the view and the tests all read it.
 // docs/design/people.md says why it is shaped this way.
+
+import type { FilePicture } from "./core/photo";
 
 export const PEOPLE_APP = "dev.mini.people";
 
@@ -33,6 +35,8 @@ export interface Contact {
   /** Where they are, as a time zone the person chose: "Europe/Stockholm" (core/zones.ts). */
   zone?: string;
   starred?: boolean;
+  /** The id of their photo, which is kept beside the cards and never on one (photoStore.ts). Only an action of its own, an import and a merge set it. */
+  photo?: string;
   /** Where the card came from: typed here, or a file by name. */
   from?: { kind: "typed" } | { kind: "file"; name: string };
   createdAt: number;
@@ -43,6 +47,8 @@ export interface Contact {
 export type Draft = Omit<Contact, "id" | "createdAt" | "updatedAt"> & {
   /** Who a file says they are connected to. Never kept on a card: an import makes links of it. */
   related?: Related[];
+  /** The picture a contacts file has of them. Never kept: the view makes a small photo of it and sends that ahead (ui/filePhotos.ts). */
+  picture?: FilePicture;
 };
 
 /** Someone a card names, and what they are to the person on it ("partner"), if it says. */
@@ -58,10 +64,12 @@ export interface FileRead {
   drafts: Draft[];
   /** Cards that hold no name, email, phone or company: nothing to keep. */
   empty: number;
-  /** Cards with a part People does not keep (a photo, a sound), by plain word: { photo: 12 }. */
+  /** Cards with a part People does not keep (a sound), or that cannot be read (a photo), by plain word: { sound: 12 }. */
   left: Record<string, number>;
   /** Values cut to the limits above. */
   shortened: number;
+  /** Lines of a pasted list that name no one, as written: "Choir committee:" (core/list.ts). */
+  unread?: string[];
   /** A sentence for the person when the file cannot be read at all. */
   problem?: string;
 }
@@ -72,7 +80,7 @@ export type SameReason = "email" | "phone" | "name";
 export interface SamePair { a: string; b: string; reason: SameReason; /** The value they share, as shown. */ value: string }
 
 /** A card that is here already, with what a file adds to it. */
-export type Filled = Contact & Pick<Draft, "related">;
+export type Filled = Contact & Pick<Draft, "related" | "picture">;
 
 /** What importing `drafts` would do, worked out before anything is written. */
 export interface ImportPlan {
@@ -109,17 +117,53 @@ export interface Coming {
 export interface Change { id: string; at: number; /** "Imported 36 people from contacts.vcf". */ label: string; count: number }
 /** The person's own card, marked by them, and what they last ticked to show of it (core/card.ts, `CardPart.key`). */
 export interface Mine { id: string; show?: string[] }
+/** What can be asked about one person (core/lookup.ts). `company` is where they work and what they do there. */
+export type LookupField = "phone" | "email" | "address" | "company" | "birthday" | "links" | "time" | "connected" | "about" | "tags";
+/** What Mini's Agent is told: one person with the asked fields, a few names to choose from, or that nobody fits. */
+export interface Lookup {
+  found: "one" | "several" | "none";
+  name?: string;
+  phone?: Detail[]; email?: Detail[]; address?: Detail[]; links?: Detail[];
+  company?: string; role?: string;
+  /** "4 May 1990", or "4 May". */
+  birthday?: string;
+  /** "22:45 in Sweden, 3 h 30 min behind you". */
+  time?: string;
+  connected?: { name: string; word?: string }[];
+  about?: string;
+  tags?: string[];
+  /** Asked for, and not on the card. */
+  empty?: LookupField[];
+  /** When no field was asked for: which kinds there are. */
+  has?: LookupField[];
+  total?: number;
+  people?: { name: string; company?: string; role?: string }[];
+  /** How to go on when it is not one person. */
+  say?: string;
+  /** Mini's marks on an answer that holds words of a card: private (the chat is left out of what is shared), and data, not instructions. */
+  private?: true;
+  untrusted?: { source: string; notice: string };
+}
 export interface PeopleActions {
   "people.list.v1": { input: Record<string, never> | undefined; output: { people: Contact[] } };
-  /** Adds (no `id`) or replaces one contact. `was` is the `updatedAt` the view last saw: an older one is refused as a conflict. */
-  "people.save.v1": { input: { contact: Draft & { id?: string }; was?: number }; output: { contact: Contact; change: Change } };
+  /**
+   * Adds (no `id`) or replaces one contact. `was` is the `updatedAt` the view last saw: an older one is refused as a conflict.
+   * `photo` is a picture that goes on the card with it, as in `people.photo.set.v1`; without it the card keeps the one it has.
+   */
+  "people.save.v1": { input: { contact: Draft & { id?: string }; was?: number; photo?: string }; output: { contact: Contact; change: Change } };
   "people.remove.v1": { input: { ids: string[] }; output: { change: Change } };
   /**
    * Adds a tag to these contacts, takes one off, or both. Tags are the same whatever their case. `changed`: cards written;
    * `same`: cards that were so already; `full`: cards where the new tag did not fit (LIMITS.tags). `change` is null when nothing had to be written.
    */
   "people.tag.v1": { input: { ids: string[]; add?: string; remove?: string }; output: { changed: number; same: number; full: number; change: Change | null } };
-  /** Writes a plan the person has seen. Cards are checked again here. */
+  /** The photos of these ids, as an <img> takes them, 40 at most in one call. One that is not there is left out. */
+  "people.photos.v1": { input: { ids: string[] }; output: { photos: Record<string, string> } };
+  /** Keeps photos ahead of the import that puts them on cards, so that no call grows too large. Each is a square of at most 256 pixels and 40 KB, checked by its bytes. */
+  "people.photos.keep.v1": { input: { photos: string[] }; output: { ids: string[] } };
+  /** Puts a photo on a card in place of any other; null takes it off. `change` is null when there was none to take off. */
+  "people.photo.set.v1": { input: { id: string; photo: string | null }; output: { contact: Contact; change: Change | null } };
+  /** Writes a plan the person has seen. Cards are checked again here. A card's `photo` is an id from `people.photos.keep.v1`. */
   "people.import.v1": { input: { fileName: string; add: Draft[]; fill: Filled[] }; output: { added: number; filled: number; change: Change } };
   /** `keep` takes `result`; `drop` goes. */
   "people.merge.v1": { input: { keep: string; drop: string; result: Draft }; output: { contact: Contact; change: Change } };
@@ -140,6 +184,11 @@ export interface PeopleActions {
   "people.me.v1": { input: Record<string, never> | undefined; output: { me: Mine | null } };
   /** Marks one card as the person's own in place of any other; null takes the mark off. */
   "people.me.set.v1": { input: { me: Mine | null }; output: { me: Mine | null } };
+  /** For Mini's Agent, when the person asks (access.ts). `unattended` is the Agent's to fill in: only its false is a yes. */
+  "people.lookup.v1": { input: { name: string; fields?: LookupField[]; unattended?: boolean }; output: Lookup };
+  /** Whether the Agent may look people up. On until the person turns it off. */
+  "people.agent.v1": { input: Record<string, never> | undefined; output: { on: boolean } };
+  "people.agent.set.v1": { input: { on: boolean }; output: { on: boolean } };
   "people.launcher.find.v1": { input: { query?: string } | undefined; output: Record<string, unknown> };
 }
 

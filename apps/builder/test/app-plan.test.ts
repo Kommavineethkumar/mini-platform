@@ -38,6 +38,7 @@ import {
   cleanBrief,
   createMessages,
   EDIT_BRIEF_INTRO,
+  EDIT_INSTRUCTION,
   editMessages,
   estimateTokens,
   pageText,
@@ -166,7 +167,7 @@ describe("the brief is kept with the app", () => {
     expect(cut[3].content.endsWith(`${CHANGE_PLAN_INTRO}\n${CHANGE_PLAN}`)).toBe(true);
 
     // A file that fills the budget by itself gets neither plan: the request is what it always was.
-    const huge = `<!doctype html><html>${"x".repeat(144 * 1024)}</html>`;
+    const huge = `<!doctype html><html>${"x".repeat(216 * 1024)}</html>`;
     expect(editMessages(history, huge, "Rename it", undefined, { brief: BRIEF, change: CHANGE_PLAN })).toEqual(editMessages(history, huge, "Rename it"));
   });
 
@@ -309,7 +310,7 @@ describe("checking the app against the plan", () => {
     // The largest app that can be kept still gets its review, and its plan with a change.
     expect(reviewMessages(doneWhen(BRIEF), "x".repeat(MAX_SOURCE_BYTES))).not.toBeNull();
     expect(editMessages({ header: { name: "Tally", description: "Count things.", icon: "check", permissions: [] }, turns: [{ ask: "A tally counter" }] }, "x".repeat(MAX_SOURCE_BYTES), "Rename it", undefined, { change: CHANGE_PLAN })[3].content).toContain(CHANGE_PLAN);
-    expect(reviewMessages(doneWhen(BRIEF), "x".repeat(144 * 1024))).toBeNull();
+    expect(reviewMessages(doneWhen(BRIEF), "x".repeat(216 * 1024))).toBeNull();
     expect(reviewHolds(REVIEW_OK)).toBe(true);
     expect(reviewHolds(`${REVIEW_OK}\n${EDIT}`)).toBe(false);
     expect(reviewHolds("Looks fine to me")).toBe(false);
@@ -439,6 +440,45 @@ describe("planning a large change", () => {
       "Add tags",
       "",
     ]) expect(isLargeChange(small), small).toBe(false);
+  });
+
+  it("plans a short change that reaches what is saved, and leaves the look and the page alone", () => {
+    const html = `<script type="application/json" data-mini-tables>{"equipment":{"one":"item","title":"name","fields":{"name":"text!","kind":"choice: Laptop | Monitor | Phone","price":"number","warrantyEnds":"date"}},"repairs":{"one":"repair","title":"problem","fields":{"problem":"text!"}}}</script>`;
+    for (const large of [
+      "Rename phones to mobile everywhere",
+      "Rename phone to mobile",
+      "Change Phone to Mobile",
+      "Remove the price",
+      "Delete the repairs",
+      "Take the repairs out again",
+      "Remove the warranty ends date",
+      "Bulk tick and change",
+      "I want to tick several items at once and change them",
+      "Let me delete several together",
+      "Merge the two kinds, also in the items already saved",
+    ]) expect(isLargeChange(large, html), large).toBe(true);
+    for (const small of [
+      "Rename the button",
+      "Rename the app to Gear",
+      "Change the name to Office gear",
+      "Rename the price column to Cost",
+      "Remove the search",
+      "Remove the icon beside the price",
+      "Change the colour of the phone rows to green",
+      "Change the font everywhere to a rounded one",
+      "Make the price bold",
+      "Move several buttons to the top",
+      "Fix the price, it is wrong",
+    ]) expect(isLargeChange(small, html), small).toBe(false);
+    // Without the file, only the words can say it.
+    expect(isLargeChange("Remove the price")).toBe(false);
+  });
+
+  it("tells the change planner and the editor how to rename a word of a choice field", () => {
+    for (const text of [changeSystemPrompt(), EDIT_INSTRUCTION]) {
+      expect(text).toContain("To rename a word of a choice field, keep the old word last in its list and");
+      expect(text).toMatch(/records with (?:the old|either) word/);
+    }
   });
 
   it("plans a change that keeps, links or splits things, and says what the app has become since", async () => {

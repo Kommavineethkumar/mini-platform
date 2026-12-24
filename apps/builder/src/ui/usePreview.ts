@@ -178,7 +178,7 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
  * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
  */
 export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>,
-  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; where?: boolean; watch?: boolean; pointAt?: boolean; views?: boolean; answer?: PreviewAnswer }) {
+  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; where?: boolean; spots?: boolean; together?: { id: string; name: string }; watch?: boolean; pointAt?: boolean; views?: boolean; answer?: PreviewAnswer }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -207,14 +207,14 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const answers = Boolean(pointer?.answer);
   const onAnswer = useRef(pointer?.answer);
   onAnswer.current = pointer?.answer;
-  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.watch ? "|watch" : ""}${pointer?.pointAt ? "|pointat" : ""}${pointer?.views ? "|views" : ""}${answers ? "|answers" : ""}`;
+  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.spots ? "|spots" : ""}${pointer?.together ? `|together ${pointer.together.id}` : ""}${pointer?.watch ? "|watch" : ""}${pointer?.pointAt ? "|pointat" : ""}${pointer?.views ? "|views" : ""}${answers ? "|answers" : ""}`;
   const onPointer = useRef(pointer?.onEvent);
   onPointer.current = pointer?.onEvent;
   const lastKv = useRef(kvKey);
   const buildDoc = () => {
     const channel = previewChannel();
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
@@ -292,7 +292,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
         setErrors((x) => (x.includes(message) ? x : [...x.slice(-4), message]));
       } else if (type === "title" && typeof title === "string") setTitle(title);
       else if (type === "toast" && typeof text === "string") setToast(text);
-      else if (type === "pointed" || type === "point-off" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
+      else if (type === "pointed" || type === "point-off" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
     connection.current = client;
     return () => { connection.current = null; client.dispose(); asker.dispose(); };

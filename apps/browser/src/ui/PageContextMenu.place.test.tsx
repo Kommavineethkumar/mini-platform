@@ -40,7 +40,7 @@ afterEach(() => { render(null, root); root.remove(); gravityOn.value = false; })
 
 it("offers Pin this place with the selected words, and a press runs that step for that tab, where the person pointed", async () => {
   await show(menu("Every line must end with a newline"));
-  const pin = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pin this place, with the selected words") as HTMLButtonElement;
+  const pin = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pin this place with the selection") as HTMLButtonElement;
   expect(pin).toBeTruthy();
   await act(async () => { pin.click(); });
   await vi.waitFor(() => expect(press).toHaveBeenCalledExactlyOnceWith("a", "pin", { x: 140, y: 320 }));
@@ -94,4 +94,14 @@ it("reports the clipboard failure instead of silently leaving the old clipboard 
   await act(async () => { copy.click(); });
   expect(quietToast).toHaveBeenCalledWith("Browser could not copy to the clipboard.");
   expect(copyText).toHaveBeenCalledWith("Documentation excerpt", expect.any(Function));
+});
+
+it("offers a live card from the part under the pointer only when live cards are on, and starts it there", async () => {
+  const onLiveCard = vi.fn(), label = "Make a live card from this…";
+  await show();
+  expect(labels()).not.toContain(label);
+  await act(async () => render(h(PageContextMenu, { menu: menu(), onClose: vi.fn(), onLiveCard }), root));
+  const row = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+  await act(async () => { row?.click(); });
+  await vi.waitFor(() => expect(onLiveCard).toHaveBeenCalledExactlyOnceWith({ x: 140, y: 320 }));
 });

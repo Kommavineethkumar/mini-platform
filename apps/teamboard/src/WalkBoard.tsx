@@ -1,13 +1,16 @@
 // Walk the board (Labs): the stand-up view over the board. It covers the board, not the task sheet, which opens above it.
 // It reads the board's live tasks on every refresh and keeps its place by who is shown, never by position. It writes one
-// thing, the guide chosen per person, on this device; no task is changed and nobody is told.
+// thing, the guide chosen per person, on this device; no task is changed and nobody is told. (With Stand-up to check-in on
+// too, the summary can be posted as a check-in from its own form: WalkCheckin.tsx.)
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { dayString } from "./core";
-import type { Column, Person, Task } from "./core";
+import type { Column, Ctx, Person, Task } from "./core";
 import { AssigneeMark } from "./parts";
 import { LabCard } from "./LabCard";
+import { WalkCheckin } from "./WalkCheckin";
 import type { KvStore } from "./personal";
 import { isTyping } from "./keys";
 import { DEFAULT_GUIDE, GUIDES, WALK_KEY, clockWords, guideState, parseGuide, recentSince, stepStop, stopWords, summaryText, walkStops, walkSummary } from "./walk";
@@ -29,6 +32,8 @@ export interface WalkBoardProps {
   /** A task sheet or a dialog is above this view, and has the keyboard. */
   covered: boolean;
   store: KvStore;
+  /** Stand-up to check-in is on, and this person may write here: the board that is walked, for the summary's own way to post. */
+  checkin?: { ctx: Ctx; project?: string };
   onOpen: (t: Task) => void;
   onClose: () => void;
 }
@@ -111,7 +116,8 @@ export function WalkBoard(p: WalkBoardProps) {
       const k = latest.current;
       if (k.covered || e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return;
       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-      if (isTyping(e.target as HTMLElement | null)) return;
+      const target = e.target as HTMLElement | null;
+      if (isTyping(target) || target?.closest?.(".wb-ci")) return; // a form is not left by an arrow meant for it
       e.preventDefault();
       if (e.key === "ArrowRight") k.next(); else k.previous();
     };
@@ -171,7 +177,8 @@ export function WalkBoard(p: WalkBoardProps) {
         </p>}
         {stop && <PersonStop key={stop.key} stop={stop} away={away.has(stop.key)} personal={p.personal} names={names} today={today} since={since.words} open={open}
           onMore={(k) => setOpen((cur) => new Set(cur).add(k))} onOpen={p.onOpen} onAway={() => markAway(stop.key)} onBack={() => toggleAway(stop.key)} />}
-        {ended && <Summary stops={stops} seen={seen.current} away={away} today={today} since={since.words} elapsed={elapsed} where={p.where} heading={heading} names={names} onOpen={p.onOpen} />}
+        {ended && <Summary stops={stops} seen={seen.current} away={away} today={today} since={since.words} elapsed={elapsed} where={p.where} heading={heading} names={names} onOpen={p.onOpen}
+          checkin={p.checkin && stops.length > 0 ? <WalkCheckin {...p.checkin} walk={started} stops={stops} people={p.people} meId={p.meId} personal={p.personal} today={today} since={since.words} /> : null} />}
       </div>
 
       <footer class="wb-foot">
@@ -237,9 +244,9 @@ function PersonStop({ stop, away, personal, names, today, since, open, onMore, o
   );
 }
 
-function Summary({ stops, seen, away, today, since, elapsed, where, heading, names, onOpen }: {
+function Summary({ stops, seen, away, today, since, elapsed, where, heading, names, onOpen, checkin }: {
   stops: Stop[]; seen: ReadonlySet<string>; away: ReadonlySet<string>; today: string; since: string; elapsed: number; where: string;
-  heading: { current: HTMLHeadingElement | null }; names: Map<string, string>; onOpen: (t: Task) => void;
+  heading: { current: HTMLHeadingElement | null }; names: Map<string, string>; onOpen: (t: Task) => void; checkin: ComponentChildren;
 }) {
   const s = walkSummary(stops, seen, away, today);
   const [failed, setFailed] = useState(false);
@@ -265,6 +272,7 @@ function Summary({ stops, seen, away, today, since, elapsed, where, heading, nam
         <p class="wb-sec-hint" role="status">Copying is not available here. Select the text below and copy it.</p>
         <textarea class="inp notes" aria-label="Summary to copy" rows={8} readOnly value={text} onFocus={(e) => e.currentTarget.select()} />
       </div>}
+      {checkin}
       {stops.length > 0 && <>
         <dl class="wb-facts">{facts.map(([k, n]) => <div key={k}><dt>{k}</dt><dd class="num">{n}</dd></div>)}</dl>
         <section class="wb-sec" aria-label="Blocked or overdue">

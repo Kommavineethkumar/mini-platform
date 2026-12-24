@@ -67,6 +67,8 @@ describe("recipes tab", () => {
   it("cards hold no buttons and open on Enter", async () => {
     const v = await open("recipes");
     try {
+      // A long group shows its first few; each has one button for the rest.
+      for (const all of v.root.querySelectorAll<HTMLElement>('.rc-foldb[aria-expanded="false"]')) await click(all);
       const cards = [...v.root.querySelectorAll<HTMLElement>(".rc-card")];
       expect(cards.length).toBe(BUILTIN.length);
       expect(cards.some((c) => c.querySelector("button"))).toBe(false);

@@ -16,6 +16,7 @@ import { broadcast, framesOf } from "../frame/bridge";
 import { BROWSER_APP, labById, readLab } from "./labs";
 import { forgetBrowsedLayouts } from "./layoutRecallStore";
 import { forgetBrowsedOpened } from "./openedLately";
+import { forgetBrowsedWords } from "./foundWords";
 
 /** The command the Browser listens for (`HISTORY_CLEARED_COMMAND` in apps/browser/src/core/lookAgainHistoryTie.ts). */
 export const HISTORY_CLEARED_COMMAND = "lookAgain.historyCleared";
@@ -139,5 +140,6 @@ export async function clearBrowsingHistory(b: ClearBrowsingBody = {}): Promise<{
   const range = { ...(b.since !== undefined ? { since: b.since } : {}), until, ...(b.agentOnly ? { agentOnly: true } : {}) };
   const pages = forgetBrowsedLayouts(range);
   forgetBrowsedOpened(range); // and the pages in the launcher's "Pick up again"
+  forgetBrowsedWords(range); // and the person's own words for them
   return pages ? { ...r, layoutPages: pages } : r;
 }

@@ -6,7 +6,7 @@
 //  - a phone number a spreadsheet has rounded to 9.19E+11, which can no longer be told.
 import { LIMITS, type FileRead } from "../types";
 import {
-  Card, TOO_MANY, addressFrom, dayOrderOf, nameFrom, nothingRead, oneLine, plainLabel, readDay,
+  Card, LINKED_PHOTO, TOO_MANY, addressFrom, dayOrderOf, nameFrom, nothingRead, oneLine, plainLabel, readDay,
   type AddressParts, type DayOrder, type DetailList,
 } from "./vcard";
 
@@ -251,7 +251,7 @@ function fillCard(card: Card, row: string[], columns: (Column | null)[], orders:
     // A cell past the last heading is as unknown as one under a heading nobody knows.
     if (!column) { card.leave("other details"); continue; }
     if (column.is === "skip") continue;
-    if (column.is === "left") { card.leave(column.word); continue; }
+    if (column.is === "left") { card.leave(column.word === "photo" && /^https?:/i.test(cell) ? LINKED_PHOTO : column.word); continue; }
     if (column.is === "slot") {
       let s = slots.get(column.slot);
       if (!s) { s = { kind: column.kind, label: column.label, parts: new Map(), column: i }; slots.set(column.slot, s); }
@@ -284,6 +284,14 @@ function dayOrders(rows: string[][], columns: (Column | null)[]): (DayOrder | un
     for (const row of rows) { const order = dayOrderOf(row[i] ?? ""); if (order) seen.add(order); }
     return seen.size === 1 ? [...seen][0] : undefined;
   });
+}
+
+/** Whether the first row of a pasted table says what its columns are: two headings or more that are known, and most of them. */
+export function hasHeadings(text: string): boolean {
+  const [row] = rowsOf(text, separatorOf(text), 1);
+  if (!row || row.some((c) => /@|\d{5}/.test(c))) return false;
+  const columns = columnsOf(row), known = columns.filter((c) => c && c.is !== "skip").length;
+  return known >= 2 && known * 2 > row.filter((c) => c.trim()).length && holdsPeople(columns);
 }
 
 export function readCsv(text: string, fileName: string): FileRead {

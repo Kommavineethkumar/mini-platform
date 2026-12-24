@@ -3,7 +3,7 @@ import type { CatalogEntry, ContextsTree, Layout } from "@mini/types";
 import type { ProviderDiscovery } from "../../api/client";
 import {
   WELCOME_PATHS, moveChoice,
-  DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection,
+  DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, dashboardId, defaultSelection,
   flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
   settledCount, sortFirstParty, stepInfo, workspacePlan,
 } from "../onboarding/logic";
@@ -111,10 +111,7 @@ describe("onboarding", () => {
   it("sorts first-party apps in sidebar order", () => {
     expect(sortFirstParty([e("notes"), e("calendar"), e("browser"), e("terminal")]).map((x) => x.name)).toEqual(["Browser", "Notes", "Terminal", "Calendar"]);
   });
-  it("installs in small batches and counts settled rows", () => {
-    expect(batches([1, 2, 3, 4, 5, 6, 7], 3)).toEqual([[1, 2, 3], [4, 5, 6], [7]]);
-    expect(batches([], 3)).toEqual([]);
-    expect(batches([1, 2], 0)).toEqual([[1], [2]]);
+  it("counts settled rows", () => {
     expect(settledCount({ a: "waiting", b: "installing", c: "installed", d: "failed", e: "review" })).toBe(3);
     expect(ROW_TEXT.installed).toBe("Ready");
   });

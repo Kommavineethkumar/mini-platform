@@ -1,5 +1,5 @@
-// The Stop on a run's entry in the island or the menu bar (runActivity.ts). The press comes to this app as
-// `command activity.action {id, action}`; Mini opens Recipes for it when no Recipes view is open.
+// The Stop on a run's entry in the island or the menu bar (runActivity.ts), on an older Mini that does not run its action by itself:
+// the press comes to this app as `command activity.action {id, action}`; that Mini opens Recipes for it when no view of it is open.
 import type { mini } from "@mini/sdk";
 import { STOP, runOfActivity } from "../runActivity";
 

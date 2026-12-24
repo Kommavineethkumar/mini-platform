@@ -4,31 +4,37 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, IconButton, MenuItem, useDelayed, useListMotion } from "@mini/kit";
-import { readersWords, teamPageName, type TeamRow } from "../core/teamPages";
+import { isNew, readersWords, teamPageName, type TeamRow } from "../core/teamPages";
+import { shortQuote, type TeamPassageRow } from "../core/teamPassages";
+import { stillOn } from "../core/teamSites";
 import { useOcclusion } from "../tabActions";
-import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamPages, teamPagesStatus, teamPlace } from "../teamPages";
+import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamPages, teamPagesStatus, teamPassages, teamPlace, teamSites } from "../teamPages";
+import { newPassages, openTeamPassage, readTeamPage, removeTeamPassage } from "../teamPassages";
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
 import { TeamGroups } from "./TeamGroups";
+import { TeamSites } from "./TeamSites";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
 /** With more rows than this the list has a search. */
 const SEARCH_FROM = 8;
+/** With more passages than this on a page, the rest wait behind a press. */
+const PASSAGES_SHOWN = 2;
 const cut = (x: TeamRow) => { const n = teamPageName(x); return n.length > 60 ? `${n.slice(0, 59)}…` : n; };
 
 export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenBeside }: {
   heading: RefObject<HTMLSpanElement>; viewerId?: string; onOpen(url: string): void; onOpenBackground(url: string): void; onOpenBeside?(url: string): void;
 }) {
-  const all = teamPages.value, status = teamPagesStatus.value, { readOnly, name: place } = teamPlace.value;
+  const all = teamPages.value, passages = teamPassages.value, status = teamPagesStatus.value, { readOnly, name: place } = teamPlace.value;
   const [search, setSearch] = useState("");
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
   const rows = useMemo(() => (words.length ? all.filter((x) => {
-    const text = bookmarkSearchText(`${teamPageName(x)} ${x.url} ${x.why ?? ""} ${x.by.name}`);
+    const text = bookmarkSearchText(`${teamPageName(x)} ${x.url} ${x.why ?? ""} ${x.by.name} ${(passages[x.id] ?? []).map((p) => `${p.quote} ${p.say ?? ""} ${p.by.name}`).join(" ")}`);
     return words.every((w) => text.includes(w));
-  }) : all), [all, words]);
+  }) : all), [all, passages, words]);
   const [said, setSaid] = useState<{ text: string; undo(): Promise<string | null> } | null>(null);
   const [problem, setProblem] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
@@ -62,7 +68,16 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
     setSaid(done());
     return true;
   };
-  const mark = (x: TeamRow) => void act(() => markTeamPage(x.id, !x.read), () => ({ text: `Marked “${cut(x)}” as ${x.read ? "unread" : "read"}.`, undo: () => markTeamPage(x.id, x.read) }));
+  const mark = (x: TeamRow, news: boolean) => {
+    let back = () => markTeamPage(x.id, x.read);
+    void act(async () => {
+      if (!news) return markTeamPage(x.id, !x.read);
+      const r = await readTeamPage(x);
+      if (typeof r === "string") return r;
+      back = r;
+      return null;
+    }, () => ({ text: `Marked “${cut(x)}” as ${news ? "read" : "unread"}.`, undo: () => back() }));
+  };
   const drop = async (x: TeamRow) => {
     gone.current = rows.indexOf(x);
     // Only who added a page can put it back in their own name, so only their own removal has an Undo; the other one asks first.
@@ -83,17 +98,17 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
     links[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
   };
   const now = Date.now(), slow = useDelayed(status === "loading");
-  const groups = teamGroups.value.length > 0;
+  const groups = teamGroups.value.length > 0, sites = teamSites.value.some((s) => stillOn(s, now));
   return (
     <>
       {!search && <TeamGroups key={place} viewerId={viewerId} heading={heading} />}
-      {groups && !search && all.length > 0 && <h2 class="sec-title tp-sec">Pages</h2>}
+      {(groups || sites) && !search && all.length > 0 && <h2 class="sec-title tp-sec">Pages</h2>}
       {slow && <p role="status">Loading the team’s list…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t open the team’s reading list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void openTeamPages(); }}>Try again</Button></div>}
       {(all.length > SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search the team’s list" placeholder="Search pages, people and notes" count={words.length ? `${rows.length} found` : undefined} /></div>}
       <div class="rl-said" role="status">{said && <>{said.text}<Button size="sm" kind="ghost" onClick={() => void undo()}>Undo</Button></>}</div>
       {problem && <p role="alert">{problem}</p>}
-      {status === "ready" && !rows.length && !(groups && !words.length) && (words.length
+      {status === "ready" && !rows.length && !((groups || sites) && !words.length) && (words.length
         ? <Empty icon="search" title="No matching pages" sub="Try fewer words." action={<Button size="sm" onClick={() => setSearch("")}>Show all pages</Button>} />
         : <Empty icon="users" title="Nothing for the team to read yet" sub={readOnly ? `Pages that people in ${place} add show here.` : `Open a page and choose “Add to team reading list” in More, then say why it’s worth reading. Everyone in ${place} sees it here.`} />)}
       {menu && menuRow && (
@@ -102,6 +117,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
           {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
           <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
           <MenuItem icon="chat" onClick={() => { closeMenu(); void discussTeamPage(menuRow); }}>Open and discuss</MenuItem>
+          {!readOnly && <MenuItem icon="users" onClick={() => { closeMenu(); void discussTeamPage(menuRow, "handOver"); }}>Send to a teammate…</MenuItem>}
           {menuRow.mine && !readOnly && <MenuItem icon="edit" onClick={() => { closeMenu(); editTeamPage(menuRow); }}>Edit title and note…</MenuItem>}
           {!readOnly && <MenuItem icon="trash" onClick={() => { closeMenu(); remove(menuRow); }}>{menuRow.mine ? "Remove for everyone" : "Remove for everyone…"}</MenuItem>}
         </Popup>
@@ -109,15 +125,18 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
       {rows.length > 0 && (
         <ul ref={list} class="hist-rows" aria-label="Team reading list">
           {rows.map((x) => {
-            const name = teamPageName(x), ways: OpenWays = { background: onOpenBackground, beside: onOpenBeside }, read = x.read || x.mine || readOnly;
+            const name = teamPageName(x), ways: OpenWays = { background: onOpenBackground, beside: onOpenBeside };
+            // Something to read here: the page itself, or a passage that came after it was read.
+            const news = !readOnly && (isNew(x) || newPassages(x.id).length > 0), on = passages[x.id] ?? [];
             const about = [addedWords(x, now), placeOf(x.url, name), readersWords(x.readers), x.pending ? "Waiting to send" : ""].filter(Boolean).join(" · ");
             return (
-              <li class={`hist-row rl-row tp-row${read ? " read" : ""}`} key={x.id} data-flip-key={x.id}>
+              <li key={x.id} data-flip-key={x.id} class="tg-item">
+                <div class={`hist-row rl-row tp-row${news ? "" : " read"}`}>
                 <SiteTile url={x.url} title={name} />
                 <button type="button" class="lnk" onKeyDown={rowKey} title={pageRowTitle(x.url, undefined, now, ways)} {...middleOpens(ways.background, x.url)}
                   onClick={(e) => openPage(x.url, undefined, e, onOpen, undefined, ways)}
                   onContextMenu={(e) => { e.preventDefault(); setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}>
-                  <span class="ti" dir="auto">{!read && <span class="sr-only">New: </span>}<Found text={name} words={words} /></span>
+                  <span class="ti" dir="auto">{news && <span class="sr-only">New: </span>}<Found text={name} words={words} /></span>
                   {x.why && <span class="tp-why" dir="auto"><Found text={x.why} words={words} /></span>}
                   <span class="ho">{about}</span>
                 </button>
@@ -125,14 +144,45 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
                   <IconButton icon="more" label={`More for ${name}`} size={13} haspopup="menu" expanded={menu?.id === x.id}
                     onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu(menu?.id === x.id ? null : { id: x.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />
                 </span>
-                {!x.mine && !readOnly && <span class="row-acts rl-done"><Button size="sm" kind="ghost" icon={x.read ? "rotate-left" : "check"} label={`${x.read ? "Mark as unread" : "Mark as read"}: ${name}`} title={x.read ? "Mark as unread" : "Mark as read"} onClick={() => mark(x)}><span class="rl-word">{x.read ? "Mark as unread" : "Mark as read"}</span></Button></span>}
+                {!readOnly && (news || !x.mine) && <span class="row-acts rl-done"><Button size="sm" kind="ghost" icon={news ? "check" : "rotate-left"} label={`${news ? "Mark as read" : "Mark as unread"}: ${name}`} title={news ? "Mark as read" : "Mark as unread"} onClick={() => mark(x, news)}><span class="rl-word">{news ? "Mark as read" : "Mark as unread"}</span></Button></span>}
+                </div>
+                {on.length > 0 && <Passages row={x} list={on} name={name} words={words} readOnly={readOnly} onRemove={(p) => void act(() => removeTeamPassage(p.id), () => null)} />}
               </li>
             );
           })}
         </ul>
       )}
+      {!search && <TeamSites key={`${place} sites`} heading={heading} onOpen={onOpen} />}
       {dropping && <DropDialog row={dropping} onClose={() => setDropping(null)} onDrop={() => { setDropping(null); void drop(dropping); }} />}
     </>
+  );
+}
+
+/** What people point out on a page, under its row: the words, who, what they say, and one press to the place. */
+function Passages({ row, list, name, words, readOnly, onRemove }: { row: TeamRow; list: readonly TeamPassageRow[]; name: string; words: string[]; readOnly: boolean; onRemove(p: TeamPassageRow): void }) {
+  const [all, setAll] = useState(false);
+  const box = useRef<HTMLUListElement>(null), gone = useRef(false);
+  // A passage that goes takes its button with it, and the press that shows the rest goes too.
+  useLayoutEffect(() => {
+    if (!gone.current) return;
+    gone.current = false;
+    if (focusFell()) box.current?.querySelector<HTMLElement>(".tq-lnk")?.focus({ preventScroll: true });
+  }, [list, all]);
+  // While the list is searched every passage may be the one that was found.
+  const shown = all || words.length || list.length <= PASSAGES_SHOWN + 1 ? list : list.slice(0, PASSAGES_SHOWN);
+  return (
+    <ul ref={box} class="tq-list" aria-label={`Passages in ${name}`}>
+      {shown.map((p) => (
+        <li key={p.id}>
+          <button type="button" class="tq-lnk" title="Open the page at these words" onClick={() => void openTeamPassage(row, p)}>
+            <q class="tq-words" dir="auto"><Found text={words.length ? p.quote : shortQuote(p.quote, 220)} words={words} /></q>
+            <span class="tq-say" dir="auto"><b>{p.mine ? "You" : p.by.name || "A teammate"}</b>{p.say && <>{": "}<Found text={p.say} words={words} /></>}{p.pending && <span class="muted"> · Waiting to send</span>}</span>
+          </button>
+          {p.mine && !readOnly && <IconButton icon="x" size={12} label={`Remove “${shortQuote(p.quote, 40)}” for everyone`} title="Remove for everyone" onClick={() => { gone.current = true; onRemove(p); }} />}
+        </li>
+      ))}
+      {shown.length < list.length && <li><Button size="sm" kind="ghost" onClick={() => { gone.current = true; setAll(true); }}>{`Show ${list.length - shown.length} more`}</Button></li>}
+    </ul>
   );
 }
 

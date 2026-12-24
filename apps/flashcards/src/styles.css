@@ -46,6 +46,9 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .list-head > div { flex: 0 1 260px; }
 .sentinel { height: 1px; }
+/* What others did to a shared deck */
+.news { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.news > p { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 
 /* Adding */
 .form { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -56,7 +59,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .added:empty { display: none; }
 .block { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* Two columns, front and back, with a line between cards. */
-.pairs li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
+.pairs > li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
 
 .unread { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--warn-wash); }
 .unread li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); padding-top: var(--sp-1); }
@@ -90,6 +93,17 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .ways-in { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
 .ways { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .ways .by { font-size: var(--fs-sm); margin-inline-start: var(--sp-1); }
+/* Somebody asks if the card is still right: said under the answer, before how to remember it. */
+.check { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
+.check .do { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.checked { font-size: var(--fs-sm); }
+.asked-card { display: grid; gap: var(--sp-1); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
+/* What a card said before, and the cards that were taken out. */
+.before { display: grid; gap: var(--sp-1); }
+.before h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.former { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair); overflow-wrap: anywhere; }
+.former > div { display: grid; gap: var(--sp-05); min-width: 0; }
+.former p { font-size: var(--fs-sm); }
 .answers-bar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0 calc(var(--sp-4) + var(--bottom-inset)); background: var(--ground); }
 .reveal { display: flex; }
 .reveal .btn { flex: 1; min-height: 52px; font-size: var(--fs-title); }
@@ -108,7 +122,10 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .answer-word { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .answers .muted { font-size: var(--fs-sm); }
 /* A live round: the choices are the page's own, the line under them says how it stands. */
-.live-rounds { display: contents; }
+:is(.live-rounds, .own-rounds) { display: contents; }
+/* In the list of decks two at most: the next one shows when one of them is answered. */
+.own-rounds[data-list] > :nth-child(n + 3) { display: none; }
+.finish .pairs .had { grid-column: 1 / -1; font-size: var(--fs-sm); }
 .when { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .when > * { flex: 1 1 140px; }
 .review-top .presence-stack { flex: none; margin-inline-start: var(--sp-2); }
@@ -134,7 +151,11 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .round-line p { min-width: 0; }
 .finish > p { font-size: var(--fs-lead); }
 .done-count { display: inline-block; }
-.finish .pairs li { align-items: start; }
+.finish .pairs > li { grid-template-columns: 1fr 1fr minmax(96px, auto); align-items: start; justify-items: start; }
+.finish .pairs .btn { justify-self: end; margin-block: calc(-1 * var(--sp-1)); }
+/* The button sits on the line of the card, and what people left goes under both sides. */
+.finish .pairs .ways { grid-column: 1 / -1; }
+.finish section { display: flex; flex-direction: column; gap: var(--sp-2); }
 
 @media (max-width: 460px) {
   .flashcards:has(.answers) { --toast-bottom: 144px; }

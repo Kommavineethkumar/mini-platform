@@ -57,6 +57,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     await asha.press("Say thanks to Ben");
     await ben.says("Asha said thank you");
 
+    // It is Asha's turn; she asks for a hand, and Ben does it this time.
+    await asha.press("Ask for a hand");
+    (await until("the button to ask", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Ask"))).click();
+    for (const p of [ben, vic]) await p.says("Asha asks for a hand");
+    expect(vic.button("I’ll do it")).toBeUndefined();
+    await ben.press("I’ll do it");
+    await asha.says("Ben does it for you");
+    await vic.says("Ben does it for Asha");
+    await ben.press("I can’t after all");
+    await asha.press("Never mind");
+    await vic.says("Asha's turn");
+
     // Asha goes away: the turn is Ben's for everyone, and hers again once she is back.
     asha.button("Close")?.click();
     await asha.press("More");
@@ -74,6 +86,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
       const [c] = await readCopies<SharedValue>({ cap: asha.mini.cap } as unknown as WorkerCtx, "chores", entryProblem, day);
       return c?.me === t.of("Asha").id && waitingFor(c.entries, c.me, later) === 1;
     });
+
+    // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
+    expect(await t.of("Asha").action("chores.team.v1", {})).toMatchObject({ place: "Studio", count: 1, chores: [{ name: "Take out the bins", lastDoneBy: ["Ben"], turn: "You", takeTurns: ["You", "Ben"] }] });
 
     const room = await vic.mini.collab.room("chores", { presenceMs: 0 });
     const id = (who: string) => t.of(who).id;

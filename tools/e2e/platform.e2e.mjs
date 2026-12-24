@@ -285,6 +285,7 @@ try {
     assert.match(e.message, /Change 2: row must be/);
     assert.deepEqual((await t.out("platform.launcher.get.v1", {})).settings.commands, [command]);
     assert.deepEqual(await t.out("platform.launcher.open.v1", { row: "own:plan" }), { shown: true });
+    assert.deepEqual(await t.out("platform.launcher.show.v1", { title: "Two ways", items: [{ title: "Plan", command: { do: "ask", prompt: "Plan" } }, { title: "Copy", command: { do: "copy", text: "x" } }] }), { shown: true });
     assert.deepEqual((await t.out("platform.launcher.update.v1", { changes: [{ do: "remove", id: "plan" }] })).settings, { aliases: {}, hidden: [], shown: [], pins: [], commands: [] });
   });
 

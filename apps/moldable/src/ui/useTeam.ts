@@ -1,8 +1,9 @@
-// A room of the team while its surface is on screen (the notebook's shared pages, the shared views): opened with it, followed, and left
+// A room of the team while its surface is on screen (the notebook's shared pages, what is pinned to one, the shared views): opened with it, followed, and left
 // with it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { TeamAccess } from "../services";
 import type { Rescued, TeamBook } from "../teamBook";
+import type { TeamPins } from "../teamPins";
 import type { TeamViews } from "../teamViews";
 
 export interface TeamRoom<B> {
@@ -60,3 +61,6 @@ export function useTeam(access: TeamAccess | undefined, onRescued: (words: Rescu
 }
 
 export const useTeamViews = (access: TeamAccess | undefined): TeamRoom<TeamViews> | null => useTeamRoom(access, (a) => a.openViews(), (b) => b.close());
+
+/** The pinned results, while a shared page is on screen. */
+export const useTeamPins = (access: TeamAccess | undefined): TeamRoom<TeamPins> | null => useTeamRoom(access, (a) => a.openPins(), (b) => b.close());

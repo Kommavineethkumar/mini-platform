@@ -24,8 +24,8 @@ type Row = { name: string; title: string; sub: string; keywords: string[]; icon:
 /** Always a command, so a person can give it a key of their own in Settings. */
 export const DISCUSSION_COMMANDS: Record<string, () => void> = { openDiscussions: openDiscussionList };
 export const DISCUSSION_PALETTE_COMMANDS: Row[] = [{
-  name: "openDiscussions", title: "Discussions", sub: "What your team is talking about in this workspace",
-  keywords: ["discussions", "comments", "threads", "talk", "team", "unread", "handed", "with me"], icon: "chat", available: () => !!activeTeamScope.value,
+  name: "openDiscussions", title: "Discussions", sub: "What your team is talking about here, and what was decided",
+  keywords: ["discussions", "comments", "threads", "talk", "team", "unread", "handed", "with me", "decisions", "decided", "agreed"], icon: "chat", available: () => !!activeTeamScope.value,
 }];
 
 export function discussionPaletteCommands(): Row[] {

@@ -45,7 +45,7 @@ function TableDiffView({ diff, call, at, open, onOpen, limit, onMore }: { diff: 
   </table>;
 }
 
-function Picture({ side }: { side: Side }) {
+export function Picture({ side }: { side: Side }) {
   const [state, undrawable] = usePicture(side.path, side.size);
   const [dims, setDims] = useState<{ w: number; h: number }>();
   return <figure class="cmp-pic">

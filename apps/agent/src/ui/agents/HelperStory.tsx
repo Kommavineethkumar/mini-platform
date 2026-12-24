@@ -22,6 +22,7 @@ import { planChoice, planKey, setPlanChoice } from "./planChoice";
 import { doStepsLabel, planIn, planMessage, readsOf, storyCount, storyOf, type Beat, type SourceRef, type SuggestedPlan } from "./story";
 import { cutAtFigures, traceAnswer, traceCount, traceLine, type Figure } from "./trace";
 import { AgentTime, AgentViewContext, agentElapsed } from "./view";
+import { firstControl, useKeepFocus } from "../keyFocus";
 
 const LOST = "The run that started it ended before it reported back.";
 /** How many sources of one look are on show before the rest are counted. */
@@ -401,6 +402,17 @@ export function HelperStory({ c, s, node: given, above, order, conversationId, o
     el?.focus();
     el?.click();
   };
+  // Stop, "+3 more", Show earlier, Set aside, Show them and the steps' own button each take themselves away: the keyboard goes to
+  // what came in their place, else to the way back.
+  useKeepFocus(box, ({ gone, row }) => {
+    const story = box.current;
+    if (!story) return null; // the list is back: AgentsPanel puts the keyboard on the row
+    const find = (sel: string) => story.querySelector<HTMLElement>(sel);
+    if (row && gone.matches(".hs-src-more")) return row.querySelectorAll<HTMLElement>(".hs-src")[SOURCES];
+    if (gone.closest('[data-kind="fold"]')) return firstControl([find(".hs-beats")]);
+    if (gone.closest(".hs-plan-aside, .hs-plan")) return find(".hs-plan-aside button") ?? find(".hs-plan-foot button:not(:disabled)") ?? find(".ag-agent-back button");
+    return find(".hs-who button") ?? find(".ag-agent-back button");
+  }, { rows: ".hs-beat" });
   const viewHere = useCallback((_run: string, piece: string) => onOpen(piece), [onOpen]);
   const tech: [string, string][] = [...(node.tokens ? [["Tokens", kTokens(node.tokens)] as [string, string]] : []), ...(node.model ? [["Model", node.model] as [string, string]] : [])];
   const quiet = node.state === "done" || node.state === "running";

@@ -86,7 +86,7 @@ describe("policy form <-> json", () => {
     // a stored string round-trips untouched, so existing orgs see no change
     expect(formToJson("agent", jsonToForm("agent", { stain: "admin" }).values).stain).toBe("admin");
     expect(diffPolicy("agent", { stain: "admin" }, { stain: { decision: "admin", routeTo: "approvers", slaMinutes: 30 } })).toEqual([]);
-    expect(diffPolicy("agent", { stain: "admin" }, { stain: { decision: "admin", routeTo: "admins", slaMinutes: 15 } })).toEqual(["~ Text from web pages: Admin approves (approvers, 30 min SLA) → Admin approves (admins, 15 min SLA)"]);
+    expect(diffPolicy("agent", { stain: "admin" }, { stain: { decision: "admin", routeTo: "admins", slaMinutes: 15 } })).toEqual(["~ Text from web pages: Admin approves (approvers, answer within 30 min) → Admin approves (admins, answer within 15 min)"]);
   });
 });
 

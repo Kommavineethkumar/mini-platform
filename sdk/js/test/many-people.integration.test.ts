@@ -60,7 +60,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a team room with several people", async
     expect(asha.get("meanwhile")?.value).toEqual({ n: 2 });
     expect(asha.get("card")?.value.n).toBe(5);
     expect(gaveWay).toEqual(["card"]);
-    expect(told).toEqual(["A change you made offline could not be saved: someone changed it first.", "Launch week"]);
+    expect(told).toEqual(["A change you made offline could not be saved: someone changed it first. It said “Launch week”.", "Launch week"]);
 
     // Cara joins while the others write, and opens the room again and again: no change falls between reading and listening.
     let writing = true, n = 0;

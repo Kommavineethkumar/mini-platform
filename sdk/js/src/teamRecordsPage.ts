@@ -72,7 +72,8 @@ export function pageHost(bridge: PageBridge): CollabHost {
 export type PageRecord = Record<string, unknown> & { id: string; createdAt: number; updatedAt: number };
 export interface PageStore {
   load(table: string): Promise<unknown[]>;
-  put(table: string, record: PageRecord): void;
+  /** `from`: the record as it was before this change; the app's own store then keeps what an open copy changed on it meanwhile. */
+  put(table: string, record: PageRecord, from?: PageRecord): void;
   drop(table: string, id: string): void;
   flush(): Promise<void>;
   /** The same, for a caller that has to know: it rejects while something is not stored. */
@@ -83,8 +84,13 @@ export interface PageStore {
   changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
   /** Who uses the shared records and may change them; nobody while they are private. */
   people?(): { name: string; me: boolean }[];
+  /** Many changes at once, settled when all are kept; `saved` hears of each part as it is (records.ts `RecordStore`). */
+  saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
+  /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
+  sharing?(): { workspace: string; rows: number; problem?: string } | null;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
+export interface PageMove { table: string; from: PageRecord | null; to: PageRecord | null }
 
 const isRow = (r: unknown): r is PageRecord => isRecord(r) && typeof r.id === "string" && r.id !== "";
 /** The id names the row and the time belongs to the change, so neither is part of what two people edit. */
@@ -137,8 +143,8 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       given.set(t, new Map(rows.map((r) => [r.id, r.value])));
       return rows.map((r) => ({ ...r.value, ...(typeof r.value.addedById === "string" && !("mine" in r.value) ? { mine: r.value.addedById === team.me().id } : {}), id: r.id, updatedAt: r.at ?? 0 }));
     },
-    put(t, record) {
-      if (!shared()) { own.put(t, record); return; }
+    put(t, record, from) {
+      if (!shared()) { own.put(t, record, from); return; }
       const base = seen(t).get(record.id), value = outgoing(t, record);
       seen(t).set(record.id, value);
       team.store(t).set(record.id, value, base).catch((e) => undo(e, t, record));
@@ -149,6 +155,26 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       team.store(t).remove(id).catch((e) => undo(e));
     },
     flush: () => own.flush(),
+    async saveAll(moves, saved) {
+      if (!shared()) {
+        if (!own.saveAll) throw new Error("Mini could not save them.");
+        return own.saveAll(moves, saved);
+      }
+      for (const t of tables) {
+        const part = moves.filter((m) => m.table === t);
+        if (!part.length) continue;
+        await team.many(t, part.map((m) => {
+          const id = (m.to ?? m.from)?.id ?? "", base = seen(t).get(id);
+          return m.to ? { id, value: outgoing(t, m.to), ...(base ? { base } : {}) } : { id, value: null };
+        }), (i) => { const m = part[i]; if (!m) return; if (m.to) seen(t).set(m.to.id, outgoing(t, m.to)); else seen(t).delete(m.from?.id ?? ""); saved([m]); });
+      }
+    },
+    sharing() {
+      const s = team.state();
+      if (s.using !== "team") return null;
+      const problem = s.opening ? "The shared records are still opening." : s.readOnly ? "You can look at these records but not change them." : s.offline ? "You are offline. Shared records can be changed here when you are connected." : undefined;
+      return { workspace: s.workspace, rows: team.room, ...(problem ? { problem } : {}) };
+    },
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
     async changeShared(t, id, record) {
       // A page opened just for this has to know first whether sharing is still on and what this person may do.

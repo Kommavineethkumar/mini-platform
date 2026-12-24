@@ -830,6 +830,17 @@ it("does not compare a genuinely pending or refused Schedule time write", async 
   expect(draft().value).toBe("A’s unsent agenda");
 });
 
+it("says so when a change made offline is refused because a teammate changed the event first", async () => {
+  const { net, peer, source, original, saved, flush } = await setup(undefined, true);
+  await act(() => { net.status("offline"); button("Save").click(); });
+  await vi.waitFor(() => expect(source().get("first")?.pending).toBe(true));
+  await act(() => net.status("live"));
+  await act(async () => { await peer.update("first", { ...original, title: "Moved by B" }, { ifSeq: saved.seq }); });
+  await act(async () => { await flush(); });
+  expect(source().get("first")?.value.title).toBe("Moved by B");
+  expect(root.textContent).toContain(`A change you made offline could not be saved: someone changed it first. It said “${original.title}”.`);
+});
+
 it.each(["match", "different value", "room replacement", "role changes and returns", "removed and recreated", "conflicting recreation under the pending overlay"] as const)
 ("checks a queued shared edit without resending or changing the newer draft: %s", async scenario => {
   const { a, project, net, peer, source, original, saved, flush, queuedSends, roomLoads } = await setup(undefined, true);

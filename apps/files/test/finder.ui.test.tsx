@@ -28,7 +28,7 @@ vi.mock("../src/api", () => {
     },
   };
 });
-const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toastError: vi.fn(), refuse: false, changed: undefined as ((changes: unknown[]) => void) | undefined, settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>() }));
+const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toastError: vi.fn(), refuse: false, reads: 0, gate: undefined as Promise<void> | undefined, changed: undefined as ((changes: unknown[]) => void) | undefined, settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, listeners: new Map<string, Set<(value: unknown) => void>>() }));
 const at = vi.hoisted(() => (path: string) => disk.fake.files.get(path.replace(/^\$\{workspace\}\//, "")));
 vi.mock("@mini/sdk", () => ({ mini: {
   get context() { return sdk.context; },
@@ -42,6 +42,8 @@ vi.mock("@mini/sdk", () => ({ mini: {
   handle: () => () => {},
   fs: { watch: async (_: string, fn: (changes: unknown[]) => void) => { sdk.changed = fn; return () => {}; }, stat: async () => ({ exists: true, kind: "file" }), read: async (path: string) => {
     const file = at(path);
+    sdk.reads++;
+    await sdk.gate;
     if (!file) throw new Error("no file");
     return Buffer.from(file.content, "utf8").toString("base64");
   } },
@@ -63,7 +65,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const root = document.body.appendChild(document.createElement("div"));
 afterEach(async () => {
   await act(() => render(null, root));
-  sdk.saved.clear(); sdk.toastError.mockClear(); sdk.refuse = false; sdk.settings = {}; sdk.context = { workspace: "fixture" }; calls.list = 0; calls.gate = undefined;
+  sdk.saved.clear(); sdk.toastError.mockClear(); sdk.refuse = false; sdk.gate = undefined; sdk.settings = {}; sdk.context = { workspace: "fixture" }; calls.list = 0; calls.gate = undefined;
 });
 
 const FILES: Record<string, string> = {
@@ -188,6 +190,22 @@ it("can be stopped, and says what it had looked at", async () => {
   calls.gate = undefined; letGo();
   await press(button("Look again")); await settle(120);
   expect(panel()?.querySelector(".finder-foot")?.textContent).toContain("Looked at 6 files");
+});
+
+it("closed while it looks inside files, it reads no more of them, and goes on when it opens again", async () => {
+  await mount(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`Notes ${i}.txt`, `line ${i} about tiles`])));
+  await open();
+  let letGo = () => {};
+  sdk.reads = 0; sdk.gate = new Promise((done) => { letGo = done; });
+  await type("tiles");
+  const { reads } = sdk;
+  expect(reads).toBeGreaterThan(0); expect(reads).toBeLessThan(40);
+  await press(button("Close and show the files"));
+  sdk.gate = undefined; letGo(); await settle(120);
+  expect(sdk.reads).toBe(reads);
+  await open(); await settle(260);
+  expect(panel()?.textContent).toContain("40 files");
+  expect(panel()?.querySelector(".finder-foot")?.textContent).toContain("40 of them inside");
 });
 
 it("opens from a search that found nothing, with its words", async () => {

@@ -41,6 +41,8 @@ export interface WeekPlan {
   cook: (m: Planned) => void;
   /** "I'll cook", and letting go of it. Only on the shared week. */
   takeOn?: (m: Planned, on: boolean) => Promise<Done>;
+  /** "I'm in" or not for a shared dinner; null takes one's word back. Only on the shared week. */
+  eat?: (m: Planned, yes: boolean | null) => Promise<Done>;
   /** What of these days could go on the shopping list. */
   needs: () => Promise<{ meals: NeededMeal[]; leftOut: string[] }>;
   shop: (meals: string[]) => Promise<Done>;
@@ -63,9 +65,15 @@ export interface Desk {
   shareDish?: (dish: { id: string; name: string }) => void;
   deleteDish: (dish: { id: string; name: string }) => Promise<void>;
   editDish: (id: string) => void;
+  /** Opens the window that reads recipes from a file. */
+  bringIn: () => void;
+  /** Opens the window that saves recipes as a file: all, or this one. */
+  takeOut: (dish?: { id: string; name: string }) => void;
   cook: (id: string, servings?: number) => void;
   /** Puts a text into Notes as a new note. Not there while Notes is not installed or is off. `done`: what is said then. */
   toNote?: (text: string, done: string) => void;
+  /** Opens Recipes to put the shopping list in a note every week. Not there without Recipes and Notes. */
+  everyWeek?: () => void;
 }
 
 /** The lines of a dish as they are typed, headings with their colon. */

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.vault",
   "name": "Vault",
-  "version": "1.8.0",
+  "version": "1.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -31,6 +31,10 @@
     {
       "id": "vault",
       "reason": "Manage vault items, generate live 2FA codes, and browse saved metadata."
+    },
+    {
+      "id": "storage.kv",
+      "reason": "Remember which items your last import added, so you can take them back. Never what is in them."
     }
   ],
   "actions": [

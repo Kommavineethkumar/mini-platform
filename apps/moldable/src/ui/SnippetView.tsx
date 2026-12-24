@@ -1,11 +1,13 @@
 import { Button, ErrorNote, MenuItem, MenuSep, peerHue, peerShape } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import type { Snippet } from "../core/notebook";
+import type { Pin } from "../core/pins";
 import type { ExampleRow } from "../core/examples";
 import type { Session } from "../core/session";
 import type { Inspect } from "./BasicViews";
 import { Editor } from "./Editor";
 import { MenuButton } from "./MenuButton";
+import { Pins } from "./Pins";
 import { SnippetResult } from "./SnippetResult";
 import { StatusPill } from "./StatusPill";
 import { TextSnippet } from "./TextSnippet";
@@ -36,6 +38,13 @@ interface Props {
     problem?: string;
     /** The person is in its text, or left it. */
     onWriting(on: boolean): void;
+    /** The results people pinned under it, newest first. */
+    pins: Pin[];
+    /** Absent for a person who may only look. */
+    onPin?(): void;
+    onUnpin(pin: Pin): Promise<void>;
+    /** Looks after the team: can remove anyone's pin. */
+    manages?: boolean;
   };
 }
 
@@ -74,7 +83,8 @@ export function SnippetView(p: Props) {
         : <TextSnippet source={s.source} onChange={change} readOnly={!edits} start={shared?.start} onOpenTitle={p.onOpenTitle} />}
       {shared?.problem && <ErrorNote error={shared.problem} />}
       {shared?.note && <p role="status" class="sf-muted">{shared.note}</p>}
-      {p.run && <SnippetResult run={p.run} changed={!!shared && p.run.source !== s.source} session={p.session} onInspect={p.onInspect} />}
+      {p.run && <SnippetResult run={p.run} changed={!!shared && p.run.source !== s.source} session={p.session} onInspect={p.onInspect}
+        pin={shared?.onPin && { again: shared.pins.some((x) => x.mine), onPress: shared.onPin }} />}
       {s.kind === "example" && p.examples.length > 0 && (
         <ul class="sf-ex-list" aria-label="Examples in this snippet">
           {p.examples.map((e) => (
@@ -82,6 +92,7 @@ export function SnippetView(p: Props) {
           ))}
         </ul>
       )}
+      {code && !!shared?.pins.length && <Pins pins={shared.pins} source={s.source} run={p.run} session={p.session} onRemove={shared.onPin && shared.onUnpin} all={shared.manages} />}
     </section>
   );
 }
