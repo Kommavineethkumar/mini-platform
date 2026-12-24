@@ -201,3 +201,5 @@ export function savedWords(at: number, now: number): string {
   const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
   return new Date(at).toLocaleDateString([], { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
+/** "Yesterday" inside a sentence. A date ("Nov 20") keeps its capital. */
+export const midSentence = (words: string): string => (/^(Today|Yesterday)$/.test(words) ? words.toLowerCase() : words);

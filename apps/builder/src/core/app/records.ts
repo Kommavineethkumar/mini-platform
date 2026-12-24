@@ -418,11 +418,14 @@ type CapHost = {
 } | null;
 
 /** Records in the app's own storage, one key each. Serialised into the page. */
-export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: string) => void): RecordStore & { shared(): Promise<((table: string) => Promise<unknown[]>) | null> } {
+export function kvRecordStore(host: CapHost, prefix: string, trouble: (kind: "save" | null, err?: unknown) => void): RecordStore & { shared(): Promise<((table: string) => Promise<unknown[]>) | null> } {
   const puts = new Map<string, unknown>();
   const drops = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** The newest of each record on its way: an older one that failed is not sent again over it. */
+  const newest = new Map<string, unknown>();
   let failed = 0;
+  let going = 0;
   const call = async (op: string, args: Record<string, unknown>) => (host ? host.cap("storage.kv", op, args) : null);
   const later = (ms: number) => {
     if (!timer) timer = setTimeout(() => void flush(), ms);
@@ -434,6 +437,7 @@ export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: 
     const keys = Array.from(drops);
     puts.clear();
     drops.clear();
+    going += 1;
     try {
       while (entries.length > 0) {
         const part = entries.slice(0, 200);
@@ -445,14 +449,20 @@ export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: 
         await call("deleteMany", { keys: part });
         keys.splice(0, part.length);
       }
+      // Another save may still be on its way, or waiting for its next try.
+      if (going > 1 || puts.size > 0 || drops.size > 0) return;
+      newest.clear();
       failed = 0;
+      trouble(null);
     } catch (err) {
       // What was not saved waits for the next try, unless it was changed again meanwhile.
-      for (const [k, v] of entries) if (!puts.has(k) && !drops.has(k)) puts.set(k, v);
-      for (const k of keys) if (!puts.has(k)) drops.add(k);
+      for (const [k, v] of entries) if (!puts.has(k) && !drops.has(k) && newest.get(k) === v) puts.set(k, v);
+      for (const k of keys) if (!puts.has(k) && newest.get(k) === null) drops.add(k);
       failed += 1;
-      if (failed === 1) trouble(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
-      if (failed < 6) later(1000 * 2 ** failed);
+      trouble("save", err);
+      later(Math.min(30_000, 1000 * 2 ** failed));
+    } finally {
+      going -= 1;
     }
   };
   /** Everything under a key prefix, with its key. */
@@ -490,12 +500,14 @@ export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: 
       const key = `${prefix}${table}:${record.id}`;
       drops.delete(key);
       puts.set(key, record);
+      newest.set(key, record);
       later(40);
     },
     drop: (table, id) => {
       const key = `${prefix}${table}:${id}`;
       puts.delete(key);
       drops.add(key);
+      newest.set(key, null);
       later(40);
     },
     flush,
@@ -537,6 +549,8 @@ interface RecordBootConfig {
   seeded: string;
   rows: number;
 }
+/** Tells the person what could not be saved or read, or (null) that it works again. `who` is the part that says so. */
+export type Trouble = (who: string, kind: "save" | "load" | null, err?: unknown) => void;
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => Record<string, unknown>;
 
@@ -554,8 +568,8 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, trouble: (message: string) => void) => ReturnType<typeof fileKeeper>) | null) {
-  const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>, save?: () => Promise<void> | undefined) => void } | undefined;
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, trouble: Trouble) => ReturnType<typeof fileKeeper>) | null) {
+  const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>, save?: () => Promise<void> | undefined) => void; trouble?: Trouble } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const rows = new Map<string, Map<string, AppRecord>>();
   const examples = new Map<string, Map<string, AppRecord>>();
@@ -565,13 +579,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
     examples.set(t.name, new Map());
     listeners.set(t.name, new Set());
   }
-  const trouble = (message: string) => {
-    try {
-      win.parent.postMessage({ type: "app-storage-error", message }, "*");
-    } catch {
-      // A detached frame has nowhere to report to.
-    }
-  };
+  // Said to the person by the runtime's one notice (runtime.ts `trouble`).
+  const trouble: Trouble = (who, kind, err) => mb.trouble?.(who, kind, err);
   let store: RecordStore | null = null;
   let files: ReturnType<typeof fileKeeper> | null = null;
   let loaded = false;
@@ -774,7 +783,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
     },
     async (host) => {
-      const own = makeStore(host, cfg.prefix, trouble);
+      const own = makeStore(host, cfg.prefix, (kind, err) => trouble("records", kind, err));
       files = makeFiles ? makeFiles(host, trouble) : null;
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
@@ -789,7 +798,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         // Not waited for: the app starts without it.
         void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
       } catch (err) {
-        trouble(`Could not load saved data: ${err instanceof Error ? err.message : String(err)}`);
+        trouble("records-read", "load", err);
       }
       // The Agent's changes to shared records (`recordManifestActions`). Mini asked the person before this is called, and
       // they go out as that person's own: what the person's role does not allow is refused.

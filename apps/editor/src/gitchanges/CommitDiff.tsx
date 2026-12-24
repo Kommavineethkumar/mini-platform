@@ -9,11 +9,12 @@ import type { Compared, GitChanges } from "./useGitChanges";
 
 const NONE: DiffRow[] = [];
 
-/** `stamp`: changes when the file on disk does. `onRows`: the rows as they are shown, for the counts in the bar. */
-export function CommitDiff({ git, path, from, name, stamp, onRows }: { git: Pick<GitChanges, "compare" | "head">; path: string; from?: string; name: string; stamp: string | number; onRows?(rows: DiffRow[]): void }) {
+/** `stamp`: changes when the file on disk may have. `onRows`: the rows as they are shown, for the counts in the bar. `onShown`: all of what is shown, or undefined while nothing is. */
+export function CommitDiff({ git, path, from, name, stamp, onRows, onShown }: { git: Pick<GitChanges, "compare" | "head">; path: string; from?: string; name: string; stamp: unknown; onRows?(rows: DiffRow[]): void; onShown?(now: Compared | undefined): void }) {
   const [got, setGot] = useState<{ path: string; now?: Compared; error?: string } | null>(null);
   const [tries, again] = useState(0);
   const told = useRef(onRows); told.current = onRows;
+  const showing = useRef(onShown); showing.current = onShown;
   useEffect(() => {
     let here = true;
     // What is shown stays while the same file is read again.
@@ -23,6 +24,7 @@ export function CommitDiff({ git, path, from, name, stamp, onRows }: { git: Pick
   }, [git.compare, git.head, path, from, stamp, tries]);
   const now = got?.path === path ? got.now : undefined, rows = now?.rows ?? NONE;
   useEffect(() => { told.current?.(rows); return () => told.current?.(NONE); }, [rows]);
+  useEffect(() => { showing.current?.(now); return () => showing.current?.(undefined); }, [now]);
 
   if (got?.path !== path) return <div class="center"><Spinner color="var(--muted)" /></div>;
   if (!now) return <div class="center"><Empty icon="warn" title="Can't compare with the last commit" sub={got.error} action={<Button size="sm" icon="refresh" onClick={() => again((n) => n + 1)}>Try again</Button>} /></div>;
