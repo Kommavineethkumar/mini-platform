@@ -980,6 +980,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (offline) { call(stateSubs); throw new Error(OFFLINE); }
       if (!known.sharing?.on) {
         if (copy) await fits();
+        // An app from before comments deleted the records alone: what was said about them must not come back with the same ones.
+        if (known.sharing?.gone) await request("DELETE", path(s, TALK)).catch(() => {});
         const at = Math.max(Date.now(), (known.sharing?.at ?? 0) + 1);
         // The switch first, straight to the Portal: until everyone may see them, no record of this person leaves the device,
         // and none waits in a queue where a later share could send it.
