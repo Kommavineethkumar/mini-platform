@@ -2501,7 +2501,8 @@
             "title": "Note",
             "required": true
           }
-        ]
+        ],
+        "fallback": true
       },
       {
         "id": "ask",

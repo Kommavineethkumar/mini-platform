@@ -12,6 +12,7 @@ import { asksMore } from "../core/teamSuggest";
 import { FaceTile } from "./AppFace";
 import { TeamAnswers, TeamComments, TeamPicked } from "./TeamComments";
 import { TeamSuggested } from "./TeamSuggested";
+import { useTogether } from "./TeamTogether";
 import { type Open, TeamPreview } from "./TeamPreview";
 import { useEnterSend } from "./useEnterSend";
 import "./TeamApps.css";
@@ -38,10 +39,12 @@ export interface TeamAppViewProps {
   onUse: (from: TeamApp, page: TeamPage, both: boolean) => Promise<void>;
   /** The maker came here from their own app: goes back to it with this comment in the box, as a change to ask for. */
   onChange?: (c: TeamComment) => void;
+  /** The person came here to try it together with others. */
+  together?: boolean;
 }
 
 /** Re-rendered by its owner whenever the team's apps or comments change. */
-export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen, own, copy, onUse, onChange }: TeamAppViewProps) {
+export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen, own, copy, onUse, onChange, together: at = false }: TeamAppViewProps) {
   const now = team.list().find((a) => a.key === appKey);
   const [open, setOpen] = useState<Open | null>(null);
   const [error, setError] = useState<string>();
@@ -87,6 +90,8 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
   };
   // A suggested version stands beside the app it is for: either can be tried, and that app's maker can use it.
   const of = app?.of, target = of && team.list().find((a) => a.key === of.app), targetKey = target?.key;
+  // Every version of the app, a suggested one too, is tried with the same records.
+  const tried = useTogether(team, of?.app ?? appKey, at);
   // Where this version can go: into the maker's own app, or into the copy that the person came from. Both start from version `since`.
   const base = target?.mine ? of : !of && !app?.mine ? copy : undefined, since = base?.version, into = base?.app;
   type Side = "theirs" | "other" | "now" | "both";
@@ -169,7 +174,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onOpen,
       {!said && newer && <Banner tone="info" role="status" title={`Version ${newer.number} is here.`} action={<Button size="sm" onClick={() => void load(newer)}>Show it</Button>}>{newer.changed}</Banner>}
       <div class="bd-team-work">
         <section class="bd-team-try" aria-label="Try it">
-          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})} {...(compare ? { compare } : {})} spots={spots} onSpot={(s) => light(s.ids)}
+          {open && showing ? <TeamPreview key={`${showing.app.key} ${showing.app.version}`} open={showing} theme={theme} pointing={pointing && shownByMaker} part={shownByMaker ? part : null} {...(glow ? { glow } : {})} {...(compare ? { compare } : {})} together={tried} spots={spots} onSpot={(s) => light(s.ids)}
             onPointed={(p) => { setPart(p); setPointing(false); setFocus((n) => n + 1); }} onPointOff={() => setPointing(false)} />
             : error ? <EmptyPanel kind="error" title="This app can't be shown" body={error} {...(now ? { action: { label: "Try again", onClick: () => void load(now) } } : {})} />
               : app ? <EmptyPanel kind="loading" title={`Getting ${app.name}`} />

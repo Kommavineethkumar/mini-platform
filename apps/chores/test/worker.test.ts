@@ -1,7 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { addDays } from "../src/days";
@@ -213,6 +213,13 @@ describe("looking", () => {
   it("counts the rows a full widget leaves out", async () => {
     for (let i = 0; i < 15; i++) await add(`Chore ${i}`);
     expect(await run("chores.widget.due.v1", {})).toMatchObject({ footer: { text: "5 more" } });
+  });
+  it("finds a chore for the launcher's search, and Return opens it instead of marking it done", async () => {
+    await add("Wash the car");
+    expect(launcherSearchOf(manifest)?.action).toBe("chores.launcher.find.v1");
+    const s = await run("chores.launcher.find.v1", { query: "car" });
+    expect(checkLauncherScreen(s)).toBeNull();
+    expect(("items" in s ? s.items : []).find((i) => i.title === "Wash the car")?.actions).toMatchObject([{ do: "open", view: "main" }, { title: "Mark done today" }, { title: "Put off a week" }]);
   });
   it("gives the launcher a screen, due first, whose first action marks it done and asks again", async () => {
     const screen = async () => {

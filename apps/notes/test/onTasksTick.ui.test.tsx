@@ -30,7 +30,7 @@ afterEach(() => { render(null, host); });
 
 it("says how many are done, ticks here what is finished there, and takes that back", async () => {
   await draw();
-  expect(button("On 2 tasks, 1 done")).toBeTruthy();
+  expect(button("2 tasks on the Board, 1 done")).toBeTruthy();
   await press("Tick it here");
   expect(tick).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: "n_1", line: 2, text: "Book the train" }), true);
   await draw(TEXT.replace("[ ] Book", "[x] Book"));

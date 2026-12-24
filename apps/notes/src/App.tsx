@@ -1229,7 +1229,7 @@ export function App() {
   const collabRefs: CollabRefs = { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy };
   useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
-  const { openCopy, backToTeam, toggleSort: toggleRoomSort } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
+  const { openCopy, backToTeam, toggleSort: toggleRoomSort, askFork, setAskFork } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
   const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, flush, load, connect, resetView, use, backToTeam, announce });
   reach.current = ownNotes.reach;
   // The team note open here, for Mini's own discussion, faces and hand-over; and the one a teammate sent (ui/useSharedNote.ts).
@@ -1485,7 +1485,7 @@ export function App() {
       {ownNotes.bar}
       {scope && !own && (
         <CollabHeader scope={scope} rs={rs} room={room} width={width} shell={shell} team={team} personalCopy={personalCopy} readOnly={readOnly} teamRoom={teamRoom}
-          openCopy={openCopy} backToTeam={backToTeam} notes={notes} pillOpen={pillOpen} setPillOpen={setPillOpen}
+          openCopy={openCopy} backToTeam={backToTeam} askFork={askFork} setAskFork={setAskFork} notes={notes} pillOpen={pillOpen} setPillOpen={setPillOpen}
           briefOpen={briefOpen} onBrief={() => { setBriefShare(null); setBriefOwner(briefOpen ? null : briefIdentity); }} />
       )}
       {readOnly && !noteHidden && (

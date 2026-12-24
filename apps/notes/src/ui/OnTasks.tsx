@@ -106,7 +106,7 @@ export function OnTasksChip({ on: { tasks, total, done } }: { on: OnBoard }) {
   const pick = (params: Record<string, unknown>) => { setList(null); open(params); };
   return (
     <span ref={box} class="on-tasks">
-      <Button kind="ghost" size="sm" icon={ADD_WORK_ICON} title="Tasks on the Board that this note is on" haspopup="menu" expanded={!!list} onClick={toggle}><span>On {total} tasks{done === total ? ", all done" : done ? `, ${done} done` : ""}</span></Button>
+      <Button kind="ghost" size="sm" icon={ADD_WORK_ICON} title="Tasks on the Board that this note is on" haspopup="menu" expanded={!!list} onClick={toggle}><span>{total} tasks on the Board{done === total ? ", all done" : done ? `, ${done} done` : ""}</span></Button>
       {list && (
         <Popover up x={list.x} y={list.y} width={LIST_WIDTH} label="Tasks this note is on" onClose={() => setList(null)}>
           {tasks.map((t) => <MenuItem key={t.id} icon={t.done ? "check" : ADD_WORK_ICON} sub={where(t)} onClick={() => pick({ task: t.id })}>{t.title}</MenuItem>)}

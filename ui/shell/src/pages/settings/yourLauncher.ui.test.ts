@@ -104,6 +104,23 @@ describe("Settings › Your launcher", () => {
     expect(group("launcher-hidden")).toBeNull();
   });
 
+  it("names an app's things, and showing them again never lets the app see what is typed", async () => {
+    await mount({ ...NO_LAUNCHER_SETTINGS, hidden: ["launch:dev.mini.notes/*"] });
+    expect(group("launcher-hidden")!.textContent).toContain("Things from Notes");
+    await press("Show Things from Notes");
+    expect(saved.at(-1)!.launcher).toMatchObject({ hidden: [], shown: [] });
+  });
+
+  it("lists the apps that see what is typed, and stops one", async () => {
+    await mount({ ...NO_LAUNCHER_SETTINGS, shown: ["launch:dev.mini.notes/*", "launch:dev.t.gone/*", "launch:dev.mini.notes/x"] });
+    expect(launcherSummary(launcherSettings.value)).toBe("2 apps that see what you type, 1 row you chose to show");
+    expect([...group("launcher-apps")!.querySelectorAll(".ti")].map((e) => e.textContent)).toEqual(expect.arrayContaining(["Notes", "dev.t.gone"]));
+    await press("Stop asking Notes as you type");
+    expect(saved.at(-1)!.launcher).toMatchObject({ hidden: [], shown: ["launch:dev.t.gone/*", "launch:dev.mini.notes/x"] });
+    await press("Stop asking dev.t.gone as you type");
+    expect(group("launcher-apps")).toBeNull();
+  });
+
   it("deletes a command with what belonged to it, and Undo brings all of it back", async () => {
     await mount();
     await press("Delete Plan my day");

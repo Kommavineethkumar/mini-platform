@@ -38,8 +38,9 @@ async function pageOf(mini: Mini): Promise<Page> {
   pages.push(page);
   return page;
 }
-const type = async (at: string, value: string): Promise<void> => {
-  const field = await until(at, () => document.querySelector<HTMLInputElement>(`.mini-dialog [data-at="${at}"] input`));
+const type = (at: string, value: string): Promise<void> => fill(`.mini-dialog [data-at="${at}"] input`, value);
+const fill = async (at: string, value: string): Promise<void> => {
+  const field = await until(at, () => document.querySelector<HTMLInputElement>(at));
   await act(async () => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 const closed = (): Promise<unknown> => until("no dialog", () => !document.querySelector(".mini-dialog"));
@@ -119,6 +120,21 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     expect(pv.text()).not.toContain("Which one are you?");
     expect(pv.shown.at(-1)).toEqual({ key: flat, title: "Flat" });
 
+    // Asha writes down that she paid Ben, and Ben says that it came. Everyone reads both, and no balance waits for it.
+    await pa.press("More");
+    await pa.press("Record a payment");
+    await fill(".mini-dialog .fields .pair + .pair input", "10");
+    await pa.press("Record payment");
+    await closed();
+    for (const p of [pa, pv]) await p.says("Payment, not confirmed by Ben yet");
+    await pb.says("Did this payment reach you?");
+    for (const p of [pa, pv]) expect(p.text()).not.toContain("Did this payment reach you?");
+    await pb.says("You owe ₹10");
+    await pb.press("Confirm: Asha paid you ₹10");
+    for (const p of [pa, pv]) await p.says("Payment, confirmed by Ben");
+    await until("no question", () => !pb.text().includes("Did this payment reach you?"));
+    await pb.says("You owe ₹10");
+
     // The other group reached nobody, not even its name.
     for (const p of [pb, pv]) expect(p.root.innerHTML).not.toContain("Gift for Ben");
     for (const who of [ben, vic]) expect((await groups(who)).map((g) => g.id)).toEqual([flat]);
@@ -132,7 +148,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     for (const p of [pb, pv]) { await p.says("“Flat” is no longer shared with Studio."); await p.says("Who paid, and who owes whom?"); }
     for (const who of [ben, vic]) expect(await groups(who)).toEqual([]);
     const own = await asha.action("sharedcosts.costs.list.v1", { group: flat });
-    expect(own.entries.map((e: { what: string }) => e.what).sort()).toEqual(["Cara paid Ben", "Cara paid you", "Internet", "Rent"].sort());
+    expect(own.entries.map((e: { what: string }) => e.what).sort()).toEqual(["Cara paid Ben", "Cara paid you", "Internet", "Rent", "You paid Ben"].sort());
     expect(own.people.map((p: { name: string }) => p.name)).toEqual(["Me", "Ben", "Cara"]);
     expect((await groups(asha)).map((g) => g.id).sort()).toEqual([flat, secret].sort());
     const room = await b.collab.room(`group.${flat}`, { scope: "team" });
