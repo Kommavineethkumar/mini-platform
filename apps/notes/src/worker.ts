@@ -40,6 +40,8 @@ import { addBeside, findBeside, undoBeside, type BesideStore } from "./beside/se
 import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
+/** Open to-dos of a team's shared meeting notes that go to Schedule at once, and how much of each. */
+const TEAM_TODOS_MOST = 20, TEAM_TODO_CHARS = 400;
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 const MANY_BATCH = 16;
 /** `getMany` batches in flight once the first has shown the host has it. */
@@ -697,7 +699,11 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!team) return { team: false };
     const id = teamMeetingId(key), at = `${team.entries}${id}`, got = await manyReader(ctx)([team.removed, at]);
     if (got.get(team.removed) === true) return { team: false };
-    return { team: true, ...(teamNote(got.get(at)) ? { noteId: id } : {}) };
+    const note = teamNote(got.get(at));
+    if (!note) return { team: true };
+    if (input?.todos !== true) return { team: true, noteId: id };
+    const todos = todosIn([{ id, text: note.text }], dayOf(new Date())).slice(0, TEAM_TODOS_MOST);
+    return { team: true, noteId: id, todos: todos.map((t) => ({ text: t.shown.slice(0, TEAM_TODO_CHARS), ...(t.due ? { due: t.due } : {}) })) };
   },
   "notes.meeting.start.v1": (input, ctx) => startMeeting(input, ctx, meetingStore(ctx)),
   "notes.meeting.add.v1": (input, ctx) => addToMeeting(input, ctx, meetingStore(ctx)),

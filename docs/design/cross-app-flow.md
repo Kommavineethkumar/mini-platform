@@ -1095,14 +1095,21 @@ There is no such button for an Only me event, in a personal space, or for a Note
 
 There is one such note for a meeting (one time of a series), however many people press at once. Its id is made from the event's id and
 day (`apps/notes/src/meeting/team.ts` `teamMeetingId`) and it is written only if there is no such note yet, as a team's note for today
-is. Schedule keeps nothing and nothing comes back to it. To-dos left open last time are not moved: that would write two shared notes with
+is. Schedule keeps nothing of the note. To-dos left open last time are not moved: that would write two shared notes with
 no way to do both or neither, and the steps a meeting left open are listed in the event already. Someone who can only read opens the note
 once it is there. Offline a note that is not on this device is not made. After somebody deletes it, the next press starts a new one; a
 window that comes back after a restart opens the note and never makes it (an ask older than two minutes, `at`).
 
+From when the meeting begins, open to-dos of that note that are no next step of it yet stand behind one button beside "Add a next step":
+"Add 2 to-dos from the shared notes", or the words themselves when it is one. The press adds them as the person's own next steps, each for
+the teammate its "@" names or else for the person who presses, with the day it names, and Undo takes back those that nobody has ticked off
+or made a task of. Nothing is added by itself, the note stays as it is, and from then on the two are apart: a tick in one is no tick in the
+other. A step whose words were changed no longer matches its to-do, so the button names it again.
+
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
 | `apps/schedule/src/sharedNotes.ts` `findShared` | an event that others here see opened in Schedule, and Schedule back in view with it open; only when the host lists the action | `notes.meeting.team.v1` `{ key }`, as in `notes.meeting.find.v1`. The answer is `{ team, noteId? }`, from the copy of the team's notes on this device; Schedule keeps only whether there is one | Notes | the title, times, people, notes and link of the event; every word of a note | `apps/schedule/test/shared-notes.ui.test.tsx`; `apps/notes/test/teamMeeting.two-people.integration.test.tsx` |
+| `apps/schedule/src/sharedTodos.ts` `findSharedTodos` | What to talk about on an event that has begun and is not long over, for someone who may write there; again when the window is back in front | the same action with `todos: true`. The answer has `todos: [{ text, due? }]` besides, the first 20 open ones, each cut at 400 characters | Notes answers Schedule, which writes them in the team's schedule room only when the person presses: everyone there can open the note they come from | every other word of the note, who wrote them; the action answers with none unless asked | `apps/schedule/test/shared-todos.test.ts`, `shared-todos.ui.test.tsx`; `apps/notes/test/teamMeeting.two-people.integration.test.tsx` |
 | `sharedNotesView`, the press | "Start shared notes" or "Open shared notes" on the event | `openView` `{ app: "dev.mini.notes", view: "main", params: { teamMeeting: { v, at, workspace, project?, key, series?, title, start, end, dayText, timeText, people?, agenda? } } }`, the event as it is saved; `people` the names of everyone on it, `agenda` the open points under What to talk about, or the event's notes | Notes, which writes them in the team's room: everyone who can open the team's schedule could read each of them there | the join link, people's ids, whether it is live, what is typed in the form, the person's own notes. Notes drops an ask for another workspace or project than the one in front, and one whose key is an Only me event's | the same, and `apps/notes/test/teamMeeting.test.ts`, `teamMeeting.ui.test.tsx` |
 
 ## Board, Check-ins, Schedule and Notes: bring it up in a meeting
