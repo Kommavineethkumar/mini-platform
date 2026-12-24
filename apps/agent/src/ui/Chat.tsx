@@ -85,6 +85,7 @@ const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.M
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
+const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
 const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
 const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
@@ -1372,6 +1373,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
         {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}
+        {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
         {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}
         <AgentBarDryRun c={c} />

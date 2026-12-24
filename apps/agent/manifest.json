@@ -4649,14 +4649,14 @@
       "key": "backgroundAi",
       "type": "boolean",
       "title": "Let Mini read finished runs with a cheaper model",
-      "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+      "description": "Lets you press What went wrong? on a finished run: Mini then sends a short digest of that run (never tool arguments or output), and for a bot its instructions, to the model you choose below, up to your daily limit. Nothing is sent on its own. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
       "default": false
     },
     {
       "key": "backgroundModel",
       "type": "string",
       "title": "Model for background reading (provider::model)",
-      "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+      "description": "The one model Mini uses for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
       "default": ""
     },
     {
