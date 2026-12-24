@@ -24,7 +24,9 @@ vi.mock("./portal", async (orig) => ({
     world.put.push([message, emoji, on]);
     if (world.refuse) throw new Error("offline");
     const { withMine } = await import("./marks");
-    return (world.marks[message] = withMine(world.marks[message] ?? [], emoji, "amy", on));
+    const now = withMine(world.marks[message] ?? [], emoji, "amy", on);
+    world.marks[message] = now;
+    return now;
   },
   orgFederation: async () => ({ portal: { enabled: false }, policy: { enabled: false, allow: [] } }),
   discussedItems: async () => ({ head: 0, entries: {} }), shelvedItems: async () => ({ head: 0, entries: {} }),
