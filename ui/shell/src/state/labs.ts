@@ -320,7 +320,7 @@ export type LabId =
   | "jsonview"
   | "logview"
   | "database"
-  | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
+  | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "elsewhere"
   | "take"
@@ -408,7 +408,6 @@ export type LabId =
   | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
-  | "hourtargets"
   | "phonepresent"
   | "passon"
   | "readto"
@@ -462,6 +461,7 @@ export type LabId =
   | "makeapp"
   | "darkpages"
   | "filldetails"
+  | "typedkept"
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
@@ -3740,6 +3740,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep your name, address, phone and email once, as one set or a few, like Home and Work. When a form asks for them, see exactly what goes where, untick what you don't want to give, and fill it in with one press. Undo puts back what was there. They stay on this device, sealed: no Agent or other app can read them there. Card numbers, birth dates, ID numbers and passwords are never kept or filled.",
     where: "Browser, beside the address while a form asks for them; Browser menu: \"Fill in your details…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsDetails" },
+  },
+  // Keep what you type (docs/design/typed.md): the Browser's own setting (apps/browser typedGate.ts, typed.ts, core/typed*,
+  // ui/Typed*.tsx). Off, nothing typed is read, nothing is offered and nothing is kept.
+  {
+    id: "typedkept",
+    name: "Keep what you type",
+    sentence: "A long reply, review or application isn't lost when a page reloads, a session ends or a tab closes. What you type in larger text boxes is kept on this device, sealed, for 14 days. Come back and Mini offers to put your words back, copy them or delete them. Never kept: passwords, card and ID numbers, codes, sign-in and payment forms, private tabs and the Agent's tabs. Turning this off deletes what was kept.",
+    where: "Browser, beside the address when you come back to a page; Browser menu: \"Things you typed…\"; Site information, for one site",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsTyped" },
   },
   {
     id: "pagemarkup",

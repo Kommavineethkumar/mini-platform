@@ -19,6 +19,7 @@ import { mini } from "../mini";
 import { shortName, usable } from "../engines/model";
 import { currentEngine, engineById, engines } from "../engines/registry";
 import { wv } from "../webview";
+import { forgetTyped } from "../typedGate";
 import { clearSummary } from "./clearSummary";
 
 type Outcome = { ok: boolean; text: string };
@@ -50,6 +51,7 @@ export function ClearDataPanel({ onClose }: { onClose(): void }) {
       if (kinds.includes("storage")) {
         await forgetCompared(args.origins, args.since);
         await forgetClosedPages(undefined, args.origins, args.since);
+        await forgetTyped({ origins: args.origins, since: args.since }).catch(() => {});
       }
       setOutcome({ ok: true, text: clearDone(kinds, range, origins ? hostOf(origins[0]) : undefined) });
     } catch (e) {
@@ -124,6 +126,7 @@ export async function forgetSite(tab: SiteTab, engine?: string): Promise<Outcome
   forgetSiteAnswers(new URL(tab.url).origin, tab.profile);
   await forgetCompared(origins);
   await forgetClosedPages(tab.profile, origins);
+  await forgetTyped({ origins }).catch(() => {});
   return { ok: true, text: `Forgot ${hostOf(tab.url)}. You are signed out of it here.` };
 }
 

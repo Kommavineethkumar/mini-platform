@@ -4318,7 +4318,17 @@
       "title": "Labs: Fill in your details",
       "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsTyped",
+      "type": "boolean",
+      "title": "Labs: Keep what you type",
+      "description": "Longer texts you type on pages, like a reply, a review or an application, are kept on this device, sealed. When you come back and the box is empty, Mini offers to put your words back, copy or delete them. Passwords, card and ID numbers, codes, sign-in and payment forms, private tabs and the Agent's tabs are never kept. Texts are deleted after 14 days, an hour after they are sent, and when you turn this off. Off by default; also in Settings › Labs.",
+      "default": false
     }
+  ],
+  "retention": [
+    { "prefix": "browser.typed.", "class": "history", "days": 14 }
   ],
   "roles": [
     "desktop"

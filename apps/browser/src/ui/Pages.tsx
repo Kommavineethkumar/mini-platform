@@ -28,6 +28,7 @@ import { bookmarkPage } from "../bookmarkActions";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
 import { forgetSaves } from "../collect/door";
+import { forgetTyped } from "../typedGate";
 import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
 import { Found, Popup, SiteBadge, SiteTile, anchorBelow, placeOf } from "./common";
 import { copyText } from "../clipboard";
@@ -988,6 +989,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       // A refused history clear must not separately discard what Look again retained.
       if (!cleared) return;
       void forgetSaves(row ? { pages: [row.url] } : {}).catch(() => {});
+      void forgetTyped(row ? { pages: [row.url] } : {}).catch(() => {});
       if (!row) await snapshots().forgetAll();
       else if (row.by === "you") void snapshots().forgetPage(row.url, row.profile).catch(() => {});
     }
@@ -1024,6 +1026,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       // Look again: after a confirmed clear, a removed page's kept text goes with it.
       if (gone.length) void snapshots().forgetPages(gone).catch(() => {});
       void forgetSaves({ since: r.since }).catch(() => {});
+      void forgetTyped({ since: r.since }).catch(() => {});
     }
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }

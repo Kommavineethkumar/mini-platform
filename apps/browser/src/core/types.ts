@@ -190,6 +190,8 @@ export interface Settings {
   labsDetails: boolean;
   /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
   labsPageLinks: boolean;
+  /** Labs, Keep what you type (typedGate.ts, typed.ts): longer texts typed on pages are kept on this device for a while and offered back. Off by default. */
+  labsTyped: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -235,6 +237,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDarkPages: false,
   labsDetails: false,
   labsPageLinks: false,
+  labsTyped: false,
 };
 
 export const KV = {
@@ -321,6 +324,10 @@ export const KV = {
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
   details: "browser.details",
+  /** Labs, Keep what you type (typed.ts): not one key but a prefix, one key for each box the person typed in, 14 days at most (manifest `retention`). Never from private or agent tabs; no agent action, widget or message reads it. */
+  typedPrefix: "browser.typed.",
+  /** The same: sites nothing typed is kept from (host name → true). */
+  typedSites: "browser.typedOff",
   /** Pages agents can only read (site and path, no query). Never from private tabs (agentReadPages.ts). */
   agentReadPages: "browser.agentReadPages",
   /**

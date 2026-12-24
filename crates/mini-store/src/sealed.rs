@@ -214,6 +214,21 @@ impl Store {
 
     // ------------------------------------------------------------ retention deletes
 
+    /// Delete kv rows of `app:<app_id>:*` whose key starts with `key_prefix` and were last written at `since` or later.
+    pub fn kv_delete_since(&self, app_id: &str, key_prefix: &str, since: i64) -> MiniResult<usize> {
+        let ns = format!("app:{app_id}:");
+        let (Some(nu), Some(ku)) = (next_prefix(&ns), next_prefix(key_prefix)) else { return Ok(0) };
+        let deleted = self.delete_batched(
+            "kv",
+            "namespace >= ?1 AND namespace < ?2 AND key >= ?3 AND key < ?4 AND updated_at >= ?5",
+            params![ns, nu, key_prefix, ku, since],
+        );
+        // As below: a failed run may still have deleted rows.
+        self.docs_clear_prefix(&ns);
+        self.kv_cache.invalidate_namespace_prefix(&ns);
+        deleted
+    }
+
     /// Delete kv rows of `app:<app_id>:*` whose key starts with `key_prefix` and were last written before `cutoff`.
     pub fn kv_delete_older(
         &self,

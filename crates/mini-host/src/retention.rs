@@ -78,6 +78,10 @@ const BROWSER_HISTORY_KEY: &str = "browser.history";
 /// `KV.agentStoragePrefix` in apps/browser/src/core/types.ts.
 const BROWSER_AGENT_STORAGE_PREFIX: &str = "browser.agentStorage.";
 
+/// What the person typed on pages (Labs, Keep what you type), one key per text box. It must match `KV.typedPrefix` in
+/// apps/browser/src/core/types.ts. It goes with the history of the pages it was typed on.
+const BROWSER_TYPED_PREFIX: &str = "browser.typed.";
+
 fn org_number(area: &serde_json::Map<String, Value>, class: &str, which: &str) -> Option<i64> {
     let flat = format!("retention.{class}.{which}");
     let v = area.get(&flat).or_else(|| area.get("retention").and_then(|r| r.get(class)).and_then(|c| c.get(which)));
@@ -419,6 +423,14 @@ fn clear_history_now(state: &HostState, since: Option<i64>, agent_only: bool, ru
         let in_run = run.is_some_and(|r| e["actor"]["run"] == r);
         if run.is_some() { in_run } else if agent_only { agent } else { since.is_none_or(|s| at >= s) }
     })?;
+    // An agent's visits hold nothing the person typed. A text typed in since `since` was last written in that time.
+    if !agent_only && run.is_none() {
+        let n = skip_moving(crate::apps::migrate::app_write(state, BROWSER_APP, || state.store.kv_delete_since(BROWSER_APP, BROWSER_TYPED_PREFIX, since.unwrap_or(i64::MIN))))?;
+        if n > 0 {
+            // The prefix, not each key: an open Browser reads what is left.
+            state.emit(Event::new("storage.changed", json!({ "prefix": BROWSER_TYPED_PREFIX })).for_app(BROWSER_APP));
+        }
+    }
     forget_run_names(state);
     let _ = state.store.checkpoint();
     state.log(&Actor::User, None, "history.cleared", None, "Browsing history cleared", "ok", json!({ "host": host, "app": app, "agentOnly": agent_only, "since": since }), None, None);
@@ -718,6 +730,29 @@ mod tests {
         assert!(seen[0].get("key").is_none());
         assert_eq!(super::clear_agent_storage(&state).unwrap(), 0);
         assert!(storage_changed(&mut rx).is_empty(), "nothing deleted, nothing said");
+    }
+
+    /// What the person typed on pages goes with their history, all of it or from the time chosen, and never with an agent's visits.
+    #[test]
+    fn clearing_history_takes_what_was_typed_with_it() {
+        let (_dir, state) = host();
+        let ns = "app:dev.mini.browser:local:ws_1";
+        let left = || state.store.kv_list(ns, "browser.typed").unwrap();
+        for k in ["browser.typed.a", "browser.typed.b", "browser.typedOff"] {
+            state.store.kv_set(ns, k, &json!({ "text": "x" })).unwrap();
+        }
+        super::clear_history(&state, None, true, None).unwrap();
+        super::clear_history(&state, None, false, Some("run_1")).unwrap();
+        super::clear_history(&state, Some(super::now_ms() + 60_000), false, None).unwrap();
+        assert_eq!(left().len(), 3, "an agent's visits, a run and a later time take nothing");
+        let mut rx = state.events.subscribe();
+        super::clear_history(&state, Some(super::now_ms() - 60_000), false, None).unwrap();
+        assert_eq!(left(), vec!["browser.typedOff".to_string()], "the sites it is turned off for stay");
+        let seen = storage_changed(&mut rx);
+        assert_eq!(seen.iter().filter(|p| p.get("prefix") == Some(&json!(super::BROWSER_TYPED_PREFIX))).count(), 1);
+        state.store.kv_set(ns, "browser.typed.c", &json!({ "text": "x" })).unwrap();
+        super::clear_history(&state, None, false, None).unwrap();
+        assert_eq!(left().len(), 1);
     }
 
     /// Clearing history rewrites the Browser's own list through compare-and-swap, keeps what does not match, counts what went,
