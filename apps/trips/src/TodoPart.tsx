@@ -49,7 +49,7 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
   const read = (typed: string) => parseTodoLine(typed, today, trip.to);
   const add = async (typed: string) => { await trips.call("trips.todo.add.v1", { trip: trip.id, ...read(typed) }); await desk.reload(); };
   const give = (t: TodoOut, say: string, change: { who?: string; done?: boolean; instead?: boolean }) => attempt(desk, async () => {
-    try { const r = await trips.call("trips.todo.update.v1", { trip: trip.id, item: t.id, ...change }); desk.tell(`${say}: ${t.text}`, r.undo); } finally { await desk.reload(); }
+    try { const r = await trips.call("trips.todo.update.v1", { trip: trip.id, item: t.id, ...change }, change.instead ? trips.reading(`j.${t.id}`, t) : undefined); desk.tell(`${say}: ${t.text}`, r.undo); } finally { await desk.reload(); }
   });
   const remove = (t: TodoOut) => attempt(desk, async () => {
     const r = await trips.call("trips.remove.v1", { trip: trip.id, items: [t.id] });
@@ -91,10 +91,10 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
       </AddSection>}
     {menu && at && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.text}`} onClose={() => setMenu(null)}>
       <MenuItem icon="edit" onClick={ask(() => setEditing(at))}>Edit…</MenuItem>
-      {shared && !at.everyone && (at.who === me ? <MenuItem icon="x" onClick={ask(() => void give(at, "Nobody does it now", { who: "" }))}>I can’t do it</MenuItem>
+      {shared && !at.everyone && !at.done && (at.who === me ? <MenuItem icon="x" onClick={ask(() => void give(at, "Nobody does it now", { who: "" }))}>I can’t do it</MenuItem>
         : at.who ? <MenuItem icon="check" onClick={ask(() => void give(at, "You do it", { who: me, instead: true }))}>I’ll do it instead</MenuItem>
         : <MenuItem icon="check" onClick={ask(() => void give(at, "Done", { done: true }))}>I did it</MenuItem>)}
-      {shared && !at.everyone && <MenuItem icon="users" onClick={ask(() => void give(at, "Everyone does it", { who: EVERYONE, instead: true }))}>Everyone does it</MenuItem>}
+      {shared && !at.everyone && !at.done && <MenuItem icon="users" onClick={ask(() => void give(at, "Everyone does it", { who: EVERYONE, instead: true }))}>Everyone does it</MenuItem>}
       <MenuSep />
       <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
     </Popover>}

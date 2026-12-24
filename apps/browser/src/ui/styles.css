@@ -421,6 +421,8 @@ mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); col
 /* A line under New folder: small, and lined up with the words in the rows above it. */
 .bm-new > p { margin: var(--sp-15) 0 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .hist-found { color: var(--muted); font-size: var(--fs-sm); }
+/* The workspace a page was opened in, when that is another one: said at the row's end, as quietly as its address. */
+.hist-where { flex: 0 1 auto; max-width: 14rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 /* A day in History: a quiet heading with air above it, that stays in sight while its own pages scroll past. */
 .start-sec { position: sticky; top: 0; z-index: 1; /* style-ok: over the rows of its own list only */ padding: var(--sp-3) var(--sp-2) var(--sp-15); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 h2.start-sec { margin: 0; letter-spacing: inherit; }

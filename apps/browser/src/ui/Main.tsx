@@ -4,7 +4,7 @@ import type { CollectionCard } from "../core/collections";
 import type { ReaderLinks } from "./ReaderLink";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion, useMakeApp } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, useListMotion, useMakeApp, useMenuGroups } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
 import { bookmarkAddressTaken, findBookmark } from "../core/bookmarks";
@@ -36,6 +36,7 @@ import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
 import { startReadPages } from "../agentReadPages";
 import { canAddCard, collectPage, collecting } from "../collectCard";
 import { startCollections } from "../collections";
+import { startHistoryWhere } from "../historyWhere";
 import { noteTrailSaved, startProjectTrail } from "../projectTrail";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
@@ -49,6 +50,8 @@ import { canCompare, compareOn, openCompare } from "../compareOpen";
 import { detailsDialog, detailsOffer, detailsOn, detailsPanel, detailsRow, openDetails, watchDetailsLab } from "../detailsGate";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import type { SiteCard } from "../core/siteCards";
+import { piecesOn } from "../pieces/piece";
+import { pieceMoving, pieces, piecesLabOn } from "../pieces/piecesLab";
 import { cardEditAsked, cardPartsAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
 import { findTabs } from "../findInTabs";
 import { FindInTabs, type TabHit } from "./FindInTabs";
@@ -56,7 +59,9 @@ import { tellBookmarked } from "../tellRoutines";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { closedGroupRows, closedToday } from "../core/closed";
 import { groupNameLine } from "../core/sidebar";
-import { BookmarksPage, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { useBrought } from "@mini/bring/brought";
+import { BookmarksPage, broughtBookmarks, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
 import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
@@ -109,6 +114,8 @@ const LazyNoticeSection = lazyModule(() => import("./NoticeSection").then((m) =>
 const LazyTranslateBar = lazyModule(() => import("./TranslateBar").then((m) => m.TranslateBar));
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
 // Compare pages (Labs): mini://compare, the open tabs side by side. Fetched only when such a tab is shown.
+const LazyPieceDialog = lazyModule(() => import("./PieceDialog").then((m) => m.PieceDialog));
+const LazyPieceStrip = lazyModule(() => import("./PieceStrip").then((m) => m.PieceStrip));
 const LazyComparePages = lazyModule(() => import("./ComparePages").then((m) => m.ComparePages));
 // Fill in your details (Labs): the chip while a field asks for one, the list of what goes in, and the details themselves.
 const LazyDetailsChip = lazyModule(() => import("./DetailsPanel").then((m) => m.DetailsChip));
@@ -186,7 +193,9 @@ import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PipItem } from "./PipItem";
 import { noticeMark, noticesOn } from "../noticesLab";
-import { PageActions } from "./PageActions";
+import { PageActions, layoutLabel } from "./PageActions";
+import { siteKey, tabGetsLayout } from "../siteLayout";
+import { editSite, siteEditCount } from "../siteLayoutLive";
 import { openKeptAbout } from "../keptAbout";
 import { canTakeFiles, filesTab } from "../pageFiles";
 import { articleMenuOpened, canFollow, followSite } from "../articles";
@@ -230,7 +239,7 @@ import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../cor
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import { DATES_ITEM, DATES_LABEL } from "../core/toolbar";
 import { PAGE_LINKS_ITEM } from "../core/toolbar";
-import { REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
@@ -373,8 +382,6 @@ function SnoozedMenuItems({ rows, isCurrent, onChoose }: { rows: readonly Tab[];
     } finally { waking.current = false; }
   };
   return <div ref={group} role="group" aria-label="Snoozed tabs">
-    <MenuSep />
-    <div class="sec-title">Snoozed ({rows.length})</div>
     {wakeProblem && rows.some(t => t.id === wakeProblem.id && sameSnooze(t, wakeProblem)) &&
       <p role="alert" class="muted">Couldn’t check this snoozed tab. Try again.</p>}
     {rows.slice(0, limit).map(t => (
@@ -428,10 +435,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   // The preview-mode note can be put away for good on this device; it also waits while another note is showing.
   const [previewNoteDismissed, setPreviewNoteDismissed] = useState(() => { try { return localStorage.getItem(PREVIEW_NOTE_KEY) === "1"; } catch { return false; } });
   const dismissPreviewNote = () => { setPreviewNoteDismissed(true); try { localStorage.setItem(PREVIEW_NOTE_KEY, "1"); } catch { /* the note simply returns next time */ } };
-  // The More menu shows its daily rows at rest; "More…" reveals the rest in place, and every new opening starts folded again.
+  // The More menu shows its daily rows at rest; "More…" reveals the rest in place, and every new opening starts folded again. The group
+  // opened last in it is open again next time (the kit's menuGroup.tsx).
+  const menuGroups = useMenuGroups("browser");
   const [moreAll, setMoreAll] = useState(false);
   const moreRevealed = useRef<HTMLSpanElement>(null);
   const focusMoreRevealed = useRef(false);
+  useBrought((take) => onBroughtFiles(mini, take), ([first]) => { if (first) { broughtBookmarks.value = first.file; void openInternal("bookmarks").catch(toastErr); } });
   useEffect(() => { if (menu?.kind !== "more") setMoreAll(false); }, [menu?.kind]);
   useLayoutEffect(() => {
     if (!moreAll || !focusMoreRevealed.current) return;
@@ -548,6 +558,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const warnedInfo = activeWarned.value;
   const stopped = !!blockedInfo || !!warnedInfo;
   const covered = !!internal || !!rd || !!waits;
+  // Live pieces (Labs): parts of other pages in a strip beside this one. Only where pages are drawn by the system, over this document.
+  const strips = piecesLabOn.value && web && !!tab && !covered && !stopped && !tab.private && !tab.agent && !tab.peek && mode.value !== "iframe" && piecesOn(pieces.value, tab.url).length > 0;
   const engInfo = activeEngine.value;
   const makeApp = useMakeApp();
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
@@ -593,6 +605,10 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startSiteZoom());
     stops.push(watchDarkPages());
     stops.push(startSiteCards());
+    // Live pieces (Labs): its code loads the first time the switch is on.
+    let stopPieces: (() => void) | undefined;
+    stops.push(() => stopPieces?.());
+    stops.push(piecesLabOn.subscribe((on) => { if (on) void import("../pieces/pieces").then((m) => { stopPieces ??= m.startPieces(); }, () => {}); }));
     stops.push(startPendingSwitches());
     stops.push(startSitesWait());
     stops.push(startExtHole());
@@ -699,6 +715,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startReadLater());
     stops.push(startCollections());
     stops.push(startProjectTrail()); // Labs, Projects: which pages belong to the project the person is in
+    stops.push(startHistoryWhere()); // Labs, History by workspace: whether History shows every workspace
     stops.push(startTeamPages());
     stops.push(startTeamGroups());
     stops.push(startTeamPassages());
@@ -1444,6 +1461,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       return p.press(source.tabId, step.action);
     }).catch(toastErr);
   };
+  const canPicture = mode.value !== "iframe" && !!tab && canLassoRegion(tab);
+  const canMarkPage = markupOn.value && canPicture, canGuide = guideOn.value && canPicture;
+  const darkNow = rd ? undefined : darkOffer(tab);
   const toolbarInput: ToolbarInput = {
     noConnection: notOpen || opening,
     tabId: tab?.id ?? null,
@@ -1460,23 +1480,25 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     pageCalls: settings.value.labsPageCalls,
     translate: canTranslate,
     refreshOnSave: refreshHere ? refreshesOnSave(tab) : undefined,
-    darkPage: rd ? undefined : darkOffer(tab),
+    darkPage: darkNow,
     comparePages: canComparePages,
     detailsRow: detailsOn.value ? detailsRow(tab) : undefined,
     detailsOffer: detailsHere ? { host: detailsHere.host } : undefined,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
+    pieces: piecesLabOn.value,
     lassoRegion: !!tab && canLassoRegion(tab),
     followSite: canFollow(tab),
     makeApp,
     openPdf: !!pdfInTab(tab),
-    markPage: markupOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
-    makeGuide: guideOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
+    markPage: canMarkPage,
+    makeGuide: canGuide,
     collect: canTake,
     addCard: canAddCard(tab),
     tables: canTables,
     dates: canDates,
     files: canFiles,
     siteSearch: siteSearchLabel,
+    layout: tab && tabGetsLayout(tab) && siteKey(tab.url) ? layoutLabel(siteEditCount(tab.url)) : undefined,
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
     hasPrivateTabs: summary.hasPrivate,
@@ -1609,6 +1631,9 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:siteNote": if (tab) askSiteNote(tab); break;
         case "menu:sendPage": if (tab) sendPage(tab); break;
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
+        case PACK_ITEM: setPacketChecksOpen(false); setPacketOpen(true); break;
+        case PACK_CHECKS_ITEM: setPacketChecksOpen(true); break;
+        case LAYOUT_ITEM: if (tab && tabGetsLayout(tab)) editSite(); break;
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
         case "menu:popElement": if (tab) void popElement(tab.id); break;
         case REFRESH_ITEM: if (tab) setRefreshOnSave(tab, !refreshesOnSave(tab)); break;
@@ -1872,6 +1897,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         {tab?.peek && <PeekBar tab={tab} />}
         {settings.value.labsPageChecks && <LazyPageChecks />}
         {settings.value.labsPageCalls && <LazyPageCalls />}
+        {strips && <LazyPieceStrip url={tab.url} edge="top" />}
         <main class="br-page" ref={setContainer} data-fill-width={tab?.peek || agentDriving || tab?.agent ? undefined : ""}>
           {mode.value === "iframe" && Object.keys(iframeSrc.value).map((id) => {
             const src = iframeSrc.value[id];
@@ -1965,6 +1991,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
           {guideOn.value && guideBegun.value && <LazyGuideEditor />}
           {collectOn.value && collectBegun.value && <LazyCollectLayer />}
         </main>
+        {strips && <LazyPieceStrip url={tab.url} edge="bottom" />}
         {recent.view}
         <div class="quiet-toasts" aria-live="polite">
           {toasts.value.map((t) => (
@@ -2032,7 +2059,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
           <MenuSep />
           <MenuItem icon="history" shortcut={isApplePlatform() ? "⌘Y" : "Ctrl+H"} onClick={() => { setMenu(null); void openInternal("history"); }}>History</MenuItem>
           <MenuItem icon="bookmark" onClick={() => { setMenu(null); void openInternal("bookmarks"); }}>Bookmarks</MenuItem>
-          <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); runCommand("browser.downloads"); }}>{busy ? `Downloads, ${busy} in progress` : "Downloads"}</MenuItem>
           <MenuSep />
           {web && (
@@ -2047,8 +2073,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
           )}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {tab && pdfInTab(tab) && <MenuItem icon="reader" onClick={() => { setMenu(null); openPdfInReader(tab.id); }}>{OPEN_PDF_LABEL}</MenuItem>}
-          {tab && canTranslate && <MenuItem icon="globe" onClick={() => { setMenu(null); void translateTab(tab.id); }}>Translate page</MenuItem>}
-          {tab && !rd && <DarkPageItem tab={tab} onDone={() => setMenu(null)} />}
           {!standalone && menu.pageSource && shareData(tab) && <MenuItem icon="send" shortcut={formatShortcut(SEND_PAGE_KEY)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>{SEND_TO}</MenuItem>}
           {tab && refreshHere && <MenuItem icon="refresh" check={refreshesOnSave(tab)} sub={REFRESH_SUB} onClick={() => { setMenu(null); setRefreshOnSave(tab, !refreshesOnSave(tab)); }}>{REFRESH_LABEL}</MenuItem>}
           {/* A page this computer serves is not one to read later: its row waits below, in favour of the one above. */}
@@ -2057,10 +2081,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
           {!moreAll ? <MenuItem icon="more" onClick={() => { focusMoreRevealed.current = true; setMoreAll(true); }}>More…</MenuItem> : <>
             <span ref={moreRevealed} hidden />
             {refreshHere && readLaterRow}
+            {/* A few single rows first; every other tool waits in a named group (core/toolbar.ts MENU_GROUPS), the same ones as in the band's menu. */}
             <MenuItem icon="x" shortcut={isApplePlatform() ? "⌘W" : "Ctrl+W"} disabled={!tab} onClick={() => { setMenu(null); runCommand("browser.closeTab"); }}>Close tab</MenuItem>
-            <MenuItem icon="undo" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>
-            <MenuItem icon="search" shortcut={formatShortcut("Mod+Alt+F")} onClick={openFindInTabs}>Find in all tabs…</MenuItem>
+            {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 320)}>How Mini browses…</MenuItem>}
+            <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
+            <MenuSep />
+            <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
             <MenuItem icon="layers" onClick={() => { setMenu(null); void openInternal("collections"); }}>Collections</MenuItem>
             {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}
             <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
@@ -2071,73 +2098,92 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
               if (!current()) { quietToast("The page or workspace changed. Reopen More to copy the current address."); return; }
               void copyAndToast(source.url, "Link copied", "Couldn't copy the link", current);
             }}>Copy link</MenuItem>
+            <MenuItem icon="undo" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             {/* One print entry, shown only where the page's engine says it can (printPage.ts): the built-in engine opens the print dialog, an engine pack saves a PDF. Hidden, not greyed, everywhere else. */}
             {canSavePdf(engInfo, tab, info) && <MenuItem icon="doc" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{printLabel(engInfo)}</MenuItem>}
-            <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
-            {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 320)}>How Mini browses…</MenuItem>}
-            {!standalone && <>
-              <MenuSep />
-              {canAskTeamPage(tab) && <MenuItem icon="share" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
+            <MenuSep />
+            {web && tab && <>
+              <MenuGroup {...MENU_GROUPS.agent} groups={menuGroups}>
+                <PageActions part="agent" tabId={tab.id} onDone={() => setMenu(null)} />
+                {!standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
+                {canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
+                <PageActions part="recipe" tabId={tab.id} onDone={() => setMenu(null)} />
+                {!standalone && canPractice && <MenuItem icon="copy" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
+                {agentStorageSite && <MenuItem icon="db" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
+              </MenuGroup>
+              <MenuGroup {...MENU_GROUPS.save} groups={menuGroups} flat={!canMarkPage && !canGuide && !canTake && !canTables && !canFiles && !canDates && !canAddCard(tab)}>
+                <PageActions part="save" tabId={tab.id} onDone={() => setMenu(null)} />
+                {canAddCard(tab) && <MenuItem icon="layers" onClick={() => { setMenu(null); void collectPage(tab.id).catch(toastErr); }}>{COLLECT_LABEL}</MenuItem>}
+                {canMarkPage && <MenuItem icon="image" onClick={() => { setMenu(null); markUp(tab.id); }}>Take a picture of this page…</MenuItem>}
+                {canTake && <MenuItem icon="folder" onClick={() => { setMenu(null); collectFrom(tab.id); }}>Save what’s on this page…</MenuItem>}
+                {canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
+                {canFiles && <MenuItem icon="download" onClick={() => { setMenu(null); filesTab.value = tab.id; }}>{FILES_LABEL}</MenuItem>}
+                {canDates && <MenuItem icon="cal" onClick={() => { setMenu(null); void addPageDates(tab.id); }}>{DATES_LABEL}</MenuItem>}
+                {canGuide && <MenuItem icon="list" onClick={() => { setMenu(null); makeGuide(tab.id); }}>Make a how-to guide…</MenuItem>}
+              </MenuGroup>
+              <MenuGroup {...MENU_GROUPS.read} groups={menuGroups} flat={!canTranslate && darkNow === undefined}>
+                <PageActions part="read" tabId={tab.id} onDone={() => setMenu(null)} />
+                {canTranslate && <MenuItem icon="globe" onClick={() => { setMenu(null); void translateTab(tab.id); }}>Translate page</MenuItem>}
+                {!rd && <DarkPageItem tab={tab} onDone={() => setMenu(null)} />}
+              </MenuGroup>
+            </>}
+            {!standalone && <MenuGroup {...MENU_GROUPS.share} groups={menuGroups}>
               {canAskTeamPage(tab) && <MenuItem icon="users" onClick={() => { setMenu(null); if (tab) sendPage(tab); }}>Send to a teammate…</MenuItem>}
+              {canAskTeamPage(tab) && <MenuItem icon="share" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="link" onClick={() => { setMenu(null); if (tab) askTeamLink(tab); }}>Short link for this page…</MenuItem>}
               {canAskTeamPage(tab) && <MenuItem icon="edit" onClick={() => { setMenu(null); if (tab) askSiteNote(tab); }}>Note about this site…</MenuItem>}
               {pickLabel(tab) && <MenuItem icon="star" onClick={() => { setMenu(null); if (tab) void pickTab(tab); }}>{pickLabel(tab)}</MenuItem>}
               <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>
               <MenuItem icon="send" onClick={() => { setMenu(null); setPacketChecksOpen(false); setPacketOpen(true); }}>Send a pack of pages…</MenuItem>
               <MenuItem icon="clock" onClick={() => { setMenu(null); setPacketChecksOpen(true); }}>Check a sent pack…</MenuItem>
+            </MenuGroup>}
+            {/* With no page to fill, the details themselves are still one press away. */}
+            {!web && detailsOn.value && <MenuItem icon="user" onClick={() => { const { x, y } = menu; setMenu(null); openDetails(tab, x, y); }}>{detailsRow(tab)}</MenuItem>}
+            {web && tab && <>
+              <MenuGroup {...MENU_GROUPS.page} groups={menuGroups}>
+                <MenuItem icon="popout" disabled={!menu.pageSource || !isWebUrl(menu.pageSource.url)} onClick={() => {
+                  setMenu(null);
+                  const source = menu.pageSource;
+                  if (!source || !isWebUrl(source.url)) return;
+                  if (!moreAddressCurrent(source)) {
+                    quietToast("The page or workspace changed. Reopen More to open the current address.");
+                    return;
+                  }
+                  window.open(source.url, "_blank", "noopener");
+                }}>Open in system browser</MenuItem>
+                {!standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
+                {!standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>{piecesLabOn.value ? "Use part of this page…" : "Pop out part of page…"}</MenuItem>}
+                {detailsOn.value && <MenuItem icon="user" onClick={() => { const { x, y } = menu; setMenu(null); openDetails(tab, x, y); }}>{detailsRow(tab)}</MenuItem>}
+                {siteSearchLabel && <MenuItem icon="search" onClick={() => { setMenu(null); siteSearchPanel.value = { view: "page", tabId: tab.id }; }}>{siteSearchLabel}</MenuItem>}
+                {!standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="plus" onClick={() => { setMenu(null); void pickCard(tab.id); }}>Make a live card from parts of this page…</MenuItem>}
+                {!standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void editCard(tab.id); }}>Live card for this site…</MenuItem>}
+                <PageActions part="page" tabId={tab.id} onDone={() => setMenu(null)} />
+              </MenuGroup>
+              <MenuGroup {...MENU_GROUPS.selected} groups={menuGroups}><PageActions part="selected" tabId={tab.id} onDone={() => setMenu(null)} /></MenuGroup>
             </>}
-            <MenuSep />
-            {web && <div class="sec-title">This page</div>}
-            {canAddCard(tab) && <MenuItem icon="layers" onClick={() => { setMenu(null); void collectPage(tab?.id).catch(toastErr); }}>{COLLECT_LABEL}</MenuItem>}
-            <MenuItem icon="popout" disabled={!menu.pageSource || !isWebUrl(menu.pageSource.url)} onClick={() => {
-              setMenu(null);
-              const source = menu.pageSource;
-              if (!source || !isWebUrl(source.url)) return;
-              if (!moreAddressCurrent(source)) {
-                quietToast("The page or workspace changed. Reopen More to open the current address.");
-                return;
-              }
-              window.open(source.url, "_blank", "noopener");
-            }}>Open in system browser</MenuItem>
-            {web && tab && !standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
-            {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
-            {tab && !standalone && canPointOut && <MenuItem icon="hand" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
-            {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="plus" onClick={() => { setMenu(null); void pickCard(tab.id); }}>Make a live card from parts of this page…</MenuItem>}
-            {detailsOn.value && <MenuItem icon="user" onClick={() => { const { x, y } = menu; setMenu(null); openDetails(tab, x, y); }}>{detailsRow(tab)}</MenuItem>}
-            {tab && web && !standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); void editCard(tab.id); }}>Live card for this site…</MenuItem>}
-            {tab && !standalone && canPractice && <MenuItem icon="copy" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
-            {settings.value.labsPageChecks && <LazyPageCheckItems tab={tab} onDone={() => setMenu(null)} />}
-            {settings.value.labsPageCalls && web && <LazyPageCallsItem onDone={() => setMenu(null)} />}
-            {canComparePages && <MenuItem icon="columns" onClick={() => { setMenu(null); void openCompare().catch(toastErr); }}>Compare pages…</MenuItem>}
-            {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
-            {tab && mode.value !== "iframe" && markupOn.value && canLassoRegion(tab) && <MenuItem icon="image" onClick={() => { setMenu(null); markUp(tab.id); }}>Take a picture of this page…</MenuItem>}
-            {tab && mode.value !== "iframe" && guideOn.value && canLassoRegion(tab) && <MenuItem icon="list" onClick={() => { setMenu(null); makeGuide(tab.id); }}>Make a how-to guide…</MenuItem>}
-            {tab && canTake && <MenuItem icon="folder" onClick={() => { setMenu(null); collectFrom(tab.id); }}>Save what’s on this page…</MenuItem>}
-            {tab && canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
-            {tab && canDates && <MenuItem icon="cal" onClick={() => { setMenu(null); void addPageDates(tab.id); }}>{DATES_LABEL}</MenuItem>}
-            {tab && canFiles && <MenuItem icon="download" onClick={() => { setMenu(null); filesTab.value = tab.id; }}>{FILES_LABEL}</MenuItem>}
-            {tab && siteSearchLabel && <MenuItem icon="search" onClick={() => { setMenu(null); siteSearchPanel.value = { view: "page", tabId: tab.id }; }}>{siteSearchLabel}</MenuItem>}
-            {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
-            {web && (inspectable || agentStorageSite) && <MenuSep />}
-            {inspectable && <>
-              <MenuItem icon="code" shortcut={formatShortcut("Mod+Alt+I")} onClick={() => { setMenu(null); runCommand("browser.inspect"); }}>Developer tools</MenuItem>
-              <MenuItem icon="cursor" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => { setMenu(null); runCommand("browser.inspectPick"); }}>Inspect element…</MenuItem>
-            </>}
-            {agentStorageSite && <MenuItem icon="db" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
-            {tab && !tab.agent && !tab.private && (
-              <>
-                <MenuSep />
-                <div class="sec-title">Snooze this tab</div>
-                {([["tonight", "Tonight"], ["tomorrow", "Tomorrow"], ["nextweek", "Next week"]] as const).map(([id, label]) => (
-                  <MenuItem key={id} icon="clock" onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: `snooze:${id}` }).catch((e) => setNote((e as Error).message)); }}>{label}</MenuItem>
-                ))}
-              </>
-            )}
-            {snoozed.length > 0 && <SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} />}
+            {tab && !tab.agent && !tab.private && <MenuGroup {...MENU_GROUPS.snooze} groups={menuGroups}>
+              {([["tonight", "Tonight"], ["tomorrow", "Tomorrow"], ["nextweek", "Next week"]] as const).map(([id, label]) => (
+                <MenuItem key={id} icon="clock" onClick={() => { setMenu(null); void handleSidebarCommand("sidebar.action", { id: tab.id, action: `snooze:${id}` }).catch((e) => setNote((e as Error).message)); }}>{label}</MenuItem>
+              ))}
+            </MenuGroup>}
+            <MenuGroup {...MENU_GROUPS.tabs} groups={menuGroups} flat={!canComparePages && !canCloseUnpinned() && !canCloseDuplicateTabs()}>
+              <MenuItem icon="search" shortcut={formatShortcut("Mod+Alt+F")} onClick={openFindInTabs}>Find in all tabs…</MenuItem>
+              {canComparePages && <MenuItem icon="columns" onClick={() => { setMenu(null); void openCompare().catch(toastErr); }}>Compare pages…</MenuItem>}
+              {canCloseUnpinned() && <MenuItem icon="x" danger onClick={() => { setMenu(null); void closeUnpinnedWithUndo(); }}>Close unpinned tabs</MenuItem>}
+              {canCloseDuplicateTabs() && <MenuItem icon="x" danger onClick={() => { setMenu(null); void closeDuplicatesWithUndo(); }}>Close duplicate tabs</MenuItem>}
+            </MenuGroup>
+            {(inspectable || settings.value.labsPageChecks || (settings.value.labsPageCalls && web)) && <MenuGroup {...MENU_GROUPS.dev} groups={menuGroups} flat={!inspectable && !settings.value.labsPageChecks}>
+              {inspectable && <>
+                <MenuItem icon="code" shortcut={formatShortcut("Mod+Alt+I")} onClick={() => { setMenu(null); runCommand("browser.inspect"); }}>Developer tools</MenuItem>
+                <MenuItem icon="cursor" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => { setMenu(null); runCommand("browser.inspectPick"); }}>Inspect element…</MenuItem>
+              </>}
+              {settings.value.labsPageChecks && <LazyPageCheckItems tab={tab} onDone={() => setMenu(null)} />}
+              {settings.value.labsPageCalls && web && <LazyPageCallsItem onDone={() => setMenu(null)} />}
+            </MenuGroup>}
+            {snoozed.length > 0 && <MenuGroup id="g:snoozed" label={`Snoozed (${snoozed.length})`} icon="history" groups={menuGroups}><SnoozedMenuItems rows={snoozed} isCurrent={() => menuNow.current === menu} onChoose={() => setMenu(null)} /></MenuGroup>}
           </>}
-          {(canCloseUnpinned() || canCloseDuplicateTabs() || summary.hasPrivate) && <MenuSep />}
-          {canCloseUnpinned() && <MenuItem icon="x" danger onClick={() => { setMenu(null); void closeUnpinnedWithUndo(); }}>Close unpinned tabs</MenuItem>}
-          {canCloseDuplicateTabs() && <MenuItem icon="x" danger onClick={() => { setMenu(null); void closeDuplicatesWithUndo(); }}>Close duplicate tabs</MenuItem>}
+          {/* It cannot be undone, so it never waits inside a group. */}
+          {summary.hasPrivate && <MenuSep />}
           {summary.hasPrivate && <MenuItem icon="eyeoff" danger onClick={() => { setMenu(null); void dispatch({ type: "closePrivate" }); }}>Close all private tabs</MenuItem>}
         </Popup>
       )}
@@ -2195,6 +2241,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {collecting.value && <LazyCollectDialog />}
       {filesTab.value && <LazyPageFilesDialog />}
       {siteSearchPanel.value && <LazySiteSearches />}
+      {pieceMoving.value && <LazyPieceDialog key={pieceMoving.value.id} piece={pieceMoving.value} onClose={() => { pieceMoving.value = null; }} />}
       {cardShown.value && <LazySiteCardDialog front={tab?.id} />}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </div>
@@ -2202,6 +2249,13 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
 
   /** Pick an element on the tab's page and open it in a window of its own. */
   async function popElement(tabId: string) {
+    // Live pieces (Labs): the same pick, then the question where the part goes.
+    if (piecesLabOn.peek()) {
+      const flow = await import("../pieces/pieces").catch(() => null), got = await flow?.takePiece(tabId).catch(() => null);
+      if (got?.state === "taken") pieceMoving.value = got.piece;
+      else if (got?.state !== "cancelled") (await import("./PieceDialog")).sayNotTaken(got?.state ?? "unavailable");
+      return;
+    }
     // The picker loads on first use; a load that fails reads like any other page that can't be popped out.
     const outcome = await import("../elementPop").then((m) => m.popOutElement(tabId)).catch((): "unavailable" => "unavailable");
     if (outcome === "unavailable") mini.ui.toastError("This page can't be popped out here.");

@@ -52,7 +52,7 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>People sign in with your identity provider, such as Okta, Entra ID or Google Workspace.</div>
       {!editable && <Note icon="lock">Only owners and admins can change single sign-on.</Note>}
       {cfg?.redirectUri && (
-        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
+        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono" style={{ fontSize: "var(--fs-sm)", minWidth: 0, overflowWrap: "anywhere" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
       )}
       <div class="portal-formgrid">
         <Field label="Issuer URL" value={d.issuer} disabled={!editable} onInput={(v) => set("issuer", v)} placeholder="https://login.example.com" error={show ? errors.issuer : undefined} />

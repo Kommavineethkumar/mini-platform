@@ -10,12 +10,13 @@ import { labKeepWidget } from "./labSignals";
 import { shellStageMode } from "./stageMode";
 import { appById, isRuntimeWindow, layout, phoneMode, toast } from "./store";
 import { recordWidgetUse } from "./usage";
+import { titleWithChoice } from "./widgetOptions";
 import { keptWidgets, saveKept } from "./widgets";
 import { instanceKey, type SidebarWidget } from "./widgetsModel";
 
 type Ref = Pick<SidebarWidget, "app" | "widget" | "input"> & { size?: KeptSize; style?: SidebarWidget["style"] };
 const keyOf = (w: Pick<Ref, "app" | "widget" | "input">): string => instanceKey(w.app, w.widget, w.input);
-const titleOf = (w: Pick<Ref, "app" | "widget">): string => appById.peek().get(w.app)?.manifest.widgets?.find((x) => x.id === w.widget)?.title ?? "The widget";
+const titleOf = (w: Pick<Ref, "app" | "widget" | "input">): string => titleWithChoice(w, appById.peek().get(w.app)?.manifest.widgets?.find((x) => x.id === w.widget)?.title ?? "The widget");
 
 /** Offered at all: the lab is on, in Mini's main window, at a size with room for a card beside the work. */
 export const keepOffered = computed(() => labKeepWidget.value && !isRuntimeWindow && !phoneMode.value);

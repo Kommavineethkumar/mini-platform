@@ -186,7 +186,7 @@ export class World extends FakePlatform {
         return { path: at, name: at || "Workspace", entries: [...names.values()] };
       }
       case "files.search.v1":
-        return { matches: [...this.files].filter(([p, t]) => matches(`${p} ${t}`, str(input.query))).map(([path]) => ({ path })) };
+        return { results: [...this.files].filter(([p, t]) => matches(`${p} ${t}`, str(input.query))).map(([path, text]) => ({ path, kind: "file", size: text.length, match: "text", snippet: text.slice(0, 120) })), bytesScanned: 0, truncated: false };
       case "files.read.v1":
       case "editor.read.v1": {
         const path = str(input.path), content = this.files.get(path) ?? refuse("not_found", `There is no file at ${path}.`);
@@ -245,6 +245,14 @@ export class World extends FakePlatform {
         for (const e of entries) by.set(e.category, (by.get(e.category) ?? 0) + e.amount);
         return { month, total: entries.reduce((s, e) => s + e.amount, 0), count: entries.length, byCategory: [...by].map(([name, total]) => ({ name, total })), entries };
       }
+      // As Spending answers (apps/spending/src/overview.ts): the sum is worked out there, never by the model.
+      case "spending.overview.v1": {
+        const month = TODAY.slice(0, 7), limit = 60_000, inSpending = this.spending.filter((e) => e.date.startsWith(month)).reduce((s, e) => s + e.amount, 0);
+        const coming = this.bills.filter((b) => !b.paid && b.date.startsWith(month)), billsToCome = coming.reduce((s, b) => s + b.amount, 0), left = limit - inSpending - billsToCome;
+        const named = coming.map((b) => `${b.name} ₹${b.amount}`).join(", ");
+        return { month, currency: "INR", limit, left, inSpending, spent: inSpending, billsToCome: { total: billsToCome }, notIncluded: [],
+          text: `₹${left} left of ₹${limit} in March.\n\nHow it adds up:\n- In Spending: ₹${inSpending}\n- Bills still to come: ₹${billsToCome} (${named})\n- ₹${limit} less ₹${inSpending} less ₹${billsToCome} is ₹${left}` };
+      }
       case "bills.upcoming.v1": {
         const until = plusMinutes(`${TODAY}T00:00`, Number(input.days ?? 30) * 1440).slice(0, 10);
         const payments = this.bills.filter((b) => !b.paid && b.date <= until);
@@ -257,7 +265,7 @@ export class World extends FakePlatform {
         return { bill: fit[0] };
       }
       case "teamboard.tasks.list.v1":
-        return { board: { workspace: "Home", columns: ["To do", "Doing", "Done"].map((name) => ({ id: name, name })) }, tasks: this.board.filter((t) => !input.column || t.column === input.column) };
+        return { board: { workspace: "Home", columns: ["To do", "Doing", "Done"].map((name) => ({ id: name, name })) }, tasks: this.board.filter((t) => (!input.column || t.column === input.column) && matches(t.title, str(input.query))) };
       case "teamboard.task.create.v1": {
         const task = { id: this.id("task"), title: str(input.title), column: str(input.column) || "To do", due: str(input.due) || null, assignee: str(input.assignee) || null };
         this.board.push(task);
@@ -284,12 +292,27 @@ export class World extends FakePlatform {
         return { ...this.page, links: [] };
       case "agent.memory.remember.v1":
         return remember(this.memory, input as RememberInput, { who: { author: "agent", runId: "run", chatId: "chat" }, ctx: { workspace: "home" } });
+      case "teamboard.task.get.v1": {
+        const task = this.board.find((t) => t.id === input.id) ?? refuse("not_found", `There is no task ${str(input.id)}.`);
+        return { ...task, text: task.title, count: 1 };
+      }
+      case "bills.list.v1":
+        return { today: TODAY, bills: this.bills.map((b) => ({ id: b.id, name: b.name, amount: b.amount, next: b.date, kind: "Other", cancelled: false })) };
+      case "platform.team.search.v1":
+        return refuse("invalid_input", "This is a personal workspace, so there is no team here. Switch to a team workspace in Mini, then try again.");
       default:
+        if (EMPTY.has(action)) return {};
         // An action the pretend Mini does not play: said as such, so a task never passes on an empty success.
         return refuse("unavailable", `${action} is not available right now.`);
     }
   }
 }
+
+/** Apps this person has and keeps nothing in: they answer, and have nothing. */
+const EMPTY: ReadonlySet<string> = new Set([
+  "agent.conversations.search.v1", "platform.reminder.list.v1", "browser.bookmarks.list.v1", "sharedcosts.groups.list.v1", "trips.list.v1", "belongings.search.v1", "keepintouch.people.search.v1",
+  "cookbook.dishes.search.v1", "flashcards.cards.search.v1", "chores.list.v1", "habits.list.v1", "moldable.search.v1", "capital.backlog.list.v1", "recipes.find.v1", "builder.apps.list.v1",
+]);
 
 const key = (action: string, input: Obj) => `${action} ${JSON.stringify(input)}`;
 

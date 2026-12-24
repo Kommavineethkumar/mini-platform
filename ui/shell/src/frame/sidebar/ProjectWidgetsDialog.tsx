@@ -2,9 +2,9 @@
 // project's set by one press (state/projectWidgets.ts chooses, state/mySetsStore.ts keeps). It names a person's notes and events, so it
 // is not there while Mini is locked or Presenting.
 import { useEffect, useState } from "preact/hooks";
-import { AppIcon, Button, Dialog, ErrorNote } from "@mini/kit";
+import { Button, Dialog, ErrorNote } from "@mini/kit";
 import type { WidgetChoice } from "@mini/types";
-import { api } from "../../api/client";
+import { WidgetIcon } from "../widgetIcon";
 import { projectSet } from "../../state/mySets";
 import { FULL_WORDS, keepForProject, setAsk, setsFull } from "../../state/mySetsStore";
 import { placeKey } from "../../state/projects";
@@ -41,7 +41,7 @@ export function ProjectWidgetsDialog({ project }: { project: string }) {
           <ul class="mset-list" data-testid="project-widgets">
             {list.map((w) => (
               <li key={askKey(w)} data-own={w.own ? "" : undefined}>
-                <AppIcon src={api.iconUrl(w.app)} size={20} fallback="box" />
+                <WidgetIcon app={w.app} widget={w.widget} size={20} />
                 <span><b>{w.title}</b><small>{w.shows ? `${w.appName}: ${w.shows}` : w.appName}</small></span>
               </li>
             ))}

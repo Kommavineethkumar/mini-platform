@@ -1,8 +1,8 @@
 // Lists longer than one run or one list does: what is left is known, and goes on from there (src/eachRest.ts, runList.ts, forThings.ts).
 import { describe, expect, it } from "vitest";
-import { KEY, type Recipe, type RunRecord } from "../src/core";
+import { BUILTIN, KEY, type Recipe, type RunRecord } from "../src/core";
 import { markOfThing, notSeen, restOf } from "../src/eachRest";
-import { leftAfter, leftLine, readForThings } from "../src/forThings";
+import { leftAfter, leftLine, readForThings, withMore } from "../src/forThings";
 import { LIST_MAX, firstRows, listLine, planLine, rowsAgain } from "../src/runList";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
@@ -101,5 +101,40 @@ describe("a list of runs with more than 50", () => {
     const takes = { inputs: [{ name: "file", label: "File", type: "path", required: true }], steps: [], prompt: "" } as unknown as Recipe;
     const l = leftAfter(p as never, takes);
     expect([l.more?.length, l.next, leftLine(l.left)]).toEqual([2, "You picked 2 more. They can be run after these.", "3 more were picked. A recipe takes up to 50 at a time, so pick those again after this."]);
+  });
+});
+
+describe("a run that takes the whole list", () => {
+  const LIST = BUILTIN.find((r) => r.id === "files-list-note") as Recipe;
+  const files = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "file" as const, title: `f${i}`, value: `docs/f${i}.md` }));
+  it("lists every file in the note, also past fifty", async () => {
+    const f = fakeCtx({ actor: PERSON, actions: [{ id: "notes.create.v1", appId: "dev.mini.notes", sideEffect: "local" }], invoke: () => ({ id: "n_1" }) });
+    const out = await worker["recipes.run.v1"]({ id: LIST.id, inputs: { files: many(420) } }, f.ctx);
+    expect(out.status).toBe("ok");
+    const text = String(f.invoked[0]?.input.text);
+    expect(text.split("\n").filter((l) => l.startsWith("- [ ] "))).toHaveLength(420);
+    expect(text).not.toContain("more.");
+  });
+  it("refuses a list that would lose its end, before anything runs, and says how to do all of it", async () => {
+    const f = fakeCtx({ actor: PERSON, actions: [{ id: "notes.create.v1", appId: "dev.mini.notes", sideEffect: "local" }], invoke: () => ({ id: "n_1" }) });
+    const run = async (files: string) => worker["recipes.run.v1"]({ id: LIST.id, inputs: { files } }, f.ctx);
+    await expect(run(many(1200))).rejects.toThrow("Files: 1,200 lines are more than one run takes. Run it with the first 1,000, then with the other 200. Nothing ran.");
+    const long = Array.from({ length: 200 }, (_, i) => `${"d".repeat(120)}/${i}.md`);
+    await expect(run(long.join("\n"))).rejects.toThrow(/^Files: 200 lines .* first (\d+), then with the other \d+\./);
+    const fit = Number(/first (\d+)/.exec(await run(long.join("\n")).then(() => "", (e: Error) => e.message))?.[1]);
+    expect(f.invoked).toEqual([]);
+    await run(long.slice(0, fit).join("\n"));
+    expect(String(f.invoked[0]?.input.text).split("\n").filter((l) => l.startsWith("- [ ] "))).toHaveLength(fit); // what it says fits, does
+  });
+  it("takes the next ones another app handed over too, and only for a recipe that reads that many", () => {
+    const picked = { things: files(50), more: files(80).slice(50), left: [{ why: "over" as const, n: 35 }, { why: "private" as const, n: 1 }] };
+    const all = withMore(LIST, picked);
+    expect(all.things).toHaveLength(80);
+    expect(all.more).toBeUndefined();
+    expect(all.left).toEqual([{ why: "over", n: 5 }, { why: "private", n: 1 }]);
+    expect(leftLine(all.left, 80)).toBe("5 more were picked. A recipe takes up to 80 at a time, so pick those again after this. 1 is private, so it was left out.");
+    const few: Recipe = { ...LIST, steps: LIST.steps.map((s) => ({ ...s, input: { ...s.input, limit: 50 } })) };
+    expect(withMore(few, picked)).toBe(picked);
+    expect(withMore({ ...LIST, inputs: LIST.inputs.map((i) => ({ ...i, multiline: undefined }) as never) }, picked)).toBe(picked); // once for each
   });
 });

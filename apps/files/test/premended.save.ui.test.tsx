@@ -124,10 +124,25 @@ describe("a failed save in Files", () => {
     }
   });
 
+  it("with the lab on, a full disk says the opened version is still there once the file was read again, and tries again on a press", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    await editAndSave();
+    expect(card()?.dataset.failure).toBe("full");
+    expect(fact(1)).toBe("The disk is full, so Files could not save README.md.");
+    expect(fact(2)).toBe("Your edits are still open here. The version of README.md you opened is still on the disk.");
+    expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    apiMocks.write.mockResolvedValueOnce({ path: "README.md", bytes: 6, revision: contentHash("# Mine") });
+    await press("Try again");
+    expect(apiMocks.write).toHaveBeenCalledTimes(2);
+    expect(card()).toBeNull();
+  });
+
   it("with the lab on, a full disk is the three-part card, names the checkpoint and compares the possibly incomplete copy without resaving", async () => {
     act(() => premended.setPremended(true));
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: [{ id: "cp_1", path: "README.md", hash: contentHash("# Welcome"), contentKey: "k", size: 9, createdAt: 1, label: "Before write" }] });
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    apiMocks.read.mockResolvedValueOnce({ path: "README.md", preview: { kind: "markdown", content: "# Pa", size: 4 }, revision: contentHash("# Pa") });
     await editAndSave();
     expect(card()?.dataset.failure).toBe("full");
     expect(card()?.textContent).toContain("Files could not save README.md");
@@ -152,6 +167,7 @@ describe("a failed save in Files", () => {
     const hold = new Promise<{ checkpoints: unknown[] }>(resolve => { finish = resolve; });
     apiMocks.checkpoints.mockReturnValueOnce(hold);
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    apiMocks.read.mockRejectedValueOnce(new Error("could not be read"));
     try {
       await editAndSave();
       expect(apiMocks.checkpoints).toHaveBeenCalledExactlyOnceWith("README.md");
@@ -172,6 +188,7 @@ describe("a failed save in Files", () => {
   it("does not compare another file after a save failure", async () => {
     act(() => premended.setPremended(true));
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    apiMocks.read.mockRejectedValueOnce(new Error("could not be read")); // so the card offers the comparison
     await editAndSave();
     apiMocks.read.mockResolvedValueOnce({ path: "Elsewhere.md", preview: { kind: "markdown", content: "# Other file", size: 12 }, revision: contentHash("# Other file") });
     await press("Compare with disk");
@@ -219,6 +236,7 @@ describe("a failed save in Files", () => {
   it("retries a failed disk read in the same comparison without changing or saving the draft", async () => {
     act(() => premended.setPremended(true));
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
+    apiMocks.read.mockRejectedValueOnce(new Error("could not be read")); // so the card offers the comparison
     await editAndSave("# Private draft");
     apiMocks.read.mockRejectedValueOnce(new Error("Disk read timed out"));
     await press("Compare with disk");
@@ -258,7 +276,7 @@ describe("a failed save in Files", () => {
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: [{ id: "cp_2", path: "README.md", hash: "0000000000000000", contentKey: "k", size: 1, createdAt: 1, label: "Old" }] });
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
     await editAndSave();
-    expect(fact(2)).toBe("Your edits are still open here.");
+    expect(fact(2)).not.toContain("checkpoint");
   });
 
   it("shows the failed save without claiming a safety checkpoint from an unreadable list", async () => {
@@ -268,6 +286,7 @@ describe("a failed save in Files", () => {
       null,
     ] });
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
+    apiMocks.read.mockRejectedValueOnce(new Error("could not be read")); // so the card offers the comparison
     await editAndSave("# Draft worth keeping");
     expect(card()?.dataset.failure).toBe("full");
     expect(fact(2)).toBe("Your edits are still open here.");

@@ -2,13 +2,14 @@
 // and its things as cards, one per app. Pure: no signals, no DOM, no storage. The project is state/projects.ts, the rows of
 // "Right now" are state/home.ts. A thing whose row is private or hidden now is left out, and is not counted.
 import { entryTitle, type NowRow } from "./home";
+import { leading, newsFirst, NO_VISIT, type Visit } from "./homeVisit";
 import { appColor, heldBy, holds, itemKey, shelvesOf, type Held, type Project } from "./projects";
 import { keyOf, timeOf, type SbEntry } from "./sidebarModel";
 
 type Things = Pick<Project, "items">;
 
 /** Is this row work of the project: it holds the row, or the chat the run belongs to. */
-const isWorkOf = (p: Things, e: SbEntry): boolean =>
+export const isWorkOf = (p: Things, e: SbEntry): boolean =>
   holds(p, e) || (e.kind === "run" && !!e.parentId && p.items.some((i) => itemKey(i) === keyOf({ appId: e.appId, id: e.parentId ?? "" })));
 
 /**
@@ -27,7 +28,7 @@ export interface ProjectCard {
   appId: string;
   name: string;
   color: string;
-  /** In the order the sidebar has them. */
+  /** What was news when the person came in, then the rest, each in the order the sidebar has them. */
   held: Held[];
   /** This app's part of the project, 0 to 1: the length of the card's band. */
   share: number;
@@ -39,13 +40,13 @@ export interface ProjectCard {
 export const WIDE_ROWS = 5;
 export const CARD_ROWS = 3;
 
-/** The cards, the app with the most things first, then by name. */
-export function projectCards(p: Things, entries: readonly SbEntry[], appName: (appId: string) => string): ProjectCard[] {
+/** The cards, the app with the most things first, then by name. Nothing that was news is behind "Show more". */
+export function projectCards(p: Things, entries: readonly SbEntry[], appName: (appId: string) => string, visit: Visit = NO_VISIT): ProjectCard[] {
   const held = heldBy(p, entries).filter((h) => !h.live?.private && !h.live?.redacted);
   return shelvesOf(held, entries)
     .map((s) => ({ ...s, name: appName(s.appId) }))
     .sort((a, b) => b.held.length - a.held.length || a.name.localeCompare(b.name))
-    .map((s, i) => ({ ...s, color: appColor(s.appId), share: s.held.length / held.length, wide: i === 0, shown: i === 0 ? WIDE_ROWS : CARD_ROWS }));
+    .map((s, i) => ({ ...s, held: newsFirst(visit, s.held), color: appColor(s.appId), share: s.held.length / held.length, wide: i === 0, shown: Math.max(leading(visit, s.held), i === 0 ? WIDE_ROWS : CARD_ROWS) }));
 }
 
 /** What a thing is called: as its app names it now, else as it was when last seen. */
