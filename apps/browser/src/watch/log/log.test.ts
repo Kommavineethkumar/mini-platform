@@ -5,7 +5,7 @@ import notes from "../../../../notes/src/worker";
 import tables from "../../../../tables/src/worker";
 import { TICK_ACTION, watchActions } from "../worker";
 import type { Check, Watch } from "../core/types";
-import { cellsOf, emptyState, held, heldWords, lineOf, logName, logWords, noteStart, plainWords, stamp, valueOf, withCheck, WAITING_MAX, wrote, type LogState, type PageLog } from "./core";
+import { cellsOf, emptyState, held, heldWords, lineOf, logName, logWords, noteStart, plainWords, stamp, rowValue, withCheck, WAITING_MAX, wrote, type LogState, type PageLog } from "./core";
 import { keepLog, LOG_KV, logOf, type LogCtx, setWhen, stopLog, tablesToChoose, notesToChoose } from "./log";
 
 const START = Date.UTC(2026, 11, 24, 11, 28), ZONE = "Asia/Kolkata", PAGE = "https://fx.example/usd-inr";
@@ -15,21 +15,21 @@ const check = (o: Partial<Check> = {}): Check => ({ at: START, result: "no", ms:
 describe("what a check comes to", () => {
   const long = Array.from({ length: 9 }, (_, i) => `Line ${i} of a long page`);
   it("takes a short page, or the watched part of one, as a value, also a bare figure", () => {
-    expect(valueOf(rule("change"), check(), ["84.91"], "changes")).toBe("84.91");
-    expect(valueOf(rule("meaning"), check({ result: "first" }), ["USD", " 84.91 ", "INR"], "every")).toBe("USD · 84.91 · INR");
+    expect(rowValue(rule("change"), check(), ["84.91"], "changes")).toBe("84.91");
+    expect(rowValue(rule("meaning"), check({ result: "first" }), ["USD", " 84.91 ", "INR"], "every")).toBe("USD · 84.91 · INR");
   });
   it("takes from a long page what is new on it, or gone", () => {
-    expect(valueOf(rule("change"), check({ result: "match", added: ["Rank 4", "Rank 5"], gone: ["x"] }), long, "changes")).toBe("Rank 4 · Rank 5");
-    expect(valueOf(rule("change"), check({ result: "match", gone: ["An extra show"] }), long, "changes")).toBe("Gone: An extra show");
-    expect([valueOf(rule("change"), check(), long, "changes"), valueOf(rule("change"), check(), long, "every"), valueOf(rule("change"), check({ result: "first" }), long, "every")]).toEqual([null, "No change", null]);
+    expect(rowValue(rule("change"), check({ result: "match", added: ["Rank 4", "Rank 5"], gone: ["x"] }), long, "changes")).toBe("Rank 4 · Rank 5");
+    expect(rowValue(rule("change"), check({ result: "match", gone: ["An extra show"] }), long, "changes")).toBe("Gone: An extra show");
+    expect([rowValue(rule("change"), check(), long, "changes"), rowValue(rule("change"), check(), long, "every"), rowValue(rule("change"), check({ result: "first" }), long, "every")]).toEqual([null, "No change", null]);
   });
   it("says at every check whether what was asked for holds, and in a log of changes only when it happens", () => {
-    const at = (result: Check["result"], when: "changes" | "every") => valueOf(rule("meaning"), check({ result, ...(result === "no" || result === "unsure" ? {} : { quote: "On sale" }) }), long, when);
+    const at = (result: Check["result"], when: "changes" | "every") => rowValue(rule("meaning"), check({ result, ...(result === "no" || result === "unsure" ? {} : { quote: "On sale" }) }), long, when);
     expect(["match", "true", "no", "unsure"].map((r) => at(r as Check["result"], "every"))).toEqual(["On sale", "On sale", "Not yet", "Not sure"]);
     expect(["match", "true", "no"].map((r) => at(r as Check["result"], "changes"))).toEqual(["On sale", null, null]);
   });
   it("is nothing when the page could not be read, or a second look decides", () => {
-    for (const result of ["failed", "again"] as const) expect(valueOf(rule("change"), check({ result }), ["84.91"], "every")).toBeNull();
+    for (const result of ["failed", "again"] as const) expect(rowValue(rule("change"), check({ result }), ["84.91"], "every")).toBeNull();
   });
 });
 

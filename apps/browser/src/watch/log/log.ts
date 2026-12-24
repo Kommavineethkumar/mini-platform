@@ -4,7 +4,7 @@
 import { type StoreCtx, get, readMemory } from "../store";
 import type { TellCtx } from "../tell";
 import type { Check, Watch } from "../core/types";
-import { BATCH, cellsOf, COLUMNS, emptyState, held, heldWords, isValue, lineOf, logName, type LogPlace, type LogRow, type LogState, type LogWhen, noteStart, type PageLog, placeName, valueOf, withCheck, wrote, zoneNow } from "./core";
+import { BATCH, cellsOf, COLUMNS, emptyState, held, heldWords, isValue, lineOf, logName, type LogPlace, type LogRow, type LogState, type LogWhen, noteStart, type PageLog, placeName, rowValue, withCheck, wrote, zoneNow } from "./core";
 
 export type LogCtx = TellCtx & StoreCtx;
 export const LOG_KV = { log: (id: string) => `browser.watch.log.${id}`, state: (id: string) => `browser.watch.logged.${id}`, states: "browser.watch.logged." } as const;
@@ -85,7 +85,7 @@ export async function logCheck(ctx: LogCtx, watch: Watch, check: Check): Promise
     const log = await readLog(ctx, watch.id);
     if (!log) return;
     const lines = check.result === "failed" || check.result === "again" ? undefined : (await readMemory(ctx, watch.id))?.lines;
-    const s = await change(ctx, watch.id, (now) => withCheck(now, log.when, check.at, valueOf(watch, check, lines, log.when), check.result === "match" && !isValue(lines)));
+    const s = await change(ctx, watch.id, (now) => withCheck(now, log.when, check.at, rowValue(watch, check, lines, log.when), check.result === "match" && !isValue(lines)));
     if (s.waiting.length) await sendWaiting(ctx, watch, log);
   } catch (e) { ctx.log?.("page watch: a log failed", String((e as { code?: string })?.code ?? "error")); }
 }
@@ -132,7 +132,7 @@ export async function keepLog(ctx: LogCtx, watch: Watch, choice: LogChoice, when
   await ctx.cap("storage.kv", "set", { key: LOG_KV.log(watch.id), value: log });
   // What the page says now is the first row, where that is a value and not a whole page.
   const memory = watch.met === undefined ? undefined : await readMemory(ctx, watch.id).catch(() => undefined);
-  const now = memory && !was ? valueOf(watch, { at: memory.at, result: "first", ms: 0 }, memory.lines, "changes") : null;
+  const now = memory && !was ? rowValue(watch, { at: memory.at, result: "first", ms: 0 }, memory.lines, "changes") : null;
   await change(ctx, watch.id, (s) => { const { problem: _p, missed: _m, ...rest } = s, first = withCheck(rest, "changes", memory?.at ?? 0, now); return was ? { ...first, written: 0, lastAt: undefined } : first; });
   if (watch.once) await ctx.invoke?.("browser.watch.edit.v1", { id: watch.id, once: false }).catch(() => {});
   return { log, state: await sendWaiting(ctx, watch, log) };

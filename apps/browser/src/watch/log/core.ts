@@ -45,7 +45,7 @@ const VALUE_LINES = 3;
 export const emptyState = (): LogState => ({ v: 1, waiting: [], written: 0 });
 
 /** What a check comes to in a row, or null when it says nothing for a log. `lines`: what the watch remembers of the page now. */
-export function valueOf(watch: Pick<Watch, "rule">, check: Check, lines: readonly string[] | undefined, when: LogWhen): string | null {
+export function rowValue(watch: Pick<Watch, "rule">, check: Check, lines: readonly string[] | undefined, when: LogWhen): string | null {
   if (check.result === "failed" || check.result === "again") return null;
   // A short page is its own value, also when it is a bare figure, which is no "change" by itself for the watch.
   if (lines && isValue(lines)) return tidy(lines.join(" · "));
