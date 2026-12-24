@@ -25,8 +25,8 @@ export function MyRequests() {
 function ScopedMyRequests() {
   const s = useSession();
   const org = bare(s.org.id);
-  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">(s.nav.params?.tab === "handoffs" ? "handoffs" : "all");
-  useEffect(() => { if (s.nav.params?.tab === "handoffs") setTab("handoffs"); }, [s.nav.params]);
+  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">(s.nav?.params?.tab === "handoffs" ? "handoffs" : "all");
+  useEffect(() => { if (s.nav?.params?.tab === "handoffs") setTab("handoffs"); }, [s.nav?.params]);
   // In a narrow pane the tabs scroll: one opened by a link is brought into sight.
   const tabs = useRef<HTMLDivElement>(null);
   useEffect(() => { if (tab === "handoffs") tabs.current?.querySelector('[aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [tab]);

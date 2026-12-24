@@ -83,6 +83,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("sends a shared item to a teammate who t
     await page.says("1 unread from Ben");
     await page.press("Open messages from Ben");
     await page.says("Ben has this");
+    await until("the conversation to be read", async () => (await A("GET", `/orgs/${t.org}/conversations`)).conversations.every((c: { unread: number }) => !c.unread));
     await over();
 
     // A run: offered by Asha, found and accepted by Ben, and Asha is told once.
