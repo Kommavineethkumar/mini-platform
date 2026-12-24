@@ -582,12 +582,12 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-mark { align-self: center; color: var(--faint); display: inline-flex; margin-bottom: var(--sp-2); }
 .start.private .start-mark { color: var(--private); }
 .start-field { position: relative; }
-.start-search { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-2) 0 var(--sp-4); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.start-search { display: flex; align-items: center; gap: var(--sp-2); height: 48px; padding: 0 var(--sp-2) 0 var(--sp-4); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--field-ring), var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 /* The field is focused as the page opens, so its focused look is the one people see: a raised card, lifted, with a faint line, not a boxed input. */
-.start-search:hover { box-shadow: var(--card-lift); }
-.start-search:focus-within { box-shadow: 0 0 0 1px var(--hair2), var(--card-lift); }
+.start-search:hover { box-shadow: var(--field-ring), var(--card-lift); }
+.start-search:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring), var(--card-lift); }
 .start-search.private { box-shadow: 0 0 0 1px var(--private), var(--card-shadow); }
-.start-search.private:focus-within { box-shadow: 0 0 0 1px var(--private), var(--card-lift); }
+.start-search.private:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--private), var(--card-lift); }
 .start-search-ic { color: var(--muted); display: inline-flex; flex: none; }
 .start-search input { flex: 1; min-width: 0; height: 36px; min-height: var(--hit-sm); border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-lead); }
 .start-search input::placeholder { color: var(--faint); }
