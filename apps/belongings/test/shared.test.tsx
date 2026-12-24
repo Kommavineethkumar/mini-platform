@@ -493,7 +493,7 @@ describe("asking for it back", () => {
   it("asks for one thing by a day, and stops", async () => {
     team.put("me", "i:1", out("Drill"));
     await mount();
-    await press("Studio"); await press("Drill"); await press("More for Drill"); await press("Ask for it back…");
+    await press("Studio"); await press("Drill"); await press("Ask for it back");
     await type("Back by", "2026-12-20"); await press("Ask for it back");
     expect(text()).toContain("Pick today or a later day.");
     await type("Back by", "2026-12-29"); await press("Ask for it back");
@@ -509,7 +509,7 @@ describe("asking for it back", () => {
     for (const [i, name] of ["Drill", "Lamp", "Tent"].entries()) team.put("me", `i:${i}`, out(name));
     team.put("me", "i:7", out("Rope", cleo)); team.put("u1", "i:8", out("Saw", asha, cleo));
     await mount();
-    await press("Studio"); await press("Drill"); await press("More for Drill"); await press("Ask for it back…");
+    await press("Studio"); await press("Drill"); await press("Ask for it back");
     expect([...document.querySelectorAll("[role=dialog] label")].map((l) => l.textContent)).toEqual(expect.arrayContaining(["Drill", "Lamp", "Tent"]));
     expect([input("Drill").checked, input("Lamp").checked]).toEqual([true, false]);
     await press("Pick all 3");
@@ -540,10 +540,21 @@ describe("asking for it back", () => {
     expect(text()).toContain("Asha asks for it back by 31 Dec. You said that it will be.");
     expect(has("Stop asking")).toBe(false);
   });
+  it("is in the menu for a manager, who can still wait for the thing, and offered to nobody else", async () => {
+    team.put("u1", "i:1", out("Drill", cleo, asha));
+    await mount();
+    await press("Studio"); await press("DDrill"); await press("More for Drill");
+    expect([has("Ask for it"), has("Ask for it back"), has("Ask for it back…")]).toEqual([true, false, false]);
+    await act(async () => { render(null, root); });
+    await mount(team.scope("admin"));
+    await press("Studio"); await press("DDrill"); await press("More for Drill"); await press("Ask for it back…"); await press("Ask for it back");
+    expect(team.values()["b:1"]).toEqual(recall({ of: "u3" }));
+    expect(has("Ask for it")).toBe(true);
+  });
   it("asks for nothing that came back while the day was picked", async () => {
     team.put("me", "i:1", out("Drill"));
     await mount();
-    await press("Studio"); await press("Drill"); await press("More for Drill"); await press("Ask for it back…");
+    await press("Studio"); await press("Drill"); await press("Ask for it back");
     await does(() => { team.put("u1", "i:1", { kind: "item", name: "Drill", owner: me }); });
     await press("Ask for it back");
     expect(team.values()).not.toHaveProperty("b:1");

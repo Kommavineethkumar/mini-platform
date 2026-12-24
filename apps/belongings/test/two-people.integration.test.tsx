@@ -186,6 +186,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await vic.says("Ben has it since");
     await until("as it was", () => (things()[0]?.value as { holder?: { id: string } } | undefined)?.holder?.id === id("Ben"));
     // Asha needs it again. Ben has another app in front: he is told, and she is when it is back.
+    await asha.press("Projector");
     await asha.press("More for Projector");
     ben.front(false);
     await asha.anywhere("Ask for it back…");
