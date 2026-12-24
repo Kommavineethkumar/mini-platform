@@ -58,12 +58,14 @@ function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: 
 const says = (n: News): string => n.last.added?.join("\n") || n.last.quote || `-${n.last.gone?.join("\n") ?? ""}`;
 const was = (n: News): string => n.first.gone?.join("\n") || "";
 
+/** The part's name first, where only a part of the page is watched. */
+const nameOf = (w: Watch, e: WatchEvent): string => { const page = w.title || e.watch.title; return w.part ? `${w.part.name}, ${page}` : page; };
 const updateOf = ({ watch: w, last: e, times, seenAt }: News): PageUpdate => ({
-  id: w.id, url: w.url, title: w.title || e.watch.title, ask: w.ask, at: e.at, seenAt, times, rightAway: w.tell === "notice", goesOn: w.status === "on" || w.status === "paused",
+  id: w.id, url: w.url, title: nameOf(w, e), ask: w.ask, at: e.at, seenAt, times, rightAway: w.tell === "notice", goesOn: w.status === "on" || w.status === "paused",
   ...(e.quote ? { quote: e.quote } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
 });
 const changeOf = (n: News): PageChange => ({
-  watch: n.watch.id, title: n.watch.title || n.last.watch.title, url: n.watch.url, now: says(n), was: was(n), at: n.last.at, seenAt: n.seenAt,
+  watch: n.watch.id, title: nameOf(n.watch, n.last), url: n.watch.url, now: says(n), was: was(n), at: n.last.at, seenAt: n.seenAt,
   rightAway: n.watch.tell === "notice", says: noticeText(n.last, n.watch),
 });
 

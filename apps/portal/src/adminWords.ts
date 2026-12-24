@@ -89,6 +89,21 @@ export function auditWords(action: string): string {
   return sentence(action.replace(/[._]+/g, " ").trim());
 }
 
+/** One event as a sentence: "Sara Okafor removed a member: Kofi Mensah." An action these pages have no words for keeps its
+ *  name, and one that says itself who did it ("A compute job stopped answering") needs nobody in front. */
+export function auditSentence(who: string, action: string, about = ""): string {
+  const words = auditWords(action), known = words !== sentence(action.replace(/[._]+/g, " ").trim());
+  const what = known && !/^An? /.test(words) ? `${who} ${words.charAt(0).toLowerCase()}${words.slice(1)}` : words;
+  return `${what}${about ? `: ${about.replace(/[.\s]+$/, "")}` : ""}.`;
+}
+
+/** The workspace or project an event happened in, by name, or "" when the row does not say or already names it. */
+export function auditWhere(r: Pick<AuditRow, "targetKind" | "detail">, known: AuditNames, about = ""): string {
+  const d = r.detail ?? {};
+  const names = [["workspace", d.workspaceId], ["project", d.projectId]].map(([kind, id]) => (typeof id === "string" && kind !== r.targetKind ? known(String(kind), id) : ""));
+  return names.filter((n) => n && !about.includes(n)).join(" · ");
+}
+
 /** True for the first word of a recorded action, or a recorded kind of target, that these pages have words for ("member", "device"). */
 export const isAuditNoun = (word: string): boolean => Object.hasOwn(NOUN, word);
 

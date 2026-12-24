@@ -2,6 +2,7 @@
 // docs/design/page-watch.md is its documentation, and a change here is a change there. Types only, no code but the limits.
 
 import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
+import type { PartRef } from "../../core/pagePart";
 import type { Pick, ShopPage } from "../../shop/core/read";
 import type { StockState } from "../../shop/core/stock";
 
@@ -103,6 +104,8 @@ export interface Watch {
   /** What to look for, in the person's words. Empty: tell of any change. */
   ask: string;
   rule: Rule;
+  /** Only this part of the page counts (core/part.ts). Absent: the whole page. */
+  part?: PartRef;
   /** Minutes between checks. */
   every: number;
   /** "08:00": the time of day of the checks, on this computer's clock. Only with `every` of a day or more. */
@@ -182,7 +185,8 @@ export interface WatchEvent {
   /** match: tell the person. trouble: the page cannot be checked, said once. recovered: it can again. ended: the last day passed. */
   kind: "match" | "trouble" | "recovered" | "ended";
   at: number;
-  watch: { id: string; url: string; title: string; ask: string; ref?: string; appId?: string };
+  /** `part`: what the watched part of the page is called, when it is one. The page's words, as `title` is. */
+  watch: { id: string; url: string; title: string; ask: string; ref?: string; appId?: string; part?: string };
   quote?: string;
   /** The price that was waited for, or the price of what can be bought again. */
   price?: PriceNews;
@@ -206,6 +210,8 @@ export interface Reading {
   shop?: Omit<Partial<ShopPage>, "url" | "title">;
   /** There is a box for a password on it. */
   password: boolean;
+  /** `lines` are those of the part a person picked; the page itself was looked at before. */
+  part?: true;
   /** A check that you are human. "page": it is the whole page. "box": there is one on it, as on many ordinary forms. */
   check?: "page" | "box";
   via: Via;
