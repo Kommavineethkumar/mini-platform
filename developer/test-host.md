@@ -73,6 +73,13 @@ await expect(host.ctx.cap("net.fetch", "request", { url })).rejects.toMatchObjec
 host.grant("net.fetch");   // now the call goes through
 ```
 
+Calling another app's action works the same way. It needs `actions.invoke`, and when your manifest lists `actions` there, one that names this action. Leave the capability out of `grants` to see what your app says when the person said no:
+
+```ts
+const host = createTestHost({ manifest, grants: [], actions: { "schedule.events.list.v1": () => ({ events: [] }) } });
+await expect(host.run(worker, "standup.today.v1")).resolves.toMatchObject({ meetings: [], problem: "Standup cannot read your schedule." });
+```
+
 `storage.kv`, `storage.docs`, `notify` and `shell.sidebar` need no grant once they are declared, here and in Mini.
 
 ## Time
@@ -88,4 +95,4 @@ restore();                              // always put the real Date back
 
 ## What it does not do
 
-The test host does not ask a person anything, check an action's input against its schema, or enforce a capability's limits (for example the hosts `net.fetch` may reach). It checks grants for `ctx.cap` only. To see those work, run against the real host: see [Testing](testing.md#4-the-real-host).
+The test host does not ask a person anything, check an action's input against its schema, or enforce a capability's limits (for example the hosts `net.fetch` may reach). To see those work, run against the real host: see [Testing](testing.md#4-the-real-host).

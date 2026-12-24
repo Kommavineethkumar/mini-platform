@@ -800,6 +800,10 @@ export interface RecapCard { id: string; text: string; lane: string; votes: numb
 /** What people answered on a card, a line each ("Ben: Yes, both sizes"): answers.ts `answerLines`. */
 export type AnswersFor = (card: string) => readonly string[];
 export const NO_ANSWERS: AnswersFor = () => [];
+/** What the Board said of a card's task (taskOutcome.ts). A card with one is something to do, so an outline gives it a box. */
+export interface TaskMark { done: boolean; holder?: string; /** The Board's column. */ column: string }
+export type TasksFor = (card: string) => TaskMark | undefined;
+export const NO_TASKS: TasksFor = () => undefined;
 /** How many cards each lane of the recap names before it says how many more there are. */
 export const RECAP_LANE_CARDS = 5;
 export interface Recap {
@@ -865,11 +869,11 @@ export function recapDay(at: number, locale?: string): string {
  * The recap as a clean Markdown outline, to paste into a note or a message: the title, the kind and the day, then each
  * lane with its cards and their votes. Within a lane the cards go by votes, so what the room chose reads first.
  */
-export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS): string {
+export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS, tasks = NO_TASKS): string {
   const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
   const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
   // A lane with nothing in it is left out: a heading over nothing says little in a note.
-  for (const { lane, cards } of board.lanes) if (cards.length > 0) out.push("", ...laneLines(lane, cards, answers));
+  for (const { lane, cards } of board.lanes) if (cards.length > 0) out.push("", ...laneLines(lane, cards, answers, tasks));
   return `${out.join("\n")}\n`;
 }
 
@@ -877,24 +881,27 @@ export function recapText(title: string, kind: Kind, board: Board, day: string, 
 export const isTask = (lane: Lane, card: Card): boolean => lane.id === "actions" || (card.label === "action" && lane.id !== "done");
 
 /** One lane of the outline: its heading, then its cards, most votes first, each with its label and votes, and under it what
- *  people answered. An action is written as a task with an empty box, which Notes and most editors tick. */
-function laneLines(lane: Lane, cards: readonly CardView[], answers = NO_ANSWERS): string[] {
-  return [`## ${lane.title}`, "", ...mostVotesFirst(cards).flatMap((c) => [cardLine(c, isTask(lane, c.card)), ...answers(c.id).map((a) => `  - ${a}`)])];
+ *  people answered. An action is written as a task with an empty box, which Notes and most editors tick; one the Board has done, ticked. */
+function laneLines(lane: Lane, cards: readonly CardView[], answers = NO_ANSWERS, tasks = NO_TASKS): string[] {
+  return [`## ${lane.title}`, "", ...mostVotesFirst(cards).flatMap((c) => [cardLine(c, isTask(lane, c.card), tasks(c.id)), ...answers(c.id).map((a) => `  - ${a}`)])];
 }
 
 export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenPlace);
 /** One card of an outline: its label, its words on one line, and its votes when it has any. `task`: with an empty box, which
- *  says what the Action label would. */
-export function cardLine(c: CardView, task = false): string {
-  const label = isLabel(c.card.label) && !(task && c.card.label === "action") ? `${LABEL_TEXT[c.card.label]}: ` : "";
-  return `- ${task ? "[ ] " : ""}${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
+ *  says what the Action label would. `mark`: its task on the Board, which gives it a box in any lane. */
+export function cardLine(c: CardView, task = false, mark?: TaskMark): string {
+  const box = task || !!mark, label = isLabel(c.card.label) && !(box && c.card.label === "action") ? `${LABEL_TEXT[c.card.label]}: ` : "";
+  return `- ${box ? taskBox(mark) : ""}${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}${heldBy(mark)}`;
 }
+/** The box of an action, ticked once its task is done, and who has the task until then: " (Ben, Doing)". */
+export const taskBox = (mark?: TaskMark): string => (mark?.done ? "[x] " : "[ ] ");
+export const heldBy = (mark?: TaskMark): string => (mark?.holder && !mark.done ? ` (${[mark.holder, mark.column].filter(Boolean).map((x) => oneLine(x)).join(", ")})` : "");
 
 /** One lane alone, as it reads in the whole outline: a meeting's actions to paste into a message. Null when the lane is not
  *  on this board or has no cards. */
-export function laneText(board: Board, lane: string, answers = NO_ANSWERS): string | null {
+export function laneText(board: Board, lane: string, answers = NO_ANSWERS, tasks = NO_TASKS): string | null {
   const view = board.lanes.find((l) => l.lane.id === lane);
-  return view && view.cards.length > 0 ? `${laneLines(view.lane, view.cards, answers).join("\n")}\n` : null;
+  return view && view.cards.length > 0 ? `${laneLines(view.lane, view.cards, answers, tasks).join("\n")}\n` : null;
 }
 
 /**

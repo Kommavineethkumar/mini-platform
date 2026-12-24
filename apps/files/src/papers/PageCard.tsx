@@ -1,5 +1,5 @@
 // Photos of papers to a PDF (Labs): one page on its card, and dragging cards into order.
-import type { RefObject } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, useFlip } from "@mini/kit";
 import { MAX_PICTURE_BYTES } from "../previews/pictures";
@@ -7,6 +7,30 @@ import { usePicture } from "../previews/usePicture";
 import type { Page } from "./plan";
 
 export interface Shown { photo: string; w: number; h: number; page?: { url: string; w: number; h: number } }
+
+/** A page on its card, wherever pages are put in order: the page itself, large, and a quiet line under it. */
+export function Card({ id, title, label, look, blank, failed, done, still, disabled, held, onPress, onEnter, onOut, onMove, corner, under, facts, button }: {
+  id: string; title: string; label: string; look: { url: string; w: number; h: number; photo?: boolean } | undefined;
+  /** What stands there while there is no picture of it. */ blank: ComponentChildren; failed?: boolean; done?: boolean;
+  /** Nothing can be changed now. */ still: boolean; disabled: boolean; held: boolean;
+  onPress: (e: MouseEvent) => void; /** Enter, when it does something else than a press. */ onEnter?: () => void; onOut: () => void;
+  /** One place on or back, with Shift and an arrow. */ onMove: (by: 1 | -1) => void;
+  corner?: ComponentChildren; under: ComponentChildren; /** More said on the card, and on its button. */ facts?: Record<string, string | undefined>; button?: Record<string, unknown>;
+}) {
+  const keys = (e: KeyboardEvent) => {
+    if (still || e.altKey || e.ctrlKey || e.metaKey) return;
+    const by = e.shiftKey ? ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 } as Record<string, 1 | -1>)[e.key] : undefined;
+    if (by) { e.preventDefault(); onMove(by); } else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); onOut(); } else if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); }
+  };
+  return <li class="papers-card" data-flip-key={id} data-held={held ? "" : undefined} {...facts}>
+    <button type="button" class="papers-page" title={title} disabled={disabled} onClick={onPress} onKeyDown={keys} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete" aria-label={label} {...button}>
+      {look ? <img src={look.url} alt="" draggable={false} data-photo={look.photo ? "" : undefined} style={{ aspectRatio: `${look.w} / ${look.h}` }} /> : <span class="papers-blank" data-failed={failed ? "" : undefined}>{blank}</span>}
+      {corner}
+      {done && <span class="papers-done"><Icon name="check" size={13} /></span>}
+    </button>
+    <div class="papers-under" data-failed={failed ? "" : undefined}>{under}</div>
+  </li>;
+}
 
 export function PageCard({ page, at, number, total, shown, before, still, held, done, onOpen, onTurn, onOut, onMove }: {
   page: Page; at: number; /** Which page of the PDF it will be; none for a photo that could not be opened. */ number: number | undefined; total: number; shown: Shown | undefined;
@@ -19,25 +43,13 @@ export function PageCard({ page, at, number, total, shown, before, still, held, 
 }) {
   const failed = page.state === "failed", picture = before || !shown?.page ? shown && { url: shown.photo, w: shown.w, h: shown.h } : shown.page;
   const whole = page.state === "ready" && !page.found && page.setup.quad[0].x === 0 && page.setup.quad[2].x === 1;
-  const keys = (e: KeyboardEvent) => {
-    if (still || e.altKey || e.ctrlKey || e.metaKey) return;
-    const by = e.shiftKey ? ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 } as Record<string, number>)[e.key] : undefined;
-    if (by) { e.preventDefault(); onMove(at + by); } else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); onOut(); }
-  };
-  return <li class="papers-card" data-flip-key={page.path} data-held={held ? "" : undefined}>
-    <button type="button" class="papers-page" title={page.name} disabled={still || page.state !== "ready"} onClick={onOpen} onKeyDown={keys} aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Delete"
-      aria-label={number ? `Page ${number} of ${total}, ${page.name}. Set its corners` : `${page.name} could not be opened`}>
-      {picture ? <img src={picture.url} alt="" draggable={false} data-photo={before || !shown?.page ? "" : undefined} style={{ aspectRatio: `${picture.w} / ${picture.h}` }} />
-        : <span class="papers-blank" data-failed={failed ? "" : undefined}>{failed ? <Icon name="warn" size={18} /> : <i class="mini-skel" />}</span>}
-      {done && <span class="papers-done"><Icon name="check" size={13} /></span>}
-    </button>
-    <div class="papers-under" data-failed={failed ? "" : undefined}>
+  return <Card id={page.path} title={page.name} label={number ? `Page ${number} of ${total}, ${page.name}. Set its corners` : `${page.name} could not be opened`} look={picture && { ...picture, photo: before || !shown?.page }}
+    blank={failed ? <Icon name="warn" size={18} /> : <i class="mini-skel" />} failed={failed} done={done} still={still} disabled={still || page.state !== "ready"} held={held} onPress={onOpen} onOut={onOut} onMove={(by) => onMove(at + by)} under={<>
       {number && <span class="papers-number num">{number}</span>}
       <span class="papers-note">{failed ? page.why : whole ? "Whole photo" : ""}</span>
       {!still && <>{!failed && page.state === "ready" && <IconButton icon="rotate-right" size={14} label={`Turn page ${number}`} onClick={onTurn} />}
         <IconButton icon="x" size={14} label={number ? `Leave page ${number} out` : `Leave ${page.name} out`} onClick={onOut} /></>}
-    </div>
-  </li>;
+    </>} />;
 }
 
 /** A photo that is not in the PDF, small: its name alone (IMG_2033) does not say which one it is. */

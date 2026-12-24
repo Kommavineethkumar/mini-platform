@@ -12,6 +12,7 @@ import { resolveContext, sameContext } from "./contextSwitch";
 import { connectOtherWorkspace, otherFrames, type OtherFrame } from "./otherWorkspace";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { postDesktop } from "./occlusion";
+import { setUnsaved, unsavedViews } from "./unsaved";
 import { bandDock, bandDockItem, type BandDock } from "./bandDock";
 
 /** Views that left the layout but whose frames stay alive, hidden. */
@@ -91,18 +92,14 @@ const isKeepAlive = (item: ViewItem, app?: ShellApp) =>
 export const busyViews = signal<ReadonlySet<string>>(new Set());
 
 /**
- * Views whose page holds changes that Mini has not stored: it says so itself (`unsaved`, CONTRACT § 5). Such a frame is the only place
+ * A page says itself that it holds changes Mini has not stored (`unsaved`, CONTRACT § 5; state/unsaved.ts). Such a frame is the only place
  * they are in, so it is never let go to save memory, and closing it once hides it and says why.
  */
-export const unsavedViews = signal<ReadonlySet<string>>(new Set());
+export { unsavedViews };
 /** Closed by the person while something in them was not saved: they go once it is, or when they are closed again while out of sight. */
 const closedUnsaved = new Set<string>();
-export function markUnsaved(id: string, on: boolean): void {
-  if (unsavedViews.peek().has(id) !== on) {
-    const next = new Set(unsavedViews.peek());
-    if (on) next.add(id); else next.delete(id);
-    unsavedViews.value = next;
-  }
+export function markUnsaved(id: string, on: boolean, appId?: string): void {
+  setUnsaved(id, on, appId);
   if (!on && closedUnsaved.delete(id) && parked.peek().some((p) => p.item.id === id)) discard([id]);
 }
 /** True when the view stays for now because of what is not saved in it. */
@@ -196,7 +193,7 @@ function enforce() {
   const ids = new Set(parkedNow.map((p) => p.item.id));
   for (const id of [...retained, ...checks.keys()]) if (!ids.has(id)) forgetCheck(id);
   const byId = new Map(parkedNow.map((p) => [p.item.id, p.app]));
-  discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => busyViews.peek().has(item.id) || isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained, ...unsavedViews.value])));
+  discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => busyViews.peek().has(item.id) || isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained, ...unsavedViews.value.keys()])));
 }
 
 /**

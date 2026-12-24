@@ -63,7 +63,7 @@ export function StainSent({ c }: { c: Controller }) {
       {list.length > 0 && (
         <>
           <div class="mem-sub">
-            Kept on this device for Stain (Labs). A value at one of these addresses can be washed with your press. Keeping an address here never skips a
+            Kept on this device for “Warn before web text is sent” (Labs). A value at one of these addresses can be washed with your press. Keeping an address here never skips a
             question Mini would ask. Forget one and the washes you pressed because of it are taken back too.
           </div>
           <ul class="mem-list">

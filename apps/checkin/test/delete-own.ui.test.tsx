@@ -99,7 +99,7 @@ it("is not offered in a shared project, and its message stays behind in the work
   expect(cards()).toEqual(["s"]);
   expect(line()).toBeNull();
   expect(button(DELETE)).toBeUndefined();
-  expect(button("Copy as text")).toBeDefined();
+  expect(button("More for this check-in")).toBeDefined();
 });
 
 it("puts one back where its time says, once", () => {

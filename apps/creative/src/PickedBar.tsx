@@ -1,6 +1,7 @@
 // What to do with the cards picked on the board (picked.ts): one quiet bar under it, there only while cards are picked.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, MenuItem, MenuSep, Popover, listStep } from "@mini/kit";
+import { TASK_ICON } from "./addToTask";
 import type { CopyTarget } from "./copyCards";
 import { KIND_ICON, lastDay, LABEL_ICON, LABEL_TEXT, LABELS, type Label } from "./model";
 import { cardsText, pickedSaid } from "./picked";
@@ -10,7 +11,7 @@ const MENU_WIDTH = 200, SESSIONS_WIDTH = 280;
 export const COPY_TO = "Copy to another session";
 const COPIED_MS = 1500;
 
-export function PickedBar({ count, lanes, readonly, sessions = [], onMove, onCopyTo, onLabel, onCopy, onDelete, onClear }: {
+export function PickedBar({ count, lanes, readonly, sessions = [], onMove, onCopyTo, onLabel, onTasks, onCopy, onDelete, onClear }: {
   count: number;
   lanes: readonly { value: string; label: string }[];
   readonly: boolean;
@@ -19,6 +20,8 @@ export function PickedBar({ count, lanes, readonly, sessions = [], onMove, onCop
   onMove: (lane: string) => void;
   onCopyTo?: (to: CopyTarget) => void;
   onLabel: (label: Label | null) => void;
+  /** Make tasks: the sheet What next opens, with these cards (MakeTasks.tsx). */
+  onTasks?: () => void;
   /** Settles true once the words are on the clipboard. */
   onCopy: () => Promise<boolean>;
   onDelete: () => void;
@@ -62,6 +65,7 @@ export function PickedBar({ count, lanes, readonly, sessions = [], onMove, onCop
       <span class="picked-n">{pickedSaid(count)}</span>
       {!readonly && <Button size="sm" kind="ghost" icon="move" haspopup="menu" expanded={menu !== null && menu.of !== "label"} onClick={open("move")}>Move to</Button>}
       {!readonly && <Button size="sm" kind="ghost" icon="tag" haspopup="menu" expanded={menu?.of === "label"} onClick={open("label")}>Label</Button>}
+      {!readonly && onTasks && <Button size="sm" kind="ghost" icon={TASK_ICON} haspopup="dialog" onClick={onTasks}>Make tasks</Button>}
       <Button size="sm" kind="ghost" icon={copied ? "check" : "copy"} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
       {!readonly && <Button size="sm" kind="ghost" icon="trash" title={`Delete ${cardsText(count)}`} onClick={onDelete}>Delete</Button>}
       <IconButton icon="x" size={14} label="Clear the selection" onClick={onClear} />

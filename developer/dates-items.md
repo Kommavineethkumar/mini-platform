@@ -2,7 +2,7 @@
 
 If your app knows days, a trip, a renewal, a birthday, a due date, Schedule can show them beside the person's events. Your app keeps **owning and storing** its things. Schedule asks, shows a quiet item on the day, and opens it in **your** app when it is pressed. It never keeps, copies or shares them.
 
-Apps that provide today: Trips, Bills, Chores, Keep in touch and Cookbook. The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
+Apps that provide today: Trips, Bills, Chores, Keep in touch, Cookbook and Portal. The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
 
 It works like [`kept.items`](kept-items.md): you answer one read-only worker action, so your app does not need to be open. The shapes, limits and helpers are in `@mini/sdk/dates` (also exported from `@mini/sdk`).
 
@@ -34,7 +34,7 @@ A date is:
 
 | Field | What it is |
 | --- | --- |
-| `id` | Yours, stable, at most 128 characters. One id for one date: the payment in May is another than the one in June. |
+| `id` | Yours, stable, at most 128 characters. One id for one date: the payment in May is another than the one in June. Keep it when that date moves to another day (so leave the day out of it): Schedule can then offer to move the time a person set aside for it. |
 | `title` | One line, at most 120 characters. |
 | `day` | The local day, `YYYY-MM-DD`; the first one if it runs over several. |
 | `until?` | The last day, included. Not together with `time`. |

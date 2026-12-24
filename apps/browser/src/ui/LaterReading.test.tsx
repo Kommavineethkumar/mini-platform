@@ -14,7 +14,9 @@ import { DEFAULT_READER } from "./Reader";
 
 const need = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`Expected ${what} to exist.`); return v; };
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-const row = (id: string, extra: Partial<LaterItem> = {}): LaterItem => ({ id, url: `https://harbour.example/${id}`, title: `Story ${id}`, addedAt: Date.now(), minutes: 10, copyAt: 5, ...extra });
+// One moment for every row: rows saved at different ones are listed newest first.
+const SAVED = Date.now();
+const row = (id: string, extra: Partial<LaterItem> = {}): LaterItem => ({ id, url: `https://harbour.example/${id}`, title: `Story ${id}`, addedAt: SAVED, minutes: 10, copyAt: 5, ...extra });
 const stored = async (id: string) => need((await mini.kv.get<LaterList>(KV.readLater))?.items.find((x) => x.id === id));
 const onOpen = vi.fn(), onPrefs = vi.fn();
 let root: HTMLElement;

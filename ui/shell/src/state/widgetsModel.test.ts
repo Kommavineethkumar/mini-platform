@@ -35,9 +35,9 @@ describe("a lab that changes what a widget shows", () => {
   it("previews Schedule's Up next as the next two islands while the River lab is on, as the widget itself then shows", () => {
     const [s, o] = withLabPreviews([schedule, other], { river: true });
     expect(s).toMatchObject({ key: RIVER_WIDGET_KEY, title: "Up next", previewTitle: ISLANDS_TITLE, preview: ISLANDS_PREVIEW });
-    expect(ISLANDS_PREVIEW.title).toBe("Next two islands");
+    expect(ISLANDS_PREVIEW.title).toBe("Next two events");
     // The words name no event: the rows carry the titles, and the private row stays marked private.
-    expect(ISLANDS_PREVIEW.items?.map((i) => i.subtitle)).toEqual(["45 minutes free before the next island", "30 minutes free between them"]);
+    expect(ISLANDS_PREVIEW.items?.map((i) => i.subtitle)).toEqual(["45 minutes free before the next event", "30 minutes free between them"]);
     expect(ISLANDS_PREVIEW.items?.map((i) => i.private)).toEqual([false, true]);
     expect(o).toBe(other);
   });

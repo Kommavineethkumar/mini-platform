@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import type { OrgNotification } from "@mini/types";
 import { HostError, api } from "../api/client";
 import * as say from "../state/announce";
-import { inboxHeard, inboxItems, inboxOpen, inboxUnread, refreshInbox } from "../state/inbox";
+import { inboxHeard, inboxItems, inboxOpen, inboxUnread, refreshInbox, wireInbox } from "../state/inbox";
 import { toItems } from "../state/inboxLogic";
 import { MUTES_KEY } from "../state/inboxMuteLogic";
 import { mutes, wireMutes } from "../state/inboxMutes";
@@ -129,4 +129,25 @@ it("follows a mute made in another window", async () => {
   act(() => { for (const tap of eventTaps) tap({ type: "settings.changed", keys: [MUTES_KEY] } as never); });
   await settle();
   expect(row("n1")).toBeNull();
+});
+
+it("lets go of a muted name with its place, and reads again when what the person sees changed", async () => {
+  await show(said("n1", "cv_1", "general", 10), said("n2", "cv_2", "random", 5));
+  await choose("n1", "general", "Mute this conversation");
+  expect(must(muted()).textContent).toContain("general");
+  // They were taken out of the project: the Portal answers without its rows, and nobody touched the inbox.
+  served = [];
+  act(() => { contexts.value = { ...must(contexts.value), accounts: must(contexts.value).accounts.map((a) => ({ ...a, orgs: a.orgs.map((o) => ({ ...o, workspaces: o.workspaces.map((w) => ({ ...w, projects: [] })) })) })) }; });
+  expect(muted()).toBeNull();
+  wireInbox();
+  await settle();
+  for (const type of ["contexts.changed", "portal.resync", "events.lagged"]) {
+    const before = vi.mocked(api.portal).mock.calls.length;
+    for (const tap of eventTaps) tap({ type } as never);
+    await new Promise((r) => setTimeout(r, 430));
+    expect(vi.mocked(api.portal).mock.calls.length, type).toBeGreaterThan(before);
+  }
+  expect(inboxItems.value).toEqual([]);
+  // The mute itself is kept for when they are back.
+  expect((kept[MUTES_KEY] as unknown[]).length).toBe(1);
 });

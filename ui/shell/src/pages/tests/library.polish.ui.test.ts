@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Library polish (Portal flows LIB-11, LIB-14, LIB-16, LIB-20, LIB-21), rendered: Installed rows say how often each app was opened,
-// with Remove… for one not opened at all; an add-on's card says which app it adds to and its details draw the host's parts it
+// with Uninstall… for one not opened at all; an add-on's card says which app it adds to and its details draw the host's parts it
 // fills; the Themes chip lists theme packs with a preview in each pack's own colours and "Use this theme" through Appearance; a
 // widget's preview can be seen in Glass or Flat; and one "Don't suggest" button asks how far with a menu.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,10 +54,10 @@ describe("Installed: how often each app was opened (LIB-11)", () => {
     expect((line.querySelector(".lib-use-fill") as HTMLElement).style.width).toBe("50%");
     expect(line.getAttribute("data-nudge")).toBeNull();
   });
-  it("offers Remove… for an app not opened at all, which only asks for the usual confirmation", () => {
+  it("offers Uninstall… for an app not opened at all, which only asks for the usual confirmation", () => {
     const onRemove = mount(app("quick"));
     expect(root.textContent).toContain("Not opened in the last 7 days");
-    const rm = must(root.querySelector<HTMLButtonElement>('[aria-label="Remove QUICK…"]'));
+    const rm = must(root.querySelector<HTMLButtonElement>('[aria-label="Uninstall QUICK…"]'));
     const outer = vi.fn();
     root.addEventListener("click", outer);
     act(() => { rm.click(); });
@@ -80,7 +80,7 @@ describe("Installed: how often each app was opened (LIB-11)", () => {
   it("never nudges to remove an app the organisation requires", () => {
     mount(app("quick", { required: true }));
     expect(root.textContent).toContain("Not opened");
-    expect(root.querySelector('[aria-label="Remove QUICK…"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Uninstall QUICK…"]')).toBeNull();
   });
 });
 
@@ -137,7 +137,7 @@ describe("Themes in the Library (LIB-16)", () => {
     expect(kindCounts(all)).toMatchObject({ pack: 3, theme: 2 });
     expect(filterCatalog(all, { tab: "apps", scope: "all", query: "", kind: "theme" }).map((e) => e.name)).toEqual(["Dusk", "Harbor"]);
   });
-  it("draws each pack's preview in its own colours, with Get for one not installed", () => {
+  it("draws each pack's preview in its own colours, with Install for one not installed", () => {
     const onGet = vi.fn();
     act(() => render(h(ThemeShelf, { entries: [DUSK, HARBOR, ENGINE], onGet, onDetails: () => {}, toast: () => {} }), root));
     const cards = [...root.querySelectorAll("[data-theme-pack]")];
@@ -147,7 +147,7 @@ describe("Themes in the Library (LIB-16)", () => {
     expect(win.style.getPropertyValue("--tp-accent")).toBe("#0d6b63");
     expect(win.classList.contains("rail")).toBe(true);
     expect(dusk.textContent).toContain("Sidebar as a rail");
-    act(() => { must(harbor.querySelector<HTMLButtonElement>('[aria-label="Get Harbor"]')).click(); });
+    act(() => { must(harbor.querySelector<HTMLButtonElement>('[aria-label="Install Harbor"]')).click(); });
     expect(onGet).toHaveBeenCalledWith(HARBOR);
   });
   it("'Use this theme' chooses an installed pack through Appearance's own path; the chosen one says In use", () => {
