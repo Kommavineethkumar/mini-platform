@@ -145,6 +145,9 @@ it("corrects what an agent wrote for the person, and nothing they wrote themselv
   await expect(correct(p, { ...it, seq: 2, was: "Almost, @Asha.\nTomorrow", text: "x" })).rejects.toThrow(/Asha did not write that one/);
   await expect(correct(p, { ...it, seq: 1, was: "Is the **page** ready?", text: "x" })).rejects.toThrow(/wrote that message themselves/);
   await expect(correct(p, { ...it, conversation: p.channels[3].id, text: "x" })).rejects.toThrow(/discussion of an item/);
+  const asked = p.say(ben, "u_asha", "Which day?", { via: "Claude", subject: "question" });
+  await expect(correct(p, { ...it, seq: asked.seq, was: "Which day?", text: "x" })).rejects.toThrow(/That is a question/);
+  ben.messages.pop();
   expect(p.sent).toEqual([]);
   expect(await correct(p, { ...it, text: "See you Thursday" })).toEqual({ changed: true, seq: 3 });
   expect(sent).toMatchObject({ body: "See you Thursday" });

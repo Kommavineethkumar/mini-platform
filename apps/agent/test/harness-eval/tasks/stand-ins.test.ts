@@ -2,6 +2,9 @@
  * The apps that `World` plays by hand (world.ts) must answer as the real ones do, or a task passes on an answer Mini never gives.
  * The same calls go to both: what one refuses the other refuses with the same code, and every field a stand-in answers is
  * there in the real answer with the same type; sums, counts, dates and names are the same too. A stand-in may say less than the app.
+ *
+ * Not compared, as no worker here answers them: the Browser, Team Board (its tasks live on a server), a folder read by Files'
+ * own screen, and a meeting's brief and steps, which need a shared schedule.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WholeMini } from "./whole";
@@ -59,10 +62,12 @@ const ask = async (w: World, action: string, input: Obj): Promise<Answer> => {
 const kind = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "list" : typeof v);
 /** Values that must be the same too. Ids, dates of saving and wording may differ. */
 const SAME = /(?:^|\.)(?:created|total|count|left|limit|spent|inSpending|amount|date|start|end|title|name)$/;
+/** People, files and notes in the order of their names, as an app may list them by an id of its own. */
+const byName = (list: unknown[]) => [...list].sort((a, b) => String((a as Obj)?.name ?? "").localeCompare(String((b as Obj)?.name ?? "")));
 /** What the stand-in says that the app does not, as paths. */
 function extra(by: unknown, app: unknown, at = ""): string[] {
   if (kind(by) !== kind(app)) return [`${at || "answer"}: ${kind(by)}, and the app says ${app === undefined ? "nothing" : kind(app)}`];
-  if (Array.isArray(by) && Array.isArray(app)) return by.length !== app.length ? [`${at}: ${by.length} in the list, and the app has ${app.length}`] : by.length ? extra(by[0], app[0], `${at}[]`) : [];
+  if (Array.isArray(by) && Array.isArray(app)) return by.length !== app.length ? [`${at}: ${by.length} in the list, and the app has ${app.length}`] : by.length ? extra(byName(by)[0], byName(app)[0], `${at}[]`) : [];
   if (SAME.test(at) && by !== app) return [`${at}: ${by}, and the app says ${app}`];
   return kind(by) === "object" ? Object.entries(by as Obj).flatMap(([k, v]) => extra(v, (app as Obj)[k], at ? `${at}.${k}` : k)) : [];
 }

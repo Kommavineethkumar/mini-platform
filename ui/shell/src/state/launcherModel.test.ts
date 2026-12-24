@@ -310,3 +310,12 @@ describe("the launcher's number keys (flow LIB-17)", () => {
     expect(tileDigit("KeyA")).toBeNull();
   });
 });
+
+describe("before anything is pinned", () => {
+  it("leads with what most people open, then the usual order", () => {
+    const all = ["browser", "agent", "terminal", "editor", "notes", "files"].map((n) => ({ id: `dev.mini.${n}`, manifest: { name: n } }) as never);
+    const names = (n: number) => pinnedApps(all, null, n).map((a) => a.manifest.name);
+    expect(names(4)).toEqual(["browser", "agent", "notes", "files"]);
+    expect(names(6)).toEqual(["browser", "agent", "notes", "files", "terminal", "editor"]);
+  });
+});
