@@ -122,9 +122,10 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 
 "Who can see this…" names everybody who can see an item, says who of them can change it, and why each one can: "Admin of Design", "Added to this project", "Guest". It is in View options for a shared item, in the pill in the top bar, behind "More" in "Here now", and in the command bar. An item is seen by whoever sees the place it is shared in, so the list is the place's.
 
-- **It reads out what the Portal does, and does nothing itself.** `state/whoCanSee.ts` says in words what `crates/mini-portal/src/perm.rs` (`allowed`) decides: somebody sees a project when they are in it, are in its workspace, or run the organisation; and they can change what is in it unless they are a guest, or a viewer of either who does not run something there. When that check changes, this changes with it. `state/whoCanSee.e2e.test.ts` holds what each person is told against what the Portal then lets them do.
+- **It reads out what the Portal does, and decides nothing itself.** `state/whoCanSee.ts` says in words what `crates/mini-portal/src/perm.rs` (`allowed`) decides: somebody sees a project when they are in it, are in its workspace, or run the organisation; and they can change what is in it unless they are a guest, or a viewer of either who does not run something there. When that check changes, this changes with it. `state/whoCanSee.e2e.test.ts` holds what each person is told against what the Portal then lets them do.
 - **Never more than is known.** A guest of one project may not read its workspace, so they are told that everyone in the workspace can see this too, and no count is said to be all. When a list cannot be read, the dialog says so and names nobody. Somebody on their way out of the organisation is left out, since they reach nothing any more. The dialog also says that whoever runs the Portal can see what is on it.
 - **Someone who can only look is told why, and whom to ask.** A guest, a viewer in the workspace and a viewer in the project are three different things, and different people can lift each: an owner or admin of the organisation, an admin of the workspace, or whoever manages the project. Only people who really can are offered. "Ask for access…" has a first draft the person can change, and goes as a message when they press "Send". The Portal takes no messages from guests, so a guest gets the words to copy instead. The team shelf and an item's discussion, where such a person finds nothing to press, end in the same line and button (`frame/LookOnly.tsx`).
+- **Whoever manages the place can act on it there.** Added 2026-12-24. Behind "…" on a person's line an admin of the workspace, somebody who runs the organisation or, in a project, its manager finds what can be done about that person: let them change things, let them only look, take them out, and, for whoever runs the organisation, make a guest a member. A choice is offered only when it would really come to what it says: somebody who sees a project through its workspace cannot be taken out of the project alone, so that is not offered, and a change to the whole workspace made from one of its projects says so. Taking out and making a member ask first; the others are done at once, and each can be undone from the toast. It is the Portal's own call with the person's own rights, and the list is read again after it. Admins, managers and the person themselves are left to the Portal app (`deedsFor`, `doDeed`).
 
 ### On the item itself
 
@@ -315,6 +316,14 @@ Under the people of a channel or mail that belongs to a project or workspace, in
 picked. Nobody is added until the person presses the form's own button, so anybody can be taken out first, and that button waits while
 the list is read. It is the list as it is now: somebody who joins the project later is not added by it, and somebody who sees the project
 only through the workspace or the organisation is not on it. A list that arrives after another place was picked is left out.
+
+### Renaming a channel
+
+The pencil beside a channel's name gives it another one, for everybody. It is there for whoever started the channel and for an
+organisation admin, who also change who is in it. Everyone who has it open sees the new name at once, in the list, over the
+conversation and on the project's Home (`conversation.renamed`); it tells nobody and leaves nothing unread. A channel that apps and
+people join by its name (`open`), an item's discussion among them, keeps it: another name would have the next one who asks start it
+again. On an older Portal the form says that it cannot rename channels yet.
 
 ### Correcting a message
 
