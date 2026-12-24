@@ -16,6 +16,7 @@ import { River } from "./RiverView";
 import { FindTime } from "./FindTimeView";
 import { HoldFocusLine } from "./HoldFocusLine";
 import { dayLoads, weekSaid } from "./dayLoad";
+import { endedEarly, type EndEarly } from "./endEarly";
 import { TypeEventLine } from "./TypeEventLine";
 import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
@@ -47,7 +48,7 @@ import { bindCreator, createAsked, type CreateAnswer } from "./askedEvent";
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type NewEvent = { mode: "new"; id: string; draft: Draft };
+type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
@@ -640,7 +641,9 @@ export function App() {
   const showsToday = view === "month" ? startOfMonth(anchor) === startOfMonth(now) : days.includes(todayStart);
   const newEventDay = showsToday ? todayStart : startOfDay(anchor);
   const plainDraft = (at: number): Draft => newDraft(at, undefined, defaultVisibility, newEventDay);
-  const openNew = (draft: Draft) => setOpen({ mode: "new", id: crypto.randomUUID(), draft });
+  /** "End a little early" (Labs). `exact`: the length was chosen (drawn or typed), so it is left as it is. */
+  const early = (draft: Draft, exact: boolean) => (labs.endEarly && !exact ? endedEarly(draft) : null) ?? { draft };
+  const openNew = (draft: Draft, exact = false) => setOpen({ mode: "new", id: crypto.randomUUID(), ...early(draft, exact) });
   const period = oneDay ? "day" : view === "month" ? "month" : "week";
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();
@@ -1336,7 +1339,7 @@ export function App() {
             draftAudience={defaultVisibility}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
-            onCreate={(span) => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, span, defaultVisibility) })}
+            onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
             onChange={change}
             onTimingConflict={(occ, reason) => {
               if (occ.private || occ.repeating || room.scope.kind === "personal" || roomFor(false) !== room || !room.capabilities?.canRead) return;
@@ -1357,7 +1360,7 @@ export function App() {
       )}
       {open?.mode === "line" && labs.typeEvent && (
         <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}
-          onOpen={(draft) => openNew(draft)} onClose={() => setOpen(null)} />
+          asOpened={(draft, exact) => early(draft, exact).draft} onOpen={openNew} onClose={() => setOpen(null)} />
       )}
       {open?.mode === "new" && (
         <EventDialog
@@ -1367,6 +1370,7 @@ export function App() {
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           openLinks={openMeetingLinks}
           finder={finderFor(open.id)}
+          early={labs.endEarly ? open.early : undefined}
           elsewhere={elsewhere}
           onClose={() => setOpen(null)}
         />

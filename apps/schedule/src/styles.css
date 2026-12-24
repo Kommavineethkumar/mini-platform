@@ -442,3 +442,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @container sched-app (max-width: 640px) { .schedule-app .load-words { display: none; } }
 /* The bar's colours are dropped where the system chooses them: it takes the system's own. */
 @media (forced-colors: active) { .schedule-app .load-bar { outline: 1px solid CanvasText; } .schedule-app .load-fill { background: Highlight; } }
+
+/* ---------------------------------------------------------------- end a little early (Labs: labsEndEarly), under the form's times */
+.event-form .early-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: calc(-1 * var(--sp-15)) 0 0; color: var(--muted); font-size: var(--fs-sm); }

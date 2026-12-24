@@ -13,15 +13,17 @@ export interface TypeEventProps {
   now: number;
   weekStart: WeekStart;
   hour12: boolean;
+  /** The draft as the form will show it, when it starts out with other times ("End a little early"). */
+  asOpened: (draft: Draft, exact: boolean) => Draft;
   /** Opens the form. `exact`: the line said how long the event is, or when it ends. */
   onOpen: (draft: Draft, exact: boolean) => void;
   onClose: () => void;
 }
 
-export function TypeEventLine({ base, names, now, weekStart, hour12, onOpen, onClose }: TypeEventProps) {
+export function TypeEventLine({ base, names, now, weekStart, hour12, asOpened, onOpen, onClose }: TypeEventProps) {
   const [line, setLine] = useState("");
   const typed = useMemo(() => readLine(line, { now, weekStart, names }), [line, now, weekStart, names]);
-  const draft = typedDraft(base(now), typed);
+  const draft = asOpened(typedDraft(base(now), typed), typed.length !== null);
   const chips = chipsOf(typed, now, hour12);
   const open = () => {
     // The clock may have moved on since the line was last drawn: "in 20 min" counts from the press.

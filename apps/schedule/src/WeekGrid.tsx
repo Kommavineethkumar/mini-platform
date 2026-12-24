@@ -47,8 +47,8 @@ export interface WeekGridProps {
   onOpen: (id: string) => void;
   /** An item from another app was clicked: open it in its own app. */
   onOpenItem: (item: OverlayItem) => void;
-  /** A span drawn (or clicked) on an empty part of a day. */
-  onCreate: (span: { start: number; end: number }) => void;
+  /** A span drawn on an empty part of a day, or the hour from where one was `clicked`. */
+  onCreate: (span: { start: number; end: number }, clicked?: true) => void;
   /** An event moved or resized. */
   onChange: (id: string, value: ScheduleEvent) => void;
   onTimingConflict?: (current: Occurrence, reason: "changed-during-drag" | "missing-clock") => void;
@@ -162,7 +162,8 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
         // A click is an hour from where it landed; a drag is what was drawn, never shorter than a step.
         const from = g.live ? g.from : Math.min(g.anchor, DAY_MINUTES - 60);
         const to = g.live ? Math.max(g.to, g.from + STEP) : from + 60;
-        onCreate({ start: atMinute(g.day, from), end: atMinute(g.day, Math.min(to, DAY_MINUTES)) });
+        const span = { start: atMinute(g.day, from), end: atMinute(g.day, Math.min(to, DAY_MINUTES)) };
+        if (g.live) onCreate(span); else onCreate(span, true);
       } else if (!g.live) {
         if (g.kind === "move") onOpen(g.id);
       } else if (g.value.start !== g.base.start || g.value.end !== g.base.end) {

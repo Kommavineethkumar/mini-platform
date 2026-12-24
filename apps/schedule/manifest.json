@@ -419,6 +419,13 @@
       "default": false
     },
     {
+      "key": "labsEndEarly",
+      "type": "boolean",
+      "title": "Labs: End a little early",
+      "description": "A new event whose length you have not chosen starts out a little shorter, so there is a gap before the next: 5 minutes off half an hour or more, 10 off an hour or more, so the usual hour starts as 50 minutes. The form says so, and one press uses the full length. Find a time then looks for the shorter length. A length or an end you type, a time you draw on the grid, planned live sessions, imports and events that already exist are left as they are. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",
