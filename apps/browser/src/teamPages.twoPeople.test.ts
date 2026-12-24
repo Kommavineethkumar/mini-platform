@@ -193,6 +193,18 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     for (const stop of stops) stop();
   }, 120_000);
 
+  it("keeps the pages of a walkthrough for whoever missed it", async () => {
+    const asha = await store("Asha"), ben = await store("Ben");
+    const offer = teamOffer({ url: "https://tide.example/", title: "Tides" });
+    if (typeof offer === "string") throw new Error(offer);
+    expect(await asha.shareTeamGroup("w_tour1", "Harbour tour", [{ ...offer, quote: "High water at nine" }], true)).toBeNull();
+    const row = await until("the pages at Ben's", () => ben.teamGroups.value.find((g) => g.id === "w_tour1"), 20_000);
+    expect(row).toMatchObject({ name: "Harbour tour", by: { name: "Asha" }, pages: [{ url: "https://tide.example/", quote: "High water at nine" }] });
+    expect(asha.state.tabs.value.groups.some((g) => g.id === "w_tour1")).toBe(false);
+    expect(await asha.stopTeamGroup("w_tour1")).toBeNull();
+    await until("nothing left at Ben's", () => (ben.teamGroups.value.some((g) => g.id === "w_tour1") ? undefined : true), 20_000);
+  }, 120_000);
+
   it("opens a walkthrough to the team, and closes it again", async () => {
     const asha = await store("Asha"), ashaCall = await import("./walkthroughCall");
     const ben = await store("Ben"), benCall = await import("./walkthroughCall");

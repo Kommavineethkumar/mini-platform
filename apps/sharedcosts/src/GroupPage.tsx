@@ -1,5 +1,5 @@
 // One group: its costs by day, and beside them (behind a tab in a narrow pane) who pays whom and each one's balance.
-import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, LinkButton, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { PayOut } from "./answers";
 import { EntryList } from "./EntryList";
@@ -8,7 +8,7 @@ import { Figures } from "./motion";
 import { CameAgain, DidItCome, IsItRight } from "./Questions";
 import { type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
 import { WhoAreYou } from "./ShareDialog";
-import { capital, stateWords, payWords } from "./words";
+import { capital, stateWords, payWords, settleWords } from "./words";
 
 const MENU = 230;
 /** "Shared with Mini HQ by Asha", and in the same line what that means for the person now. */
@@ -16,7 +16,7 @@ function sharedLine(s: NonNullable<GroupFull["shared"]>, fixed: boolean, offline
   const more = [fixed ? "You can look, not change." : "", offline ? `You are offline${fixed ? "" : ", so changes go out later"}.` : ""].filter(Boolean);
   return [`Shared with ${s.with} by ${sharedBy(s)}${more.length ? "." : ""}`, ...more].join(" ");
 }
-export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop";
+export type Ask = "add" | "payment" | "people" | "edit" | "export" | "import" | "summary" | "archive" | "unarchive" | "delete" | "spending" | "share" | "stop" | "day";
 
 export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEntry, onRemove, onSpend, onConfirm, onQuestion, onRight, onAgain, onPaid, onExplain, onWho }: {
   desk: Desk; group: GroupFull;
@@ -36,7 +36,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
   useSettle(side, tab, SETTLE_SM);
   const pick = (a: Ask) => (): void => { setMenu(null); onAsk(a); };
   const mine = g.people.find((p) => p.me), blank = !g.entries.length, waiting = !!g.shared?.notRead, fixed = !!g.shared && !sharing?.canWrite;
-  const state = waiting ? "" : blank && !g.archived ? capital(andWords(g.people.map((p) => (p.me ? "you" : p.name)))) : [g.archived ? "Archived" : "", mine?.balance ? capital(`you ${stateWords(minorOf(mine.balance, g.currency), true, g.currency, desk.say)}`) : "", g.state].filter(Boolean).join(". ");
+  const state = waiting ? "" : blank && !g.archived ? capital(andWords(g.people.map((p) => (p.me ? "you" : p.name)))) : [g.archived ? "Archived" : "", mine?.balance ? capital(`you ${stateWords(minorOf(mine.balance, g.currency), true, g.currency, desk.say)}`) : "", g.state, g.archived ? "" : settleWords(g.settleBy, desk.today)].filter(Boolean).join(". ");
   return (
     <>
       <header class="head">
@@ -114,6 +114,7 @@ function Settle({ desk, group: g, fixed, onPaid, onAsk }: { desk: Desk; group: G
           })}
         </ul>
       )}
+      {g.payments.length > 0 && !g.archived && !fixed && <p class="by" data-flip-key="by"><LinkButton haspopup="dialog" onClick={() => onAsk("day")}>{g.settleBy ? "Change the day to settle up by" : "Set a day to settle up by"}</LinkButton></p>}
     </section>
   );
 }

@@ -110,7 +110,7 @@ const splitLines = (text: string) => text.replace(/\r\n?/g, "\n").split("\n");
 
 // ---------------------------------------------------------------- recipe notes
 
-export type RecipeInputType = "text" | "url" | "choice" | "path" | "note" | "folder" | "task" | "event";
+export type RecipeInputType = "text" | "url" | "choice" | "path" | "note" | "folder" | "task" | "event" | "day";
 export type RecipeMode = "read" | "ask" | "full";
 
 export interface RecipeNoteInput {
@@ -214,7 +214,7 @@ function inputOf(name: string, rest: string, line: number, problems: RunProblem[
       else if (low === "optional") input.required = false;
       else if (low === "web address" || low === "url" || low === "link") input.type = "url";
       else if (low === "path" || low === "file") input.type = "path";
-      else if (low === "note" || low === "folder" || low === "task" || low === "event") input.type = low;
+      else if (low === "note" || low === "folder" || low === "task" || low === "event" || low === "day") input.type = low;
       else if (low === "several lines") input.multiline = true;
       else if (oneOf) {
         input.type = "choice";
@@ -368,7 +368,7 @@ export function recipeNoteText(r: {
     for (const i of r.inputs) {
       const mods = [
         ...(i.type === "choice" && i.options?.length ? [`one of: ${i.options.join(", ")}`] : []),
-        ...(i.type === "url" ? ["web address"] : i.type === "path" || i.type === "note" || i.type === "folder" || i.type === "task" || i.type === "event" ? [i.type] : i.multiline ? ["several lines"] : []),
+        ...(i.type === "url" ? ["web address"] : i.type === "path" || i.type === "note" || i.type === "folder" || i.type === "task" || i.type === "event" || i.type === "day" ? [i.type] : i.multiline ? ["several lines"] : []),
         ...(i.default ? [`default: ${i.multiline ? i.default.split(/\s*\n\s*/).filter(Boolean).join(" | ") : i.default}`] : []),
         ...(i.required ? ["required"] : []),
       ];
