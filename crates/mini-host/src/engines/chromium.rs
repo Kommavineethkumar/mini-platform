@@ -13,6 +13,7 @@ use super::autostate::PageAuto;
 use super::cdp::{self, Cdp, CdpEvent};
 use super::cookies;
 use super::launchcheck;
+use super::stay_out::{Refused, StayOut};
 use super::Store;
 use crate::state::HostState;
 use mini_contract::{new_id, now_ms, Context, ErrorCode, Event, MiniError, MiniResult};
@@ -376,6 +377,12 @@ pub(crate) struct ActTicket<'a> {
     gen: u64,
 }
 
+/// A page's `stayOut`, and why its main frame was last kept from an address.
+struct StaysOut {
+    rule: Arc<StayOut>,
+    refused: Option<Refused>,
+}
+
 /// Everything a page needs to be opened (again) in a browser.
 #[derive(Clone)]
 struct TabSeed {
@@ -390,6 +397,7 @@ struct TabSeed {
     visible: bool,
     url: String,
     hold_downloads: bool,
+    stay_out: Option<StayOut>,
 }
 
 #[derive(Default)]
@@ -426,6 +434,8 @@ pub struct Chromium {
     /// Fast-path mirror of `!blocked.is_empty()` shared with each `Cdp` reader task so `Fetch.requestPaused`
     /// is continued in sub-microsecond time without JSON parsing or locking when nothing is blocked.
     has_blocked: Arc<AtomicBool>,
+    /// Pages that may not go to some addresses (`create {stayOut}`), and what one was last kept from. Counts for `has_blocked` too.
+    stay_out: Mutex<HashMap<String, StaysOut>>,
     /// `setAppearance`: Mini's theme ("light" or "dark"), reported to every page as `prefers-color-scheme`. A headless
     /// browser has no window appearance to follow, so without it every site renders light. `None` until Mini says.
     color_scheme: Mutex<Option<&'static str>>,
@@ -1176,7 +1186,13 @@ impl Chromium {
         let mut rows: Vec<(&String, &Tab)> = tabs.iter().filter(|(_, t)| t.app_id == app).collect();
         rows.sort_by(|a, b| a.0.cmp(b.0));
         rows.into_iter()
-            .map(|(id, t)| json!({ "id": id, "url": t.url, "title": t.title, "loading": t.loading, "engine": t.pack, "context": t.context.workspace }))
+            .map(|(id, t)| {
+                let mut row = json!({ "id": id, "url": t.url, "title": t.title, "loading": t.loading, "engine": t.pack, "context": t.context.workspace });
+                if let Some(why) = self.stayed_out(id) {
+                    row["stayedOut"] = json!(why.as_str());
+                }
+                row
+            })
             .collect()
     }
 
@@ -1195,6 +1211,26 @@ impl Chromium {
         quality: u8,
         hold_downloads: bool,
     ) -> MiniResult<(String, Option<String>)> {
+        self.create_staying_out(launch, app, ctx, store, view_instance, url, size, scale, visible, quality, hold_downloads, None).await
+    }
+
+    /// The same, for a page that may not go to some addresses (`create {stayOut}`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_staying_out(
+        self: &Arc<Self>,
+        launch: &Launch,
+        app: &str,
+        ctx: &Context,
+        store: Store,
+        view_instance: &str,
+        url: &str,
+        size: (u32, u32),
+        scale: f64,
+        visible: bool,
+        quality: u8,
+        hold_downloads: bool,
+        stay_out: Option<StayOut>,
+    ) -> MiniResult<(String, Option<String>)> {
         {
             let tabs = self.tabs.lock().unwrap();
             if tabs.len() >= MAX_TOTAL {
@@ -1206,7 +1242,7 @@ impl Chromium {
         }
         let b = self.browser(launch, store).await?;
         let id = format!("{ID_PREFIX}{}", new_id("wv"));
-        let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string(), hold_downloads };
+        let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string(), hold_downloads, stay_out };
         match self.open_tab(&b, id.clone(), seed.clone()).await {
             Ok(result) => Ok(result),
             Err(e) => {
@@ -1221,7 +1257,7 @@ impl Chromium {
 
     /// Open a target in `b` and register it as page `id` (a new page, or an existing page after its browser restarted).
     async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<(String, Option<String>)> {
-        let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url, hold_downloads } = seed;
+        let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url, hold_downloads, stay_out } = seed;
         let app = app.as_str();
         let prewarmed = b.warm_target.lock().unwrap().take();
         let (target, session) = if let Some(pair) = prewarmed {
@@ -1343,6 +1379,9 @@ impl Chromium {
         if !registered {
             b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
             return Err(upstream("The engine was stopping."));
+        }
+        if let Some(rule) = stay_out {
+            self.keep_out(&id, rule);
         }
         let setup = async {
             let s = Some(session.as_str());
@@ -1726,6 +1765,7 @@ impl Chromium {
             self.sessions.lock().unwrap().remove(&removed.session);
             removed
         };
+        self.clear_blocked(id);
         if let Ok(b) = self.browser_of(&t) {
             if let Some(broker)=b.inspector.lock().unwrap().as_ref() {broker.close_target(&t.target);}
             let _ = b.cdp.send("Target.closeTarget", json!({ "targetId": t.target }), None).await;
