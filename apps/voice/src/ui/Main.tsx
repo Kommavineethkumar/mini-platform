@@ -298,7 +298,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
             <Button size="sm" onClick={() => void v.call("mute")}>{s.muteLabel}</Button>
             {call
               ? <Button size="sm" kind="danger" icon="hangup" onClick={() => void v.call("end")}>Hang up</Button>
-              : <Button size="sm" icon="stop" onClick={() => void v.call("done")}>{s.phase === "listening" ? "Send" : "End"}</Button>}
+              : <Button size="sm" icon={s.phase === "listening" ? "send" : "stop"} onClick={() => void v.call("done")}>{s.phase === "listening" ? "Send" : "End"}</Button>}
           </div>
           <p class={s.soft ? "quote faint" : "quote"} aria-live="polite" data-mini-region="talk/words" data-mini-region-label="Words heard and spoken">{s.phase === "listening" && s.interim ? <>“{s.interim}”</> : s.text}</p>
           {s.phase === "thinking" && s.heard && <p class="said">“{s.heard}”</p>}

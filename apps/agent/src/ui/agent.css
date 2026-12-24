@@ -230,6 +230,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 @container ag-composer (max-width: 840px) {
   .composer .pick-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+@container ag-composer (max-width: 560px) {
+  .composer .talk-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 @container ag-composer (max-width: 500px) {
   .composer:not(.hero) .bar { flex-wrap: wrap; }
   .composer:not(.hero) .bar > .pick-model { flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content; }

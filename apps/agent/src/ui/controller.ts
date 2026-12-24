@@ -10203,6 +10203,16 @@ export class Controller {
       const name = (e as { name?: unknown } | undefined)?.name;
       if (name !== UNSENT_EVENT && name !== STAIN_KEPT_EVENT) wake();
     };
+    // The open chat was saved by somebody else: a call or a voice note (`agent.ask.v1` runs in the worker), the command line, a
+    // routine. This view's own runs save it all the time, and need no second look.
+    try {
+      this.liveOffs.push(this.mini.on("storage.changed", (e) => {
+        const id = this.state.conv?.id;
+        if (id && (e as { key?: unknown } | undefined)?.key === K.conv(id) && !this.ownRunning()) wake();
+      }));
+    } catch {
+      // no event socket here (outside Mini)
+    }
     for (const type of ["request.created", "request.decided", "schedule.fired", "app.event"]) {
       try {
         this.liveOffs.push(this.mini.on(type, runWake));

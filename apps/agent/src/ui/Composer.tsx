@@ -2036,7 +2036,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {!hero && <TextCount text={text} />}
             <ContextMeter c={c} s={s} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
-            {!hero && mode.preset === "vibe" && s.conv && !s.conv.bot && s.conv.items.length > 0 && <TalkButton c={c} who={{ id: s.conv.id, title: s.conv.title, kind: "chat" }} />}
+            {mode.preset === "vibe" && !s.conv?.bot && <TalkButton c={c} who={s.conv?.items.length ? { id: s.conv.id, title: s.conv.title, kind: "chat" } : undefined} />}
             {!compact && !hero && canReview && (
               <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}

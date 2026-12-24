@@ -325,6 +325,13 @@
       "default": ""
     },
     {
+      "key": "speakProvider",
+      "type": "string",
+      "title": "Speak with",
+      "description": "A provider id from Settings › Models that speaks the answers, or empty for this computer's own voice.",
+      "default": ""
+    },
+    {
       "key": "language",
       "type": "string",
       "title": "Language",

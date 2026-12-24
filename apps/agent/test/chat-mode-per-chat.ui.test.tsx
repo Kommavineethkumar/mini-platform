@@ -33,7 +33,8 @@ function stub() {
     invoke: async () => ({ status: "ok", output: {} }),
   };
   const settings = (v: Record<string, unknown>) => { mini.settings = v; for (const f of listeners.get("settings") ?? []) f(v); };
-  return { mini, data, settings };
+  const emit = (ev: string, v: unknown) => { for (const f of listeners.get(ev) ?? []) f(v); };
+  return { mini, data, settings, emit };
 }
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" } };
 
@@ -142,5 +143,20 @@ describe("picking a mode", () => {
     mode("vibe").run();
     expect(c.state.mode).toBe("full");
     expect(mode("vibe").sub).toBe("Current");
+  });
+});
+
+describe("the open chat follows what another part of Mini adds to it", () => {
+  it("shows a call's words when the worker saves them, and looks again for no other chat", async () => {
+    const { c, open, emit } = await setup(chat("a"), chat("b"));
+    await open("a");
+    const looks = vi.spyOn(c, "wake");
+    emit("storage.changed", { key: "conv:b" });
+    expect(looks).not.toHaveBeenCalled();
+    await c.store.saveConversation(chat("a", { updatedAt: 9, items: [{ kind: "user", id: "u1", text: "What is on today?", at: 9 }] as never }), { raw: true });
+    emit("storage.changed", { key: "conv:a" });
+    expect(looks).toHaveBeenCalledTimes(1);
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    expect(c.state.conv?.items.map((i) => (i as { text?: string }).text)).toEqual(["What is on today?"]);
   });
 });
