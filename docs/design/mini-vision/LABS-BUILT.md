@@ -44,6 +44,15 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Kind failures | Core setting `labs.kind` | Error notices and error cards across Mini | Off: a refused read (403) said in three plain sentences, with no "Try again" where trying again cannot help, passes in a headless running Mini (`tools/e2e/labs-core-4.e2e.mjs`); the other failure kinds are proven by unit tests only |
 | Patch cables | Core setting `labs.cables` | The plug buttons in a pane's header when two or more panes are open; the cable's count opens its list | Off: plugging by keyboard, a refused second plug, a selection crossing into Notes and its Undo pass in a headless running Mini (`tools/e2e/labs-core-4.e2e.mjs`); dragging a cable and Schedule's next event are proven by unit tests only |
 | The next thing | Core setting `labs.nextthing` | An empty pane, and the palette: "The next thing" | Off: the room habit, Not now and its Undo, and a suggestion that goes when its room is deleted pass in a headless running Mini (`tools/e2e/labs-core-4.e2e.mjs`); meetings, drafts and tabs as sources are proven by unit tests only |
+| Commands in this session | Terminal app setting `labsCommandList` | Terminal, More › Commands in this session, or ⌘⇧O (Ctrl+Shift+O) | Off: checked with a real bash session and unit tests; not yet seen in a running Mini |
+| Errors you can open | Terminal app setting `labsOpenErrors` | Terminal, the button beside the status pill after a command fails | Off: checked on real output from common compilers and test tools; not yet seen in a running Mini |
+| Keep the command in sight | Terminal app setting `labsStickyCommand` | Terminal, scroll back inside long output | Off: its place over the first row needs a look in a running Mini |
+| What changed between two PDFs | Reader app setting `labsCompare` | Reader, More › Compare with another version… | Off: checked in unit tests on made-up and fixture PDFs; not yet seen in a running Mini |
+| Dates, amounts and duties | Reader app setting `labsKeyFacts` | Reader, More › Dates, amounts and duties | Off: works by rules and duties are English only; not yet seen in a running Mini |
+| Terms explained | Reader app setting `labsTerms` | Reader, point at a term, and More › Terms in this PDF | Off: the card's place on a drawn page needs a look in a running Mini |
+| Practice run | Recipes app setting `labsPractice` | Recipes, open a recipe: Practice beside Run | Off: checked against a stand-in host; not yet seen in a running Mini |
+| Your week of routines | Recipes app setting `labsRoutineWeek` | Recipes, Routines: Week | Off: custom cron routines show only their next run; not yet seen in a running Mini |
+| What this run found | Recipes app setting `labsRunDetail` | Recipes, Routines: open a routine and press a run | Off: results that history had to shorten are shown but not compared; not yet seen in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
