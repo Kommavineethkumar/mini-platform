@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.94.0",
-    "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
-    "size": 3144686,
+    "sha256": "2f2c7995917064c6c5af3c1b723d5492b6a1aa9be37045ec7d17c866a10039c1",
+    "size": 3229624,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -6692,8 +6692,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.8.0",
-    "sha256": "213e83e9d6882e715a547b6eb4c4686ecb1fd2ebf8cd1d94e34c3fcd8253f85c",
-    "size": 409003,
+    "sha256": "5f3d1ac5ec963eb03a3b2cb0dbe89312eec1feabbf956f3686f8cbf7a92c1faa",
+    "size": 429474,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -9029,14 +9029,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.22.0",
-    "sha256": "e4001373b1881eaef69b20c9fd10db6ff297c4593deb2494cc14748219550831",
-    "size": 360324,
+    "version": "0.23.0",
+    "sha256": "45fd7876b7a9e124bd303712aaa7afe6289f11bc97713abea0b8faa8aea701b6",
+    "size": 364893,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.22.0",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12483,14 +12483,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.28.0",
-    "sha256": "3e4102d8606491f151e2fd6dc4772169f99866ea200b93f00f2b1da7c23baf55",
-    "size": 377902,
+    "version": "0.29.0",
+    "sha256": "cbdd8527943aa77f6fc4f357e4b7b1569d0b549a3ce33e375235bf729ec24e79",
+    "size": 384511,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.28.0",
+      "version": "0.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19730,8 +19730,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.88.0",
-    "sha256": "ef6272c8d286a9755d5b118350024ff5c3e6055a457cac6391e6288dac08ff35",
-    "size": 1727451,
+    "sha256": "fc3f985c155eb544c698a742847e5f0828e7dd9c9230bd5eb5d63fe26123b742",
+    "size": 1951444,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -26408,8 +26408,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.18.0",
-    "sha256": "4bb5988e7f3bcb5307a0a5e27c5e01a4a3f263c5dc9cc086a8c369ddaaedf603",
-    "size": 1376431,
+    "sha256": "fa371937e5dc24b90693be61bd68f2f6594b0b9f294a9eb4cbf8691941ba7da1",
+    "size": 1388917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -27750,8 +27750,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.34.0",
-    "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
-    "size": 828022,
+    "sha256": "c2a43da34330e4e8bd1bf192262b8b552c19fda460830923cb5a4578cb3d21b2",
+    "size": 1123529,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -29852,8 +29852,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.16.0",
-    "sha256": "4c0d4e4c4f5aa7a5be0dffa2842aa791171f7758a0b9cff5416dc55373e0e56f",
-    "size": 332437,
+    "sha256": "ad2f8cb022096d1873a18cfc674f1b1afe74373112944302338612c16a420dd8",
+    "size": 336132,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -29975,6 +29975,10 @@
               "startTime": {
                 "type": "string",
                 "description": "When the hour starts, as HH:MM on a 24-hour clock in the person's own time."
+              },
+              "once": {
+                "type": "boolean",
+                "description": "Leave it out when the same intention is planned within that hour already. A widget sends it, so a second press on its card plans nothing."
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -31078,8 +31082,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.25.0",
-    "sha256": "429f312f7ee91e4fe2a8fa97243579bdfdf6997d718f2b23865229b6f8acdf0a",
-    "size": 422076,
+    "sha256": "59d5910769e86316f31c6684f70ee69523a781292b6d290677ac8c0a466753fd",
+    "size": 427078,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -32016,14 +32020,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.25.0",
-    "sha256": "5ef9728e3d80c639660b88a34ae4b8662c5e92893d0a7c12ee1e472a5619867c",
-    "size": 334993,
+    "version": "0.26.0",
+    "sha256": "d4e5ef7e01e8271ad865a5d82733e4e0b86faa49f8f3fe6010258f748253269d",
+    "size": 341770,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -34998,8 +35002,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.30.1",
-    "sha256": "2f3cdb568fa934d48acf4384a944fd0c5a9a08e340cf2d324cb0cd0247345123",
-    "size": 401957,
+    "sha256": "fd0b3b9766af3923a35b1334388aaa453e30c0bebb12595cf73c034044933f1d",
+    "size": 404256,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -39023,8 +39027,8 @@
   {
     "packageId": "dev.mini.countdowns",
     "version": "0.1.0",
-    "sha256": "63dc551f7ada937f93665f51b0a22f350e6f363634b1defa35daddd118e2b58c",
-    "size": 268456,
+    "sha256": "28176f11ca451d40170bcd68c853cf669c639ccf8fab92317846a7789ef47815",
+    "size": 269764,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.countdowns",
@@ -39871,8 +39875,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.40.0",
-    "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
-    "size": 840752,
+    "sha256": "5daa88067155b10a09dd5542a586ff1db8046ff5363cabc2cd85d3a55276160b",
+    "size": 990438,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -40743,8 +40747,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.36.0",
-    "sha256": "a06364bab3f4595be6d6a2c3debbe6082002e67360ca3c52d2ba9a59e5e3ac95",
-    "size": 665890,
+    "sha256": "2e7d4f5ff4061a0771160dc2a55c204fbd5c15f11afe89f31b8e54196e8b70c1",
+    "size": 687195,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -41624,7 +41628,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done or moving it to another day"
+          "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done, moving it to another day or making a note of your week"
         },
         {
           "id": "activity.read",
@@ -41632,7 +41636,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead"
+          "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead, and Notes from Your week in review"
         }
       ],
       "widgets": [
@@ -41694,6 +41698,13 @@
           "type": "boolean",
           "title": "Labs: The week ahead",
           "description": "A card at the top of the Dashboard shows your week in one look: the rest of this week until Thursday noon, then the coming one. One sentence says what matters most, and each working day says how full it is with your meetings and planned time, and which of your Board tasks are due. It says when due work does not fit, by the task lengths you gave. Press a day to open it in Schedule, or a task to open it on Board. With Fit my tasks on in Schedule, one button finds time for what has none. Hide it until the next week with one press. It only reads. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsWeekreview",
+          "type": "boolean",
+          "title": "Labs: Your week in review",
+          "description": "From noon of your last working day until Monday noon, a card at the top of the Dashboard shows the week that ends: the Board tasks and to-dos you finished, what your meetings decided, the time you focused or logged in Capital, and what is still open. Untick a line to leave it out. Write it up in Notes makes one note of the lines you see, for you to edit and send; pressing again opens that note and never changes it. Copy puts the same on the clipboard. Only your own work, and nothing is sent to anyone. Hide it until the next week with one press. While it is open, The week ahead and Wrap up the day wait behind one button each. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -41768,8 +41779,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.21.0",
-    "sha256": "b9bff9ff1997f48c1ba2037f97d1a742f785b6ec39192faff8fa03b93ace91cd",
-    "size": 1523294,
+    "sha256": "7b524a48c04878a6e6328e55125c2dcc951b83754ec2314475260421988d5cfe",
+    "size": 1586252,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -43264,8 +43275,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.1",
-    "sha256": "07c70ee6295b38834cc154e19f4c76cbc55a2ce67a31c6cf5d14a80d64ce9a3c",
-    "size": 256713,
+    "sha256": "8fea67914b33003e925d8111e965374f36205a690240a3e5d86f28a7787f3605",
+    "size": 259908,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -43357,8 +43368,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.28.0",
-    "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
-    "size": 1555589,
+    "sha256": "88c9984df2d5ce2ef3fe1dfebc9e5f1e43976beb6fc9093ee5d015450c0ae88d",
+    "size": 1593864,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -47447,14 +47458,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.22.1",
-    "sha256": "39acc6243319ac22de0c53d8cc32f3c882306303db9d920c18a20154dba2493d",
-    "size": 355894,
+    "version": "0.23.0",
+    "sha256": "0ad7adad3fcaea50e0922c6d6b7c078a4d45c895d816df39ea24c6a1bc21af8a",
+    "size": 360983,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.22.1",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51406,6 +51417,15 @@
                 2,
                 6
               ],
+              "values": [
+                "12 reviews",
+                "8 reviews",
+                "3 reviews",
+                "5 reviews",
+                "14 reviews",
+                "2 reviews",
+                "6 reviews"
+              ],
               "today": 0
             },
             "items": [
@@ -51466,8 +51486,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.32.0",
-    "sha256": "1123074919bb295e3bf4117f7a8761463d11554211a4b4822b2820afde73afa6",
-    "size": 374324,
+    "sha256": "08b514f4cdba30924d0051f16814a8e4bb4d60a2d4b354e66bff1950a83d8ac7",
+    "size": 379651,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -53229,34 +53249,49 @@
             "dashboard"
           ],
           "preview": {
-            "kind": "progress",
+            "kind": "metric",
             "title": "Focus",
-            "subtitle": "12 min left",
-            "progress": {
-              "value": 13,
-              "max": 25,
-              "label": "12 min left"
+            "value": 50,
+            "unit": "min",
+            "caption": "focused today",
+            "days": {
+              "text": "4 h 40 min in 7 days, usually about 3 h 30 min",
+              "from": "2026-12-18",
+              "bars": [
+                50,
+                0,
+                25,
+                75,
+                25,
+                55,
+                50
+              ],
+              "values": [
+                "50 min",
+                "0 min",
+                "25 min",
+                "1 h 15 min",
+                "25 min",
+                "55 min",
+                "50 min"
+              ]
             },
             "actions": [
               {
-                "id": "focus.session.pause.v1",
-                "label": "Pause",
-                "icon": "pause"
+                "id": "focus.session.start.v1",
+                "label": "Start 25 min",
+                "icon": "play"
               },
               {
-                "id": "focus.session.extend.v1",
-                "label": "Add 5 min"
-              },
-              {
-                "id": "focus.session.complete.v1",
-                "label": "Finish"
+                "id": "focus.session.start.v1",
+                "label": "Start 50 min"
               }
             ],
             "glance": {
-              "text": "12 min left",
+              "text": "50 min today",
               "icon": "clock"
             },
-            "markdown": "Focus · 12m left"
+            "markdown": "Focus · Idle"
           },
           "privacy": "private",
           "options": [
@@ -53349,14 +53384,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.17.0",
-    "sha256": "0005d4f04f9169b4c66cd1161cfb94f91eb4c5ae71b2015c33589d7f1d7f7671",
-    "size": 320413,
+    "version": "0.18.0",
+    "sha256": "f6d07be324be147cb7deba95079ef57eabd5b62fdadbaf49bc3ba5af5d4db355",
+    "size": 325872,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55460,6 +55495,10 @@
                 "description": "How many more were done; below 0 takes some away",
                 "minimum": -9999,
                 "maximum": 9999
+              },
+              "skip": {
+                "type": "boolean",
+                "description": "With add: skip the day again as well, unless it is done. For taking back a tick on a skipped day."
               }
             }
           },
@@ -57286,8 +57325,8 @@
   {
     "packageId": "dev.mini.invoices",
     "version": "0.1.0",
-    "sha256": "03a83d4cfa0c81b46e30bfcef8ce983635202d2f46947d8a6bbe5664d051d1e4",
-    "size": 305657,
+    "sha256": "75156f8bde49506826b3e5f9694d703601b0b2cba3dbebecb8fba92307f8f854",
+    "size": 306960,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.invoices",
@@ -61358,8 +61397,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.4.0",
-    "sha256": "7b3015abbcccbb7de9f66852323dd0bc503037de947e699917068f1390120bde",
-    "size": 198088,
+    "sha256": "b28c47d22eaccf7af8a9c70674fb65c6bb52ce548c084de26b885e3b32e13f16",
+    "size": 282837,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -61449,14 +61488,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.10.0",
-    "sha256": "191286db88e971c517d20d9c8a75ea5ec6e19b2b4bdb5e7638c209b4fc846b45",
-    "size": 309232,
+    "version": "0.11.0",
+    "sha256": "29b366be4d5980602deb743d8f175670810a9cbd360d4d8a067c98b067eae21e",
+    "size": 315009,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65137,8 +65176,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.28.0",
-    "sha256": "52e2ccd8aa6de70ab114cd9fe6b3142c9690b159c5b8bf5366e3a32b45c502c2",
-    "size": 370755,
+    "sha256": "4664592183b8402160a5c5e46e06f0675172ac256e9ea2fe5eb0eef1e894f0a5",
+    "size": 557101,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -65773,8 +65812,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.71.0",
-    "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
-    "size": 1125877,
+    "sha256": "a48d277892ea58672f6f05c3b9d04aa7fee85c4d5588b86eaef11d2d45650fef",
+    "size": 1219217,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -70479,8 +70518,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.10.0",
-    "sha256": "3a8e2c72745196b28baa83707ca7595b51ab630635cf45292c6ede0e857df912",
-    "size": 381224,
+    "sha256": "2bd5bc678faec0778033c61d68cdecc4f719d7b09dff5862936a37e05af5636a",
+    "size": 387989,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -71854,8 +71893,8 @@
   {
     "packageId": "dev.mini.platform",
     "version": "1.43.0",
-    "sha256": "ab69625db0d933c29c4eb7257f70ce22847e6acdf4c2a9fa45adff926053626c",
-    "size": 118266,
+    "sha256": "1429f5271c001770c3aa9443ddfe5a4f2868a071b46cd2d04c58ebea35e83b9d",
+    "size": 131677,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
@@ -73691,6 +73730,13 @@
                 "maximum": 1440,
                 "description": "Counted from now, such as 10 for a timer. In place of at."
               },
+              "timer": {
+                "type": "integer",
+                "title": "A timer of this many minutes",
+                "minimum": 1,
+                "maximum": 1440,
+                "description": "It is a timer: it stands with the timers, can be paused, and runs from now, or until at."
+              },
               "every": {
                 "type": "string",
                 "title": "Again and again, every",
@@ -73865,6 +73911,15 @@
                     "type": "string"
                   }
                 }
+              },
+              "movedFrom": {
+                "type": "number"
+              },
+              "timer": {
+                "type": "integer"
+              },
+              "leftMs": {
+                "type": "number"
               }
             },
             "required": [
@@ -73878,7 +73933,7 @@
         {
           "id": "platform.reminder.list.v1",
           "title": "List reminders",
-          "description": "The reminders set with platform.reminder.set.v1, with when each next shows.",
+          "description": "The reminders and timers that are set, with when each next shows; came: those that have shown and that nobody has marked as done yet; and the stopwatch.",
           "input": {
             "type": "object",
             "properties": {},
@@ -73950,12 +74005,85 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "movedFrom": {
+                      "type": "number",
+                      "description": "This one time was moved: when it would have come."
+                    },
+                    "timer": {
+                      "type": "integer",
+                      "description": "A timer of this many minutes."
+                    },
+                    "leftMs": {
+                      "type": "number",
+                      "description": "What is left of a timer that is paused."
                     }
                   },
                   "required": [
                     "id",
                     "text"
                   ]
+                }
+              },
+              "later": {
+                "type": "object",
+                "description": "Minutes of the day that this evening and tomorrow morning mean, when the person set their own.",
+                "properties": {
+                  "evening": {
+                    "type": "number"
+                  },
+                  "morning": {
+                    "type": "number"
+                  }
+                }
+              },
+              "came": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "number"
+                    },
+                    "timer": {
+                      "type": "number"
+                    },
+                    "about": {
+                      "type": "object"
+                    }
+                  }
+                }
+              },
+              "stopwatch": {
+                "type": "object",
+                "properties": {
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "from": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "kept": {
+                    "type": "number"
+                  },
+                  "laps": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "set": {
+                    "type": "number"
+                  }
                 }
               }
             },
@@ -73970,6 +74098,21 @@
           "id": "platform.widget.reminders.v1",
           "title": "Reminders widget",
           "description": "The person's next reminders and timers, as the Reminders widget shows them.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.widget.timers.v1",
+          "title": "Timers widget",
+          "description": "The person's timers and stopwatch that run now, as the Timers widget shows them.",
           "input": {
             "type": "object",
             "properties": {},
@@ -74133,9 +74276,12 @@
           "output": {
             "type": "object",
             "properties": {
+              "removed": {
+                "type": "boolean"
+              },
               "undo": {
                 "type": "object",
-                "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+                "description": "The action that takes it back.",
                 "properties": {
                   "action": {
                     "type": "string"
@@ -74146,15 +74292,7 @@
                   "title": {
                     "type": "string"
                   }
-                },
-                "required": [
-                  "action",
-                  "input",
-                  "title"
-                ]
-              },
-              "removed": {
-                "type": "boolean"
+                }
               }
             },
             "required": [
@@ -74197,6 +74335,646 @@
             "required": [
               "shown"
             ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.reminder.add.v1",
+          "title": "Add a reminder from a typed line",
+          "description": "What the Reminders widget's box sends: the words, and the time that was read out of them. To set a reminder yourself use platform.reminder.set.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "when": {
+                "type": "object",
+                "description": "The first time (at, with its offset from UTC) and how it repeats: minutes for a timer, every, daily with days, or repeats with day.",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "maxLength": 35
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440
+                  },
+                  "every": {
+                    "type": "string",
+                    "maxLength": 6
+                  },
+                  "daily": {
+                    "type": "string",
+                    "maxLength": 5
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    }
+                  },
+                  "repeats": {
+                    "type": "string",
+                    "enum": [
+                      "month",
+                      "year"
+                    ]
+                  },
+                  "day": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31
+                  }
+                }
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "when": {
+                "type": "string"
+              },
+              "nextAt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "every": {
+                "type": "string"
+              },
+              "daily": {
+                "type": "string"
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "repeats": {
+                "type": "string"
+              },
+              "day": {
+                "type": "integer"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "about": {
+                "type": "object",
+                "properties": {
+                  "app": {
+                    "type": "string"
+                  },
+                  "view": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "type": "string"
+                  }
+                }
+              },
+              "movedFrom": {
+                "type": "number"
+              },
+              "timer": {
+                "type": "integer"
+              },
+              "leftMs": {
+                "type": "number"
+              },
+              "undo": {
+                "type": "object",
+                "description": "The action that takes it back.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id",
+              "text"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.reminder.done.v1",
+          "title": "Finish a reminder",
+          "description": "Marks one as done. One that has shown stops waiting, a one-time reminder is taken off, and one that repeats goes on to its next time, which is answered.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9._-]+$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "next": {
+                "type": "object",
+                "description": "When it comes next, unix ms.",
+                "properties": {
+                  "at": {
+                    "type": "number"
+                  }
+                }
+              },
+              "undo": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The action that takes it back.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "done"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.reminder.move.v1",
+          "title": "Put a reminder off",
+          "description": "Moves only this one time of a reminder: an hour from now, this evening, tomorrow morning, or on to its next time when it repeats. The times after it stay as they are.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9._-]+$"
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "hour",
+                  "evening",
+                  "morning",
+                  "next"
+                ],
+                "description": "hour: an hour from now; evening: this evening, 6 PM unless the person set another time; morning: tomorrow morning, 9 AM unless they set another time; next: skip this one."
+              }
+            },
+            "required": [
+              "id",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "next": {
+                "type": "object",
+                "description": "When it comes next, unix ms.",
+                "properties": {
+                  "at": {
+                    "type": "number"
+                  }
+                }
+              },
+              "undo": {
+                "type": "object",
+                "description": "The action that takes it back.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "next"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.reminder.restore.v1",
+          "title": "Put a reminder back",
+          "description": "Undo for the reminder and timer actions: puts back what one of them answered in undo. Not for making a reminder.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9._-]+$"
+              },
+              "kept": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "came": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "restored": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "restored"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.timer.start.v1",
+          "title": "Start a timer",
+          "description": "Starts a timer of so many minutes from now, with a name or without. Several can run at once. It counts down in the island and in the Timers widget, and says when its time is up.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "title": "What it is for",
+                "maxLength": 80
+              },
+              "minutes": {
+                "type": "integer",
+                "title": "Minutes",
+                "minimum": 1,
+                "maximum": 1440
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "when": {
+                "type": "string"
+              },
+              "nextAt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "every": {
+                "type": "string"
+              },
+              "daily": {
+                "type": "string"
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "repeats": {
+                "type": "string"
+              },
+              "day": {
+                "type": "integer"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "about": {
+                "type": "object",
+                "properties": {
+                  "app": {
+                    "type": "string"
+                  },
+                  "view": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "type": "string"
+                  }
+                }
+              },
+              "movedFrom": {
+                "type": "number"
+              },
+              "timer": {
+                "type": "integer"
+              },
+              "leftMs": {
+                "type": "number"
+              },
+              "undo": {
+                "type": "object",
+                "description": "The action that takes it back.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              },
+              "stopwatch": {
+                "type": "object",
+                "properties": {
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "from": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "kept": {
+                    "type": "number"
+                  },
+                  "laps": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "set": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.timer.change.v1",
+          "title": "Pause a timer or give it more time",
+          "description": "Changes one timer that platform.reminder.list.v1 lists: pause, resume, add minutes, or start it again. platform.reminder.remove.v1 stops it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9._-]+$"
+              },
+              "do": {
+                "type": "string",
+                "enum": [
+                  "pause",
+                  "resume",
+                  "add",
+                  "again"
+                ]
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440,
+                "description": "With add. One minute without it."
+              }
+            },
+            "required": [
+              "id",
+              "do"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "when": {
+                "type": "string"
+              },
+              "nextAt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "every": {
+                "type": "string"
+              },
+              "daily": {
+                "type": "string"
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "repeats": {
+                "type": "string"
+              },
+              "day": {
+                "type": "integer"
+              },
+              "timeZone": {
+                "type": "string"
+              },
+              "about": {
+                "type": "object",
+                "properties": {
+                  "app": {
+                    "type": "string"
+                  },
+                  "view": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "type": "string"
+                  }
+                }
+              },
+              "movedFrom": {
+                "type": "number"
+              },
+              "timer": {
+                "type": "integer"
+              },
+              "leftMs": {
+                "type": "number"
+              },
+              "undo": {
+                "type": "object",
+                "description": "The action that takes it back.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "platform.stopwatch.set.v1",
+          "title": "Start, pause or stop the stopwatch",
+          "description": "There is one stopwatch, which counts up in the island. start also goes on after a pause; lap keeps the time so far; stop ends it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "do": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "pause",
+                  "lap",
+                  "stop"
+                ]
+              },
+              "state": {
+                "type": "object",
+                "description": "Mini's own window sends its copy of the stopwatch here. The newer one counts."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "boolean"
+              },
+              "from": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "kept": {
+                "type": "number"
+              },
+              "laps": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "set": {
+                "type": "number"
+              }
+            }
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -80727,6 +81505,22 @@
           }
         }
       ],
+      "settings": [
+        {
+          "key": "reminderEvening",
+          "type": "string",
+          "title": "This evening means",
+          "description": "When a reminder comes that you put off until this evening. On a 24-hour clock, from noon on, like 18:00.",
+          "default": "18:00"
+        },
+        {
+          "key": "reminderMorning",
+          "type": "string",
+          "title": "Tomorrow morning means",
+          "description": "When a reminder comes that you put off until tomorrow morning. On a 24-hour clock, before noon, like 09:00.",
+          "default": "09:00"
+        }
+      ],
       "capabilities": [
         {
           "id": "net.fetch",
@@ -80814,7 +81608,7 @@
         {
           "id": "reminders",
           "title": "Reminders",
-          "description": "Your next reminders and timers. Tick one off, or start a timer of 5, 15 or 25 minutes.",
+          "description": "What to remember next and how long until then. Tick it off, put it off, or type a new one with its time.",
           "action": "platform.widget.reminders.v1",
           "sizes": [
             "s",
@@ -80827,6 +81621,10 @@
             "type": "object",
             "properties": {}
           },
+          "needs": [
+            "schedule",
+            "storage.kv"
+          ],
           "placements": [
             "sidebar",
             "menubar",
@@ -80836,29 +81634,148 @@
           "preview": {
             "kind": "list",
             "title": "Reminders",
-            "value": 3,
+            "updatedAt": 1766570400000,
+            "value": 4,
             "subtitle": "reminders",
             "items": [
               {
                 "id": "p1",
-                "title": "Tea",
-                "icon": "clock"
+                "title": "Take the bread out",
+                "icon": "bell",
+                "badge": "25 min",
+                "endsAt": 1766571900000,
+                "action": {
+                  "id": "platform.reminder.done.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "p1"
+                  }
+                }
               },
               {
                 "id": "p2",
                 "title": "Call mum",
-                "icon": "clock"
+                "icon": "bell",
+                "badge": "3 h 10 min",
+                "endsAt": 1766581800000,
+                "action": {
+                  "id": "platform.reminder.done.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "p2"
+                  }
+                }
               },
               {
                 "id": "p3",
-                "title": "Drink water",
-                "subtitle": "Every 2 hours",
-                "icon": "refresh"
+                "title": "Water plants",
+                "subtitle": "Every Thursday",
+                "icon": "refresh",
+                "badge": "3 days",
+                "endsAt": 1766829600000,
+                "action": {
+                  "id": "platform.reminder.done.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "p3"
+                  }
+                }
+              },
+              {
+                "id": "p4",
+                "title": "Pay rent",
+                "subtitle": "Every month",
+                "icon": "refresh",
+                "badge": "8 days",
+                "endsAt": 1767261600000,
+                "action": {
+                  "id": "platform.reminder.done.v1",
+                  "label": "Done",
+                  "icon": "check",
+                  "input": {
+                    "id": "p4"
+                  }
+                }
               }
             ],
             "glance": {
-              "text": "3 reminders",
+              "text": "Next in 25 min",
               "icon": "bell"
+            }
+          }
+        },
+        {
+          "id": "timers",
+          "title": "Timers",
+          "description": "The timers and the stopwatch that run now, the same as in the island. Pause one, add a minute, or start another.",
+          "action": "platform.widget.timers.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 60,
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "needs": [
+            "schedule",
+            "storage.kv"
+          ],
+          "placements": [
+            "sidebar",
+            "menubar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "preview": {
+            "kind": "list",
+            "title": "Timers",
+            "updatedAt": 1766570400000,
+            "value": 2,
+            "subtitle": "timers",
+            "items": [
+              {
+                "id": "p1",
+                "title": "Pasta",
+                "icon": "clock",
+                "badge": "4 min",
+                "endsAt": 1766570640000,
+                "action": {
+                  "id": "platform.timer.change.v1",
+                  "label": "Pause",
+                  "icon": "pause",
+                  "input": {
+                    "id": "p1",
+                    "do": "pause"
+                  }
+                }
+              },
+              {
+                "id": "p2",
+                "title": "Tea",
+                "icon": "clock",
+                "badge": "2 min left",
+                "subtitle": "Paused",
+                "action": {
+                  "id": "platform.timer.change.v1",
+                  "label": "Resume",
+                  "icon": "play",
+                  "input": {
+                    "id": "p2",
+                    "do": "resume"
+                  }
+                }
+              }
+            ],
+            "glance": {
+              "text": "4 min left",
+              "icon": "clock"
             }
           }
         },
@@ -80970,8 +81887,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.34.0",
-    "sha256": "30f7e123ad6a31b02eea83b572affdad20f0447aad56e7c2b470190375969713",
-    "size": 882971,
+    "sha256": "7d9458d290aca814a1aeb79b86d5aa3569b3d4deb8c6988dd59a72dd15b60846",
+    "size": 1091537,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -81599,7 +82516,9 @@
           "preview": {
             "kind": "list",
             "title": "Organisation",
-            "subtitle": "Acme · Admin",
+            "value": 6,
+            "unit": "to review",
+            "subtitle": "to review",
             "items": [
               {
                 "title": "Members",
@@ -81671,7 +82590,7 @@
               }
             ],
             "footer": {
-              "text": "Open the Portal",
+              "text": "Open the Portal · Acme",
               "open": {
                 "app": "dev.mini.portal",
                 "view": "main"
@@ -81792,8 +82711,8 @@
   {
     "packageId": "dev.mini.qrcodes",
     "version": "0.1.0",
-    "sha256": "f2dc8f81e336789af1a99f730728c6579c974f17e259f460b6584965aeeaec73",
-    "size": 268566,
+    "sha256": "a4709cc98440355fe79810947ad3fcdca32fff0cfee8380ceb7b7056bcf374ab",
+    "size": 269869,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.qrcodes",
@@ -82454,8 +83373,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.25.0",
-    "sha256": "98d2c33239009ca2cd5d3df670d7b016cf1abd8cf6f4bcc4d400aa103bca1ac1",
-    "size": 1226585,
+    "sha256": "28a19329eac636f0683d29b857c24356929b65a7cd07e6b0582604ac687a83df",
+    "size": 1507051,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -83973,8 +84892,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.34.2",
-    "sha256": "3de00bec8c35e8ef208b5532b5c2986913e9da6ae20e099e295ce6723416dd30",
-    "size": 674259,
+    "sha256": "64514cb4a4aaffd2a03d214d73e2bb68015ad33bd4f29add9f4679155125c7ab",
+    "size": 683397,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -84327,6 +85246,10 @@
               "inputs": {
                 "type": "object",
                 "description": "Input values by name"
+              },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
               },
               "alone": {
                 "type": "boolean",
@@ -86312,6 +87235,10 @@
               "id": {
                 "type": "string"
               },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
+              },
               "alone": {
                 "type": "boolean",
                 "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
@@ -87506,8 +88433,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.28.0",
-    "sha256": "2f5dab2f5becbc70216acf57dabde75fc7cb69e747030683ba4af432aa54f166",
-    "size": 386102,
+    "sha256": "331e528abae240b49f811da07d8aa2299e2621878b521cece0f09dd198302a9b",
+    "size": 559276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -87517,7 +88444,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
+      "description": "Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -87795,7 +88722,7 @@
           "key": "followActiveByDefault",
           "type": "boolean",
           "title": "Follow active app automatically",
-          "description": "Remote's Touch Bar shows the app you are using. Turn off to keep it on the app you chose last.",
+          "description": "Remote shows the app you are using. Turn off to keep it on the app you chose last.",
           "default": true
         },
         {
@@ -87851,8 +88778,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.81.0",
-    "sha256": "9f9c0d3be876fdc781ddd813c8f6a8c0fc9f3d7fbc97b384771e5feeb057d1e8",
-    "size": 582976,
+    "sha256": "ee39338a33489b1ec1dda57efd590d9fb70a5585a4f69c92716e55f889c9d8af",
+    "size": 662742,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -91461,14 +92388,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.21.0",
-    "sha256": "856334edf8ec395b84ebd52cf617f0152f4d0d1020c7ed6eb0a9337030010f0c",
-    "size": 395383,
+    "version": "0.22.0",
+    "sha256": "19abb160dafd14225cf999d1e0aadd9757031673484c431b4210d1c7ce6fd7a3",
+    "size": 401990,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -98747,14 +99674,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.7.0",
-    "sha256": "0f1796d85f181fce3d070a26eb88191e2949c7a7b87122e6f662a9a70330b8b9",
-    "size": 312078,
+    "version": "0.8.0",
+    "sha256": "251baf2767a4bf271d479439492bf7665d3b844093f409888426b738492e5a7b",
+    "size": 326557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -100526,15 +101453,15 @@
         },
         {
           "id": "spending.import.preview.v1",
-          "title": "Check a CSV file before importing",
-          "description": "Says what importing a CSV file would add, which rows are already here and which are left out and why. Changes nothing.",
+          "title": "Check a file before importing",
+          "description": "Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. Changes nothing.",
           "input": {
             "type": "object",
             "properties": {
               "text": {
                 "type": "string",
-                "maxLength": 1000000,
-                "description": "The content of the CSV file."
+                "maxLength": 3000000,
+                "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
               },
               "dayFirst": {
                 "type": "boolean",
@@ -100543,11 +101470,53 @@
               "spentHasMinus": {
                 "type": "boolean",
                 "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "The file's name, to show the person."
+              },
+              "theirCategories": {
+                "type": "boolean",
+                "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+              },
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 3000000,
+                      "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                    },
+                    "dayFirst": {
+                      "type": "boolean",
+                      "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                    },
+                    "spentHasMinus": {
+                      "type": "boolean",
+                      "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The file's name, to show the person."
+                    },
+                    "theirCategories": {
+                      "type": "boolean",
+                      "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
               }
-            },
-            "required": [
-              "text"
-            ]
+            }
           },
           "output": {
             "type": "object",
@@ -100582,6 +101551,9 @@
                       "type": "string"
                     },
                     "text": {
+                      "type": "string"
+                    },
+                    "file": {
                       "type": "string"
                     }
                   },
@@ -100668,6 +101640,64 @@
               },
               "signsMixed": {
                 "type": "boolean"
+              },
+              "noRoom": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "hasTheirCategories": {
+                "type": "boolean"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "The app it came from, like YNAB, when that is known."
+                    },
+                    "rows": {
+                      "type": "integer"
+                    },
+                    "dayFirst": {
+                      "type": "boolean"
+                    },
+                    "dayExample": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "date": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "spentHasMinus": {
+                      "type": "boolean"
+                    },
+                    "signsMixed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "rows",
+                    "dayFirst",
+                    "dayExample",
+                    "spentHasMinus",
+                    "signsMixed"
+                  ]
+                }
               }
             },
             "required": [
@@ -100682,7 +101712,10 @@
               "dayFirst",
               "dayExample",
               "spentHasMinus",
-              "signsMixed"
+              "signsMixed",
+              "noRoom",
+              "hasTheirCategories",
+              "files"
             ]
           },
           "sideEffect": "none",
@@ -100690,15 +101723,15 @@
         },
         {
           "id": "spending.import.v1",
-          "title": "Import a CSV file",
-          "description": "Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
+          "title": "Import a file",
+          "description": "Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
           "input": {
             "type": "object",
             "properties": {
               "text": {
                 "type": "string",
-                "maxLength": 1000000,
-                "description": "The content of the CSV file."
+                "maxLength": 3000000,
+                "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
               },
               "dayFirst": {
                 "type": "boolean",
@@ -100712,11 +101745,48 @@
                 "type": "string",
                 "maxLength": 200,
                 "description": "The file's name, to show the person."
+              },
+              "theirCategories": {
+                "type": "boolean",
+                "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+              },
+              "files": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 3000000,
+                      "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                    },
+                    "dayFirst": {
+                      "type": "boolean",
+                      "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                    },
+                    "spentHasMinus": {
+                      "type": "boolean",
+                      "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The file's name, to show the person."
+                    },
+                    "theirCategories": {
+                      "type": "boolean",
+                      "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ]
+                }
               }
-            },
-            "required": [
-              "text"
-            ]
+            }
           },
           "output": {
             "type": "object",
@@ -101000,6 +102070,39 @@
                 0,
                 0
               ],
+              "values": [
+                "$380",
+                "$12",
+                "$0",
+                "$64",
+                "$28",
+                "$0",
+                "$9",
+                "$41",
+                "$0",
+                "$72",
+                "$35",
+                "$18",
+                "$0",
+                "$22",
+                "$96",
+                "$0",
+                "$54",
+                "$31",
+                "$8",
+                "$0",
+                "$120",
+                "$45",
+                "$62",
+                "$143",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ],
               "today": 23
             },
             "footer": {
@@ -101025,8 +102128,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.5.0",
-    "sha256": "a1c7d61cd4e042708ea3f9a656da8fb4c09e2f8127a054cc88e1df9291e884fc",
-    "size": 259484,
+    "sha256": "15a6f59d91a6e0c804df63b554479ea6230c12fd674af893c90cba1563cd2315",
+    "size": 334901,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -101497,8 +102600,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.14.0",
-    "sha256": "ca29228bc0c456ab69baffd0e045670ede6662f825004e95c216b195022d1962",
-    "size": 596185,
+    "sha256": "47728b20ef069643828da2a923786a05275d5ade0e3563babedfd14f52d8f587",
+    "size": 600025,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -102092,6 +103195,10 @@
                 "type": "string",
                 "description": "Where the table is, or nothing when it could not be made"
               },
+              "why": {
+                "type": "string",
+                "description": "Why it could not be made, as one word. noFolder: the workspace has no folder yet"
+              },
               "words": {
                 "type": "string"
               }
@@ -102123,6 +103230,10 @@
                 "items": {
                   "type": "object"
                 }
+              },
+              "why": {
+                "type": "string",
+                "description": "noFolder: the workspace has no folder, so there are none"
               }
             },
             "required": [
@@ -102396,14 +103507,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.48.0",
-    "sha256": "beeb71286a65c92e30f8201b8e64cd1ae80a201c25045fd95137fe38b9d16cdb",
-    "size": 890138,
+    "version": "1.49.0",
+    "sha256": "25824d210342736a1f6fcb71b1856cac84e42880b6c7780d832d52f9ea143a89",
+    "size": 928498,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.48.0",
+      "version": "1.49.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -104864,6 +105975,13 @@
           "default": false
         },
         {
+          "key": "labsTaskLine",
+          "type": "boolean",
+          "title": "Labs: One line as a task",
+          "description": "Type a new task the way you would say it, such as “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha”. What the end of the line plainly says shows as chips under the box: who has it, when it is due, and a time for it. Take a chip off and its words stay in the title. Enter adds the task with the rest, and puts the time on your Schedule, where only you see it. A time that is taken is said before you press Enter, with the next open one, and one Undo takes both back. Dates that could be two days and names nobody here has stay in the title. English words are read, on this device and with no AI model. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsComesRound",
           "type": "boolean",
           "title": "Labs: Tasks that come round",
@@ -104975,7 +106093,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, say when a task you finish still has time there and free it when you press for it, list your next meetings and put a task on the list of the one you pick, in your notes or, when you choose it, the one everyone in the meeting sees, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy and the hours you work to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task, and ask Schedule when a meeting linked to a task is"
+          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, say when a task you finish still has time there and free it when you press for it, list your next meetings and put a task on the list of the one you pick, in your notes or, when you choose it, the one everyone in the meeting sees, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy and the hours you work to say what fits today or whether a time you type for a new task is taken, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task, and ask Schedule when a meeting linked to a task is"
         },
         {
           "id": "portal.api",
@@ -105021,8 +106139,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.37.0",
-    "sha256": "99af08c03c56a86c3928d568312379d84b8e96864564c20c50789d348b8725be",
-    "size": 899251,
+    "sha256": "07d08808d5326ee148402569a583bc026f5a3ed147422dc0bf7e52625fa9e08b",
+    "size": 937268,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -106710,8 +107828,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.4.0",
-    "sha256": "8ddca971c694e67bac4ee3c2766eacbecf46e456245c6b10ee57775a3bde0e0f",
-    "size": 293445,
+    "sha256": "ff687006d8246d6a6dea2af091f40e672e91c502c301fc762846f072409a94b1",
+    "size": 358346,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -107235,8 +108353,8 @@
   {
     "packageId": "dev.mini.texttools",
     "version": "0.1.0",
-    "sha256": "ceb5c6cc36b03bb6deb321aa0fff70f33f92fbe4a3257ac0d15ea929b57fb82b",
-    "size": 268987,
+    "sha256": "faa451111afb3f70d2c37edd15f40fdd5f9033a9acc5d8c0fd3c9874a6696285",
+    "size": 270292,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.texttools",
@@ -107850,8 +108968,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.27.3",
-    "sha256": "2e320f3abe4c24f0815134467c4473e522821788538344df5e7de60501c0a76d",
-    "size": 430249,
+    "sha256": "b666c2b942f6ac7029af8974b7ac827dd4d06086912f8e8f87075089f8923123",
+    "size": 431806,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -113086,8 +114204,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.12.0",
-    "sha256": "e09d0dfdb4eaef2223b6173583c815eb7e950092836fab229d9eec337f1a48ca",
-    "size": 234125,
+    "sha256": "e71f0c72fbdeb9af3d92d663df1d95f2448bde25e9ba00d4e4032de6b42ac74d",
+    "size": 305189,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -113257,8 +114375,8 @@
   {
     "packageId": "dev.mini.vehicles",
     "version": "0.1.0",
-    "sha256": "e5a8a681078ea22092eb0310752cd5e6a819cf5ba2c716a7c597e345e5cac2ea",
-    "size": 279648,
+    "sha256": "1126ac9a198e209533ba2e639331310ef0f1e1f45f87816e000b09e005ea3111",
+    "size": 280947,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vehicles",
@@ -114251,8 +115369,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.23.0",
-    "sha256": "ce5b95befcd7e1226f8df6644ed28fd1773941bb1feb5c3facc3cc4841adfa11",
-    "size": 329523,
+    "sha256": "c5dce0916fa13f7ecd4b040e61967da740c29cfc0989c6e9a8c4a537afcfffc6",
+    "size": 515206,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -114558,6 +115676,10 @@
             "properties": {
               "changed": {
                 "type": "boolean"
+              },
+              "undo": {
+                "type": "null",
+                "description": "Nothing changed, so there is nothing to take back."
               }
             }
           },
@@ -115047,8 +116169,8 @@
   {
     "packageId": "dev.mini.watchread",
     "version": "0.1.1",
-    "sha256": "988624c5da1ea94baf938872d1d278fcb8e16fcac56f50b9ee0cc4b44e29553d",
-    "size": 294614,
+    "sha256": "2752d1a216e32facb6def9bb855e2ee2e47ecad7b680aebd290ec738a284a080",
+    "size": 296015,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.watchread",
@@ -117128,8 +118250,8 @@
   {
     "packageId": "dev.mini.workouts",
     "version": "0.1.0",
-    "sha256": "4c7eb16652fbaec6ca03c66160f6cc0400e2d5128fec7bd3c7afc98e0dce457e",
-    "size": 306190,
+    "sha256": "64a27bf7601de103c728f5996c77aefff852ce0ba039a54c5230688f98dce06b",
+    "size": 307963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.workouts",
