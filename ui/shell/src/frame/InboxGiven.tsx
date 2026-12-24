@@ -10,6 +10,7 @@ import { askedView, type AskedQuestion, type AskedView } from "../state/inboxAsk
 import { inboxGiven, inboxGivenMore, wireGiven } from "../state/inboxGiven";
 import { givenNote, givenOrder, givenTitle, givenView, type GivenTask, type GivenView } from "../state/inboxGivenLogic";
 import { targetOf } from "../state/inboxLogic";
+import { noteWords } from "../state/itemDiscussions";
 import { contexts, openView } from "../state/store";
 import { Box } from "./InboxAnswer";
 import { showFold } from "./inboxFold";
@@ -24,7 +25,7 @@ export function GivenGroup() {
       <p class="inbox-aside-note">{givenNote(tasks, asked.length, looks)}{inboxGivenMore.value ? ` ${asked.length || looks ? "The tasks are" : "These are"} the ${tasks} you gave last; older ones are on their boards.` : ""}</p>
       <ul class="inbox-list" aria-label="Waiting on others">
         {rows.map(({ t, v }) => <Row key={v.key} t={t} v={v} />)}
-        {asked.map((a) => <Asked key={a.item.key} a={a} v={askedView(contexts.value, a, readerOf(a.item.account) ?? "", now)} />)}
+        {asked.map((a) => <Asked key={a.item.key} a={a} v={askedView(contexts.value, a, readerOf(a.item.account) ?? "", now, noteWords)} />)}
       </ul>
     </Disclosure>
   );
