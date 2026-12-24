@@ -68,7 +68,7 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
             ) : (
               <div class="pp-acts">
                 {(e.kind === "said" ? [
-                  e.take && ["take", "I have this"], e.reply && ["look", "Reply"], e.read && ["later", "Mark read"],
+                  e.back && ["back", "Give back"], e.take && ["take", e.back ? "I still have this" : "I have this"], e.good && ["good", "Looks good"], e.nod && ["nod", e.nod], e.reply && ["look", "Reply"], e.read && ["later", "Mark read"],
                 ] : [
                   e.reply && ["reply", "On it"], ["open", e.kind === "join" ? "Join on computer" : "Open on computer"], ["later", "Not now"],
                 ]).map((b) => b && (

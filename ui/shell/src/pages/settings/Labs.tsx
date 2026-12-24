@@ -8,10 +8,11 @@ import { Button, Chip, EmptyPanel, Field, Icon, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, appLabOn, labById, labCameOn, labNeeds, labOn, labPlaceOf, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
-import { LAB_SETS, findsSet, type LabSetInfo } from "../../state/labSets";
+import { findsSet, setsFor, type LabSetInfo } from "../../state/labSets";
 import { labShelves } from "../../state/labShelves";
 import { labShort } from "../../state/labShort";
 import { apps, boot, readSetting } from "../../state/store";
+import { sharedPlace } from "../../state/teamSize";
 import { offerFor, recentUpdates, refreshUpdates, startUpdate, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
@@ -359,7 +360,8 @@ export function Labs(props: PageProps) {
       flip={flipAll} was={(l) => (l.comesWith && !load.data?.own.has(l.id) ? null : isOn(l))} toast={props.toast} row={(l) => row(l, true)} />
   );
   // A set shows under the find field when its name is typed, over the switches that match.
-  const setsFound = LAB_SETS.filter((s) => findsSet(s, q));
+  const sets = setsFor(!!sharedPlace.value);
+  const setsFound = sets.filter((s) => findsSet(s, q));
   const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once.">{list.map(labSet)}</SettingGroup>;
 
   const finding = !!q.trim() || !!onlyOn || onlyNew;
@@ -389,7 +391,7 @@ export function Labs(props: PageProps) {
       ) : (
         <>
           {tryFirst.length > 0 && <SettingGroup title="Good ones to try first" sub="Easy to see at work, and easy to turn off again.">{tryFirst.map((l) => row(l, true))}</SettingGroup>}
-          {setsHere(LAB_SETS)}
+          {setsHere(sets)}
           {turnedOn.length > 0 && (
             <SettingGroup id="labs-on" title="Turned on">
               <LongList rows={turnedOn} idOf={(l) => l.id} words={(l) => l.name} noun={["switch", "switches"]} find={false}>{(l) => row(l, true)}</LongList>

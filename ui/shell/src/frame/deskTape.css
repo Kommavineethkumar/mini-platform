@@ -1,6 +1,6 @@
 /* Desk Tape (Labs): the desk diagram, Rewind the desk (frame/DeskTape.tsx) and the panes-as-a-diagram preview. The dialog
    itself wears shareLayout.css. A blank pane is hatched: it stood there, and nothing about it is on the tape. */
-.dt-dialog { width: min(560px, calc(100vw - 32px)); }
+.dt-dialog { width: min(560px, calc(100vw - 34px - 2 * var(--sp-4))); }
 .dt-stage { display: flex; flex-direction: column; gap: var(--sp-15); }
 .dt-when { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .dt-ft { flex-wrap: wrap; }

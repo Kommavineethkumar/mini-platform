@@ -1,10 +1,11 @@
 // What another app hands over with "Make a flashcard" (`share.text`, docs/CONTRACT.md § 3.8): words selected on a page or in a note.
 // They are a stranger's text: cut to size, put into the form, and nothing is added until the person says so. Pure.
 import { tidy } from "./decks";
+import { pageFrom, type WebPage } from "./page";
 import { parseList } from "./paste";
 
 /** A text that reads as a list of cards, or the words for the back of one card. */
-export type Sent = { list: string } | { back: string };
+export type Sent = { list: string } | { back: string; /** Where it was read. */ page?: WebPage };
 
 const LIST_MAX = 100_000;
 /** More than a card holds, so that the person can choose the part to keep. */
@@ -24,5 +25,6 @@ export function readSent(params: Record<string, unknown>): Sent | null {
   // A quote from a note or a page keeps its marks: they are not part of the card.
   const text = tidy(words.slice(0, LIST_MAX).replace(/^[^\S\n]*>[^\S\n]?/gm, ""));
   if (!text) return null;
-  return isList(text) ? { list: text } : { back: text.slice(0, BACK_MAX) };
+  const page = pageFrom(params.data);
+  return isList(text) ? { list: text } : { back: text.slice(0, BACK_MAX), ...(page ? { page } : {}) };
 }

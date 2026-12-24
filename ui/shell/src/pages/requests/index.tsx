@@ -157,7 +157,8 @@ export function RequestsPage(props: PageProps) {
   useBump(count, pending.length);
   // With many askers the filters take a few rows and scroll, so the requests themselves stay in sight.
   const filterBox = useRef<HTMLDivElement>(null);
-  useScrollEdges(filterBox, `${chips.length}:${showList}`);
+  // On a phone they are one line that scrolls sideways: a chip there is as wide as the page, so rows of them hid the requests.
+  useScrollEdges(filterBox, `${chips.length}:${showList}:${narrow}`, narrow ? "x" : "y");
   const stainOn = stainLabOn.value;
   const words = (r: ApprovalRequest) => rowWords(r, names, now, stainOn);
 
@@ -181,7 +182,7 @@ export function RequestsPage(props: PageProps) {
             <span style={{ flex: 1 }} />
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); letGo(); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
-          {chips.length > 0 && <div ref={filterBox} class="rq-filters mini-scroll-fade" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-2)", marginTop: "calc(-1 * var(--sp-1))", flex: "none", maxHeight: "calc(4.5 * (var(--hit) + var(--sp-1)))", overflowY: "auto" }}>
+          {chips.length > 0 && <div ref={filterBox} class={`rq-filters mini-scroll-fade${narrow ? " rq-one-line" : ""}`} style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-2)", marginTop: "calc(-1 * var(--sp-1))", flex: "none", ...(narrow ? {} : { maxHeight: "calc(4.5 * (var(--hit) + var(--sp-1)))", overflowY: "auto" }) }}>
             <ChipGroup label="Filter requests">
               <Chip pressed={!filtered} onClick={() => setFilter({})}>All</Chip>
               {chips.map((c) => <Chip key={`${c.kind}:${c.key}`} pressed={filter[c.kind] === c.key} count={c.count}
@@ -319,6 +320,9 @@ function checkLook(ok: boolean | "warn"): { icon: string; ink: string; word: str
   return { icon: "x", ink: "var(--danger-ink)", word: "Failed" };
 }
 
+/** The rows `detailView` makes of a question's own fields (prompt, choices, allowText, waitFor). */
+const QUESTION_ROWS: ReadonlySet<string> = new Set(["Prompt", "Choices", "Allow text", "Wait for"]);
+
 /** The plain name of what a request is about: the action's title in its app, or the permission's as an install review says it. */
 function exactTitle(r: ApprovalRequest): string | undefined {
   if (r.capability) { const t = capabilityInfo(r.capability).title; return t && t !== r.capability ? t : undefined; }
@@ -337,7 +341,8 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
   const ask = installAsk(r.kind, detailShown);
   const dv = detailView(detailShown);
   const split = splitDetailRows(dv.rows, detailShown);
-  const plain = split.plain, technical = [...split.technical, ...(dv.tech ?? [])];
+  // A question's own fields are its form below, not rows of raw keys and ids over it.
+  const plain = r.kind === "question" ? split.plain.filter(([k]) => !QUESTION_ROWS.has(k)) : split.plain, technical = [...split.technical, ...(dv.tech ?? [])];
   const nodes = chain(r, names, undefined, exactTitle);
   // A call that is asked every time: what it does is on the host's card, and one yes covers one run.
   const facts = useMemo(() => { const c = cardFor(r); return c.facts ? c : undefined; }, [r]);
@@ -407,10 +412,13 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
             <h2 class="t-title" style={{ margin: 0 }}>{summaryShown(r)}</h2>
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {dayHeading(r.createdAt, now) === "Today" ? clock(r.createdAt) : `${dayHeading(r.createdAt, now)} at ${clock(r.createdAt)}`}</div>
           </div>
+          {/* The two pills go together: on a phone one stayed by the title while the other wrapped under it. */}
+          <span class="rq-pills">
           <Pill kind={risk.pill}>{risk.label} risk</Pill>
           {r.status === "pending"
             ? <Pill kind={r.expiresAt > now ? "warn" : "neutral"} icon="clock"><time class="num" dateTime={new Date(r.expiresAt).toISOString()}>{formatCountdown(r.expiresAt, now)}</time></Pill>
             : <Pill kind={st.kind}>{st.text}</Pill>}
+          </span>
         </div>
 
         <div role="group" aria-label="Who is asking" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
@@ -425,11 +433,11 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
           ))}
         </div>
 
-        <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-          <h3 class="cap" style={{ margin: 0 }}>{r.status === "pending" ? "What happens if you allow" : "What was asked"}</h3>
-          {facts?.facts ? <CardFacts card={facts} /> : ask ? <InstallAskLines ask={ask} /> : dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
+        {(!q || r.status !== "pending" || !canDecide || !!facts?.facts || !!dv.text || plain.length + technical.length > 0) && <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+          <h3 class="cap" style={{ margin: 0 }}>{r.status === "pending" && !q ? "What happens if you allow" : "What was asked"}</h3>
+          {facts?.facts ? <CardFacts card={facts} /> : ask ? <InstallAskLines ask={ask} /> : (dv.text || (q && !(r.status === "pending" && canDecide))) && <div style={{ fontSize: "var(--fs-body)", overflowWrap: "anywhere" }}>{dv.text || (q && questionShown(q).prompt)}</div>}
           {!ask && !facts?.facts && plain.length > 0 && <Facts rows={plain.map(detailRow)} />}
-          {!ask && !facts?.facts && !dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.summary ? `It wants to: ${r.summary.replace(/[.\s]+$/, "")}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
+          {!ask && !facts?.facts && !dv.text && !q && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.summary ? `It wants to: ${r.summary.replace(/[.\s]+$/, "")}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
           {!ask && technical.length > 0 && (
             <details class="req-tech tech-disc">
               <summary>Technical details</summary>
@@ -437,7 +445,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
             </details>
           )}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
-        </div>
+        </div>}
 
         {/* Labs Stain (round one hundred and nineteen): where the Agent had put this request's marked values, with an Open each. */}
         <RequestStainPlaces r={r} on={stainLabOn.value} />

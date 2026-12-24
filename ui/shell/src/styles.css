@@ -84,6 +84,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead .ph-state[data-kind="needs"] { color: var(--agent-ink); }
 .phead .sub::before { content: "·"; margin-right: var(--sp-15); color: var(--faint); }
 .tb-view { display: flex; align-items: center; gap: var(--sp-1); }
+/* A link drawn as a button (the update sheet, Settings › About) reads as the buttons beside it, not as a link inside a button. */
+a.btn { text-decoration: none; }
 /* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
 .tb-layouts { display: flex; align-items: center; gap: var(--sp-1); }
 .tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
@@ -131,15 +133,18 @@ button { -webkit-tap-highlight-color: transparent; }
   .island .isl-act { display: none; }
 }
 /* With no sidebar and no title beside it, it is centred between the buttons, not in the window: at the window's middle it lay over the
-   bell on a phone, and on a tablet the row of buttons left it room for its last word only ("Review"). */
+   bell on a phone, and on a tablet the row of buttons left it room for its last word only ("Review"). With the Browser's bar on the
+   left it stays in the middle: from the edge it lay over Back, Reload and the address. */
 @media (max-width: 900px) {
-  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
-  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
 }
 .island-wrap { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: var(--r-pill); transition: box-shadow var(--dur-fast) var(--ease); }
 /* The shell's own pill keeps to the free middle of the band (--tb-room-w, frame/TopBand.tsx): in a narrow window a long
    title is cut short instead of the pill covering the sidebar button and the bell. Never below a readable 120 px. */
 .island-wrap[data-presenter="builtin"] { max-width: max(120px, var(--tb-room-w, 100vw)); }
+/* Beside the Browser's address it says less, so that the address says more than its first letters. */
+.topband:has(.bb-left) .island { max-width: min(320px, 40vw); }
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
 .island-wrap .island { box-shadow: none; background: transparent; color: var(--ink2); }
@@ -180,8 +185,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-sm); }
-/* Two lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
-.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* Three lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
+.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 /* What is asked keeps a readable width: with three or four answers, or in a narrow window, the last ones go under it. */
 .isl-need-body { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; }
 
@@ -295,9 +300,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .frame-fault .ts { white-space: normal; }
 /* In a narrow pane its buttons go under the words instead of squeezing them into a column. */
 .frame-fault { flex-wrap: wrap; row-gap: var(--sp-15); }
-.frame-fault .tt { flex: 1 1 180px; }
+.frame-fault .tt { flex: 1 1 180px; display: block; } /* all of the words: they were cut at two lines, right after a full stop ("longer.…") */
 .frame-fault .ta { margin-inline-start: auto; }
-.frame-fault { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--sp-6)); }
+/* The cross keeps the end of the notice: with a button beside it, a narrow pane sent it to a line of its own at the start. */
+.frame-fault:has(> .ta):has(> .tx) { padding-inline-end: calc(var(--hit-sm) + var(--sp-35)); }
+.frame-fault:has(> .ta) > .tx { position: absolute; inset-block-start: calc(50% - var(--hit-sm) / 2); inset-inline-end: var(--sp-2); }
+/* Centred by its margins, not a transform: the kit's rise moves the transform, so the notice slid in from half a pane to the right. */
+.frame-fault { position: absolute; inset-inline: 0; margin-inline: auto; top: var(--sp-3); width: max-content; max-width: calc(100% - var(--sp-6)); }
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
 .frame-note.frame-note-card > .mini-error-state { width: 100%; }

@@ -14,6 +14,8 @@ export type Modal =
   | { t: "builder"; edit?: { custom: CustomWidget; instanceId: string }; seed?: { decl?: WidgetDecl } }
   /** `add`: a Quick links widget opens with a new, empty link to fill in. */
   | { t: "settings"; instance: Instance; add?: boolean }
+  /** What one tile shows (its widget's `options`). */
+  | { t: "choices"; id: string }
   /** The list behind every Team links widget. `add`: start at the box for a new one. */
   | { t: "team-links"; add?: boolean }
   /** A notice for everyone: a new one, or one of this person's own to change (`id`, its entry's). */
