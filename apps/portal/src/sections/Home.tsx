@@ -39,6 +39,13 @@ export function catalogLine(category: string | undefined, added: string): string
   return [kind && kind.charAt(0).toUpperCase() + kind.slice(1), added && `Added ${added}`].filter(Boolean).join(" · ");
 }
 
+/** The line under "More on Home": what is in it today, so that nobody opens it for something that is not there. Empty when nothing is. */
+export function moreLine(parts: readonly (string | false | undefined)[]): string {
+  const there = parts.filter((p): p is string => !!p);
+  const line = there.length < 2 ? there.join("") : `${there.slice(0, -1).join(", ")} and ${there.at(-1)}`;
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
 type News = { id: string; at: number; who?: string; title: string; body: string; kind: string; go?: () => void };
 
 function announcementOf(r: AuditRow, nameOf: (id?: string | null) => string): News | null {
@@ -192,6 +199,12 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const visibleWork = checkingEmptyWork ? { ...tasks, data: undefined, loadedAt: undefined } : tasks;
   // Tasks that are overdue or due this week are rows of Needs you; Your work lists what comes after them.
   const later = useMemo(() => myWork((tasks.data ?? []).filter((t) => !isNeededTask(t, s.me.user.id, today)), s.me.user.id, today).next, [tasks.data, s.me.user.id, today]);
+  // With nothing after what Needs you holds, the section would be a heading over nothing. It goes once that is known, and stays
+  // away while it is read again, so the page does not jump; a read that failed brings it back until one succeeds.
+  const nothingLater = useRef(false);
+  if (tasks.error) nothingLater.current = false;
+  else if (!tasks.loading && tasks.data) nothingLater.current = later.length === 0;
+  const showWork = later.length > 0 || !nothingLater.current;
   const role = ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role;
   const manages = s.role === "owner" || s.role === "admin";
   const facts = [
@@ -212,6 +225,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
   // "More on Home" opens by itself when something in it failed, or a workspace was linked or chosen (its apps are inside).
   const moreNeedsYou = !!selected || !!effective.error || !!catalog.error || skillReadFailed || !!shared.error || !!notes.error;
 
+  const [outsideMail, setOutsideMail] = useState(false);
+  const inMore = moreLine([hasApps && "apps", hasShared && "shared items", (skillReadFailed || checkingSkills || !!currentSkills?.length) && "team skills", news.length > 0 && "news", hasCatalog && "the catalog", outsideMail && "outside mail"]);
+
   return (
     <Page>
       <div>
@@ -226,12 +242,10 @@ function HomeContent({ needs }: InboxLayoutProps) {
       })}
       <Elsewhere ready={!tasks.loading && !waiting.loading && !effective.loading && !catalog.loading} />
 
-      <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
+      {showWork && <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={visibleWork} rows={3}>
           {() => (
             <div aria-live="polite">
-              {work.open === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is assigned to you.</div>
-                : later.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>All of it is under Needs you.</div> : (
                 <ul class="portal-list" aria-label="Your next tasks">
                   {later.map((t) => (
                     <li key={t.id} class="portal-row">
@@ -246,11 +260,10 @@ function HomeContent({ needs }: InboxLayoutProps) {
                     </li>
                   ))}
                 </ul>
-              )}
             </div>
           )}
         </Async>
-      </Section>
+      </Section>}
 
       <GaveOut today={today} />
       <WithYourTeams />
@@ -279,7 +292,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
       <AccessNotices />
       {readable && <PolicyYouCanRead policies={currentPolicy?.policies} orgName={s.org.name} failed={!!policy.error} loading={policy.loading} onRetry={() => void policy.reload()} />}
 
-      <Fold id="home-more" title="More on Home" sub="Apps, shared items, team skills, news, the catalog and outside mail" autoOpen={moreNeedsYou}>
+      {/* It stays in the page while it is empty: outside mail is read inside it, and says when it is there. */}
+      <div hidden={!inMore && !moreNeedsYou}><Fold id="home-more" title="More on Home" sub={inMore} autoOpen={moreNeedsYou}>
         <div class="portal-fold-stack">
         {(hasShared || hasApps) && (
           <div class={hasShared && hasApps ? "portal-home-columns" : undefined}>
@@ -369,9 +383,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
             ))}
           </ul>
         )}
-        <OutsideMail />
+        <OutsideMail onThere={setOutsideMail} />
         </div>
-      </Fold>
+      </Fold></div>
     </Page>
   );
 }

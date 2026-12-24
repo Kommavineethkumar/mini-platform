@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { RenderableProps } from "preact";
 import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, SearchBox, useBusy, useResource } from "../kitx";
@@ -120,9 +121,12 @@ function ReadOnly({ v }: { v: OrgFederation }) {
 }
 
 /** Where the signed-in person's mail from outside their organisations arrives, and their address for other portals. */
-export function OutsideMail() {
+/** `onThere` hears whether there is anything to show, for the page that holds it. */
+export function OutsideMail({ onThere }: RenderableProps<{ onThere?: (there: boolean) => void }>) {
   const s = useSession();
   const res = useResource(() => api.myFederation(), [s.me.orgs.length], false, ["tree"]);
+  const there = !!res.error || !!res.data?.portal.enabled;
+  useEffect(() => { onThere?.(there); }, [there]);
   return <Async res={res} rows={1}>{(v) => (v && v.portal.enabled ? <OutsideMailForm v={v} onSaved={(n) => res.set(n)} /> : null)}</Async>;
 }
 
