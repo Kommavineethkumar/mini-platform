@@ -32,6 +32,9 @@ it("a long list of actions can be searched by name or by what one does", async (
   expect(root.querySelector('[role="status"]')?.textContent).toBe("1 action");
   await type("zzz");
   expect(root.textContent).toContain("No actions match.");
-  await show("b", names); // another app starts without the last one's words
-  expect(titles()).toHaveLength(9);
+  await show("b", names); // another app starts without the last one's words, with its first few
+  expect(titles()).toEqual(names.slice(0, 6));
+  const all = [...root.querySelectorAll("button")].find((b) => b.textContent === "Show all 9 actions");
+  await act(() => all?.click());
+  expect(titles()).toEqual(names);
 });

@@ -315,6 +315,27 @@ export function isFeedAction(app: RemoteAppDescriptor, a: RemoteActionSchema): b
 export const isReader = (a: Pick<RemoteActionSchema, "sideEffect" | "handler" | "title">) =>
   a.sideEffect === "none" && (a.handler === "worker" || /^(list|read) /i.test(a.title));
 
+/** Titles that begin something: "Add a bill", "Start a new note", "Open a new tab". */
+const STARTS = /^(add|ask|create|draw|draft|find|join|log|make|new|open|plan|post|record|save|say|search|set|start|take|write)\b/i;
+/** A required input a person has no way to know or type: an item's id, a list, a whole document. */
+const cannotType = (schema: unknown) => {
+  const props = isObj(schema) && isObj(schema.properties) ? schema.properties : {};
+  return requiredKeys(schema).some((k) => /^(id|key|item|doc)s?$|(Id|Ids|Key|Hash|Version)$/.test(k) || ["array", "object"].includes(String((props[k] as { type?: unknown } | undefined)?.type)));
+};
+const NOT_EVERYDAY = 4;
+/**
+ * How soon a person would want an action on the bar, 0 first. The host's list is written for agents, in the app's own order, so
+ * "Read one event" and "Delete a chore" stand among the few things somebody opens an app for.
+ */
+export function everydayRank(a: Pick<RemoteActionSchema, "title" | "input" | "sideEffect" | "handler" | "previewed">): number {
+  if (a.sideEffect === "destructive" || cannotType(a.input)) return NOT_EVERYDAY;
+  // What only reads is of use on a screen (an app's own "Open search"), not as an answer nobody sees.
+  if (a.sideEffect === "none" && (a.handler !== "ui" || isReader(a))) return NOT_EVERYDAY;
+  // One the app's worker runs with nothing to say is mostly made for a schedule ("Send the morning reminder"): it only fills room.
+  if (a.handler !== "ui" && runsAtOnce(a)) return 3;
+  return STARTS.test(a.title) ? 0 : runsAtOnce(a) ? 1 : 2;
+}
+
 export interface TopbarEntry { topbar: RemoteTopbarAction; action?: RemoteActionSchema }
 
 export interface ActionLayout {
@@ -328,7 +349,9 @@ export interface ActionLayout {
   readers: RemoteActionSchema[];
   /** Actions that need input: a form first. */
   inputs: RemoteActionSchema[];
-  /** Every pressable action (pinned, quick and input ones), for the deck's full list. */
+  /** Of the quick and input ones, what a person would press first, best first: it needs no id, deletes nothing, and changes something. */
+  everyday: RemoteActionSchema[];
+  /** Every pressable action (pinned, quick and input ones), for the deck's full list: what a person would start with first. */
   all: RemoteActionSchema[];
 }
 
@@ -364,7 +387,7 @@ export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: 
 }
 
 export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = {}): ActionLayout {
-  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], all: [] };
+  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], everyday: [], all: [] };
   const byId = new Map(app.actions.map((a) => [a.id, a]));
   const topbar = [...app.topbarActions.filter((t) => !t.hidden), ...app.topbarActions.filter((t) => t.hidden)].map((t) => ({ topbar: t, action: byId.get(t.action) }));
   const pinIds = pins[app.id] ?? [];
@@ -377,7 +400,10 @@ export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = 
   const quick = oneTap.filter((a) => !isReader(a));
   const readers = oneTap.filter(isReader);
   const inputs = rest.filter((a) => !runsAtOnce(a));
-  return { topbar, pinned, quick, readers, inputs, all: [...pinned, ...rest] };
+  const ranked = rest.filter((a) => everydayRank(a) < NOT_EVERYDAY);
+  const everyday = ranked.filter((a) => quick.includes(a) || inputs.includes(a)).sort((a, b) => everydayRank(a) - everydayRank(b));
+  const later = rest.filter((a) => !everyday.includes(a));
+  return { topbar, pinned, quick, readers, inputs, everyday, all: [...pinned, ...everyday, ...later.filter((a) => a.sideEffect !== "none"), ...later.filter((a) => a.sideEffect === "none")] };
 }
 
 /** Should pressing it ask first? Destructive and external actions always do, and a top-bar action that says so. */

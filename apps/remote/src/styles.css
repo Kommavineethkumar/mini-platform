@@ -225,6 +225,7 @@ textarea { resize: vertical; min-height: 64px; }
 .ask { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-xl); background: var(--agent-wash); color: var(--agent-ink); }
 .ask input { flex: 1; background: var(--field); }
 .actions { display: flex; flex-direction: column; gap: var(--sp-2); }
+.act-all { align-self: flex-start; margin-top: var(--sp-1); }
 .act-none { margin: 0; padding: var(--sp-1) var(--sp-2); }
 .star { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: none; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 @media (hover: hover) { .star:hover { background: var(--hover); color: var(--ink); } }

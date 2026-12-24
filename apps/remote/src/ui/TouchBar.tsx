@@ -138,22 +138,29 @@ export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?:
 // ---------------------------------------------------------------- the bar's actions
 
 /** The scrubber shows at most this many action buttons after the live group; the rest are in the bar's More menu. */
-export const SCRUB_MAX = 6;
+export const SCRUB_MAX = 4;
 
 export type ScrubItem =
   | { kind: "topbar"; entry: TopbarEntry }
   | { kind: "pin" | "quick" | "input"; action: RemoteActionSchema };
 
-/** The bar's actions in order (top bar, pinned, one tap, input, then what only reads), split into what the scrubber shows and the rest. */
+/**
+ * The bar's actions, split into what the scrubber shows and the rest: the top bar's and the pinned ones, then what a person would
+ * start with (`everyday`, ../model.ts), such as "Add a bill". What needs an item's id, what only reads and what deletes is in More.
+ */
 export function splitScrub(layout: ActionLayout, max = SCRUB_MAX): { shown: ScrubItem[]; more: ScrubItem[] } {
   const all: ScrubItem[] = [
     ...layout.topbar.map((entry) => ({ kind: "topbar" as const, entry })),
     ...layout.pinned.map((action) => ({ kind: "pin" as const, action })),
-    ...layout.quick.map((action) => ({ kind: "quick" as const, action })),
-    ...layout.inputs.map((action) => ({ kind: "input" as const, action })),
+    ...layout.everyday.map((action) => ({ kind: runsAtOnce(action) ? "quick" as const : "input" as const, action })),
+  ];
+  const inBar = new Set(layout.everyday);
+  const rest: ScrubItem[] = [
+    ...layout.quick.filter((a) => !inBar.has(a)).map((action) => ({ kind: "quick" as const, action })),
+    ...layout.inputs.filter((a) => !inBar.has(a)).sort((a, b) => Number(a.sideEffect === "none") - Number(b.sideEffect === "none")).map((action) => ({ kind: "input" as const, action })),
   ];
   // Readers are never on the bar: they wait at the end of More, and a pinned one shows as any pin does.
-  return { shown: all.slice(0, max), more: [...all.slice(max), ...layout.readers.map((action) => ({ kind: "quick" as const, action }))] };
+  return { shown: all.slice(0, max), more: [...all.slice(max), ...rest, ...layout.readers.map((action) => ({ kind: "quick" as const, action }))] };
 }
 
 const scrubKey = (it: ScrubItem) => (it.kind === "topbar" ? `tb:${it.entry.topbar.id}` : `act:${it.action.id}`);
@@ -227,8 +234,9 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   });
   if (cut) rows.push({ key: "all-actions", icon: "more", label: "More actions…", onClick: () => setAllActions(true) });
   const system: MoreRow[] = [];
+  if (ctl.target.following && app && !ctl.snapshot.relayShell) system.push({ key: "stay", icon: "pin", label: `Stay on ${app.name}`, onClick: () => { close(); ctl.haptic(); ctl.focusOn(app.id); } });
   if (!showAlerts) system.push({ key: "topbar", icon: "bell", label: "Top bar and system", onClick: () => { setAllActions(false); setOpen("topbar"); } });
-  if (onExpand) system.push({ key: "expand", icon: strip ? "popout" : "minus", label: expandLabel ?? "Expand", onClick: () => { close(); onExpand(); } });
+  if (onExpand) system.push({ key: "expand", icon: strip ? "popout" : "minus", label: expandLabel ?? "Show more", onClick: () => { close(); onExpand(); } });
   if (onDetach) system.push({ key: "detach", icon: "window", label: "Open in a window", onClick: () => { close(); onDetach(); } });
   if (rows.length && system.length) rows.push("sep");
   rows.push(...system);
@@ -295,7 +303,9 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
             <span class="app-name">{app?.name ?? "No app"}</span>
             <Icon name="down" size={11} />
           </button>
-          <FollowToggle ctl={ctl} />
+          {/* Following is how it starts and how it mostly is, so it is on the bar only when it is off, or when it could be another
+              device's app that is followed; More has the way to stay on an app. */}
+          {(!ctl.target.following || ctl.snapshot.relayShell) && <FollowToggle ctl={ctl} />}
           {reqs.length > 0 && layout !== "mobile" && (
             <span class="needs-group">
               <button type="button" class="tb-pill needs" data-opens="needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
@@ -354,10 +364,12 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
   const fb = (k: string) => ctl.feedback[k];
   if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title="Open an app in Mini to control it here." /></div>;
   const { shown } = splitScrub(ctl.layout);
+  // A view that only gives the app's own name would say it a second time, right beside the app's button.
+  const named = live?.kind === "view" && ctl.target.following && live.text === app.name;
   return (
     // Keyed by app, so another app's actions start from the first one, however far the last app's were scrolled.
     <div key={app.id} class="tb-scrub" role="group" aria-label={`${app.name} actions`}>
-      {live && (
+      {live && !named && (
         <span class={`live live-${live.kind}`} style={{ "--tint": live.tint ? `var(--${live.tint === "warn" ? "warn-ink" : live.tint})` : undefined } as never}>
           <button type="button" class="tb-btn live-main" onClick={() => (live.activity ? void ctl.send({ op: "activity_open", key: live.activity.key }, "live") : void focusOnDesktop(ctl, app.id, undefined, ctl.target.source === "relay" ? "relay" : undefined))}>
             <Icon name={live.icon} size={13} /><span>{live.text}</span>
@@ -388,7 +400,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
           <span>{it.action.title}</span>{it.kind === "input" && <span class="more" aria-label="needs input">…</span>}
         </button>
       ))}
-      {!live && !shown.length && <span class="muted">{app.name} has no quick actions.</span>}
+      {(!live || named) && !shown.length && <span class="muted">{app.name} has no quick actions.</span>}
     </div>
   );
 }
