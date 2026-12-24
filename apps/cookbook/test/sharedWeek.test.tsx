@@ -410,6 +410,16 @@ describe("filling the empty days", () => {
     await press("Plan 2 dinners");
     expect(text()).toContain("Mini cannot reach your team just now."); expect(rows()).toHaveLength(2); expect(ids()).toEqual(["d:a1"]);
   });
+  it("keeps what it shows until the save is answered", async () => {
+    await shares("d1", "Soup"); await open(); await press("More"); await press("Fill the empty days");
+    let answer = (): void => {};
+    team.state.answer = new Promise((r) => { answer = r; });
+    const before = rows();
+    await press("Plan 1 dinner");
+    expect(ids()).toHaveLength(2); expect(rows()).toEqual(before); expect(text()).toContain("6 days stay empty"); expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    answer(); await settle();
+    expect(document.querySelector("[role=dialog]")).toBeNull(); expect(text()).toContain("Planned Soup for 4, today.");
+  });
   it("is not offered on one's own week, without shared dishes, or when no day is empty", async () => {
     const offered = async (): Promise<boolean> => { await press("More"); const yes = has("Fill the empty days"); await press("More"); return yes; };
     await open(); expect(await offered()).toBe(false);

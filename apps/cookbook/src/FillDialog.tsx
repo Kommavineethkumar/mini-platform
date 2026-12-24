@@ -17,7 +17,9 @@ export function FillDialog({ days, rows, people, shared, desk, onClose }: { days
   const { ideas, apart } = useMemo(() => ideasFor(rows, shared.all, people, desk.today), [rows, shared.all, people, desk.today]);
   const [chosen, setChosen] = useState<Readonly<Record<string, string>>>({}), [off, setOff] = useState<ReadonlySet<string>>(new Set()), [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [forMany, setForMany] = useState<number | null>(() => lastServes(shared) ?? ideas[0]?.serves ?? 2);
-  const list = fill(days, ideas, chosen), on = list.filter((l) => !off.has(l.date)), taken = new Set(list.map((l) => l.idea.id)), without = days.length - list.length;
+  // While it saves, the week has the new dinners before the Portal has answered: what was on screen stays until then.
+  const [kept, setKept] = useState<{ list: ReturnType<typeof fill>; without: number } | null>(null), fresh = fill(days, ideas, chosen), { list, without } = kept ?? { list: fresh, without: days.length - fresh.length };
+  const on = list.filter((l) => !off.has(l.date)), taken = new Set(list.map((l) => l.idea.id));
 
   const tick = (date: string, yes: boolean): void => { const next = new Set(off); if (yes) next.delete(date); else next.add(date); setOff(next); };
   function change(date: string, now: string): void {
@@ -30,8 +32,8 @@ export function FillDialog({ days, rows, people, shared, desk, onClose }: { days
   async function plan(): Promise<void> {
     if (busy || !on.length) return;
     if (forMany === null || !Number.isInteger(forMany) || forMany < 1 || forMany > LIMITS.serves) { setError(`Choose for how many: a whole number from 1 to ${LIMITS.serves}.`); return; }
-    setBusy(true); setError("");
-    try { const r = await shared.fill(on.map((l) => ({ date: l.date, dish: l.idea.id, servings: forMany }))); onClose(); desk.tell(r.message, r.undo); } catch (e) { setError(words(e)); setBusy(false); }
+    setBusy(true); setKept({ list, without }); setError("");
+    try { const r = await shared.fill(on.map((l) => ({ date: l.date, dish: l.idea.id, servings: forMany }))); onClose(); desk.tell(r.message, r.undo); } catch (e) { setError(words(e)); setBusy(false); setKept(null); }
   }
   return (
     <Dialog title="Fill the empty days" width={440} onClose={onClose} footer={
