@@ -3,21 +3,22 @@ import { ago } from "@mini/kit";
 import { faceFrom } from "../core/appIcon";
 import type { TeamApp } from "../core/teamApps";
 import { FaceTile } from "./AppFace";
+import type { Since } from "./useTeamApps";
 import "./TeamApps.css";
 
-export interface Said { all: number; fresh: number; good: number }
+export interface Said { all: number; fresh: number; good: number; versions: number; since?: Since }
 export interface TeamShelfProps {
   team: string;
   apps: readonly TeamApp[];
-  /** How many comments there are on an app, how many of them its maker has not read, and how many say that this version looks good. */
+  /** How many comments there are on an app, how many of them its maker has not read, how many say that this version looks good, and how many versions are suggested. */
   said: (key: string) => Said;
   onOpen: (app: TeamApp) => void;
 }
 
-/** What a card says under the name: who shows it and when, then what was said about it. */
-export function shelfLine(a: Pick<TeamApp, "by" | "mine" | "at">, { all, fresh, good }: Said): string {
-  const said = a.mine && fresh ? `${fresh} new ${fresh === 1 ? "comment" : "comments"}` : all ? `${all} ${all === 1 ? "comment" : "comments"}` : "";
-  return [a.by, ago(a.at), said, good ? `${good} ${good === 1 ? "says" : "say"} it looks good` : ""].filter(Boolean).join(" · ");
+/** What a card says under the name: who shows it and when, then what was said about it. What is new since the person last looked is said to be. */
+export function shelfLine(a: Pick<TeamApp, "by" | "mine" | "at">, { all, fresh, good, versions, since }: Said): string {
+  const said = a.mine && fresh ? `${fresh} new ${fresh === 1 ? "comment" : "comments"}` : since?.replies ? `${since.replies} new ${since.replies === 1 ? "reply" : "replies"}` : all ? `${all} ${all === 1 ? "comment" : "comments"}` : "";
+  return [a.by, `${since?.version ? "new version " : ""}${since?.version ? ago(a.at).toLowerCase() : ago(a.at)}`, versions ? `${versions} suggested ${versions === 1 ? "version" : "versions"}` : "", said, good ? `${good} ${good === 1 ? "says" : "say"} it looks good` : ""].filter(Boolean).join(" · ");
 }
 
 export function TeamShelf({ team, apps, said, onOpen }: TeamShelfProps) {
@@ -36,7 +37,7 @@ export function TeamShelf({ team, apps, said, onOpen }: TeamShelfProps) {
                 <FaceTile face={faceFrom({ id: a.key, name: a.name, ...(a.mark ? { mark: a.mark } : {}) })} size={32} />
                 <span class="bd-app-text">
                   <span class="bd-app-title"><span class="bd-app-name">{a.name}</span></span>
-                  <span class="bd-app-meta muted small num" {...(a.mine && count.fresh ? { "data-new": "" } : {})}>{shelfLine(a, count)}</span>
+                  <span class="bd-app-meta muted small num" {...((a.mine && count.fresh) || count.since?.replies || count.since?.version ? { "data-new": "" } : {})}>{shelfLine(a, count)}</span>
                   {a.question && !a.mine && <span class="bd-team-card-ask small">{a.question}</span>}
                 </span>
               </button>
