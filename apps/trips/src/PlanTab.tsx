@@ -3,9 +3,11 @@ import { Button, Disclosure, IconButton, ListRow, MenuItem, MenuSep, Pill, Popov
 import { useEffect, useRef, useState } from "preact/hooks";
 import { plural } from "./core";
 import { addDays, dateText, dayTitle } from "./days";
+import { ToSchedule } from "./dialogs";
 import { ItemForm } from "./ItemForm";
 import { AddSection, dots, TypeIcon } from "./parts";
-import type { Day, Entry } from "./plan";
+import { itemEvent, type Day, type Entry, type TripEvent } from "./plan";
+import { useSchedule } from "./schedule";
 import { attempt, moveRows, trips, under, type Desk } from "./shared";
 import type { TripOut } from "./worker";
 
@@ -31,6 +33,7 @@ function EntryRow({ entry, timed, date, onOpen, onMenu, onShift }: { entry: Entr
 export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; desk: Desk; onBooking: (id: string) => void; onDates: () => void }) {
   const { trip, days, outside, ideas, today } = data;
   const [menu, setMenu] = useState<Menu | null>(null);
+  const plans = useSchedule(), [event, setEvent] = useState<TripEvent | null>(null);
   const [editing, setEditing] = useState<Entry | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
@@ -74,7 +77,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
 
   const on = trip.status === "now", before = on ? days.filter((d) => d.past) : [];
   const ask = (run: () => void) => () => { setMenu(null); run(); };
-  const at = menu?.entry, next = at && beside(at, 1), back = at?.day ? beside(at, -1) : undefined;
+  const at = menu?.entry, timed = plans && at && (at.day ?? "") >= today ? itemEvent(at) : null, next = at && beside(at, 1), back = at?.day ? beside(at, -1) : undefined;
   return (
     <div ref={box} class="tr-parts">
       {trip.note && <p class="tr-note">{trip.note}</p>}
@@ -98,15 +101,17 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
       ) : (
         <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.text}`} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={ask(() => setEditing(at))}>Edit…</MenuItem>
+          {timed && <MenuItem icon="cal" onClick={ask(() => setEvent(timed))}>Add to Schedule…</MenuItem>}
           <MenuSep />
           {next && <MenuItem icon="down" onClick={ask(() => void move(at, next))}>{`Move to ${dayTitle(next)}`}</MenuItem>}
           {back && <MenuItem icon="up" onClick={ask(() => void move(at, back))}>{`Move to ${dayTitle(back)}`}</MenuItem>}
-          {days.length > 1 && <MenuItem icon="cal" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
+          {days.length > 1 && <MenuItem icon="right" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
           {at.day && <MenuItem icon="star" onClick={ask(() => void move(at, ""))}>Move to Ideas</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
         </Popover>
       ))}
+      {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={(more) => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`, undefined, more); }} />}
       {editing && <ItemForm entry={editing} days={days} today={today} onClose={() => setEditing(null)} onSave={async (fields) => {
         const r = await trips.call("trips.plan.update.v1", { trip: trip.id, item: editing.id, ...fields });
         setEditing(null);
