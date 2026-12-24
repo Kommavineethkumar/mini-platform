@@ -2696,6 +2696,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
+ "mini-caps",
  "mini-contract",
  "rand 0.9.5",
  "rusqlite",

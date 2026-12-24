@@ -30,6 +30,7 @@ mod scale_bench;
 #[cfg(test)]
 mod stream_load;
 
+pub mod app_servers;
 pub mod appconfig;
 pub mod boardcfg;
 pub mod boardtpl;
@@ -134,6 +135,7 @@ impl RunningPortal {
         self.state.events().shutdown();
         let _ = self.stop.send(true);
         let _ = self.server.await;
+        self.state.app_servers().stop_all().await;
     }
     /// Runs until the server stops (Ctrl-C handling is up to the caller).
     pub async fn wait(self) {
@@ -261,6 +263,10 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
             Some(sim) => state.set_review_provider(Some(Arc::new(sim))),
             None => anyhow::bail!("MINI_PORTAL_REVIEW_SIMULATOR must be a loopback http(s) URL (localhost, 127.0.0.1 or ::1), not {url}"),
         }
+    }
+    // Apps' own servers for a whole team run on this machine only when whoever runs it says so.
+    if matches!(std::env::var("MINI_PORTAL_APP_SERVERS").as_deref(), Ok("1") | Ok("true")) {
+        state.app_servers().turn_on(&cfg.data_dir, app_servers::Limits::default())?;
     }
     // No operator yet: the first account needs a one-time code, shown here and nowhere else.
     if let Some(code) = setup_code::issue_if_needed(&state.store).await.map_err(|e| anyhow::anyhow!("setup code: {}", e.message))? {

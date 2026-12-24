@@ -97,6 +97,72 @@ pub fn command(program: &Path, limits: &Confine) -> MiniResult<Command> {
     }
 }
 
+/// Whether every held program may read `path`, because it lies in one of the system's own folders (`/opt`, `/usr` ...):
+/// no place for what a held program must not see.
+pub fn open_to_all(path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        linux::SYSTEM.iter().any(|s| real.starts_with(s))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Whether this computer can hold a program well enough to run it beside other people's data: Linux 6.12 or newer, which also
+/// keeps it from ending other programs. [`command`] itself needs only 6.7.
+pub fn holds_fully() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        linux::version() >= 6
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+/// For a program that keeps running for other people: at most `memory` bytes for each of its processes, files of at most `file`
+/// bytes, 512 open files, the lowest share of the processor when it is wanted elsewhere, a process group of its own, and the end
+/// when Mini ends. The memory is per process: a program that starts more gets as much for each.
+pub fn hold_down(cmd: &mut Command, memory: u64, file: u64) {
+    #[cfg(unix)]
+    {
+        cmd.process_group(0);
+        // SAFETY: only async-signal-safe calls between fork and exec.
+        unsafe {
+            cmd.pre_exec(move || {
+                #[cfg(target_os = "linux")]
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                for (what, most) in [(libc::RLIMIT_DATA, memory), (libc::RLIMIT_FSIZE, file), (libc::RLIMIT_NOFILE, 512), (libc::RLIMIT_CORE, 0)] {
+                    let most = libc::rlimit { rlim_cur: most as libc::rlim_t, rlim_max: most as libc::rlim_t };
+                    if libc::setrlimit(what, &most) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                }
+                libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (cmd, memory, file);
+}
+
+/// Ends the process group of a program started with [`hold_down`]: asks it to stop, or stops it at once.
+pub fn end_group(pid: u32, now: bool) {
+    #[cfg(unix)]
+    // SAFETY: a plain system call; the program leads its own group.
+    unsafe {
+        libc::kill(-(pid as i32), if now { libc::SIGKILL } else { libc::SIGTERM });
+    }
+    #[cfg(not(unix))]
+    let _ = (pid, now);
+}
+
 /// The macOS sandbox profile. Later rules win.
 #[cfg(any(target_os = "macos", test))]
 fn mac_profile(c: &Confine, home: Option<&Path>) -> String {
@@ -163,11 +229,11 @@ mod linux {
         port: u64,
     }
 
-    const SYSTEM: &[&str] =
+    pub(super) const SYSTEM: &[&str] =
         &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/opt", "/nix/store", "/proc", "/sys/devices/system/cpu", "/dev", "/run/systemd/resolve"];
     const DEVICES: &[&str] = &["/dev/null", "/dev/zero", "/dev/full", "/dev/tty"];
 
-    fn version() -> i64 {
+    pub(super) fn version() -> i64 {
         // SAFETY: a query with no attributes (flag 1) reads and writes no memory of ours.
         unsafe { libc::syscall(CREATE_RULESET, std::ptr::null::<u8>(), 0usize, 1u32) as i64 }
     }
@@ -385,6 +451,21 @@ mod tests {
                 let (ok, out) = python(&code, &c).await;
                 assert!(!ok && out.contains("ermission"), "{code}: {out}");
             }
+        }
+
+        #[tokio::test]
+        async fn a_program_for_other_people_gets_a_share_and_no_more() {
+            let dir = tempfile::tempdir().unwrap();
+            let run = async |code: &str| {
+                let mut cmd = command(&on_path("python3").unwrap(), &Confine { write: vec![dir.path().to_path_buf()], ..Confine::default() }).unwrap();
+                hold_down(&mut cmd, 128 << 20, 1 << 20);
+                let out = cmd.args(["-c", code]).current_dir(dir.path()).stdin(Stdio::null()).output().await.unwrap();
+                (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+            };
+            assert!(run("b=bytearray(20<<20);open('small','wb').write(b'x'*1000)").await.0);
+            assert!(run("b=bytearray(300<<20)").await.1.contains("MemoryError"));
+            assert!(!run("f=open('big','wb');f.write(b'x'*(3<<20));f.flush()").await.0);
+            assert!(open_to_all(Path::new("/opt")) && !open_to_all(dir.path()));
         }
 
         #[tokio::test]
