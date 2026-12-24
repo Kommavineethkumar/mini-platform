@@ -1031,7 +1031,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const fresh = await api.updateTask(t.id, { due, ...(shared ? { base: t } : {}) });
       if (liveBoardApi.current !== api) return;
       if (fresh?.id !== t.id || fresh.due !== due) {
-        mini.ui.toastError("Team Board could not confirm this due date. Check the task before trying again.");
+        mini.ui.toastError("Board could not confirm this due date. Check the task before trying again.");
         return;
       }
       const current = latestBoard.current?.tasks.find(task => task.id === t.id);
@@ -1269,7 +1269,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (typeof made?.id !== "string" || !made.id.trim() || made.boardId !== data.board.id || made.column !== column ||
           made.title !== expectedTitle || data.tasks.some(task => task.id === made.id) ||
           (!data.board.personal && milestoneId !== undefined && made.milestoneId !== milestoneId)) {
-        mini.ui.toastError("Team Board could not confirm this new task. Your draft is still here. Check the board before trying again.");
+        mini.ui.toastError("Board could not confirm this new task. Your draft is still here. Check the board before trying again.");
         return false;
       }
       // A refresh may already show this card, including changes made after creation.
@@ -1509,7 +1509,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         await forgetCheck(checkStore, saved);
       } else if (!reviewed && !personal && cur.column !== column && !exactDestination) {
         if (liveBoardApi.current === api) {
-          const message = "Team Board could not confirm this move. Checking the board without resending.";
+          const message = "Board could not confirm this move. Checking the board without resending.";
           mini.ui.toastError(message);
           say(message);
           void load();
@@ -1873,6 +1873,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const doneCount = doneColumn ? (totalByColumn[doneColumn] ?? []).length : 0;
   const headRight = (
     <>
+      {/* In the head's own line, so the board below stays still when a teammate comes or goes. */}
+      {!personal && <BoardCollaboration room={presenceRoom} onOpen={followTask} />}
       {data && doneColumn && tasks.length > 0 && <span class="tb-head-done muted num">{doneCount} of {tasks.length} done</span>}
       {data && !personal && <span class="tb-sync" role="img" aria-label={syncText} title={syncText}>
         <Dot color={boardReadError ? "var(--warn)" : live ? "var(--ok)" : "var(--faint)"} />
@@ -1962,7 +1964,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ) : (
           <PageHead icon="kanban" title="Board" count={data && tasks.length > 0 ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
-        {!personal && <BoardCollaboration room={presenceRoom} onOpen={followTask} />}
         <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           <span class="tb-ctl tb-find" data-mini-region="search-bar" data-mini-region-label="Search">
             <span class="tb-find-icon" aria-hidden="true"><Icon name="search" size={14} /></span>

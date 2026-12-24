@@ -54,3 +54,19 @@ export function thereNow(h: Hours, now: number): { at: number; inside: boolean }
   const at = wrapDay(Math.floor(now / MIN) + off);
   return { at, inside: h.from < h.to ? at >= h.from && at < h.to : at >= h.from || at < h.to };
 }
+/** When somebody is usually not here between two moments: outside their hours, and their Saturday and Sunday. In order, none touching the next. */
+export function awayTimes(h: Hours, from: number, until: number): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [], long = wrapDay(h.to - h.from) * MIN, dayMs = DAY * MIN;
+  let at = from;
+  for (let day = Math.floor(from / dayMs) - 2; day * dayMs < until + dayMs; day++) {
+    const weekday = new Date(day * dayMs).getUTCDay(), local = day * dayMs + h.from * MIN;
+    if (weekday === 0 || weekday === 6) continue;
+    // Their clock may change that very day: it is asked again at the moment the first answer gives.
+    const start = local - (offsetIn(h.zone, local - (offsetIn(h.zone, local) ?? 0) * MIN) ?? 0) * MIN, end = start + long;
+    if (end <= at || start >= until) continue;
+    if (start > at) out.push({ start: at, end: start });
+    at = end;
+  }
+  if (at < until) out.push({ start: at, end: until });
+  return out;
+}
