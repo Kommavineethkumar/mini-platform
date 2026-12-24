@@ -43,7 +43,7 @@ describe("a stored dashboard that cannot be read", () => {
     expect(kv.data.get(DOC_KEY)).toEqual(there);
     expect(s.doc.value?.items.length).toBeGreaterThan(0);
     expect(s.toastText.value).toContain("could not be read");
-    s.rename(s.doc.value!.items[0]!.id, "Renamed"); await s.flush();
+    s.rename(s.doc.value?.items[0]?.id ?? "", "Renamed"); await s.flush();
     expect(kv.data.get(DOC_KEY)).toEqual(there);
     expect(kv.data.has(`${INBOX_PREFIX}w_1`)).toBe(true);
     s.resetToDefault(); await s.flush();
