@@ -30,7 +30,7 @@ Coming back from a session, the keyboard returns to that session's row, or to th
 
 `All sessions` (the back arrow), the title, the kind and a tally (`12 cards · 5 votes`). A view-only member also reads `View only` there. People who can write rename the session by pressing the title, or F2 on it; if someone else renames it meanwhile, the draft stays and Save waits until they look. Beside the title, a quiet word says `Saving…`, `Saved` or `Not saved`, only when a save is slow or fails.
 
-On the right: who is here (up to four faces, then `+N`, which opens People), the connection pill, and `More`. `More` holds, when they apply: `Copy summary`, `Put on a board`, `Make an app from this` (see Hand-offs below), `Show votes` (while votes are hidden, for whoever runs the session), `Show people` or `Hide people`, `Voting` (for whoever runs the session), `Keyboard shortcuts`, and, once a card has a vote and votes are not hidden, the order `Oldest first` or `Most votes first`, which this device remembers for each session.
+On the right: who is here (up to four faces, then `+N`, which opens People), the connection pill, and `More`. `More` holds, when they apply: `Copy summary`, `Put on a board`, `Make an app from this`, `Add to a task…` (see Hand-offs below), `Show votes` (while votes are hidden, for whoever runs the session), `Show people` or `Hide people`, `Voting` (for whoever runs the session), `Keyboard shortcuts`, and, once a card has a vote and votes are not hidden, the order `Oldest first` or `Most votes first`, which this device remembers for each session.
 
 ### Lanes and cards
 
@@ -106,7 +106,11 @@ One press hands a session's work to another app, with the same words and icons C
 - `Make an app from this` (`More`, the recap's foot, and each card's own `More`) opens Builder's Start screen with the prompt
   box filled in: for the session, a sentence and the cards as an outline, the lanes that say what to build first (Decided, To
   build, To change, Actions); for a card, its words. Builder makes nothing until the person presses `Make it` there.
-- When Canvas or Builder is not installed or is turned off, the session says so in its message line, with what to do. Where
+- `Add to a task…` (`More`, and the recap's foot) opens Board and asks which task keeps a link to this session. Only the
+  session's title, its kind and the way back to it go, so it is there for a session with no cards yet, for one whose votes are
+  hidden and for someone who can only look. Opened from the task weeks later, the session shows under the title and times the
+  list has now: a link never puts an old title back.
+- When Canvas, Builder or Board is not installed or is turned off, the session says so in its message line, with what to do. Where
   Creative may not read the list of installed apps, it opens the other app anyway and its own line says nothing: the shell
   says so if the open is refused.
 - `Start a session about this` (Canvas, with a frame or shapes selected) and `Get feedback in a session` (Builder) open the

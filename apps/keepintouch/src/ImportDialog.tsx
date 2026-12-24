@@ -1,0 +1,90 @@
+// Bringing people in from a contact file or a table: choose it, see who is in it, tick who matters. Nothing is added before that.
+import { BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, FilePicker, LinkButton, Segmented, Select, useAutoChunk } from "@mini/kit";
+import { useMemo, useState } from "preact/hooks";
+import { fold, STARTER_CIRCLES, wordsOf } from "./core";
+import { readTable, type Table } from "./csv";
+import { fullDate } from "./days";
+import type { Contact } from "./incoming";
+import { explain } from "./usePeople";
+import { bytesToText, isVcard, readVcards } from "./vcard";
+
+const SEARCH_FROM = 9;
+interface Read { people: (Contact & { key: number; here: boolean })[]; unnamed: number; table?: Table }
+
+/** Whether people here write the day before the month. */
+const dayFirstHere = (): boolean => { try { return new Intl.DateTimeFormat(navigator.language).formatToParts(new Date(2026, 1, 3)).findIndex((p) => p.type === "day") < new Intl.DateTimeFormat(navigator.language).formatToParts(new Date(2026, 1, 3)).findIndex((p) => p.type === "month"); } catch { return true; } };
+
+function readFile(text: string, today: string, names: ReadonlySet<string>, dayFirst?: boolean): Read {
+  const table = isVcard(text) ? undefined : readTable(text, today, dayFirst, dayFirstHere()), { people, unnamed } = table ?? readVcards(text, today);
+  const seen = new Set<string>();
+  // The same entry twice is one person.
+  const once = people.filter((p) => { const k = JSON.stringify(p); return !seen.has(k) && seen.add(k); });
+  if (!once.length) throw new Error("There is nobody in this file with a name.");
+  return { people: once.map((p, key) => ({ ...p, key, here: names.has(fold(p.name)) })).sort((a, b) => fold(a.name).localeCompare(fold(b.name))), unnamed, ...(table ? { table } : {}) };
+}
+const usual = (r: Read): Set<number> => new Set(r.people.filter((p) => p.birthday && !p.here).map((p) => p.key));
+const has = (p: Contact): string => [p.birthday && fullDate(p.birthday), p.phone && "phone", p.email && "email", p.address && "address"].filter(Boolean).join(", ");
+
+interface ImportDialogProps { names: ReadonlySet<string>; circles: readonly string[]; today: string; onAdd: (people: Contact[], step: (done: number) => void) => Promise<void>; onClose: () => void }
+export function ImportDialog({ names, circles, today, onAdd, onClose }: ImportDialogProps) {
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [read, setRead] = useState<Read | null>(null);
+  const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
+  const [query, setQuery] = useState("");
+  const [circle, setCircle] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  function look(f: { name: string; text: string }, dayFirst?: boolean) {
+    setFile(f); setError("");
+    try { const r = readFile(f.text, today, names, dayFirst); setRead(r); if (dayFirst === undefined) { setTicked(usual(r)); setQuery(""); } } catch (e) { setRead(null); setError(explain(e)); }
+  }
+  async function choose([f]: File[]) {
+    if (!f) return;
+    try { look({ name: f.name, text: bytesToText(new Uint8Array(await f.arrayBuffer())) }); } catch { setError("This file could not be read. Choose it again, or another one."); }
+  }
+  const people = read?.people ?? [];
+  const shown = useMemo(() => { const words = wordsOf(query); return words.length ? people.filter((p) => { const n = fold(p.name); return words.every((w) => n.includes(w)); }) : people; }, [people, query]);
+  const chunk = useAutoChunk(shown.length, { resetKey: `${file?.name}|${query}` });
+  const flip = (key: number, on: boolean) => setTicked((t) => { const next = new Set(t); if (on) next.add(key); else next.delete(key); return next; });
+  const every = shown.length > 0 && shown.every((p) => ticked.has(p.key));
+  const flipAll = () => setTicked((t) => { const next = new Set(t); for (const p of shown) if (every) next.delete(p.key); else next.add(p.key); return next; });
+
+  async function add() {
+    if (busy || !ticked.size) return;
+    setBusy("Adding…"); setError("");
+    const chosen = people.filter((p) => ticked.has(p.key)).map(({ key: _k, here: _h, ...p }): Contact => (circle ? { ...p, circles: [circle, ...(p.circles ?? []).filter((c) => c.toLowerCase() !== circle.toLowerCase())].slice(0, 8) } : p));
+    try { await onAdd(chosen, (done) => setBusy(`Added ${done}…`)); } catch (e) { setError(explain(e)); setBusy(""); }
+  }
+  const count = ticked.size, table = read?.table, all = [...STARTER_CIRCLES, ...circles.filter((c) => !STARTER_CIRCLES.some((s) => s === c))];
+  return (
+    <Dialog title="Import people" width={480} onClose={onClose}
+      sub="A contact file (.vcf) from your phone or address book, or a table (.csv) with names and birthdays. It is read here, and you choose who to add."
+      footer={<><Button onClick={onClose}>Cancel</Button>{read && <BusyButton kind="primary" busy={!!busy} busyLabel={busy} disabled={!count} onClick={() => void add()}>{count ? `Add ${count} ${count === 1 ? "person" : "people"}` : "Add people"}</BusyButton>}</>}>
+      <div class="kt-form">
+        <FilePicker ariaLabel="Contact file or table" accept=".vcf,.vcard,.csv,.txt,text/vcard,text/x-vcard,text/csv" buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []} onFiles={(f) => void choose(f)} />
+        <ErrorNote error={error} />
+        {file && table?.unsure && (
+          <div class="kt-field">
+            <span class="lbl" aria-hidden="true">Dates in this file</span>
+            <Segmented kind="choice" label="Dates in this file" value={table.dayFirst ? "day" : "month"} items={[{ value: "day", label: "Day first" }, { value: "month", label: "Month first" }]} onChange={(v) => look(file, v === "day")} />
+            <p class="hint">{`${table.unsure.text} is read as ${fullDate(table.unsure.date)}.`}</p>
+          </div>
+        )}
+        {read && <>
+          <Select label="Put them in a circle" value={circle} onChange={setCircle} width={200} options={[{ value: "", label: "No circle" }, ...all.map((c) => ({ value: c as string, label: c }))]} />
+          {people.length >= SEARCH_FROM && <Field ariaLabel="Search this file" type="search" icon="search" placeholder="Search this file" value={query} onInput={setQuery} />}
+          <div class="kt-tickhead">
+            <p role="status">{`${count} of ${people.length} ticked`}{read.unnamed > 0 && <span class="muted">{` · ${read.unnamed} without a name left out`}</span>}</p>
+            <LinkButton onClick={flipAll}>{every ? "Untick all" : query ? `Tick these ${shown.length}` : "Tick all"}</LinkButton>
+          </div>
+          <div class="kt-ticks">
+            {shown.length === 0 ? <EmptyPanel size="compact" icon="search" title="Nobody in this file fits" announce />
+              : shown.slice(0, chunk.shown).map((p) => <Checkbox key={p.key} label={p.name} sub={[p.here ? "Already here" : "", has(p)].filter(Boolean).join(" · ") || undefined} checked={ticked.has(p.key)} onChange={(on) => flip(p.key, on)} />)}
+            {chunk.hasMore && <div ref={chunk.sentinelRef} />}
+          </div>
+        </>}
+      </div>
+    </Dialog>
+  );
+}

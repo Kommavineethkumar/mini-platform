@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.8.0",
+  "version": "1.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -956,7 +956,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Hand a task card to the Agent to work on, and open Schedule at the time planned for a task"
+      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, and open a note, a board or a session linked to a task"
     },
     {
       "id": "collab.messages",
