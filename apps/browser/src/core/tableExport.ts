@@ -33,10 +33,10 @@ export const toTsv = (p: TablePick): string =>
 /** Begins the file so that Excel reads it as UTF-8. */
 export const CSV_START = "\ufeff";
 export const toCsv = (p: TablePick): string =>
-  CSV_START + lines(p).map((r) => r.map((c) => {
+  [CSV_START, ...lines(p).map((r) => `${r.map((c) => {
     const s = safeCell(c);
     return /[",\n\r;\t]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  }).join(",") + "\r\n").join("");
+  }).join(",")}\r\n`)].join("");
 
 const ENTITY: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const html = (s: string) => s.replace(/[&<>"']/g, (c) => ENTITY[c] ?? c);
@@ -57,7 +57,8 @@ export function toMarkdown(p: TablePick): string {
     row(p.header ? p.columns.map(md) : p.columns.map(() => "")),
     row(p.numeric.map((n) => (n ? "---:" : "---"))),
     ...p.rows.map((r) => row(r.map(md))),
-  ].join("\n") + "\n";
+    "",
+  ].join("\n");
 }
 
 /** A file name from the table's own, safe on every system. */

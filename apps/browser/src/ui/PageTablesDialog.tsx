@@ -82,8 +82,9 @@ function Tables({ tables, more }: { tables: PageTable[]; more: number }) {
   useEffect(() => {
     const first = list.current?.querySelector<HTMLElement>('[data-chosen] input[type="radio"], [data-chosen] input, [data-chosen] [tabindex]');
     first?.focus({ preventScroll: true });
-    list.current?.querySelector("[data-chosen]")?.scrollIntoView?.({ block: "nearest" });
   }, []);
+  // The chosen card opens up, so it may need more room than it had.
+  useEffect(() => { list.current?.querySelector("[data-chosen]")?.scrollIntoView?.({ block: "nearest" }); }, [at]);
 
   const choose = (i: number) => { setAt(i); setSaid(""); };
   const tick = (next: boolean[]) => { setTicks((all) => ({ ...all, [at]: next })); setSaid(""); };

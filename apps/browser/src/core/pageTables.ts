@@ -30,7 +30,8 @@ const whole = (v: unknown, min: number, max: number, or: number): number => (typ
 
 // Control characters (but not a line break), marks that change the reading direction, and invisible ones. The two joiners
 // (U+200C, U+200D) stay: Persian words and emoji need them.
-const INVISIBLE = /[\u{0}-\u{9}\u{b}-\u{1f}\u{7f}-\u{9f}\u{ad}\u{61c}\u{180e}\u{200b}\u{200e}\u{200f}\u{2028}-\u{202e}\u{2060}-\u{206f}\u{feff}\u{fff9}-\u{fffb}\u{e0000}-\u{e007f}]/gu;
+const INVISIBLE_RANGES = [[0, 9], [0xb, 0x1f], [0x7f, 0x9f], [0xad], [0x61c], [0x180e], [0x200b], [0x200e, 0x200f], [0x2028, 0x202e], [0x2060, 0x206f], [0xfeff], [0xfff9, 0xfffb], [0xe0000, 0xe007f]];
+const INVISIBLE = new RegExp(`[${INVISIBLE_RANGES.map((r) => r.map((n) => `\\u{${n.toString(16)}}`).join("-")).join("")}]`, "gu");
 const HALF_PAIR = /[\u{d800}-\u{dfff}]/gu;
 // A fixed space inside a number groups its digits, so it stays as written; anywhere else it is an ordinary space.
 const FIXED_SPACE = /(?<![0-9])[\u00a0\u202f]|[\u00a0\u202f](?![0-9])/g;
