@@ -469,3 +469,65 @@ describe("a table that is no file yet", () => {
     expect(host.text("Prices.csv")).toBe("Item,Note\r\nTea,\"'=HYPERLINK(\"\"http://x\"\")\"\r\n-5,'+cmd|x\r\n");
   });
 });
+
+describe("a closed file whose changes this device could not keep", () => {
+  it("is open again with them, and says so", async () => {
+    await desk.open("a.csv");
+    const real = { ...host.mini.kv }, full = async () => { throw Object.assign(new Error("database or disk is full"), { code: "internal" }); };
+    Object.assign(host.mini.kv, { set: full, compareExchange: full });
+    desk.type(0, 0, "plum");
+    desk.close();
+    await settle();
+    Object.assign(host.mini.kv, real);
+    expect(desk.files.map((f) => f.name)).toEqual(["a.csv"]);
+    desk.show(desk.files[0] ?? null);
+    expect([cell(0, 0), left()]).toEqual(["plum", 1]);
+    expect(said()).toMatch(/^Your 1 change to a\.csv could not be kept/);
+  });
+});
+
+describe("one file open in two windows", () => {
+  const wait = () => new Promise((r) => setTimeout(r, 25));
+  it("keeps the unsaved changes of both when Mini quits, and says so when the file is opened again", async () => {
+    const a = desk, b = fresh();
+    await a.open("a.csv"); await b.open("a.csv");
+    a.type(0, 0, "plum"); a.type(1, 0, "kiwi");
+    await wait();
+    b.type(2, 1, "120");
+    await wait();
+    a.flush(); b.flush();
+    await wait();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(desk.front?.notice).toEqual({ kind: "aside", cells: 2 });
+    expect(cell(2, 1)).toBe("120");
+    await desk.putBack();
+    expect([cell(0, 0), cell(1, 0), cell(2, 1), left()]).toEqual(["plum", "kiwi", "120", 3]);
+  });
+  it("keeps the other window's changes when this one saves or takes its own back", async () => {
+    const a = desk, b = fresh();
+    await a.open("a.csv"); await b.open("a.csv");
+    b.type(1, 1, "12");
+    await wait();
+    a.type(0, 0, "plum");
+    await wait();
+    a.type(1, 0, "kiwi");
+    b.type(2, 1, "120"); // the newest words are b's now
+    await wait();
+    expect(await a.save()).toBe(true);
+    await wait();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(desk.front?.notice).toEqual({ kind: "aside", cells: 2 });
+    await desk.putBack();
+    expect([cell(0, 0), cell(1, 1), cell(2, 1)]).toEqual(["plum", "12", "120"]);
+  });
+  it("sets nothing aside when only this window changes the file, however fast", async () => {
+    await desk.open("a.csv");
+    for (const w of ["p", "pl", "plu", "plum"]) { desk.type(0, 0, w); desk.flush(); }
+    await wait();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect([desk.front?.notice, cell(0, 0)]).toEqual([{ kind: "back", cells: 1 }, "plum"]);
+  });
+});

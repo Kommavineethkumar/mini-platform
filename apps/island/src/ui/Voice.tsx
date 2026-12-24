@@ -193,9 +193,11 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   return (
     <div ref={root} class="vi" data-face={f} data-soft={s.soft ? "1" : undefined} data-stage={stage ? "1" : undefined}>
       <div class="vi-base" aria-hidden="true" />
-      <canvas ref={night} class="vi-night" aria-hidden="true" />
-      <canvas ref={aurora} class="vi-aurora" aria-hidden="true" />
-      <canvas ref={wave} class="vi-wave" aria-hidden="true" />
+      <div class="vi-light" aria-hidden="true">
+        <canvas ref={night} class="vi-night" />
+        <canvas ref={aurora} class="vi-aurora" />
+        <canvas ref={wave} class="vi-wave" />
+      </div>
       <button ref={orbBox} type="button" class="vi-orb" aria-label={orbLabel(f)} onClick={() => call("orb")} />
 
       <div ref={barUi} class="vi-bar">

@@ -5,10 +5,12 @@ import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ANSWER_CHARS, replyWords, type TeamAsk } from "../../core/team/asks";
 import { shareWords } from "../../core/team/jobs";
+import { aboutPlan } from "../../core/team/planAsk";
 import type { Controller } from "../controller";
 import { useRoom } from "../motion";
 import { type AskDesk, answers, askTitle } from "./askDesk";
 import type { Door } from "./door";
+import { whenHere } from "./told";
 
 const own = (desk: AskDesk, ask: TeamAsk) => ask.replies.find((r) => r.by.id === desk.me?.id);
 
@@ -40,6 +42,8 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
   const list = useRef<HTMLUListElement>(null);
   useListMotion(list, ask.replies.map((r) => r.id));
   const room = useRoom(ask.replies.length ? "answers" : "");
+  const seen = mine ? ask.replies.length : 0;
+  useEffect(() => seen ? whenHere(() => desk.seen(ask)) : undefined, [seen]);
   const act = async (work: () => Promise<void>, done: string) => {
     if (busy) return;
     setError("");
@@ -56,7 +60,7 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
       <div>
         <h2>{mine ? "Your question" : `Question from ${ask.by.name}`}</h2>
-        <p>{mine ? "Your agent asked you this. You put it to" : "Their agent asked this. Shared with"} {door.team} {when(ask.at)}{ask.closed !== undefined ? ` · closed ${when(ask.closed)}` : ""}</p>
+        <p>{aboutPlan(ask) ? mine ? "Your agent’s plan. You put it to" : "Their agent’s plan. Shared with" : mine ? "Your agent asked you this. You put it to" : "Their agent asked this. Shared with"} {door.team} {when(ask.at)}{ask.closed !== undefined ? ` · closed ${when(ask.closed)}` : ""}</p>
       </div>
     </header>
     <p class="tc-why tc-plain">{ask.text}</p>
@@ -74,7 +78,7 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
         ? <Checkbox key={i} checked={picks.includes(i)} label={x} onChange={() => pick(i)} /> : <Radio key={i} name={`ask-${ask.id}`} checked={picks.includes(i)} label={x} onChange={() => pick(i)} />)}</fieldset>}
       <TextArea label={ask.choices ? "Anything to add" : "Your answer"} rows={3} value={text} disabled={busy} onInput={(v) => setText(v.slice(0, ANSWER_CHARS))} />
       <div class="tc-send"><Button type="submit" kind="primary" disabled={busy || !live || same || (!text.trim() && !picks.length)}>{busy ? "Sending…" : said ? "Change answer" : "Send answer"}</Button>
-        <p class="tc-says">{ask.by.name} decides what to tell their agent. Everyone in {door.team} can read your answer.</p></div>
+        <p class="tc-says">{ask.by.name} {said ? "" : "is told in their inbox, and "}decides what to tell their agent. Everyone in {door.team} can read your answer.</p></div>
     </form>}
     <div ref={room} class="ag-room">{ask.replies.length > 0 ? <section class="tc-stood" aria-label="Answers"><h3>{ask.replies.length === 1 ? "Answer" : "Answers"}</h3>
       <ul ref={list} class="tc-tips">{ask.replies.map((r) => <li key={r.id} data-flip-key={r.id} class="tc-tip">

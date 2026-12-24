@@ -8,7 +8,7 @@ import { hasName } from "../src/core/person-rule-people";
 import { soundsLikeRule } from "../src/core/person-rule-cue";
 import { checkWords, readRule } from "../src/core/person-rule-words";
 import { RULES_UNREADABLE } from "../src/core/person-rule-run";
-import { changeRules, loadRules, loadUses, readCheck, readRules, RULE_LIMITS, RULES_KEY, rulesBlock, rulesNamed, type PersonRule, type RuleCheck } from "../src/core/person-rules";
+import { changeRules, loadRules, loadUses, readCheck, readRules, RULE_LIMITS, RULES_KEY, rulesBlock, rulesNamed, type PersonRule } from "../src/core/person-rules";
 import { RunGuard } from "../src/core/guard";
 import { MemoryKv } from "../src/core/store";
 import type { ActionInfo } from "../src/core/types";

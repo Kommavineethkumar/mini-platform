@@ -24,7 +24,7 @@ function site(pages: Record<string, Answer | string>, o: { drawn?: string; kv?: 
   const kv = new Map<string, unknown>(Object.entries(o.kv ?? {})), asked: { url: string; headers: Record<string, string> }[] = [], toasts: { text: string; view: { params: unknown } }[] = [];
   const state = { pages, drawn: o.drawn };
   // biome-ignore lint/suspicious/noExplicitAny: a stand-in for the host's untyped wire
-  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
       case "storage.kv/set": kv.set(args.key, structuredClone(args.value)); return {};

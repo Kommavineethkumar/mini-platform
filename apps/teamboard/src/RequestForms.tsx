@@ -9,10 +9,11 @@ import type { BoardData, Ctx, FieldDef, FieldValues, Person, Task } from "./core
 import { FieldControl } from "./fields";
 import {
   ABOUT_MAX, ASK_KINDS, CHOICE_MAX, LABEL_MAX, LONG_MAX, MAX_ASKS, MAX_CHOICES, NAME_MAX, STARTS, TAG_MAX, TITLE_MAX, YES,
-  FORM_MOVED_ON, FORM_NOT_SENT, addedAsk, answerProblems, blankForm, draftOf, draftProblems, formWords, requestTask, seenBy, tooLong, untouched,
+  FORM_MOVED_ON, FORM_NOT_SENT, addedAsk, answerProblems, blankForm, draftOf, draftProblems, formWords, refusedOf, requestTask, seenBy, tooLong, untouched,
   type Answers, type AskDraft, type AskKind, type FormAsk, type FormDraft, type Named, type RequestForm,
 } from "./forms";
 import { OtherTeams } from "./OtherTeams";
+import { RefusedRow } from "./RefusedRow";
 import { factsOf, fitsStill, lookAgain, openThere, sendToOther, whereWords, type OtherBoard } from "./otherForms";
 import { shortDay } from "./plan";
 import { onlyHere } from "./offlineBoard";
@@ -105,7 +106,7 @@ function useMyRequests(p: RequestFormsProps): { task: Task; form: string; at: nu
 }
 
 function FormList({ p, place, onOthers, onFill, onEdit }: { p: RequestFormsProps; place: FormPlace; onOthers: () => void; onFill: (id: string) => void; onEdit: (id: string | null) => void }) {
-  const { store } = p, { list, mayWrite } = store, mine = useMyRequests(p);
+  const { store } = p, { list, mayWrite } = store, mine = useMyRequests(p), turned = useMemo(() => { const there = new Set(p.tasks.map((t) => t.id)); return refusedOf(store.requests, store.refusals, p.meId, (id) => there.has(id), Date.now()); }, [p.tasks, store.requests, store.refusals, p.meId]);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null), picked = menu && list.find((f) => f.id === menu.id);
   const open = useMemo(() => {
     const n = new Map<string, number>();
@@ -135,9 +136,9 @@ function FormList({ p, place, onOthers, onFill, onEdit }: { p: RequestFormsProps
             );
           })}</ul>
         )}
-        {mine.length > 0 && <section class="rf-mine" aria-labelledby="rf-mine-t">
+        {mine.length + turned.length > 0 && <section class="rf-mine" aria-labelledby="rf-mine-t">
           <h3 id="rf-mine-t" class="cap">Your requests</h3>
-          <ul class="rf-list">{mine.map(({ task, form, at, done }) => (
+          <ul class="rf-list">{turned.map((r) => <RefusedRow key={r.task} title={r.title} sub={`${r.form} · ${ago(r.at)}`} no={r.no} />)}{mine.map(({ task, form, at, done }) => (
             <li key={task.id}><ListRow icon={done ? "check" : "kanban"} title={task.title} sub={`${form} · ${ago(at)}`} trail={<Badge kind={done ? "ok" : "neutral"}>{p.columns.find((c) => c.id === task.column)?.name ?? "On the board"}</Badge>} onClick={() => p.onOpen(task.id)} /></li>
           ))}</ul>
         </section>}
@@ -178,8 +179,12 @@ function AskControl({ ask, value, error, today, disabled, onInput }: { ask: Form
 
 /** The keyboard goes to the first thing that still needs something. */
 const toFirstWrong = (box: HTMLElement | null) => requestAnimationFrame(() => {
-  const el = box?.querySelector<HTMLElement>('[aria-invalid="true"], [data-wrong] input, [data-wrong] textarea, [data-wrong] select, [data-wrong] button');
+  // Within a question it is the part that is marked, such as its choices, and the first one only when none is.
+  const first = box?.querySelector<HTMLElement>('[aria-invalid="true"], [data-wrong]');
+  const el = first?.matches("[data-wrong]") ? first.querySelector<HTMLElement>('[aria-invalid="true"]') ?? first.querySelector<HTMLElement>("input, textarea, select, button") : first;
   (el?.matches(".rf-pick") ? el.querySelector<HTMLElement>("input") : el)?.focus();
+  // The words that say what is wrong stand under it.
+  (el?.closest<HTMLElement>("[data-wrong]") ?? el)?.scrollIntoView?.({ block: "nearest" });
 });
 
 function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestFormsProps; /** It is on another board than the one behind it. */ elsewhere?: boolean; form: RequestForm | undefined; onBack: () => void; onSent: (task: Task, form: RequestForm) => void }) {
@@ -259,7 +264,7 @@ const NOBODY = "";
 function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: FormPlace; form: RequestForm | undefined; onBack: () => void }) {
   // The form as it was opened: what a teammate saves meanwhile is not written over.
   const [was] = useState(form), [d, setD] = useState<FormDraft>(() => (form ? draftOf(form) : blankForm()));
-  const [tried, setTried] = useState(false), [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [more, setMore] = useState(false);
   const box = useRef<HTMLDivElement>(null), fresh = useRef<string | null>(null);
   const wrong = draftProblems(d, p.store.list, was?.id), set = (patch: Partial<FormDraft>) => setD((x) => ({ ...x, ...patch }));
   const edit = (id: string, patch: Partial<AskDraft>) => setD((x) => ({ ...x, asks: x.asks.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
@@ -277,7 +282,7 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
   const save = async () => {
     if (busy) return;
     setTried(true);
-    if (Object.keys(wrong).length) { toFirstWrong(box.current); return; }
+    if (Object.keys(wrong).length) { if (wrong.label) setMore(true); toFirstWrong(box.current); return; }
     setBusy(true);
     const done = await (was ? p.store.change(was, d, place) : p.store.add(d, place));
     setBusy(false);
@@ -304,11 +309,11 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
           </li>
         ))}</ol>
         {d.asks.length < MAX_ASKS ? <div><Button size="sm" icon="plus" onClick={add}>Add a question</Button></div> : <p class="muted rf-note">A form has up to {MAX_ASKS} questions.</p>}
-        <Disclosure title="Where requests go" sub={[`${p.addTo.find((c) => c.id === d.column)?.name ?? p.addTo[0]?.name ?? "The board"}`, d.give ? `given to ${p.people.find((x) => x.id === d.give)?.name ?? goneGive?.name ?? "someone"}` : "given to nobody yet", d.label.trim() && `labelled ${d.label.trim()}`].filter(Boolean).join(", ")}>
+        <Disclosure title="Where requests go" open={more} onToggle={setMore} sub={[`${p.addTo.find((c) => c.id === d.column)?.name ?? p.addTo[0]?.name ?? "The board"}`, d.give ? `given to ${p.people.find((x) => x.id === d.give)?.name ?? goneGive?.name ?? "someone"}` : "given to nobody yet", d.label.trim() && `labelled ${d.label.trim()}`].filter(Boolean).join(", ")}>
           <div class="rf rf-more">
             <Select label="Add them to" value={goneColumn || !d.column ? p.addTo[0]?.id ?? "" : d.column} options={columns} onChange={(v) => set({ column: v })} />
             <Select label="Give them to" value={d.give} options={people} hint={d.give ? "They get Board’s usual notice for each one." : "Nobody is told about a new request until you choose someone."} onChange={(v) => set({ give: v })} />
-            <Field label="Label (optional)" value={d.label} placeholder="Request" onInput={(v) => set({ label: v.slice(0, TAG_MAX) })} />
+            <Field label="Label (optional)" value={d.label} placeholder="Request" error={tried ? wrong.label : undefined} onInput={(v) => set({ label: v.slice(0, TAG_MAX) })} />
           </div>
         </Disclosure>
       </div>
@@ -336,5 +341,6 @@ function EditAsk({ ask, at, count, error, due, onEdit, onMove, onDrop }: {
     <Field label={`Question ${n}`} value={ask.label} placeholder={choices ? "How soon is it needed?" : ask.kind === "due" ? "When do you need it?" : "What is it for?"} error={error && (label || !choices) ? error : undefined} onInput={(v) => onEdit({ label: v.slice(0, LABEL_MAX) })} />
     <div class="rf-ask-row">{row}</div>
     {choices && <TextArea label="Choices, one on each line" value={ask.choices} rows={3} maxLength={MAX_CHOICES * (CHOICE_MAX + 1)} hint={`Up to ${MAX_CHOICES}.`} error={error && !label ? error : undefined} onInput={(v) => onEdit({ choices: v })} />}
+    {choices && <Checkbox size="sm" checked={ask.tag} label="Show the answer on the card, as a label" onChange={(tag) => onEdit({ tag })} />}
   </>;
 }

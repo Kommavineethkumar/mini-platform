@@ -5,6 +5,7 @@
 //   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/teamRules.e2e.test.ts
 import { expect, it, vi } from "vitest";
 import type { ContextsTree, MiniEvent } from "@mini/types";
+import { pollsOf } from "@mini/types/teamPolls";
 import { team, until } from "../../../../tools/e2e/two-people";
 
 type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
@@ -18,11 +19,12 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
 });
 
-import { coreRoomPath, teamRoomPath } from "./coreRooms";
+import { coreRoomPath, readCoreRoom, teamRoomPath } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts, toasts } from "./store";
 import { fitHere, placesNear, rulesNear, takeRules } from "./ruleElsewhere";
 import { lookForLate } from "./teamRulesLate";
+import { lookForDays } from "./teamRulesTime";
 import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
 import { dropRule, keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
@@ -116,6 +118,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     expect((await readRules(scope)).runs.filter((r) => r.day === "soon").map((r) => [r.item.title, r.who.id, r.steps[0]?.ok])).toEqual([["Book the room", ben.id, true]]);
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
+    // Every week on the day after tomorrow, whoever has Mini open then adds a task for Asha, once.
+    const then = new Date(Date.now() + 2 * 864e5);
+    await keepRule(scope, { when: { on: "time", each: "week", day: then.getDay() }, does: [{ do: "task", title: "Plan the week", to: who("Asha") }, { do: "ask", text: "Ready for the week?", answers: ["Yes", "No"], days: 2 }] }, null);
+    await lookForDays();
+    vi.useFakeTimers({ toFake: ["Date"], now: then.getTime() });
+    try { await lookForDays(); localStorage.removeItem("mini.rules.day"); await lookForDays(); } finally { vi.useRealTimers(); }
+    expect((await readRules(scope)).runs.filter((r) => r.day === "time").map((r) => [r.who.id, r.steps.map((s) => s.ok)])).toEqual([[ben.id, [true, true]]]);
+    // The question is one everybody can answer, asked as Ben by a rule.
+    expect(pollsOf((await readCoreRoom(scope, "asked"))?.entries ?? [], Date.now()).open.map((c) => [c.poll.by, c.poll.via, c.poll.question.text])).toEqual([[ben.id, "Team rule", "Ready for the week?"]]);
+    expect((await board(asha)).tasks.filter((x) => x.title.startsWith("Plan the week"))).toHaveLength(1);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
     // One rule gives a finished task to Asha, another follows tasks given to her: the first does not set off the second, in anybody's Mini.
     await keepRule(scope, { when: { on: "added", label: "Pass on" }, does: [{ do: "give", to: who("Asha") }] }, null);
     await keepRule(scope, { when: { on: "given", to: who("Asha") }, does: [{ do: "say", text: "Yours now" }] }, null);
@@ -128,6 +142,33 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     await ben.call("DELETE", `/portal/${ben.account}/tasks/${passed}`);
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
+    // The last two tasks of a milestone are finished: one look back for everybody, once, and it goes again while nobody has written.
+    const mark = ((await asha.call("POST", `${at(asha)}/milestones`, { title: "Launch" })) as { milestone: { id: string } }).milestone.id;
+    const pair = [await mine("Write it", { milestoneId: mark }), await mine("Send it", { milestoneId: mark })];
+    const spot = (await readRules(scope)).place;
+    expect(spot.milestones).toEqual([{ id: mark, name: "Launch" }]);
+    await keepRule(scope, { when: { on: "all", milestone: { id: mark, name: "Launch" } }, does: [{ do: "look" }] }, null);
+    for (const id of pair) await ben.call("PATCH", `/portal/${ben.account}/tasks/${id}`, { column: done });
+    const looked = await until("the look back", async () => (await readRules(scope)).runs.find((r) => r.state === "done" && r.steps[0]?.words === "Started a look back on “Launch”"), 20_000);
+    const asked = async () => JSON.stringify(await asha.call("GET", (coreRoomPath(scope, "asked") ?? "").replace("/api/v1", "").replaceAll(ben.account, asha.account)));
+    expect(await asked()).toContain('"about":"Launch"');
+    await new Promise((ok) => setTimeout(ok, 3000));
+    expect((await readRules(scope)).runs.filter((r) => r.rule === looked.rule)).toHaveLength(1);
+    expect(await undoRun(scope, looked)).toBe("What the rule did is taken back");
+    expect(await asked()).not.toContain('"about":"Launch"');
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+    // A task without a day gets one; one that has a day keeps it.
+    await keepRule(scope, { when: { on: "added", label: "Ask" }, does: [{ do: "due", days: 2 }] }, null);
+    const ask = ((await ben.call("POST", `${at(ben)}/tasks`, { title: "A question", labels: ["Ask"] })) as { task: { id: string } }).task.id;
+    const timed = await until("a day for it", async () => (await readRules(scope)).runs.find((r) => r.state === "done" && r.item.key === ask), 20_000);
+    const dueOf = async () => ((await asha.call("GET", `/portal/${asha.account}/tasks/${ask}`)) as { task: { due?: string | null } }).task.due ?? null;
+    expect(await dueOf()).toBe(day2(new Date(Date.now() + 2 * 864e5)));
+    await undoRun(scope, timed);
+    expect(await dueOf()).toBeNull();
+    for (const id of [ask, ...pair]) await asha.call("DELETE", `/portal/${asha.account}/tasks/${id}`);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+    const before = (await readRules(scope)).runs.length;
+
     // Off for Ben, which is his to say, then off for everybody: nothing runs.
     await rulesForMe(scope, false);
     const asAsha = (coreRoomPath(scope, "rules", "/ops") ?? "").replace("/api/v1", "").replaceAll(ben.account, asha.account);
@@ -135,14 +176,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     const second = await made(ben, "Beta");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${second}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(had + 1);
+    expect((await readRules(scope)).runs).toHaveLength(before);
     await rulesForMe(scope, true);
     const now = await readRules(scope);
     await turnRule(scope, now.rules[0] as never, false);
     const third = await made(ben, "Gamma");
     await ben.call("PATCH", `/portal/${ben.account}/tasks/${third}`, { column: done });
     await new Promise((ok) => setTimeout(ok, 4000));
-    expect((await readRules(scope)).runs).toHaveLength(had + 1);
+    expect((await readRules(scope)).runs).toHaveLength(before);
 
     // Asha makes a project and uses the workspace's rule there, on its own board and switched on; the workspace keeps its own.
     await asha.call("POST", `${at(asha)}/projects`, { name: "Website" });
@@ -160,7 +201,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     // Vera reads the rules and what they did, and changes neither.
     scope = await be(vera);
     const seen = await readRules(scope);
-    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, had + 1, false]);
+    expect([seen.rules.length, seen.runs.length, seen.rules[0]?.on]).toEqual([1, before, false]);
     await expect(turnRule(scope, seen.rules[0] as never, true)).rejects.toThrow(/not change it/);
     await expect(rulesForMe(scope, false)).rejects.toThrow(/not change it/);
 

@@ -18,12 +18,5 @@
 .lr-none > span { flex: 1; min-width: 12em; }
 .lr-count { display: flex; }
 .lr-rest { margin: var(--sp-2) 0 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink2); }
-/* In a narrow pane the buttons keep their names and their words on hover, and the page's words keep their room. */
-@container read-later (max-width: 680px) { .lr-word { display: none; } }
-@container read-later (max-width: 440px) {
-  .lr { padding: var(--sp-2); }
-  .lr-row { flex-wrap: wrap; }
-  .lr-row .lnk { flex-basis: 70%; }
-  .lr-acts { margin-inline-start: auto; }
-}
+@container read-later (max-width: 440px) { .lr { padding: var(--sp-2); } }
 @media (forced-colors: active) { .lr { border: 1px solid CanvasText; } }
