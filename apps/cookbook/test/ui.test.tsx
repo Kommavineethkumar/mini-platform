@@ -298,9 +298,12 @@ describe("the week", () => {
     await add("Dal", ["1 cup dal", "2 onions", "salt"]); await add("Pie", ["3 onions"]);
     await run("cookbook.week.plan.v1", { dish: "Dal" });
     await open({ tab: "week" });
+    const main = () => find("Add this week to shopping").classList.contains("primary");
+    expect(main()).toBe(true);
     await press("Add this week to shopping");
     expect(text()).toContain("Left out, because you always have it: salt.");
     await press("Add 1 dish");
+    expect(main()).toBe(false); // nothing is left to add
     expect(text()).toContain("Added 2 things for Dal."); expect(text()).toContain("Added to shopping");
     await run("cookbook.week.plan.v1", { dish: "Pie", date: "2026-12-25" }); await emit("storage.changed", {});
     await press("Add this week to shopping");

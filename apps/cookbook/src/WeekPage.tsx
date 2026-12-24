@@ -29,6 +29,8 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
   const { week, mayWrite, takeOn, readyAt, eat, guests, bring, left, thanks } = plan;
   const [adding, setAdding] = useState<string | null>(null), [serving, setServing] = useState<Planned | null>(null), [bringing, setBringing] = useState<Planned | null>(null), [inviting, setInviting] = useState<Planned | null>(null), [timing, setTiming] = useState<Planned | null>(null), [leaving, setLeaving] = useState<Pick<LeftOver, "id" | "name" | "date"> & { portions?: number } | null>(null), [shopping, setShopping] = useState(false);
   const box = useRef<HTMLDivElement>(null), shown = weekName(week.from, desk.today), planned = week.to >= desk.today && week.days.some((d) => d.meals.some((m) => m.dish));
+  // Once everything ahead is on the list, the button is there for a second time only, so it no longer stands out.
+  const toBuy = week.days.some((d) => d.date >= desk.today && d.meals.some((m) => m.dish && m.shoppedFor !== m.servings));
   // A dish given another day travels there, and the days between make room. Other days are another view.
   useListMotion(box, week.days.flatMap((d) => d.meals.map((m) => m.id)), { view: week.from, layout: week.days.map((d) => d.meals.length).join(" ") });
   /** What was just moved or changed: the focus goes with it once it is drawn in its new place. */
@@ -96,8 +98,11 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
           <IconButton icon="right" label="Seven days later" onClick={() => onWeek(away + 1)} />
           {away !== 0 && <Button size="sm" kind="ghost" onClick={() => onWeek(0)}>Today</Button>}
         </div>
-        {planned && mayWrite && <Button kind="primary" label="Add this week to shopping" onClick={() => setShopping(true)}><span>Add <span class="wide">this week </span>to shopping</span></Button>}
-        {extras.length > 0 && <More label="More" items={extras} />}
+        {/* Together, so a narrow page takes both to the next line. */}
+        <div class="top-acts">
+          {planned && mayWrite && <Button kind={toBuy ? "primary" : undefined} label="Add this week to shopping" onClick={() => setShopping(true)}><span>Add <span class="wide">this week </span>to shopping</span></Button>}
+          {extras.length > 0 && <More label="More" items={extras} />}
+        </div>
       </header>
       {hint}
       {thanks && away === 0 && <ThanksLine thanks={thanks} mayWrite={mayWrite} desk={desk} />}
