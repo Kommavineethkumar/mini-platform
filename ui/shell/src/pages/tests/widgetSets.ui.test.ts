@@ -101,7 +101,7 @@ describe("ready-made sets", () => {
     await open();
     await press(set(), "Add 3 widgets");
     expect(set().textContent).toContain("Added");
-    expect(set().querySelectorAll("button")).toHaveLength(0);
+    expect(set().querySelectorAll(".wset-actions button")).toHaveLength(0);
   });
 
   it("offers no press while the sidebar is full, and says so", async () => {

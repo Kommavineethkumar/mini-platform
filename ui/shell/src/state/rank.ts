@@ -474,6 +474,7 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
  * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
  * Last comes the row an ordinary word stands for ("web" opens the Browser, state/otherWords.ts).
+ * An app's action leads only when its whole title is typed ("open trash" runs Open Trash, not "Open a file in the editor: trash").
  * Otherwise the groups are returned unchanged.
  */
 export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] {
@@ -498,6 +499,8 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     const page = i.id.startsWith("page:");
     // an app named in full ("Vault", "Notes") opens the app, not an action that mentions it
     const app = i.kind === "app" && i.id.startsWith("app:");
+    // an app's list ("Search notes") before an action of the same name, which would ask for its words in a form
+    if (i.kind === "launch" || (i.kind === "action" && i.id.startsWith("action:"))) return normalizedOf(i).titleClean === q ? (i.kind === "launch" ? 2.6 : 2.5) : 0;
     if (!page && !app && !command(i)) return 0;
     const n = normalizedOf(i);
     const t = n.titleClean;
@@ -533,6 +536,12 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
   const g = groups[gi];
   const lead = { ...g, items: [hit, ...g.items.filter((i) => i !== hit)] };
   return [lead, ...groups.filter((_, j) => j !== gi)];
+}
+
+/** Whether `query` is the whole title of `item`. */
+export function namedInFull(item: PaletteItem | undefined, query: string): boolean {
+  const q = norm(query).trim().replace(/\s+/g, " ");
+  return !!item && !!q && normalizedOf(item).titleClean === q;
 }
 
 /** Group a ranked list into labelled sections while keeping the global order stable inside each group. */

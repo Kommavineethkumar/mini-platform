@@ -158,9 +158,9 @@ export function balancesWidget(groups: readonly Group[], app: string): WidgetDat
   const title = "Shared costs", open = groups.reduce((n, g) => n + g.sums.payments, 0);
   const glance = { text: open ? `${open} to settle` : "Nothing to settle", icon: "users" };
   if (!groups.length) return { kind: "empty", title, glance, empty: { text: "No groups yet. Open Shared costs to start one." } };
-  const more = groups.length - WIDGET_GROUPS;
+  const more = groups.length - WIDGET_GROUPS, settle = groups.filter((g) => g.sums.payments > 0).length;
   return {
-    kind: "list", title, glance,
+    kind: "list", title, glance, unit: settle ? "to settle" : groups.length === 1 ? "group" : "groups", value: settle || groups.length,
     items: inOrder(groups).slice(0, WIDGET_GROUPS).map((g) => {
       const row = groupRow(g);
       return { id: g.id, title: g.name, subtitle: [mineOr(g, row), confirmWords(row.toConfirm)].filter(Boolean).join(". "), icon: "users", open: { app, view: "main", params: { group: g.id } } };
