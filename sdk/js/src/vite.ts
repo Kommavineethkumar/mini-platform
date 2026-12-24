@@ -24,6 +24,7 @@ import { kindProblems } from "@mini/types/kinds.ts";
 import { satisfies, validRange } from "./semver.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
+import { requiresProblem } from "@mini/types/requires.ts";
 import { LOOK_PROPS } from "./themeLook.ts";
 
 export interface MiniAppOptions {
@@ -219,6 +220,9 @@ export function checkManifest(m: any): string[] {
   // Needs a computer (CONTRACT § 2): optional, a boolean when present.
   const nc = needsComputerProblem(m);
   if (nc) p.push(nc);
+  // Requires (CONTRACT § 2): optional, only capabilities the manifest declares, once each.
+  const rq = requiresProblem(m);
+  if (rq) p.push(rq);
   return p;
 }
 
@@ -333,6 +337,9 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
  *  (`@mini/types/testStorage.ts`). Resolved from here, so an app need not depend on `@mini/types` itself. */
 export const TEST_SETUP_FILES: string[] = [createRequire(import.meta.url).resolve("@mini/types/testStorage.ts")];
 
+/** An installed `@mini/kit` imports its own stylesheets, which Node cannot load: Vitest has to run it through Vite, as it does in the workspace. */
+const TEST_SERVER = { deps: { inline: [/@mini[\\/]kit/] } };
+
 export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const root = rootDir(opts.root);
   const packageDir = resolve(root, opts.packageDir ?? "dist");
@@ -345,7 +352,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     const headless: UserConfig = {
       root, base: "./", plugins: [empty, pack],
       build: { outDir, emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
-      test: { setupFiles: TEST_SETUP_FILES },
+      test: { setupFiles: TEST_SETUP_FILES, server: TEST_SERVER },
     };
     return opts.vite ? mergeConfig(headless, opts.vite) : headless;
   }
@@ -356,7 +363,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },
-    test: { setupFiles: TEST_SETUP_FILES },
+    test: { setupFiles: TEST_SETUP_FILES, server: TEST_SERVER },
   };
   return opts.vite ? mergeConfig(base, opts.vite) : base;
 }

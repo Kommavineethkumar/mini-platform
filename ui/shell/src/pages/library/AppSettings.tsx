@@ -21,6 +21,7 @@ import { SurfacePicker } from "../common/SurfacePicker";
 import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow } from "../../state/updatesModel";
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
+import { TurnOnBackground } from "./TurnOnBackground";
 import { HostAddOns } from "./AddOnLoad";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
@@ -354,6 +355,7 @@ export function AppSettings(props: {
           </div>
         ) : <>
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
+        {m.background && a.enabled && <TurnOnBackground appId={a.id} />}
 
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
         {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}

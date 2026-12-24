@@ -39,7 +39,7 @@ export function UpdatesList(props: {
         if (!stillHere()) return;
         const offer = offerFromEntry(e);
         if (!offer || !canUpdate(e)) continue;
-        const outcome = await startUpdate(e.packageId, offer);
+        const outcome = await startUpdate(e.packageId, offer, { quiet: "all" });
         if (outcome === "review") { stopped = e.name; break; }
         if (outcome === "updated") updated.push(e.name);
         else if (outcome === "already-updating") alreadyUpdating.push(e.name);
@@ -89,7 +89,7 @@ export function UpdatesList(props: {
                 <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} mayStart={mayStart} />
               </div>
               <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", flex: "none" }}>
-                <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} mayStart={mayStart} />
+                <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} mayStart={mayStart} quiet="failure" />
                 <Button size="sm" label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => props.onUpdate(e)}>{busy ? "Updating…" : r.review ? "Review" : "Update"}</Button>
               </span>
             </li>
