@@ -2,6 +2,7 @@
 // list", and any other place that asks what should be kept. Only the rows and what can be done to them; what an app does with them
 // is elsewhere. Pure: no DOM, no Preact.
 import type { FieldType } from "./app/records";
+import { kindFromName } from "./kindFromName";
 import { readNumber, settleWork, takes, type Work, WORK_OPS, type WorkOp } from "./app/worked";
 
 /** One word a choice can be. The id stays while the word is typed over, so a new word is known from a renamed one. */
@@ -54,6 +55,18 @@ const nextId = (): string => `new-${++seq}`;
 export const newWord = (word = ""): FieldWord => ({ id: nextId(), word });
 export const newRow = (label = "", type: FieldType = "text", options?: readonly string[]): FieldRow =>
   ({ id: nextId(), label, type, ...(type === "choice" ? { options: (options ?? ["", ""]).map((w) => newWord(w)) } : {}) });
+
+/** A line added here, that no app has yet. */
+export const isNewRow = (row: FieldRow): boolean => row.id.startsWith("new-") && !row.stays && !row.kinds;
+
+/**
+ * The row under another name. The kind of a new line goes with what its name says (kindFromName.ts), until the person picks one:
+ * a kind that is not the one its last name says was picked.
+ */
+export function named(row: FieldRow, label: string): FieldRow {
+  const kind = kindFromName(label);
+  return isNewRow(row) && row.type === kindFromName(row.label) && kind !== row.type ? { ...withKind(row, kind), label } : { ...row, label };
+}
 
 /** The row with another kind: a new choice starts with two empty words, and what the new kind cannot ask for goes. */
 export function withKind(row: FieldRow, type: RowKind): FieldRow {
