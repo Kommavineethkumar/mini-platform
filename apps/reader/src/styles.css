@@ -252,7 +252,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   .reader:has(.side) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
   /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
   .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }
-  .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); }
+  .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(340px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 760px)); }
   .reader:has(.side) .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); }
 }
 /* In a narrow pane a panel lies over the page, so it starts under the floating toolbar rather than behind it: its tabs, title
@@ -505,6 +505,42 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .review .share > div > p { margin: 0 0 var(--sp-1); }
 :is(.review .share, .reader .mini-sheet .db) p[role="alert"] { color: var(--danger-ink); } /* what went wrong reads as in the start screen's own line */
 .note-quote { margin: 0; padding: var(--sp-1) var(--sp-2); border-left: 2px solid var(--hair2); color: var(--muted); }
+
+/* ---- live reviews (src/live/): who is reading, what is new, and the strip over the pages while someone is followed ------ */
+/* What comes in by itself is held in place by live/panelHooks.ts; the browser must not correct it a second time. */
+.review .side-body { overflow-anchor: none; }
+.review .side-head .review-title { flex: 1; min-width: 0; }
+.review .side-head .presence-stack { flex: none; }
+.readers { display: flex; flex-direction: column; gap: var(--sp-1); }
+.readers .notes-h { margin-top: 0; }
+.readers-list { list-style: none; margin: 0; padding: 0; }
+.reader-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
+.readers .peer-chip { flex: none; box-shadow: none; /* style-ok: the ring is for chips that overlap, these do not */ }
+.reader-at { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-15); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: left; }
+button.reader-at { cursor: pointer; }
+button.reader-at:hover { background: var(--hover); }
+.reader-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-where { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.readers .note-status { margin: 0; }
+/* One row for both, so that nothing below it moves when "Show 2 new" comes and goes. */
+.news-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); margin: 0; padding: var(--sp-1) 0; }
+.news-bar[data-new] { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
+.note-new { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.note-new::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--sp-1); border-radius: var(--r-pill); background: var(--accent); vertical-align: 1px; }
+
+.follow-strip { position: absolute; z-index: 16; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-25); width: max-content; max-width: min(460px, calc(100% - 24px)); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); /* style-ok: over the pages and, in a narrow pane, over the panel that covers them; under notices */ }
+.follow-text { margin: 0; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.follow-name { font-weight: var(--fw-medium); }
+.follow-wait { color: var(--muted); }
+.follow-strip .btn { flex: none; }
+/* A notice and the review of excerpts keep their place; the strip stands over them. */
+.reader:has(.notices) .follow-strip, .reader:has(.recall-bar) .follow-strip { bottom: calc(96px + env(safe-area-inset-bottom)); }
+@media (min-width: 761px) { .reader:has(.side) .follow-strip { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: min(460px, calc(100% - var(--pad-l) - var(--pad-r) - 24px)); } }
+@media (max-width: 760px) { .reader:has(.follow-strip) .review .side-body { padding-bottom: 64px; } }
+@keyframes follow-strip-in { from { opacity: 0; transform: translate(-50%, 4px); } }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .follow-strip { animation: follow-strip-in var(--dur-fast) var(--ease) both; } }
+@media (forced-colors: active) { .note-new::before { background: Highlight; } .follow-strip { border: 1px solid CanvasText; } }
+@media print { .follow-strip { display: none; } }
 
 /* ---- document properties (Task 17a): a label column and a value column; a long value wraps, nothing scrolls sideways - */
 .props { margin: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); line-height: 1.4; }

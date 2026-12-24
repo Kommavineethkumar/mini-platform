@@ -547,7 +547,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                     </li>
                   ))}
                 </ul>
-              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in Bot Studio to give it tasks." : lastConfirmed ? "Last confirmed: no open tasks." : "No open tasks."}</div>}
+              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in the bot's settings to give it tasks." : lastConfirmed ? "Last confirmed: no open tasks." : "No open tasks."}</div>}
             </section>
           );
         })}

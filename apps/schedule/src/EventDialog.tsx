@@ -9,6 +9,7 @@ import { oneOf, shiftDate } from "./oneDate";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
 import type { EndEarly } from "./endEarly";
 import { useEndEarly } from "./EndEarlyNote";
+import { escapeIsDialogs } from "./TalkView";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
 import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, rangeLabel, type Person, type ScheduleEvent, type Span } from "./model";
 
@@ -65,6 +66,8 @@ export interface EventDialogProps {
   replies?: ComponentChildren;
   /** This person was asked and has not answered, so the dialog opens on the question and not on the title. */
   asksFirst?: boolean;
+  /** What to talk about (TalkView.tsx), above the form too and saved at once, like the answers. */
+  talk?: ComponentChildren;
   /** What Only me means here, and the choice to share when this person is busy (BusyView.tsx). Left out, nothing is shared. */
   onlyMeNote?: ComponentChildren;
   /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end. */
@@ -107,7 +110,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is.
   const [only, setOnly] = useState(false);
@@ -161,7 +164,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
   }, [confirming, discard]);
   // The answers stand above the form. Someone who came to change the event still starts in its title. (The dialog has placed focus by now.)
   useEffect(() => {
-    if (replies && !asksFirst) form.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus({ preventScroll: true });
+    if ((replies || talk) && !asksFirst) form.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus({ preventScroll: true });
   }, []);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
@@ -390,6 +393,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
       width={520}
       onClose={passiveDismiss}
+      canEscape={escapeIsDialogs}
       footer={
         discard ? <>
           <span class="confirm" id={askId}>Discard unsaved changes to this event?</span>
@@ -420,6 +424,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
       }
     >
       {replies}
+      {talk}
       <form ref={form} class="event-form"
         onFocusCapture={e => { if (e.target instanceof HTMLElement) lastField.current = e.target; }}
         onCompositionStart={() => { composing.current = true; }}

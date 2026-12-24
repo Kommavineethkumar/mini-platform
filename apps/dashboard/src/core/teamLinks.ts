@@ -8,7 +8,7 @@
 //                address the link came with; rewriting `link.<key>` instead would lose who added the link.
 //   place.<key>  where it was moved to.
 // Removing takes only `link.<key>` away. Putting it back finds whatever others did to its title, address and place in the meantime.
-import { CORE_PAGES, siteName, webAddress } from "./links";
+import { ADDRESS_WANTED, CORE_PAGES, siteName, webAddress } from "./links";
 import { plain } from "./teamToday";
 
 export const LINKS_ROOM = "team-links";
@@ -68,6 +68,9 @@ export function teamAddress(text: string): string | null {
 export function hasLogin(address: string): boolean {
   try { const u = new URL(webAddress(address) ?? ""); return !!(u.username || u.password); } catch { return false; }
 }
+
+/** What to say about a typed address that `teamAddress` does not take. */
+export const addressProblem = (text: string): string => (hasLogin(text) ? HAS_LOGIN : ADDRESS_WANTED);
 
 /** What a stored value opens, checked again on the way out: a web address, an app's view, or one of Mini's own pages. Else null. */
 export function targetOf(v: unknown): LinkTarget | null {
