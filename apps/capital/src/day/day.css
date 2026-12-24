@@ -5,7 +5,7 @@
   width: max-content; min-width: 100%; max-width: min(420px, 78vw); /* style-ok: a title on one line, inside a narrow pane */
   padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow));
 }
-.intent-tasks-h { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.intent-tasks-h { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .intent-task { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
 .intent-task:hover { background: var(--hover); }
 .intent-task[aria-selected="true"] { background: var(--sel); }

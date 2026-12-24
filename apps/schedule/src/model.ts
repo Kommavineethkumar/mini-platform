@@ -63,6 +63,7 @@ export interface ScheduleEvent {
    */
   about?: EventAbout;
   /** Where it was made from, when another app sent it here ("From Notes: Launch plan"), on an event only this person sees (origin.ts).
+   *  On a shared one it is there only as `sharedOrigin` allows: a shape on this place's own Canvas board, which everyone can open.
    *  Never refused for what it holds: it is read with `readOrigin` wherever it is shown, and an event without it is as before. */
   from?: Origin;
 }
@@ -73,8 +74,9 @@ export interface ScheduleEvent {
  * words. `also`: more things of the same app that share the time. Read it with `thingsOf` (about.ts), which leaves out what is not
  * one: a mistake in it, or a newer version's idea of it, never makes the event unreadable. Versions from before it keep it as it is.
  * `day`: for a date that another app offers, the day it was on (`YYYY-MM-DD`), read and checked in dateTime.ts alone.
+ * `project`: the project of the Board a task is on, "" for the workspace's own board; not kept by older blocks. Read with `taskPlace` (about.ts).
  */
-export interface EventAbout { app: string; task: string; title: string; also?: { task: string; title: string }[]; day?: string }
+export interface EventAbout { app: string; task: string; title: string; project?: string; also?: { task: string; title: string }[]; day?: string }
 
 export interface Span { start: number; end: number }
 export interface Entry<T> { id: string; value: T }

@@ -38,7 +38,7 @@ export interface TeamItem {
 }
 export interface TeamItems { place: { kind: Place["kind"]; name: string }; /** Whose items these are, when one person was asked about. */ person?: string; items: TeamItem[]; total: number; /** Why there is nothing, when that needs saying. */ note?: string; untrusted: Untrusted }
 
-export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; handover?: true; decided?: true; /** It is a question with answers to pick, and this is how it stands. */ question?: TeamQuestion }
+export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; /** Its writer changed the words later. */ corrected?: true; /** Its writer took it back: the words are gone. */ takenBack?: true; handover?: true; decided?: true; /** It is a question with answers to pick, and this is how it stands. */ question?: TeamQuestion }
 /** A question with answers to pick, and what people picked so far. */
 export interface TeamQuestion {
   text: string;
@@ -55,7 +55,7 @@ export interface TeamDiscussion { app: string; key: string; title?: string; link
 
 export const SHOW = ["all", "shelf", "discussions", "with_me", "decisions", "on_screen"] as const;
 const enc = encodeURIComponent;
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const iso = (ms: number): string => new Date(ms).toISOString();
 export const decisionOf = (d: Decision, me: string): TeamDecision => ({ text: d.text, decidedBy: d.by.id === me ? "You" : d.by.name, ...(d.via ? { via: d.via } : {}), at: iso(d.at), seq: d.seq });
 /** Set only when there are some. */
@@ -64,7 +64,7 @@ const decidedIn = (e: DiscussionEntry | null, me: string): { decided?: TeamDecis
 // ---------------------------------------------------------------- the Portal, as the person
 
 type Failed = Error & { code?: string; status?: number; reason?: string };
-export async function portal<T = Record<string, unknown>>(ctx: Pick<WorkerCtx, "cap" | "context">, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+export async function portal<T = Record<string, unknown>>(ctx: Pick<WorkerCtx, "cap" | "context">, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   const r = await ctx.cap<{ status: number; body?: unknown }>("portal.api", "request", { account: ctx.context.account, method, path, ...(body === undefined ? {} : { body }) });
   if (r.status >= 200 && r.status < 300) return r.body as T;
   const err = isObj(r.body) && isObj(r.body.error) ? r.body.error : {};
@@ -128,6 +128,21 @@ export async function personNamed(ctx: WorkerCtx, at: Place, who: unknown): Prom
 /** The person a question is about: a teammate, or "me" for the one the agent works for. Null when it is about everyone. */
 export const askedPerson = async (ctx: WorkerCtx, at: Place, who: unknown): Promise<Actor | null> =>
   who === undefined ? null : typeof who === "string" && who.trim().toLowerCase() === "me" ? at.me : personNamed(ctx, at, who);
+
+/** The most people a question is narrowed to: a meeting of more is not between them and the person any more. */
+export const PEOPLE_MAX = 12;
+/** The teammates several names mean, as an event names whoever is on it. A guest is not in the team, and two can have one name: those are told, and the others still found. */
+export async function peopleNamed(ctx: WorkerCtx, at: Place, who: unknown): Promise<{ people: Actor[]; notHere: string[]; unsure: string[] }> {
+  if (!Array.isArray(who) || !who.length || who.length > PEOPLE_MAX || !who.every((n) => typeof n === "string" && n.trim() && n.trim().length <= 200)) throw coded("invalid_input", `people must be 1 to ${PEOPLE_MAX} teammates' names or email addresses.`);
+  const people = new Map<string, Actor>(), notHere: string[] = [], unsure: string[] = [];
+  const found = await Promise.all([...new Set(who.map((n: string) => n.trim()))].map((n) => askedPerson(ctx, at, n).catch((e: Failed) => {
+    if (e.code !== "not_found" && e.code !== "invalid_input") throw e;
+    if (e.code === "not_found") notHere.push(n); else unsure.push(e.message);
+    return null;
+  })));
+  for (const p of found) if (p && p.id !== at.me.id) people.set(p.id, p);
+  return { people: [...people.values()], notHere, unsure };
+}
 
 export const kept = <T extends { id: string }>(doc: CoreDoc, parse: (e: CoreDoc["entries"][number]) => T | null): T[] => doc.entries.map(parse).filter((e): e is T => e !== null);
 
@@ -248,7 +263,7 @@ export const words = (body: string, names: Names): string => segments(body).map(
 export function shownMessage(m: Message, names: Names, me: Address | null): TeamMessage {
   return {
     seq: m.seq, from: whoText(m.from, names, me ?? undefined), at: iso(m.at), text: words(m.body, names), ...(m.via ? { via: m.via } : {}),
-    ...(m.from === me ? { mine: true as const } : {}), ...(m.subject === HANDOVER_SUBJECT ? { handover: true as const } : {}),
+    ...(m.from === me ? { mine: true as const } : {}), ...(m.edited ? { corrected: true as const } : {}), ...(m.removed ? { takenBack: true as const } : {}), ...(m.subject === HANDOVER_SUBJECT ? { handover: true as const } : {}),
   };
 }
 

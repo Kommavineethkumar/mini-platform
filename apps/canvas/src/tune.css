@@ -4,7 +4,7 @@
 .canvas-app .tune-row > span { flex: 1; color: var(--muted); }
 .canvas-app .tune-row .dock-mode { max-width: none; margin-right: calc(var(--sp-2) * -1); }
 .canvas-app .tune-row > .dock-mode:first-child { margin: 0 0 0 calc(var(--sp-2) * -1); }
-.canvas-app .dock-mode[data-strong] { background: var(--ink); color: var(--ground-solid); font-weight: 600; }
+.canvas-app .dock-mode[data-strong] { background: var(--ink); color: var(--ground-solid); font-weight: var(--fw-semibold); }
 .canvas-app .dock-mode[data-strong]:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 84%, var(--ground-solid)); color: var(--ground-solid); }
 .canvas-app .tune-bar { position: relative; display: flex; align-items: center; height: 34px; touch-action: none; cursor: pointer; }
 .canvas-app .tune-line { width: 100%; height: 10px; border-radius: var(--r-round); overflow: hidden; background: var(--fill2); }
@@ -27,7 +27,7 @@
 .canvas-app .tune-once { display: inline-flex; align-items: center; margin-left: auto; color: var(--muted); }
 .canvas-app .tune-once b { min-width: 16px; text-align: center; color: var(--ink); }
 .canvas-app .tune-loose p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.canvas-app .tune-loose b { color: var(--ink); font-weight: 600; }
+.canvas-app .tune-loose b { color: var(--ink); font-weight: var(--fw-semibold); }
 /* On a card: a robot at its corner, and its words beside it. */
 .canvas-app .tune-helper { position: absolute; z-index: 5; width: 48px; height: 48px; transform-origin: 0 0; } /* style-ok: over the cards and under the pill */
 .canvas-app .tune-helper:is(:hover, :focus-within, [data-open]) { z-index: 6; } /* style-ok: its words lie over the other robots */
@@ -41,7 +41,7 @@
 .canvas-app .tune-helper:is([data-state="done"], [data-state="failed"]) .tune-says { animation-duration: 16s; } /* style-ok: what it found takes longer to read */
 .canvas-app .tune-helper[data-state="done"] .tune-says { background: #17181c; color: #ffe27a; } /* style-ok: the kit's yellow on ink, in both themes */
 .canvas-app .tune-helper:is(:hover, [data-open]) .tune-says, .canvas-app .tune-helper:has(:focus-visible) .tune-says { opacity: 1; visibility: visible; animation: none; }
-.canvas-app .tune-says p { margin: 0; font-size: calc(14px * var(--text-scale)); line-height: calc(18px * var(--text-scale)); font-weight: 600; overflow-wrap: anywhere; } /* style-ok: board units */
+.canvas-app .tune-says p { margin: 0; font-size: calc(14px * var(--text-scale)); line-height: calc(18px * var(--text-scale)); font-weight: var(--fw-semibold); overflow-wrap: anywhere; } /* style-ok: board units */
 .canvas-app .tune-says button { display: none; margin: 5px 0 1px; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; font-size: calc(13px * var(--text-scale)); text-decoration: underline; } /* style-ok: board units */
 .canvas-app .tune-helper:is(:hover, :focus-within, [data-open]) .tune-says button { display: block; }
 .canvas-app .tune-aim { position: absolute; inset: 0; z-index: 7; cursor: copy; } /* style-ok: over the board and under the pill */
@@ -78,7 +78,7 @@
 .canvas-app .stop-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .canvas-app .stop-row > span { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow: hidden; white-space: nowrap; }
 .canvas-app .stop-row small { flex: none; color: var(--muted); font-size: var(--fs-body); }
-.canvas-app .stop-row small:is([data-state="shut"], [data-state="asking"]) { color: var(--ink); font-weight: 600; }
+.canvas-app .stop-row small:is([data-state="shut"], [data-state="asking"]) { color: var(--ink); font-weight: var(--fw-semibold); }
 :root[data-motion="reduced"] .canvas-app :is(.stop-point, .stop-point img) { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app :is(.stop-point, .stop-point img) { animation: none; transition: none; } }
 @media (forced-colors: active) { .canvas-app .stop-point i { border-color: ButtonText; background: Highlight; } }

@@ -5,6 +5,7 @@
 // Each word is an entry of its own in the workspace's core room `words`, so two people can add words at once. One without a meaning is
 // a question: somebody met it and nobody has explained it yet. Any teammate's Mini can write the room, so each part is checked and cut.
 import type { CoreEntry } from "./coreRoom";
+import { shortHash } from "./itemDiscussion";
 import { cleanLines } from "./teamStatus";
 
 export const WORD_MAX = 60;
@@ -50,6 +51,13 @@ const parts = (s: string): string[] => fold(s).split(/[^\p{L}\p{M}\p{N}+#]+/u).f
 export const sameWord = (a: string, b: string): boolean => fold(a) === fold(b);
 /** The word somebody is about to add, when it is here already. */
 export const already = (all: readonly TeamWord[], word: string, but?: string): TeamWord | undefined => all.find((w) => w.id !== but && sameWord(w.word, word));
+
+/** Where a new word goes. It follows from the word, so when two people add the same one at once, the Portal takes the first and refuses the
+ *  other. Another word may stand there, when it was changed since: then `other`, which nobody has. */
+export function wordId(all: readonly TeamWord[], word: string, other: () => string): string {
+  const id = PREFIX + shortHash(fold(word));
+  return all.some((w) => w.id === id) ? PREFIX + other() : id;
+}
 
 const byName = (a: { word: string }, b: { word: string }): number => a.word.localeCompare(b.word, undefined, { sensitivity: "base", numeric: true });
 /** Those with a meaning, as in a dictionary. */

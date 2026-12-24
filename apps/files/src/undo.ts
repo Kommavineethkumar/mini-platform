@@ -114,6 +114,11 @@ export function undoCopy(path: string, state: string): FilesUndo {
   return { action: "files.trash.v1", input: { path, expectedState: state }, title: `Move ${quoted(path)} to Trash` };
 }
 
+/** A new folder, to Trash while there is nothing in it. */
+export function undoFolder(path: string, state: string): FilesUndo {
+  return { action: "files.trash.v1", input: { path, expectedState: state }, title: `Move ${quoted(path)} to Trash` };
+}
+
 /** What one putting back from a kept folder did. What it replaced waits in Trash; the hint carries only an id. */
 export function undoPutBack(id: string, path: string, items: number): FilesUndo {
   return { action: "files.folder.checkpoint.undo.v1", input: { id }, title: `Undo putting back ${items === 1 ? "1 item" : `${items} items`} in ${quoted(path, 28)}` };

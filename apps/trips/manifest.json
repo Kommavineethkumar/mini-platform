@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -132,7 +132,21 @@
           "placeholder": "Add something to pack",
           "done": "On the packing list"
         }
-      }
+      },
+      "options": [
+        {
+          "id": "trip",
+          "label": "Trip",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "The next one"
+            }
+          ],
+          "from": "trips.widget.trips.v1"
+        }
+      ]
     }
   ],
   "actions": [
@@ -393,7 +407,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -597,6 +611,17 @@
                           "type": "string"
                         },
                         "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
+                      },
+                      "iSitOut": {
+                        "type": "boolean",
+                        "description": "On a shared trip, the user sits it out: it is on the plan for the others"
+                      },
+                      "sitOut": {
+                        "type": "array",
+                        "description": "On a shared trip, the teammates who sit it out",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -687,6 +712,17 @@
                     "type": "string"
                   },
                   "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
+                },
+                "iSitOut": {
+                  "type": "boolean",
+                  "description": "On a shared trip, the user sits it out: it is on the plan for the others"
+                },
+                "sitOut": {
+                  "type": "array",
+                  "description": "On a shared trip, the teammates who sit it out",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -1157,7 +1193,7 @@
     {
       "id": "trips.next.v1",
       "title": "Read the next trip",
-      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
+      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3926,6 +3962,28 @@
       },
       "output": {
         "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.widget.trips.v1",
+      "title": "Trips a widget can show",
+      "description": "The trips that are on or coming, to choose one from for the Next trip widget. For other uses, use trips.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"

@@ -4,7 +4,7 @@
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { focusRows, nextChange, nextSpot, parseSharing, ROOM, runningUntil, shareIn, SHARING, spotProblem, type FocusRow, type Spot } from "./inFocus";
+import { chosenIn, focusRows, laterIn, nextChange, nextSpot, parseSharing, reachIn, reachNow, ROOM, runningUntil, shareIn, SHARING, spotProblem, type FocusRow, type Mate, type Spot } from "./inFocus";
 import { readKey } from "./store";
 import { useKept } from "./useKept";
 import { newTag, useTeamRoom } from "./useTeamRoom";
@@ -20,6 +20,13 @@ export interface InFocus {
   /** False for someone who may only look here. */
   mayShare: boolean;
   share: (on: boolean) => void;
+  /** Who the person chose here to reach them during a block. */
+  chosen: readonly Mate[];
+  /** Of those, the user ids of who may do so in the block that began at `block`. */
+  reach: (block: string | undefined) => string[];
+  choose: (who: Mate, on: boolean) => void;
+  /** "After this block" was said to `who`. */
+  later: (block: string, who: string) => void;
   /** The choice could not be saved. */
   unsaved: boolean;
   /** The workspace cannot be reached, so what is shown, and what others see, may be behind. */
@@ -55,7 +62,7 @@ export function useInFocus(team: CollabScope | undefined): InFocus | undefined {
       const [stored, session] = await Promise.all([readKey(mini, SHARING.key, workspace), readKey(mini, "focus.session", workspace)]);
       if (!live || room.readOnly) return;
       const now = Date.now();
-      const next = nextSpot({ sharing: parseSharing(stored), place, until: runningUntil(session, now), name: myName, mine: own(), now });
+      const next = nextSpot({ sharing: parseSharing(stored), place, until: runningUntil(session, now), block: (session as { startedAt?: string } | null | undefined)?.startedAt, name: myName, mine: own(), now });
       if (!next) { setUnsent(false); return; }
       const asked = JSON.stringify(next);
       if (asked === refused) return;
@@ -123,6 +130,14 @@ export function useInFocus(team: CollabScope | undefined): InFocus | undefined {
       setUnsaved(false);
       void kept.change((s) => shareIn(s, place, next, tag)).then((saved) => { setUnsaved(!saved); sync.current(); });
     },
+    chosen: place && kept.value ? chosenIn(kept.value, place) : [],
+    reach: (block) => (kept.value ? reachNow(kept.value, place, block) : []),
+    choose: (who, next) => {
+      setUnsaved(false);
+      void kept.change((s) => reachIn(s, place, who, next)).then((saved) => { setUnsaved(!saved); sync.current(); });
+    },
+    // Not saved, the next one from them comes up as well: nothing to stop the person for.
+    later: (block, who) => { void kept.change((s) => laterIn(s, block, who)).then(() => sync.current()); },
     unsaved,
     behind: (on === true || rows.length > 0) && (unopened || unsent || rs.status === "offline"),
     // What this computer wrote is its own block, which the page knows better. Until its tag is read, that cannot be told.

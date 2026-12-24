@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -123,6 +123,13 @@ describe("toolbarItems", () => {
     expect(byId(withOffer)[LOGIN_OFFER_ITEM]).toMatchObject({ icon: "key", default: "band", text: "Use saved login" });
     expect(byId(withOffer)[LOGIN_OFFER_ITEM]?.title).toContain("northwind.example");
     const s = toolbarState(withOffer);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("counts what links to this page in the band only when something does, with the whole sentence as its name", () => {
+    expect(byId(base)[PAGE_LINKS_ITEM]).toBeUndefined();
+    const linked = { ...base, pageLinks: { label: "2 in Notes", sentence: "2 things in Notes link to this page" } };
+    expect(byId(linked)[PAGE_LINKS_ITEM]).toEqual({ id: "pageLinks", name: "Links to this page", title: "2 things in Notes link to this page", icon: "link", default: "band", text: "2 in Notes" });
+    const s = toolbarState(linked);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("offers to save a login in the band only after a sign-in form was sent, in words the band can hold", () => {
@@ -254,6 +261,15 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
   });
+  it("offers Refresh when files are saved only on a page this computer serves, first, with a check while it is on", () => {
+    expect(ids(base)).not.toContain("menu:refreshOnSave");
+    expect(ids({ ...base, refreshOnSave: false, web: false })).not.toContain("menu:refreshOnSave");
+    expect(toolbarMenu({ ...base, refreshOnSave: false })[0]).toEqual({ id: "menu:refreshOnSave", label: "Refresh when files are saved", icon: "refresh", sub: "Files you save in the Editor" });
+    expect(toolbarMenu({ ...base, refreshOnSave: true })[0]?.check).toBe(true);
+    expect(parseToolbarState(toolbarState({ ...base, refreshOnSave: true }))?.menu[0]).toMatchObject({ id: "menu:refreshOnSave", check: true });
+    const later = (i: Partial<ToolbarInput>) => toolbarState({ ...base, ...i }).items.some((x) => x.id === "readLater");
+    expect([later({}), later({ refreshOnSave: false }), later({ refreshOnSave: false, waitsToBeRead: true })]).toEqual([true, false, true]);
+  });
   it("offers Dark page only where it changes something, with a tick while the page is shown dark", () => {
     const row = (i: Partial<ToolbarInput>) => toolbarMenu({ ...base, ...i }).find((e) => e.id === "menu:darkPage");
     expect(row({})).toBeUndefined();
@@ -298,6 +314,12 @@ describe("toolbarMenu", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
     expect(new Set(m).size).toBe(m.length);
   });
+});
+
+it("offers a page's files only where the page can be saved from", () => {
+  expect(toolbarMenu({ ...base, files: true }).find((m) => m.id === "menu:files")).toEqual({ id: "menu:files", label: "Save files from this page…", icon: "download" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:files")).toBe(false);
+  expect(toolbarMenu({ ...base, files: true, web: false }).some((m) => m.id === "menu:files")).toBe(false);
 });
 
 describe("suggestionRows", () => {

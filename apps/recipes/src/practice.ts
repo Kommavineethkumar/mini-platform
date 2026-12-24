@@ -107,19 +107,20 @@ const SIDES: readonly SideEffect[] = ["none", "local", "external", "destructive"
  * first board, move schedules), and Recipes' routine lists (keep the schedule in step).
  */
 const READS: ReadonlySet<string> = new Set([
-  "belongings.coming.v1", "bills.list.v1", "bills.upcoming.v1",
+  "belongings.coming.v1", "belongings.insurance.v1", "bills.list.v1", "bills.upcoming.v1",
   "browser.bookmarks.list.v1", "browser.history.search.v1", "browser.tabs.export.v1", "browser.tabs.list.v1",
   "capital.analytics.weekly.v1", "capital.backlog.list.v1", "capital.hour.list.v1", "capital.task.list.v1",
   "chores.list.v1", "cookbook.shopping.needed.v1", "cookbook.week.needs.v1",
   "editor.files.recent.v1", "editor.read.v1",
   "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.large.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.text.read.v1", "files.tidy.plan.v1", "files.trash.list.v1",
+  "flashcards.cards.read.v1", "flashcards.due.v1",
   "focus.presets.list.v1", "focus.session.digest.v1", "focus.widget.active.v1",
-  "habits.list.v1", "keepintouch.coming.v1",
+  "habits.list.v1", "habits.today.v1", "keepintouch.coming.v1",
   "moldable.page.read.v1", "moldable.pages.list.v1", "moldable.search.v1",
   "notes.about.v1", "notes.backup.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.meeting.find.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.todos.dated.v1", "notes.todos.open.v1", "notes.todos.ticked.v1", "notes.trash.list.v1", "notes.unchanged.v1",
   "platform.activity.recent.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.status.v1", "platform.guide.v1", "platform.reminder.list.v1", "platform.store.get.v1", "platform.store.list.v1",
   "recipes.activity.v1", "recipes.find.v1", "recipes.kept.list.v1", "recipes.list.v1", "recipes.text.find.v1", "recipes.text.join.v1", "recipes.text.lines.v1", "recipes.text.list.v1",
-  "schedule.event.get.v1", "schedule.events.list.v1", "sharedcosts.owed.v1", "spending.month.v1",
+  "schedule.event.get.v1", "schedule.events.list.v1", "sharedcosts.owed.v1", "spending.export.v1", "spending.month.v1",
   "sysmon.check.v1", "sysmon.report.v1", "sysmon.snapshot.v1",
   "teamboard.report.v1", "teamboard.task.get.v1",
   "terminal.sessions.v1",

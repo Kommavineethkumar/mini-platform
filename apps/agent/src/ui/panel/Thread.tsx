@@ -8,7 +8,9 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
+import { runFailureWords } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
+import { UseAnswer } from "../answerBack";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
 import { reviewRequest } from "../askBridge";
@@ -377,7 +379,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {needs}
-      {run.status === "error" && run.error && <div class="pn-error">{run.error}</div>}
+      {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailureWords(run.error)?.text ?? run.error}</div>}
     </div>
     </>
   );
@@ -595,6 +597,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
       <AfterChanges c={c} s={s} runIds={current.runIds} />
+      <UseAnswer c={c} s={s} runIds={current.runIds} />
       {!inTurn && handoff}
       {run && <AllowedLine c={c} run={run} request={waiting?.request ?? child?.step.request ?? leftOpen} />}
       {leftOpen && (

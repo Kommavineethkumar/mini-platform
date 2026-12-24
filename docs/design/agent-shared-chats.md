@@ -18,6 +18,14 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   terminal. **Discuss** opens Mini's own discussion of it, and Mini shows who else is reading.
 - **Continue in my own chat** starts a new chat of the reader's own with the shared one attached. Their agent reads it with their own model,
   mode and permissions. Nothing is sent until they write, and nothing goes back to the sharer.
+- **New since you read it** is a line in an updated chat, over the first message that came after the reader's last look. "Show what's new" at the
+  top goes to it. The device keeps how many messages were read and a mark of the last one, never its words, and nobody is told. The line is
+  left out when that last message is no longer there, since what is new can't be told then.
+- **Taking on a part** is a small button, "I'll do this", under each line of "Where it stood" that isn't done, for teammates who can write. The
+  first who presses it has it, and everyone sees "Ben is on this". They can start it in a chat of their own (the shared chat goes along and the
+  message box says which part; nothing is sent), give it back, or press "It's done…" and say what came of it. That reaches the chat's owner as
+  an ordinary suggestion over their message box, so their agent hears of it only when they send it. The owner can clear a part; nobody else can
+  touch another person's. It is a note between people: no one's agent starts, and nothing is allowed that wasn't before.
 - **Catch up on 3 new chats** is over the list when two or more are new or updated. It starts one new chat of the reader's own with up to
   six of them attached, newest first, and a question about them in the message box, which can be changed. Nothing is sent until they send
   it. The chats lose their "New", as if they were opened. When there are more than six, it says that the six newest go.
@@ -105,6 +113,7 @@ the chats it found and who shared them, and none of their messages. Nobody is to
 | `chat-tips` | `t<token>`: `id, chat, by, at, text`; `a<token>` once the sharer used it: `id, by, at, used` |
 | `chat-now` | the shared chat's id: `id, by, at, is` (`working`, `waiting` or `finished`) |
 | `chat-next` | the later shared chat's id: `id, after, by, at` |
+| `chat-parts` | the shared chat's id and a mark of the line: `id, by, at, is` (on it or done); never the line's words |
 | `chat-asks` | `q<token>`: `id, by, at, text, choices?, many?, closed?`; `r<token>`, one per person and question: `id, ask, by, at, picks?, text?` |
 | `chat-prompts` | one per prompt: `id, by, at, name, text` |
 | `chat-guide` | `guidelines`: `by, at, text`, changed only at the revision its writer had on screen |
