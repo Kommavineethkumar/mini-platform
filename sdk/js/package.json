@@ -166,6 +166,14 @@
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
+    },
+    "./source": {
+      "types": "./src/source.ts",
+      "default": "./src/source.ts"
+    },
+    "./taskLink": {
+      "types": "./src/taskLink.ts",
+      "default": "./src/taskLink.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",
