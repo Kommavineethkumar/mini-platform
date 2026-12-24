@@ -33,6 +33,7 @@ import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
 import { noteDownloadStart } from "./askDownload";
+import { noteTrailSaved } from "./projectTrail";
 import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
 import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
@@ -2288,6 +2289,9 @@ export async function inspectTab(tabId: string, opts: InspectOptions = {}): Prom
 /** Put the page back at this scroll position once it has loaded (reopening a closed tab). */
 export const restoreScrollOnLoad = (tabId: string, at: { x: number; y: number }) => { scrollRestore.set(tabId, at); };
 
+/** Where a page that is not loaded will be scrolled to once it is: it slept there, or came back and was not looked at yet. */
+export const waitingScroll = (tabId: string): { x: number; y: number } | undefined => scrollRestore.get(tabId) ?? sleptAt.get(tabId) ?? undefined;
+
 /** The tab's scroll position now, or undefined when it has none, is at the top, or the page does not answer in time. */
 export const scrollOf = (tabId: string, waitMs = 300) => (pages.value[tabId]?.wvId ? readScroll(tabId, waitMs) : Promise.resolve(undefined));
 
@@ -2938,6 +2942,8 @@ function onEvent(e: WebviewEvent) {
       const answered = waits || (!!e.downloadId && heldDownloads.has(heldKey(e.id, e.downloadId)));
       if (heldId) answerHeldDownload(e.id, heldId, policy.rule !== "block");
       const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
+      // Labs, Projects: Downloads can show one project's (projectTrail.ts).
+      if (policy.rule !== "block" && (e.state === "started" || e.state === "completed")) noteTrailSaved(tab, tabs.peek().tabs, row.url);
       if (e.state === "completed" || e.state === "failed") { if (e.downloadId) heldDownloads.delete(heldKey(e.id, e.downloadId)); }
       if (policy.rule === "block") {
         if (answered) { if (waits) quietToast(`${row.name} was blocked. ${policy.heldNote}`); }
