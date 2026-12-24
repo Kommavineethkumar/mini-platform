@@ -1013,9 +1013,9 @@ select.inp { padding-right: var(--sp-2); }
 /* Stop is a filled square: an empty one reads as a checkbox. */
 .bd-thread-send[data-running] > .ib svg { fill: currentColor; }
 /* Every fold opens with the same small chevron, not the browser's black triangle. It points at what it opens. */
-:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary { display: flex; align-items: center; gap: var(--fold-gap, var(--sp-2)); list-style: none; }
-:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
-:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
+:is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary { display: flex; align-items: center; gap: var(--fold-gap, var(--sp-2)); list-style: none; }
+:is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
+:is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+:is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
 /* The four typefaces share the row, so the track has no empty end. */
 .bd-look > .mini-seg > button { flex: 1; }
