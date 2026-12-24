@@ -161,8 +161,9 @@ describe("repairMessages", () => {
 });
 
 describe("budgets", () => {
-  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000))", () => {
-    expect(maxTokens("")).toBe(22000);
+  it("maxTokens follows min(28000, max(22000, round(bytes/3*1.3) + 3000)), and all of it for a new app", () => {
+    expect(maxTokens("")).toBe(28000);
+    expect(maxTokens(sized(1 * KB))).toBe(22000);
     expect(maxTokens(sized(40 * KB))).toBe(22000);
     expect(maxTokens(sized(50 * KB))).toBe(25187);
     expect(maxTokens(sized(60 * KB))).toBe(28000);

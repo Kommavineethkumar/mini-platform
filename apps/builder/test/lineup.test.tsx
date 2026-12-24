@@ -93,13 +93,23 @@ describe("Line up changes in the chat", () => {
   it("on: Enter while a change runs lines the words up and clears the box", async () => {
     const l = line();
     const p = show({ running: { ask: "A timer" }, lineUp: l });
-    expect(box().placeholder).toBe("Type your next change and press Enter to line it up");
+    expect(box().placeholder).toBe("Type the next change to line up");
     await type("Make it blue");
     expect(button("Line up")).toBeTruthy();
     await enter();
     expect(l.onLineUp).toHaveBeenCalledWith("Make it blue");
     expect(p.onSend).not.toHaveBeenCalled();
     expect(box().value).toBe("");
+  });
+
+  it("a quick change pressed while a change runs is lined up too", async () => {
+    const l = line();
+    const p = show({ running: { ask: "A timer" }, lineUp: l, pins: [pin("body>h1", "Title")] });
+    await act(async () => { button("Quieter")?.click(); });
+    expect(l.onLineUp).toHaveBeenCalledWith("Make it quieter, so it does not compete with the main action.");
+    expect(p.onSend).not.toHaveBeenCalled();
+    show({ running: { ask: "A timer" }, pins: [pin("body>h1", "Title")] });
+    expect(button("Quieter")?.disabled).toBe(true);
   });
 
   it("shows the line numbered, with Do next from the second, and Do them together for two or more", async () => {

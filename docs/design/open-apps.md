@@ -1,0 +1,73 @@
+# Open apps in the sidebar
+
+How the sidebar shows the apps you have open, and how you move between them.
+
+## The problem
+
+Opening an app in a one-pane window replaces the one before it. The replaced app is not closed: its frame waits hidden and alive (`ui/shell/src/state/frameLru.ts`). But nothing listed it, so the only ways back were to close the app in front or to open the earlier one from the launcher again. The dots under the pinned icons are not a way to tell either: they come from the "Apps that grow" lab and mark size.
+
+The Browser layout did show tabs, chats and pinned items, each kind in its own section. With several apps that publish items, every section stays open and the list grows without an end, while an app that publishes nothing (Terminal, Editor) had no row at all.
+
+## What was decided
+
+**Every open app has one row, in the order the apps were opened.** The apps on screen are opened out with their items; each of the others is one line with what it is showing and how many items it holds.
+
+* A press on a row shows the app exactly as it was left. The rows never move because of it.
+* The triangle looks inside an app without leaving the one in front, so an item of another app is one press on the triangle and one on the item. Folding and unfolding is remembered per app.
+* An app joins the list when one of its views is shown in a pane or the dock. It leaves only when the person closes it. A hidden frame that is let go to save memory does not take its row with it.
+* The close button on a row closes the app's views here, shown and hidden, brings back the app before it, and offers Undo.
+* Past seven apps, the ones left alone longest wait behind "More". An app that is on screen, busy or waiting for the person always shows.
+* The list is kept per workspace on this device (`mini.openApps.<workspace>`).
+
+| Considered | Why not |
+| --- | --- |
+| Everything opened out | What there was. The list grows with every app and every item. |
+| Only the front app's items, like browser tabs | Tidy, but another app's item takes two trips: switch, find, and switch back. It also hides that anything else is open. |
+| **One row per app, the ones on screen opened out** | Bounded by the number of apps, one press to any app, two to any item. |
+| Most recent first | The row under the pointer would change with every switch. "The last app" has a key instead. |
+
+The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. The icon rail shows the open apps that are not pinned, up to five.
+
+## Keys
+
+| Key | What it does |
+| --- | --- |
+| Ctrl+` | Back to the last app; again, and you are back where you were |
+| no key | Next and previous open app, in the sidebar's order (Settings › Shortcuts can give them one) |
+
+It is Control on a Mac too: ⌘` belongs to macOS and switches windows. The key works while an app has the keyboard, the Terminal included (`frame/runKeys.ts`). It does not work while a native web page has it: the desktop hands over only a fixed list of keys from there, and this one is not on it yet.
+
+## Items of more apps
+
+A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps list what they hold:
+
+| App | Rows | The plus on its row |
+| --- | --- | --- |
+| Browser, Agent, Terminal, Notes and the others that did before | As before | none |
+| Builder | Every kept app, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight | New app |
+| Canvas | The shared board, pinned boards, and boards of the person's own | New board |
+| Editor | The open files, beside the pinned ones | none |
+| Creative | The sessions of the workspace | New session |
+
+**The plus** is offered when the app's `shell.sidebar` capability has `create`, the words it says. A press brings the app to the front and sends `sidebar.create {}`.
+
+**Several views of one app at work.** An app has one view until it is at work on something that must not stop. Builder builds one app per view. Asked for another app while it builds, it answers `{another: params}`: Mini opens a second Builder view on those params in the same place, and the first goes on hidden. A row carries the view it belongs to (`ownerInstance`), so a press brings back that view and not the one used last. A hidden view whose row says it is loading is not let go to save memory. Closing the app ends its builds.
+
+**Boards of your own.** Canvas had one board per workspace or project. A new board is a room on this device, the same kind that Copy already made; until now such a copy could not be found again once its pane was closed. Boards have a name, changed in the header or with Rename… in the row's menu. Delete board takes it off the list at once, offers Undo for ten seconds, and then empties it. These boards are not shared with a team; the shared board stays the place for that.
+
+**An app with no row for each thing** (Files, Dashboard, System Monitor and so on) has its one row, which is all it needs to be switched to.
+
+## Where it is
+
+| Part | File |
+| --- | --- |
+| The list, pure | `ui/shell/src/state/openAppsModel.ts` |
+| The list, live | `ui/shell/src/state/openApps.ts` |
+| The rows | `ui/shell/src/frame/sidebar/OpenApps.tsx` |
+| Items under their app | `rowsByApp` in `ui/shell/src/state/sidebarModel.ts`, `ArcList` in `ui/shell/src/frame/sidebar/Arc.tsx` |
+| Keys and the command bar | `ui/shell/src/frame/openAppsCommands.ts` |
+| Another view, a row's own view, the plus | `ui/shell/src/frame/sidebar/commands.ts` |
+| Builder's rows | `apps/builder/src/core/sideRows.ts`, `apps/builder/src/ui/useSideRows.ts` |
+| Canvas's boards | `apps/canvas/src/boards.ts`, `apps/canvas/src/useBoards.ts` |
+| The Editor's files | `apps/editor/src/openRows.ts` |
+| Creative's sessions | `apps/creative/src/sideSessions.ts` |

@@ -163,7 +163,7 @@ describe("the brief is kept with the app", () => {
     expect(cut[3].content.endsWith(`${CHANGE_PLAN_INTRO}\n${CHANGE_PLAN}`)).toBe(true);
 
     // A file that fills the budget by itself gets neither plan: the request is what it always was.
-    const huge = `<!doctype html><html>${"x".repeat(72 * 1024)}</html>`;
+    const huge = `<!doctype html><html>${"x".repeat(96 * 1024)}</html>`;
     expect(editMessages(history, huge, "Rename it", undefined, { brief: BRIEF, change: CHANGE_PLAN })).toEqual(editMessages(history, huge, "Rename it"));
   });
 
