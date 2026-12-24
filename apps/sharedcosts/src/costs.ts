@@ -227,7 +227,7 @@ export interface LastSplit { what: string; date: string; split: "equally" | "par
  * How the newest cost called `what` was split, so that the next rent goes like the last one. Null when there is none, when it was
  * split by amounts, which are right for that bill alone, or when somebody in it has left the group.
  */
-export function lastSplit(entries: readonly { kind: string; what: string; date: string; split?: Split; shares?: { person: string; value: number }[] }[], what: string, people: readonly Person[]): LastSplit | null {
+export function lastSplit(entries: readonly { kind: string; what: string; date: string; split?: Split; shares?: { person: string; value: number }[] }[], what: string, people: readonly Pick<Person, "id" | "name">[]): LastSplit | null {
   const last = what.trim() ? entries.find((e) => e.kind === "cost" && sameName(e.what, what)) : undefined;
   if (!last?.split || !last.shares || last.split === "amounts") return null;
   const { split } = last, values: Record<string, string> = {};

@@ -76,6 +76,10 @@
       "types": "./src/pages.ts",
       "default": "./src/pages.ts"
     },
+    "./fileDrop": {
+      "types": "./src/fileDrop.ts",
+      "default": "./src/fileDrop.ts"
+    },
     "./routineEvents": {
       "types": "./src/routineEvents.ts",
       "default": "./src/routineEvents.ts"
@@ -103,6 +107,10 @@
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
+    },
+    "./quoteCheck": {
+      "types": "./src/quoteCheck.ts",
+      "default": "./src/quoteCheck.ts"
     },
     "./cite": {
       "types": "./src/cite.ts",

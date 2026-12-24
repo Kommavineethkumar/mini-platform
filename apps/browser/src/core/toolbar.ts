@@ -3,6 +3,8 @@
 import { MAKE_APP_LABEL } from "@mini/sdk";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } from "@mini/types/toolbar";
+import { SNOOZE_CHANGE, SNOOZE_PICK, SNOOZE_STOP } from "./sidebar";
+import { WHEN_CHANGED } from "./snoozeChange";
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
@@ -196,12 +198,18 @@ export interface ToolbarInput {
   layout?: string;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
+  /** Snooze until the page changes: offered for a page Mini may look at by itself. */
+  canWait?: boolean;
+  /** When the tab in front comes back again and again: its rule in words ("every weekday at 9:00 AM"). */
+  repeats?: string;
   snoozed: { id: string; title: string; until: string }[];
   hasPrivateTabs: boolean;
   /** Two or more unpinned tabs would close (tabActions.ts `canCloseUnpinned`): the menu offers Close unpinned tabs. */
   canCloseUnpinned?: boolean;
   /** At least one tab on a page another tab already shows could close (tabActions.ts `canCloseDuplicateTabs`): the menu offers Close duplicate tabs. */
   canCloseDuplicates?: boolean;
+  /** The person gave Mini a job from the address field at least once, and kept it: the menu has its page. */
+  answers?: boolean;
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
@@ -237,6 +245,8 @@ const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reop
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
+/** What the person asked Mini to do from the address field (core/jobs.ts). Only once there is one. */
+const MENU_ANSWERS: ToolbarMenuEntry = { id: "menu:answers", label: "Answers", icon: "agent" };
 /** Only while a page is watched (docs/design/page-updates.md). */
 const MENU_UPDATES: ToolbarMenuEntry = { id: "menu:updates", label: "Page updates", icon: "eye" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
@@ -251,7 +261,7 @@ const MENU_PACK_CHECKS: ToolbarMenuEntry = { id: PACK_CHECKS_ITEM, label: "Check
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
-const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
+const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Open part of the page in a window…", icon: "pip" };
 /** "Back to Trip plan" (Labs, Open links together). */
 export const GROUP_BACK_ITEM = "menu:groupBack";
 const MENU_SEP_BACK: ToolbarMenuEntry = { id: "sBack", kind: "sep" };
@@ -303,6 +313,8 @@ const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follo
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
 const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "db" };
+const MENU_SNOOZE_CHANGE: ToolbarMenuEntry = { id: SNOOZE_CHANGE, label: WHEN_CHANGED, icon: "eye" };
+const MENU_SNOOZE_PICK: ToolbarMenuEntry = { id: SNOOZE_PICK, label: "Pick a time or repeat…", icon: "cal" };
 const MENU_SNOOZE: readonly ToolbarMenuEntry[] = [
   { id: "snooze:tonight", label: "Tonight", icon: "clock" },
   { id: "snooze:tomorrow", label: "Tomorrow", icon: "clock" },
@@ -435,7 +447,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.web, MENU_TAKE_NOTES, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
     ],
     selected: when(i.web, ...MENU_SELECTION),
-    snooze: when(i.canSnooze, ...MENU_SNOOZE),
+    snooze: when(i.canSnooze, ...MENU_SNOOZE, ...when(i.canWait, MENU_SNOOZE_CHANGE), MENU_SNOOZE_PICK, ...when(i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats })),
     tabs: [MENU_FIND_TABS, ...when(i.comparePages, MENU_COMPARE), ...when(i.canCloseUnpinned, MENU_CLOSE_UNPINNED), ...when(i.canCloseDuplicates, MENU_CLOSE_DUPLICATES)],
     dev: [
       ...when(i.inspectable, MENU_INSPECT, MENU_INSPECT_PICK), ...when(!i.standalone && i.pageChecks, MENU_PAGE_CHECKS),
@@ -458,7 +470,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
   if (i.web && i.openPdf) m.push(MENU_OPEN_PDF);
-  m.push(MENU_SEP_4, MENU_READ_LATER, MENU_COLLECTIONS, ...(i.watchesPages ? [MENU_UPDATES] : []));
+  m.push(MENU_SEP_4, MENU_READ_LATER, MENU_COLLECTIONS, ...(i.answers ? [MENU_ANSWERS] : []), ...(i.watchesPages ? [MENU_UPDATES] : []));
   // A blank tab or a built-in page has no address to copy.
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);

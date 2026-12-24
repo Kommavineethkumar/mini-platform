@@ -25,6 +25,12 @@ describe("a link put away from its address", () => {
     expect(other.result).toEqual({ tabId: "t2", was: null });
     expect(other.state.tabs.find((t) => t.id === "t2")?.profile).toBe("project-acme");
   });
+  it("leaves a page that waits for a change waiting, and puts the link away beside it", () => {
+    const waits = tabsReducer(tabsReducer(open(), { type: "open", id: "w", url: URL_, activate: false, now: NOW }), { type: "snooze", id: "w", until: NOW + 9 * HOUR, now: NOW, change: { latest: true } });
+    const { state, result } = snoozeLink(waits, { id: "t1", url: URL_, until: NOW + HOUR, now: NOW });
+    expect(result).toEqual({ tabId: "t1", was: null });
+    expect(state.tabs.find((t) => t.id === "w")).toMatchObject({ snoozedUntil: NOW + 9 * HOUR, snoozeChange: { latest: true } });
+  });
   it("leaves an open tab at that address, a private one and the agent's alone", () => {
     let s = tabsReducer(open(), { type: "open", id: "same", url: URL_, activate: false, now: NOW });
     s = tabsReducer(s, { type: "open", id: "priv", url: URL_, private: true, activate: false, now: NOW });
