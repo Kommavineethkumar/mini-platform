@@ -380,7 +380,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage";
+  | "collectpage" | "earliertimes";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1938,6 +1938,13 @@ export const LABS: readonly Lab[] = [
     sentence: "From half an hour before a meeting, its card in Up next says who is coming, what there is to talk about and what last time left. With \"Have things ready for a meeting\" on, what you put on it opens from there too.",
     where: "Schedule, in Up next",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsGetReady" },
+  },
+  {
+    id: "earliertimes",
+    name: "Earlier times of a meeting",
+    sentence: "A repeating meeting keeps its thread: what was decided on earlier dates, what was to happen next and what nobody got to. One press talks about something again this time.",
+    where: "Schedule, in a repeating event: \"Earlier\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsEarlier" },
   },
   {
     id: "todos",

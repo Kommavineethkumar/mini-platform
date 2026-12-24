@@ -18395,14 +18395,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.10.0",
-    "sha256": "68fda00501b8a711a540dcb86d4c6b5ab26f8422c078d26e1c78c22e0af0566a",
-    "size": 1095776,
+    "version": "1.11.0",
+    "sha256": "a83ff85b7878ea8a29e2d3c3858a196119e171e5fdefd79d4ff63483d6004d7b",
+    "size": 1134161,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22029,14 +22029,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "sha256": "ac3960c12de248ff361f14fbd49789649c5d48eb1a207c993c1a2126e5517e76",
     "size": 284607,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43049,14 +43049,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.36.1",
+    "version": "1.37.0",
     "sha256": "65c5ed04f23fc976ced81ebbe8b2191a901c78bb0143590547a87d505afa7562",
     "size": 715619,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.36.1",
+      "version": "1.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -53892,14 +53892,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.26.0",
-    "sha256": "fb2dbad76ca081d22d4d6a5494327323232dee4a9315bbb2f2f03ce323b8d4ed",
-    "size": 397230,
+    "version": "0.27.0",
+    "sha256": "f4e9541442f35e27c11fa8f2fb1b3f63692f23a45d5a1869d1111c24f2ea9fcd",
+    "size": 399993,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.26.0",
+      "version": "0.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -55329,6 +55329,13 @@
           "type": "boolean",
           "title": "Labs: Get ready for what is next",
           "description": "From half an hour before one of your meetings, its card in Up next also says who is coming, what there is to talk about, and what last time left: the points nobody got to and the next steps, yours first. With “Have things ready for a meeting” on, what you put on the event opens from the card too. Everything on it is in the event already, so nobody sees more than before, and a cross puts it away for that meeting. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsEarlier",
+          "type": "boolean",
+          "title": "Labs: Earlier times of a meeting",
+          "description": "Adds “Earlier” to a repeating event of a shared schedule: what was decided on earlier dates, the next steps and whose they were, and what nobody got to, the latest date first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those dates already; nothing is added until you press. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -63634,14 +63641,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.16.0",
+    "version": "1.18.0",
     "sha256": "3b3fcae1c4b2510f2df9a0290d4fd2d49ab312c958b418050aae5a9713d84bf8",
     "size": 611963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.16.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -71411,14 +71418,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.11.0",
+    "version": "2.12.0",
     "sha256": "4cec9bdb7a43b4eaf212e9acd270275d090abe180ee823979f26815a4c7acc1e",
     "size": 289173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.11.0",
+      "version": "2.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -71755,7 +71762,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take or say are done. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. A message you say or type to the team goes the same way, only when you press Send, until you take it back; which ones you have heard is kept on this device only. No recording is kept or shared."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests, or your last 20 or 50 if you choose so (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take or say are done. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. A message you say or type to the team goes the same way, only when you press Send, until you take it back; which ones you have heard is kept on this device only. No recording is kept or shared."
         },
         {
           "id": "actions.invoke",
@@ -71894,6 +71901,18 @@
           "title": "Keep my last 5 transcripts",
           "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
           "default": true
+        },
+        {
+          "key": "keepCount",
+          "type": "enum",
+          "title": "How many to keep",
+          "description": "Voice keeps your last 5 requests unless you choose more here, so you can find something you said days ago. Choosing fewer deletes the older ones.",
+          "options": [
+            "5",
+            "20",
+            "50"
+          ],
+          "default": "5"
         }
       ],
       "retention": [
