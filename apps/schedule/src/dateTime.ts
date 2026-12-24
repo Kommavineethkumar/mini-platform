@@ -5,9 +5,9 @@
 import type { Draft } from "./form";
 import { spacedTimes } from "./freeTime";
 import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, daysBetween, isAbout, startOfDay, type EventAbout, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
-import { cutTo, type Origin } from "./origin";
+import { cutTo, isRecord, oneLine, readBack, type Origin } from "./origin";
 import type { OverlayItem } from "./overlays";
-import { planDraft } from "./about";
+import { askedNow, planDraft } from "./about";
 import { whenSaid } from "./taskBlocks";
 import type { WorkHours } from "./workHours";
 
@@ -50,6 +50,19 @@ export function asideDraft(it: OverlayItem, first: Span | undefined, now: number
   const halfHour = 30 * MINUTE;
   const start = first?.start ?? (nine > now ? nine : Math.ceil((now + 1) / halfHour) * halfHour);
   return { ...planDraft({ about: { app: it.open.app, task: "date", title }, start, minutes: ASIDE_MINUTES }, now, visibility), from: fromDate(it) };
+}
+
+/**
+ * `{ dateFor: { app, id, title, day, open: { view, params? } }, at }`: another app asks to set time aside for a date of its own (the
+ * kit's `AsideTime`). It opens the form filled in, as a press on that date here would; nothing is saved until Save.
+ */
+export function dateAsked(params: unknown, now: number): OverlayItem | null {
+  if (!isRecord(params) || !isRecord(params.dateFor) || !askedNow(params.at, now)) return null;
+  const { app, id, title: said, day, open } = params.dateFor, title = oneLine(said, LIMITS.title);
+  const back = isRecord(open) ? readBack({ view: open.view, params: open.params ?? {} }) : null;
+  if (typeof app !== "string" || typeof id !== "string" || typeof day !== "string" || dayFromKey(day) === null || !back) return null;
+  const it: OverlayItem = { id: `app:${app}:${id}`, source: "app", title, day, open: { app, ...back } };
+  return aboutDate(it) ? it : null;
 }
 
 /** The day the date was on when the time was set aside, or last seen on: undefined on any other event. */
