@@ -24,7 +24,7 @@ export function TeamGuide({ c, scope, kept, onKept, onClose }: { c: Controller; 
   // The question takes the place of its button, so the keyboard goes to the safe answer, and back afterwards.
   const acts = useRef<HTMLDivElement>(null), asked = useRef(false);
   useEffect(() => {
-    if (asking || asked.current) [...(acts.current?.querySelectorAll("button") ?? [])].pop()?.focus();
+    if (asking || asked.current) acts.current?.querySelector<HTMLElement>(".tc-ask, button")?.focus();
     asked.current = asking;
   }, [asking]);
   const live = desk.state === "live", may = !desk.readOnly;
@@ -70,9 +70,16 @@ export function TeamGuide({ c, scope, kept, onKept, onClose }: { c: Controller; 
   const same = !!kept && !!now && kept.text === now.guide.text, known = desk.state === "live" || desk.state === "offline";
   const shown = now?.guide ?? (kept && !known ? kept : undefined);
   // The team's are gone, or these were changed, and this person's agent still goes by what they read.
-  const gone = known && !now && !!kept;
+  const gone = known && !now && !!kept, words = gone ? kept : shown;
   return <Dialog key="read" title="Team guidelines" class="tc-dialog" width={560} onClose={onClose}
-    footer={<><Button onClick={onClose}>Close</Button>{may && now && !asking && <Button disabled={!live || busy} onClick={write}>Change…</Button>}</>}>
+    footer={<div ref={acts} class="tc-foot">{may && now && asking ? <>
+      <Button class="tc-ask" disabled={busy} onClick={() => setAsking(false)}>Keep them</Button>
+      <Button kind="danger" disabled={busy || !live} onClick={() => void act(async () => { await desk.remove(now.seq); say("Removed the team guidelines"); if (alive.current) setAsking(false); })}>Remove for everyone</Button>
+    </> : <>
+      {may && now && <Button kind="ghost" class="tc-ask tc-first" disabled={busy || !live} onClick={() => setAsking(true)}>Remove…</Button>}
+      <Button onClick={onClose}>Close</Button>
+      {may && now && <Button disabled={!live || busy} onClick={write}>Change…</Button>}
+    </>}</div>}>
     {desk.state === "loading" && !kept ? <EmptyPanel size="compact" kind="loading" title="Opening team guidelines" />
       : desk.state === "failed" && !kept ? <EmptyPanel size="compact" kind="error" title="Team guidelines can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: desk.retry }} />
         : desk.state === "removed" && !kept ? <EmptyPanel size="compact" icon="lock" title="You no longer have access" body={`Ask someone in ${team} if you need these guidelines.`} />
@@ -86,21 +93,17 @@ export function TeamGuide({ c, scope, kept, onKept, onClose }: { c: Controller; 
               </div>
               {gone && <Banner tone="warn" role="status">The team no longer has guidelines here. Your agent still follows the ones you turned on.</Banner>}
               {kept && now && !same && <Banner tone="info" role="status" action={<Button size="sm" kind="primary" disabled={busy} onClick={() => void use(now.guide)}>Use the new ones</Button>}>
-                {desk.mine(now.guide.by) ? "You" : now.guide.by.name} changed these {ago(now.guide.at, Date.now())}. Your agent still follows the ones you read before.
+                {desk.mine(now.guide.by) ? "You" : now.guide.by.name} changed these. Your agent still follows the ones you read before.
               </Banner>}
               {kept && now && !same && <Changes from={kept.text} to={now.guide.text} />}
-              {(gone ? kept : shown) && !(kept && now && !same) && <Words guide={(gone ? kept : shown)!} you={desk.mine((gone ? kept : shown)!.by)} />}
-              {may && now && <div ref={acts} class="tc-acts">{asking ? <>
-                <Button size="sm" kind="danger" disabled={busy || !live} onClick={() => void act(async () => { await desk.remove(now.seq); say("Removed the team guidelines"); if (alive.current) setAsking(false); })}>Remove for everyone</Button>
-                <Button size="sm" disabled={busy} onClick={() => setAsking(false)}>Keep them</Button>
-              </> : <Button size="sm" kind="ghost" disabled={busy || !live} onClick={() => setAsking(true)}>Remove…</Button>}</div>}
+              {words && !(kept && now && !same) && <Words guide={words} you={desk.mine(words.by)} />}
             </div>}
   </Dialog>;
 }
 
 function Words({ guide, you }: { guide: Guide; you: boolean }) {
   return <section class="tc-guide" aria-label="The guidelines">
-    <p class="tc-who"><Avatar name={guide.by.name} size={20} /><strong>{you ? "You" : guide.by.name}</strong><small>wrote this {ago(guide.at, Date.now())}</small></p>
+    <p class="tc-who"><Avatar name={guide.by.name} size={20} /><strong>{you ? "You" : guide.by.name}</strong><small>{ago(guide.at, Date.now())}</small></p>
     <p class="tc-plain">{guide.text}</p>
   </section>;
 }

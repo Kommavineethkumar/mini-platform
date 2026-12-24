@@ -125,3 +125,7 @@
   .tc-why, .tc-turn.person > .tc-plain { border: 1px solid ButtonText; }
   .tc-mark > i { forced-color-adjust: none; background: Highlight; }
 }
+
+/* The dialog lays its own row of buttons out; this only holds them together, with the one that removes on its own side. */
+.tc-foot { display: contents; }
+.tc-first { margin-inline-end: auto; }
