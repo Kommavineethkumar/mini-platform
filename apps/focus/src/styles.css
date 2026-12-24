@@ -599,3 +599,8 @@ body {
 .ends-off { visibility: hidden; }
 .stage-card .face-choice { margin-top: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }
+
+/* A block cancelled a moment ago, and the way back to it (CancelledBlock.tsx). */
+.cancelled-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-2); width: 100%; max-width: 320px; }
+.cancelled-say { min-width: 0; max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+.cancelled-t { font-weight: var(--fw-medium); color: var(--ink2); }
