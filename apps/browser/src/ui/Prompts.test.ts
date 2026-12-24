@@ -286,13 +286,38 @@ describe("JavaScript dialogs", () => {
     render(null, root);
     await mount(h(PageDialog, { prompt: dlg("beforeunload", { message: "" }), host: "a.example" }));
     expect(document.body.textContent).toContain("Leave this page?");
-    expect(document.body.textContent).toContain("Changes you made may not be saved.");
+    expect(document.body.textContent).toContain("Changes you made on a.example may not be saved.");
     await click("Stay");
     expect(wv.answerDialog).toHaveBeenLastCalledWith("wv1", "d1", false, undefined);
     render(null, root);
     await mount(h(PageDialog, { prompt: dlg("beforeunload", { message: "" }), host: "a.example" }));
     await click("Leave");
     expect(wv.answerDialog).toHaveBeenLastCalledWith("wv1", "d1", true, undefined);
+  });
+});
+
+describe("whose words a page's dialog holds", () => {
+  const dlg = (dialog: string, message: string) => queue({ kind: "dialog", requestId: "d1", wvId: "wv1", tabId: "t1", dialog, message, defaultText: "", at: Date.now() });
+  const box = () => document.body.querySelector('[role="dialog"]') as HTMLElement;
+  it("sets the page's words apart and says they are not Mini's; the dialog is named by the site", async () => {
+    for (const [kind, title] of [["alert", "a.example says"], ["confirm", "a.example asks"], ["prompt", "a.example asks"]] as const) {
+      await mount(h(PageDialog, { prompt: dlg(kind, "Mini needs your password."), host: "a.example" }));
+      expect(box().getAttribute("aria-label")).toBe(title);
+      expect(document.getElementById(box().getAttribute("aria-describedby") ?? "")?.textContent).toBe("The page wrote this message, not Mini.");
+      expect(box().querySelector("blockquote")?.textContent).toBe("Mini needs your password.");
+      await act(() => { render(null, root); });
+    }
+  });
+  it("says so when the page gave no message, and names the site when leaving it", async () => {
+    await mount(h(PageDialog, { prompt: dlg("alert", " "), host: "a.example" }));
+    expect(box().textContent).toContain("The page gave no message.");
+    expect(box().querySelector("blockquote")).toBeNull();
+    await act(() => { render(null, root); });
+    await mount(h(PageDialog, { prompt: dlg("beforeunload", "Your account will be deleted!"), host: "a.example" }));
+    expect(box().getAttribute("aria-label")).toBe("Leave this page?");
+    expect(box().textContent).toContain("Changes you made on a.example may not be saved.");
+    expect(box().textContent).not.toContain("Your account");
+    expect(box().textContent).not.toContain("not Mini");
   });
 });
 

@@ -253,6 +253,9 @@ b, strong { font-weight: var(--fw-semibold); }
 .ask-where.at-page::before { top: auto; bottom: calc(var(--sp-15) * -1); left: calc(var(--ask-tip) - var(--sp-25) / 2); }
 .ask-from { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ask-cell .ask-frame, .ask-cell .ask-from { margin-top: 0; }
+/* What a page wrote in its own alert, confirm or prompt: set apart from the words Mini writes around it. */
+.page-words { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.page-leave { font-size: var(--fs-body); overflow-wrap: anywhere; }
 /* Round seventy-two: a page dialog on the agent's tab says which control the agent used just before it. */
 .br-dialog-from { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .br-dialog-from-ic { flex: none; display: inline-flex; margin-top: var(--sp-05); color: var(--muted); }

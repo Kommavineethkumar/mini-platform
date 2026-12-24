@@ -548,6 +548,9 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   );
 }
 
+/** Under the title of a page's message: the words below are not Mini's. */
+export const PAGE_WORDS_LINE = "The page wrote this message, not Mini.";
+
 const DIALOG_WORDS: Record<DialogPrompt["dialog"], { title: (h: string) => string; ok: string; cancel?: string }> = {
   alert: { title: (h) => `${h} says`, ok: "Close" },
   confirm: { title: (h) => `${h} asks`, ok: "Continue", cancel: "Cancel" },
@@ -575,12 +578,16 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
     settlePrompt(prompt.requestId, accept ? "accepted" : "dismissed");
     await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? answer.current : undefined).catch(dialogAnswerFailed);
   };
-  const message = prompt.dialog === "beforeunload" ? "Changes you made may not be saved." : prompt.message;
+  const leaving = prompt.dialog === "beforeunload";
+  // The page can write anything here, "Mini needs your password" too: its words stand apart, under a line that says whose they are.
+  const whose = leaving ? undefined : prompt.message.trim() ? PAGE_WORDS_LINE : "The page gave no message.";
   return (
-    <Dialog width={400} title={words.title(host || "This page")} sub={prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : undefined} onClose={() => void send(false)} label="Page message"
+    <Dialog width={400} title={words.title(host || "This page")} sub={[whose, prompt.waiting && `${prompt.waiting.label} is waiting for your answer.`].filter(Boolean).join(" ") || undefined} onClose={() => void send(false)}
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
       {from && <div class="br-dialog-from" data-known={"unknown" in from ? "no" : "yes"}><span class="br-dialog-from-ic"><Icon name="cursor" size={13} /></span><span>{dialogFromLine(from)}</span></div>}
-      <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "var(--fs-body)", maxHeight: 240, overflow: "auto" }}>{message}</div>
+      {leaving
+        ? <div class="page-leave">{host ? `Changes you made on ${host} may not be saved.` : "Changes you made may not be saved."}</div>
+        : !!prompt.message.trim() && <blockquote class="page-words">{prompt.message}</blockquote>}
       {looping && <div role="note" style={{ marginTop: "var(--sp-25)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)", color: "var(--muted)", fontSize: "var(--fs-sm)" }}><span>{PAGE_LOOP_LINE}</span><Button size="sm" kind="ghost" onClick={() => stopPageAsking(prompt.tabId, failed("The page didn't get your answer."))}>{PAGE_LOOP_BUTTON}</Button></div>}
       {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={next => { answer.current = next; setText(next); }} autoFocus onEnter={() => void send(true)} /></div>}
     </Dialog>
