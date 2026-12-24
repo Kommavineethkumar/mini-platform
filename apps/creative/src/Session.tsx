@@ -3908,10 +3908,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const addList = useCallback((lane: string, list: readonly (string | NewCard)[], about: CardAbout | undefined, undone: () => void, says?: string): string[] => {
     const r = ctxRef.current.room;
     if (!r) return [];
-    const texts = list.map((c) => (typeof c === "string" ? { text: c, source: undefined } : c));
+    const texts = list.map((c) => (typeof c === "string" ? { text: c, source: undefined, media: undefined } : c));
     setFind((f) => (finding(f) && !texts.every(({ text }) => cardMatches({ text, by: ctxRef.current.me }, f)) ? NO_FIND : f));
     setSaid("");
-    const made = texts.flatMap(({ text, source }) => add(lane, text, about, true, undefined, source) ?? []);
+    const made = texts.flatMap(({ text, source, media }) => add(lane, text, about, true, media, source) ?? []);
     if (made.length === 0) return [];
     const offered = r.readOnly ? null : offerUndo(r, {
       text: says ?? `${cardsText(made.length)} added`, items: [], failed: LIST_UNDO_FAILED,

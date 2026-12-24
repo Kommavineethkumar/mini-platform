@@ -165,7 +165,9 @@ import { sinceSpoken } from "./sketchSince";
 import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
 import { readSent, sentAppIcon, sentAppName, sentId, type SentBack, type SentIn } from "@mini/kit";
-import { readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
+import { pastedCaption, pictureCards, PICTURES_MAX, picturesWords } from "./pictures";
+import { pictureBlob, pictureSource, readSentPicture, smallPicture, type SmallPicture } from "@mini/sdk/picture";
+import { readSentBoard, readSentPictureBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
 import { sharedPlace, splitThings, thingOf, wentPlain } from "./things";
@@ -1961,6 +1963,7 @@ export function App() {
     owns: (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t),
     viewport: () => vpRef.current, nextId, fits, commit: (ops) => commit(ops), setSelection, remove: () => removeSelection(),
     held: () => sources.current?.held ?? new Map(), addLinks: (data, at, aimed) => { const links = pastedLinks(data); return !!links && putLinks(links, at, !aimed); },
+    addPictures: (files, at) => { void putPictures.current(files, at); },
     addWords: (words, size, at) => { create("text", placedRect(at, size, [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? [])), words); },
     measure: (text) => measureFor(fontOf(canvasRef.current))(text),
     copyTarget: readableCopyTarget, pasteTarget, tell: sayEdit, say: sayDone,
@@ -2202,6 +2205,18 @@ export function App() {
     sayEdit(words);
     return true;
   };
+  /** Pictures pasted or dropped (pictures.ts): a small copy of each, drawn here, side by side and one step of Undo. */
+  const putPictures = useRef<(files: readonly File[], at: { x: number; y: number }) => Promise<void>>(async () => {});
+  putPictures.current = async (files, at) => {
+    if (files.length > PICTURES_MAX) { setToast(`Canvas takes ${PICTURES_MAX} pictures at a time. Add them in parts.`); return; }
+    const target = pasteTarget(), made: { picture: SmallPicture; caption: string }[] = [];
+    // One after another: a photo opened whole takes a lot of memory.
+    for (const f of files) { const picture = await smallPicture(f); if (picture) made.push({ picture, caption: pastedCaption(f.name) }); }
+    if (!target?.()) return;
+    if (!made.length) { setToast(files.length === 1 ? "This picture could not be opened." : "These pictures could not be opened."); return; }
+    putDown(pictureCards(made), at, picturesWords(made.length));
+    if (made.length < files.length) setToast(`${files.length - made.length} of ${files.length} pictures could not be opened.`);
+  };
   /** Links pasted or dropped. One address pasted with one shape of words picked that came from nowhere becomes where that shape came from. */
   const putLinks = (links: readonly Link[], at: { x: number; y: number }, onto: boolean): boolean => {
     if (links.length > LINKS_MAX) { setToast(`Canvas takes ${LINKS_MAX} links at a time. Paste them in parts.`); return true; }
@@ -2255,8 +2270,8 @@ export function App() {
   // One press can reach a pane that is just opening twice; nobody gets through the chooser again this quickly.
   const SENT_AGAIN_MS = 500;
   sentActs.current = (params, first) => {
-    const read = readSent(params, parseIntentBack);
-    if (!read) return false;
+    const sent = readSentPicture(params), read = sent ? null : readSent(params, parseIntentBack);
+    if (!sent && !read) return false;
     const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
     if (sentLast.current.id === id && Date.now() - sentLast.current.at < SENT_AGAIN_MS) return true;
     sentLast.current = { id, at: Date.now() };
@@ -2265,13 +2280,21 @@ export function App() {
       let seen: string[] = [];
       try { seen = readSeen(await k?.get(HANDOFF_SEEN_KEY)); } catch { /* not kept: it lands */ }
       if (first && seen.includes(id)) return;
-      const from = read.ok ? read.value.from : read.from;
+      const from = sent ? (sent === "unreadable" ? (params as { from?: string }).from : sent.from) : read?.ok ? read.value.from : read?.from;
       const name = sentAppName(from) ?? (from ? sentAppName(from, await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null)) : null);
-      if (!read.ok) { setToast(sentProblem(read.reason, name ?? "the other app")); return; }
+      if (read && !read.ok) { setToast(sentProblem(read.reason, name ?? "the other app")); return; }
+      // A picture (pictures.ts): a small copy is drawn here from what came, which is all the board keeps of it.
+      const blob = sent && sent !== "unreadable" ? pictureBlob(sent) : null, copy = blob && await smallPicture(blob);
+      if (sent && !copy) { setToast(sentProblem("picture", name ?? "the other app")); return; }
       await boardReady();
       for (let i = 0; i < 40 && !arrivalReady.current(); i++) await new Promise((ok) => setTimeout(ok, 50));
       const keep = () => { void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, id)).catch(() => { /* a reload may offer it again */ }); };
-      sentPut.current(read.value, readSentBoard(read.value, name ?? "another app", sentSource(params, read.value.title)), name, keep);
+      if (sent && sent !== "unreadable" && copy) {
+        const { back } = sent, h: SentIn = { kind: "text", title: sent.title, text: "", ...(from ? { from } : {}), ...(back ? { back } : {}) };
+        sentPut.current(h, readSentPictureBoard(sent, copy, pictureSource(sent)), name, keep);
+        return;
+      }
+      if (read?.ok) sentPut.current(read.value, readSentBoard(read.value, name ?? "another app", sentSource(params, read.value.title)), name, keep);
     })();
     return true;
   };
@@ -2944,6 +2967,7 @@ export function App() {
     call: (action, input) => mini.call(action, input), kv, newId: boardId,
   });
   const dropping = useBoardDrops({
+    putPictures: (files, at) => { void putPictures.current(files, at); },
     stage: stageRef, viewport: () => vpRef.current, running: runView.live, say: sayDone,
     ready: () => !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !past.open && !nav.presenting && mode.current.kind === "idle",
     put: (dropped, at) => {
