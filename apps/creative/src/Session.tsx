@@ -21,6 +21,7 @@ import {
 import { LateIn, Lobby, type LobbyRoom } from "./WaitingRoom";
 import { lobbyLab } from "./lobby";
 import { COMMAND_SHORTCUTS, COPY_KEYS, DELETE_KEYS, keyLabel, KEYS, laneOfKey, PICK_ALL_KEYS, SESSION_SHORTCUTS } from "./shortcuts";
+import { CardFromChip, CardSourcesProvider, useCardSources } from "./cardFrom";
 import { CardMedia } from "./CardMedia";
 import { mediaLab, type CardMedia as CardMediaValue } from "./media";
 import { useMediaDrop } from "./mediaDrop";
@@ -169,7 +170,7 @@ import { FindCards } from "./FindCards";
 import { useBoardBack } from "./BoardBack";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
-import { openSource as openSentWay, sourceLabel, type SentSource } from "./sentIn";
+import { openSource as openSentWay, sourceLabel, type SentPictureCard, type SentSource } from "./sentIn";
 import { cardShare, followUpShare, pickedTaskCards, recapShare, taskCards, tasksShare, weekOn, type NextCard, type Share } from "./nextJobs";
 import { WhatNext, type NextJobs } from "./WhatNext";
 import { useMakeTasks } from "./MakeTasks";
@@ -943,6 +944,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       <CardAnswers id={view.id} text={card.text} />
       {/* The task this card became (CardTask.tsx), and where it stands on the Board. */}
       <CardTaskChip id={view.id} />
+      {/* The page, the file or the PDF a picture came from (cardFrom.tsx). */}
+      <CardFromChip id={view.id} />
       {reactions && reactions.length > 0 && (
         <ul class="card-reacts" aria-label={`Reactions to ${short}`}>
           {reactions.map((r) => (
@@ -2400,11 +2403,11 @@ interface SessionProps {
    * beside the kind with the way back when there is one, and the starting cards the person kept, added once when the board
    * can take them (then `onSeeded`).
    */
-  origin?: { from: string; text: string; cards: readonly string[]; back?: Back; /** Words or a page from any app (sentIn.ts), with its own way back. */ sent?: SentSource; seeds?: readonly SeedCard[] };
+  origin?: { from: string; text: string; cards: readonly string[]; back?: Back; /** Words or a page from any app (sentIn.ts), with its own way back. */ sent?: SentSource; seeds?: readonly SeedCard[]; picture?: SentPictureCard };
   onSeeded?: () => void;
   /** Words or a page sent to Creative while this session was open, which the person put in it: added to that lane in one step, once
    *  the board can take them (then `onBrought`). */
-  bring?: { id: string; from: string; lane: string; cards: readonly string[] };
+  bring?: { id: string; from: string; lane: string; cards: readonly string[]; picture?: SentPictureCard };
   onBrought?: () => void;
   /** Welcome home (Labs, welcome.ts): a template's cards, placed in their lanes once the board can take them (then `onTemplated`). */
   template?: TemplateSeed;
@@ -2911,6 +2914,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The starting cards a new session from another app came with go into the first lane, once, as the person's own cards.
   const seeded = useRef(false);
   const templatePlaced = useRef(false);
+  // Where a picture on a card came from (cardFrom.tsx): the chip under it, and how a new one is kept.
+  const cardSources = useCardSources(opening.session, rs.entries);
   useEffect(() => {
     if (templatePlaced.current || !template?.cards.length || !ready || !room || rs.readOnly || (rs.status !== "live" && rs.status !== "offline")) return;
     templatePlaced.current = true;
@@ -2928,7 +2933,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const seeds = unseenSeeds(offered, rs.entries);
     if (!cards.length && !seeds.length) { onSeeded?.(); return; }
     const [first] = LANES[opening.kind];
-    if (first) for (const text of cards) add(first.id, text);
+    if (first) for (const text of cards) { const made = add(first.id, text, undefined, false, origin?.picture?.media); if (made && origin?.picture?.source) cardSources.keep(room, made.id, origin.picture.source, me); }
     // Talk over the differences (Labs, talkOver.ts): each card about a part, in the lane such a card starts in.
     const about = LANES[opening.kind].find((l) => l.id === aboutLane(opening.kind));
     if (about) for (const c of seeds) add(about.id, c.text, c.about);
@@ -3773,13 +3778,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     add(lane, text, about);
   }, [add]);
   // A pasted list is one step to take back. A card of it that was changed since, or that someone else voted on or answered, stays.
-  const addList = useCallback((lane: string, texts: readonly string[], about: CardAbout | undefined, undone: () => void, saying?: (cards: string) => string) => {
+  const addList = useCallback((lane: string, texts: readonly string[], about: CardAbout | undefined, undone: () => void, saying?: (cards: string) => string, media?: CardMediaValue) => {
     const r = ctxRef.current.room;
-    if (!r) return;
+    if (!r) return [];
     setFind((f) => (finding(f) && !texts.every((text) => cardMatches({ text, by: ctxRef.current.me }, f)) ? NO_FIND : f));
     setSaid("");
-    const made = texts.flatMap((text) => add(lane, text, about, true) ?? []);
-    if (made.length === 0) return;
+    const made = texts.flatMap((text) => add(lane, text, about, true, media) ?? []);
+    if (made.length === 0) return [];
     const offered = r.readOnly ? null : offerUndo(r, {
       text: saying ? saying(cardsText(made.length)) : `${cardsText(made.length)} added`, items: [], failed: LIST_UNDO_FAILED,
       restore: async () => {
@@ -3792,6 +3797,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     });
     if (offered) setNotice((n) => (n?.tone === "ok" ? null : n));
     void Promise.all(made.map((m) => m.done)).then((ok) => { if (!ok.includes(true) && offered?.()) dropUndo(); });
+    return made.map((m) => m.id);
   }, [add, offerUndo, dropUndo]);
   // Words or a page from any app that the person put in this session (App.tsx, StartOffer.tsx): one step, which Undo takes back.
   const broughtIn = useRef<string>();
@@ -3802,7 +3808,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const lanes = LANES[kind], at = Math.max(0, lanes.findIndex((l) => l.id === bring.lane)), lane = lanes[at];
     if (rs.readOnly || !lane) { setNotice({ tone: "error", text: "You can only view this session, so nothing was added to it." }); return; }
     if (narrow) showLane(at);
-    addList(lane.id, bring.cards, undefined, () => {}, (cards) => `${cards} from ${bring.from} added to ${lane.title}`);
+    const [first] = addList(lane.id, bring.cards, undefined, () => {}, (cards) => `${cards} from ${bring.from} added to ${lane.title}`, bring.picture?.media);
+    if (first && bring.picture?.source) cardSources.keep(room, first, bring.picture.source, me);
   });
   // A card deleted by someone else while it was being edited here, or since it was left unfinished: what was written is kept
   // to copy, as a failed add is.
@@ -5082,7 +5089,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
     <AboutLab.Provider value={togetherOn}>
     <AnswersProvider value={answers}>
-    <CardTasksProvider value={cardTasks.value}>
+    <CardSourcesProvider value={cardSources.of}><CardTasksProvider value={cardTasks.value}>
     <TactileOn.Provider value={tactile}>
     <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}${remixOn && dealing ? " remix-arrive" : ""}${rewinding ? " rewinding" : ""}${DARK_LOOKS.has(lookShown) ? " dark" : ""}${calm.calm.room?.paused ? " calm-paused" : ""}`} data-faces={faces ? "" : undefined} data-session-look={lookShown === "plain" ? undefined : lookShown}>
       <ActionItemsContext.Provider value={actionItems}>
@@ -5521,7 +5528,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     </main>
     </TactileOn.Provider>
     {cardTasks.dialog}
-    </CardTasksProvider>
+    </CardTasksProvider></CardSourcesProvider>
     </AnswersProvider>
     </AboutLab.Provider>
   );

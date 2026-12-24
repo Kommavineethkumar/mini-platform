@@ -5,6 +5,7 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
+import { cardFromId, cardFromProblem, CARD_FROM_PREFIX, type CardFrom } from "./cardFromItems";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
@@ -299,7 +300,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
+export type Item = CardFrom | Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -370,6 +371,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "answer") return x.changed === undefined || x.changed === null || isChangedMark(x.changed) ? answerProblem(x) : "The answer's Builder mark cannot be read.";
   // The task a card became (cardTasks.ts).
   if (x.t === "task") return cardTaskProblem(x);
+  // The page a card's picture came from (cardFrom.tsx).
+  if (x.t === "from") return cardFromProblem(x);
   // Idea maps (Labs): two different cards, maybe a few words on one line, nothing else.
   if (x.t === "link") {
     if (!isText(x.from, LIMITS.id) || !isText(x.to, LIMITS.id) || x.from === x.to || Object.keys(x).some((k) => !LINK_KEYS.has(k))) return "Choose two different cards to connect.";
@@ -551,6 +554,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A card's task lives at the one place that card has for it, and that place holds nothing else.
   if (((value as { t?: unknown }).t === "task") !== id.startsWith(CARD_TASK_PREFIX)) return id.startsWith(CARD_TASK_PREFIX) ? "This place holds the task a card became." : "A card's task has its own place in a session.";
   if ((value as { t?: unknown }).t === "task" && id !== cardTaskId((value as CardTask).card)) return "A card's task has its own place in a session.";
+  // Where a card came from lives at the one place that card has for it, and that place holds nothing else.
+  if (((value as { t?: unknown }).t === "from") !== id.startsWith(CARD_FROM_PREFIX) || ((value as { t?: unknown }).t === "from" && id !== cardFromId((value as CardFrom).card))) return "Where a card came from has its own place in a session.";
   // Kudos live under ids of their own ("kd:…"), and those ids hold nothing else.
   if (((value as { t?: unknown }).t === "kudos") !== id.startsWith("kd:")) return id.startsWith("kd:") ? "This place holds kudos." : "Kudos have their own place in a session.";
   // Build-alongs: each kind has its own place, and those places hold nothing else.

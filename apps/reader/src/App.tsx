@@ -12,6 +12,8 @@ import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nex
 import { makeHandlers } from "./handlers";
 import { useKeepFocus } from "./keepFocus";
 import { basename, isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
+import { PICTURE_SENT, pictureRequest, smallPicture } from "@mini/sdk/picture";
+import { pagePicture } from "./view/pagePicture";
 import { citeWithWeb, documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
@@ -1405,6 +1407,18 @@ export function App() {
     setPopover("");
     if (req) void sendTo(mini, req);
   };
+  /** The page itself, as a picture with the way back to it: a chart or a figure is no words. */
+  const sendPage = async () => {
+    if (!currentMenuPage() || !session.doc || !model) return;
+    setPopover("");
+    const { doc } = session, page = s.page;
+    try {
+      const drawn = await pagePicture(doc, page, s.rotation), copy = drawn && await smallPicture(drawn, PICTURE_SENT);
+      const req = copy && pictureRequest(copy, { title: citation(s.title, model, page).label, back: s.path ? { view: "main", params: { path: s.path, page } } : null });
+      if (!req) throw new Error("not drawn");
+      if (session.doc === doc) await sendTo(mini, req);
+    } catch { mini.ui.toastError("This page could not be made into a picture. Try again."); }
+  };
   // The same, for "Send to…" on the shell's card beside the selection.
   const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;
   useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current))), []);
@@ -1824,6 +1838,7 @@ export function App() {
               {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.rememberSpot)}><Icon name="bookmark" size={14} />Remember this spot</button>}
               {places.canAddPlace && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.addPlace)}><Icon name="bookmark" size={14} />Keep another place in this PDF</button>}
               {s.path && <hr />}
+              {model && <button type="button" role="menuitem" onClick={() => void sendPage()}><Icon name="send" size={14} />Send page as a picture…</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page, web: home.web?.url }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Notes about this PDF</button>}
               {home.web && <button type="button" role="menuitem" onClick={openWebPage}><Icon name="globe" size={14} />Open the web page</button>}

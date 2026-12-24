@@ -27,7 +27,8 @@
   ],
   "intents": [
     { "intent": "share.text", "title": "Start a session about this", "view": "main" },
-    { "intent": "share.url", "title": "Start a session about this", "view": "main" }
+    { "intent": "share.url", "title": "Start a session about this", "view": "main" },
+    { "intent": "share.file", "title": "Start a session about this", "view": "main", "types": ["image/png", "image/jpeg", "image/webp"] }
   ],
   "capabilities": [
     {

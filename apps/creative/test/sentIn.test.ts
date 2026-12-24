@@ -3,8 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { parseIntentBack } from "@mini/sdk";
 import { readSent, type SentIn } from "@mini/kit";
 import { TAKE_LIMITS } from "../src/handoff";
-import { boardOf, voteId, type Card, type Entry, type Item } from "../src/model";
-import { openSource, readSentOffer, sourceLabel } from "../src/sentIn";
+import { boardOf, validEntry, voteId, type Card, type Entry, type Item } from "../src/model";
+import { openSource, readSentOffer, readSentPicture as pictureOffer, sourceLabel } from "../src/sentIn";
+import { readSentPicture, type SentPicture } from "@mini/sdk/picture";
+import type { PictureMedia } from "../src/media";
+import { keepCardSource, readCardSources } from "../src/cardFrom";
+import { cardFromId } from "../src/cardFromItems";
 import { followUpShare, NEXT_LIMITS, recapShare, taskCards, tasksShare, weekOn } from "../src/nextJobs";
 
 const sent = (data: Record<string, unknown>, intent = "share.text", from = "dev.mini.voice"): SentIn => { const r = readSent({ intent, data, from }, parseIntentBack); if (!r?.ok) throw new Error("refused"); return r.value; };
@@ -89,5 +93,29 @@ describe("What next", () => {
     const one = tasksShare(S("meeting"), taskCards("meeting", big, false).slice(0, 1));
     expect(new TextEncoder().encode(String(one?.data.title)).length).toBeLessThanOrEqual(500);
     expect(tasksShare(S("meeting"), [])).toBeNull();
+  });
+});
+
+describe("a picture sent to a session", () => {
+  const media: PictureMedia = { k: "picture", src: "data:image/jpeg;base64,/9j/AAAA", w: 640, h: 480 };
+  const picture = (data: Record<string, unknown>, from: string) => readSentPicture({ intent: "share.file", from, data: { name: "a.jpg", mime: "image/jpeg", base64: "/9j/AAAA", ...data } }) as SentPicture;
+  it("is one card with the picture's name, its copy and the way back to it", () => {
+    const o = pictureOffer(picture({ title: "Harbour.png", back: { view: "main", params: { path: "photos/Harbour.png" } } }, "dev.mini.files"), media, "x");
+    expect(o).toMatchObject({ title: "Harbour", cards: ["Harbour"], picture: { media, source: { kind: "file", path: "photos/Harbour.png" } }, sent: { name: "Files", app: "dev.mini.files" } });
+    expect(sourceLabel(o.sent)).toBe("Open in Files");
+    expect(pictureOffer(picture({ title: "Port guide", url: "https://port.example/g" }, "dev.mini.browser"), media, "x").picture.source).toMatchObject({ kind: "page", url: "https://port.example/g" });
+  });
+  it("keeps a page's address in the room at the card's own place, and nothing else there", () => {
+    const from = { t: "from" as const, card: "c1", url: "https://port.example/g", by, at: 1 };
+    expect(validEntry(cardFromId("c1"), from)).toBeNull();
+    expect(validEntry("c1", from)).not.toBeNull();
+    expect(validEntry(cardFromId("c2"), from)).not.toBeNull();
+    for (const bad of [{ ...from, url: "file:///home/me/a.png" }, { ...from, url: "https://me:pw@port.example/g" }, { ...from, path: "photos/a.png" }]) expect(validEntry(cardFromId("c1"), bad)).not.toBeNull();
+  });
+  it("keeps a file's place on this device, each card's newest once", () => {
+    const row = { session: "s", card: "c", source: { kind: "file" as const, path: "a.png" }, at: 1 };
+    const kept = keepCardSource(keepCardSource([], row).rows, { ...row, source: { kind: "file", path: "b.png" }, at: 2 });
+    expect(readCardSources(JSON.parse(JSON.stringify(kept)))).toEqual([{ ...row, source: { kind: "file", path: "b.png" }, at: 2 }]);
+    expect(readCardSources({ v: 1, rows: [{ ...row, source: { kind: "file", path: "../../etc/passwd" } }, null, 4] })).toEqual([]);
   });
 });

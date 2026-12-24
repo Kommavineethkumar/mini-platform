@@ -297,8 +297,14 @@ export function eventWhen(start: unknown, end: unknown): string {
   return `${first} to ${dayWords(b.at)}${b.allDay ? "" : `, ${clockTime(b.at.getTime())}`}`;
 }
 
+/** A picture as `share.file` carries it, ready for an image element; "" for any other file. Only the kinds an app's copy is drawn as. */
+const pictureSent = (data: Record<string, unknown>): string => {
+  const { mime, base64 } = data;
+  return typeof mime === "string" && /^image\/(?:png|jpeg|webp)$/.test(mime) && typeof base64 === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(base64) ? `data:${mime};base64,${base64}` : "";
+};
+
 /** What the chooser shows of a send: its title, its address or its first lines, and what else goes with it. */
-export interface SentPreview { title?: string; address?: string; lines?: PreviewLine[]; also?: string }
+export interface SentPreview { title?: string; address?: string; lines?: PreviewLine[]; also?: string; /** A picture, as the small copy that is sent (`@mini/sdk/picture`). */ picture?: string }
 export function sentPreview(intent: string, data: Record<string, unknown>): SentPreview {
   const raw = (v: unknown) => (typeof v === "string" ? v : "");
   const title = clip(str(data.title), 120);
@@ -316,7 +322,12 @@ export function sentPreview(intent: string, data: Record<string, unknown>): Sent
       // A file or mail link is named in full beside the sender already (`summarize`).
       return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: "With words from the page" } : {}) };
     }
-    case "share.file": case "open.file": case "show.file": case "open.table": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
+    case "share.file": {
+      const picture = pictureSent(data);
+      if (picture) { const page = linkKind(data.url) === "web" ? summarize("open.url", { url: data.url }) : ""; return { title: title || summarize(intent, data), picture, ...(page ? { also: `From ${page}` } : {}) }; }
+      return { title: summarize(intent, data) };
+    }
+    case "open.file": case "show.file": case "open.table": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
     case "create.task": return words(raw(data.notes), title);
     case "create.event": { const when = eventWhen(data.start, data.end); return { ...words(raw(data.notes), title), ...(when ? { also: when } : {}) }; }
     case "focus.start": return { title, ...(typeof data.minutes === "number" && data.minutes > 0 ? { also: `${Math.round(data.minutes)} minutes` } : {}) };

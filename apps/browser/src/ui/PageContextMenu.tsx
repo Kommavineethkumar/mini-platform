@@ -18,7 +18,7 @@ import { automationOf, engineById, engines } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
 import { agentSiteOf } from "../core/agentStorageRows";
 import { canAddImageToChat, canOfferImageActions } from "../core/pageImage";
-import { addPageImageToChat, copyPageImage, savePageImage } from "../pageImage";
+import { addPageImageToChat, sendPageImage, copyPageImage, savePageImage } from "../pageImage";
 import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
@@ -92,6 +92,8 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   // Read later never holds a page of a private tab, so its links are not offered there either.
   const laterLinkRow = tab && !privateTab ? <MenuItem icon="clock" onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
   const copyLinkRow = <MenuItem icon="link" onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
+  // "Send to…" for a picture. With words selected too, it waits under "More…" with the link rows.
+  const sendImageRow = imageSrc && canAddImageToChat(tab) ? <MenuItem icon="send" onClick={() => run(() => sendPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Send image to…</MenuItem> : null;
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
     <MenuItem icon="left" disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
     <MenuItem icon="right" disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
@@ -107,6 +109,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       <MenuItem icon="copy" onClick={() => run(() => copyPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Copy image</MenuItem>
       <MenuItem icon="download" onClick={() => run(() => savePageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Save image</MenuItem>
       {canAddImageToChat(tab) && <MenuItem icon="agent" onClick={() => run(() => addPageImageToChat(tabId, { srcUrl: imageSrc }, atPoint))}>Add to chat</MenuItem>}
+      {!hit.selectionText && sendImageRow}
     </>}
     {!!hit.selectionText && <MenuItem icon="copy" onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
     {placeItems.length > 0 && <>
@@ -122,6 +125,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
     {onLiveCard && <MenuItem icon="eye" onClick={() => run(() => onLiveCard(atPoint))}>Make a live card from this…</MenuItem>}
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
+    {!!hit.selectionText && sendImageRow}
     {linkedImage && <>
       {!linkOpenAtRest && openLinkRow}
       {previewRow}

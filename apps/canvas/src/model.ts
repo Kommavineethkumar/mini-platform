@@ -101,6 +101,12 @@ export interface BoxShape {
    */
   source?: unknown;
   /**
+   * Set on a rectangle that is a picture (pictures.ts): a small copy of it as a `data:` address, its size and its own colour; the
+   * shape's `text` is its caption. Read strictly (`pictureOf`): one that does not read is no picture and the rest of the shape stands.
+   * A build that does not know the field keeps it and draws a rectangle with the caption.
+   */
+  picture?: unknown;
+  /**
    * Set from Layers (layerFlags.ts): `locked`, a press or a box drawn round it does not pick the shape; `hidden`, neither it nor what it
    * holds is drawn or exported. Absent means not. On any kind of shape, a connector too. A build that does not know them keeps
    * them and draws the shape plainly.

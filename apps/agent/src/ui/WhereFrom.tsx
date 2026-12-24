@@ -122,7 +122,7 @@ function Marked({ p }: { p: Passage }) {
   return <>{out}{p.text.slice(last)}</>;
 }
 
-const PLACE_ICON = { document: "book", note: "note", chat: "chat" } as const;
+const PLACE_ICON = { document: "book", file: "image", note: "note", chat: "chat" } as const;
 function PlaceIcon({ read }: { read: ReadText }) {
   if (read.ref?.kind === "page") return <SourceIcon url={read.ref.url} />;
   return <Icon name={read.ref ? PLACE_ICON[read.ref.kind] : "file"} size={12} />;

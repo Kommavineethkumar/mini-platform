@@ -32,6 +32,7 @@ import type { Note } from "./feedback";
 import type { EditConfirmation } from "./edits";
 import { cardWords } from "@mini/boardkit";
 import { cardName, cardOf } from "./cards";
+import { CAPTION_H, CAPTION_SIZE, pictureOf as pictureOn } from "./pictures";
 import { frameTitle, layerName, layerRowName, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
@@ -456,7 +457,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // Typing into a sticky or text box grows it to hold the words (textFit.ts): the board eases the box taller, never
   // shorter, and the editor's words sit where the board draws them, so nothing jumps as the editor opens or closes.
   const editingShape = editing ? store.current.doc.get(editing) : undefined;
-  const editBox = isBox(editingShape) && editingShape.kind !== "frame" ? editingShape : undefined;
+  const captioned = pictureOn(editingShape) !== null;
+  const editBox = isBox(editingShape) && editingShape.kind !== "frame" && !captioned ? editingShape : undefined;
   // A frame's name is typed in a field of one line, above the frame where the name is drawn (frameLabel.ts).
   const naming = editingShape?.kind === "frame";
   const textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current));
@@ -1071,7 +1073,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {editing && editShape && (
             <textarea class="text-edit" aria-label={naming ? "Frame name" : "Text"} data-shape={editing} value={draft} data-frame-name={naming ? "" : undefined}
               rows={naming ? 1 : undefined} maxLength={naming ? FRAME_NAME_MAX : undefined}
-              placeholder={naming ? "Name this frame" : typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {
+              placeholder={naming ? "Name this frame" : captioned ? "Add a caption" : typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {
                 setEditorField(el);
                 if (!el || document.activeElement === el) return;
                 el.focus();
@@ -1084,7 +1086,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                   : el.value.length;
                 el.setSelectionRange(caret, caret);
               }}
-              style={naming ? frameNameField(editShape, vp) : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure)
+              style={naming ? frameNameField(editShape, vp) : captioned
+                ? { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y + editShape.h - CAPTION_H - vp.y) * vp.zoom, width: editShape.w * vp.zoom, height: CAPTION_H * vp.zoom, padding: `${6 * vp.zoom}px ${8 * vp.zoom}px`, fontSize: CAPTION_SIZE * vp.zoom, textAlign: "center", background: "var(--ground-solid)", overflow: "hidden" }
+                : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure)
                 : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
               onInput={(e) => setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}

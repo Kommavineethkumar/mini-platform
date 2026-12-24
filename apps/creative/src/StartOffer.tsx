@@ -6,7 +6,7 @@ import { useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, Segmented, sentAppIcon, useFieldId } from "@mini/kit";
 import { KIND_LABEL, KINDS, LANES, LIMITS, oneLine, type Kind } from "./model";
 import { APP_NAME, type AppKey, type SessionArrival } from "./handoff";
-import { sentFrom, sourceLabel, type SentSource } from "./sentIn";
+import { sentFrom, sourceLabel, type SentPictureCard, type SentSource } from "./sentIn";
 import { aboutLane } from "./aboutPart";
 import type { SeedCard } from "./talkOver";
 
@@ -16,7 +16,7 @@ export const ADD_TITLE = "Add to this session";
 export const APP_ICON = { canvas: "note", creative: "users", builder: "puzzle" } as const;
 
 /** What another app asks to start a session about: a hand-off from Canvas or Builder (`from`), or anything sent from any app (`sent`, sentIn.ts). */
-export type Offered = Omit<SessionArrival, "from"> & { from?: AppKey; sent?: SentSource; left?: number };
+export type Offered = Omit<SessionArrival, "from"> & { from?: AppKey; sent?: SentSource; left?: number; picture?: SentPictureCard };
 /** The sending app by name, as "From …" says it. */
 export const offeredBy = (o: Pick<Offered, "from" | "sent">): string => (o.sent ? sentFrom(o.sent) : o.from ? APP_NAME[o.from] : "another app");
 
@@ -74,7 +74,10 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
   const [title, setTitle] = useState(offer.title);
   const [kind, setKind] = useState<Kind>(offer.kind);
   const [picked, setPicked] = useState<readonly boolean[]>(() => offer.cards.map(() => true));
-  const chosen = offer.cards.filter((_, i) => picked[i]);
+  // A picture is one card: its words can be put better before it is added.
+  const { picture } = offer;
+  const [caption, setCaption] = useState(offer.cards[0] ?? "");
+  const chosen = picture ? [caption.trim() || "A picture"] : offer.cards.filter((_, i) => picked[i]);
   const named = title.trim().slice(0, LIMITS.title);
   const lane = LANES[kind][0]?.title ?? "the first lane";
   const [seedPicked, setSeedPicked] = useState<readonly boolean[]>(() => seeds.map(() => true));
@@ -128,7 +131,12 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
           <Picks legend={`Cards about what differs, in ${seedLane}`} cards={seeds.map((c) => c.text)} picked={seedPicked}
             onPick={(i, v) => setSeedPicked((p) => p.map((x, j) => (j === i ? v : x)))} />
         )}
-        {offer.cards.length > 0 ? (
+        {picture ? (
+          <div class="offer-picture">
+            <img src={picture.media.src} alt="" width={picture.media.w} height={picture.media.h} />
+            <Field label="Words on the card" value={caption} onInput={(v) => setCaption(v.slice(0, LIMITS.text))} onEnter={adding ? addHere : start} />
+          </div>
+        ) : offer.cards.length > 0 ? (
           <Picks legend={adding ? "Cards" : `Starting cards, in ${lane}`} cards={offer.cards} picked={picked} left={offer.left} onPick={(i, v) => setPicked((p) => p.map((x, j) => (j === i ? v : x)))} />
         ) : seeds.length > 0 ? null : <p class="muted offer-count">{sketched ? "The session starts with no cards. Creative tries to add the sketch from Canvas separately." : "The session starts with no cards. People add what they think once it is open."}</p>}
         {failed && <p class="offer-why" role="alert">{failed}</p>}

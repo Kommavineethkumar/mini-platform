@@ -9,7 +9,9 @@ import { Home } from "./Home";
 import { listedFields, listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APPS_PATH, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back } from "./handoff";
 import { offeredBy, StartOffer, type Offered } from "./StartOffer";
-import { openSource, readSentOffer, sentProblem, type SentSource } from "./sentIn";
+import { openSource, readSentOffer, readSentPicture as pictureOffer, sentProblem, type SentPictureCard, type SentSource } from "./sentIn";
+import { pictureBlob, readSentPicture } from "@mini/sdk/picture";
+import { shrinkPicture } from "./media";
 import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
 import { useServeSessionFeedback } from "./feedbackLink";
 import { useServeSessionCards } from "./cardsLink";
@@ -100,7 +102,7 @@ export function App() {
   const [cards] = useState(() => new UnfinishedCards(unfinishedKv));
   // `read` counts how often those words were read or let go of, so the list says which sessions hold some. A session waits for the first, so its fields open with them.
   const [mine, setMine] = useState<{ person: string; ready: boolean; read: number }>({ person: "", ready: false, read: 0 });
-  const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; sent?: SentSource; cards: string[]; seeds?: SeedCard[] }>>(() => new Map());
+  const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; sent?: SentSource; cards: string[]; seeds?: SeedCard[]; picture?: SentPictureCard }>>(() => new Map());
   // Welcome home (Labs, welcome.ts): a session started from a template places the template's cards in their lanes, once.
   const [templated, setTemplated] = useState<ReadonlyMap<string, TemplateSeed>>(() => new Map());
   // Trail (Labs, trail.ts): Creative's own `labsTrail` setting, followed live. On, a session started from a hand-off keeps the
@@ -197,19 +199,28 @@ export function App() {
     const offParams = mini.onViewParams(async (params, handoff) => {
       // Words and pages from any app (sentIn.ts): offered on the same sheet. An intent carries no id, so one that comes with the
       // view's first params, or again, is checked against those already offered here; any other is a fresh press.
-      const words = readSent(params, parseIntentBack);
-      if (words) {
+      const picture = readSentPicture(params), words = picture ? null : readSent(params, parseIntentBack);
+      if (picture || words) {
         const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
         const order = ++delivery;
         let seen: string[] = [];
         try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* it is offered */ }
         if ((handoff?.initial || handoff?.redelivered) && seen.includes(id)) return;
-        const from = words.ok ? words.value.from : words.from;
+        const from = picture ? (picture === "unreadable" ? (params as { from?: string }).from : picture.from) : words?.ok ? words.value.from : words?.from;
         // The installed apps name an app Mini does not know; asking is refused where Creative may not read them.
         const apps = from && !sentAppName(from) ? await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null) : null;
+        // A picture is drawn again here, small: that copy is all the session keeps of it.
+        const blob = picture && picture !== "unreadable" ? pictureBlob(picture) : null, media = blob && await shrinkPicture(blob);
         if (!mounted || order < accepted) return;
         accepted = order;
         void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, id))).catch(() => undefined);
+        if (picture) {
+          if (picture === "unreadable" || !media) { mini.ui.toastError?.(sentProblem("picture", sentAppName(from, apps))); return; }
+          setHandoffProblem(undefined); setOfferFailed(undefined);
+          setOffer(pictureOffer(picture, media, `${id}${order}`, apps));
+          return;
+        }
+        if (!words) return;
         if (!words.ok) { setOffer(null); setOpen(null); setHandoffProblem(sentProblem(words.reason, sentAppName(from, apps))); return; }
         setHandoffProblem(undefined); setOfferFailed(undefined);
         setOffer(readSentOffer(words.value, `${id}${order}`, apps));
@@ -277,7 +288,7 @@ export function App() {
   // A session offered by another app is offered over the list (Home), never over whichever session happens to be open: the
   // open one stays as it is, listed there, and comes back on Cancel.
   // Words and pages from any app are the exception: they are most often about the open session, so they are offered over it (`into`).
-  const [bring, setBring] = useState<{ id: string; session: string; from: string; lane: string; cards: string[] } | null>(null);
+  const [bring, setBring] = useState<{ id: string; session: string; from: string; lane: string; cards: string[]; picture?: SentPictureCard } | null>(null);
   const over = !!open && !!offer?.sent;
   const home = !open || (!!offer && !over);
 
@@ -365,7 +376,7 @@ export function App() {
       // key, a sketch's review with the sketch's key, so every device finds it.
       await room.update(session, { title: o.title, kind: o.kind, by: room.scope.self ?? ME, at: Date.now(), ...(trailOnNow.current && h.talk ? { talk: h.talk.key } : {}),
         ...(trailOnNow.current && h.sketch && h.sketchKey && !h.talk ? { review: h.sketchKey } : {}) });
-      setStarted((m) => new Map(m).set(session, { from: offeredBy(h), title: h.title, ...(h.back ? { back: h.back } : {}), ...(h.sent ? { sent: h.sent } : {}), cards: o.cards, ...(trailOnNow.current && o.seeds?.length ? { seeds: o.seeds } : {}) }));
+      setStarted((m) => new Map(m).set(session, { from: offeredBy(h), title: h.title, ...(h.back ? { back: h.back } : {}), ...(h.sent ? { sent: h.sent } : {}), ...(h.picture ? { picture: h.picture } : {}), cards: o.cards, ...(trailOnNow.current && o.seeds?.length ? { seeds: o.seeds } : {}) }));
       // Trail (Labs): the session keeps the path the work came by. Kept on this device; the session starts either way.
       const trail = h.trail;
       // Keeping the session in step (Labs): the new session is told what the app was then, so an update can say what changed.
@@ -461,7 +472,7 @@ export function App() {
   const offerSheet = offer && (!offer.talk || offer.talk.checked) && (!offer.sketchKey || !!offer.talk || offer.reviewChecked) && (
     <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds}
       into={over && open && opening && !list.readOnly ? { title: opening.title, kind: opening.kind } : undefined}
-      onAdd={over && open ? ({ lane, cards }) => { setBring({ id: offer.id, session: open.opening.session, from: offeredBy(offer), lane, cards }); setOffer(null); } : undefined}
+      onAdd={over && open ? ({ lane, cards }) => { setBring({ id: offer.id, session: open.opening.session, from: offeredBy(offer), lane, cards, ...(offer.picture ? { picture: offer.picture } : {}) }); setOffer(null); } : undefined}
       trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
       onBack={offer.back || offer.sent ? () => { const b = offer.back, s = offer.sent; if (s) void openSent(s); else if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
@@ -571,7 +582,7 @@ export function App() {
     <Session key={JSON.stringify([mine.person, open.opening.session])} onAway={(why) => setAway({ session: open.opening.session, why })} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
-        ...(origin.back ? { back: origin.back } : {}), ...(origin.sent ? { sent: origin.sent } : {}),
+        ...(origin.back ? { back: origin.back } : {}), ...(origin.sent ? { sent: origin.sent } : {}), ...(origin.picture ? { picture: origin.picture } : {}),
       }}
       land={land?.session === open.opening.session ? land : undefined} onLanded={() => setLand(null)}
       bring={bring?.session === open.opening.session ? bring : undefined} onBrought={() => setBring(null)}

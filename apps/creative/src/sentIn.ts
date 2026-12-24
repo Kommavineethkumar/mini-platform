@@ -4,12 +4,26 @@
 // until the person presses Start session. What came is untrusted words, read by the kit's sentIn.ts.
 import { sentAppName, sentOutline, type SentBack, type SentIn } from "@mini/kit";
 import { cut, TAKE_LIMITS } from "./handoff";
+import { pictureSource, type SentPicture } from "@mini/sdk/picture";
+import { cleanWords, stem, type PictureMedia } from "./media";
 import type { Kind } from "./model";
-import { sourceOpenLabel } from "@mini/sdk";
+import { type SourceRef, sourceOpenLabel } from "@mini/sdk";
 
 /** Who sent it and the way back to it: the page's address, or the view the sender named in its own app. */
 export interface SentSource { name: string | null; app?: string; back?: SentBack; url?: string }
 export interface SentArrival { id: string; title: string; kind: Kind; cards: string[]; /** Items and paragraphs past the starting cards. */ left: number; sent: SentSource }
+
+/** A picture another app sent: the small copy its card shows, and where the picture itself is. */
+export interface SentPictureCard { media: PictureMedia; source?: SourceRef }
+
+/** The offer a sent picture makes: one card, with the picture's name to start with. */
+export function readSentPicture(p: SentPicture, media: PictureMedia, id: string, apps?: unknown): SentArrival & { picture: SentPictureCard } {
+  const source = pictureSource(p), title = cut((/\.[a-z0-9]{2,5}$/i.test(p.title) && !p.url ? stem(p.title) : cleanWords(p.title)) || "A picture", TAKE_LIMITS.card);
+  return {
+    id, title, kind: "brainstorm", cards: [title], left: 0, picture: { media, ...(source ? { source } : {}) },
+    sent: { name: sentAppName(p.from, apps), ...(p.from ? { app: p.from } : {}), ...(p.back ? { back: p.back } : {}), ...(p.url ? { url: p.url } : {}) },
+  };
+}
 
 /** The offer `h` makes, or null when it says nothing a session could be about. */
 export function readSentOffer(h: SentIn, id: string, apps?: unknown): SentArrival {
@@ -47,5 +61,6 @@ export async function openSource(s: SentSource, host: SourceHost): Promise<strin
 }
 
 /** What a send cannot be used for, in words. */
-export const sentProblem = (reason: "empty" | "link", name: string | null): string =>
+export const sentProblem = (reason: "empty" | "link" | "picture", name: string | null): string =>
+  reason === "picture" ? `The picture ${name ?? "the other app"} sent could not be opened, so it was not offered.` :
   reason === "link" ? `Creative takes web pages only, so what ${name ?? "the other app"} sent was not offered.` : `There were no words in what ${name ?? "the other app"} sent.`;

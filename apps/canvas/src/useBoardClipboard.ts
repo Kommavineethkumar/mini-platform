@@ -13,6 +13,7 @@ import { copiedWords, countWords, pasteOps, pastePoint, readShapes, sameWords, S
 import { commands, needsEditable, needsEditableSelection, needsSelection, type CommandContext } from "./commands";
 import { MAX_TEXT, type DocOp, type ShapeId } from "./model";
 import { copyText, isTyping } from "./navigation";
+import { pictureFiles } from "./pictures";
 import { withHeld } from "./shapeSource";
 import type { Layout } from "./spatial";
 import type { Measure } from "./textFit";
@@ -51,6 +52,8 @@ export interface BoardClipboardHost {
    * `aimed`: a menu was opened at that very point.
    */
   addLinks?: (data: DataTransfer, at: Pt, aimed: boolean) => boolean;
+  /** Puts down the pictures a paste carries (pictures.ts), the first one's middle at `at`. */
+  addPictures?: (files: readonly File[], at: Pt) => void;
   /** Tells screen readers. */
   tell: (text: string) => void;
   say: (text: string, ok: boolean) => void;
@@ -172,6 +175,9 @@ export function useBoardClipboard(host: BoardClipboardHost): BoardClipboard {
       const text = e.clipboardData?.getData("text/plain") ?? "";
       const shapes = readShapes(e.clipboardData?.getData(SHAPES_TYPE) ?? "") ?? (kept && text && sameWords(text, kept.words) ? kept.shapes : null);
       if (!shapes) {
+        // A picture copied from a page or a screenshot. Words beside it (a table copied from a sheet carries both) are pasted as words.
+        const pics = text.trim() ? [] : pictureFiles(e.clipboardData);
+        if (pics.length && h.addPictures) { e.preventDefault(); seq.current++; h.addPictures(pics, spot(true)); return; }
         // Before an outline or a list is looked for: several addresses, one to a line, would read as one.
         if (e.clipboardData && h.addLinks?.(e.clipboardData, aimed.current ?? spot(true), aimed.current !== null)) { e.preventDefault(); seq.current++; }
         return;
