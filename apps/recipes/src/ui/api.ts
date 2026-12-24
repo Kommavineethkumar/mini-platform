@@ -98,6 +98,11 @@ export const api = {
     return resumed;
   },
   save: (recipe: Recipe) => recipes.call("recipes.save.v1", { recipe }).then((r) => r.recipe),
+  /** Save over one of your recipes. `back` puts the version it replaced there again; Mini keeps that one for a while. */
+  replace: async (recipe: Recipe): Promise<{ recipe: Recipe; back?: () => Promise<unknown> }> => {
+    const { recipe: saved, undo } = await recipes.call("recipes.save.v1", { recipe });
+    return { recipe: saved, ...(undo ? { back: () => mini.call(undo.action, undo.input) } : {}) };
+  },
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
   /** `confirmed`: the steps that ask first which the person said yes to for this run. */
   run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
