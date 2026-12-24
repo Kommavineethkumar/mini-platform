@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -74,6 +75,18 @@ describe("the notch island", () => {
     expect(bar.classList.contains("busy")).toBe(true);
     expect(bar.hasAttribute("aria-valuenow")).toBe(false);
     expect(bar.getAttribute("aria-label")).toBe("Progress: Exporting");
+  });
+
+  it("at rest keeps its own size, so a window that is already the card's size is not a black box", async () => {
+    await show(model(one), { width: 504 });
+    const isl = must(root.querySelector<HTMLElement>(".isl"));
+    expect(isl.classList.contains("open")).toBe(false);
+    expect(isl.style.getPropertyValue("--isl-w")).toBe("504px");
+    const css = readFileSync("src/pages/island/island.css", "utf8");
+    const rule = (sel: string) => css.split("\n").join(" ").match(new RegExp(`(?:^|[\\s}])${sel.replace(/\./g, "\\.")} \\{([^}]*)\\}`))?.[1] ?? "";
+    expect(rule(".isl")).toContain("width: min(100%, var(--isl-w, 100%)); height: min(100%, 28px)");
+    expect(rule(".isl.notch")).toContain("height: min(100%, var(--isl-top))");
+    expect(rule(".isl.open")).toContain("width: 100%; height: 100%");
   });
 
   it("compact falls back to what is waiting", () => {
@@ -214,6 +227,8 @@ describe("the notch island", () => {
   it("takes its shape from the desktop and refuses anything else", () => {
     expect(presenter.receiveIslandShape({ notch: true, safeTop: 38, expanded: true })).toBe(true);
     expect(presenter.islandShape.value).toEqual({ notch: true, safeTop: 38, expanded: true });
+    expect(presenter.receiveIslandShape({ notch: true, safeTop: 32, width: 380, expanded: false })).toBe(true);
+    expect(presenter.islandShape.value.width).toBe(380);
     expect(presenter.receiveIslandShape({ notch: false, safeTop: 9999, expanded: false })).toBe(true);
     expect(presenter.islandShape.value.safeTop).toBe(80);
     for (const bad of [null, "x", {}, { notch: "yes", expanded: true }, { notch: true }]) expect(presenter.receiveIslandShape(bad)).toBe(false);

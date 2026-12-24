@@ -8,6 +8,7 @@ import { retryAfterMs } from "./core/cadence";
 import { readingProblem, statusProblem, worthOpening } from "./core/health";
 import { READ_SCRIPT, readAnswer, readHtml } from "./core/page";
 import type { ProblemCode, Reading, Via } from "./core/types";
+import { shopPage, shopScript } from "../shop/core/shopScript";
 
 export interface LoadCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
 export type Loaded = { ok: true; reading: Reading; bytes: number } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
@@ -44,7 +45,7 @@ async function fetched(ctx: LoadCtx, url: string): Promise<Loaded> {
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }): Promise<Loaded | null> {
+async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, shop: boolean): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
   const startedAt = Date.now();
   // One left over from a check that Mini's own end cut short.
@@ -54,7 +55,7 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true }))?.id ?? "");
   } catch { return null; }
   if (!id) return null;
-  let last: ReturnType<typeof readAnswer> = null, bytes = 0;
+  let last: ReturnType<typeof readAnswer> = null, bytes = 0, sold: ReturnType<typeof shopPage> = null;
   try {
     await wv("setMuted", { id, muted: true }).catch(() => {}); // not every engine can, and a hidden page rarely plays
     let quiet = 0, readyAt = 0;
@@ -72,30 +73,36 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
       if (readyAt && (quiet >= 2 || now - readyAt >= BACKGROUND_LIMITS.settleMs)) break;
       if (over) break;
     }
+    // A price is read as in an open tab, where the page itself says what is struck through and which sizes can be chosen.
+    if (shop && last) sold = shopPage(await Promise.race([wv("eval", { id, script: shopScript() }).then((x) => x?.result, () => null), wait(5000).then(() => null)]), last.url);
   } finally {
     await wv("close", { id }).catch(() => {});
   }
   if (!last) return { ok: false, problem: "offline", bytes };
   const { ready: _r, size: _s, bytes: _b, ...reading } = last;
-  return { ok: true, reading, bytes };
+  const { places: _p, url: _u, title: _t, ...seen } = sold ?? { places: null, url: "", title: "" };
+  return { ok: true, reading: { ...reading, ...(sold ? { shop: seen } : {}) }, bytes };
 }
 
 /**
  * The page at `url`, or why it cannot be read. `via` is what worked last time. A page that has to be opened is still asked for plainly
- * first: only that answer says that the page is gone or the site is down.
+ * first: only that answer says that the page is gone or the site is down. `enough` looks at what the plain request brought: a shop whose
+ * price its script draws is opened too. With it, an opened page is read as a shop's.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number } } = {}): Promise<Loaded> {
+export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean } = {}): Promise<Loaded> {
   const plain = await fetched(ctx, url);
   const problem = plain.ok ? readingProblem(plain.reading, url) : plain.problem;
-  if (plain.ok && !problem && o.via !== "page") return plain;
+  const thin = plain.ok && !problem && !!o.enough && !o.enough(plain.reading);
+  if (plain.ok && !problem && !thin && o.via !== "page") return plain;
   if (problem && !worthOpening(problem)) return { ok: false, problem, bytes: plain.bytes, ...(!plain.ok && plain.retryAfter ? { retryAfter: plain.retryAfter } : {}) };
-  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS);
+  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, !!o.enough);
   const bytes = plain.bytes + (page?.bytes ?? 0);
   if (page?.ok) {
     const still = readingProblem(page.reading, url);
+    if (still && thin && plain.ok) return { ...plain, bytes };
     return still ? { ok: false, problem: still, bytes } : { ...page, bytes };
   }
-  if (page && !page.ok && plain.ok && !problem) return { ok: false, problem: page.problem, bytes };
+  if (page && !page.ok && plain.ok && !problem && !thin) return { ok: false, problem: page.problem, bytes };
   // No window to open it in: what the plain request brought is what there is.
   return plain.ok && !problem ? { ...plain, bytes } : { ok: false, problem: problem ?? "offline", bytes };
 }

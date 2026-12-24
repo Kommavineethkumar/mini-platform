@@ -205,6 +205,8 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const focused = useRef(false);
   useEffect(() => {
     if (focused.current) return;
+    // Opened from the launcher to write a reply: the box has the keyboard already.
+    if (document.activeElement?.closest(".inbox form")) { focused.current = true; return; }
     const el = rowEls()[0] ?? list.current?.querySelector<HTMLElement>("button");
     if (el) { focused.current = true; el.focus({ preventScroll: true }); }
   }, [rows.length, team?.org]);
