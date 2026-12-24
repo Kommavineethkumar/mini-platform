@@ -22,7 +22,7 @@ export interface Outgoing {
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 /** Cut at the end of a word, when one ends near enough. */
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S{0,20}$/, "").slice(0, n - 1)}…` : s);
+export const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).replace(/\s+\S{0,20}$/, "").slice(0, n - 1)}…` : s);
 
 export function outgoing(doc: Doc, s: Source): Outgoing {
   const area = keptArea(s.picture, doc.cut), rects = covers(doc).map((c) => c.rect);
