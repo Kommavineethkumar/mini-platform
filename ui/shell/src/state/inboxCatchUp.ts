@@ -3,7 +3,7 @@
 // says what came; back after a moment, a screen reader hears it once, as it would have. In a focus block the block's digest says it.
 import { announce } from "./announce";
 import { focusDimActive } from "./focusDimSignals";
-import { inboxBack, inboxHeard, inboxItems, inboxOpen, inboxSnoozed, inboxTeam, openInbox, openInboxItem, refreshInbox } from "./inbox";
+import { counted, inboxBack, inboxHeard, inboxItems, inboxOpen, inboxSnoozed, inboxTeam, openInbox, openInboxItem, refreshInbox } from "./inbox";
 import { CATCH_UP_AFTER_MS, catchUp, since } from "./inboxCatchUpLogic";
 import { arrivalSentence, flatten, group, noteTitle, workKey } from "./inboxLogic";
 import { backWords, snoozeKey } from "./inboxSnoozeLogic";
@@ -39,7 +39,7 @@ async function say(was: NonNullable<typeof left>): Promise<void> {
   const long = Date.now() - Math.max(was.at, lastHere()) >= CATCH_UP_AFTER_MS;
   if (long) await refreshInbox(); // the connection may have slept too
   if (was.team !== teamKey() || inboxOpen.peek() || focusDimActive.peek()) return;
-  const fresh = since(was.keys, inboxHeard.peek());
+  const fresh = counted(since(was.keys, inboxHeard.peek()));
   if (!fresh.length) return;
   const now = Date.now();
   if (!long) {

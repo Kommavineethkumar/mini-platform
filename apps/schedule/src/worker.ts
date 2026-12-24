@@ -4,8 +4,8 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { tellRoutines } from "@mini/sdk/routineEvents";
-import { ONLY_ME_ROOM, READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type ScheduleWidget } from "./widgets";
-import { daysUntilWidget } from "./daysUntil";
+import { ONLY_ME_ROOM, READ_CAP, busyRoom, calendarChoices, chosenEvents, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, talkRoom, whichRoom, type NextChosen, type ScheduleWidget } from "./widgets";
+import { daysChoices, daysUntilWidget } from "./daysUntil";
 import { eventWhen, type EventWhen } from "./eventWhen";
 import { riverLab } from "./river";
 import { byRecipes, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
@@ -30,11 +30,13 @@ import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesAction
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
-import { collabScopeKey, type LauncherAnswer, type WidgetData } from "@mini/types";
+import { collabScopeKey, type LauncherAnswer, type WidgetChoice, type WidgetData } from "@mini/types";
 
 export type ScheduleActions = {
-  "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
-  "schedule.widget.days.v1": { input: Record<string, never> | undefined; output: WidgetData };
+  "schedule.widget.next.v1": { input: NextChosen | undefined; output: ScheduleWidget };
+  "schedule.widget.days.v1": { input: { event?: string } | undefined; output: WidgetData };
+  "schedule.widget.days.events.v1": { input: { event?: string } | undefined; output: { choices: WidgetChoice[] } };
+  "schedule.widget.calendars.v1": { input: NextChosen | undefined; output: { choices: WidgetChoice[] } };
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string; unattended?: boolean } | undefined; output: ReturnType<typeof withText> & Pick<ReturnType<typeof listEvents>, "onlyMe"> };
@@ -299,13 +301,17 @@ const readProblem = (e: unknown): string =>
   (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked" ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again.";
 
 export default defineWorker<ScheduleActions>({
-  async "schedule.widget.next.v1"(_input, ctx) {
+  async "schedule.widget.next.v1"(input, ctx) {
     // With the River lab on, the widget is the river's compact form: the next two islands and the water between them.
-    const { events } = await readEvents(ctx);
-    return riverLab(ctx.settings) ? islandsWidget(events) : nextWidget(events);
+    const { events, chosen } = chosenEvents((await readEvents(ctx)).events, input, ctx.context);
+    return { ...(riverLab(ctx.settings) ? islandsWidget(events) : nextWidget(events)), ...(chosen ? { chosen } : {}) };
   },
+  /** What "Choose what it shows…" offers for it: whose events, in a team's workspace, where there are two schedules. */
+  "schedule.widget.calendars.v1"(_input, ctx) { return { choices: calendarChoices(ctx.context) }; },
 
-  async "schedule.widget.days.v1"(_input, ctx) { return daysUntilWidget((await readEvents(ctx)).events); },
+  async "schedule.widget.days.v1"(input, ctx) { return daysUntilWidget((await readEvents(ctx)).events, Date.now(), typeof input?.event === "string" && input.event ? input.event : undefined); },
+  /** And for that one: the whole days ahead, to count down to one of them. */
+  async "schedule.widget.days.events.v1"(_input, ctx) { return { choices: daysChoices((await readEvents(ctx)).events) }; },
 
   // Live sessions ahead (interface `live.events`): the live sessions in Mini on now or in the next fortnight, read only, for
   // Creative to show before they start. Only titles, kinds, times, the host and who is asked (ids) leave: no notes, no links.

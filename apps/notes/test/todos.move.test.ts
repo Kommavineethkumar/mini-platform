@@ -64,6 +64,7 @@ describe("changing the words of a to-do in its note", () => {
       ["Call Ana", ["Move to tomorrow", "Move to next week"]], ["Away 20 Dec to 22 Dec", undefined], ["Ship", ["Move to tomorrow", "Move to next week"]],
       ["Pack", ["Move to next week"]], ["Book it", undefined], ["No day", undefined],
     ]));
+    expect(w.items?.find((i) => i.title === "Ship")?.more?.map((a) => a.hint)).toEqual(["Fri 25 Dec", "Mon 28 Dec"]);
     const move = w.items?.find((i) => i.title === "Ship")?.more?.[0];
     if (!move) throw new Error("no move");
     expect(own.has(move.id)).toBe(true);
