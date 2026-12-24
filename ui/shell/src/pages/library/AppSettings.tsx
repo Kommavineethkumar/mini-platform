@@ -6,7 +6,7 @@ import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { hereWords } from "../common/hereWords";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldSince, lastUsedByAgent, revokeOneGrant, touchAreas } from "../common/touchMap";
+import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldRequest, heldSince, lastUsedByAgent, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
@@ -417,8 +417,8 @@ export function AppSettings(props: {
             rows={a.grants}
             columns={[
               // The plain name leads; the exact id stays under it for whoever needs it.
-              { key: "cap", title: "Permission", render: (g) => { const t = capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).title; return <span class="lib-cap"><b>{t}</b>{t !== g.capability && <span class="mono muted">{g.capability}</span>}</span>; } },
-              { key: "for", title: "For", render: (g) => { const s = hereWords(capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence); return <span title={s}>{s}</span>; } },
+              { key: "cap", title: "Permission", render: (g) => { const t = capabilityInfo(g.capability, heldRequest(g, m.capabilities)).title; return <span class="lib-cap"><b>{t}</b>{t !== g.capability && <span class="mono muted">{g.capability}</span>}</span>; } },
+              { key: "for", title: "For", render: (g) => { const s = hereWords(capabilityInfo(g.capability, heldRequest(g, m.capabilities)).sentence); return <span title={s}>{s}</span>; } },
               { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
               { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
               { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={() => { void revokeRow(g); }}>Revoke</Button> },
