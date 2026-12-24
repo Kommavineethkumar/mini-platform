@@ -16,6 +16,7 @@ import { focusTry, isExample } from "./FirstDeck";
 import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
+import { KeepPage, type ToKeep } from "./PageView";
 import { readSent, type Sent } from "./sent";
 import { RoundView } from "./RoundView";
 import { OwnRounds, OwnRoundView } from "./OwnRound";
@@ -59,6 +60,8 @@ export function App() {
   const draft = useRef<Draft>(EMPTY_DRAFT);
   /** Handed over by another app. It waits here for the decks to be read, and for an answer when a card is half written. */
   const [sent, setSent] = useState<Sent | null>(null);
+  /** Pages of cards just added, until the cards are in the shared deck. */
+  const [keeping, setKeeping] = useState<ToKeep[]>([]);
   /** "Start something" elsewhere in Mini asked for the first step. With decks here there is nothing to start. */
   const [startAsked, setStartAsked] = useState(false);
   useBrought((take) => onBroughtFiles(mini, take), (brought) => {
@@ -111,7 +114,7 @@ export function App() {
         // Another workspace has its own decks: nothing of the last one stays on screen.
         workspace.current = c.workspace;
         draft.current = EMPTY_DRAFT;
-        setLibrary(null); setLastDeck(null); setToasts([]); setSent(null); go({ at: "decks" }); void refresh();
+        setLibrary(null); setLastDeck(null); setToasts([]); setSent(null); setKeeping([]); go({ at: "decks" }); void refresh();
       }),
       mini.on("visibility", (visible) => { if (visible) soon(); }),
       mini.on("settings", (s) => { setLimit(perDay(s)); soon(); }),
@@ -221,7 +224,7 @@ export function App() {
   const halfWritten = [draft.current.front, draft.current.back, draft.current.list].some((s) => s.trim() && s !== draft.current.sent);
   const take = (given: Sent) => {
     const deck = usual(), list = "list" in given;
-    draft.current = { ...EMPTY_DRAFT, deck, ...(list ? { list: given.list, sent: given.list } : { back: given.back, sent: given.back }) };
+    draft.current = { ...EMPTY_DRAFT, deck, ...(list ? { list: given.list, sent: given.list } : { back: given.back, sent: given.back, page: given.page }) };
     setSent(null);
     go({ at: "add", deck, how: list ? "list" : "one", turn: ++ids });
   };
@@ -230,6 +233,7 @@ export function App() {
   return (
     <main class="flashcards mini-root">
       {team?.following.map((f) => <Follow key={`${f.place} ${f.deck.id} ${f.deck.team?.id}`} {...f} />)}
+      {team && keeping.map((k) => <KeepPage key={k.cards.join()} keep={k} deck={library?.decks.find((d) => d.id === k.deck)} stamp={stamp} team={team} tell={tell} onDone={() => setKeeping((all) => all.filter((x) => x !== k))} />)}
       {error && <div class="column"><ErrorNote error={error} /></div>}
       <div ref={screen}>
       {page.at === "decks" && (
@@ -250,6 +254,7 @@ export function App() {
         <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} team={team} tell={tell} forAll={forAll} refresh={refresh} onReview={page.first && page.deck ? () => review(page.deck) : undefined}
           onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
           onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
+          onKeep={(k) => setKeeping((all) => [...all, k])}
           onListAdded={(r, left) => {
             go({ at: "deck", id: r.deck.id });
             tell(`Added ${counted(r.added, "card")} to ${r.deck.name}.${r.skipped ? ` ${counted(r.skipped, "card")} left out: already there.` : ""}${left ? ` ${counted(left, "line")} could not be read and ${left === 1 ? "is" : "are"} still under Paste a list.` : ""}`, () => takeBack(r.undo));

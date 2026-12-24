@@ -37,7 +37,7 @@ export function TeamNote({ subs }: { subs: TeamSubs }) {
 }
 
 /** What it all costs in a year, in place of the person's own sums. */
-export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () => void; onRemind: () => void }) {
+export function TeamHead({ subs, onAdd, onMore }: { subs: TeamSubs; onAdd: () => void; onMore: (e: MouseEvent) => void }) {
   const { rows, wishes, can, state } = subs, sums = yearly(rows);
   if (state !== "ready" || (!rows.length && !wishes.length)) return null;
   return (
@@ -47,7 +47,7 @@ export function TeamHead({ subs, onAdd, onRemind }: { subs: TeamSubs; onAdd: () 
         {sums.length > 0 && <p class="muted">{countText(rows)}</p>}
       </div>
       {can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>Add a subscription</Button>}
-      <IconButton icon="bell" label="Remind me in the morning" haspopup="dialog" onClick={onRemind} />
+      <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />
     </header>
   );
 }

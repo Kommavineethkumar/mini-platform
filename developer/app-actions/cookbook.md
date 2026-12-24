@@ -792,7 +792,7 @@ const out = await ctx.invoke("cookbook.shopping.tick.v1", {});
 | `item.for` | list of strings | What it is for, one line for each dish or thing typed. |
 | `left` | integer | Things still to buy. |
 | `message` | string | What was done, as a sentence. |
-| `undo` | object | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
+| `undo` | object or null | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
 
 ## Change something on the shopping list
 

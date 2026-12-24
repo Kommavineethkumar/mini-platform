@@ -120,7 +120,7 @@ export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: s
   if (!can) return { button: null, said: null, panel: null, line: null };
   // What this person just set aside is said where they pressed, with the way to take it back. The rest is known, not news.
   const fresh = undo && planned.filter((p) => p.eventId === undo.id), known = undo ? planned.filter((p) => p.eventId !== undo.id) : planned;
-  const news = busy === "add" ? "Adding it to your Schedule…" : fresh ? plannedWords(fresh, today) : "", fact = plannedWords(known, today);
+  const news = busy === "add" ? "Adding it to your Schedule…" : fresh ? plannedWords(fresh, today) : "", fact = plannedWords(known, today, done ? "" : due);
   const first = known[0];
   return {
     button: !done || at ? (

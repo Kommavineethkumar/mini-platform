@@ -105,6 +105,8 @@ export * from "./makeApp";
 export * from "./projectHere";
 export * from "./projectPick";
 export * from "./contactPick";
+export * from "./choicePick";
+export * from "./widgetOptionRows";
 export * from "./premended";
 export { JsonView, type JsonMark, type JsonPick, type JsonViewProps } from "./json/jsonView";
 export { findPath as findJsonPath, formatJsonPath, formatPath as formatJsonDotPath, type JsonKind, type JsonPathPart, type JsonProblem, type JsonRead, type JsonTree, parsePath as parseJsonPath, readJson, rawOf as jsonRaw, valueAt as jsonValue } from "./json/jsonTree";
