@@ -4,6 +4,8 @@ import type { Block, FeedPreview, Post, SavedPage, Site } from "../src/core/type
 export interface Sample {
   sites: Site[]; posts: Post[]; bodies: Record<string, string>; pages: Record<string, string>;
   saved: SavedPage[]; savedBlocks: Record<string, Block[]>; pictures: Record<string, string>; feeds: Record<string, FeedPreview[]>;
+  /** Records of highlights, by storage key. */
+  marks?: Record<string, unknown>;
 }
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 

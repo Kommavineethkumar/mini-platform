@@ -2,6 +2,7 @@
 import type { StackToast } from "@mini/kit";
 import { useEffect, useReducer } from "preact/hooks";
 import { call, explain, noConnection } from "../api";
+import type { MarkedArticle } from "../core/highlights";
 import type { Block, Post, SavedPage, Site } from "../core/types";
 import { finishPending, offlineKeeper, savePage } from "../view/savePage";
 import { plural } from "./words";
@@ -16,6 +17,10 @@ export interface State {
   /** Posts that came while the person was reading, waiting to be shown. */
   waiting: Post[] | null;
   saved: SavedPage[];
+  /** The articles with highlights, the one marked last first. */
+  marked: MarkedArticle[];
+  /** Highlights whose words were not in their article when it was last open here, by id. */
+  lost: ReadonlySet<string>;
   looking: boolean;
   offline: boolean;
   /** Every kept post of the sites asked about, newest first. */
@@ -26,7 +31,7 @@ export interface State {
   said: string;
 }
 
-const FRESH: State = { ready: false, error: null, sites: [], news: [], waiting: null, saved: [], looking: false, offline: false, bySite: {}, saving: {}, toasts: [], said: "" };
+const FRESH: State = { ready: false, error: null, sites: [], news: [], waiting: null, saved: [], marked: [], lost: new Set(), looking: false, offline: false, bySite: {}, saving: {}, toasts: [], said: "" };
 const AT_ONCE = 3;
 const AGAIN_AFTER = 10 * 60_000;
 
@@ -64,11 +69,17 @@ export class Store {
 
   private latest(): Promise<Post[]> { return call("articles.posts.list.v1", { scope: "new", keep: [...this.keep] }).then((r) => r.posts); }
 
+  /** The highlights; the ones on screen stay when they cannot be read. */
+  private marked(): Promise<MarkedArticle[]> { return call("articles.highlights.list.v1", {}).then((r) => r.articles, () => this.state.marked); }
+
+  /** Another window of Articles may have changed them. */
+  async renewMarked(): Promise<void> { if (this.state.ready) this.set({ marked: await this.marked() }); }
+
   async load(): Promise<void> {
     try {
-      const [{ sites }, news, { pages }] = await Promise.all([call("articles.sites.list.v1", {}), this.latest(), call("articles.saved.list.v1", {})]);
+      const [{ sites }, news, { pages }, marked] = await Promise.all([call("articles.sites.list.v1", {}), this.latest(), call("articles.saved.list.v1", {}), this.marked()]);
       this.loadedAt = Date.now();
-      this.set({ ready: true, error: null, sites, news, saved: pages });
+      this.set({ ready: true, error: null, sites, news, saved: pages, marked });
       this.copy();
       void this.finish();
     } catch (e) { this.set({ ready: true, error: explain(e) }); }

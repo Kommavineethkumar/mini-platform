@@ -29,7 +29,7 @@ export function matchFrom(matches: readonly Match[], at: number): number {
   return i >= 0 ? i : matches.length ? 0 : -1;
 }
 
-export interface PageText { text: string; rangeOf: (m: Match) => Range | null; /** The place in the text where what is on screen begins. */ placeAt: (top: number) => number }
+export interface PageText { text: string; rangeOf: (m: Match) => Range | null; /** The place in the text where what is on screen begins. */ placeAt: (top: number) => number; /** The place in the text of a point on the page, such as the end of a selection. */ placeOf: (node: Node, offset: number) => number }
 
 /** The words inside `roots`, and the way back from a place in them to the page. */
 export function readText(roots: readonly Element[]): PageText {
@@ -58,7 +58,13 @@ export function readText(roots: readonly Element[]): PageText {
     return r;
   };
   const bottom = (i: number): number => { const r = document.createRange(); const n = nodes[i]; if (!n) return 0; r.selectNodeContents(n); return r.getBoundingClientRect?.().bottom ?? 0; };
-  return { text, rangeOf, placeAt: (top) => { const i = first((k) => bottom(k) > top); return i < nodes.length ? starts[i] ?? 0 : 0; } };
+  const placeOf = (node: Node, offset: number): number => {
+    const point = document.createRange();
+    try { point.setStart(node, offset); } catch { return 0; }
+    const i = first((k) => { const n = nodes[k]; return !!n && point.comparePoint(n, n.length) >= 0; }), n = nodes[i];
+    return !n ? text.length : (starts[i] ?? 0) + (n === node ? offset : 0);
+  };
+  return { text, rangeOf, placeOf, placeAt: (top) => { const i = first((k) => bottom(k) > top); return i < nodes.length ? starts[i] ?? 0 : 0; } };
 }
 
 // ------------------------------------------------------------------ marks

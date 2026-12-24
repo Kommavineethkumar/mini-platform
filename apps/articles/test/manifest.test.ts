@@ -25,9 +25,9 @@ describe("the manifest", () => {
   });
   it("is honest about what an action does", () => {
     for (const id of ["articles.site.find.v1", "articles.site.follow.v1", "articles.refresh.v1", "articles.page.fetch.v1", "articles.picture.fetch.v1", "articles.line.write.v1"]) expect(sideOf(id), id).toBe("external");
-    for (const id of ["articles.site.unfollow.v1", "articles.saved.remove.v1"]) expect(sideOf(id), id).toBe("destructive");
+    for (const id of ["articles.site.unfollow.v1", "articles.saved.remove.v1", "articles.highlight.remove.v1"]) expect(sideOf(id), id).toBe("destructive");
     // Undo runs its action from Mini's bar, which never offers one that reaches out of Mini.
-    for (const id of ["articles.site.restore.v1", "articles.saved.restore.v1"]) expect(sideOf(id), id).toBe("local");
+    for (const id of ["articles.site.restore.v1", "articles.saved.restore.v1", "articles.highlight.restore.v1"]) expect(sideOf(id), id).toBe("local");
   });
   it("an action that reads writes nothing and asks no site", async () => {
     for (const a of manifest.actions.filter((x) => x.sideEffect === "none")) {

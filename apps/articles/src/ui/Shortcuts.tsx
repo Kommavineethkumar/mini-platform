@@ -7,6 +7,7 @@ const KEYS: [string[], string][] = [
   [["S"], "Save, or remove from Saved"],
   [["O"], "Open the page in the Browser"],
   [[formatShortcut("Mod+F")], "Find in the article"],
+  [["H"], "Highlight the chosen words"],
   [["R"], "Look for new posts"],
   [["+", "-"], "Text size"],
   [["?"], "Show these shortcuts"],

@@ -1,5 +1,5 @@
 // The preview: the real App over lab/fake.ts, in a frame whose width and theme can be changed. Built to one file by lab/build.mjs.
-// In the address: #dark=1 &width=380|900|1400 &bar=0 &scene=first|quiet|offline|short|shortnone|shortwait &params={"tab":"saved"}
+// In the address: #dark=1 &width=380|900|1400 &bar=0 &scene=first|quiet|marks|offline|short|shortnone|shortwait &params={"tab":"saved"}
 import "@mini/kit";
 import { Button, Segmented } from "@mini/kit";
 import { render } from "preact";

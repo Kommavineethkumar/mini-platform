@@ -82,6 +82,23 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
   (`ui/origin.ts`), so a note or a question names the page, not Articles. Only for a page with a web address, and the address goes
   without what can carry a session.
 
+## Highlights
+
+* Choose words and press **Highlight** (or H); the pencil beside it adds a note. The four colours are the Browser's, and yellow is the one a
+  press gives. A press on a mark offers the colours, Copy, a note, and Remove with Undo. Each mark is also a button for the keyboard.
+* **One article, one record** (`marks:<id>`), under the id its saved copy has, which comes from the address. So a post, its copy in Saved, the
+  copy saved again and the whole text fetched from the page show the same highlights.
+* **Found by its words** (`core/anchor.ts`), with 40 letters from each side to tell two equal passages apart. White space, paragraph ends, case
+  and accents do not count. When up to three letters in ten changed, the closest passage is marked; a short one must be there as it was.
+  When it is gone, nothing is marked, and the words stay in the list.
+* **What is kept when the article is not:** the words, the note, the title, the site and the address, until the person removes the highlight.
+  A post that made room for newer ones, an unfollowed site and a page removed from Saved change nothing in that. The text itself is not
+  kept: a highlight then opens the page in the Browser, and says so. Saving the article is how to keep its text.
+* The marks are painted under those of Find; the article's nodes do not change. A mark in the part of a post that its site does not send
+  shows once the whole post is here, and opening it from the list fetches the rest.
+* **Highlights** stands at the top of Saved once there is one, and in the article's menu. **Save to Notes** hands an article's passages to
+  Notes' own sheet, where the person presses Save. At most 100 in an article, 1200 characters each.
+
 ## Ready offline
 
 A site can be set to keep its new posts ready. The copies are made quietly while Articles is on screen, stay out of Saved (the

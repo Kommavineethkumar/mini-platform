@@ -276,3 +276,55 @@ body { overflow: hidden; }
   ::highlight(article-found) { background-color: Mark; color: MarkText; }
   ::highlight(article-found-here) { background-color: Highlight; color: HighlightText; }
 }
+
+/* ------------------------------------------------------------------ highlights: the Browser's four inks, painted behind the words */
+/* style-ok: highlighter ink is content, the same four colours as in the Browser, not chrome */
+:root { --mark-yellow: #fbe68a; --mark-blue: #bfdcfb; --mark-pink: #f9c6d8; --mark-green: #c7ecc0; }
+/* style-ok: the same ink, see through on the dark theme */
+.dark { --mark-yellow: rgba(240, 205, 70, .38); --mark-blue: rgba(110, 170, 245, .38); --mark-pink: rgba(240, 120, 165, .38); --mark-green: rgba(120, 200, 110, .36); }
+[data-color="yellow"] { --mark: var(--mark-yellow); } [data-color="blue"] { --mark: var(--mark-blue); } [data-color="pink"] { --mark: var(--mark-pink); } [data-color="green"] { --mark: var(--mark-green); }
+::highlight(article-mark-yellow) { background-color: var(--mark-yellow); }
+::highlight(article-mark-blue) { background-color: var(--mark-blue); }
+::highlight(article-mark-pink) { background-color: var(--mark-pink); }
+::highlight(article-mark-green) { background-color: var(--mark-green); }
+@media (forced-colors: active) {
+  ::highlight(article-mark-yellow), ::highlight(article-mark-blue), ::highlight(article-mark-pink), ::highlight(article-mark-green) { background-color: Mark; color: MarkText; }
+}
+/* Its own ground, so that what lies behind the words stays in the article. */
+.pane > .scroll { isolation: isolate; }
+.pane > .scroll[data-on-mark] .art-body { cursor: pointer; }
+.mark-layer { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; font-family: var(--font); -webkit-user-select: none; user-select: none; }
+.mark-box { position: absolute; z-index: -1; /* style-ok: behind the words it marks */ background: var(--mark); pointer-events: none; }
+.mark-stop { position: absolute; box-sizing: border-box; padding: 0; border: 0; background: none; border-radius: var(--r-sm); pointer-events: none; }
+.mark-stop:focus { outline: none; }
+.mark-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+::highlight(article-mark-lit) { background-color: color-mix(in srgb, var(--ink) 14%, transparent); }
+.mark-box[data-lit] { box-shadow: inset 0 -1px 0 var(--ink); }
+.mark-chip { position: absolute; z-index: 1; /* style-ok: over the words beside it, inside the article's own ground */ display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow), inset 0 0 0 1px var(--hair2); animation: mini-fade var(--dur-fast) var(--ease); }
+.mark-go { display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: var(--fw-medium) var(--fs-body)/1 var(--font); white-space: nowrap; }
+.mark-go:hover { background: var(--hover); } .mark-go:active { background: var(--press); }
+.mark-pen, .mark-ink { display: block; width: 14px; height: 14px; border-radius: var(--r-sm); background: var(--mark); box-shadow: inset 0 0 0 1px var(--hair2); }
+.mark-colors { display: flex; justify-content: space-between; padding: var(--sp-05) var(--sp-1); }
+.mark-color { display: grid; place-items: center; width: 44px; height: 32px; padding: 0; border: 0; border-radius: var(--r-md); background: none; }
+.mark-color .mark-ink { width: 20px; height: 20px; }
+.mark-color:hover { background: var(--hover); }
+.mark-color[aria-checked="true"] { background: var(--sel); }
+.mark-color[aria-checked="true"] .mark-ink { outline: 2px solid var(--ink2); outline-offset: 1px; }
+.mark-note { display: flex; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-25) var(--sp-15); font-size: var(--fs-body); line-height: 1.45; color: var(--ink2); white-space: pre-line; overflow-wrap: anywhere; }
+.mark-note > svg { flex: none; height: 1lh; color: var(--muted); }
+.mark-note-edit { display: flex; flex-direction: column; gap: var(--sp-4); }
+.mark-quote { margin: 0; padding-inline-start: var(--sp-3); border-inline-start: 3px solid var(--mark); font-family: var(--read); font-size: var(--fs-title); line-height: 1.5; color: var(--ink2); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.to-marks { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-05) var(--sp-4); }
+.to-marks > span { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.marks { display: flex; flex-direction: column; flex: 1; }
+.marks-head { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-6); }
+.marks-head .site-title:focus { outline: none; }
+.marks .filter { padding-top: 0; }
+.marks-of { display: flex; align-items: start; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-05) var(--sp-1) var(--sp-25); }
+.marks-of > div { min-width: 0; }
+.marks-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh); color: var(--ink); overflow-wrap: anywhere; }
+.mark-row { grid-template-columns: minmax(0, 1fr) auto; padding-inline: var(--sp-25) var(--sp-05); }
+.mark-row::before { content: ""; position: absolute; inset: calc(var(--sp-25) + var(--sp-05)) auto calc(var(--sp-25) + var(--sp-05)) var(--sp-25); width: 3px; border-radius: var(--r-pill); /* The see-through ink of the dark theme, laid on three times to be seen in a thin line. */ background: linear-gradient(var(--mark), var(--mark)), linear-gradient(var(--mark), var(--mark)), linear-gradient(var(--mark), var(--mark)); }
+.mark-row > .row-main { padding-inline-start: var(--sp-35); }
+.mark-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; font-family: var(--read); font-size: var(--fs-lg); line-height: 1.5; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+.mark-said { font-size: var(--fs-body); line-height: 1.5; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }

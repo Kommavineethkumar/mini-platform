@@ -2,14 +2,17 @@
 import { Button, ErrorNote, MenuItem, MenuSep, Tabs, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { keepTextSize, readTextSize } from "../api";
+import { call, keepTextSize, openAddress, readTextSize } from "../api";
+import { articleId, type Highlight, type MarkedArticle } from "../core/highlights";
 import type { Post, SavedPage, Site } from "../core/types";
 import { AddDialog } from "./AddDialog";
+import type { Jump } from "./ArticleHighlights";
 import { ArticlePane, type ArticleActs } from "./ArticlePane";
 import { Bringer, useBringer } from "./bring";
 import { BringDialog } from "./BringDialog";
 import { BringLine } from "./BringLine";
 import { Cover } from "./Cover";
+import { HighlightsLink, HighlightsPage } from "./HighlightsPage";
 import { Sun } from "./marks";
 import { useLabSwitch } from "./labSwitch";
 import { MoreMenu } from "./Menu";
@@ -42,6 +45,10 @@ export function App() {
   const wide = size === "l" || size === "xl";
   const [tab, setTab] = useState<Tab>("new");
   const [siteId, setSiteId] = useState<string | null>(null);
+  /** "Highlights", under Saved. */
+  const [marksOn, setMarksOn] = useState(false);
+  const inMarks = marksOn && tab === "saved";
+  const [jump, setJump] = useState<Jump | null>(null);
   const short = useMemo(() => new ShortRun(), []), shortOn = useLabSwitch("labsShort");
   const inShort = useShortRun(short).open && shortOn && tab === "new";
   const [reading, setReading] = useState<Reading | null>(null);
@@ -50,10 +57,10 @@ export function App() {
   const [textStep, setTextStep] = useState(0);
   const from = useRef<From | null>(null);
   const acts = useRef<ArticleActs | null>(null);
-  const now = useRef({ reading, tab, siteId, wide, state, inShort });
-  now.current = { reading, tab, siteId, wide, state, inShort };
+  const now = useRef({ reading, tab, siteId, wide, state, inShort, inMarks });
+  now.current = { reading, tab, siteId, wide, state, inShort, inMarks };
   const site = tab === "sites" && siteId ? state.sites.find((s) => s.id === siteId) : undefined;
-  const bare = state.ready && !state.error && !state.sites.length && !mine(state.saved).length && !bring;
+  const bare = state.ready && !state.error && !state.sites.length && !mine(state.saved).length && !state.marked.length && !bring;
   const next = useMemo(() => {
     if (reading?.kind !== "post") return null;
     const all = inShort ? latest(short.posts(), state) : inOrder(state), at = all.findIndex((p) => p.id === reading.id);
@@ -63,6 +70,7 @@ export function App() {
   const rowOf = (key: string) => list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) ?? null;
   const read = useCallback((to: Reading) => {
     from.current = placeOfTitle(rowOf(keyOf(to)));
+    setJump(null);
     setReading(to);
   }, []);
   const openPost = useCallback((p: Post) => {
@@ -70,6 +78,23 @@ export function App() {
     if (!p.readAt) void store.mark([p], true);
   }, []);
   const openPage = useCallback((p: Pick<SavedPage, "id">) => read({ kind: "page", id: p.id }), []);
+
+  /** To the passage: in the saved copy, else in the post while its site keeps it, else on the page itself. */
+  const openHighlight = useCallback(async (a: MarkedArticle, h: Highlight) => {
+    const { reading, state } = now.current, go = (to: Reading) => { if (!reading || keyOf(reading) !== keyOf(to)) read(to); setJump((j) => ({ id: h.id, n: (j?.n ?? 0) + 1 })); };
+    if (state.saved.some((p) => p.id === a.id)) { go({ kind: "page", id: a.id }); return; }
+    if (a.post) {
+      try {
+        const { post } = await call("articles.post.get.v1", { siteId: a.post.siteId, id: a.post.id });
+        go({ kind: "post", siteId: post.siteId, id: post.id });
+        if (!post.readAt) void store.mark([post], true);
+        return;
+      } catch { /* it made room for newer posts */ }
+    }
+    store.toast({ text: "The text is not kept here any more, so its page was opened." });
+    void openAddress(a.url).catch((e) => store.failed("Could not open the page.", e));
+  }, []);
+  const toMarks = () => { setTab("saved"); setSiteId(null); setMarksOn(true); if (list.current) list.current.scrollTop = 0; if (!now.current.wide) setReading(null); };
 
   /** To the row the article was opened from, with the keyboard on it. Beside the list the article stays until the next Escape. */
   const toRow = useRef<string | null>(null);
@@ -101,12 +126,19 @@ export function App() {
     if (list.current) list.current.scrollTop = 0;
   }, [inShort, tab]);
   const toShort = () => short.open(state.sites, state.news);
-  const pick = (to: Tab) => { if (to === tab && siteId) { closeSite(); return; } setTab(to); setSiteId(null); if (list.current) list.current.scrollTop = 0; };
+  const wasMarks = useRef({ inMarks, tab });
+  useLayoutEffect(() => {
+    const was = wasMarks.current;
+    wasMarks.current = { inMarks, tab };
+    if (inMarks && !was.inMarks) list.current?.querySelector<HTMLElement>(".marks .site-title")?.focus({ preventScroll: true });
+    else if (was.inMarks && !inMarks && was.tab === tab) list.current?.querySelector<HTMLElement>(".to-marks button, [data-row]")?.focus({ preventScroll: true });
+  }, [inMarks, tab]);
+  const pick = (to: Tab) => { if (to === tab && siteId) { closeSite(); return; } setTab(to); setSiteId(null); setMarksOn(false); if (list.current) list.current.scrollTop = 0; };
 
   const go = useCallback((params: unknown) => {
     const place = placeOf(params);
     if (!place) return;
-    if (place.tab) { setTab(place.tab); setSiteId(null); }
+    if (place.tab) { setTab(place.tab); setSiteId(null); setMarksOn(!!place.marks); }
     if (place.reading) { from.current = null; setReading(place.reading); if (place.reading.kind === "post") void store.mark([place.reading], true); }
     if (place.add) setAdd(place.add);
     if (place.bring) setBringing(true);
@@ -118,7 +150,7 @@ export function App() {
     void store.load().then(() => store.look(true, settled));
     const off = [
       mini.onViewParams((p) => go(p)),
-      mini.on("visibility", (on) => { if (on) void store.back(settled); }),
+      mini.on("visibility", (on) => { if (on) { void store.back(settled); void store.renewMarked(); } }),
     ];
     const line = () => store.set({ offline: !navigator.onLine });
     window.addEventListener("online", line); window.addEventListener("offline", line);
@@ -164,7 +196,7 @@ export function App() {
         // In the article the arrows scroll the text, as they do everywhere.
         case "ArrowDown": case "ArrowUp": if (!inPane) { done(); step(e.key === "ArrowDown" ? 1 : -1); } break;
         case "Escape":
-          if (reading) { done(); back(wide && inPane); } else if (siteId) { done(); closeSite(); } else if (now.current.inShort) { done(); short.close(); }
+          if (reading) { done(); back(wide && inPane); } else if (siteId) { done(); closeSite(); } else if (now.current.inShort) { done(); short.close(); } else if (now.current.inMarks) { done(); setMarksOn(false); }
           break;
         case "s": case "S": {
           done();
@@ -215,7 +247,8 @@ export function App() {
               : bare ? <Welcome onAdd={() => setAdd({ url: "", page: false })} onBring={() => setBringing(true)} />
               : inShort ? <ShortVersion store={store} state={state} run={short} reading={reading} onOpen={openPost} />
               : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} onShort={shortOn && state.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <NoSites />)
-              : tab === "saved" ? <SavedTab store={store} state={state} reading={reading} onOpen={openPage} />
+              : inMarks ? <HighlightsPage store={store} state={state} current={articleId(post?.url ?? page?.url)} onOpen={(a, h) => void openHighlight(a, h)} onBack={() => setMarksOn(false)} />
+              : tab === "saved" ? <><HighlightsLink marked={state.marked} onOpen={toMarks} /><SavedTab store={store} state={state} reading={reading} onOpen={openPage} /></>
               : site ? <SitePage store={store} state={state} site={site} reading={reading} onOpen={openPost} onBack={closeSite} />
               : bring?.state === "running" && !state.sites.length ? <RowSkeletons />
               : state.sites.length ? <SitesTab store={store} state={state} onSite={(s: Site) => { setSiteId(s.id); if (list.current) list.current.scrollTop = 0; }} /> : <NoSites />}
@@ -223,7 +256,7 @@ export function App() {
         </div>
       </div>
       {reading
-        ? <ArticlePane key={keyOf(reading)} store={store} state={state} reading={reading} beside={wide} tight={size === "s"} from={from.current} next={next} last={!!post && state.news.some((p) => p.id === post.id) && !unread} textStep={textStep} onTextStep={resize} onBack={() => back()} onNext={() => { if (next) openPost(next); }} acts={acts} />
+        ? <ArticlePane key={keyOf(reading)} store={store} state={state} reading={reading} beside={wide} tight={size === "s"} from={from.current} next={next} last={!!post && state.news.some((p) => p.id === post.id) && !unread} textStep={textStep} onTextStep={resize} onBack={() => back()} onNext={() => { if (next) openPost(next); }} acts={acts} jump={jump} onHighlights={toMarks} />
         : wide && !bare && state.ready && !state.error && <Cover state={state} tab={tab} onPost={openPost} onPage={openPage} />}
       {add && <AddDialog store={store} state={state} start={add.url} page={add.page} onClose={() => setAdd(null)}
         onSite={(id) => { setTab("sites"); setSiteId(id); setReading(null); }} onSaved={(id) => { setTab("saved"); setSiteId(null); openPage({ id }); }} />}

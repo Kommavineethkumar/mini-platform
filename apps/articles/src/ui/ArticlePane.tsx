@@ -4,7 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { explain, noConnection, openAddress } from "../api";
 import { readingMinutes } from "../core/cadence";
 import type { Post } from "../core/types";
+import { articleId } from "../core/highlights";
 import { readArticle, type Article, type Short } from "./article";
+import { ArticleHighlights, type Jump } from "./ArticleHighlights";
 import { Blocks } from "./Blocks";
 import { FindBar, useFinding } from "./FindBar";
 import { Sun } from "./marks";
@@ -48,9 +50,13 @@ export interface ArticlePaneProps {
   onBack: () => void;
   onNext: () => void;
   acts: { current: ArticleActs | null };
+  /** The highlight it was opened at. */
+  jump: Jump | null;
+  /** To the list of highlights. */
+  onHighlights: () => void;
 }
 
-export function ArticlePane({ store, state, reading, beside, tight, from, next, last, textStep, onTextStep, onBack, onNext, acts }: ArticlePaneProps) {
+export function ArticlePane({ store, state, reading, beside, tight, from, next, last, textStep, onTextStep, onBack, onNext, acts, jump, onHighlights }: ArticlePaneProps) {
   const known = reading.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
   const [got, setGot] = useState<Article | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +73,8 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
   const site = post && state.sites.find((s) => s.id === post.siteId);
   const name = post?.title ?? page?.title ?? "", url = post?.url ?? page?.url ?? "";
   useOrigin({ url, title: name }, scroller);
+  const marked = state.marked.find((a) => a.id === articleId(url))?.items.length ?? 0;
+  const aloud = useRef<Range | null>(null), jumped = useRef(0);
   const words = got?.words ?? got?.page?.words ?? post?.words ?? page?.words ?? 0;
   const savedHere = got?.pageId, isSaved = !!page && !page.auto;
 
@@ -104,8 +112,8 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
     const el = scroller.current;
     if (!el) return;
     setScrolled(el.scrollTop > 96);
-    // Jumping from match to match is not reading: how far the person got stays as it was.
-    if (!savedHere || finds.current) return;
+    // Jumping from match to match, or to a highlight, is not reading: how far the person got stays as it was.
+    if (!savedHere || finds.current || performance.now() < jumped.current) return;
     const p = place.current;
     p.at = progressOf(el);
     if (bar.current) bar.current.style.transform = `scaleX(${p.at})`;
@@ -124,6 +132,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
     void store.save({ url, title: name, ...(post ? { post } : {}), ...(got && !got.short ? { blocks: got.blocks } : {}) });
   };
   const open = () => { void openAddress(url).catch((e) => store.failed("Could not open the page.", e)); };
+
   acts.current = { save, open, focus: () => title.current?.focus() };
   useEffect(() => () => { acts.current = null; }, []);
   const getWhole = async () => {
@@ -153,6 +162,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           {tight && <MenuItem icon="globe" shortcut="O" disabled={!url} onClick={() => { close(); open(); }}>Open page</MenuItem>}
           {post && <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{post.readAt ? "Mark as unread" : "Mark as read"}</MenuItem>}
           <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} disabled={!got} onClick={() => { close(); finding.start(); }}>Find in this article</MenuItem>
+          {marked > 0 && <MenuItem icon="edit" sub={String(marked)} onClick={() => { close(); onHighlights(); }}>Highlights</MenuItem>}
           <MenuItem icon="link" onClick={() => { close(); void copy(); }}>Copy link</MenuItem>
           {savedHere && <MenuItem icon="up" onClick={() => { close(); scroller.current?.scrollTo({ top: 0 }); }}>Back to the start</MenuItem>}
           <MenuSep />
@@ -199,6 +209,8 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
           )}
           {got && !next && last && <p class="last"><Sun done={1} /><span>That's everything new.</span></p>}
         </article>
+        <ArticleHighlights store={store} state={state} scroller={scroller} text={got} short={got?.short} jump={jump} aloud={aloud} onWhole={() => void getWhole()} onJump={() => { jumped.current = performance.now() + 700; }}
+          of={{ url, title: name, ...(site?.title ?? page?.site ? { site: site?.title ?? page?.site } : {}), ...(post ? { post: { siteId: post.siteId, id: post.id } } : {}) }} />
       </section>
     </section>
   );
