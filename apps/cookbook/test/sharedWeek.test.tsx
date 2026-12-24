@@ -819,3 +819,55 @@ it("copies the shared week with everyone by name, for a viewer too", async () =>
     expect(written[0]?.replace(/\s(?=PM)/, " ")).toBe("Dinners in Flat 4, 24 to 30 December\n\nThursday 24 December: Dal (for 4; Asha cooks, ready about 7:30 PM; Ben brings salad)");
   } finally { if (before) Object.defineProperty(navigator, "clipboard", before); else Reflect.deleteProperty(navigator, "clipboard"); }
 });
+
+describe("two people at the shared week in the same moment", () => {
+  const off = async (): Promise<void> => { await press("More for Dal"); await press("Take off the plan"); };
+  const theirs = async (does: () => void): Promise<void> => { await act(async () => does()); await settle(); };
+  const shares = async (id: string, name: string): Promise<void> => { await act(async () => { team.put("dishes", "asha", teamDishKey(id), { ...dal, name, who: { id: "asha", name: "Asha" }, own: id }); }); await settle(); };
+  const later = "2026-12-25", CHANGED = "It was changed again since, so it was left as it is.";
+  it("does not take off a dinner that a teammate moves just then, nor its dish", async () => {
+    await dinner("a1", "Dal", { serves: 4 }, dal); await open();
+    team.state.first = () => team.put("dinners", "asha", dinnerKey("a1"), { name: "Dal", date: later, at: 5, serves: 4 });
+    await off();
+    expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");
+    expect(meals()).toEqual(["Friday: Dal, for 4"]); expect(ids()).toEqual([dinnerKey("a1"), dishKey("a1")]);
+  });
+  it("leaves the dinner as a teammate has it who put it back and moved it since", async () => {
+    await dinner("a1", "Dal", { serves: 4 }, dal); await open(); await off();
+    await theirs(() => { team.put("dinners", "asha", dinnerKey("a1"), { name: "Dal", date: later, at: 5, serves: 6 }); team.put("dinners", "asha", dishKey("a1"), dal); });
+    await press("Undo");
+    expect(text()).toContain(CHANGED); expect(meals()).toEqual(["Friday: Dal, for 6"]);
+  });
+  it("brings back who cooks, who is in and what they bring when something else was planned before Undo", async () => {
+    await dinner("a1", "Dal", { serves: 4 }, dal); await put(cookKey("a1", "asha"), { name: "Asha" }); await put(eatKey("a1", "kim"), { name: "Kim", date: TODAY, in: true }, "kim"); await put(bringKey("a1", "kim"), { name: "Kim", date: TODAY, what: "salad" }, "kim");
+    await open(); const said = meals(); await off();
+    // Whatever is planned clears what is left of dinners that are gone (lostOps).
+    await press("Plan something for tomorrow"); await press("Leftovers");
+    await act(async () => { team.put("dinners", "asha", dinnerKey("a1"), { name: "Dal", date: TODAY, at: 1, serves: 4 }); }); await settle();
+    expect(meals()[0]).toBe(said[0]);
+  });
+  it("keeps the dish of a new dinner that a teammate changes while it is taken back", async () => {
+    await shares("d1", "Soup"); await open(); await press("Fill the empty days"); await press("Plan 1 dinner");
+    const [made] = team.all("dinners").filter((e) => e.id.startsWith("d:")); if (!made) throw new Error("not planned");
+    team.state.first = () => team.put("dinners", "asha", made.id, { ...made.value, serves: 9 });
+    await press("Undo");
+    expect(text()).toContain(CHANGED); expect(ids()).toEqual([made.id, `r:${made.id.slice(2)}`]);
+  });
+  it("keeps a new dinner that a teammate is in for, or brings something to", async () => {
+    await shares("d1", "Soup"); await shares("d2", "Pasta"); await open(); await press("Fill the empty days"); await press("Plan 2 dinners");
+    const [one, two] = team.all("dinners").filter((e) => e.id.startsWith("d:")).map((e) => e.id.slice(2)); if (!one || !two) throw new Error("not planned");
+    const date = (id: string) => team.all("dinners").find((e) => e.id === dinnerKey(id))?.value.date;
+    await put(eatKey(one, "asha"), { name: "Asha", date: date(one), in: true }); await put(bringKey(two, "kim"), { name: "Kim", date: date(two), what: "salad" }, "kim");
+    await press("Undo");
+    expect(text()).toContain("2 of them were changed since, so they stay."); expect(meals()).toHaveLength(2);
+  });
+  it("leaves the mark on a dinner that a teammate put on the list since, with what they put there", async () => {
+    await dinner("a1", "Dal", { serves: 2 }, dal); await open();
+    await press("Add this week to shopping"); await press("Add 1 dish");
+    const list = team.all("shopping").filter((e) => e.id.startsWith("l:"));
+    await theirs(() => { for (const l of list) team.put("shopping", "asha", l.id, { ...l.value, parts: l.value.parts.map((p: { n?: number }) => ({ ...p, n: (p.n ?? 1) * 3 })) }); team.put("dinners", "asha", shoppedKey("a1"), { serves: 6 }); });
+    await press("Undo");
+    expect(text()).toContain("2 of them were changed since, so they stay."); expect(team.all("dinners").find((e) => e.id === shoppedKey("a1"))?.value).toEqual({ serves: 6 });
+    expect(team.all("shopping").filter((e) => e.id.startsWith("l:"))).toHaveLength(2);
+  });
+});
