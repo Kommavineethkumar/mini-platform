@@ -365,6 +365,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
   noteconnections: "See which notes link to each other and why, and fix links that lead nowhere.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
+  sortout: "Turns a meeting note into tasks and events in one press, with one Undo.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
   tableask: "Sort a table in a note, see what it adds up to, and ask it something.",
   asknotes: "Answers a question from your own notes, with the line each part came from.",

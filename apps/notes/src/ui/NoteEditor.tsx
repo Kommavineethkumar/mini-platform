@@ -55,6 +55,7 @@ import { noteBack, noteShare, sendNote } from "../sendTo";
 import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
 import { useNoteTasks } from "../board/useNoteTasks";
+import { useSortOut } from "../sortout/useSortOut";
 import type { Todos } from "../todos/useTodos";
 import { useTableCard } from "../tablecard/useTableCard";
 import { TickedMenu, type useListAgain } from "../todos/TickedMenu";
@@ -252,6 +253,7 @@ export function NoteEditor({
   useEffect(() => { setReadsOpen(null); }, [key]);
   const boardSend = useBoardSend({ sel, note: current, draft, text: previewDraft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
   const noteTasks = useNoteTasks({ noteId: onAddToTask && sel.kind === "note" ? sel.id : null, text: previewDraft, draft, mode, taRef, fixed: !writable || locked || readOnly || !!conflict, flush, tick: tickTodo, sheet: boardSend.start });
+  const sortOut = useSortOut({ sel, draft, written: current?.createdAt, updated: current?.updatedAt, workspace: workspace.current, flush, toBoard: boardSend.start, blocked: locked || !!conflict || !!previewing, onChanged: () => void noteTasks.look() });
   const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, onInput, announce });
   const noteParts = useLabSwitch("labsNoteParts") && writable && !previewing;
   const parts = useParts({ on: noteParts, sel, draft, text: previewDraft, mode, notes, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, refresh, announce });
@@ -337,10 +339,11 @@ export function NoteEditor({
                 <Icon name="history" size={14} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} onCopyNote={readOnly ? undefined : onCopyNote} onChecklist={checklist} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
+                surface={surface} copy={copy} onCopyNote={readOnly ? undefined : onCopyNote} onChecklist={checklist} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onSortOut={sortOut.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
                 onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} onBringBack={onBringBack} onMoveWords={moveWords.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
               {boardSend.sheet}
+              {sortOut.sheet}
               {cited.sheet}
               {gather.sheet}
               {parts.sheet}

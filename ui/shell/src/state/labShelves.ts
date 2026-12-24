@@ -44,7 +44,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [NOTES_APP]: [
     ["Writing", ["quickinsert", "noteformat", "notetables", "notepictures", "notetemplates"]],
     ["Long notes", ["outline", "noteparts", "findnote", "printnote"]],
-    ["Every day", ["todaynote", "teamnote", "todos", "followup"]],
+    ["Every day", ["todaynote", "teamnote", "todos", "followup", "sortout"]],
     ["Finding and sorting", ["asknotes", "relatednotes", "noteconnections", "picknotes", "tidytags"]],
   ],
 };

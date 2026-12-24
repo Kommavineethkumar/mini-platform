@@ -170,3 +170,7 @@ async function look(deps: BoardDeps, title: string): Promise<BoardTask[]> {
 }
 
 const newKey = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+/** Tasks that were taken back: their lines are offered again. */
+export const forgetSent = (deps: BoardDeps, noteId: string, ids: readonly string[]): Promise<unknown> =>
+  changeSent(deps, noteId, (all) => all.filter((s) => !s.id || !ids.includes(s.id)));

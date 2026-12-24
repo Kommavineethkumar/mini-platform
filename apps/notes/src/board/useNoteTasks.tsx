@@ -21,7 +21,7 @@ export function useNoteTasks({ noteId, text, draft, mode, taRef, fixed, flush, t
   fixed: boolean; flush: () => Promise<boolean>; tick: (todo: Todo, done: boolean) => Promise<string | null>;
   /** Opens "Add to-dos to Board". Absent without Board, or with nothing open in the note. */
   sheet?: (() => void) | undefined;
-}): { lineEnd?: (line: number) => ComponentChildren; foot: ComponentChildren } {
+}): { lineEnd?: (line: number) => ComponentChildren; foot: ComponentChildren; look: () => Promise<void> } {
   const { said, look } = useOnBoard(noteId);
   const now = useRef({ draft, noteId });
   now.current = { draft, noteId };
@@ -46,6 +46,7 @@ export function useNoteTasks({ noteId, text, draft, mode, taRef, fixed, flush, t
   const ticked = said && new Set(taskLines(draft).flatMap((l) => (l.done ? [l.line] : [])));
   const open = said && ticked?.size ? [...tasksOnLines(draft, said.on.tasks, said.sent, dayOf(new Date()))].flatMap(([line, t]) => (!t.done && ticked.has(line) ? [t] : [])) : [];
   return {
+    look,
     ...(lines.draw ? { lineEnd: lines.draw } : {}),
     foot: noteId && <>
       <OnTasks noteId={noteId} said={said} draft={draft} tick={fixed ? undefined : async (t, done) => (await flush() ? tick(t, done) : "What you typed could not be saved first, so nothing was ticked.")} />

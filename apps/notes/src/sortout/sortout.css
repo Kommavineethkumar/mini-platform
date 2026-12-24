@@ -1,0 +1,22 @@
+/* "Sort this out…": the lines of the note in its own order, each with what it becomes at its start. */
+.so-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.so-row { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); align-items: start; padding: var(--sp-25) 0; }
+.so-row + .so-row { border-top: 1px solid var(--hair); }
+.so-main { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.so-main > .inp { width: 100%; box-sizing: border-box; }
+.so-parts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.so-parts > .btn.ghost:first-child { margin-left: calc(-1 * var(--sp-2)); }
+.so-t { font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; }
+/* What stays is there to be read: words, what they are, and two quiet ways to make something of them after all. */
+.so-stays { display: flex; flex-direction: column; gap: var(--sp-1); padding-top: var(--sp-3); }
+.so-rows + .so-stays { border-top: 1px solid var(--hair); }
+.so-stays > h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.so-stay { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-15) 0; }
+.so-stay > .so-main { flex: 1; gap: 0; }
+.so-stay > .btn { flex: none; color: var(--muted); }
+.so-stay > .btn:hover { color: var(--ink); }
+.so-made { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); color: var(--muted); font-size: var(--fs-sm); }
+.so-made > svg { color: var(--ok-ink); }
+.so-there { margin-top: var(--sp-3); }
+@container (max-width: 440px) { .so-row { grid-template-columns: minmax(0, 1fr); } }
+.so-body { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-2); }

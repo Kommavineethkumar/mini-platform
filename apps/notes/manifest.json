@@ -2816,7 +2816,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. With Labs' Sort this out, add events only you see to your Schedule when you press Make, look up the ones it added for a note, and take back tasks and events it just made when you press Undo. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -2834,6 +2834,10 @@
         "teamboard.fields.list.v1",
         "teamboard.task.create.v1",
         "teamboard.task.update.v1",
+        "teamboard.task.delete.v1",
+        "schedule.about.list.v1",
+        "schedule.event.create.v1",
+        "schedule.event.undo.v1",
         "portal.page.publish.v1",
         "portal.page.takeDown.v1",
         "files.picture.keep.v1",
@@ -2907,6 +2911,13 @@
       "type": "boolean",
       "title": "Labs: A follow-up from meeting notes",
       "description": "Adds Write a follow-up to a note's More menu: a message ready to copy, made on this device from the note's own lines. It gathers what was decided, open to-dos under the people they name, and open questions. Change the words, choose which lines go in, then copy it or save it as a new note. Nothing is sent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSortOut",
+      "type": "boolean",
+      "title": "Labs: Sort out a note from a meeting",
+      "description": "Adds Sort this out to a note's More menu: its lines in order, each with what it would become. To-dos become tasks on Board, lines with a day and a time become events on your Schedule, and decisions and questions stay in the note. Change any of them, make them all in one press, and take them all back with one Undo. The note is read on this device and is not changed. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

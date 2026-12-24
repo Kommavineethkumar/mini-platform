@@ -368,6 +368,7 @@ export type LabId =
   | "findnote"
   | "relatednotes"
   | "followup"
+  | "sortout"
   | "notetables"
   | "tableask"
   | "notepictures"
@@ -2642,6 +2643,13 @@ export const LABS: readonly Lab[] = [
     sentence: "It uses the note's own lines: what was decided, who does what and what is still open. Edit it, choose the lines, then copy it or save it as a note. Nothing is sent, and no model is asked.",
     where: "Open note: More, \"Write a follow-up…\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsFollowUp" },
+  },
+  {
+    id: "sortout",
+    name: "Sort out a note from a meeting",
+    sentence: "Its to-dos become tasks on Board, its lines with a day and a time become events on your Schedule, and decisions and questions stay in the note. Change any line first, make them all in one press, and take them all back with one Undo. No model is asked.",
+    where: "Open note: More, \"Sort this out…\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsSortOut" },
   },
   {
     id: "notetables",
