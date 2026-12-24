@@ -94,7 +94,7 @@ it("adds one after another, names nobody, and takes them back but for what other
   expect(deleted).toEqual([]);
   await press(button("Take them back"));
   expect(titles()).toEqual(["Pack", "Book flights", "Learn some words"]);
-  expect(h.toast).toHaveBeenLastCalledWith("Took back 3 tasks from “Trip to Lisbon” in Trello. 3 tasks were changed since, so they stay.");
+  expect(h.toast).toHaveBeenLastCalledWith("Took back 3 tasks from “Trip to Lisbon” in Trello. 3 tasks were changed or linked to something since, so they stay.");
 });
 
 it("goes on past a task the board turns down, and never makes one twice when an answer is lost", async () => {

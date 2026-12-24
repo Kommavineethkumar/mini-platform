@@ -90,16 +90,25 @@ export async function writeAsked(scope: CollabScope, ops: readonly CoreOp[]): Pr
 
 /** Who is in a place, by user id, once a name was needed. */
 const names = signal<ReadonlyMap<string, ReadonlyMap<string, string>>>(new Map());
-const looked = new Map<string, number>();
+const looked = new Map<string, number>(), asking = new Map<string, Promise<void>>();
 const NAMES_MS = 60_000;
 /** Read who is here when one of `ids` is not known yet. Asked at most once a minute: somebody who has left is known to nobody. */
 export function needNames(scope: CollabScope, ids: Iterable<string>): void {
   const have = names.peek().get(scope.key), me = scope.self?.id ?? "";
   if (![...ids].some((id) => id !== me && !have?.has(id)) || Date.now() - (looked.get(scope.key) ?? 0) < NAMES_MS) return;
   looked.set(scope.key, Date.now());
-  void peopleOf(scope, me).then((all) => { names.value = new Map(names.peek()).set(scope.key, new Map(all.map((m) => [m.userId, m.name]))); }, () => { looked.delete(scope.key); });
+  const read = peopleOf(scope, me).then((all) => { names.value = new Map(names.peek()).set(scope.key, new Map(all.map((m) => [m.userId, m.name]))); }, () => { looked.delete(scope.key); }).finally(() => { asking.delete(scope.key); });
+  asking.set(scope.key, read);
 }
 export const peopleKnown = (scope: CollabScope): ReadonlyMap<string, string> => names.value.get(scope.key) ?? new Map();
+/** Somebody's name as the place has it. What their entry calls them is only their own word: it is for whoever has left. */
+export const nameIn = (scope: CollabScope, user: string, said: string): string => peopleKnown(scope).get(user) ?? said;
+/** The same, for a line that is said once: with the name read first. */
+export function withName(scope: CollabScope, user: string, said: string, then: (name: string) => void): void {
+  needNames(scope, [user]);
+  const read = asking.get(scope.key);
+  if (read && !peopleKnown(scope).has(user)) void read.then(() => then(nameIn(scope, user, said))); else then(nameIn(scope, user, said));
+}
 
 let wired = false;
 /** Once per window: the room of the place in front, live. */
@@ -117,7 +126,12 @@ export function wireAsked(): void {
       if (scope?.self && online && askedRoom.peek()?.status !== "ready") void loadAsked(scope);
     });
   });
+  // Who wrote what is said by the name the place has for them.
+  effect(() => {
+    const r = askedRoom.value;
+    if (r?.status === "ready" && r.entries.size) untracked(() => needNames(r.scope, new Set([...r.entries.values()].map((e) => e.by))));
+  });
 }
 
 /** For tests: forget everything this window holds. */
-export function resetAskedForTests(): void { askedRoom.value = null; reads.clear(); names.value = new Map(); looked.clear(); }
+export function resetAskedForTests(): void { askedRoom.value = null; reads.clear(); names.value = new Map(); looked.clear(); asking.clear(); }

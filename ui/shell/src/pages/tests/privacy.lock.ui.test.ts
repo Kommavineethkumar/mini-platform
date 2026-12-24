@@ -135,7 +135,7 @@ describe("Privacy and data: backup and restore", () => {
     await click(go());
     await settle();
     expect(backup).toHaveBeenCalledWith({ passphrase: "correct horse battery", includeVault: true });
-    expect(text(root)).toContain("Saved mini-backup-");
+    expect(text(root)).toContain("Your backup is ready: mini-backup-");
     expect(text(root)).toContain(".minibackup");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(URL.createObjectURL).toHaveBeenCalled();
