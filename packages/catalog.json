@@ -5496,14 +5496,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.22.1",
+    "version": "1.23.0",
     "sha256": "36b9b565eb8b9a46f5691f826e4706a6050f32494fd89d5c926055cccef272aa",
     "size": 778145,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.22.1",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8411,6 +8411,29 @@
           "handler": "ui"
         },
         {
+          "id": "browser.page.readLater.v1",
+          "title": "Read page later",
+          "description": "Saves the page in the front tab to the person's Read later list. It reads nothing back. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Saves this page to Read later"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
           "id": "browser.tabs.backToPin.v1",
           "title": "Back to the pinned page",
           "description": "Takes the front pinned tab back to the page it was pinned on. A tab that is not pinned, or is already there, is refused. Only a person can run this, from the command bar.",
@@ -10300,14 +10323,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.7.1",
+    "version": "0.8.0",
     "sha256": "e24f8c375207438c1a51efe3094441d9e0eac320655484c65d325cbf4332f908",
     "size": 677285,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.7.1",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13215,14 +13238,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "sha256": "c7e350e3e15e44b03aad815584cdf9bcb929860268262928bd604988d0c30cba",
     "size": 363250,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -16758,14 +16781,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "sha256": "90a8aba3532b8b2ec219e31248793610f1de1403a04571d944bb43ceb89407bf",
     "size": 267392,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20484,14 +20507,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "sha256": "d378ae677ef99ca699387e194e8edf794dcbe1e452ee0fca4d8970cf0102ca8a",
     "size": 705783,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21859,14 +21882,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "sha256": "42510138cd30c94a59a3283333bac5e19ea1c3912ab5d3ab5849ac56db51096f",
     "size": 273034,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -25889,14 +25912,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "sha256": "35d3731bfa3c5fdd10867fb60e17ccfb79374d853f43bfd3348194b7143bda68",
     "size": 445388,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27190,14 +27213,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "sha256": "01182b4342f7c9564de358b256b862a53243bb86799f323dd1a8108b3b2a60cc",
     "size": 168973,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27216,6 +27239,7 @@
           "slots": [
             "full-page",
             "pane",
+            "sidebar-panel",
             "window"
           ],
           "default": "full-page"
