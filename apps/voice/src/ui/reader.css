@@ -54,6 +54,18 @@
 .voice .rd-say { margin: 0; }
 .voice .rd-say:last-child { min-height: 1lh; }
 
+/* Your day: a line for each thing, the whole of it pressable. */
+.voice .rd-day { list-style: none; margin: 0; padding: 0; }
+.voice .rd-day-first { margin: 0 0 var(--sp-3); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: 1.35; text-wrap: balance; }
+.voice .rd-day li + li:has(> .rd-day-row) { border-top: 1px solid var(--hair); }
+.voice .rd-day-row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 44px; padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; line-height: 1.5; text-align: start; }
+.voice .rd-day-row > svg { flex: none; color: var(--muted); }
+.voice .rd-day-row > .grow { min-width: 0; }
+@media (hover: hover) { .voice .rd-day-row:hover { background: var(--hover); } .voice .rd-day-row .rd-s:hover:not([data-now]) { background: none; } }
+.voice .rd-day-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.voice .rd-day .rd-day-note { margin-top: var(--sp-3); }
+.voice .rd-day-said { margin: var(--sp-1) var(--sp-3) 0; }
+
 /* "Keep this": the sentence and what it can become, between the text and the bar, so nothing under the pointer moves. */
 .voice .rd-keep { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); }
 .voice .rd-keep-t { display: flex; align-items: flex-start; gap: var(--sp-2); }

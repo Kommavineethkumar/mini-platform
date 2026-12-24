@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, BotAvatar, Button, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle } from "@mini/kit";
+import { Banner, BotAvatar, Button, Disclosure, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { DEFAULTS, LANGUAGES, RATES, readSettings } from "../core/settings";
 import { chooseEngine, chooseSpeaker, nameOf, type Speaker, type SpeechProvider } from "../core/providers";
@@ -34,7 +34,8 @@ import { isKeptRow, KEEP_COUNTS } from "../core/recent";
 import { appLabel, readArrival } from "../core/readAloud";
 import { readAloudPressed } from "@mini/sdk/readAloud";
 import { readListen, type Listen } from "../core/keepThis";
-import { ReadAloud } from "./Reader";
+import type { VNode } from "preact";
+import { HearMyDay, ReadAloud } from "./Reader";
 import { sendTo } from "./sendTo";
 import { useReader } from "./useReader";
 import { KeepAs, WriteDown, type TypedDraft } from "./WriteDown";
@@ -259,8 +260,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         <div class="vask"><Banner role="status" onDismiss={() => setAsked(null)} action={<Button size="sm" onClick={() => setSection("debrief")}>{isMessageKey(asked) ? "Open the message" : "Open the handoff"}</Button>}>{isMessageKey(asked) ? "A message" : "A handoff"} is waiting. Opening it clears what you are writing here.</Banner></div>
       )}
       {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} messages={messages} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
-      {section === "live" && <Live v={v} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}
-      {section === "read" && <ReadAloud reader={reader} host={host} lost={lost} onLost={() => setLost(null)} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
+      {section === "live" && <Live v={v} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} day={cfg.labsMyDay ? <HearMyDay reader={reader} onStart={() => setSection("read")} /> : null} />}
+      {section === "read" && <ReadAloud reader={reader} myDay={cfg.labsMyDay} host={host} lost={lost} onLost={() => setLost(null)} onVoice={() => openSettings("speaker")} onUse={(id) => save({ speakProvider: id })} onDownload={() => openSettings("packs")} />}
       {section === "settings" && <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
     </main>
   );
@@ -376,11 +377,16 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
   }, []);
   return (
     <section class="vcard setup">
-      <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
-        sub={canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use a provider you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model: add an OpenAI provider, or a local Whisper server, in Settings › Models."}
-        action={canDownload
-          ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
-          : <Button kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>} />
+      <div class="rowflex">
+        <span class="rd-tile" aria-hidden="true"><Icon name="mic" size={18} /></span>
+        <div class="grow wide">
+          <h2 class="title">{NEEDS_MODEL}</h2>
+          <p class="sub">{canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use a provider you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model: add an OpenAI provider, or a local Whisper server, in Settings › Models."}</p>
+        </div>
+        {canDownload
+          ? <div class="btns"><Button size="sm" kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button size="sm" icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
+          : <Button size="sm" kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>}
+      </div>
     </section>
   );
 }
@@ -413,7 +419,7 @@ export function TargetSelector({ bots, target, onTarget, pictures }: { bots: Bot
   return <Listbox label="Talk to" value={target} options={options} onChange={onTarget} />;
 }
 
-function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMessage, onTarget, onSettings, onPage, canRead, typed, setTyped }: { v: VoiceView; host: Host; typed: TypedDraft; setTyped: (d: TypedDraft) => void; canRead: boolean; showMessage: { id: string } | null; onPage: (p: Page) => void; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: (row?: SettingsRow) => void }) {
+function Live({ day, v, host, cfg, platform, agentOk, bots, pictures, target, showMessage, onTarget, onSettings, onPage, canRead, typed, setTyped }: { /** "Hear my day" (Labs), when it is on. */ day: VNode | null; v: VoiceView; host: Host; typed: TypedDraft; setTyped: (d: TypedDraft) => void; canRead: boolean; showMessage: { id: string } | null; onPage: (p: Page) => void; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: (row?: SettingsRow) => void }) {
   const s = v.state;
   const label = shortcutLabel(cfg.shortcut, platform);
   const down = v.status.state === "down";
@@ -546,6 +552,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
       <HistoryList s={{ ...s, history: recent }} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} onCopy={copyWords} onSend={(row) => void sendRow(row)} keep={(row) => <KeepAs text={row.text} words={() => wordsOf(row.id)} />} wordsOf={wordsOf} fix={agentOk === false ? undefined : { who: who.title, send: ask }} often={agentOk === false ? undefined : often}
         onKeepFix={fixes?.add} chats={chats} onOpenChat={(chat) => void openAgent(false, chat)} onMore={(id) => v.call("more", { id }) as Promise<AskResult | undefined>}
         onRemove={async ({ id, at }) => did(await v.call("forget", { id, at }))} onPutBack={async () => did(await v.call("putBack"))} />
+      {idle && day}
       {fresh && <Starters setup={setup} onPage={onPage} canRead={canRead} />}
     </div>
   );

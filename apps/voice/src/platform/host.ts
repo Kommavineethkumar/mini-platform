@@ -3,7 +3,7 @@ import type { Mini } from "@mini/sdk";
 import { BOT_PICTURE_ACTION, botLookOf, readBotPictures } from "@mini/types";
 import type { Platform } from "../controller";
 import type { BotTarget, RunInfo } from "../core/handoff";
-import { ON_DEVICE, speakers, speechProviders, type ModelEntry, type ProviderRow, type Speaker, type SpeechProvider } from "../core/providers";
+import { ON_DEVICE, spareSpeaker, speakers, speakWith, speechProviders, type ModelEntry, type ProviderRow, type Speaker, type SpeechProvider } from "../core/providers";
 import type { VoiceSettings } from "../core/types";
 import { canRecord, startMeterOnly, startRecording } from "./mic";
 import { createPlayer, createRoutedTts } from "./servertts";
@@ -65,7 +65,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     const r = await mini.cap<ModelEntry[] | { models?: ModelEntry[]; providers?: ProviderRow[] }>("model", "models", {});
     const models = Array.isArray(r) ? r : (r?.models ?? []);
     const rows = Array.isArray(r) ? [] : (r?.providers ?? []);
-    known = speakers(rows);
+    known = speakers(rows, models);
     return { listeners: speechProviders(models, rows), speakers: known };
   };
 
@@ -187,12 +187,13 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     tts: createRoutedTts({
       browser: browserTts,
       fetchClip: async (text, o) => {
-        const r = await mini.cap<{ audio: string; mime: string }>("model", "speak", { text, provider: o.provider, speed: o.speed });
+        if (!known.length) await speech().catch(() => undefined);
+        const r = await mini.cap<{ audio: string; mime: string }>("model", "speak", { text, provider: o.provider, speed: o.speed, ...speakWith(known.find((x) => x.id === o.provider)) });
         if (!r?.audio) throw new Error("The voice provider sent no audio.");
         return r;
       },
       play: createPlayer(),
-      spareProvider: () => known[0]?.id,
+      spareProvider: () => spareSpeaker(known)?.id,
       onFail: (message) => mini.ui.toastError(`Voice: ${message}${browserTts ? " Using the browser voice for this reply." : ""}`),
     }),
   };

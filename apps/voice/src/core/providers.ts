@@ -95,18 +95,32 @@ export interface Speaker {
   model: string;
   /** The voice it declares; undefined leaves the choice to the provider. */
   voice?: string;
+  /** True when nobody declared the model: one it lists has the name of a voice. Offered to the person, never picked for them. */
+  guessed?: true;
 }
 
-/** OpenAI always can (the host has a default model for it); a compatible server only when it declares a text-to-speech model. */
-export function speakers(rows: ProviderRow[]): Speaker[] {
+/** Names of models that read text aloud, as the servers people run at home list them. */
+const SPEAKS = /(^|[^a-z])(tts|kokoro|piper|xtts)([^a-z]|$)/i;
+export const isSpeakingModel = (id: string) => SPEAKS.test(id);
+
+/** OpenAI always can (the host has a default model for it); a compatible server when it declares a text-to-speech model, and as a guess when it only lists one. */
+export function speakers(rows: ProviderRow[], models: ModelEntry[] = []): Speaker[] {
   const out: Speaker[] = [];
   for (const r of rows) {
     if (!usable(r)) continue;
-    const model = r.speech?.speak ?? (r.kind === "openai" ? "gpt-4o-mini-tts" : "");
-    if (model) out.push({ id: r.id, kind: r.kind, model, ...(r.name ? { name: r.name } : {}), ...(r.speech?.voice ? { voice: r.speech.voice } : {}) });
+    const said = r.speech?.speak ?? (r.kind === "openai" ? "gpt-4o-mini-tts" : "");
+    const model = said || (r.kind === "openai_compatible" && models.find((m) => m.provider === r.id && !m.gateway && isSpeakingModel(m.id))?.id) || "";
+    if (model) out.push({ id: r.id, kind: r.kind, model, ...(r.name ? { name: r.name } : {}), ...(r.speech?.voice ? { voice: r.speech.voice } : {}), ...(said ? {} : { guessed: true as const }) });
   }
   return out;
 }
+
+/** The one a computer without a voice speaks with when nobody chose: only one that was declared. */
+export const spareSpeaker = (list: Speaker[]) => list.find((p) => !p.guessed);
+
+/** What `model/speak` has to be told beside the provider's name: the host knows declared models only. OpenAI's own models answer nothing without the name of a voice, and nor do the servers that copy them. */
+export const speakWith = (p: Speaker | undefined): { model?: string; voice?: string } =>
+  p?.guessed ? { model: p.model, ...(!p.voice && /^tts-1/i.test(p.model) ? { voice: "alloy" } : {}) } : {};
 
 export interface SpeakChoice {
   engine: "browser" | "server" | "none";
@@ -118,7 +132,7 @@ export interface SpeakChoice {
 /** The browser's voice unless a provider was picked. A provider is used unasked only when this browser cannot speak at all. */
 export function chooseSpeaker(s: Pick<VoiceSettings, "speakProvider">, list: Speaker[], hasBrowserVoice: boolean): SpeakChoice {
   const named = s.speakProvider ? list.find((p) => p.id === s.speakProvider) : undefined;
-  const pick = named ?? (hasBrowserVoice ? undefined : list[0]);
+  const pick = named ?? (hasBrowserVoice ? undefined : spareSpeaker(list));
   if (pick) return { engine: "server", provider: pick.id, label: `${nameOf(pick)} · ${pick.model}` };
   return hasBrowserVoice ? { engine: "browser", label: "Browser voice" } : { engine: "none", label: "No voice" };
 }

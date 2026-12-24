@@ -17,6 +17,8 @@ export interface ReadingState {
   why: ReadingWhy;
   /** What the voice itself said was wrong, when it said anything. */
   detail: string;
+  /** The voice stumbled over this sentence after it had read others, and is asked for it again. */
+  again?: true;
 }
 export interface ReadingDeps {
   tts: Tts | null;
@@ -30,6 +32,8 @@ export interface ReadingDeps {
 /** No sound this long after it was asked for: the voice is not coming. A provider makes its sound first, so it gets longer. */
 export const START_MS = 5000;
 export const START_PROVIDER_MS = 25_000;
+/** A service that has read to the person already gets this many more tries at a sentence, each after a longer wait. One slow answer must not leave somebody who is not at the screen in silence. */
+export const RETRY_MS = [1000, 5000] as const;
 /** Nobody says a sentence this fast: an engine without a voice reports its end at once. */
 const TOO_FAST_MS = 60;
 
@@ -41,6 +45,9 @@ export class Reading {
   private token = 0;
   private cancelWatch: (() => void) | null = null;
   private speed: number;
+  /** A provider's voice was heard since Play was pressed, and how often the sentence `at` was asked for again. */
+  private worked = false;
+  private tries = 0;
   private lead: string;
 
   /** `lead` is said once, before the first sentence that is read: what this text is, when it follows another by itself. */
@@ -61,13 +68,14 @@ export class Reading {
 
   play() {
     if (this.reading) return;
+    this.worked = false;
     this.speak(this.s.phase === "done" ? nextSpoken(this.list, 0) : this.s.at);
   }
   /** Stop talking now. The place stays at the sentence that was cut short. */
   pause(why: ReadingWhy = "") {
     if (!this.reading) return;
     this.silence();
-    this.set({ phase: "paused", why, detail: "" });
+    this.set({ phase: "paused", why, detail: "", again: undefined });
   }
   toggle() { if (this.reading) this.pause(); else this.play(); }
 
@@ -106,11 +114,20 @@ export class Reading {
   }
   private fail(why: ReadingWhy, detail = "") {
     this.silence();
-    this.set({ phase: "failed", why, detail });
+    const wait = why === "voice" && this.worked ? RETRY_MS[this.tries] : undefined;
+    if (wait !== undefined) {
+      this.tries++;
+      const mine = this.token, { at } = this.s;
+      this.set({ phase: "starting", why: "", detail: "", again: true });
+      this.cancelWatch = this.d.after(wait, () => { this.cancelWatch = null; if (mine === this.token) this.speak(at, true); });
+      return;
+    }
+    this.set({ phase: "failed", why, detail, again: undefined });
   }
 
-  private speak(at: number) {
+  private speak(at: number, again = false) {
     const tts = this.d.tts;
+    if (!again) this.tries = 0;
     if (at < 0) { this.set({ phase: "done", why: "", detail: "" }); return; }
     if (!tts) { this.set({ phase: "failed", at, why: "no_voice", detail: "" }); return; }
     const mine = ++this.token, say = `${this.lead}${this.list[at]?.say ?? ""}`, voice = this.d.voice(), rate = this.speed;
@@ -118,7 +135,7 @@ export class Reading {
     this.lead = "";
     let started = false, detail = "";
     // The first sentence is "starting" until there is sound; after that the voice is known to work and the button does not flicker.
-    this.set({ at, phase: this.s.phase === "playing" ? "playing" : "starting", why: "", detail: "" });
+    this.set({ at, phase: this.s.phase === "playing" ? "playing" : "starting", why: "", detail: "", again: again || undefined });
     this.cancelWatch?.();
     this.cancelWatch = this.d.after(voice.provider ? START_PROVIDER_MS : START_MS, () => { if (mine === this.token && !started) this.fail(voice.provider ? "voice" : "no_voice"); });
     tts.speak(say, {
@@ -126,8 +143,9 @@ export class Reading {
       onStart: () => {
         if (mine !== this.token || started) return;
         started = true;
+        if (voice.provider) this.worked = true;
         this.cancelWatch?.(); this.cancelWatch = null;
-        if (this.s.phase !== "playing") this.set({ phase: "playing" });
+        if (this.s.phase !== "playing" || this.s.again) this.set({ phase: "playing", again: undefined });
         const then = this.list[nextSpoken(this.list, at + 1)];
         if (then) tts.prepare?.(then.say, { ...voice, rate });
       },
@@ -136,7 +154,7 @@ export class Reading {
       if (mine !== this.token) return;
       if (reason === "error") { this.fail(voice.provider ? "voice" : "no_voice", detail); return; }
       // Something else in Voice took the voice (a sample in Settings): this one waits for the person.
-      if (reason === "cancel") { this.token++; this.cancelWatch?.(); this.cancelWatch = null; this.set({ phase: "paused", why: "", detail: "" }); return; }
+      if (reason === "cancel") { this.token++; this.cancelWatch?.(); this.cancelWatch = null; this.set({ phase: "paused", why: "", detail: "", again: undefined }); return; }
       if (!started && this.d.now() - asked < TOO_FAST_MS) { this.fail("no_voice"); return; }
       this.cancelWatch?.(); this.cancelWatch = null;
       const next = nextSpoken(this.list, at + 1);

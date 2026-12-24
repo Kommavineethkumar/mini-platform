@@ -1,11 +1,13 @@
 // Read aloud: a start screen that takes pasted text and shows what there is to go on with, and the reader itself: the text in sentences,
 // the spoken one marked and kept in view, and one bar with Play. What reads lives in useReader.ts, so leaving this page does not stop it.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { VNode } from "preact";
 import { mini } from "@mini/sdk";
-import { ago, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, TextArea } from "@mini/kit";
+import { ago, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, Spinner, TextArea } from "@mini/kit";
 import { appLabel, minutesLeft, readPasted, type Block, type Readable, type ToRead } from "../core/readAloud";
 import { isReading, type ReadingState } from "../core/reading";
+import { nameOf } from "../core/providers";
+import { DAY_APPS, dayKey, type DayLine, type DayOpen } from "../core/myDay";
 import { KEPT_DAYS, type KeptPlace } from "../core/readKept";
 import { UpNext } from "./UpNext";
 import { READ_RATES, type OpenText, type Reader as ReaderState } from "./useReader";
@@ -20,10 +22,10 @@ import "./reader.css";
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
 
 type Packs = Pick<Host, "packs">;
-export function ReadAloud({ reader, host, lost = null, onLost = () => {}, onVoice, onDownload }: { reader: ReaderState; host: Packs; lost?: { source?: SourceRef } | null; onLost?: () => void; /** Open the setting that picks the voice. */ onVoice: () => void; /** Open the list of voices that can be downloaded. */ onDownload: () => void }) {
-  const none = reader.hasVoice === false ? <NeedsVoice reader={reader} host={host} onDownload={onDownload} /> : null;
+export function ReadAloud({ reader, myDay = false, host, lost = null, onLost = () => {}, onVoice, onUse, onDownload }: { reader: ReaderState; myDay?: boolean; host: Packs; lost?: { source?: SourceRef } | null; onLost?: () => void; /** Open the setting that picks the voice. */ onVoice: () => void; /** Read with this service from now on. */ onUse: (id: string) => Promise<boolean>; /** Open the list of voices that can be downloaded. */ onDownload: () => void }) {
+  const none = reader.hasVoice === false ? <NeedsVoice reader={reader} host={host} onUse={onUse} onDownload={onDownload} /> : null;
   const [adding, setAdding] = useState(false);
-  if (!reader.text || !reader.state) return <ReadStart reader={reader} none={none} lost={lost} onLost={onLost} />;
+  if (!reader.text || !reader.state) return <ReadStart reader={reader} none={none} lost={lost} onLost={onLost} myDay={myDay} />;
   // What is up next stands outside the text's own part, which starts afresh with each text.
   return (
     <div class="vbody reader">
@@ -34,7 +36,7 @@ export function ReadAloud({ reader, host, lost = null, onLost = () => {}, onVoic
 }
 
 /** Nothing here can speak (Linux has no voice of its own, for one): what to do about it, in the place of a Play that could not work. */
-function NeedsVoice({ reader, host, onDownload }: { reader: ReaderState; host: Packs; onDownload: () => void }) {
+function NeedsVoice({ reader, host, onUse, onDownload }: { reader: ReaderState; host: Packs; onUse: (id: string) => Promise<boolean>; onDownload: () => void }) {
   const [canDownload, setCanDownload] = useState(false);
   useEffect(() => {
     let live = true;
@@ -46,15 +48,19 @@ function NeedsVoice({ reader, host, onDownload }: { reader: ReaderState; host: P
     const off = mini.on("visibility", (v) => { if (v !== false) look(); });
     return () => { live = false; window.removeEventListener("focus", look); off(); };
   }, []);
+  // A service that is set up for something else already, and lists a model that speaks: one press, not a trip to Settings.
+  const could = reader.couldSpeak, name = could ? nameOf(could) : "";
   return (
     <section class="vcard rd-novoice" aria-label="No voice to read with">
       <div class="rowflex">
         <span class="rd-tile" aria-hidden="true"><Icon name="speaker" size={18} /></span>
         <div class="grow wide">
           <h2 class="title">Mini needs a voice to read aloud</h2>
-          <p class="sub">{canDownload ? "This computer has none of its own. Download one, and what it reads never leaves this computer." : "This computer has none of its own. Add a provider that can speak, such as OpenAI, in Settings › Models. What it reads is sent there."}</p>
+          <p class="sub">{could ? `${name} is set up here and can most likely speak, with ${could.model}. What Mini reads is then sent there.${canDownload ? " A voice you download keeps it on this computer." : ""}` : canDownload ? "This computer has none of its own. Download one, and what it reads never leaves this computer." : "This computer has none of its own. Add a provider that can speak, such as OpenAI, in Settings › Models. What it reads is sent there."}</p>
         </div>
-        {canDownload
+        {could
+          ? <div class="btns">{canDownload && <Button size="sm" icon="download" onClick={onDownload}>Download a voice</Button>}<Button size="sm" kind="primary" icon="speaker" onClick={() => void onUse(could.id)}>{`Use ${name}`}</Button></div>
+          : canDownload
           ? <Button size="sm" kind="primary" icon="download" onClick={onDownload}>Download a voice</Button>
           : <Button size="sm" kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>}
       </div>
@@ -64,7 +70,7 @@ function NeedsVoice({ reader, host, onDownload }: { reader: ReaderState; host: P
 
 // ------------------------------------------------------------------ start
 
-function ReadStart({ reader, none, lost, onLost }: { reader: ReaderState; none: VNode | null; /** Something kept led back to a text that is gone, and where that text came from. */ lost: { source?: SourceRef } | null; onLost: () => void }) {
+function ReadStart({ reader, none, lost, onLost, myDay }: { /** "Hear my day" is on in Labs. */ myDay: boolean; reader: ReaderState; none: VNode | null; /** Something kept led back to a text that is gone, and where that text came from. */ lost: { source?: SourceRef } | null; onLost: () => void }) {
   const [gone, setGone] = useState("");
   const go = () => {
     const what = readPasted(reader.draft);
@@ -87,6 +93,7 @@ function ReadStart({ reader, none, lost, onLost }: { reader: ReaderState; none: 
         <div class="btns"><Button kind="primary" icon="play" disabled={!reader.draft.trim()} onClick={go}>Read aloud</Button></div>
         {reader.busy && reader.draft.trim() !== "" && <p class="sub">Mini is listening or talking. The text opens now, and you press Play when that is over.</p>}
       </section>}
+      {myDay && <HearMyDay reader={reader} />}
       <UpNext reader={reader} start={!none} />
       {reader.kept.length > 0 && (
         <>
@@ -129,6 +136,7 @@ export function readingLine(s: ReadingState, doc: Readable, rate: number, busy: 
   if (s.phase === "paused" && s.why === "talking") return "Paused when Mini started listening or talking. Press Play to go on.";
   if (s.phase === "paused" && s.why === "stopped") return "Stopped. Press Play to go on from here.";
   if (s.phase === "done") return "That was all of it.";
+  if (s.again) return "The voice did not answer. Trying this sentence again.";
   const min = Math.ceil(minutesLeft(doc.sentences, s.at, rate));
   return `Sentence ${s.at + 1} of ${doc.sentences.length} · ${min <= 1 ? "about a minute" : `about ${min} minutes`}${s.at > 0 ? " left" : ""}`;
 }
@@ -184,6 +192,41 @@ function KeepThis({ text, at, onClose }: { text: OpenText; at: number; /** `said
   );
 }
 
+/** Today, a line for each thing. The line being read is marked, and a press on one opens what it is about. */
+function DayText({ lines, now }: { lines: readonly DayLine[]; now: number }) {
+  const open = ({ app, view, params, fromDay }: DayOpen) => { try { mini.ui.openView({ app, view, slot: "pane", params: { ...params, ...(fromDay ? { fromDay: dayKey(Date.now()), at: Date.now() } : {}) } }); } catch { mini.ui.toastError("That could not be opened from here."); } };
+  return (
+    <ul class="rd-day">
+      {lines.map((l, i) => {
+        const words = <span class="rd-s" data-i={i} data-now={i === now ? "" : undefined} aria-current={i === now ? "true" : undefined}>{l.text}</span>, to = l.open, app = l.app && DAY_APPS[l.app];
+        return (
+          <li key={i}>
+            {to && app
+              ? <button type="button" class="rd-day-row" title={to.app === "core" ? "Open Requests" : `Open in ${app.name}`} onClick={() => open(to)}><Icon name={app.icon} size={16} /><span class="grow">{words}</span><Icon name="right" size={14} /></button>
+              : <p class="rd-day-first">{words}</p>}
+          </li>
+        );
+      })}
+      {lines.some((l) => l.untitled) && <li class="sub rd-day-note">Schedule keeps the names of events only you can see to itself. Press one to read it there.</li>}
+    </ul>
+  );
+}
+
+/** The way in to the day's rundown, and what stood in its way. */
+export function HearMyDay({ reader, onStart }: { reader: ReaderState; onStart?: () => void }) {
+  const said = reader.day === "none" ? "Schedule, Board, Focus and Check-ins know about your day. None of them is here yet." : reader.day === "failed" ? "Your day could not be read just now. Try again." : "";
+  return (
+    <div class="starters">
+      <button type="button" class="starter" disabled={reader.busy} aria-busy={reader.day === "asking"} onClick={() => { onStart?.(); void reader.hearDay(); }}>
+        {reader.day === "asking" ? <Spinner size={16} /> : <Icon name="cal" size={16} />}
+        <span class="grow"><span class="starter-t">Hear my day</span><span class="sub">{reader.busy ? "Mini is listening or talking. Press this when that is over." : "What is still to come today, what is due and whether you have checked in."}</span></span>
+        <Icon name="right" size={14} />
+      </button>
+      {said && <p class="sub rd-day-said" role="status">{said}{reader.day === "none" && <> <LinkButton size="inline" onClick={() => mini.ui.openView({ app: "core", view: "library" })}>Open Library</LinkButton></>}</p>}
+    </div>
+  );
+}
+
 /** A person who scrolls to read ahead is left alone this long before the text follows the voice again. */
 const HANDS_OFF_MS = 4000;
 
@@ -223,7 +266,7 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
     box.scrollTo?.({ top: box.scrollTop + r.top - b.top - b.height * 0.3, behavior: reducedMotion() ? "auto" : "smooth" });
   }, [marked]);
 
-  const canKeep = marked >= 0 && !reader.coming;
+  const canKeep = marked >= 0 && !reader.coming && !what.day;
   const keep = () => { if (!canKeep) return; reader.keepPlace(); setKeptSaid(""); setKeeping(marked); };
   const keepDone = (said: string) => { setKeeping(null); setKeptSaid(said); bar.current?.querySelector<HTMLElement>(".rd-keepit")?.focus({ preventScroll: true }); };
   const live = useRef({ busy: reader.busy, can: !none, on, keep });
@@ -245,7 +288,7 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
   const press = (e: MouseEvent) => {
     const el = (e.target as Element | null)?.closest?.("[data-i]");
     // Selecting words to copy is not a press on them.
-    if (!el || (window.getSelection?.()?.toString() ?? "") !== "") return;
+    if (!el || el.closest("button") || (window.getSelection?.()?.toString() ?? "") !== "") return;
     const i = Number(el.getAttribute("data-i"));
     if (!Number.isInteger(i)) return;
     hands.current = 0;
@@ -256,6 +299,7 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
   const { back, from } = what;
   const goBack = back && from ? () => { try { mini.ui.openView({ app: from, view: back.view, params: back.params }); } catch { mini.ui.toastError(`${app} could not be opened from here.`); } } : null;
   const origin = <>From {app}{what.title && <span class="sr-only">: {what.title}</span>}</>;
+  const readAt = useMemo(() => new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), [text]);
   const given = givenLine(what, doc);
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   const play = on ? "Pause" : s.phase === "done" ? "Read again" : "Play";
@@ -264,13 +308,14 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
     <div class="rd-one" data-phase={s.phase}>
       <div class="sr-only" role="status">{reader.coming ? `Up next: ${text.name}` : readingSaid(s, doc.sentences.length)}</div>
       <div class="rd-head">
-        <div class="rd-from">{!app ? "Your text" : goBack ? <LinkButton size="inline" title={`Open it in ${app}`} onClick={goBack}>{origin}</LinkButton> : origin}</div>
+        <div class="rd-from">{what.day ? <>Your day<span class="num">, as it was at {readAt}</span></> : !app ? "Your text" : goBack ? <LinkButton size="inline" title={`Open it in ${app}`} onClick={goBack}>{origin}</LinkButton> : origin}</div>
         <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? null : { x: r.right - 220, y: r.bottom + 4 }); }} />
         <Button size="sm" kind="ghost" onClick={reader.close}>Close</Button>
       </div>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label="More" onClose={() => setMenu(null)}>
           <MenuItem icon="send" onClick={pick(() => void sendTo(text.name, what.page ? [what.text, what.page.url].filter((x) => x.trim()).join("\n\n") : what.text))}>Send to…</MenuItem>
+          {what.day && <MenuItem icon="refresh" onClick={pick(() => void reader.hearDay())}>Look again</MenuItem>}
           {s.at > 0 && s.phase !== "done" && <MenuItem icon="refresh" onClick={pick(() => reading.goTo(0))}>Start from the beginning</MenuItem>}
           {!none && s.phase !== "done" && <MenuItem icon="plus" onClick={pick(onAdd)}>Read another text next</MenuItem>}
           {!none && <MenuItem icon="speaker" onClick={pick(onVoice)}>Choose a voice</MenuItem>}
@@ -280,7 +325,7 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the arrow keys and Space do the same from anywhere on the page */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long text scrolls, so the keyboard has to reach it */}
       <section ref={body} class="rd-text" tabIndex={0} aria-label="Text" onClick={press} onWheel={() => { hands.current = Date.now(); }} onTouchMove={() => { hands.current = Date.now(); }}>
-        {blocks}
+        {what.day ? <DayText lines={what.day} now={marked} /> : blocks}
       </section>
       {s.phase === "failed" && !none && (
         <Banner tone="warn" role="alert" action={<Button size="sm" onClick={onVoice}>Choose a voice</Button>}>

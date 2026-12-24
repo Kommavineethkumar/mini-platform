@@ -2,7 +2,7 @@
 // The reading itself: one sentence at a time, and what Play, Pause, back, forward and speed do to it.
 import { describe, expect, it } from "vitest";
 import { readable } from "../src/core/readAloud";
-import { Reading, START_MS } from "../src/core/reading";
+import { Reading, RETRY_MS, START_MS, START_PROVIDER_MS } from "../src/core/reading";
 import { createTts } from "../src/platform/tts";
 import { fakeVoice } from "./fakeVoice";
 
@@ -111,6 +111,51 @@ describe("reading a text", () => {
     voice.fail("No credit left.");
     expect(r.state).toMatchObject({ phase: "failed", why: "voice", detail: "No credit left.", at: 0 });
     expect(voice.said).toEqual(["One."]);
+  });
+
+  it("asks again for a sentence that failed after the voice had read others, then goes on", async () => {
+    const { r, voice, end, pass } = rig("One. Two. Three.", { provider: "openai" });
+    r.play(); await end();
+    voice.fail("Busy.");
+    expect(r.state).toMatchObject({ phase: "starting", at: 1, again: true, detail: "" });
+    expect(voice.said).toEqual(["One.", "Two."]);
+    pass(RETRY_MS[0]);
+    expect(voice.said).toEqual(["One.", "Two.", "Two."]);
+    await end();
+    expect(r.state).toMatchObject({ phase: "playing", at: 2 });
+    expect(r.state.again).toBeUndefined();
+    // The next sentence that fails gets its own tries.
+    voice.fail(); pass(RETRY_MS[0]); voice.fail(); pass(RETRY_MS[1]);
+    expect(voice.now).toBe("Three.");
+    voice.fail("Busy.");
+    expect(r.state).toMatchObject({ phase: "failed", why: "voice", detail: "Busy.", at: 2 });
+    expect(r.state.again).toBeUndefined();
+  });
+
+  it("gives up on a sentence that starts and breaks every time, instead of saying its beginning for ever", async () => {
+    const { r, voice, end, pass, timers } = rig("One. Two.", { provider: "openai" });
+    r.play(); await end();
+    for (const ms of RETRY_MS) { voice.start(); voice.fail(); pass(ms); }
+    voice.start(); voice.fail();
+    expect(r.state.phase).toBe("failed");
+    expect(voice.said).toEqual(["One.", "Two.", "Two.", "Two."]);
+    expect(timers).toHaveLength(0);
+  });
+
+  it("asks again after silence too, and drops it when the person pauses or goes elsewhere", async () => {
+    const { r, voice, end, pass } = rig("One. Two. Three.", { provider: "openai" });
+    r.play(); await end();
+    pass(START_PROVIDER_MS);
+    expect(r.state.again).toBe(true);
+    r.pause(); pass(60_000);
+    expect(r.state).toMatchObject({ phase: "paused", at: 1 });
+    expect(voice.said).toEqual(["One.", "Two."]);
+    r.play(); voice.start(); voice.fail();
+    r.forward();
+    expect(voice.now).toBe("Three.");
+    expect(r.state.again).toBeUndefined();
+    pass(RETRY_MS[0]);
+    expect(voice.said.filter((s) => s === "Two.")).toHaveLength(2);
   });
 
   it("waits for the person when something else takes the voice", () => {

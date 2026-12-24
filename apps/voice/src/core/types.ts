@@ -54,6 +54,8 @@ export interface VoiceSettings {
   narration: Narration;
   /** Labs, "Narrate each step" (off): without it `narration` reads as "line" whatever is saved. */
   labsNarrateSteps: boolean;
+  /** "Hear my day" is on (Labs). */
+  labsMyDay: boolean;
   /** Ignore the room's noise and Mini's own voice when deciding whether you are talking (core/gate.ts). */
   noiseGate: boolean;
   /** Keep the last 5 final transcripts in `voice.recent` for the widget (core/recent.ts). Off deletes them. */

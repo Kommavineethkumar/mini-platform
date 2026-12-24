@@ -116,7 +116,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 .voice .vcard.live { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .voice .vcard.err { background: var(--danger-wash); box-shadow: inset 0 0 0 1px var(--hair); }
-.voice .vcard.setup { padding: var(--sp-15) var(--sp-3) var(--sp-4); }
+.voice .vcard.setup { flex: none; }
+.voice .setup :is(h2, p) { margin: 0; }
 .voice .title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; color: var(--ink); }
 .voice .state-line { min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .voice .state-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
@@ -292,7 +293,6 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .packlist > li { padding: var(--sp-25) 0; }
 .voice .packlist > li + li { border-top: 1px solid var(--hair-0); }
 .voice .packs-sub { margin: 0; }
-.voice .setup .btns { justify-content: center; }
 .voice .pack { display: flex; flex-wrap: wrap; gap: var(--sp-25); align-items: flex-start; justify-content: space-between; }
 .voice .pack-text { flex: 1 1 200px; min-width: 0; display: grid; gap: var(--sp-05); font-size: var(--fs-sm); }
 .voice .pack-text strong { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }

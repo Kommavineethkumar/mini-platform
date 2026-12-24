@@ -458,6 +458,13 @@
       "default": false
     },
     {
+      "key": "labsMyDay",
+      "type": "boolean",
+      "title": "Labs: Hear my day",
+      "description": "Read aloud and Talk get a button, Hear my day. Voice asks Schedule, Board, Focus and Check-ins for today and reads it to you in a few short lines: what is still to come, what is due, the focus time left and whether you have checked in. A press on a line opens it. Nothing is asked before you press, and nothing of it is kept. The lines go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "noiseGate",
       "type": "boolean",
       "title": "Ignore noise and echo",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseEngine, chooseSpeaker, speakers, speechProviders, type ModelEntry, type ProviderRow } from "../src/core/providers";
+import { chooseEngine, chooseSpeaker, speakWith, speakers, speechProviders, type ModelEntry, type ProviderRow } from "../src/core/providers";
 
 const own: ModelEntry = { provider: "oa", kind: "openai", id: "gpt-5" };
 const gateway: ModelEntry = { provider: "gateway-openai", kind: "openai", id: "gpt-5", gateway: true };
@@ -103,6 +103,19 @@ describe("who speaks", () => {
     expect(chooseSpeaker({ speakProvider: "ko" }, list, true)).toEqual({ engine: "server", provider: "ko", label: "ko · kokoro" });
     // a provider that has gone away: back to the browser, not to some other provider
     expect(chooseSpeaker({ speakProvider: "gone" }, list, true).engine).toBe("browser");
+  });
+
+  it("offers a server that only lists a speaking model, and never picks it unasked", () => {
+    const models = [{ provider: "lm", kind: "openai_compatible", id: "gpt-4o-mini" }, { provider: "lm", kind: "openai_compatible", id: "tts-1" }];
+    const list = speakers([rows[0] as ProviderRow], models);
+    expect(list).toEqual([{ id: "lm", kind: "openai_compatible", model: "tts-1", guessed: true }]);
+    expect(chooseSpeaker({ speakProvider: "" }, list, false).engine).toBe("none");
+    expect(chooseSpeaker({ speakProvider: "lm" }, list, false)).toEqual({ engine: "server", provider: "lm", label: "lm · tts-1" });
+    // The host does not guess, so it is told the model; what a provider declared stays the host's to choose.
+    expect(speakWith(list[0])).toEqual({ model: "tts-1", voice: "alloy" });
+    expect(speakWith(speakers(rows).find((p) => p.id === "ko"))).toEqual({});
+    expect(speakers([rows[0] as ProviderRow], [{ provider: "lm", id: "kokoro-82m" }]).map(speakWith)).toEqual([{ model: "kokoro-82m" }]);
+    expect(speakers([rows[0] as ProviderRow], [{ provider: "lm", id: "battston-7b" }, { provider: "gw", id: "tts-1", gateway: true }])).toEqual([]);
   });
 
   it("uses a provider unasked only when the browser cannot speak", () => {

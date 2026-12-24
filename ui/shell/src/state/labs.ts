@@ -282,6 +282,7 @@ export type LabId =
   | "closedtabs"
   | "sitecards"
   | "stepnarrate"
+  | "hearday"
   | "librollback"
   | "typedfields"
   | "wentto"
@@ -4198,6 +4199,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Press Translate page and the page's own words change into your language where they are. Its text goes to the AI model you connected, only when you press, and never from a private tab. Hold Control over a passage to see its original words, or bring the whole page back in one press.",
     where: "Browser menu: \"Translate page\", and the command bar",
     switch: { kind: "app", app: BROWSER_APP, key: "labsTranslate" },
+  },
+  // "Hear my day": the Voice app asks Schedule, Board, Focus and Check-ins through the read actions any app may call, only on the
+  // person's press (apps/voice/src/platform/day.ts). A lab because it is a new screen, and a speech provider would hear the day.
+  {
+    id: "hearday",
+    name: "Hear my day",
+    sentence: "Press Hear my day and Voice reads you today in a few short lines: what is still to come, tasks due, focus time left and whether you have checked in. A press on a line opens it. The lines go to the voice you speak with, so a speech provider you picked receives them as text. Nothing of it is kept.",
+    where: "Voice: Talk and Read aloud",
+    switch: { kind: "app", app: VOICE_APP, key: "labsMyDay" },
   },
   // Flow VOI-04: per-step narration (command.html#flow=VOI-04; SHELL-IDEAS-BUILT.md "Voice rim, barge-in, step narration and microphone
   // help"). In the Voice app, so its switch is Voice's own setting, and it only offers the "How much to say" choice (one line or each

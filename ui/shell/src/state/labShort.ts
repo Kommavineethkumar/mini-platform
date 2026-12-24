@@ -171,6 +171,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   phonetoday: "See your next events and what is due on your phone, and tick things off there.",
   runcard: "See the Agent's progress on your phone, and stop it from there.",
   talkpoint: "Click or draw on the screen while you talk, and the Agent sees what you mean.",
+  hearday: "Voice reads you today in a few lines. A speech provider you picked gets them as text.",
   stepnarrate: "Voice reads out the Agent's step titles. A speech provider you picked gets them as text.",
   dashwrite: "The Dashboard suggests widgets from how you use Mini, and says why.",
   surface: "Put one note on a board too. Change it in one place and it changes in both.",

@@ -6,6 +6,8 @@ import { mini } from "@mini/sdk";
 import { chooseSpeaker, nameOf, ON_DEVICE, type Speaker } from "../core/providers";
 import { minutesLeft, nameFor, readable, type Readable, type ToRead } from "../core/readAloud";
 import { isReading, Reading, type ReadingDeps, type ReadingState } from "../core/reading";
+import { dayDoc, dayLines } from "../core/myDay";
+import { askDay } from "../platform/day";
 import { Kept, movedTo, NEXT_MAX, readId, type KeptPlace, type NextUp } from "../core/readKept";
 import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
@@ -55,6 +57,8 @@ export interface Reader {
   setDraft(t: string): void;
   /** Whether anything here can speak: this device, or a provider. Null until Voice has looked. */
   hasVoice: boolean | null;
+  /** While nothing can speak: a service the person already added that most likely can, by the name of a model it lists. */
+  couldSpeak: Speaker | null;
   /** Look again: a voice may have been added in Settings meanwhile. */
   lookForVoice(): void;
   /** The voice to read with, as Settings has it now. */
@@ -62,6 +66,10 @@ export interface Reader {
   /** Who reads, when that is a service the words are sent to. */
   sentTo: string;
   open(what: ToRead, o?: { play?: boolean; at?: number }): void;
+  /** Ask the other apps about today and read what they say. */
+  hearDay(): Promise<void>;
+  /** How that is going. `none`: no app here knows about the day. `failed`: they could not be asked. */
+  day: "" | "asking" | "none" | "failed";
   /**
    * A text another app sent. One that is being read, or waits for its Play, is not taken away for it: the new one is up next. `restored`: it is what this pane was opened with, which Mini hands over again each time it starts; one
    * that was finished or closed here is left alone then. `play`: the person pressed "Read … aloud" in the app that sent it, so it starts by
@@ -77,6 +85,9 @@ export interface Reader {
   close(): void;
   setRate(r: number): void;
 }
+
+/** The speed the person last chose here, on this computer. Not under `voice.read.`, which Mini clears after three days. */
+export const READ_RATE_KEY = "voice.readRate";
 
 /** The nearest step at or under what Settings says, so "1.2" stays 1.2 and an odd value is not a missing option. */
 export const rateFrom = (rate: number): number => READ_RATES.reduce<number>((best, r) => (Math.abs(r - rate) < Math.abs(best - rate) ? r : best), 1);
@@ -94,6 +105,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const [next, setNext] = useState<NextUp[]>([]);
   const [note, setNote] = useState<Reader["note"]>(null);
   const [coming, setComing] = useState(false);
+  const [day, setDay] = useState<Reader["day"]>("");
   const kept = useMemo(() => new Kept(mini.kv, () => Date.now()), []);
   const now = useRef({ cfg, speakers, text, rate, call: v.call, next });
   now.current = { ...now.current, cfg, speakers, text, rate, call: v.call };
@@ -122,8 +134,20 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const showNext = (l: NextUp[]) => { now.current.next = l; setNext(l); return l; };
   const loadNext = () => kept.next().then(showNext);
   useEffect(() => { void loadPlaces(); void loadNext(); lookForVoice(); }, []);
+  // A text that is being read already is not started again for it.
+  const chose = useRef(false);
+  useEffect(() => {
+    void mini.kv.get(READ_RATE_KEY).then((r) => {
+      if (chose.current || !READ_RATES.some((x) => x === r)) return;
+      const t = now.current.text;
+      if (t?.reading.reading) return;
+      now.current.rate = r as number;
+      setRateState(r as number);
+      t?.reading.setRate(r as number);
+    }, () => undefined);
+  }, []);
 
-  const savePlace = (t: OpenText) => kept.keep(t.what, t.name, t.reading.state.at, t.doc.sentences.length);
+  const savePlace = (t: OpenText) => (t.what.day ? Promise.resolve() : kept.keep(t.what, t.name, t.reading.state.at, t.doc.sentences.length));
   /** Take a text off the screen. Pausing first keeps its place and gives the voice back (`follow`). */
   const drop = (t: OpenText | null) => { t?.reading.pause(); t?.reading.dispose(); };
 
@@ -142,7 +166,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   };
 
   const open = (what: ToRead, o: { play?: boolean; at?: number; /** It follows another by itself. */ follows?: boolean } = {}) => {
-    const doc = readable(what.title, what.text), name = nameFor(what, doc);
+    const doc = what.day ? dayDoc(what.day) : readable(what.title, what.text), name = nameFor(what, doc);
     if (!doc.sentences.length && !doc.blocks.length) return;
     const id = readId(what), was = now.current.text;
     // The same text again while it is open here: what is on screen goes on.
@@ -248,16 +272,30 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     setNote(r === "added" ? { said: `Added “${name}”.`, id } : r === "there" ? { said: `“${name}” is already up next.`, id }
       : { said: r === "full" ? `${NEXT_MAX} texts are waiting already. Remove one, then send “${name}” again.` : `“${name}” could not be kept on this device. Close this text, then send it again.`, id: "" });
   };
+  const hearDay = async () => {
+    const was = now.current.text, at = Date.now();
+    setDay("asking");
+    const said = await askDay(at).catch(() => null), lines = said && dayLines(said, at);
+    // Something else was opened meanwhile: that stays.
+    if (now.current.text !== was) { setDay(""); return; }
+    if (!lines?.length) { setDay(lines ? "none" : "failed"); return; }
+    setDay("");
+    const what: ToRead = { title: "Your day", text: lines.map((l) => l.text).join("\n"), from: "", day: lines };
+    open(what);
+    const t = now.current.text;
+    if (t?.id !== readId(what) || busyNow.current || t.reading.reading) return;
+    if (t.reading.state.phase === "ready") setStarts(t.id); else t.reading.play();
+  };
   const showOrder = (id: string, to: number) => showNext(movedTo(now.current.next, id, to));
 
   return {
-    next, coming, note, add,
+    next, coming, note, add, hearDay, day,
     readNow: async (id) => { setNote(null); await readNow(id); },
     showOrder,
     moveNext(id, to) { showOrder(id, to); void kept.move(id, to); },
     removeNext(id) { const row = now.current.next.find((x) => x.id === id); if (!row) return; setNote(null); showNext(now.current.next.filter((x) => x !== row)); void kept.over(pane(), id); void kept.take(row); },
     toggle() { if (wait.current) stay(); else now.current.text?.reading.toggle(); },
-    text, state, rate, busy, voice, sentTo, hasVoice, lookForVoice, draft, setDraft, open,
+    text, state, rate, busy, voice, sentTo, hasVoice, couldSpeak: hasVoice === false && host.platform.tts ? (speakers.find((s) => s.guessed) ?? null) : null, lookForVoice, draft, setDraft, open,
     kept: text ? places.filter((p) => p.id !== text.id) : places,
     async arrive(what, restored, play = false) {
       const id = readId(what);
@@ -267,7 +305,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
       const waits = s?.phase === "ready" && !wait.current;
       if (t && s && t.id !== id && hasVoice !== false && (isReading(s) || wait.current || (waits && !play))) { await add(what); return true; }
       // Nobody has pressed Play on the one that is open: the one just pressed is read now, and that one is up next.
-      if (t && play && waits && t.id !== id && hasVoice !== false) { await kept.add(t.what, t.name, minutesLeft(t.doc.sentences, 0, 1)); void loadNext(); }
+      if (t && play && waits && t.id !== id && hasVoice !== false && !t.what.day) { await kept.add(t.what, t.name, minutesLeft(t.doc.sentences, 0, 1)); void loadNext(); }
       // Where it stopped last time is read now: this may be the first thing this view does.
       const place = (await loadPlaces()).find((p) => p.id === id);
       open(what, place ? { at: place.at } : {});
@@ -301,6 +339,6 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
       now.current.text = null;
       setText(null); setState(null); void loadPlaces();
     },
-    setRate(r) { setRateState(r); now.current.text?.reading.setRate(r); },
+    setRate(r) { chose.current = true; setRateState(r); void mini.kv.set(READ_RATE_KEY, r).catch(() => undefined); now.current.text?.reading.setRate(r); },
   };
 }

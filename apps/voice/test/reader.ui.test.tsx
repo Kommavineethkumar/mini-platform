@@ -14,12 +14,12 @@ import { fakeVoice } from "./fakeVoice";
 const h = vi.hoisted(() => ({
   state: null as unknown as VoiceSessionState, calls: [] as [string, unknown][], answer: undefined as unknown, kv: new Map<string, unknown>(), params: {} as unknown, pane: "p1",
   on: new Map<string, Set<(v: unknown) => void>>(), opened: [] as unknown[], errors: [] as string[], sent: [] as unknown[],
-  actions: [] as string[], answers: {} as Record<string, unknown>, asked: [] as [string, unknown][],
+  actions: [] as string[], answers: {} as Record<string, unknown>, asked: [] as [string, unknown][], saved: [] as unknown[],
 }));
 vi.mock("@mini/sdk", async (real) => ({ parseIntentBack: (await real<typeof import("@mini/sdk")>()).parseIntentBack, mini: {
   on: (e: string, f: (v: unknown) => void) => { const s = h.on.get(e) ?? new Set(); s.add(f); h.on.set(e, s); return () => { s.delete(f); }; },
   get view() { return { id: "main", instance: h.pane, params: h.params }; },
-  activities: { onOpen: (f: (v: unknown) => void) => { h.on.set("activity.open", new Set([f])); return () => {}; } }, app: async () => null, cap: async () => [], context: { workspace: "local:ws_1" }, actions: { list: async () => h.actions.map((id) => ({ id })) },
+  activities: { onOpen: (f: (v: unknown) => void) => { h.on.set("activity.open", new Set([f])); return () => {}; } }, app: async () => null, updateSettings: async (p: unknown) => { h.saved.push(p); return p; }, cap: async () => [], context: { workspace: "local:ws_1" }, actions: { list: async () => h.actions.map((id) => ({ id })) },
   invoke: async (id: string, input: unknown) => { h.asked.push([id, input]); return h.answers[id] ?? { status: "ok", output: { projects: [] } }; },
   intents: { send: async (r: unknown) => { h.sent.push(r); return { ok: true, handler: "x" }; } },
   kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); }, compareExchange: async () => true },
@@ -62,7 +62,7 @@ const status = () => root.querySelector('.reader [role="status"]')?.textContent;
 const readingCalls = () => h.calls.filter(([n]) => n === "reading").map(([, a]) => a as { id: string; on: boolean; at?: number });
 
 beforeEach(() => {
-  voice = fakeVoice(); hasTts = true; speakers = []; packs = null; h.calls = []; h.answer = undefined; h.kv.clear(); h.on.clear(); h.opened = []; h.errors = []; h.sent = []; h.params = {}; h.pane = "p1"; h.actions = []; h.answers = {}; h.asked = [];
+  voice = fakeVoice(); hasTts = true; speakers = []; packs = null; h.calls = []; h.answer = undefined; h.kv.clear(); h.on.clear(); h.opened = []; h.errors = []; h.sent = []; h.params = {}; h.pane = "p1"; h.actions = []; h.answers = {}; h.asked = []; h.saved = [];
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); });
@@ -197,6 +197,27 @@ describe("\"Read this page aloud\" pressed in another app", () => {
     expect(root.querySelector(".rd-novoice h2")?.textContent).toBe("Mini needs a voice to read aloud");
     expect(voice.said).toEqual([]);
   });
+
+  it("offers a service that is set up already and can most likely speak, and reads with it after one press", async () => {
+    hasTts = false; speakers = [{ id: "harbour", name: "Harbour Speech", kind: "openai_compatible", model: "tts-1", guessed: true }];
+    await mount(); await arrive(NOTE);
+    expect(root.querySelector(".rd-novoice p")?.textContent).toBe("Harbour Speech is set up here and can most likely speak, with tts-1. What Mini reads is then sent there.");
+    expect(button("Play")).toBeUndefined();
+    await click("Use Harbour Speech");
+    expect(h.saved).toEqual([{ speakProvider: "harbour" }]);
+    await mount({}, { speakProvider: "harbour" });
+    expect(root.querySelector(".rd-novoice")).toBeNull();
+    await click("Play");
+    expect(voice.opts[0]?.provider).toBe("harbour");
+  });
+
+  it("remembers the reading speed for the next text", async () => {
+    await mount(); await arrive(NOTE);
+    expect(h.kv.has("voice.readRate")).toBe(false);
+    h.kv.set("voice.readRate", 1.5);
+    await act(() => render(null, root)); await mount(); await arrive(page());
+    expect(voice.opts[0]?.rate).toBe(1.5);
+  });
 });
 
 describe("Keep this", () => {
@@ -255,6 +276,54 @@ describe("Keep this", () => {
     for (let k = 0; k < 4; k++) await act(async () => { voice.start(); await voice.end(); });
     await flush();
     expect(button("Keep this")).toBeUndefined();
+  });
+});
+
+describe("Hear my day (Labs)", () => {
+  const day = (h2: number) => { const d = new Date(); d.setHours(h2, 0, 0, 0); return d; };
+  const at = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:00`;
+  const DAY = ["schedule.events.list.v1", "teamboard.tasks.list.v1"];
+  const on = { labsMyDay: true };
+  const press = async () => { await act(async () => { must([...root.querySelectorAll<HTMLButtonElement>(".starter")].find((b) => b.textContent?.includes("Hear my day"))).click(); }); await flush(); };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 9, 30) });
+    h.answers = { "schedule.events.list.v1": { status: "ok", output: { events: [{ id: "e1", title: "Dentist", start: at(day(14)), end: at(day(15)), day: "2026-12-24" }] } }, "teamboard.tasks.list.v1": { status: "pending", request: "r1" } };
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("is not there with the lab off, and asks nothing before the press", async () => {
+    h.actions = DAY; await mount(); expect(root.textContent).not.toContain("Hear my day");
+    await act(() => render(null, root)); await mount({}, on);
+    expect(root.textContent).toContain("Hear my day");
+    expect(h.asked.filter(([id]) => DAY.includes(id))).toEqual([]);
+  });
+
+  it("asks only the apps that are here, reads a line at a time, opens what a line is about, and keeps none of it", async () => {
+    h.actions = DAY; await mount({}, on); await press();
+    expect(h.asked.filter(([id]) => /schedule|teamboard|focus|checkin/.test(id))).toEqual([["schedule.events.list.v1", { from: "2026-12-24", to: "2026-12-24", limit: 50 }], ["teamboard.tasks.list.v1", { limit: 500 }]]);
+    expect(root.querySelector(".rd-from")?.textContent).toMatch(/^Your day, as it was at /);
+    expect(voice.now).toContain("Still to come: 1 event.");
+    await act(async () => { voice.start(); await voice.end(); }); await flush();
+    expect(now()).toContain("Dentist");
+    const rows = [...root.querySelectorAll<HTMLButtonElement>(".rd-day-row")];
+    expect(rows.map((r) => r.title)).toEqual(["Open in Schedule", "Open Requests"]);
+    const said = voice.said.length;
+    await act(async () => { rows[0]?.click(); }); await flush();
+    expect(h.opened).toEqual([{ app: "dev.mini.schedule", view: "main", slot: "pane", params: { eventId: "e1", day: "2026-12-24" } }]);
+    // It is a way to the thing, not a jump in the reading.
+    expect(voice.said).toHaveLength(said);
+    expect(button("Keep this")).toBeUndefined();
+    await click("Pause"); await click("Close");
+    expect([...h.kv.values()].map((v) => JSON.stringify(v)).join()).not.toContain("Dentist");
+    expect(root.textContent).not.toContain("Go on listening");
+  });
+
+  it("shows the day where nothing can speak, and says so when no app here knows about it", async () => {
+    hasTts = false; h.actions = DAY; await mount({}, on); await press();
+    expect(root.querySelectorAll(".rd-day-row")).toHaveLength(2);
+    expect(root.querySelector(".rd-novoice")).not.toBeNull();
+    await click("Close"); h.actions = []; await press();
+    expect(root.textContent).toContain("None of them is here yet.");
   });
 });
 

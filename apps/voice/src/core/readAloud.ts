@@ -30,6 +30,8 @@ export interface ToRead {
   back?: Back;
   /** A web page: only its title and the passage the sender had are here, never the page. */
   page?: { url: string; host: string; excerpt: boolean };
+  /** Today's rundown (myDay.ts): one sentence for each line, and never kept on this device. */
+  day?: readonly import("./myDay").DayLine[];
 }
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
