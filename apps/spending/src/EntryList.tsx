@@ -67,13 +67,14 @@ export function EntryList({ desk, entries, newest, plainCategory }: {
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul role="list">
               {rows.map((e) => {
-                const about = [e.what && !plainCategory ? e.category : "", e.moneyBack ? "money back" : "", e.note ?? "", e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(" · ");
+                const category = e.what && !plainCategory ? e.category : "", rest = [e.moneyBack ? "money back" : "", e.note ?? "", e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(" · ");
+                const about = [category, rest].filter(Boolean).join(" · ");
                 const amount = money.say(minorOf(e.amount, money)), said = [nameOf(e), e.moneyBack ? `${amount} money back` : amount, e.what && !plainCategory ? e.category : "", e.note, e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(", ");
                 return (
                   <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
                     <ListRow tabIndex={e.id === stop ? 0 : -1} aria-label={said} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)}
                       tip={about ? `${nameOf(e)}, ${about}` : nameOf(e)}
-                      title={<>{nameOf(e)}{about && <span class="row-about"> {about}</span>}</>}
+                      title={<span class="row-line"><span class="row-name">{nameOf(e)}</span>{category && <span class="row-about"> {category}</span>}{rest && <span class="row-about row-rest">{category ? " · " : " "}{rest}</span>}</span>}
                       trail={<span class="num row-amount"><RollingTally key={decimals} value={money.column(signedOf(e, money), decimals)} /></span>}
                       actions={
                         <button type="button" class="ib mini-ib" aria-label={`More for ${nameOf(e)}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}

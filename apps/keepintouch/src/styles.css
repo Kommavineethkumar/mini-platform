@@ -43,10 +43,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-card .mini-lr-main, .kt-card button.mini-lr { padding-block: var(--sp-2); }
 /* The words of the button stand under the heading, not a step in from it. */
 .kt-more { margin-top: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-2)); }
-/* Under "Say hello" the button is what people come for, so it never waits for a hover; in the long list it does. */
+/* "Talked today" is what people come for, so it never waits for a hover: a list without it did not say what to press. */
 .kt-card .mini-lr-actions { gap: var(--sp-1); }
-.kt-deleted .mini-lr-actions, .kt-lines .mini-lr-actions { opacity: 1; }
-.kt-card > li:not([data-quiet]) .mini-lr-actions { opacity: 1; }
+:is(.kt-deleted, .kt-lines, .kt-card) .mini-lr-actions { opacity: 1; }
 .kt-did { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
 /* In a narrow pane the name gets the whole width: the button goes under it, and in the long list into the "More" menu. */
 @container kt (max-width: 27em) {

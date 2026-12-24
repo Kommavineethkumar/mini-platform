@@ -2,7 +2,7 @@
 
 "When this happens, do this", set once by a team. *When a task is finished, add a task "Check it" for Priya, due the next day.* A rule belongs to one workspace or project. Routines (`docs/CONTRACT.md`) are a person's own and run on a clock or an event; a rule is the team's and follows its work.
 
-Where to find them: **Here now** › **More** › **Team rules…**, the command bar, and **What your team can do**. They are not offered to somebody who is alone in a place.
+Where to find them: **Here now** › **More** › **Team rules…**, the command bar, **What your team can do**, and the Board's **More** menu. On the Board, what a rule wrote or added says **via a team rule**: press it to see what rules did. They are not offered to somebody who is alone in a place.
 
 ## What a rule says
 

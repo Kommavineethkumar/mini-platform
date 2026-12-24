@@ -2,7 +2,7 @@
 // from an empty Editor. All of it is drawn from desk.ts. Names from teammates went through `plain` and are only ever drawn as text.
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Icon, MenuItem, Popover, PresenceStack } from "@mini/kit";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import type { Bar, Desk, Snap } from "./desk";
 import { peopleWords } from "./model";
 
