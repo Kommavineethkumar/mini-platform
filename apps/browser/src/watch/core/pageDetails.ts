@@ -1,22 +1,28 @@
 // "When a time, gate or status changes": the details that a flight, a train, a venue or an appointment hangs on. "Any change" leaves out
 // just these, because on most pages a new time or two short words are nothing. Here a line counts when it holds a time or says where or
 // how things stand, and it is compared with the same line before: the one with the same words around the value, or under the same label.
-// Pure. Times are found in any language; the words for a gate or a status are English.
+// Pure. Times are found in any language; the words for a gate or a status are in those of core/timeWords.ts.
+import { foldLetters } from "../../core/letters";
+import { CLOCK_ELSE, MOMENT_ELSE, PASSING_ELSE, PLACE_ELSE, STATE_ELSE, STATUS_ELSE, WRITTEN_ELSE } from "../../core/timeWords";
 import { cut } from "./page";
 import { type Diff, QUOTE_MAX, same } from "./rule";
 
 /** One detail, before and now. Empty: it was not there. */
 export interface Detail { was: string; now: string }
 
-const TIME = "\\d{1,2}[:.h][0-5]\\d(?!\\d|[.:]\\d)(?:\\s*[ap]\\.?m\\b\\.?)?|\\d{1,2}\\s*[ap]\\.?m\\b\\.?";
+/** The lists as `same` leaves a line: every reader below is given one like that. */
+function folded(words: string): string { return foldLetters(words); }
+const TIME = "\\d{1,2}[:.h][0-5]\\d(?!\\d|[.:]\\d)(?:\\s*[ap]\\.?m\\b\\.?)?|\\d{1,2}\\s*[ap]\\.?m\\b\\.?|\\d{1,2}\\s*h(?![\\p{L}\\p{N}])|\\d{1,2}\\s*(?:" + folded(CLOCK_ELSE.replace("heures?|horas?|", "")) + ")(?![\\p{L}\\p{M}])";
 const PLACE = "gate|terminal|platform|track|stand|pier|belt|carousel|baggage(?: claim| reclaim)?|check[- ]?in(?: desks?)?|hall|room";
 const MOMENT = "depart(?:s|ure|ing)?|leaves|leaving|arriv(?:es|als?|ing)|boarding|doors?|opens?|opening(?: hours| times)?|clos(?:es|ing)|starts?|ends?|last entry|check[- ]?out|hours|scheduled|estimated|expected|actual";
 const STATE = "on[- ]time|delay(?:ed)?|cancell?ed|diverted|departed|landed|arrived|in (?:the )?air|en[- ]route|final call|last call|gate closed|now boarding|boarding|postponed|rescheduled|moved|sold out|closed|open|confirmed";
-const word = (s: string, flags = "i") => new RegExp(`(?<![\\p{L}\\p{N}])(?:${s})(?![\\p{L}\\p{N}])`, `${flags}u`);
-const HAS_TIME = new RegExp(`(?<![\\d.:])(?:${TIME})`, "iu"), HAS_PLACE = word(PLACE), HAS_MOMENT = word(MOMENT), HAS_STATE = word(STATE), LABEL = word(`${PLACE}|${MOMENT}|status|remarks?`);
-const ALL_TIMES = new RegExp(`(?<![\\d.:])(?:${TIME})`, "giu"), ALL_STATES = word(STATE, "gi");
+const word = (s: string, flags = "i") => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${s})(?![\\p{L}\\p{M}\\p{N}])`, `${flags}u`);
+const HAS_TIME = new RegExp(`(?<![\\d.:])(?:${TIME})`, "iu"), PLACES = `${PLACE}|${folded(PLACE_ELSE)}`, MOMENTS = `${MOMENT}|${folded(MOMENT_ELSE)}`, STATES = `${STATE}|${folded(STATE_ELSE)}`;
+const HAS_PLACE = word(PLACES), HAS_MOMENT = word(MOMENTS), HAS_STATE = word(STATES), LABEL = word(`${PLACES}|${MOMENTS}|status|remarks?|${folded(STATUS_ELSE)}`);
+const ALL_TIMES = new RegExp(`(?<![\\d.:])(?:${TIME})`, "giu"), ALL_STATES = word(STATES, "gi");
 /** A clock, a countdown, or when the page or a comment was written: another one at every look. */
 const PASSING = /\b(?:updated?|refresh(?:ed|es)?|checked|posted|published|edited|written|ago|as of|(?:local|current) time|right now|countdown|remaining|elapsed|time (?:left|now)|aktualisiert|stand:|mis à jour|actualizado|aggiornato|bijgewerkt)\b|\bin \d+\s*(?:d|h|m|days?|hours?|hrs?|min(?:ute)?s?)\b/i;
+const PASSING_WORDS = word(`${folded(PASSING_ELSE)}|${folded(WRITTEN_ELSE)}`), passing = (s: string): boolean => PASSING.test(s) || PASSING_WORDS.test(s);
 const LINE_MAX = 160, VALUE_WORDS = 5, DETAILS_MAX = 6;
 
 const words = (s: string): number => s.split(/\s+/).filter(Boolean).length;
@@ -31,17 +37,19 @@ function rowsOf(lines: readonly string[]): Row[] {
   const out: Row[] = [], seen = new Map<string, number>();
   const put = (key: string, text: string, says: boolean): void => { const n = seen.get(key) ?? 0; seen.set(key, n + 1); out.push({ key: `${key}#${n}`, text, says }); };
   lines.forEach((line, i) => {
-    if (line.length > LINE_MAX || PASSING.test(line)) return;
-    const label = lines[i - 1] ?? "";
+    if (line.length > LINE_MAX) return;
+    const s = same(line);
+    if (passing(line) || passing(s)) return;
+    const label = lines[i - 1] ?? "", l = same(label.slice(0, LINE_MAX));
     // "Gate" and under it "B12". The label keeps its key when the value changes to anything else.
-    if (isValue(line) && isLabel(label) && !PASSING.test(label) && !isLabel(line)) { put(`${same(label)}:`, `${label.replace(/\s*:$/, "")} ${line}`, true); return; }
-    const time = HAS_TIME.test(line), place = HAS_PLACE.test(line) && /\d/.test(line), state = HAS_STATE.test(line);
+    if (isValue(line) && isLabel(l) && !passing(l) && !isLabel(s)) { put(`${l}:`, `${label.replace(/\s*:$/, "")} ${line}`, true); return; }
+    const time = HAS_TIME.test(s), place = HAS_PLACE.test(s) && /\d/.test(s), state = HAS_STATE.test(s);
     if (!time && !place && !state) return;
     // Everything that can change is taken out of the key, so "Departs 10:15" is found again as "Departs 11:05".
-    const key = same(line).replace(ALL_TIMES, "#").replace(ALL_STATES, "#").replace(/(?<![\p{L}\p{N}])(?=[\p{L}\d]{0,5}\d)[\p{L}\d]{1,5}(?![\p{L}\p{N}])/gu, "#").replace(/\s+/g, " ").trim();
+    const key = s.replace(ALL_TIMES, "#").replace(ALL_STATES, "#").replace(/(?<![\p{L}\p{M}\p{N}])(?=[\p{L}\d]{0,5}\d)[\p{L}\d]{1,5}(?![\p{L}\p{M}\p{N}])/gu, "#").replace(/\s+/g, " ").trim();
     // A time without a word beside it is a clock as often as not.
     if (!/\p{L}/u.test(key) && !state) return;
-    put(key, line, state && words(line) <= 12 ? true : place || (time && HAS_MOMENT.test(line)));
+    put(key, line, state && words(line) <= 12 ? true : place || (time && HAS_MOMENT.test(s)));
   });
   return out;
 }
