@@ -1,0 +1,6 @@
+/* Labs: how much time is left, in the status pill (left.tsx). */
+.rt-left { position: relative; display: inline-grid; }
+.rt-left > span { grid-area: 1 / 1; }
+.rt-room { visibility: hidden; }
+.rt-line { position: absolute; inset: auto 0 calc(-1 * var(--sp-05) - var(--bw)); height: var(--bw-strong); border-radius: var(--r-pill); overflow: hidden; background: color-mix(in srgb, currentColor 22%, transparent); }
+.rt-line > i { display: block; height: 100%; background: currentColor; transform-origin: left; }
