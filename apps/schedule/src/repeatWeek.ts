@@ -95,7 +95,7 @@ export function planWeek({ stored, from, into, me, allMine, shared, own, now }: 
     const to = addDays(into, daysBetween(from, day));
     const goes = o.private ? own : shared;
     const at = sameClock(o.value, to);
-    const { host: _host, attendees, repeat: _r, every: _e, until: _u, count: _c, skipped: _s, about, live, ...rest } = o.value;
+    const { host: _host, attendees, repeat: _r, every: _e, until: _u, count: _c, skipped: _s, about, plan: _p, live, ...rest } = o.value;
     // Whoever hosted the old one comes along as a guest, as with Duplicate (copyEvent.ts).
     const people = [o.value.host, ...attendees].filter((p, i, all) => !samePerson(p, me) && all.findIndex((q) => q.id === p.id) === i).slice(0, LIMITS.attendees);
     const quiet = goes === "me" || allMine;

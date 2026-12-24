@@ -146,3 +146,13 @@ it("takes its end away when the chat is updated without one", async () => {
   expect(await updateChat(mine, chat.id, parcel(says("Hi")))).not.toHaveProperty("until");
   expect(checkChat(chat.id, { ...chat, until: chat.updatedAt })).toBe("end not allowed");
 });
+
+it("sends no name or note that holds a key", async () => {
+  const mine = await deskOf(amy), key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345";
+  await expect(shareChat(mine, parcel(says("Hi"), { title: `Use ${key}` }))).rejects.toThrow("The name or note looks like it holds a password or key.");
+  await expect(shareChat(mine, parcel(says("Hi"), { note: key }))).rejects.toThrow("holds a password or key");
+  await calm();
+  expect(team.everything()).not.toContain("sk-ant");
+  // What the check itself puts in the place of a key can go.
+  await expect(shareChat(mine, parcel(says("Hi"), { title: "Use [redacted]" }))).resolves.toBeDefined();
+});
