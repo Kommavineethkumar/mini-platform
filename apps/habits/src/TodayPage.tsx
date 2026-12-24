@@ -7,15 +7,19 @@ import { type OnDay, WeekStrip } from "./DayMarks";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
 import { Counted } from "./motion";
 import { type OnTick, Tick } from "./Tick";
+import { type Group, noteWith } from "./together";
+import { TogetherList } from "./TogetherView";
 import type { Lists } from "./useHabits";
+import type { Together } from "./useTogether";
 
 /** What is not due today folds away, unless there is nothing else. */
 export const restShows = (open: boolean, due: readonly HabitView[]): boolean => open || !due.length;
 
-interface RowsProps { habits: HabitView[]; label: string; onTick: OnTick; onDay: OnDay; onCommand: OnCommand; onOpen: (h: HabitView) => void }
+interface RowsProps { habits: HabitView[]; label: string; today: number; together?: Together; onTick: OnTick; onDay: OnDay; onCommand: OnCommand; onOpen: (h: HabitView) => void }
 
 /** `folded`: the rows are not on screen, so nothing travels to them (App.tsx moves the rows). */
-function Rows({ habits, label, folded, onTick, onDay, onCommand, onOpen }: RowsProps & { folded?: boolean }) {
+function Rows({ habits, label, folded, today, together, onTick, onDay, onCommand, onOpen }: RowsProps & { folded?: boolean }) {
+  const withOthers = (h: HabitView) => { const group = together?.of.get(h.id)?.group, note = group && noteWith(group, today); return note ? <> · {note}</> : null; };
   return (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
     <ul class="rows" role="list" aria-label={label}>
@@ -23,11 +27,11 @@ function Rows({ habits, label, folded, onTick, onDay, onCommand, onOpen }: RowsP
         <li key={h.id} class="habit" data-habit={h.id} data-flip-key={folded ? undefined : h.id} data-state={h.today.state}>
           <button type="button" class="habit-open" onClick={() => onOpen(h)} title={`Open ${h.name}`}>
             <span class="habit-name">{h.name}</span><span class="sr-only">, </span>
-            <span class="habit-note num"><Counted text={h.note} /></span>
+            <span class="habit-note num"><Counted text={h.note} />{withOthers(h)}</span>
           </button>
           <WeekStrip habit={h} onDay={onDay} />
           {h.status === "active" ? <Tick habit={h} onTick={onTick} /> : <span class="tick-box" />}
-          <HabitMenu habit={h} onCommand={onCommand} up={i > 0} down={i < habits.length - 1} />
+          <HabitMenu habit={h} onCommand={onCommand} up={i > 0} down={i < habits.length - 1} together={together?.of.has(h.id) ? "is" : together?.mayKeep ? "can" : undefined} />
         </li>
       ))}
     </ul>
@@ -55,12 +59,12 @@ function Starters({ taken, first, onAdd }: { taken: readonly HabitView[]; first:
   );
 }
 
-export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter, reminding, onSkipRest, onStopped, onRemind, ...rows }: Omit<RowsProps, "habits" | "label"> & {
-  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void;
+export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter, reminding, onSkipRest, onStopped, onRemind, onKeep, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
+  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void;
 }) {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   if (!lists) return <Waiting class="loading" aria-hidden="true"><Skeleton width="40%" height={20} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</Waiting>;
-  const { habits, stopped } = lists, today = parseDate(lists.date) ?? 0;
+  const { habits, stopped } = lists, today = parseDate(lists.date) ?? 0, rows = { ...shared, today };
   const due = habits.filter((h) => h.today.due), rest = habits.filter((h) => !h.today.due);
   const left = due.filter(isLeft);
   const pick = (then: () => void) => () => { setMore(null); then(); };
@@ -99,6 +103,7 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
           )}
         </>
       )}
+      {shared.together && <TogetherList together={shared.together} onKeep={onKeep} />}
       {(starting || habits.length === 0) && <Starters taken={[...habits, ...stopped]} first={habits.length === 0} onAdd={onStarter} />}
     </>
   );

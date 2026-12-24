@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Remembers when you last did the things that come round again, and says what is due.",
+  "description": "Remembers when you last did the things that come round again, and says what is due. In a team, share chores and take turns.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",

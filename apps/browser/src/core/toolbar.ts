@@ -23,6 +23,8 @@ export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
+export const SITE_SEARCH_ITEM = "menu:siteSearch";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
 export const PLACE_ITEM = "pinPlace";
 
@@ -71,6 +73,8 @@ export interface ToolbarInput {
   markPage?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
+  siteSearch?: string;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
@@ -241,6 +245,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web && !i.standalone && i.markPage) m.push(MENU_MARK_PAGE);
   if (i.web && i.tables) m.push(MENU_TABLES);
+  if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) m.push(entry);
   }
@@ -320,6 +325,7 @@ export function suggestionRows(text: string, rows: readonly Suggestion[], notes?
     const note = notes?.get(i);
     if (note) out.note = note;
     if (enter && r === enter) out.enter = true;
+    if (r.site) out.scope = { ...r.site };
     return out;
   });
 }
