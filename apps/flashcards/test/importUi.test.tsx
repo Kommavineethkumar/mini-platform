@@ -7,13 +7,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const h = vi.hoisted(() => ({ host: null as unknown as TestHost, fail: 0, calls: 0 }));
+const h = vi.hoisted(() => ({ host: null as unknown as TestHost, fail: 0, calls: 0, handled: {} as Record<string, (input: unknown) => unknown> }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
     if (action === "flashcards.import.v1" && ++h.calls === h.fail) throw new Error("Mini is not answering.");
     return JSON.parse(JSON.stringify(await h.host.run(worker, action, input, { actor: { kind: "app", appId: "dev.mini.flashcards" } })));
   };
-  return { mini: { call, typed: () => ({ call }), on: () => () => undefined, onViewParams: () => () => undefined, settings: {}, ui: { setTitle: () => undefined } } };
+  return { mini: { handle: (name: string, fn: (input: unknown) => unknown) => { h.handled[name] = fn; return () => { delete h.handled[name]; }; }, call, typed: () => ({ call }), on: () => () => undefined, onViewParams: () => () => undefined, settings: {}, ui: { setTitle: () => undefined } } };
 });
 import { App } from "../src/App";
 
@@ -45,6 +45,8 @@ const give = async (name: string, text: BlobPart) => {
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
 };
 const choose = async (name: string, value: string) => { const e = find<HTMLSelectElement>(name); await act(async () => { e.value = value; e.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
+/** A file handed over by Mini's "Bring something in". */
+const bring = async (name: string, body: BlobPart, id = "1") => { let said: unknown; await act(async () => { said = h.handled["file.bring"]?.({ id, file: new File([body], name) }); }); await settle(); return said; };
 const text = () => document.body.textContent ?? "";
 const decks = async () => (await h.host.run<{ decks: { name: string; cards: number }[] }>(worker, "flashcards.decks.list.v1", {})).decks.map((d) => [d.name, d.cards]);
 const importing = async () => { await press("More"); await press("Import"); };
@@ -120,4 +122,12 @@ it("exports all decks or one, and reads its own file back", async () => {
   await press(/^Spanish/); await press("More"); await press("Export"); await press("For Anki"); await press("Save 1 card");
   expect(names[1]).toBe("Spanish 2026-12-24.txt");
   expect(await saved[1]?.text()).toContain("el pan\tbread\tSpanish\n");
+});
+it("shows a file brought in from Mini in the same window, adds nothing by itself, and refuses while something else is open", async () => {
+  expect(await bring("set.txt", "el sol\tthe sun\nla luna\tthe moon\n")).toEqual({ taken: true });
+  expect(text()).toContain("2 cards to add");
+  expect(await decks()).toEqual([["Spanish", 1]]);
+  await press("Cancel");
+  await press("More"); await press("Export");
+  expect(await bring("set.txt", "a\tb\n", "2")).toEqual({ taken: false, why: "Finish or close what is open in Flashcards first." });
 });

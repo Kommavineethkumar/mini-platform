@@ -59,7 +59,9 @@ import { tellBookmarked } from "../tellRoutines";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { closedGroupRows, closedToday } from "../core/closed";
 import { groupNameLine } from "../core/sidebar";
-import { BookmarksPage, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { useBrought } from "@mini/bring/brought";
+import { BookmarksPage, broughtBookmarks, HistoryPage, StartPage, type StartSearchDraft } from "./Pages";
 import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
@@ -439,6 +441,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const [moreAll, setMoreAll] = useState(false);
   const moreRevealed = useRef<HTMLSpanElement>(null);
   const focusMoreRevealed = useRef(false);
+  useBrought((take) => onBroughtFiles(mini, take), ([first]) => { if (first) { broughtBookmarks.value = first.file; void openInternal("bookmarks").catch(toastErr); } });
   useEffect(() => { if (menu?.kind !== "more") setMoreAll(false); }, [menu?.kind]);
   useLayoutEffect(() => {
     if (!moreAll || !focusMoreRevealed.current) return;

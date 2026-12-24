@@ -211,6 +211,8 @@ export const labFledge = signal(false);
 export const labWidgetGlance = signal(false);
 /** Today across your workspaces (labs.acrossDay): the home page shows the rest of today in every workspace on one line of hours (state/acrossDayStore.ts). Off: nothing is read. */
 export const labAcrossDay = signal(false);
+/** Keep things on Home (labs.keptOnHome): the person's own list on the home page, from any app and workspace (state/homeKeptStore.ts). Off: it is hidden, and what is kept stays kept. */
+export const labKeptOnHome = signal(false);
 /** Keep a widget on screen (labs.keepwidget): a widget's menu floats its card over whatever app is open (state/keptWidgets.ts, frame/KeptWidgets.tsx). Off: no menu offers it and no card shows; the ones kept wait in the setting. */
 export const labKeepWidget = signal(false);
 
