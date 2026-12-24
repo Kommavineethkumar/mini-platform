@@ -1217,6 +1217,7 @@ describe("Notes for a view-only role", () => {
       const asha = await teammate();
       await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Beta", false, 2) }, { op: "set", id: "n_b", value: note("n_b", "Alpha", false, 1) }]);
       const sent = net.log.length;
+      mocks.state.context = { ...mocks.state.context, org: "org_1" };
       const c = await mount(teamScope(role));
       expect(host.querySelector(".collab-pill")?.textContent).toContain("View only");
       expect(host.querySelector('[role="note"]')?.textContent).toContain("View only. You can still arrange your own view.");
@@ -1234,6 +1235,8 @@ describe("Notes for a view-only role", () => {
       await click(moreRow("More…"));
       expect(moreRow("Copy as Markdown")).toBeTruthy();
       expect(moreRow("Make flashcards")).toBeTruthy();
+      // The Portal takes a page from somebody who may only read here, and none from a guest.
+      expect(!!moreRow("Publish to your organisation…")).toBe(role === "viewer");
       expect(moreRow("Delete note")).toBeUndefined();
       expect(moreRow("Change kind…")).toBeUndefined();
       await click(more());

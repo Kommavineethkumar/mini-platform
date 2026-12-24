@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Banner, Button, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
+import { Banner, Button, inProjectFirst, inProjectLabel, mayShareHere, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
 import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./addWork";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, scopeName, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
@@ -289,8 +289,8 @@ export function App() {
   const deniedAt = useRef(0);
   const rs = useCollabRoom<Note, NotesArrangement, NotesRoom>(room);
   const team = !!scope && scope.kind !== "personal" && !own;
-  /** The organisation a note here can be published to (orgPage.ts): a team workspace's own. A personal workspace has none. */
-  const publishOrg = team || personalCopy ? ctx?.org : undefined;
+  /** The organisation a note here can be published to (orgPage.ts): a team workspace's own. A personal workspace has none, and the Portal takes none from a guest. */
+  const publishOrg = (team || personalCopy) && mayShareHere(mini) ? ctx?.org : undefined;
   const [publishing, setPublishing] = useState<PublishTarget | null>(null);
   const readOnly = team && !personalCopy && (room ? rs.readOnly : !scope.capabilities.canWrite);
   const readOnlyRef = useRef(readOnly); readOnlyRef.current = readOnly;
