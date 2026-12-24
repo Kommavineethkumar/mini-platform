@@ -611,7 +611,7 @@
       ]
     },
     "launcher": {
-      "description": "Commands this package adds to Mini's launcher (developer/launcher.md).",
+      "description": "Commands this package adds to Mini's launcher, and how the launcher finds its things (developer/launcher.md).",
       "properties": {
         "commands": {
           "items": {
@@ -726,6 +726,19 @@
           },
           "maxItems": 20,
           "type": "array"
+        },
+        "search": {
+          "description": "Lets a person find your things by typing in the launcher.",
+          "properties": {
+            "action": {
+              "description": "One of the package's own actions, with sideEffect none. It answers a list screen whose rows open your views.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
         }
       },
       "type": "object"

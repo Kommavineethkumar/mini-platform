@@ -29,6 +29,16 @@ pub const LAUNCHER_MODES: &[&str] = &["run", "screen", "open"];
 pub struct LauncherBlock {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<LauncherCommand>,
+    /// Lets a person find this package's things by typing in the launcher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<LauncherSearch>,
+}
+
+/// `launcher.search`: the own action (side effect none) the launcher asks while a person types.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherSearch {
+    pub action: String,
 }
 
 /// One row of the launcher.
@@ -152,6 +162,20 @@ impl Manifest {
                 }
             }
         }
+        self.validate_launcher_search(block)
+    }
+
+    fn validate_launcher_search(&self, block: &LauncherBlock) -> MiniResult<()> {
+        let Some(id) = block.search.as_ref().map(|s| &s.action) else { return Ok(()) };
+        let Some(a) = self.action(id) else {
+            return Err(MiniError::invalid(format!("launcher.search.action names `{id}`, which is not one of this package's actions")));
+        };
+        if a.side_effect != SideEffect::None {
+            return Err(MiniError::invalid(format!("launcher.search.action `{id}` is asked while a person types, so its sideEffect must be none")));
+        }
+        if self.views.is_empty() {
+            return Err(MiniError::invalid("launcher.search needs a view that opens what it finds"));
+        }
         Ok(())
     }
 
@@ -207,8 +231,10 @@ impl Manifest {
 pub fn launcher_schema() -> Value {
     json!({
         "type": "object",
-        "description": "Commands this package adds to Mini's launcher (developer/launcher.md).",
-        "properties": { "commands": { "type": "array", "maxItems": LAUNCHER_COMMANDS_MAX, "items": {
+        "description": "Commands this package adds to Mini's launcher, and how the launcher finds its things (developer/launcher.md).",
+        "properties": { "search": { "type": "object", "required": ["action"], "description": "Lets a person find your things by typing in the launcher.", "properties": {
+            "action": { "type": "string", "description": "One of the package's own actions, with sideEffect none. It answers a list screen whose rows open your views." }
+        } }, "commands": { "type": "array", "maxItems": LAUNCHER_COMMANDS_MAX, "items": {
             "type": "object", "required": ["id", "title", "mode"],
             "properties": {
                 "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$" },
