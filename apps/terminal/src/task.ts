@@ -26,19 +26,20 @@ type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 const extra = (o: Record<string, unknown>, known: readonly string[]) => { const x = Object.keys(o).filter((k) => !known.includes(k)); return x.length ? `Unknown input: ${x.join(", ")}.` : null; };
 const record = (raw: unknown): Record<string, unknown> | null => (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null);
 
-export function parseTask(raw: unknown): Parsed<{ command: string; cwd?: string; sessionId?: string; onlyThere: boolean }> {
+export function parseTask(raw: unknown): Parsed<{ command: string; cwd?: string; sessionId?: string; earlier?: string; onlyThere: boolean }> {
   const o = record(raw);
   if (!o) return { ok: false, error: "Input must be an object with a command." };
-  const no = extra(o, ["command", "cwd", "sessionId", "onlyThere"]);
+  const no = extra(o, ["command", "cwd", "sessionId", "earlier", "onlyThere"]);
   if (no) return { ok: false, error: no };
   if (typeof o.command !== "string" || !o.command.trim()) return { ok: false, error: "command must be a non-empty string." };
   if (hasControl(o.command)) return { ok: false, error: "command must be a single line of plain text, without newlines or control characters." };
   if (o.command.length > MAX_INPUT_CHARS) return { ok: false, error: `command is too long (at most ${MAX_INPUT_CHARS} characters).` };
   if (o.cwd !== undefined && (typeof o.cwd !== "string" || !o.cwd || o.cwd.length > 4096 || hasControl(o.cwd))) return { ok: false, error: "cwd must be a folder's path." };
   if (o.sessionId !== undefined && (typeof o.sessionId !== "string" || o.sessionId.length > MAX_SESSION_ID_CHARS)) return { ok: false, error: "sessionId must be a session id from an earlier terminal.task.run.v1." };
+  if (o.earlier !== undefined && (typeof o.earlier !== "string" || !o.earlier.trim() || o.earlier.length > MAX_INPUT_CHARS || !o.sessionId)) return { ok: false, error: "earlier must be the command that session ran, given with its sessionId." };
   if (o.onlyThere !== undefined && typeof o.onlyThere !== "boolean") return { ok: false, error: "onlyThere must be true or false." };
   if (o.onlyThere === true && !o.sessionId) return { ok: false, error: "onlyThere needs the sessionId it is about." };
-  return { ok: true, value: { onlyThere: o.onlyThere === true, command: o.command.trim(), ...(typeof o.cwd === "string" ? { cwd: o.cwd } : {}), ...(o.sessionId ? { sessionId: o.sessionId as string } : {}) } };
+  return { ok: true, value: { onlyThere: o.onlyThere === true, command: o.command.trim(), ...(typeof o.cwd === "string" ? { cwd: o.cwd } : {}), ...(o.sessionId ? { sessionId: o.sessionId as string } : {}), ...(o.earlier ? { earlier: o.earlier as string } : {}) } };
 }
 
 export function parseFollow(raw: unknown): Parsed<{ sessionId: string; mark: string; waitSeconds: number }> {

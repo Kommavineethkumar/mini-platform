@@ -144,7 +144,7 @@ function own(state: EditorState): readonly Placed[] {
 /** A press on a marked number opens what was said there: on a touch screen nothing can be pointed at. */
 const margin = ViewPlugin.define((view) => {
   const press = (e: MouseEvent) => {
-    if (!(e.target instanceof Element) || !e.target.closest(".cm-run-line")) return;
+    if (!(e.target instanceof Element) || !e.target.closest(".cm-run-line") || e.target.closest(".cm-run-mark")) return;
     const line = view.lineBlockAtHeight(e.clientY - view.documentTop), p = shown(view.state)?.list.find((x) => x.from >= line.from && x.from <= line.to);
     if (p) openRunError(view, p.error.id);
   };

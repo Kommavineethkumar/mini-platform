@@ -763,7 +763,7 @@
       "key": "labsRun",
       "type": "boolean",
       "title": "Labs: Run and fix",
-      "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. It runs in Terminal, in a tab named after it. When it fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Labs.",
+      "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. A small mark beside the number of a test, a group of tests or a script runs only that: rest on it to see its command, press to run it, and it says whether it passed or failed until you edit that part. ⌘F9 or Ctrl+F9 runs the test the cursor is in. Everything runs in Terminal, in a tab named after it. When something fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
