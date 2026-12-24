@@ -86,15 +86,21 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     return () => { for (const off of offs) off(); };
   }, [room]);
 
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
   async function run<R>(work: (r: NonNullable<typeof room>) => Promise<R>): Promise<R> {
     if (!room || !can) throw problem(viewOnly ? VIEW_ONLY : "The team's list can't be changed just now. Try again when you are back online.", "conflict");
     awaited.current++;
-    try { return await work(room); } catch (e) { throw why(e); } finally { awaited.current--; }
+    // One after the other: what is on the page may still wait for its own answer, and the next change goes over that one.
+    const mine = turn.current.then(() => work(room));
+    turn.current = mine.catch(() => {});
+    try { return await mine; } catch (e) { throw why(e); } finally { awaited.current--; }
   }
+  /** The number of the version the person saw: a change of their own that has been answered since has another one than the page was drawn with. */
+  const seqOf = (r: NonNullable<typeof room>, row: Pick<Row, "key" | "seq" | "sub">): number => { const e = r.get(row.key); return e?.value.kind === "sub" && sameSub(e.value, row.sub) ? e.seq : row.seq; };
   /** Writes the subscription over the version the person saw, and says how to put that one back. */
   const put = (row: Pick<Row, "key" | "seq" | "sub">, next: Sub): Promise<Back> => run(async (r) => {
     if (sameSub(row.sub, next)) return async () => {};
-    const { seq } = await r.update(row.key, next, { ifSeq: row.seq });
+    const { seq } = await r.update(row.key, next, { ifSeq: seqOf(r, row) });
     return () => run(async (q) => { await q.update(row.key, row.sub, { ifSeq: seq }); });
   });
 
@@ -116,7 +122,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     resume: (row) => put(row, runsOn(row.sub)),
     lookAfter: (row) => put(row, { ...row.sub, owner: { id: me.id, name: me.name } }),
     stop: (row) => run(async (r) => {
-      await r.remove(row.key, { ifSeq: row.seq });
+      await r.remove(row.key, { ifSeq: seqOf(r, row) });
       return () => run(async (q) => { await q.update(row.key, row.sub, { ifSeq: q.get(row.key)?.seq ?? 0 }); });
     }),
     use: (row, uses) => run(async (r) => { const id = useKey(row.key, me.id); if (uses === undefined) await r.remove(id); else await r.update(id, { kind: "use", name: me.name, uses }); }),

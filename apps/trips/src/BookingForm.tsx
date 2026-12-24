@@ -1,5 +1,5 @@
 // Adding and changing a booking, and filling the same form from the text of a confirmation mail.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, Select, TextArea, TimeField } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, Select, TextArea, TimeField } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { BOOKING_TYPES, type BookingType } from "./core";
 import { useSaving } from "./parts";
@@ -9,7 +9,7 @@ import type { TripRow } from "./core";
 import type { BookingOut } from "./worker";
 
 const TEXT_FIELDS = ["title", "from", "fromTime", "to", "toTime", "code", "place", "phone", "note"] as const;
-export type BookingValues = Record<(typeof TEXT_FIELDS)[number], string> & { type: BookingType };
+export type BookingValues = Record<(typeof TEXT_FIELDS)[number], string> & { type: BookingType; /** On a shared trip: the code and phone number stay with the person. */ onlyMe?: boolean };
 const TITLES: Record<BookingType, string> = { flight: "Flight to Pisa", train: "Train to Florence", bus: "Airport bus", car: "Rental car", stay: "Hotel Giotto", ticket: "Uffizi Gallery", other: "Table for two" };
 /** What a mail is read for, in the words the person is told in. */
 const SOUGHT = [["title", "the title"], ["from", "the day"], ["fromTime", "the time"], ["code", "the booking code"]] as const;
@@ -19,7 +19,9 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
   const [v, setV] = useState<BookingValues>(() => ({ type: given?.type ?? "other", ...(Object.fromEntries(TEXT_FIELDS.map((k) => [k, (given as Partial<BookingValues> | undefined)?.[k] ?? ""])) as Record<(typeof TEXT_FIELDS)[number], string>) }));
   /** Until the person picks a kind, a title like "Hotel Giotto" or "Train to Pisa" picks it. */
   const [chosen, setChosen] = useState(!!given?.type);
-  const { busy, error, save } = useSaving(() => onSave(v));
+  // A code that a teammate shared is not this person's to take away from the others.
+  const askWho = !!trip.shared && (!booking?.addedBy || !(booking.code || booking.phone) || !!booking.onlyYou), [onlyMe, setOnlyMe] = useState(!booking || !(booking.code || booking.phone) || !!booking.onlyYou);
+  const { busy, error, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}) }));
   const set = <K extends keyof BookingValues>(k: K) => (value: BookingValues[K]) => setV((all) => ({ ...all, [k]: value }));
   const words = momentsOf(v.type), missed = found ? SOUGHT.filter(([k]) => !found[k]).map(([, say]) => say) : [];
   return (
@@ -48,6 +50,7 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
           <p class="hint">Leave the day empty when it is the same. Times are local to each place.</p>
         </fieldset>
         <Field label="Booking code" value={v.code} onInput={set("code")} onEnter={save} placeholder="HX7K2P" />
+        {askWho && <Checkbox checked={onlyMe} onChange={setOnlyMe} label="Keep the code and phone number to myself" />}
         <Disclosure title="More details" defaultOpen={!!(v.place || v.phone || v.note)}>
           <div class="tr-form">
             <Field label="Address or place" value={v.place} onInput={set("place")} onEnter={save} placeholder="Via Roma 12, Florence" />
