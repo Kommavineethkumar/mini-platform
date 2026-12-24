@@ -1,5 +1,5 @@
 // An invoice as it is kept, how a stored one is read back, and where it stands. Pure.
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { addDays, isDay } from "./days";
 import { type Discount, type Line, type Sums, sumsOf, type Tax } from "./sums";
 
