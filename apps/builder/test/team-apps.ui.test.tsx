@@ -4,6 +4,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SharedInfo } from "@mini/sdk";
 import type { AppHeader } from "../src/core/app/format";
 import { commit, withApp } from "../src/core/app/history";
 import type { HostModel } from "../src/core/app/model";
@@ -224,6 +225,26 @@ describe("showing an app to the team", () => {
     await until("the new version", () => ben.root.querySelector("iframe")?.getAttribute("srcdoc")?.includes("<h1>Three</h1>"));
     expect(ben.root.querySelector(".bd-team-question")?.textContent).toBe("New in version 3 The title is easier to read");
   });
+  it("hands the app to a teammate in Mini, where Mini can and the team has this version", async () => {
+    let hear: ((i: SharedInfo) => void) | undefined;
+    const team = fakeTeam(), handOver = vi.fn(), shared = { show: vi.fn(), onOpen: () => () => {}, handOver, onInfo: (cb: (i: SharedInfo) => void) => { hear = cb; return () => {}; } };
+    const asha = await builder(team, "ua", "Asha", { shared }), draft = await ashasApp(asha.store);
+    const mine = await openTeamApps(team.person("ua", "Asha")) as TeamApps;
+    await mine.show({ projectId: draft.projectId ?? "", name: "Habits", about: "", number: 2, page: { header, html: page("Two") } });
+    await asha.start(draft);
+    await whatTheySay(asha);
+    expect(asha.button("Ask a teammate to try it", document)).toBeUndefined();
+    await act(async () => { hear?.({ available: true, comments: 0, unread: 0, resolved: false }); });
+    await press(asha.button("Ask a teammate to try it", document));
+    expect(handOver).toHaveBeenCalledTimes(1); expect(dialog()).toBeNull();
+    // A newer version is shown first: what they would open is the old one.
+    await mine.show({ projectId: draft.projectId ?? "", name: "Habits", about: "", number: 1, page: { header, html: page("One") } });
+    await settle();
+    await whatTheySay(asha);
+    expect(asha.button("Show version 2", document)).toBeTruthy();
+    expect(asha.button("Ask a teammate to try it", document)).toBeUndefined();
+    mine.close();
+  });
   it("asks for all comments at once, and says which of them a new version answers", async () => {
     const { team, asha, draft } = await shown();
     await press(asha.button("Show it", document));
@@ -282,6 +303,50 @@ describe("showing an app to the team", () => {
     expect(dialog()?.textContent).toContain("Ben says it looks good.");
     await press(ben.button("Looks good"));
     await until("it to be taken back", () => !ben.root.querySelector(".bd-answers"));
+  });
+  it("asks which of two versions the team prefers, and takes the maker to the one they chose", async () => {
+    const { team, asha } = await shown();
+    const select = () => dialog()?.querySelector("select"), choose = async (i: number) => { const el = select(); if (!el) throw new Error("no list"); await act(async () => { el.value = el.options[i].value; el.dispatchEvent(new Event("change", { bubbles: true })); }); };
+    expect([...(select()?.options ?? [])].map((o) => o.textContent)).toEqual(["Only version 2", "Version 2 or version 1: A habit tracker"]);
+    await press(asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    await choose(1);
+    await press(asha.button("Ask which they prefer", document));
+    await until("the two to be shown", () => asha.button("Close", dialog() ?? document));
+    expect(select()?.selectedIndex).toBe(1);
+    await press(asha.button("Close", dialog() ?? document));
+
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf"));
+    expect(ben.root.querySelector(".bd-team-card-ask")?.textContent).toBe("Which of two versions do you prefer?");
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    const radio = (words: string) => [...ben.root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"], label, button')].find((b) => b.textContent?.trim() === words);
+    await until("both versions", () => radio("Version 1"));
+    expect(ben.root.querySelector(".bd-team-side")?.textContent).toContain("Asha asks Which do you prefer, version 2 or version 1?");
+    expect(ben.button("Looks good")).toBeUndefined();
+    expect(ben.root.querySelector("iframe")?.getAttribute("srcdoc")).toContain("<h1>Two</h1>");
+    await press(radio("Version 1"));
+    expect(ben.root.querySelector("iframe")?.getAttribute("srcdoc")).toContain("<h1>One</h1>");
+    // What is said is said about the version on screen.
+    await type(ben.root.querySelector("textarea"), "Calmer");
+    await press(ben.button("Comment"));
+    await press(ben.button("I prefer version 1"));
+    await until("the pick", () => ben.button("I prefer version 1")?.getAttribute("aria-pressed") === "true");
+    expect(ben.button("I prefer version 2")?.getAttribute("aria-pressed")).toBe("false");
+    expect((await openTeamApps(team.person("ua", "Asha")) as TeamApps).comments([...team.of("team-apps").keys()].find((k) => k.startsWith("app~")) ?? "")).toMatchObject([{ text: "Calmer", number: 1 }]);
+
+    await whatTheySay(asha);
+    expect(dialog()?.querySelector(".bd-answers")?.textContent).toBe("Ben prefers version 1.");
+    await press(asha.button("Go to version 1", document));
+    await until("the first version on screen", () => [...asha.root.querySelectorAll("iframe")].some((f) => f.getAttribute("srcdoc")?.includes("<h1>One</h1>")));
+    await whatTheySay(asha);
+    await press(asha.button("Show version 1", document));
+    await until("one version", () => dialog()?.textContent?.includes("The team has version 1"));
+    await until("the usual question", () => ben.root.textContent?.includes("Version 1 is here."));
+    await press(ben.button("Show it"));
+    await until("the usual answers", () => ben.button("Looks good"));
+    expect(radio("Version 2")).toBeUndefined();
   });
   it("lets a teammate change a copy and suggest it, and the maker try it and use it", async () => {
     const { team, asha, draft } = await shown();

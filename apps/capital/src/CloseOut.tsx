@@ -1,30 +1,43 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Checkbox } from "@mini/kit";
 import type { Row } from "./core";
+import { withSuggestion } from "./day/closing";
+import { HourKnown } from "./day/HourKnown";
+import { useHourSuggestion } from "./day/useDay";
 import { MoreOptions } from "./MoreOptions";
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** The close-out of one hour. Shown with the hour's id as its key, so each hour starts from its own plan and never from what was
- *  written for the last one. */
-export function CloseOut({ hour, energy, setEnergy, onSave, onCancel }: {
-  hour: Row | undefined;
+ *  written for the last one. What the day recorded about the hour is offered under "Actual activity" and put there, after the
+ *  person's own words, only by "Use this". */
+export function CloseOut({ hour, lookedAt, energy, setEnergy, onSave, onCancel }: {
+  hour: Row;
+  /** When Today last looked at the other apps (day/useDay.ts). */
+  lookedAt: number;
   energy: string; setEnergy: (value: string) => void;
   /** `next` is the follow-up, when it goes on the backlog too. */
   onSave: (answers: object, next?: string) => void;
   onCancel: () => void;
 }) {
-  const [activity, setActivity] = useState(text(hour?.intention));
-  const [output, setOutput] = useState(text(hour?.expectedOutput));
+  const [activity, setActivity] = useState(text(hour.intention));
+  const [output, setOutput] = useState(text(hour.expectedOutput));
   const [score, setScore] = useState(3), [focus, setFocus] = useState(3), [interruptions, setInterruptions] = useState(0);
   const [notes, setNotes] = useState(""), [followUp, setFollowUp] = useState(""), [keep, setKeep] = useState(false);
-  // What was planned is most often what was done: it is filled in and selected, so typing replaces it.
-  useEffect(() => { const el = document.getElementById("close-activity"); if (el instanceof HTMLInputElement) { el.focus(); el.select(); } }, []);
-  const name = text(hour?.intention) || "this hour";
-  return <section><h2>Close out</h2>
+  // What was planned is most often what was done: it is filled in, with the cursor after it. It is not selected: the shell shows
+  // its card for selected text, which would cover the form.
+  useEffect(() => { const el = document.getElementById("close-activity"); if (el instanceof HTMLInputElement) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
+  const suggestion = useHourSuggestion(hour, lookedAt), known = activity.includes(suggestion) ? "" : suggestion;
+  const useKnown = () => { setActivity(withSuggestion(activity, known)); document.getElementById("close-activity")?.focus(); };
+  // The whole form in sight when it opens and when its suggestion comes, not only the field that has focus.
+  const form = useRef<HTMLElement>(null), offered = known !== "";
+  useEffect(() => { if (form.current?.contains(document.activeElement)) form.current.scrollIntoView?.({ block: "nearest" }); }, [offered]);
+  const name = text(hour.intention) || "this hour";
+  return <section ref={form}><h2>Close out</h2>
     <form class="close-form" aria-label={`Close out ${name}`} onSubmit={e => { e.preventDefault(); onSave({ actualActivity: activity, output, score, focus, energy, interruptions, notes, followUp }, keep && followUp.trim() ? followUp.trim() : undefined); }}
       onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
-      <label>Actual activity<input id="close-activity" required value={activity} onInput={e => setActivity(e.currentTarget.value)}/></label>
+      <label class="close-activity">Actual activity<input id="close-activity" required value={activity} onInput={e => setActivity(e.currentTarget.value)}/></label>
+      <HourKnown words={known} onUse={useKnown}/>
       <label>Output<input value={output} onInput={e => setOutput(e.currentTarget.value)}/></label>
       <label>Value (1–5)<input type="number" min="1" max="5" value={score} onInput={e => setScore(Number(e.currentTarget.value))}/></label>
       <label>Focus (1–5)<input type="number" min="1" max="5" value={focus} onInput={e => setFocus(Number(e.currentTarget.value))}/></label>

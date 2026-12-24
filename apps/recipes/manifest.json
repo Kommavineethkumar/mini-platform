@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well and add copies of your teammates’.",
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’ and suggest changes to theirs.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {

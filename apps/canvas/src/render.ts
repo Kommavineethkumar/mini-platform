@@ -216,15 +216,15 @@ export { TEXT_SIZE };
 const layouts = new Map<string, string[]>();
 
 /** Lines of a text shape, wrapped to its width. Cached: text is laid out once and drawn every frame. */
-function layout(g: CanvasRenderingContext2D, text: string, width: number): string[] {
-  const key = `${g.font}|${Math.round(width)}|${text}`;
+function layout(g: CanvasRenderingContext2D, text: string, width: number, edge: number): string[] {
+  const key = `${g.font}|${Math.round(width)}|${Math.round(edge)}|${text}`;
   const hit = layouts.get(key);
   if (hit) {
     layouts.delete(key);
     layouts.set(key, hit);
     return hit;
   }
-  const lines = wrapLines(text, width, (t) => g.measureText(t).width);
+  const lines = wrapLines(text, width, (t) => g.measureText(t).width, edge);
   if (layouts.size >= 2000) {
     let drop = Math.max(1, Math.floor(layouts.size * 0.25));
     for (const k of layouts.keys()) {
@@ -312,7 +312,7 @@ export function nameWithin(name: string, width: number, measure: (t: string) => 
 /** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
 function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
   const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = TEXT_SIZE * LINE;
-  const lines = fitLines(layout(g, text, width), box.h, step, width, (t) => cachedTextWidth(g, t));
+  const lines = fitLines(layout(g, text, width, box.w), box.h, step, width, (t) => cachedTextWidth(g, t));
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
   g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
@@ -563,7 +563,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.textBaseline = "top";
     g.save();
     g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
-    layout(g, s.text, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
+    layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
   // While a frame is being named, the field stands where its name is drawn.
