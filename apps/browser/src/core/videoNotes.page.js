@@ -45,11 +45,11 @@
 
   const answer = () => ({ href: String(location.href).slice(0, 4000), title: String(document.title).slice(0, 300), list: list.map(say), pick: pick ? pick.n : -1, away: !list.length && away ? away.src : "", loop: !!(op.key && window[op.key]) });
   const out = { did: null };
-  const v = pick && pick.v, end = pick ? pick.len : 0;
+  const v = pick?.v, end = pick ? pick.len : 0;
   // What is asked for one video is never done to another: an advert can take its place in the same player.
   const same = !!v && (op.n === undefined || (pick.n === op.n && Math.abs(pick.len - op.len) < 2));
   const loop = op.key ? window[op.key] : null;
-  if (loop && (loop.v !== v || Math.abs(num(v && v.duration) - loop.len) >= 2)) loop.stop();
+  if (loop && (loop.v !== v || Math.abs(num(v?.duration) - loop.len) >= 2)) loop.stop();
   else if (loop) loop.until = Date.now() + op.keep;
 
   if (op.do === "unloop") { if (loop) loop.stop(); out.did = true; }
@@ -62,7 +62,7 @@
       v.playbackRate = op.to; out.did = true;
     }
     else if (op.do === "pause") { out.did = !v.paused; v.pause(); }
-    else if (op.do === "play") { const p = v.play(); if (p && p.catch) p.catch(() => {}); out.did = true; }
+    else if (op.do === "play") { const p = v.play(); p?.catch?.(() => {}); out.did = true; }
     else if (op.do === "loop") {
       if (loop && window[op.key]) loop.stop();
       const a = op.a, b = Math.min(op.b, end - 0.3);

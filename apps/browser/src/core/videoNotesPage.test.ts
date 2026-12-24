@@ -14,8 +14,8 @@ function video(x: Fake = {}, doc: Document = document): HTMLVideoElement {
   doc.body.append(v);
   return v;
 }
-// biome-ignore lint/security/noGlobalEval: the script is run as the page would run it
-const run = (op: VideoDo = { do: "read" }, which: Which | null = null) => readSeen((0, eval)(videoScript(op, which, KEY)));
+// The script is run as the page would run it.
+const run = (op: VideoDo = { do: "read" }, which: Which | null = null) => readSeen(new Function(`return ${videoScript(op, which, KEY)}`)());
 const first = { n: 0, len: 420 };
 beforeEach(() => { document.title = "A lesson"; });
 afterEach(() => { run({ do: "unloop" }); document.body.replaceChildren(); vi.useRealTimers(); });

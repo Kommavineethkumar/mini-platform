@@ -142,7 +142,7 @@ function Note({ n, v, here }: { n: VideoNote; v: VideoView; here: boolean }) {
           <div class="vn-row"><Button size="sm" onClick={() => void done(true)}>Save</Button><Button size="sm" kind="ghost" onClick={() => void done(false)}>Cancel</Button></div>
         </>}
         {n.quote && <q>{n.quote}</q>}
-        {picture && <img src={picture} alt="A picture from the video" loading="lazy" />}
+        {picture && <img src={picture} alt={`The video near ${clock(n.at)}`} loading="lazy" />}
       </div>
       {text === null && <div class="vn-acts">
         <IconButton icon="edit" size={13} label={`${n.text ? "Change" : "Add words to"} the note at ${clock(n.at)}`} onClick={() => setText(n.text)} />
