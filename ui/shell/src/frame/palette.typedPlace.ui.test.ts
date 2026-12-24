@@ -113,7 +113,7 @@ describe("one place, typed", () => {
   });
   it("says a place has nothing, and Return then looks everywhere", async () => {
     await open("in chats budget");
-    expect(said()).toBe('Nothing in Chats matches "budget".');
+    expect(said()).toBe('Nothing in Chats matches “budget”.');
     expect(options().map((o) => o.querySelector(".a")?.textContent)).toEqual(["Search everywhere for “budget”"]);
     await key("Enter"); await flush(240);
     expect(chip()).toBeNull();
