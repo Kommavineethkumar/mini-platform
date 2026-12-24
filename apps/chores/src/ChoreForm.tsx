@@ -1,9 +1,8 @@
 // Adding a chore, and changing one. The optional fields wait under "More details", open when one of them is filled in.
 import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
-import { parseRhythm, type ChoreFields, type ChoreRow } from "./core";
+import type { ChoreFields, ChoreRow } from "./core";
 import { addDays, MONTHS, type Unit } from "./days";
-import type { Idea } from "./ideas";
 import { onEnter } from "./parts";
 import { explain } from "./useChores";
 
@@ -11,8 +10,8 @@ export interface FormValues { name: string; rhythm: string; place: string; notes
 type Last = "unknown" | "today" | "date";
 const PLACES_SHOWN = 6;
 
-export function ChoreForm({ row, idea, sub, parts: had, places, today, onSave, onClose }: { row?: ChoreRow; idea?: Idea; /** Who sees it, for a shared one. */ sub?: string; /** Its parts, or "" for none yet. Absent: a chore of one's own, which has none. */ parts?: string; places: readonly string[]; today: string; /** `changed`: only what the person changed, for a chore that others change too. */ onSave: (v: FormValues, changed: ChoreFields & { parts?: string }) => Promise<void>; onClose: () => void }) {
-  const from: Partial<ChoreRow> & { name: string; every: number; unit: Unit } = row ?? (idea ? { ...idea, ...parseRhythm(idea.rhythm) } : { name: "", every: 1, unit: "month" });
+export function ChoreForm({ row, sub, parts: had, places, today, onSave, onClose }: { row?: ChoreRow; /** Who sees it, for a shared one. */ sub?: string; /** Its parts, or "" for none yet. Absent: a chore of one's own, which has none. */ parts?: string; places: readonly string[]; today: string; /** `changed`: only what the person changed, for a chore that others change too. */ onSave: (v: FormValues, changed: ChoreFields & { parts?: string }) => Promise<void>; onClose: () => void }) {
+  const from: Partial<ChoreRow> & { name: string; every: number; unit: Unit } = row ?? { name: "", every: 1, unit: "month" };
   const [name, setName] = useState(from.name);
   const [every, setEvery] = useState<number | null>(from.every);
   const [unit, setUnit] = useState<Unit>(from.unit);

@@ -1708,7 +1708,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Sent with no model: the words wait in the box, and go by themselves once there is one (NoModel.tsx).
   const holdFor = noModels && !modelCheckFailed;
   const { held, hold, drop } = useHeldMessage({ edit: edits.current, ready: s.models.length > 0 && !draftLocked && !s.failedSend, send: () => submitNow() });
-  holdPrefill.current = holdFor ? hold : undefined;
+  holdPrefill.current = holdFor || (!s.modelsLoaded && !modelCheckFailed) ? hold : undefined;
   const submit = (flip = false) => {
     if (!holdFor) { submitNow(flip); return; }
     if (!text.trim() || !draftWritable()) return;

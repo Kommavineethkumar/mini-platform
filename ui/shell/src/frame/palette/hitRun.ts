@@ -6,6 +6,7 @@ import type { ActionInfo } from "@mini/types";
 import { api } from "../../api/client";
 import type { CrossHit } from "../../state/crossSearch";
 import { sidebarEntries } from "../../state/sidebar";
+import { takesBack } from "../../state/launcherUndo";
 import type { SbEntry } from "../../state/sidebarModel";
 import { appById, contexts, failToast, toast } from "../../state/store";
 import { runAction } from "../paneRun";
@@ -38,8 +39,12 @@ export const tabRow = (h: CrossHit): SbEntry => sidebarEntries.peek().find((e) =
 async function closeTab(h: CrossHit): Promise<void> {
   const row = tabRow(h);
   const answer = await sidebarCommand(row, "close");
-  if (answer !== null && !offerCloseUndo(row, answer)) toast(`Closed ${named(h.title)}.`, { icon: "check", private: true });
+  if (answer !== null && !offerCloseUndo(row, answer, takesBack)) toast(`Closed ${named(h.title)}.`, { icon: "check", private: true });
 }
+
+const gone = (): false => { toast("That can no longer be undone from here.", { icon: "warn" }); return false; };
+/** It was taken back, or waits for the person's approval to be. */
+const worked = (status: string | undefined): boolean => status === "ok" || status === "pending";
 
 /** Do it. `asked`: the person's own press in the confirm step ran it; without it an action that asks is not run. */
 export async function runHit(h: CrossHit, d: HitDo, actions: readonly ActionInfo[], asked: boolean): Promise<void> {
@@ -55,12 +60,13 @@ export async function runHit(h: CrossHit, d: HitDo, actions: readonly ActionInfo
     const opts = { asked, viaBar: true };
     const { back, backFrom, said } = d;
     let out: unknown;
+    const takeBack = async (by: ActionInfo, input: Record<string, unknown>, said: string) => worked(await runAction(by, input, { ...opts, said, takesBack: true }));
     const runBack = () => {
       const way = backFrom?.(out), by = way && actions.find((x) => x.id === way.action);
-      if (way && by && !elsewhere(h)) void runAction(by, way.input, { ...opts, said: way.said }); else toast("That can no longer be undone from here.", { icon: "warn" });
+      return way && by && !elsewhere(h) ? takeBack(by, way.input, way.said) : gone();
     };
     // The same place and the same kind of change the person just agreed to, so their press of Undo is the whole question.
-    await runAction(a, input, { ...opts, said: (o) => { out = o; return typeof said === "function" ? said(o) : said; }, ...(backFrom ? { back: runBack } : {}), ...(back ? { back: () => { if (!elsewhere(h)) void runAction(a, back.input, { ...opts, said: back.said }); else toast("That can no longer be undone from here.", { icon: "warn" }); } } : {}) });
+    await runAction(a, input, { ...opts, said: (o) => { out = o; return typeof said === "function" ? said(o) : said; }, ...(backFrom ? { back: runBack } : {}), ...(back ? { back: () => (elsewhere(h) ? gone() : takeBack(a, back.input, back.said)) } : {}) });
   } catch (e) { failToast(e); }
 }
 

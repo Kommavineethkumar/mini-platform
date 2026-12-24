@@ -11,6 +11,7 @@ import { readTyped } from "../core/typed";
 import { type Contact, type Draft, LIMITS, type TypedKind } from "../types";
 import { choose, fixedDraft, type Fixes, kindsFor, type Piece, piecesOf } from "./typedFix";
 import { dayProblem, formOf, type Form, PersonFields, tidyForm } from "./PersonFields";
+import { FIRST_LINE, FirstWords } from "./First";
 import { ListOffer, useList } from "./ListOffer";
 import { Face, NewPhoto, type PagePhotoProps } from "./Photo";
 import { TypedText } from "./TypedText";
@@ -25,7 +26,7 @@ export const hasTyped = (a: Adding): boolean => a.text.trim() !== "" || a.form !
 /** For a text that is no list. */
 const ONE_CARD = `This is too long for one person. Only the first ${LIMITS.about.toLocaleString("en-US")} characters go on the card.`;
 
-export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOpen, onFill, onList, picture, back, note }: {
+export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOpen, onFill, onList, picture, back, note, first }: {
   adding: Adding; onAdding: (a: Adding) => void; people: Contact[]; today: string; tags: string[];
   /** Keeps the card; `from` is where its preview was, so it can travel to its row. Throws the reason when it is refused. */
   onSave: (draft: Draft, from: HTMLElement | null) => Promise<void>;
@@ -38,6 +39,8 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
   back?: ComponentChildren;
   /** Something to answer first, above the box. */
   note?: ComponentChildren;
+  /** Nobody is here yet: the page says what it is for, and `ways` are the other ways to begin. */
+  first?: { ways: ComponentChildren };
 }) {
   const { text, fixes, form, photo } = adding;
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +99,7 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
           {form
             ? <Button kind="ghost" onClick={() => onAdding({ ...adding, form: null })}>Type a line instead</Button>
             : <Button kind="ghost" onClick={() => onAdding({ ...adding, form: formOf(something ? draft : emptyDraft()) })}>Fill in a form instead</Button>}
+          {first && !something && first.ways}
         </div>
       </div>
   );
@@ -105,7 +109,7 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
 
   return (
     <div class="pp-page pp-add" ref={top}>
-      <header class="pp-page-head">{back}<h1>Add someone</h1></header>
+      {first ? <FirstWords /> : <header class="pp-page-head">{back}<h1>Add someone</h1></header>}
       {note}
       {form
         ? <><div class="pp-add-face">{face}{!photo && <span class="pp-quiet">Press the circle to add a photo.</span>}</div><PersonFields form={form} onForm={(f) => onAdding({ ...adding, form: f })} tags={tags} onSave={() => void save()} withAbout /></>
@@ -113,7 +117,7 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
           <div class="pp-add-both">
             <TypedText boxRef={area} value={text} pieces={pieces} lit={lit} maxLength={LIST_TEXT} onSave={() => void save()}
               onInput={(v) => { setError(null); onAdding({ ...adding, text: v, fixes: v.trim() ? fixes : {} }); }}
-              label="Type what you know, or paste an email signature" placeholder="Asha Rao, asha@example.com, 4 May" hint="Put a comma or a new line between things. Nothing is kept until you save." />
+              label="Type what you know, or paste an email signature" placeholder={first ? FIRST_LINE : "Asha Rao, asha@example.com, 4 May"} hint="Put a comma or a new line between things. Nothing is kept until you save." />
             <div class="pp-add-card">
               <div class="pp-paper" ref={paper} data-empty={something ? undefined : ""}>
                 {something

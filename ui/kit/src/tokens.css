@@ -1514,3 +1514,10 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-wa
    Last in the file so no plainer thumb rule follows it (see docs/design/switch-press.md). */
 .mini-switch:not(:disabled):active .thumb { width: 18px; }
 .mini-switch[aria-checked="true"]:not(:disabled):active .thumb { transform: translateX(8px); }
+
+/* A notice with one short action, as an app draws it: the button stands beside the words and level with the close mark, not on a line
+   of its own. Where they do not fit side by side it drops below, as before. The shell draws its own the same way (toastRow.css). */
+.mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tt { flex: 1 1 170px; }
+.mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta { order: 0; width: auto; margin-inline-start: auto; }
+.mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx) { padding-inline-end: calc(var(--hit-sm) + var(--sp-35)); }
+.mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx { position: absolute; inset-block-start: calc(50% - var(--hit-sm) / 2); inset-inline-end: var(--sp-2); }
