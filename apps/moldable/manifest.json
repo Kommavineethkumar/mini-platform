@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples.",
+  "description": "Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples. In a team workspace, write pages together.",
   "icon": "icon.svg",
   "category": "developer",
   "kind": "app",

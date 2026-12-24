@@ -186,6 +186,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
 
     // Vic reads and runs it, and is offered nothing that changes it.
     await vic.row("Launch"); await vic.says("Your access to Studio is view only: you can read and run this page, but not change it.");
+    await until("all three on Vic's page", () => vic.snippets().length === 3 && vic.field(1)?.value === "1 + 1");
     expect(["Add snippet", "New shared page", "Undo"].map((n) => vic.find(n))).toEqual([undefined, undefined, undefined]);
     expect(vic.snippets().map((s) => s.querySelector('[aria-label="More"]'))).toEqual([null, null, null]);
     expect(vic.field(1)?.readOnly).toBe(true);

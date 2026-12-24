@@ -195,7 +195,7 @@
     "permissions": {}
   },
   "dev.mini.moldable": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
