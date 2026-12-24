@@ -29,6 +29,9 @@ const sizeOf = (text: string) => (text.length <= 28 && !/\S{17}/.test(text) ? "l
 /** "in 6 min" as it is said. */
 const spoken = (when: string) => when.replace(/^in 1 min$/, "in 1 minute").replace(/ min$/, " minutes");
 
+/** A list, a poem or a piece of code reads from its left edge, and keeps its indents. */
+const manyLines = (text: string) => (text.includes("\n") ? "" : undefined);
+
 /** One sitting. Each answer is saved as it is given, so leaving at any point keeps everything done so far. */
 export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, onAgain }: {
   deck?: string; /** Every card of the deck, due or not. Nothing is saved: when the cards come back stays as it was. */ all?: boolean; library: Library | null; team?: TeamDecks; tell: Tell; refresh: () => Promise<void>; onLeave: () => void; onAgain: () => void;
@@ -200,9 +203,9 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a press on the card is a larger target for Show answer below it, which has the keys */}
       <section ref={stage} class="stage" onClick={shown ? undefined : () => setShown(true)} aria-label="Card" key={onStage}>
         {!deck && <p class="muted from"><Words>{item.deckName}</Words></p>}
-        <div class="side" id="card-front" data-size={sizeOf(card.front)}><span class="sr-only">Front: </span><Words lines>{card.front}</Words></div>
+        <div class="side" id="card-front" data-size={sizeOf(card.front)} data-many={manyLines(card.front)}><span class="sr-only">Front: </span><Words lines>{card.front}</Words></div>
         {/* biome-ignore lint/a11y/useSemanticElements: one text that is read as it takes the focus, not a set of fields */}
-        {shown && <div class="side answer" role="group" aria-label={`Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
+        {shown && <div class="side answer" role="group" aria-label={`Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} data-many={manyLines(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
         {shown && card.source && <Button kind="ghost" size="sm" onClick={() => card.source && openSource(card.source, tell)}>{`See it in the ${kindWord(card.source)}`}</Button>}
         {shown && theirs && ways && <CheckLine ways={ways} card={theirs} tell={tell} onEdit={() => setEditing(true)} />}
         {shown && page && <PageLink page={page} tell={tell} />}
