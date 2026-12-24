@@ -384,7 +384,7 @@ describe("answering the sidebar", () => {
     const soon = Date.now() + 40_000, asked = soon + 30;
     await S.dispatch({ type: "snooze", id: "a", until: soon, now: Date.now() });
     S.noteSnoozed();
-    const held = store.get("browser.tabs") as any;
+    const held = store.get("browser.tabs") as import("./core/types").TabsState;
     store.set("browser.tabs", { ...(await import("./core/tabs")).tabsReducer(held, { type: "wakeDue", now: soon + 5 }) });
     await S.refreshTabs();
     const back = await S.wakeSnoozed(asked);
