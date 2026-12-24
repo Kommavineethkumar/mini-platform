@@ -2177,6 +2177,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const choice = asked?.res?.status === "answered" ? asked.res.choiceId : undefined;
     return board.ownerAnswered(edit, choice === "follow" || choice === "decline" ? choice : undefined);
   };
+  const canvasHint = () => drawHint(isSub ? "helper" : !board ? "off" : board.on || board.available ? "draw" : board.askable ? "open" : "none");
   const execVirtual = async (tu: ToolUse): Promise<ContentBlock | undefined> => {
     if (tu.name === BOARD_DRAW_TOOL || tu.name === BOARD_RESPOND_TOOL || tu.name === BOARD_EXPLAIN_TOOL || tu.name === BOARD_OPEN_TOOL) {
       const reply = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
@@ -2259,7 +2260,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const said = loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.";
       // Whoever looks for a way to draw looks here first, and finds only tools that read.
       const canvas = requested.has("canvas") && offered.some((a) => actionNamespace(a) === "canvas");
-      return res(canvas ? `${said} ${drawHint(isSub ? "helper" : !board ? "off" : board.on || board.available ? "draw" : board.askable ? "open" : "none")}` : said);
+      return res(canvas ? `${said} ${canvasHint()}` : said);
     }
     if (tu.name === REPORT_ISSUE) {
       if (!reportOffered) return res("report_issue is not available in this run.", true);
@@ -4066,7 +4067,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         awaitingHandoff = limitedHandoff && !requestedBotAnswered();
         const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name))
           : limitedHandoff && guard.mode === "read" ? specs.filter(s => s.name !== HANDOFF_TOOL) : specs;
-        const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
+        const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces, board?.on || board?.available || board?.askable ? canvasHint() : "") : "";
         // Providers can turn text after a tool result into a separate user message.
         // Keep discovery hints before the request. A resumed or compacted turn may have lost that message.
         const prefixCatalog = catalog && turnMessage && conv.history.includes(turnMessage);

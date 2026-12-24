@@ -12,7 +12,7 @@ const TEXT = { type: "string", maxLength: MAX_TEXT };
 /** The one tool a chat on Chat has: the person's own words are the switch. */
 export const openSpec = (): ToolSpec => ({
   name: BOARD_OPEN_TOOL,
-  description: `Moves this chat to Canvas, Mini's whiteboard beside the chat, so that you can draw there with ${BOARD_DRAW_TOOL}. Call it only when the person asks you to draw, sketch or show something as a picture, or to use the canvas, board or whiteboard, also to teach them something. Never because you think a picture would help.`,
+  description: `Moves this chat to Canvas, Mini's whiteboard beside the chat, so that you can draw there with ${BOARD_DRAW_TOOL}, which you have right after. Call it only when the person asks for a drawing, sketch, diagram or picture, or to use the canvas, board or whiteboard. Never because you think a picture would help.`,
   inputSchema: { type: "object", properties: {} },
 });
 
@@ -36,7 +36,7 @@ export function boardSpecs(o: { respond: boolean }): ToolSpec[] {
     {
       name: BOARD_DRAW_TOOL,
       description:
-        "Draw your thinking on the task's board, where the person (and on a shared board their teammates) watch and can edit it. Send only what changes. board: the whole picture of the work as cards (goal, parts, links, checks, thinking), or only what changed in it. Steps of your plan or checklist are drawn for you and follow those tools; use this to add steps of your own, expand a step with what you did or found (detail), reorder, mark why a step changed (changed), put the cursor on the step you are on (focus), post an idea beside the flow (ideas), record something outside the task (noticed), or link a step to another task's board (links). Never put secrets on the board.",
+        "Draw on Canvas: how something works, a flow, an architecture, a lesson, or your thinking on the task, as cards and links on the board beside the chat, where the person (and on a shared board their teammates) watch and can edit it. After the first drawing, send only what changes. board: the whole picture of the work as cards (goal, parts, links, checks, thinking), or only what changed in it. Steps of your plan or checklist are drawn for you and follow those tools; use this to add steps of your own, expand a step with what you did or found (detail), reorder, mark why a step changed (changed), put the cursor on the step you are on (focus), post an idea beside the flow (ideas), record something outside the task (noticed), or link a step to another task's board (links). Never put secrets on the board.",
       inputSchema: {
         type: "object",
         properties: {

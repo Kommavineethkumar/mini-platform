@@ -108,10 +108,22 @@ describe("looking for a way to draw among the Canvas app's own tools", () => {
     expect(got).toMatch(/only read.*Live board.*Settings/);
     expect(got).not.toMatch(/board_/);
   });
+  it("is told so beside the list of apps, before it looks", async () => {
+    const list = async (liveBoard?: LiveBoardOptions) => {
+      const p = platform([end]);
+      await runTurn(p, { text: ASK, options: opts(liveBoard ? { liveBoard } : {}) });
+      return JSON.stringify(p.requests[0].messages);
+    };
+    expect(await list(chat())).toMatch(/canvas \(1\).*only read.*board_open/);
+    expect(await list({ mode: "ask", canvas: true })).toMatch(/canvas \(1\).*only read.*board_draw/);
+    const off = await list();
+    expect(off).toContain("canvas (1)");
+    expect(off).not.toMatch(/only read|Live board/); // with the lab off, nothing is added
+  });
   it("says nothing of it when other tools were asked for", async () => {
     const p = platform([[tool("t1", "activate_tools", { namespaces: ["notes"] }), done("tool_use")], end]);
     await runTurn(p, { text: "Find my notes", options: opts({ liveBoard: chat() }) });
-    expect(said(p.requests[1])).not.toMatch(/draw/i);
+    expect(said(p.requests[1])).not.toMatch(/schemas?: [^.]*\. The Canvas/);
   });
 });
 

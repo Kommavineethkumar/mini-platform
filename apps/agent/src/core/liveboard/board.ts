@@ -45,7 +45,7 @@ export function boardPrompt(on: boolean, board?: BoardTarget, kit?: BoardKit): s
 }
 
 /** What an agent in a chat on Chat knows of Canvas: that the person can ask for it. */
-export const ASK_PROMPT = `Canvas: this chat has no drawing. Call ${BOARD_OPEN_TOOL} only when the person asks you to draw, show something as a picture, or use the canvas, board or whiteboard, also to teach them something. Then you can draw there. Do not offer it or bring it up otherwise.`;
+export const ASK_PROMPT = `Canvas: this chat is not on it. Call ${BOARD_OPEN_TOOL} only when the person asks for a drawing, sketch, diagram or picture, or to use the canvas, board or whiteboard. ${BOARD_DRAW_TOOL} is there right after it, to draw with. A question or a request to explain or teach is not enough by itself. Do not offer it or bring it up otherwise.`;
 
 /** Said to an agent that draws in words, where another model is pointed to a tool. */
 const ANSWER_IN_WORDS = 'You have no tool for this: answer in a ```board block in your reply, as {"answers": [{"edit": "the edit\'s id", "verdict": "follow", "reason": "why, with decline and owner"}]}.';
