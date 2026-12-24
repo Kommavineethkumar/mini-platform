@@ -11,11 +11,11 @@ import { hasModel } from "../onboarding/logic";
 import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
-import { HARNESS_LINES, RUNTIME_PRESETS, protocolOf, type RuntimePreset } from "./harnessLogic";
-import { Choice, ChoiceGroup, MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError, type RuntimePreset } from "./harnessLogic";
+import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
@@ -130,7 +130,7 @@ export function Models(props: PageProps) {
           Mini's own. Open by itself once an assistant is registered or one is being set up. */}
       <MoreOptions groups name="models-more" summary="More options · which assistant runs your chats, assistants on this computer, add an assistant" open={!!registrations.data?.length || !!preset}>
         <AgentHarness providers={providers.data} registrations={registrations.data} toast={props.toast}
-          onChanged={() => void registrations.reload()} onSetUp={setPreset} />
+          onChanged={() => void registrations.reload()} onSetUp={setPreset} onLibrary={() => props.navigate("library", { tab: "apps", sub: "" })} />
 
         <DetectedAgents openApp={props.openApp} toast={props.toast} onChanged={() => void registrations.reload()} />
 
@@ -193,11 +193,21 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
   );
 }
 
+/** Removing an assistant asks first and says what goes: Mini's own record of it, never the program or its sign-in. */
+function RemoveAssistantDialog({ name, busy, error, onClose, onConfirm }: { name: string; busy: boolean; error?: string; onClose: () => void; onConfirm: () => void }) {
+  return (
+    <ConfirmDialog title={`Remove ${name}?`} sub="Mini forgets its models and usage. A chat it is running now stops." confirm="Remove" danger busy={busy} error={error} onClose={onClose} onConfirm={onConfirm}>
+      <div style={{ fontSize: "var(--fs-body)" }}>The assistant itself and its sign-in stay on this computer. You can add it again later.</div>
+    </ConfirmDialog>
+  );
+}
+
 /** Coding agents found on this computer (signed-in ones are on by default) and providers read live from env keys. */
 export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & { onChanged?: () => void }) {
   const detected = useLoad(api.detected, []);
   useWatch(() => modelsTick.value, () => { void detected.reload(); });
   const action = useAction();
+  const [removing, setRemoving] = useState<{ id: string; name: string }>();
   const apply = (view: DetectedView | undefined) => { if (view) { detected.set(view); onChanged?.(); } };
   const after = async (ok: unknown) => { if (ok !== undefined) { await detected.reload(); onChanged?.(); } };
   const signIn = async (a: DetectedAgent) => {
@@ -228,9 +238,11 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
               <Pill kind={chip.kind} dot>{chip.label}</Pill>
               {can.signIn && <Button size="sm" disabled={action.busy} onClick={() => void signIn(a)}>Sign in</Button>}
               {can.restore && <Button size="sm" disabled={action.busy} onClick={async () => apply(await action.run(() => api.restoreDetected(a.id)))}>Restore</Button>}
-              {can.remove && reg && <Button size="sm" kind="ghost" disabled={action.busy} onClick={async () => after(await action.run(() => api.removeAcp(reg.id)))}>Remove</Button>}
               {can.toggle && reg && <Toggle label={`Use ${a.name} in Agent`} on={reg.allowTurns} disabled={action.busy}
                 onChange={async (on) => after(await action.run(() => api.setAcpTurns(reg.id, on)))} />}
+              {can.remove && reg && <RowMenu label={`More for ${a.name}`} disabled={action.busy} items={[
+                { text: "Remove", icon: "trash", danger: true, run: () => { action.setError(undefined); setRemoving({ id: reg.id, name: a.name }); } },
+              ]} />}
             </>} />;
         })}
         {view.envProviders.filter((p) => !p.coveredByOwn).map((p) => (
@@ -239,7 +251,14 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
             control={<Pill kind={p.reason ? "danger" : "ok"} dot>{p.reason ? "Unreachable" : "From environment"}</Pill>} />
         ))}
       </>}
-    <ErrorNote error={action.error} />
+    <ErrorNote error={removing ? undefined : action.error} />
+    {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={action.error} onClose={() => setRemoving(undefined)} onConfirm={async () => {
+      const ok = await action.run(() => api.removeAcp(removing.id));
+      if (ok === undefined) return;
+      setRemoving(undefined);
+      toast(`${removing.name} removed. Restore brings it back.`);
+      await after(ok);
+    }} />}
   </SettingGroup>;
 }
 
@@ -258,11 +277,16 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [command, setCommand] = useState("");
+  // The preset picked, kept while its command is edited, so the field being typed in never moves.
+  const [picked, setPicked] = useState<RuntimePreset>();
   const [args, setArgs] = useState<string[]>([]);
   const [profileKey, setProfileKey] = useState<string>();
   const [profilePath, setProfilePath] = useState("");
   const [checking, setChecking] = useState<string>();
   const [enabling, setEnabling] = useState<AcpRegistration>();
+  const [removing, setRemoving] = useState<AcpRegistration>();
+  // The assistant whose sign-in was opened from here: what it needs next is to be read again.
+  const [signingIn, setSigningIn] = useState<string>();
   const [showRegistry, setShowRegistry] = useState(false);
   // Quota goes out of date while this page is open, so one stale reading at a time is read again unasked. Each read
   // starts the provider's CLI: it only happens while the page can be seen, and `needsQuotaRefresh` spaces the attempts.
@@ -297,6 +321,9 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     return () => { mounted.current = false; stop(); };
   }, []);
   const applyPreset = (p: RuntimePreset) => {
+    setPicked(p);
+    // Its own name is a good start; one the person typed stays.
+    if (!name.trim() || name === picked?.label) setName(p.label);
     setCommand(p.command);
     setArgs([...p.args]);
     setProfileKey(p.profile);
@@ -306,7 +333,6 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     if (!preset) return;
     action.setError(undefined);
     applyPreset(preset);
-    if (!name.trim()) setName(preset.label);
     setAdding(true);
     onPresetOpened?.();
   }, [preset]);
@@ -316,10 +342,27 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       await registrations.reload();
     }
   };
+  const steps: Record<AssistantStep, { text: string; icon: string; run: (row: AcpRegistration) => Promise<void> | void }> = {
+    refresh: { text: "Refresh", icon: "refresh", run: async (row) => {
+      setChecking(row.id);
+      if (await action.run(() => api.checkAcp(row.id))) { setSigningIn(undefined); await registrations.reload(); }
+      setChecking(undefined);
+    } },
+    signIn: { text: "Sign in", icon: "key", run: async (row) => {
+      const result = await action.run(() => api.signInAcp(row.id));
+      if (!result) return;
+      setSigningIn(row.id);
+      openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
+      toast(result.instruction ?? "After signing in, refresh the provider in Settings.");
+    } },
+    enable: { text: "Enable in Agent", icon: "check", run: (row) => { action.setError(undefined); setEnabling(row); } },
+    disable: { text: "Disable in Agent", icon: "pause", run: (row) => setTurns(row, false) },
+  };
   const add = async () => {
     const row = await action.run(() => api.registerAcp({ name: name.trim(), command: command.trim(), args, profile: profileKey && profilePath.trim() ? [profileKey, profilePath.trim()] : undefined }));
     if (!row) return;
     setAdding(false);
+    setPicked(undefined);
     setName("");
     setCommand("");
     setArgs([]);
@@ -327,6 +370,18 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     setProfilePath("");
     await registrations.reload();
   };
+
+  const technical = <>
+    <Field label="Executable" value={command} onInput={setCommand} placeholder="hermes" mono />
+    {args.map((arg, i) => <Field key={i} label={`Argument ${i + 1}`} value={arg} mono
+      onInput={(value) => setArgs((current) => current.map((item, index) => index === i ? value : item))} />)}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
+      <Button size="sm" disabled={args.length >= 32} onClick={() => setArgs((current) => [...current, ""])}>Add argument</Button>
+      {args.length > 0 && <Button size="sm" kind="ghost" onClick={() => setArgs((current) => current.slice(0, -1))}>Remove last argument</Button>}
+    </div>
+    {profileKey && <Field label="Account profile directory" value={profilePath} onInput={setProfilePath} mono
+      hint="Optional absolute path. Use a different profile directory for each account." />}
+  </>;
 
   return <SettingGroup boxRef={list} id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use (agent providers).">
     <Setting id="add-acp" title="Add an assistant" sub="Add one that is installed on this computer, or find more in the ACP Registry." control={<>
@@ -342,30 +397,16 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       return result;
     }} />}
     {registrations.loading && !registrations.data && <Loading rows={1} />}
-    {registrations.data?.map((row) => <div key={row.id} data-flip-key={row.id}>
-      <Setting id={row.id} title={row.name}
-        sub={checking === row.id ? "Refreshing…" : row.status
-          ? `${row.status.models.length} models · refreshed ${new Date(row.status.checkedAt).toLocaleString()}`
-          : "Fetch the account’s model catalog to get started."}
+    {registrations.data?.map((row) => {
+      const [first, ...rest] = assistantSteps(row, signingIn === row.id);
+      return <div key={row.id} data-flip-key={row.id}>
+      <Setting id={row.id} title={row.name} sub={checking === row.id ? "Refreshing…" : assistantSub(row)}
         control={<>
-          <Button size="sm" disabled={action.busy} onClick={async () => {
-            setChecking(row.id);
-            if (await action.run(() => api.checkAcp(row.id))) await registrations.reload();
-            setChecking(undefined);
-          }}>Refresh</Button>
-          {row.canSignIn && <Button size="sm" disabled={action.busy} onClick={async () => {
-            const result = await action.run(() => api.signInAcp(row.id));
-            if (!result) return;
-            openApp("dev.mini.terminal", undefined, { sessionId: result.sessionId });
-            toast(result.instruction ?? "After signing in, refresh the provider in Settings.");
-          }}>Sign in</Button>}
-          <Button size="sm" disabled={action.busy || (!row.allowTurns && !row.status?.models.length)} onClick={() => {
-            if (row.allowTurns) void setTurns(row, false);
-            else { action.setError(undefined); setEnabling(row); }
-          }}>{row.allowTurns ? "Disable in Agent" : "Enable in Agent"}</Button>
-          <Button size="sm" kind="ghost" disabled={action.busy} onClick={async () => {
-            if (await action.run(() => api.removeAcp(row.id)) !== undefined) await registrations.reload();
-          }}>Remove</Button>
+          {first && <Button size="sm" disabled={action.busy} onClick={() => void steps[first].run(row)}>{steps[first].text}</Button>}
+          <RowMenu label={`More for ${row.name}`} disabled={action.busy} items={[
+            ...rest.map((s) => ({ text: steps[s].text, icon: steps[s].icon, run: () => void steps[s].run(row) })),
+            { text: "Remove", icon: "trash", danger: true, run: () => { action.setError(undefined); setRemoving(row); } },
+          ]} />
         </>} />
       <QuotaMeters row={row} refreshing={checking === row.id || auto === row.id} />
       {row.status && <details style={{ margin: "0 0 var(--sp-3)" }}>
@@ -384,28 +425,32 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
           </li>)}</ul>
         </>}
       </details>}
-    </div>)}
-    <ErrorNote error={registrations.error ?? (!adding && !enabling ? action.error : undefined)} />
+      </div>;
+    })}
+    <ErrorNote error={registrations.error ?? (!adding && !enabling && !removing ? action.error : undefined)} />
+    {removing && <RemoveAssistantDialog name={removing.name} busy={action.busy} error={action.error} onClose={() => setRemoving(undefined)} onConfirm={async () => {
+      if (await action.run(() => api.removeAcp(removing.id)) === undefined) return;
+      setRemoving(undefined);
+      toast(`${removing.name} removed.`);
+      await registrations.reload();
+    }} />}
     {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={action.error} confirm="Enable"
       onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
     {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} footer={<>
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
       <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>{action.busy ? "Adding…" : "Add"}</Button>
     </>}>
-      <Select label="Provider preset" value={RUNTIME_PRESETS.find((preset) => preset.command === command)?.label ?? ""} options={[{ value: "", label: "Choose a preset or enter a command" },
+      <Select label="Provider preset" value={picked?.label ?? ""} options={[{ value: "", label: "Choose a preset or enter a command" },
         ...RUNTIME_PRESETS.map((preset) => ({ value: preset.label, label: preset.label }))]} onChange={(value) => {
         const chosen = RUNTIME_PRESETS.find((item) => item.label === value);
         if (chosen) applyPreset(chosen);
+        else setPicked(undefined);
       }} />
       {command.trim() && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{HARNESS_LINES[protocolOf(command.trim(), args)]}</p>}
-      {profileKey && <Field label="Account profile directory" value={profilePath} onInput={setProfilePath} mono
-        hint="Optional absolute path. Use a different profile directory for each account." />}
       <Field label="Account name" value={name} onInput={setName} placeholder="Hermes personal" />
-      <Field label="Executable" value={command} onInput={setCommand} placeholder="hermes" mono />
-      {args.map((arg, i) => <Field key={i} label={`Argument ${i + 1}`} value={arg} mono
-        onInput={(value) => setArgs((current) => current.map((item, index) => index === i ? value : item))} />)}
-      <Button size="sm" disabled={args.length >= 32} onClick={() => setArgs((current) => [...current, ""])}>Add argument</Button>
-      {args.length > 0 && <Button size="sm" kind="ghost" onClick={() => setArgs((current) => current.slice(0, -1))}>Remove last argument</Button>}
+      {/* A preset fills these in, so they wait under "More details" unless the person changed one or one is wrong. */}
+      {picked ? <MoreOptions key={picked.label} name="assistant-details" summary="More details · how Mini starts it"
+        open={ownDetails(picked, { command, args, profilePath }) || technicalError(action.error)}><div class="set-disc-form">{technical}</div></MoreOptions> : technical}
       <ErrorNote error={action.error} />
     </Dialog>}
   </SettingGroup>;

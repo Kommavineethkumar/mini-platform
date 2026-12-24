@@ -153,8 +153,9 @@ describe("Layers", () => {
     await tick();
     const list = el.querySelector<HTMLElement>("ul.layers");
     expect(list?.getAttribute("role")).toBe("list");
-    const rows = [...(list?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
-    expect(rows).toEqual(["Connector: yes, from Rectangle: Start to Rectangle: Done", "Connector: Start to Done", "Rectangle: Done", "Rectangle: Start, in Frame: Plan", "Frame: Plan"]);
+    const rows = [...(list?.querySelectorAll("button[data-layer-id]") ?? [])].map((b) => b.textContent);
+    expect(rows).toEqual(["Connector: yes, from Rectangle: Start to Rectangle: Done", "Connector: Start to Done", "Rectangle: Done", "Frame: Plan", "Rectangle: Start, in Frame: Plan"]);
+    expect(list?.querySelector("button[data-layer-fold]")?.getAttribute("aria-label")).toBe("Frame: Plan, 1 layer inside");
   });
 });
 

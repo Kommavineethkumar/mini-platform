@@ -2,7 +2,7 @@
 // receipt's Reversible / Not reversible verdict and short table.
 import { describe, expect, it } from "vitest";
 import type { Step } from "../src/core/types";
-import { reachLine, receiptRows, runReach, runReversibility, stepReach } from "../src/ui/runReach";
+import { reachLine, receiptRows, runReach, runReversibility, sideEffectWords, stepReach } from "../src/ui/runReach";
 
 let seq = 0;
 const step = (o: Partial<Step>): Step => ({ id: `s${++seq}`, kind: "tool", title: "t", status: "ok", startedAt: 1, endedAt: 2, ...o });
@@ -38,7 +38,7 @@ describe("stepReach", () => {
 });
 
 describe("runReach and reachLine", () => {
-  it("counts the vision's line: 3 reads, 1 write in Mini, 0 outside Mini", () => {
+  it("says only the counts there are: 3 reads, 1 write in Mini", () => {
     const t = runReach([
       step({ action: "files.search.v1", risk: "read" }),
       step({ action: "files.read.v1", risk: "read" }),
@@ -47,7 +47,7 @@ describe("runReach and reachLine", () => {
       step({ action: "notes.write.v1", risk: "write_local" }),
     ]);
     expect(t).toMatchObject({ steps: 4, read: 3, mini: 1, outside: 0, unclassified: 0 });
-    expect(reachLine(t)).toBe("3 reads · 1 write in Mini · 0 outside Mini");
+    expect(reachLine(t)).toBe("3 reads · 1 write in Mini");
   });
 
   it("counts only steps that were carried out; the rest are said apart", () => {
@@ -61,12 +61,18 @@ describe("runReach and reachLine", () => {
       step({ kind: "agent", action: "local_agent.edit" }),
     ]);
     expect(t).toMatchObject({ steps: 6, read: 0, mini: 0, outside: 0, loop: 1, denied: 1, failed: 2, failedWrites: 1, failedOutside: 0, simulated: 1, pending: 1, unclassified: 1 });
-    expect(reachLine(t)).toBe("0 reads · 0 writes in Mini · 0 outside Mini · 1 simulated · 1 not allowed · 2 failed · 1 going · 1 not classified");
+    expect(reachLine(t)).toBe("1 simulated · 1 not allowed · 2 failed · 1 going · 1 not classified");
   });
 
   it("uses the action catalog for a step's side effect", () => {
     const t = runReach([step({ action: "cloud.delete.v1", risk: "destructive" })], [{ id: "cloud.delete.v1", sideEffect: "external" }]);
     expect(t.outside).toBe(1);
+  });
+});
+
+describe("sideEffectWords", () => {
+  it("says what an action does in plain words", () => {
+    expect(["none", "local", "external", "destructive"].map(sideEffectWords)).toEqual(["only reads", "makes changes in Mini", "acts outside Mini", "can delete"]);
   });
 });
 
@@ -76,9 +82,9 @@ describe("runReversibility", () => {
     const r = runReversibility(done, runReach([step({ action: "mail.send.v1", risk: "send_publish" })]));
     expect(r).toMatchObject({ label: "Not reversible", kind: "warn" });
   });
-  it("is Reversible when only Mini changed and a checkpoint was kept, or nothing changed", () => {
+  it("is Reversible when only Mini changed and a checkpoint was kept, and has Nothing to undo when nothing changed", () => {
     expect(runReversibility(done, runReach([step({ action: "notes.write.v1", risk: "write_local" })]))).toMatchObject({ label: "Reversible", kind: "ok" });
-    expect(runReversibility({ status: "done" }, runReach([step({ action: "notes.list.v1", risk: "read" })]))).toMatchObject({ label: "Reversible", why: "Nothing was changed." });
+    expect(runReversibility({ status: "done" }, runReach([step({ action: "notes.list.v1", risk: "read" })]))).toMatchObject({ label: "Nothing to undo", kind: "neutral", why: "Nothing was changed." });
     expect(runReversibility({ status: "done", dryRun: true }, runReach([step({ action: "notes.write.v1", risk: "write_local", simulated: true })])).why).toContain("dry run");
   });
   it("can't tell without a checkpoint, with an unclassified step, a failed outside step, or a run still going", () => {
