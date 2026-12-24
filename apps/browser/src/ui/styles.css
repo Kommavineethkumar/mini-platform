@@ -259,6 +259,10 @@ b, strong { font-weight: var(--fw-semibold); }
 /* Round seventy-two: a page dialog on the agent's tab says which control the agent used just before it. */
 .br-dialog-from { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .br-dialog-from-ic { flex: none; display: inline-flex; margin-top: var(--sp-05); color: var(--muted); }
+.br-dialog-from[data-auth-open] { background: var(--warn-wash); color: var(--warn-ink); }
+.br-dialog-from[data-auth-open] .br-dialog-from-ic { color: inherit; }
+/* Lines about where a sign-in goes stand clear of each other and of the first field. */
+.br-dialog-from[data-auth-from], .br-dialog-from[data-auth-open] { margin-bottom: var(--sp-2); }
 .br-dialog-from[data-known="no"] { background: none; padding: 0; color: var(--muted); }
 /* Round twenty-nine: the page is held while the request waits; one quiet line under where it asked from says so. */
 .ask-held { margin-top: var(--sp-1); font-size: var(--fs-sm); }

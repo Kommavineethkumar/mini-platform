@@ -245,6 +245,30 @@ describe("HTTP sign-in", () => {
       expect(heard).toHaveLength(2);
     } finally { stop(); vaultList.mockResolvedValue([]); }
   });
+  const box = () => document.body.querySelector('[role="dialog"]') as HTMLElement;
+  const fresh = async (over: Record<string, unknown>, pageUrl?: string) => { await act(() => { render(null, root); }); await mount(h(AuthDialog, { prompt: { ...prompt(), ...over }, pageUrl })); };
+  it("is named by the site that asks, and says where the password goes", async () => {
+    await fresh({});
+    expect(box().getAttribute("aria-label")).toBe("Sign in to staging.example");
+    expect(box().textContent).toContain("Sent only to staging.example.");
+    await fresh({ isProxy: true });
+    expect(box().textContent).toContain("Sent only to the network proxy at staging.example.");
+  });
+  it("says when another site than the page's own asks for the password", async () => {
+    await fresh({ host: "files.other.test" }, "https://news.test/today");
+    expect(box().querySelector('[data-auth-from="site"]')?.textContent).toContain("Asked by other.test, not by news.test, the page in this tab.");
+    await fresh({}, "https://staging.example:8443/");
+    expect(box().querySelector("[data-auth-from]")).toBeNull();
+  });
+  it("warns when the password would travel unprotected, and only where that is known", async () => {
+    const warned = () => box().querySelector("[data-auth-open]")?.textContent ?? "";
+    await fresh({}, "http://staging.example:8443/");
+    expect(warned()).toContain("This connection is not secure.");
+    for (const [over, url] of [[{}, "https://staging.example:8443/"], [{ scheme: "digest" }, "http://staging.example:8443/"], [{ isProxy: true }, "http://staging.example:8443/"], [{ host: "files.other.test" }, "http://staging.example:8443/"], [{}, undefined]] as const) {
+      await fresh(over, url);
+      expect(warned()).toBe("");
+    }
+  });
   it("says when a proxy is asking", async () => {
     await mount(h(AuthDialog, { prompt: { ...prompt(), isProxy: true, realm: "" } }));
     expect(document.body.textContent).toContain("the network proxy at staging.example");

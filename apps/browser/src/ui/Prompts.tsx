@@ -16,7 +16,7 @@ import { earlyAnchorOf, pageOriginOf } from "../askEarly";
 import { noteSystemYes, systemNoteFor } from "../askSystem";
 import { authFromFor } from "../askAuth";
 import { dialogFromFor, dialogLoopFor, stopPageAsking } from "../askDialog";
-import { authFromLines } from "../core/askAuth";
+import { AUTH_OPEN_LINE, authFromLines, authFromOf, authUnprotected } from "../core/askAuth";
 import { PAGE_LOOP_BUTTON, PAGE_LOOP_LINE, dialogFromLine } from "../core/askDialog";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
@@ -480,10 +480,10 @@ interface Login { id: string; title: string; username?: string }
  * HTTP sign-in asked by a site. A dialog over the page, so the page is occluded while it is open. Saved logins for the site are
  * offered from the vault: the vault fills the answer itself, so the password never reaches the Browser. Typing one is also fine;
  * it is sent to the engine and not kept.
- * With the Labs switch `labsAskWhere` on, it also says where it asked from (askAuth.ts): the control just used, and the site that
- * asks when it is not the page's own. Lines only: the logins, the buttons and what the engine is told are unchanged.
+ * It says when another site than the page's own asks, and when what is typed would travel unprotected. With the Labs switch
+ * `labsAskWhere` on, it also names the control just used (askAuth.ts). Lines only: the logins, the buttons and what the engine is told are unchanged.
  */
-export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
+export function AuthDialog({ prompt, pageUrl }: { prompt: AuthPrompt; pageUrl?: string }) {
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
   const [logins, setLogins] = useState<Login[]>([]);
@@ -493,7 +493,9 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const [vaultWait, setVaultWait] = useState(false);
   const [vaultLooking, setVaultLooking] = useState(false);
   const host = bareHost(prompt.host);
-  const from = authFromFor(prompt.requestId);
+  // Another site asking under this page is said for everyone: a password is about to go there. The control used stays with the switch.
+  const from = authFromFor(prompt.requestId) ?? authFromOf(prompt, pageUrl, undefined, null);
+  const open = authUnprotected(prompt, pageUrl);
   const fromLines = from ? authFromLines(from) : [];
   useOcclusion(true, "auth");
   // Vault asks the person before it lists this site's logins and can wait up to 120 s (CR SEC2): say so meanwhile; typing stays
@@ -530,9 +532,10 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const what = prompt.isProxy ? `the network proxy at ${originLabel(host)}` : originLabel(host);
   const sub = prompt.realm ? `${prompt.isProxy ? "The proxy" : "The site"} calls this “${prompt.realm}”.` : `${prompt.isProxy ? "The proxy" : "The site"} asks for a user name and password.`;
   return (
-    <Dialog width={400} title={`Sign in to ${what}`} sub={prompt.waiting ? `${sub} ${prompt.waiting.label} is waiting for your answer.` : sub} onClose={() => void send(true)} label="Sign in"
+    <Dialog width={400} title={`Sign in to ${what}`} sub={prompt.waiting ? `${sub} ${prompt.waiting.label} is waiting for your answer.` : sub} onClose={() => void send(true)}
       footer={<><Button onClick={() => void send(true)}>Cancel</Button><Button kind="primary" onClick={() => void send(false)} disabled={!user || busy}>Sign in</Button></>}>
       {fromLines.map((l) => <div key={l.kind} class="br-dialog-from" data-known="yes" data-auth-from={l.kind}><span class="br-dialog-from-ic"><Icon name={l.kind === "control" ? "cursor" : "globe"} size={13} /></span><span>{l.text}</span></div>)}
+      {open && <div class="br-dialog-from" data-auth-open=""><span class="br-dialog-from-ic"><Icon name="warn" size={13} /></span><span>{AUTH_OPEN_LINE}</span></div>}
       {logins.length > 0 && (
         <div style={{ margin: "0 -8px var(--sp-2)" }}>
           <div class="sec-title">Saved logins</div>
@@ -540,7 +543,7 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
         </div>
       )}
       <Field label="User name" value={user} onInput={setUser} autoFocus onEnter={() => user && void send(false)} />
-      <Field label="Password" type="password" value={pass} onInput={setPass} onEnter={() => user && void send(false)} hint="Sent only to this site. The Browser doesn't keep it." />
+      <Field label="Password" type="password" value={pass} onInput={setPass} onEnter={() => user && void send(false)} hint={`Sent only to ${what}. The Browser doesn't keep it.`} />
       {/* Vault asks the person to approve this use and waits for the answer: say so while it does. */}
       <div role="status" aria-live="polite">{(vaultWait || vaultLooking) && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-15)" }}>{vaultWait ? VAULT_WAITING : VAULT_LOOKING}</div>}</div>
       {msg && <div role="status" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{msg}</div>}
