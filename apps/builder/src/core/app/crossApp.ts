@@ -68,7 +68,7 @@ export function readCatalog(listed: readonly ListedAction[] | undefined): Catalo
   for (const a of listed ?? []) {
     if (!a || typeof a.id !== "string" || !actionIdOk(a.id) || seen.has(a.id)) continue;
     if (a.sideEffect !== "none" || a.handler !== "worker") continue;
-    if (/^(?:mcp|builder)\./.test(a.id) || /\.(?:widget|kept)\./.test(a.id)) continue;
+    if (/^(?:mcp|builder)\./.test(a.id) || /\.(?:widget|kept|launcher)\./.test(a.id)) continue;
     seen.add(a.id);
     out.push({
       id: a.id,

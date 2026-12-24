@@ -747,6 +747,10 @@
           },
           "maxItems": 20,
           "type": "array"
+        },
+        "search": {
+          "description": "One of the package's own actions (sideEffect none): asked with `query` as the person types in the launcher; its list rows are found there.",
+          "type": "string"
         }
       },
       "type": "object"

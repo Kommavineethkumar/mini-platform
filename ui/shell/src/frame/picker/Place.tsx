@@ -13,7 +13,7 @@ import {
   type LauncherAction, type LauncherAfter, type LauncherDetail, type LauncherItem, type LauncherListScreen, type LauncherScreen, type LauncherTone,
 } from "@mini/types/launcher";
 import { api, explain } from "../../api/client";
-import { coerceInput, initialValues, schemaToFields, type Field, type FormValues } from "../../state/schema";
+import { coerceInput, type Field, type FormValues } from "../../state/schema";
 import { scoreItem } from "../../state/rank";
 import { FieldInput } from "../PaneField";
 import { lazyComponent } from "../lazy";
@@ -21,6 +21,7 @@ import type { AnswerWays, Exchange } from "../palette/answerOpen";
 import { isRisky, riskSentence } from "../palette/barRows";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
+import { rowForm } from "./rowForm";
 import { plain } from "./rows";
 
 export type Place =
@@ -316,9 +317,9 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
         if (!live.current) return;
         if (!a) { setError("The app no longer offers that."); return; }
         const found = a;
-        const fields = schemaToFields(found.input);
         if (x.do === "run") { await run(found, x.input ?? {}, x.after, false); return; }
-        push({ kind: "form", title: x.title, icon: x.icon, appId: place.appId, note: found.description, fields, values: { ...initialValues(fields), ...asValues(fields, x.input) }, submit: x.title, done: (input) => { void run(found, input, x.after, true); } });
+        const form = rowForm(found.input, x.input);
+        push({ kind: "form", title: x.title, icon: x.icon, appId: place.appId, note: found.description, fields: form.fields, values: form.values, submit: form.edits ? "Save" : x.title, done: (given) => { void run(found, form.input(given), x.after, true); } });
       }
     }
   };
@@ -389,8 +390,6 @@ const columns = (el: HTMLElement | null): number => {
   const row = el?.querySelector(".lp-sec");
   return Math.max(1, row ? getComputedStyle(row).gridTemplateColumns.split(" ").filter(Boolean).length : 1);
 };
-const asValues = (fields: readonly Field[], input: Record<string, unknown> | undefined): FormValues =>
-  Object.fromEntries(fields.flatMap((f) => (input?.[f.key] === undefined ? [] : [[f.key, f.type === "boolean" ? input[f.key] === true : f.type === "json" ? JSON.stringify(input[f.key]) : String(input[f.key])]])));
 
 /** The next page after what is there; a section that goes on is one section, and a row that comes again is shown once. */
 function joined(a: LauncherListScreen, b: LauncherListScreen): LauncherListScreen["sections"] {
@@ -433,9 +432,17 @@ function Detail({ d, heading, wide }: { d: LauncherDetail; heading?: string; wid
   return (
     <div class={wide ? "lp-detail wide" : "pal-detail lp-detail"} tabIndex={wide ? 0 : undefined}>
       {heading && <h2>{heading}</h2>}
+      <DetailBody d={d} />
+    </div>
+  );
+}
+/** What an app says of a thing: its text and facts, as text. */
+export function DetailBody({ d }: { d: LauncherDetail }) {
+  return (
+    <>
       {d.text && <div class="lp-text">{d.text}</div>}
       {d.facts && <dl>{d.facts.map((f, i) => <div key={i}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>}
-    </div>
+    </>
   );
 }
 

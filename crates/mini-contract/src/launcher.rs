@@ -29,6 +29,10 @@ pub const LAUNCHER_MODES: &[&str] = &["run", "screen", "open"];
 pub struct LauncherBlock {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<LauncherCommand>,
+    /// An own action (side effect none) that the search of the launcher asks as the person types: it takes `query` and answers
+    /// a list screen, whose rows open the package's own views.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<String>,
 }
 
 /// One row of the launcher.
@@ -120,6 +124,14 @@ impl Manifest {
     /// Ids, words, modes, own actions and views, arguments. Errors name the path (`launcher.commands[1].action`).
     pub(crate) fn validate_launcher(&self) -> MiniResult<()> {
         let Some(block) = &self.launcher else { return Ok(()) };
+        if let Some(id) = &block.search {
+            let Some(a) = self.action(id) else {
+                return Err(MiniError::invalid(format!("launcher.search names `{id}`, which is not one of this package's actions")));
+            };
+            if a.side_effect != SideEffect::None {
+                return Err(MiniError::invalid(format!("launcher.search `{id}` answers a search, so its sideEffect must be none")));
+            }
+        }
         if block.commands.len() > LAUNCHER_COMMANDS_MAX {
             return Err(MiniError::invalid(format!("launcher.commands: a package may declare at most {LAUNCHER_COMMANDS_MAX} commands")));
         }
@@ -208,7 +220,7 @@ pub fn launcher_schema() -> Value {
     json!({
         "type": "object",
         "description": "Commands this package adds to Mini's launcher (developer/launcher.md).",
-        "properties": { "commands": { "type": "array", "maxItems": LAUNCHER_COMMANDS_MAX, "items": {
+        "properties": { "search": { "type": "string", "description": "One of the package's own actions (sideEffect none): asked with `query` as the person types in the launcher; its list rows are found there." }, "commands": { "type": "array", "maxItems": LAUNCHER_COMMANDS_MAX, "items": {
             "type": "object", "required": ["id", "title", "mode"],
             "properties": {
                 "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$" },

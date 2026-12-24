@@ -28,6 +28,7 @@ import { printBootSource } from "./print";
 import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
 import { linkBootSource, type OpenAnswer } from "./links";
+import type { OpenedAt } from "./openRecord";
 import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
@@ -57,6 +58,8 @@ export interface AppHost {
   share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
   /** For an app whose records can be shared: answers its actions that need the page. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
+  /** For an app that keeps records: what Mini opened the app at (openRecord.ts), also while it is open. */
+  onOpen?(fn: (at: OpenedAt) => void): void;
   /** Asks Mini to open a web address (links.ts). Absent in the preview and the smoke run, where nothing opens. */
   open?(url: string): Promise<OpenAnswer>;
 }
@@ -88,7 +91,7 @@ export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders"
   const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;

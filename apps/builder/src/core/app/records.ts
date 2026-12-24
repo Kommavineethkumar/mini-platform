@@ -18,6 +18,7 @@ import { IMPORT_ROWS, rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
+import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
 
 /** The attribute that marks the declaration block. */
 export const TABLES_ATTR = "data-mini-tables";
@@ -228,7 +229,8 @@ Then, in the script (not async; Mini saves it):
 - leads.onChange(render): called right after the current code, for every change, also by Mini's Agent or a teammate. Draw from all() in it; do not call render() after a change. A form being typed in survives a redraw. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: draw some 100 rows and a button for more.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own in any table; they carry demo: true, need no demo() and are never saved. Give those of a linked table first, with ids to link to; one that a new record links to is kept.
 ${FILES_BUILD_TEXT}
-- Mini's Records button imports, exports and backs up records: write none of that.
+- Mini's Records button imports, exports and backs up: write none of that.
+${OPEN_RECORD_BUILD_TEXT}
 - Work out totals and counts from the records each time; never store one. Keep settings with save(), not in a table, and no records in localStorage. When another open copy of the app changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, and a word taken out of a choice stays on them; to rename or retype a field, add a new one, copy the value at start where it is empty, and keep the old declared.
 - A person can share the records with their workspace: Mini draws that line at the top of the page or in an empty <div data-mini-team></div>. Write no sharing, sync or sign-in, and never say that only this person sees them. A shared record also has addedBy (a name) and mine (true for the person here), undefined while private, so a "Mine" filter is r.mine !== false. Declare no such fields.
 - mini.people() -> [{ name, me }], the teammates who use the shared records, [] while private. For who does something, suggest these names (<input list> with a <datalist>) and keep the name as text.`;
@@ -672,13 +674,13 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => R
 
 /**
  * The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it).
- * `panel` is the source of what draws the way into Mini's own Records window (recordsPanel.ts): an installed app has it, a preview does not.
+ * `more` also gets `tools` (openRecord.ts). `panel` is the source of what draws the way into Mini's own Records window (recordsPanel.ts): an installed app has it, a preview does not.
  */
-export function recordBootSource(tables: readonly TableSpec[], panel = ""): string {
+export function recordBootSource(tables: readonly TableSpec[], more = "", panel = ""): string {
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows };
-  return `\n((tools)=>(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"}))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"});${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -1033,17 +1035,18 @@ export function fieldSchema(tables: readonly TableSpec[], f: TableField): Record
     case "list":
       return { type: "array", items: { type: "string", maxLength: RECORD_LIMITS.text }, maxItems: RECORD_LIMITS.list, description };
     case "date":
-      return { type: "string", description: `${description}: a date, YYYY-MM-DD` };
+      return { type: "string", format: "date", description: `${description}: a date, YYYY-MM-DD` };
     case "datetime":
       return { type: "string", description: `${description}: local date and time, YYYY-MM-DDTHH:MM` };
     case "link": {
       const to = tables.find((t) => t.name === f.table);
-      return { type: "string", maxLength: 200, description: `${description}: the id or the exact name of ${an(to?.one ?? "record")}` };
+      return { type: "string", description: `${description}: the exact name of ${an(to?.one ?? "record")}, or its id` };
     }
     case "long":
       return { type: "string", maxLength: RECORD_LIMITS.long, description };
     default:
-      return { type: "string", maxLength: RECORD_LIMITS.text, description: f.type === "text" ? description : `${description}: ${f.type === "email" ? "an email address" : "a web address"}` };
+      // No `maxLength`: Mini's own forms draw a long one as a box of several lines, and what is too long is cut on saving.
+      return { type: "string", description: f.type === "text" ? description : `${description}: ${f.type === "email" ? "an email address" : "a web address"}` };
   }
 }
 
@@ -1116,7 +1119,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         id: ids.add,
         title: `Add ${an(t.one)} to ${app}`,
         description: `Keeps a new ${t.one} in ${app}. It shows there at once.`,
-        input: { type: "object", properties: fields, ...(required.length ? { required } : {}), additionalProperties: false },
+        input: { type: "object", properties: fields, ...(required.length ? { required } : {}), additionalProperties: false, "x-order": Object.keys(fields) },
         output: { type: "object", properties: { item: record } },
         // It writes to the app's own storage: the person is not asked for their own call, an agent is (developer/actions-and-agents.md).
         sideEffect: "local",
@@ -1126,7 +1129,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         id: ids.update,
         title: `Change ${an(t.one)} in ${app}`,
         description: `Changes the fields given and leaves the rest of the ${t.one} as it is.`,
-        input: { type: "object", properties: { id: which, ...fields }, required: ["id"], additionalProperties: false },
+        input: { type: "object", properties: { id: which, ...fields }, required: ["id"], additionalProperties: false, "x-order": Object.keys(fields) },
         output: { type: "object", properties: { item: record } },
         sideEffect: "local",
         handler: "worker",
@@ -1178,7 +1181,7 @@ export function sharedManifestActions(ns: string, app: string, tables: readonly 
         id: `${ns}.${t.name}.change-shared.v1`,
         title: `Add or change ${an(t.one)} shared in ${app}`,
         description: `Only while the ${t.many} are shared with the workspace. Everyone in it sees the change. With an id it changes the fields given; without one it adds a new ${t.one}.`,
-        input: { type: "object", properties: { id: which, ...fields }, additionalProperties: false },
+        input: { type: "object", properties: { id: which, ...fields }, additionalProperties: false, "x-order": Object.keys(fields) },
         output: { type: "object", properties: { item: record } },
         sideEffect: "external",
         handler: "ui",
@@ -1245,7 +1248,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
   const table: Record<string, Handler> = {};
   const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix);
   const mayChange = async (ctx: WorkerCtx, t: TableSpec, verb: "change" | "remove") => {
-    if (await storeOf(ctx).shared()) throw new Error(`These ${t.many} are shared with the workspace. Change them in ${cfg.app}, or with ${String(cfg.ids[t.name]?.list).replace(/list\.v1$/, `${verb}-shared.v1`)}.`);
+    if (await storeOf(ctx).shared()) throw new Error(`These ${t.many} are shared with the workspace. Open ${cfg.app} to add or change them. The Agent does it with ${String(cfg.ids[t.name]?.list).replace(/list\.v1$/, `${verb}-shared.v1`)}.`);
   };
   const none = new Map<string, AppRecord>();
   /** Every table's records, read once per call and only when needed. */
