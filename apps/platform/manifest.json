@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.28.0",
+  "version": "1.29.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -461,7 +461,7 @@
     {
       "id": "platform.project.new.v1",
       "title": "Start an app project",
-      "description": "Makes a folder with a working starter app: a screen, a server with a database, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
+      "description": "Makes a folder with a working starter app: a screen, a database, with a server or without one, tests, and a README that says how to change, build and pack it. Use it when an app needs many files, a real database, a server or packages. For a small app of one page, use Builder instead. Read the README it returns first.",
       "input": {
         "type": "object",
         "properties": {
@@ -479,9 +479,10 @@
             "type": "string",
             "enum": [
               "react-python",
-              "react-node"
+              "react-node",
+              "react-web"
             ],
-            "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages."
+            "description": "react-python: React and TypeScript for the screen, Python and SQLite for the server. react-node: the same screen, TypeScript on Node.js and SQLite for the server, with npm packages. react-web: the same screen with its database in the page and no server, so it also runs on Windows and phones: choose it for up to about 100,000 rows when the app needs no other program, no internet and no big files."
           }
         },
         "required": [
