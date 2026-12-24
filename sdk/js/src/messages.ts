@@ -220,27 +220,30 @@ export function makeMessages(host: MessagesHost): MiniMessages {
   const announced = new Set<string>();
   /** clientIds this instance took out of the queue: another window's copy of the queue must not bring them back. */
   const done = new Set<string>();
+  /** clientIds the stored queue holds: the only sends that may be called waiting. */
+  const kept = new Set<string>();
   const handles = new Set<Handle>();
 
   const load = (): Promise<QueuedSend[]> => {
     if (queue) return Promise.resolve(queue);
     return (loading ??= host.kv.get<unknown>(MESSAGES_QUEUE_KEY).then(
-      (v) => (queue ??= readQueue(v)),
+      (v) => { if (!queue) { queue = readQueue(v); for (const i of queue) kept.add(i.clientId); } return queue; },
       () => (queue ??= []),
     ));
   };
   /**
    * Writes the queue, one write at a time in call order, each with the state as it is when it runs, so the last one always
    * holds the latest queue. Items another window queued meanwhile are kept: it sends them, and a later run picks them up.
+   * A stored queue that cannot be read now is not written over: what waits in it may be nowhere else.
    */
   let saving: Promise<void> = Promise.resolve();
   const save = (): Promise<void> => (saving = saving.then(async () => {
     try {
       const mine = queue ?? [];
       const ids = new Set(mine.map((i) => i.clientId));
-      let others: QueuedSend[] = [];
-      try { others = readQueue(await host.kv.get<unknown>(MESSAGES_QUEUE_KEY)).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId)); } catch { /* keep ours */ }
+      const others = readQueue(await host.kv.get<unknown>(MESSAGES_QUEUE_KEY)).filter((i) => !ids.has(i.clientId) && !done.has(i.clientId));
       await host.kv.set(MESSAGES_QUEUE_KEY, [...mine, ...others]);
+      ids.forEach((id) => kept.add(id));
     } catch (e) { console.error("[mini] could not save the message queue", e); }
   }));
   const take = async (q: QueuedSend[], item: QueuedSend) => {
@@ -331,6 +334,23 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     if (!handles.size) console.error("[mini] a queued message was refused", f);
   }
 
+  /**
+   * The send cannot go now, so it waits. When this computer's storage does not take it (the disk is full), closing Mini would
+   * lose it: it goes back to its sender with the reason, and is not sent later. Returns whether it is still in the queue.
+   */
+  async function hold(q: QueuedSend[], i: QueuedSend): Promise<boolean> {
+    const stored = markWaited(i);
+    if (stored) await stored;
+    if (!kept.has(i.clientId)) await save();
+    if (!kept.has(i.clientId) && waiters.has(i.clientId)) {
+      await take(q, i);
+      refused(i, new MiniApiError("internal", "This message could not be sent now, and Mini could not keep it to send later. Check that this computer's storage is not full, then send it again.", 507));
+      return false;
+    }
+    waiting(i);
+    return true;
+  }
+
   function schedule() {
     if (timer) return;
     timer = setTimeout(() => { timer = null; void flush(); }, Math.min(60_000, 5_000 * 2 ** retries++));
@@ -410,11 +430,7 @@ export function makeMessages(host: MessagesHost): MiniMessages {
             refused(item, new MiniApiError("request_expired", `This message could not be sent for ${QUEUE_TTL_MS / 86_400_000} days and was dropped.`, 410));
             continue;
           }
-          if (blocked.has(key)) {
-            const stored = markWaited(item);
-            if (stored) await stored;
-            waiting(item); at++; continue;
-          }
+          if (blocked.has(key)) { if (await hold(q, item)) at++; continue; }
           let m: Message;
           try {
             if (shouldRetain(item) && await checkedRefusal(item)) {
@@ -426,9 +442,8 @@ export function makeMessages(host: MessagesHost): MiniMessages {
           } catch (e) {
             if (isRetryable(e)) {
               blocked.add(key);
-              const stored = markWaited(item);
-              if (stored) await stored;
-              waiting(item); at++; continue;
+              if (await hold(q, item)) at++;
+              continue;
             }
             if (shouldRetain(item) && item.waited === true && readOnlyError(e)) await storeRefusal(item);
             await take(q, item);
@@ -457,11 +472,8 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     await save();
     const answer = new Promise<ChatMessage>((resolve, reject) => waiters.set(item.clientId, { resolve, reject }));
     // Already known to be offline: do not knock on every send, the retry timer and reconnect events will.
-    if (offline.has(targetKey(item.target)) && timer) {
-      const stored = markWaited(item);
-      if (stored) await stored;
-      waiting(item);
-    } else void flush();
+    if (offline.has(targetKey(item.target)) && timer) await hold(q, item);
+    else void flush();
     return answer;
   }
 

@@ -340,6 +340,40 @@ describe("mini.messages offline queue", () => {
   });
 });
 
+describe("mini.messages when this computer cannot keep the queue", () => {
+  it("gives an unsent message back to its sender when storage is full, never calling it waiting", async () => {
+    const { kv, portal, messages, queued } = setup();
+    portal.add("cnv_1");
+    portal.up = false;
+    const set = kv.set;
+    kv.set = async () => { throw new MiniApiError("internal", "database or disk is full"); };
+    const h = messages.open("cnv_1");
+    await expect(h.send({ body: "the only copy" })).rejects.toThrow(/storage/);
+    expect(queued()).toEqual([]);
+    expect(await messages.pending()).toEqual([]);
+    // Room again: the next one waits as usual, and the one given back is not sent behind the person's back.
+    kv.set = set;
+    expect(bodies([await h.send({ body: "second" })])).toEqual(["second…"]);
+    expect(queued().map((i) => i.body)).toEqual(["second"]);
+    portal.up = true;
+    await messages.flush();
+    expect(portal.sent()).toEqual(["second"]);
+  });
+
+  it("does not write over waiting messages it could not read", async () => {
+    const kv = fakeKv();
+    const waiting = { k: "message", clientId: "old_1", conversation: "cnv_1", body: "waiting since yesterday", at: 1000, target: { account: "acc_1", org: "org_1" } };
+    kv.store.set(MESSAGES_QUEUE_KEY, [waiting]);
+    const get = kv.get;
+    kv.get = (async () => { throw new MiniApiError("timeout", "No answer."); }) as typeof kv.get;
+    const { portal, messages, queued } = setup({ kv });
+    portal.add("cnv_1");
+    await messages.open("cnv_1").send({ body: "new" });
+    kv.get = get;
+    expect(queued()).toEqual([waiting]);
+  });
+});
+
 describe("mini.messages delivery", () => {
   it("hands a live message only to handles of its own account and org: at() opens the same id elsewhere", async () => {
     const t = setup();
