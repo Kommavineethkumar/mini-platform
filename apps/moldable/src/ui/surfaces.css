@@ -101,6 +101,8 @@
 .sf-snip { border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: calc(var(--sp-1) + 1px) calc(var(--sp-2) + 1px) calc(var(--sp-2) + 1px); }
 @media (forced-colors: active) { .sf-snip { border: 1px solid CanvasText; } }
 .sf-snip-head { display: flex; gap: var(--sp-15); align-items: center; justify-content: flex-end; }
+/* The snippet's card has the edge: its script is a fill in it. */
+.sf-snip > .mo-editor { background: var(--fill); box-shadow: none; }
 /* Text has no kind or Run to show, so its More sits in the corner and the words start at the top. */
 .sf-snip.text { position: relative; padding-top: var(--sp-2); }
 .sf-snip.text > .sf-snip-head { position: absolute; top: var(--sp-1); right: var(--sp-2); }
