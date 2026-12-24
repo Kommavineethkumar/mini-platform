@@ -20,7 +20,7 @@ Tried on 2026-12-24 in Mini's real window, with a workspace admin and two member
 
 ## The path
 
-**Share** stands beside Publish. One press checks the app, packs it and opens Mini's Share window:
+**Share** stands beside Publish, and once people have an earlier version the Publish panel offers "Share this version" too. One press checks the app, packs it and opens Mini's Share window:
 
 1. **Who gets it:** everyone in the workspace (or the open project), or only people the sender chooses.
 2. **What they get:** the app only, or the app and its records. These are different things, so the window always says which.

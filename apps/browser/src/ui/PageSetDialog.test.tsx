@@ -47,7 +47,7 @@ describe("setting one up", () => {
     await handleSidebarCommand("sidebar.action", { id: "a", action: "pageSet" });
     await show();
     expect(dialog()?.textContent).toContain("Open “Morning” at a set time");
-    expect(dialog()?.textContent).toContain("Every weekday at 9:00");
+    expect(dialog()?.textContent).toMatch(/Every weekday.*First: .* at 9:00/);
     expect(dialog()?.textContent).not.toContain("Never");
     expect(boxes().map((b) => b.checked)).toEqual([true, true]);
     act(() => { must(boxes()[1], "second page").click(); });
@@ -88,6 +88,9 @@ describe("a set there is already", () => {
     await show();
     expect(dialog()?.textContent).toContain("When “Morning” opens");
     expect(dialog()?.textContent).toMatch(/Next: Tomorrow 8:30.AM/);
+    // The next time is said once, and the keyboard starts at the date, not on a button that leaves a morning out.
+    expect(dialog()?.textContent).not.toContain("First:");
+    expect((document.activeElement as HTMLInputElement).type).toBe("date");
     act(() => button("Skip this time").click());
     await settle();
     expect(tabs.value.sets?.[0]?.day).toBe("2026-12-26");

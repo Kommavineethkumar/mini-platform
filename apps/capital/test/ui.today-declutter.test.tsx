@@ -9,7 +9,7 @@ const send = vi.hoisted(() => vi.fn());
 vi.mock("@mini/sdk", () => ({
   mini: { context: { workspace: "local:one" }, intents: { send }, activeInterval: () => () => {} },
 }));
-import { categories, type Row } from "../src/core";
+import { type Row, USUAL_CATEGORY } from "../src/core";
 import { TodayView } from "../src/TodayView";
 
 const host = document.body.appendChild(document.createElement("div"));
@@ -18,7 +18,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const day = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const view = (props: { hours?: Row[]; expectedOutput?: string; energy?: string } = {}) =>
   <TodayView closeHourId={null} hours={props.hours ?? []} act={async () => true} actAll={async () => 1} intention="" setIntention={noop}
-    expectedOutput={props.expectedOutput ?? ""} setExpected={noop} category={categories[0]} setCategory={noop}
+    expectedOutput={props.expectedOutput ?? ""} setExpected={noop} category={USUAL_CATEGORY} setCategory={noop}
     energy={props.energy ?? "Medium"} setEnergy={noop} />;
 const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
 const labelled = (scope: ParentNode, text: string) => [...scope.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));

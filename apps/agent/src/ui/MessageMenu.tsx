@@ -14,6 +14,7 @@ import { isKept } from "../core/kept-answers";
 import { savedPromptOf } from "../core/templates";
 import type { Run, Source } from "../core/types";
 import { ASK_ELSEWHERE_ROW, AskElsewhere, useAskElsewhere } from "./AskElsewhere";
+import { kindRefusal } from "../core/team/shared";
 import { TeamDoor } from "./team/door";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
@@ -450,6 +451,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={toApp}>
                   <span class="l"><Icon name="send" size={14} />{SEND_TO}</span>
                   {open.part || sources.length ? <span class="s">{open.part ? `Only the part you selected${sources.length ? ", with its sources" : ""}` : `With the ${plural(sources.length, "source")} it read`}</span> : null}
+                </button>
+              )}
+              {door?.scope.capabilities.canWrite && notes && what === "answer" && text.trim() && c.state.conv?.id === notes.id && !kindRefusal(c.state.conv) && (
+                <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); door.share(notes.id, itemId); }}>
+                  <span class="l"><Icon name="share" size={14} />{`Share with ${door.team}…`}</span>
+                  <span class="s">This answer and what you asked. You look it over first</span>
                 </button>
               )}
               {notes && what === "answer" && text.trim() && (

@@ -9,10 +9,10 @@ import { offered, pages, stale } from "./build-actions-list.mjs";
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const manifests = readdirSync(new URL("../apps", import.meta.url)).flatMap((dir) => { try { return [JSON.parse(read(`../apps/${dir}/manifest.json`))]; } catch { return []; } });
 
-// What a page says may be a version behind: sync-versions.mjs writes the pages again with every new version of an app.
+// What a page in git says may be behind its manifest: `node tools/app-version.mjs fold` writes the pages again (docs/dev/MERGING.md).
 test("there is a page for every app that offers something, and none for an app that is gone", () => {
   const there = readdirSync(new URL("../developer/app-actions", import.meta.url)).map((f) => `app-actions/${f}`).sort();
-  assert.deepEqual(there, Object.keys(pages()).filter((f) => f.startsWith("app-actions/")).sort(), "run node tools/build-dev-docs.mjs sync");
+  assert.deepEqual(there, Object.keys(pages()).filter((f) => f.startsWith("app-actions/")).sort(), "run node tools/build-actions-list.mjs");
 });
 
 test("Builder offers a made app nothing that these pages leave out", () => {

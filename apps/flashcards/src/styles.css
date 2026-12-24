@@ -193,7 +193,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 @media (max-width: 460px) {
   /* One row, as tall as Show answer: the card stays as it is when it is turned over. */
   .answers { gap: var(--sp-15); }
-  :is(.hint-keys, .answers .kbd, .wide, .decks .mini-lr-meta) { display: none; }
+  :is(.hint-keys, .answers .kbd, .reveal .kbd, .wide, .decks .mini-lr-meta) { display: none; }
   .narrow { display: inline; }
   .choices { grid-template-columns: 1fr; }
   .choices button { min-height: var(--hit-lg); }
@@ -204,7 +204,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
   .stage { flex: 1 0 auto; padding: var(--sp-6) var(--sp-4); min-height: 200px; }
   .side { font-size: calc(var(--fs-head) * 1.4); }
 }
-@media (hover: none) { :is(.answers, .choices) .kbd, .hint-keys { display: none; } }
+@media (hover: none) { :is(.answers, .choices, .reveal) .kbd, .hint-keys { display: none; } }
 
 /* A card to try, before there is a deck: the look of one in a review, and smaller. */
 .try { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); box-sizing: border-box; width: min(400px, 100%); min-height: calc(236px * var(--text-scale)); margin: var(--sp-6) auto 0; padding: var(--sp-5); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); text-align: center; }
