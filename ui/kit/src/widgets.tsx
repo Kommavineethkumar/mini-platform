@@ -29,7 +29,7 @@ export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WgOpen { app: string; view?: string; params?: unknown }
 export interface WgAction { id: string; label: string; /** A few quiet words after the label, in a row's menu: "Mon 28 Dec". */ hint?: string; input?: unknown; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
 export interface WgAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
-export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string }; badge?: string; time?: number; /** An IANA zone: the row is a clock there (widgetClock.ts). */ clock?: string; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; private?: boolean }
+export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; badge?: string; time?: number; /** An IANA zone: the row is a clock there (widgetClock.ts). */ clock?: string; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
   /** When what it counts down to comes: the time left is then drawn from the clock (widgetCountdown.ts). */
@@ -330,7 +330,7 @@ function RowAvatar({ it }: { it: WgItem }) {
   const a = it.avatar;
   if (!a || !hasFace(it)) return null;
   // xs is 16px against the icon's 15px: the row's height and the text's left edge stay put. The row's title already names the bot, so the face is decoration.
-  return <span class="wv-ic"><BotAvatar seed={a.seed} hue={a.hue} glyph={a.glyph} size="xs" /></span>;
+  return <span class="wv-ic"><BotAvatar seed={a.seed} hue={a.hue} glyph={a.glyph} icon={a.icon} size="xs" /></span>;
 }
 
 function Bullet({ it }: { it: WgItem }) {
@@ -607,7 +607,9 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
       const items = d.items ?? [];
       if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />; break; }
       const hot = d.kind === "timeline" ? Math.max(0, nowIndex(items, now)) : 0;
-      const it = items[hot];
+      // A figure that is the first row's own (a world clock) is said once: the line under it is the next row, with what it says.
+      const next = d.kind === "list" && d.unit !== undefined && d.unit === items[0]?.title && d.value === items[0].badge ? items[1] : undefined;
+      const it = next ?? items[hot];
       const n = listFigure(d);
       if (noFigure(d)) {
         // No count to say: the first row's words are the headline.
@@ -621,7 +623,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
           {d.kind === "timeline" && typeof it.time === "number" && <span class="wv-when num wv-accent"><Icon name="clock" size={11} />{wgWhen(it.time, now)}</span>}
           {act?.open && it.open
             ? <button type="button" class="wv-row wv-first" onClick={() => act.open!(it.open!)}><Bullet it={it} /><span class="wv-title">{it.title}</span></button>
-            : <div class="wv-row wv-first"><Bullet it={it} /><span class="wv-title">{it.title}</span></div>}
+            : <div class="wv-row wv-first"><Bullet it={it} /><span class="wv-title">{it.title}</span>{next?.badge && <span class="wv-badge num">{next.badge}</span>}</div>}
         </div>
       );
       break;

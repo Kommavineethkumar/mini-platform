@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { BarRow } from "./BarRow";
+import { Rows } from "./BillList";
 import { dateText, monthName } from "./days";
 import { dearest, type MonthOut } from "./outlook";
 import { bills, explain } from "./useBills";
@@ -19,6 +20,7 @@ export function MonthsView({ today, version, onOpen }: { today: string; version:
   const [months, setMonths] = useState<MonthOut[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
     bills.call("bills.year.v1", {}).then((r) => { if (live) { setMonths(r.months); setError(""); } }, (e) => { if (live) setError(explain(e)); });
@@ -28,7 +30,7 @@ export function MonthsView({ today, version, onOpen }: { today: string; version:
   if (!months) return <div aria-hidden="true"><Skeleton height={34} /></div>;
   const of = months.map((x) => x.amount), most = dearest(months);
   return (
-    <div class="bi-groups">
+    <Rows box={list}>
       <p class="bi-say">{most ? `${monthName(most.month.month, today)} costs the most, ${sayAmount(m, most.month.amount, most.month.estimated)}${most.because ? `, because of ${most.because}` : ""}.` : "No month costs much more than the others."}</p>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul class="bi-bars" role="list">{months.map((x, i) => {
@@ -39,11 +41,11 @@ export function MonthsView({ today, version, onOpen }: { today: string; version:
           <MonthRow key={x.month} open={isOpen} line={(press) => <BarRow name={name} note={i === 0 ? "this month in full" : undefined} strong={x.month === most?.month.month} value={x.amount} of={of} estimated={x.estimated} expanded={isOpen} controls={`bi-m-${x.month}`} onClick={() => { press(); setOpen(isOpen ? null : x.month); }} />}>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             {isOpen && (x.bills.length ? <ul role="list" id={`bi-m-${x.month}`} class="bi-card bi-inside" aria-label={`Bills in ${full}`}>{x.bills.map((b) => (
-              <li key={b.id}><ListRow title={b.name} sub={b.times > 1 ? `${b.times} payments` : dateText(b.date, today)} trail={<Amount value={b.amount} of={x.bills.map((y) => y.amount)} estimated={b.estimated} />} onClick={() => onOpen(b.id)} /></li>
+              <li key={b.id}><ListRow data-col="open" title={b.name} sub={b.times > 1 ? `${b.times} payments` : dateText(b.date, today)} trail={<Amount value={b.amount} of={x.bills.map((y) => y.amount)} estimated={b.estimated} />} onClick={() => onOpen(b.id)} /></li>
             ))}</ul> : <p id={`bi-m-${x.month}`} class="muted bi-inside">Nothing comes out this month.</p>)}
           </MonthRow>
         );
       })}</ul>
-    </div>
+    </Rows>
   );
 }

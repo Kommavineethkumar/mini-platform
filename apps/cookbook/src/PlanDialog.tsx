@@ -65,7 +65,7 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, notFor, onClo
   const dayTitle = (d: string): string => { const near = dayInWords(d, desk.today); return near === "today" || near === "tomorrow" ? `${capital(near)}, ${dayAndMonth(d, desk.today)}` : `${weekday(d)} ${dayAndMonth(d, desk.today)}`; };
 
   return (
-    <Dialog title={day && place ? `Plan ${dayInWords(day, desk.today)} together` : day ? `Plan ${dayInWords(day, desk.today)}` : `Plan ${dish?.name ?? "a dish"}`} width={440} onClose={onClose} footer={
+    <Dialog title={day && place ? `Plan ${dayInWords(day, desk.today)} together` : day ? `Plan ${dayInWords(day, desk.today)}` : `Plan ${dish?.name ?? "a dish"}`} width={440} typed={[text.trim(), picked && [picked.id, servings], date, on]} onClose={onClose} footer={
       <><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} onClick={submit}>{picked ? "Add to plan" : "Choose"}</BusyButton></>
     }>
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); submit(); }}>

@@ -29,7 +29,7 @@
 .map-new { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); align-self: stretch; min-height: 96px; border: 1px dashed var(--hair); border-radius: var(--r-lg); background: transparent; color: var(--muted); font-size: var(--fs-sm); transition: background var(--dur-fast) var(--ease); }
 .map-new:hover { background: var(--hover); color: var(--ink); }
 .map-side { flex: none; width: 260px; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-5) var(--sp-4); border-left: 1px solid var(--hair); font-size: var(--fs-sm); }
-.map-side h2 { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.map-side h2 { margin: 0; overflow-wrap: anywhere; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .map-side h3 { margin: 0 0 var(--sp-15); }
 .map-views { display: grid; margin: 0; padding: 0; list-style: none; }
 .map-views li { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; }
