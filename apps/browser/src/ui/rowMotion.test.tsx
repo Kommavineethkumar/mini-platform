@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { applyMotion, clearGhosts, markActed, useListMotion } from "@mini/kit";
-import { useOpens, useStepSettle } from "./rowMotion";
+import { applyMotion, clearGhosts, markActed, useListMotion, useMakesRoom } from "@mini/kit";
+import { useStepSettle } from "./rowMotion";
 
 const proto = HTMLElement.prototype as unknown as { animate?: unknown };
 let root: HTMLElement;
@@ -74,26 +74,24 @@ describe("rows", () => {
 });
 
 describe("a panel that is only on the page while open", () => {
-  let press: () => void;
   function Page({ open }: { open: boolean }) {
-    const above = useRef<HTMLElement>(null), page = useRef<HTMLDivElement>(null);
-    press = useOpens(above, open, () => page.current?.querySelector<HTMLElement>("#panel"));
-    return <div ref={page}><header ref={above} data-line=""><b data-line="">Head</b></header>{open && <section id="panel" data-line="">Panel</section>}<ul id="under" data-line="" /></div>;
+    const page = useRef<HTMLDivElement>(null);
+    useMakesRoom(page, open ? "open" : "", ":scope > #panel");
+    return <div ref={page}><header id="head" data-line=""><b data-line="">Head</b></header>{open && <section id="panel" data-line="">Panel</section>}<ul id="under" data-line="" /></div>;
   }
   const show = (open: boolean) => act(() => render(<Page open={open} />, root));
 
   it("drops in and pushes what stands under it, and lets it back up", () => {
     show(false);
-    markActed(); press(); show(true);
+    markActed(); show(true);
     expect(moved).toEqual(["under", "panel"]);
     moved = [];
-    markActed(); press(); show(false);
+    markActed(); show(false);
     expect(moved).toEqual(["under"]);
   });
 
   it("is simply there when nobody pressed", () => {
-    show(false);
-    press(); show(true);
+    show(false); show(true);
     expect(moved).toEqual([]);
   });
 });

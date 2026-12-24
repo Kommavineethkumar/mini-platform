@@ -109,6 +109,16 @@ describe("what a request is shown", () => {
     });
   }
 
+  it("writes a long note on a field once, and says the next one is the same", () => {
+    const line = lineOf("schedule.events.list.v1", "my meetings");
+    expect(line).toContain("start (local time, YYYY-MM-DDTHH:mm), end (same)");
+  });
+
+  it("an app's plain way in is one of its first three lines", () => {
+    const own = shown("A weekly review of what I finished and what is coming").filter((id) => id.startsWith("notes."));
+    expect(own.slice(0, 3)).toContain("notes.list.v1");
+  });
+
   it("an unrelated request matches nothing: a new app gets a few plain ways in, a change gets no list", () => {
     for (const ask of UNRELATED) {
       expect(rankFor(CATALOG, ask).map((a) => a.id), ask).toEqual([]);
