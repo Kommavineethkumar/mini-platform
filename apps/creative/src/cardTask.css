@@ -32,7 +32,10 @@
 .creative-offer .offer-task + .offer-task { margin-top: var(--sp-05); }
 .creative-offer .offer-task { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); min-height: var(--row); }
 .creative-offer .offer-task > .mini-check { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-.creative-offer .offer-task > .mini-check + div { flex: 0 0 11rem; }
+/* Its day fits beside who does it. */
+.creative-offer .offer-task:has(> .offer-task-day) > .mini-check { flex-basis: 10rem; }
+.creative-offer .offer-task > .mini-check ~ div { flex: 0 0 11rem; }
+.creative-offer .offer-task-day { display: inline-flex; align-items: center; flex: none; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-offer .offer-task-is { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; color: var(--muted); font-size: var(--fs-sm); }
 .creative-offer .offer-task-is[data-made] { color: var(--ok-ink); }
 .creative-offer .offer-there { display: flex; flex-direction: column; gap: var(--sp-05); margin-inline: calc(-1 * var(--sp-2)); }

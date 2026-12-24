@@ -2,11 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { todoId } from "../src/noteTodos";
 import worker from "../src/worker";
 import manifest from "../manifest.json";
 import { fakePortal } from "./fake-portal";
 
-const list = worker["teamboard.today.list.v1"], widget = worker["teamboard.widget.today.v1"], pick = worker["teamboard.today.pick.v1"], create = worker["teamboard.task.create.v1"];
+const list = worker["teamboard.today.list.v1"], widget = worker["teamboard.widget.today.v1"], pick = worker["teamboard.today.pick.v1"], tickTodo = worker["teamboard.today.todo.tick.v1"], create = worker["teamboard.task.create.v1"];
 const DAY = "2026-12-24";
 const on = { labsPlanToday: true };
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 9) }); });
@@ -102,6 +103,68 @@ describe("the Today's tasks widget", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items?.map((i) => [i.title, i.subtitle, i.open.params])).toEqual([["Write the plan", "30 min · To do", { task: a.id }], ["Send it", "Done", { task: b.id }]]);
     expect(w.footer).toEqual({ text: "1 of 2 done", open: { app: "dev.mini.teamboard", view: "main", params: { plan: "today" } } });
+  });
+  const DATED = "notes.todos.dated.v1", TICKED = "notes.todos.ticked.v1", TICK = "notes.todo.set.v1";
+  const todo = (noteId: string, at: string, title: string) => ({ id: todoId({ noteId, at }) ?? "", minutes: 15, todo: { noteId, at, title, due: DAY } });
+  const bank = todo("n1", "2:Call the bank by Dec 24", "Call the bank"), form = todo("n2", "4:Send the form 24 Dec", "Send the form");
+  /** Notes beside the board: its open lines, asked and ticked by its own actions. */
+  const withNotes = (kv: Map<string, unknown>, settings?: Record<string, unknown>, actions = [DATED, TICKED, TICK]) => {
+    const base = personal(kv, settings), open = new Map([bank, form].map((p) => [p.todo.at.slice(2), p.todo])), asked: [string, unknown][] = [];
+    const ctx = { ...base, cap: (async (c: string, op: string, a: never) => (c === "actions.invoke" ? { actions: actions.map((id) => ({ id })) } : base.cap(c, op, a))) as WorkerCtx["cap"], invoke: (async (id: string, input: { text: string; done: boolean }) => {
+      asked.push([id, input]);
+      if (id === DATED) return { todos: [...open.values()].map((t) => ({ noteId: t.noteId, note: "Home", text: t.title, due: t.due, open: t.at })), more: false };
+      if (id === TICKED) return { todos: [bank, form].filter((p) => !open.has(p.todo.at.slice(2))).map((p) => ({ noteId: p.todo.noteId, text: p.todo.title })), more: false };
+      const line = [bank, form].find((p) => p.todo.at.slice(2) === input.text);
+      if (id !== TICK || !line || open.has(input.text) !== input.done) throw new Error("That to-do changed in its note since.");
+      if (input.done) open.delete(input.text); else open.set(input.text, line.todo);
+      return { note: {} };
+    }) as WorkerCtx["invoke"] } as WorkerCtx;
+    return { ctx, open, asked };
+  };
+  const plan = (kv: Map<string, unknown>, ...list: object[]) => kv.set("teamboard.today.workspace", { v: 1, days: { [DAY]: { picks: list } } });
+  const shown = async (ctx: WorkerCtx) => { const w = await widget(undefined, ctx); expect(checkWidgetData(w)).toBeNull(); return w; };
+
+  it("shows a to-do picked from a note with the tasks, and ticks both as Plan today does", async () => {
+    const kv = new Map<string, unknown>(), { ctx, open, asked } = withNotes(kv);
+    const a = (await create({ title: "Write the plan" }, ctx)).task;
+    plan(kv, { id: a.id, minutes: 30 }, bank, form);
+    asked.length = 0;
+    let w = await shown(ctx);
+    expect(w.items?.map((i) => [i.title, i.subtitle, i.icon])).toEqual([["Write the plan", "30 min · To do", "kanban"], ["Call the bank", "15 min · Notes", "note"], ["Send the form", "15 min · Notes", "note"]]);
+    expect(w.items?.[1]?.open).toEqual({ app: "dev.mini.notes", view: "main", params: { noteId: "n1", todo: "2:Call the bank by Dec 24" } });
+    expect(w.footer?.text).toBe("0 of 3 done");
+    const [task, line] = [w.items?.[0]?.action, w.items?.[1]?.action];
+    for (const x of [task, line]) for (const id of [x?.id, x?.undo.id]) expect(manifest.actions.some((m) => m.id === id)).toBe(true);
+    await worker["teamboard.task.update.v1"](task?.input as never, ctx);
+    asked.length = 0;
+    // The Dashboard presses it for the person.
+    await tickTodo(line?.input as never, { ...ctx, actor: { kind: "app", appId: "dev.mini.dashboard" } } as WorkerCtx);
+    expect(asked).toEqual([[TICK, { id: "n1", line: 2, text: "Call the bank by Dec 24", done: true, expectedWorkspace: "local:ws_1" }]]);
+    w = await shown(ctx);
+    expect([w.footer?.text, w.items?.map((i) => [i.subtitle, !!i.action])]).toEqual(["2 of 3 done", [["Done", false], ["Done", false], ["15 min · Notes", true]]]);
+    await tickTodo(line?.undo.input as never, ctx);
+    expect(open.size).toBe(2);
+    expect((await shown(ctx)).items?.[1]).toMatchObject({ subtitle: "15 min · Notes", action: { input: { id: bank.id, done: true } } });
+  });
+  it("shows one ticked in Notes as done, leaves out one whose line is gone, and shows the tasks alone without an answer", async () => {
+    const kv = new Map<string, unknown>(), { ctx, open } = withNotes(kv), a = (await create({ title: "Write the plan" }, ctx)).task;
+    plan(kv, { id: a.id, minutes: 30 }, bank, todo("n3", "1:Not there now", "Not there now"));
+    open.delete("Call the bank by Dec 24");
+    expect((await shown(ctx)).items?.map((i) => [i.title, i.subtitle])).toEqual([["Write the plan", "30 min · To do"], ["Call the bank", "Done"]]);
+    for (const none of [withNotes(kv, undefined, []).ctx, { ...ctx, invoke: async () => { throw new Error("no"); } } as WorkerCtx]) expect((await shown(none)).items?.map((i) => i.title)).toEqual(["Write the plan"]);
+    expect((await shown(withNotes(kv, undefined, [DATED]).ctx)).items?.map((i) => !!i.action)).toEqual([true, false]);
+  });
+  it("does not ask Notes without a picked to-do or with the switch off, and ticks for nobody but the person", async () => {
+    const kv = new Map<string, unknown>(), { ctx, asked } = withNotes(kv), a = (await create({ title: "Write the plan" }, ctx)).task;
+    asked.length = 0;
+    plan(kv, { id: a.id, minutes: 30 }); await shown(ctx);
+    plan(kv, bank);
+    const off = withNotes(kv, {});
+    expect((await shown(off.ctx)).empty?.text).toBe("Plan today is off. Turn it on in Settings, under Labs.");
+    await expect(tickTodo({ id: bank.id }, off.ctx)).rejects.toMatchObject({ code: "conflict" });
+    for (const who of [{ kind: "agent", appId: "dev.mini.agent" }, { kind: "external", name: "Cursor" }, { kind: "app", appId: "dev.mini.recipes" }]) await expect(tickTodo({ id: bank.id }, { ...ctx, actor: who } as WorkerCtx)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(tickTodo({ id: "notes:n9:x" }, ctx)).rejects.toMatchObject({ code: "not_found" });
+    expect([...asked, ...off.asked]).toEqual([]);
   });
   it("says what to do when nothing is picked or it is off", async () => {
     const empty = await widget(undefined, personal(new Map())), off = await widget(undefined, personal(new Map(), {}));

@@ -54,7 +54,7 @@ function dataOf(html: string): string[] {
 }
 
 /** What is compared between two checks fits in what is remembered. The rest of a very long page is still searched for words. */
-function fit(lines: string[], extra: string[]): { lines: string[]; extra: string[] } {
+function fitted(lines: string[], extra: string[]): { lines: string[]; extra: string[] } {
   let left = MEMORY_CHARS, i = 0;
   while (i < lines.length && left >= (lines[i]?.length ?? 0) + 1) left -= (lines[i++]?.length ?? 0) + 1;
   return i === lines.length ? { lines, extra } : { lines: lines.slice(0, i), extra: [...extra, ...lines.slice(i)] };
@@ -94,7 +94,7 @@ export function readHtml(html: string, url: string, via: Via = "fetch"): Reading
   walk(parseXml(withoutSilent(html), { html: true, nodes: 60_000 }), false);
   end(false);
   const check = checkIn(html);
-  return { url, title: cut(title, TITLE_MAX), ...fit(lines, extra), data, password, ...(check ? { check } : {}), via };
+  return { url, title: cut(title, TITLE_MAX), ...fitted(lines, extra), data, password, ...(check ? { check } : {}), via };
 }
 const textIn = (n: XmlNode): string => n.kids.map((k) => (typeof k === "string" ? k : textIn(k))).join("");
 
@@ -132,7 +132,7 @@ export function readAnswer(raw: unknown): (Reading & { ready: boolean; size: num
   for (const l of extra) aside.set(l, (aside.get(l) ?? 0) + 1);
   const lines = linesOf(r.text.slice(0, 400_000)).filter((l) => { const n = aside.get(l) ?? 0; if (n) aside.set(l, n - 1); return !n; }).slice(0, LINES);
   return {
-    url: r.url.slice(0, URL_MAX), title: cut(clean(typeof r.title === "string" ? r.title : ""), TITLE_MAX), ...fit(lines, extra),
+    url: r.url.slice(0, URL_MAX), title: cut(clean(typeof r.title === "string" ? r.title : ""), TITLE_MAX), ...fitted(lines, extra),
     data: strings(r.data, DATA_BLOCKS, DATA_CHARS), password: r.password === true, ...(r.check === "page" || r.check === "box" ? { check: r.check } : {}), via: "page", ready: r.ready === "complete", size: r.text.length,
     bytes: typeof r.bytes === "number" && r.bytes >= 0 ? r.bytes : 0,
   };

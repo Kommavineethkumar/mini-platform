@@ -22,6 +22,7 @@ pub mod app_update_install; // "Install and restart": the held download checked 
 pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready
 pub mod app_update_swap; // the swap on disk: install kinds, safe unpacking, the kept old copy, roll back
 pub mod apps;
+mod app_words; // an app by name in the sentences a person reads, never by its id
 mod assets;
 pub mod bundled;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
@@ -62,6 +63,7 @@ pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with
 pub mod os; // the operating system as a value, so product code branches at run time instead of with `#[cfg]`
 mod acp_registration;
 mod agent_failure; // why a local agent failed, read from what it says
+mod agent_project; // what an external agent is told when it works in a project folder
 mod agent_autoreg; // detected agents and env keys become providers by themselves
 pub mod agent_detect; // coding-agent CLIs installed here and whether they look signed in
 mod acp_registry;
@@ -97,6 +99,7 @@ pub mod retention;
 pub mod schedule;
 pub mod service;
 pub mod service_data;
+pub mod team_server;
 pub mod shell_env; // PATH and API keys from the login shell, imported once at startup
 pub mod card; // Trust: the approval card the host builds for a request (TRUST-SPEC.md 5.2)
 pub mod sidebar;
@@ -111,6 +114,7 @@ pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speed
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod ask_every; // `asks: "every-time"`: an action the person allows run by run (CONTRACT § 4.2)
 pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
 pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
@@ -400,6 +404,7 @@ impl HostBuilder {
             binary_frame_sockets: Default::default(),
             wire: Default::default(),
             frame_source: Default::default(),
+            kept_downloads: Default::default(),
             services: services.clone(),
             decided,
             caps,
@@ -864,6 +869,11 @@ impl RunningHost {
         self.state.store.kv_set(ns, stain_origins::AGENT_APP, &stored)?;
         stain_origins::settings_changed(&self.state, stain_origins::AGENT_APP);
         Ok(())
+    }
+    /// For tests: what an app's own server may take, smaller than the real limits.
+    #[doc(hidden)]
+    pub fn set_service_room(&self, room: service::Room) {
+        self.state.services.set_room(room);
     }
     /// For tests: everything Labs Stain's origin index keeps, as `(run key, token, site)` (stain_origins.rs).
     #[doc(hidden)]

@@ -15,7 +15,8 @@ type Kind = "var" | "let" | "const" | "assign";
 
 interface Limits { maxSteps: number; maxDepth: number; yieldMs: number }
 
-const BLOCKED = new Set(["constructor", "__proto__", "prototype", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"]);
+/** Names no script may read or set on anything. */
+export const BLOCKED: ReadonlySet<string> = new Set(["constructor", "__proto__", "prototype", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"]);
 const SHORT = Symbol("optional-chain-short-circuit");
 const BREAK = Symbol("break");
 const CONTINUE = Symbol("continue");

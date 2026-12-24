@@ -3,9 +3,12 @@
    narrow window. The --ns-* glass tokens come from @mini/kit and turn opaque when transparency is reduced. */
 .qs { position: fixed; z-index: 66; top: var(--qs-top, 56px); right: calc(10px + var(--safe-right)); width: min(352px, calc(100vw - 20px)); box-sizing: border-box;
   max-height: calc(100 * var(--dvh) - var(--qs-top, 56px) - 12px - var(--bottom-inset)); display: flex; flex-direction: column; overflow: hidden; outline: none;
-  border-radius: var(--c-pop-r, var(--r-2xl)); border: 1px solid var(--ns-glass-border, var(--hair)); background: var(--c-pop-c, var(--mat-regular));
+  border-radius: var(--c-pop-r, var(--r-2xl)); background: var(--c-pop-c, var(--mat-regular));
   -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--c-pop-sh, var(--mat-rim), var(--pop-shadow));
   color: var(--ink); font-size: var(--fs-sm); -webkit-app-region: no-drag; transform-origin: top right; animation: qs-in var(--dur-fast) var(--ease); }
+/* Its edge is the shadow's own ring; with more contrast it gets a line as well, since that ring stays faint. */
+:root[data-contrast="more"] .qs { border: 1px solid var(--ns-glass-border, var(--hair)); }
+@media (prefers-contrast: more) { .qs { border: 1px solid var(--ns-glass-border, var(--hair)); } }
 /* Not shown until the native pages are pictures (a panel must never be seen behind one); focusable at once. */
 .qs[data-ready="0"] { opacity: 0 !important; pointer-events: none; animation: none !important; }
 @keyframes qs-in { from { opacity: 0; transform: scale(.97) translateY(-4px); } to { opacity: 1; transform: none; } }
@@ -27,7 +30,7 @@
 .qs-c { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .qs-c .mini-seg { flex: 1; min-width: 0; }
 .qs-c .mini-seg > button { flex: 1; justify-content: center; padding: 0 var(--sp-15); }
-.qs-note { margin: 0; color: var(--muted); line-height: 1.35; }
+.qs-note { margin: 0; color: var(--muted); line-height: var(--lh); }
 
 /* Looks */
 .qs-looks { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
@@ -116,6 +119,6 @@
 :root[data-motion="reduced"] .qs, :root[data-motion="reduced"] .qs-knob, :root[data-motion="reduced"] .qs-knob::after { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .qs, :root:not([data-motion="full"]) .qs-knob, :root:not([data-motion="full"]) .qs-knob::after { animation: none; transition: none; } }
 @media (forced-colors: active) {
-  .qs { background: Canvas; border-color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .qs { background: Canvas; border: 1px solid CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .qs-theme > button[aria-checked="true"], .qs-swatches > button[aria-checked="true"], .qs-look.on, .qs-preset.on, .qs-switch.on { outline: 2px solid Highlight; }
 }

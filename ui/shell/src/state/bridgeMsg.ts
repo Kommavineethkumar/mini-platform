@@ -73,6 +73,9 @@ export type AppMessage =
   | { type: "pages.into"; into: PagesInto | null }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
   | { type: "phone.show"; pad: PhonePad | null }
+  /** This view marks the team's words, and one was pressed (state/teamWordsStore.ts). */
+  | { type: "words.want" }
+  | { type: "words.open"; word: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow"; beside?: true }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
@@ -148,6 +151,8 @@ export type AppMessage =
   | { type: "kin.open"; tabId: string; ref: string }
   /** Projects (labs): the person pressed on an environment the Agent proposed; the shell only opens its sheet with it (frame/projectEnvFrames.ts). */
   | ({ type: "project.environment" } & EnvProposal)
+  /** Projects (labs): an app made one of its own things for a project, which goes in once it is listed (frame/projectKeepFrames.ts). */
+  | { type: "project.keep"; id: string; project?: string }
   /** Projects (labs): the Agent asks for names in the person's projects (frame/projectNamesFrames.ts). */
   | { type: "project.names"; id: string; project?: string; workspace?: string }
   /** Projects (labs): the Agent asks whether a chat in one project may ask another (frame/projectNamesFrames.ts). */
@@ -417,6 +422,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const into = parsePagesInto(d.into);
       return into || d.into === null ? { type: "pages.into", into } : null;
     }
+    case "words.want": return { type: "words.want" };
+    case "words.open": return typeof d.word === "string" && d.word.trim() && d.word.length <= 200 ? { type: "words.open", word: d.word } : null;
     case "phone.show": {
       const pad = d.pad === null ? null : parsePhonePad(d.pad);
       return pad || d.pad === null ? { type: "phone.show", pad } : null;
@@ -548,6 +555,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const p = envProposalOf(d);
       return p ? { type: ENV_PROPOSED, ...p } : null;
     }
+    case "project.keep": // Projects (labs): the sender's own thing, with the lab on and only the person looking; an id and nothing else (frame/projectKeepFrames.ts)
+      return typeof d.id === "string" && d.id.length > 0 && d.id.length <= 2048 && (d.project === undefined || (typeof d.project === "string" && /^pj_[a-z0-9]{8}$/.test(d.project)))
+        ? { type: "project.keep", id: d.id, ...(d.project === undefined ? {} : { project: d.project }) } : null;
     case NAMES_ASKED: // Projects (labs): read only from an Agent frame, with the lab on; answered with names only (frame/projectNamesFrames.ts)
       return typeof d.id === "string" && /^[\w-]{1,40}$/.test(d.id) && (d.project === undefined || (typeof d.project === "string" && d.project.length <= 200)) && (d.workspace === undefined || (typeof d.workspace === "string" && d.workspace.length <= 200))
         ? { type: NAMES_ASKED, id: d.id, ...(d.project === undefined ? {} : { project: d.project }), ...(d.workspace === undefined ? {} : { workspace: d.workspace }) } : null;

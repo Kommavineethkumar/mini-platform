@@ -71,6 +71,11 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     expect(withoutHandoff("dev.mini.editor", changes)).toBeUndefined();
     expect(restingParams("dev.mini.editor", { ...changes, path: "b.ts" })).toEqual({ path: "b.ts" });
   });
+  it("puts a commit message in the box once, not again when the pane starts again", () => {
+    const message = { intent: "commit.message", data: { text: "Fix the total" }, from: "dev.mini.agent" };
+    expect(withoutHandoff("dev.mini.editor", message)).toBeUndefined();
+    expect(restingParams("dev.mini.editor", message)).toBeUndefined();
+  });
   it("hands a table over once: Tables keeps it itself, and a reload must not make another", () => {
     const table = { intent: "open.table", data: { name: "Prices", columns: ["a"], rows: [["1"]] }, from: "dev.mini.browser" };
     expect(withoutHandoff("dev.mini.tables", table)).toBeUndefined();
@@ -100,6 +105,12 @@ describe("someone's details sent to People are used once", () => {
   });
 });
 
+it("a change suggested to a shared app opens Builder's box once, not each time its pane starts again", () => {
+  const sent = { intent: "builder.suggest", data: { app: "dev.mini.built.a1" }, from: "dev.mini.built.a1" };
+  expect(withoutHandoff("dev.mini.builder", sent)).toBeUndefined();
+  expect(restingParams("dev.mini.builder", { ...sent, project: "p1" })).toEqual({ project: "p1" });
+});
+
 describe("a link to put on a task is asked about once", () => {
   const BOARD = "dev.mini.teamboard";
   const link = { intent: "task.link", data: { title: "plan.md", back: { view: "main", params: { path: "docs/plan.md" } } }, from: "dev.mini.files" };
@@ -119,5 +130,29 @@ describe("a link to put on a task is asked about once", () => {
     const open = { task: "tsk_1" };
     expect(withoutHandoff(BOARD, open)).toBe(open);
     expect(withoutHandoff("dev.mini.notes", page)).toBe(page);
+  });
+});
+describe("a project a new app is for", () => {
+  it("is not kept with Builder's pane, and a start later does not open a new app again", () => {
+    const BUILDER = "dev.mini.builder", sent = { start: true, forProject: { id: "pj_aaaaaaaa", name: "Trip", color: "#0a84ff", about: "Private words" } };
+    expect(withoutHandoff(BUILDER, sent)).toBeUndefined();
+    expect(restingParams(BUILDER, sent)).toBeUndefined();
+    const plain = { start: true };
+    expect(withoutHandoff(BUILDER, plain)).toBe(plain);
+  });
+});
+
+describe("a session to begin in Creative fills its form once", () => {
+  const CREATIVE = "dev.mini.creative", begin = { begin: { title: "Pricing ideas", kind: "brainstorm" } };
+  it("leaves the pane once its frame has it, and is not kept in anything saved", () => {
+    expect(withoutHandoff(CREATIVE, begin)).toBeUndefined();
+    const l = toLayout({ mode: 1, items: [{ id: "a", appId: CREATIVE, viewId: "main", slot: "pane", params: begin }] });
+    expect(fromLayout(l).items[0]?.params).toBeUndefined();
+  });
+  it("does not touch the session that was open, or another app's params", () => {
+    const open = { session: "s1", title: "Offsite", kind: "review" };
+    expect(withoutHandoff(CREATIVE, open)).toBe(open);
+    expect(withoutHandoff("dev.mini.notes", begin)).toBe(begin);
+    expect(restingParams("dev.mini.notes", begin)).toBe(begin);
   });
 });

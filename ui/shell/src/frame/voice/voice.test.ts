@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { criticallyDamped as sdkCurve } from "../../../../../sdk/js/src/island";
 import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
-import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, stageClip, titleTaken } from "./geometry";
+import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, pillShift, stageClip, titleTaken } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
 import { firstTimeHere, globalShortcut, markRegistered, NO_SYSTEM_KEYS_TOLD, shortcut, watchShortcut } from "./hostState";
 import { DEFAULT_SHORTCUT } from "./shortcut";
@@ -57,6 +57,15 @@ describe("geometry", () => {
     expect(centredRoom({ left: 0, width: 390 }, { left: 108, right: 272 })).toBe(146);
     expect(centredRoom({ left: 252, width: 1188 }, { left: 420, right: 1130 })).toBe(560);
     expect(centredRoom({ left: 0, width: 390 }, { left: 220, right: 272 })).toBe(0);
+  });
+  it("moves the pill beside an app's buttons when they stand in the middle, and nowhere else", () => {
+    expect(pillShift(776, { left: 510, right: 1100 }, 97)).toBe(0);
+    const x = pillShift(776, { left: 510, right: 738 }, 97);
+    expect(776 + x + 97 / 2).toBeLessThanOrEqual(730);
+    expect(776 + x - 97 / 2).toBeGreaterThan(510);
+    expect(pillShift(300, { left: 290, right: 500 }, 60)).toBe(28);
+    // No room for it at all: it stays where it was.
+    expect(pillShift(776, { left: 700, right: 738 }, 97)).toBe(0);
   });
   it("gives the title what the pill leaves of the band's left half, in steps a running clock does not move", () => {
     // Icon and margins before the title 12 px, its menu 38 px after it, a 213 px pill (106.5 px of it left of the middle).

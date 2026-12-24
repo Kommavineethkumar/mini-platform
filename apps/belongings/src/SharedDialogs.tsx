@@ -1,13 +1,15 @@
 // The forms of a shared thing: what the team sees of it, the day it is back, and asking for it.
-import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, Radio, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, LinkButton, Radio, Select, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
-import { dateText } from "./days";
+import { type Care, type CareTold, careProblem, comesText, isOften, OFTEN } from "./care";
+import { addDays, dateText, isDay } from "./days";
 import { ABOUT_MAX, ASK_MAX, askWhom, booked, bookProblem, FAULT_MAX, firstFree, type Item, type Me, type Row, spanText, type Told } from "./equipment";
 import { readPictures } from "./image";
 import type { Keeper } from "./keeper";
 import { PictureAdder } from "./Pictures";
+import { RECALL_DAYS } from "./recall";
 import { NAME_MAX, PLACE_MAX } from "./thing";
 
 /** A small form that stays open, with what was typed, until its change is made. */
@@ -122,12 +124,44 @@ export function StepBackDialog({ team, all, me, onSave, onClose }: { team: strin
   );
 }
 
+/** `rows`: the one it was opened from first, then what else the same person has. */
+export function RecallDialog({ rows, today, onSave, onClose }: { rows: readonly Row[]; today: string; onSave: (rows: Row[], by: string) => Promise<void>; onClose: () => void }) {
+  const [by, setBy] = useState(addDays(today, RECALL_DAYS)), [picks, setPicks] = useState<readonly string[]>(rows.slice(0, 1).map((r) => r.key));
+  const [one] = rows, name = one?.item.holder?.name ?? "", picked = rows.filter((r) => picks.includes(r.key));
+  return (
+    <Form title={rows.length > 1 ? "Ask for things back" : "Ask for it back"} sub={`${rows.length > 1 ? "" : `${one?.item.name}. `}${name} sees it on top of what the team shares, and is told in time.`} yes={picked.length > 1 ? `Ask for ${picked.length} things` : "Ask for it back"} typed={[by, [...picks].sort()]} onSave={() => onSave(picked, by)} onClose={onClose}
+      check={() => (!picked.length ? "Pick at least one thing." : !isDay(by) ? "Pick the last day." : by < today ? "Pick today or a later day." : "")}>
+      {() => <>
+        <DateField label="Back by" value={by} min={today} onInput={setBy} />
+        {rows.length > 1 && <fieldset class="bl-field"><legend class="lbl">{`What ${name} has`}</legend>
+          <div class="bl-picks">{rows.map((r) => <Checkbox key={r.key} checked={picks.includes(r.key)} onChange={(on) => setPicks(on ? [...picks, r.key] : picks.filter((k) => k !== r.key))} label={r.item.name} />)}</div>
+          {picked.length < rows.length && <LinkButton size="inline" onClick={() => setPicks(rows.map((r) => r.key))}>{`Pick all ${rows.length}`}</LinkButton>}</fieldset>}
+      </>}
+    </Form>
+  );
+}
+
 export function BrokenDialog({ row, me, team, onSave, onClose }: { row: Row; me: Me; team: string; onSave: (note: string) => Promise<void>; onClose: () => void }) {
   const [note, setNote] = useState(""), { item } = row;
   return (
     <Form title="It does not work" sub={`${item.name}. ${item.owner.id === me.id ? `Everyone in ${team} sees it, so nobody takes it.` : `${item.owner.name} looks after it and sees this first. Nobody else takes it until it works again.`}`} yes="Tell the team" typed={[note]} onSave={() => onSave(note)} onClose={onClose}
       check={() => (note.trim().length > FAULT_MAX ? `Shorten it to ${FAULT_MAX} characters.` : "")}>
       {(save) => <Field label="What is wrong (optional)" value={note} onInput={setNote} placeholder="The lamp does not come on" onEnter={save} autoFocus />}
+    </Form>
+  );
+}
+
+/** `onEnd`: it needs no regular care any more. */
+export function CareDialog({ item, care, me, today, onSave, onEnd, onClose }: { item: Item; care?: Care; me: Me; today: string; onSave: (told: CareTold) => Promise<void>; onEnd: () => void; onClose: () => void }) {
+  const [what, setWhat] = useState(care?.what ?? ""), [every, setEvery] = useState(care?.every ?? "3m"), [on, setOn] = useState(care?.on ?? today), told = { what, every, on };
+  return (
+    <Form title="Regular care" sub={`${item.name}. Everyone sees when it was last done, and anyone can say that it is done.`} yes="Save" typed={[what, every, on]} onSave={() => onSave(told)} onClose={onClose} check={() => careProblem(told, today)}>
+      {(save) => <>
+        <Field label="What it needs" value={what} onInput={setWhat} placeholder="Clean the filter" onEnter={save} autoFocus />
+        <Select label="How often" value={every} onChange={(v) => { if (isOften(v)) setEvery(v); }} options={Object.entries(OFTEN).map(([value, [words]]) => ({ value, label: words.charAt(0).toUpperCase() + words.slice(1) }))} />
+        <DateField label="Last done" value={on} max={today} onInput={setOn} hint={comesText(told, item, me, today)} />
+        {care && <div><Button size="sm" kind="ghost" onClick={onEnd}>It needs no regular care any more</Button></div>}
+      </>}
     </Form>
   );
 }

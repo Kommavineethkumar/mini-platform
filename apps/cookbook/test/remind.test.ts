@@ -59,6 +59,10 @@ describe("of the shared dinners", () => {
     cooks("one", "u2", "Ben"); at(25, 9); dinner("one", "Dal", { date: "2026-12-25" }); put("b:one:u2", { name: "Ben", date: "2026-12-25", what: "salad" }, "u2");
     expect((await said())[1]).toBe("You and Asha cook tonight: Dal. You bring salad to Dal");
   });
+  it("says when it is ready to whoever brings something, once a cook said so", async () => {
+    dinner("one", "Dal"); put("c:one:u1", { name: "Asha", ready: "19:30" }); put("b:one:u2", { name: "Ben", date: TODAY, what: "salad" }, "u2");
+    expect((await said())[0]).toMatch(/^You bring salad to Dal tonight\. It is ready about 7:30\sPM$/);
+  });
   it("says when nobody cooks yet, and from which day it knows", async () => {
     dinner("one", "Dal");
     expect(await said()).toEqual(["Nobody cooks tonight yet: Dal"]);

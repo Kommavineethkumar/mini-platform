@@ -1,5 +1,5 @@
 // What the Reader keeps for a PDF by its path, taken to the path the same file has now (home.ts says when): the excerpts (Study),
-// when each is due (Recall), and the pin with its spots. Nothing already kept at the new path is replaced: what comes is added
+// when each is due (Recall), and the pin with its spots. What the other Labs tools keep goes along in carryMarks.ts. Nothing already kept at the new path is replaced: what comes is added
 // to it, and what would not fit leaves everything where it was. Each new value is written before the old one is taken away, so
 // a stop halfway loses nothing. Undo gives back what was at both paths. Pure but for the storage passed in.
 import { MAX_MORE_PLACES, loadPlaces, readPlaces, sameSpot, updatePlaces, type MorePlace, type PinnedPdf, type Places, type PlacesKv } from "../place";
