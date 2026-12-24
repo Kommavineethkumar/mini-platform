@@ -185,14 +185,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it 
     // The page loads its notices on its own; the next page's modules must not take over before that.
     const { notices } = await import("../src/noticesState");
     await until(`${who}'s notices`, () => notices(p.store).rows.value);
-    if (who === "Asha") { await press("More for Team today"); await press("Put up a notice…", '[role="menuitem"]'); await until("the sheet", () => p.root.querySelector("textarea")); }
+    if (who === "Asha") { await press("More for Team today"); await press("Put up a notice…", '[role="menuitem"]'); await until("the sheet", () => p.root.querySelector(".nd textarea")); }
     return { m, p, box, by, press, text: () => box()?.textContent ?? "" };
   };
   try {
     const a = await open("Asha"), b = await open("Ben"), v = await open("Vic");
     for (const x of [a, b, v]) expect(x.box()).toBeNull(); // no notice, nothing there
 
-    const area = await until("the box", () => a.p.root.querySelector<HTMLTextAreaElement>("textarea"));
+    const area = await until("the box", () => a.p.root.querySelector<HTMLTextAreaElement>(".nd textarea"));
     area.value = "Freeze starts Tuesday 6 PM"; area.dispatchEvent(new Event("input", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 50));
     await a.press("Put it up");
@@ -225,7 +225,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it 
 
     // Changed: it is back for Ben, and asks anew.
     await a.press("More for your notice"); await a.press("Edit…", '[role="menuitem"]');
-    const again = await until("the box again", () => a.p.root.querySelector<HTMLTextAreaElement>("textarea"));
+    const again = await until("the box again", () => a.p.root.querySelector<HTMLTextAreaElement>(".nd textarea"));
     expect(again.value).toBe("Freeze starts Tuesday 6 PM");
     again.value = "Freeze starts Wednesday"; again.dispatchEvent(new Event("input", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 50));
@@ -472,6 +472,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team goals: presses at the same moment 
     // A press taken back is taken back for everyone.
     await b.press("One more");
     await until("one more", () => v.where().startsWith("21.5 "));
+    // Undo is offered once the Portal has the press: until then the Undo of what came before may still be there.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Customers interviewed: 21.5 of 20 customers."));
     await b.press("Undo");
     await until("and back", () => all.every((x) => x.where().startsWith("20.5 ")));
 
@@ -509,6 +511,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team goals: presses at the same moment 
     // Removed for everyone, and back for everyone with everything that was counted.
     await b.press("More for Customers interviewed"); await b.item("Remove for everyone");
     await until("gone everywhere", () => all.every((x) => x.card() === null));
+    await until("its own Undo", () => b.p.root.textContent?.includes("Customers interviewed is removed for everyone."));
     await b.press("Undo");
     await until("back everywhere", () => all.every((x) => x.where().startsWith("55.5 ")));
   } finally { for (const p of pages) p.leave(); await t.end(); }
