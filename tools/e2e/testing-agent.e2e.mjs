@@ -88,7 +88,7 @@ try {
   await agent.locator("#ag-input").waitFor();
   const idle = () => until("the run to end", async () => (await agent.locator('button.send.stop[aria-label="Stop"]').count()) === 0, 30_000);
   const say = async (text) => { const n = calls.length; from = n; const box = agent.locator("#ag-input"); await box.fill(text); await box.press("Enter"); await until("the model to be asked", () => calls.length > n); };
-  const review = async () => { await agent.locator(".req-card").last().getByRole("button", { name: "Review", exact: true }).click(); await page.locator(".mini-dialog .ac-facts").waitFor(); };
+  const review = async () => { await agent.locator(".req-card").last().getByRole("button", { name: /^Review/ }).click(); await page.locator(".mini-dialog .ac-facts").waitFor(); };
   const dialog = page.locator(".mini-dialog"), run = dialog.getByRole("button", { name: "Run once", exact: true });
   const dark = async (on) => { await page.emulateMedia({ colorScheme: on ? "dark" : "light" }); await delay(250); };
   /** What the Agent hears of the call it made in the last thing asked of it. */
