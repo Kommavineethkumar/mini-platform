@@ -811,9 +811,9 @@ export const api = {
    * Call a capability *as an app*, with a token from `appToken`. Settings › Browser engine reads and edits the Browser's own site
    * rules this way (its `storage.kv`), so the list and the Browser's menus share one store; nothing else is reached.
    */
-  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown): Promise<T> => {
+  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown, signal?: AbortSignal): Promise<T> => {
     if (PREVIEW) throw new Error("a pack preview makes no request");
-    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}) });
+    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}), signal });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
     return d as T;
