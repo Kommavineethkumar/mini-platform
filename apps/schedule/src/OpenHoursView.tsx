@@ -367,8 +367,7 @@ function Mine({ hours, work, place, now, hour12, onShared, onClose }: OpenHoursD
   return (
     <Dialog title={draft ? (of ? "Change your open hours" : "Offer times to meet") : "Your open hours"} width={460} onClose={close}
       footer={draft ? <>
-        {hours.mine.length > 0 ? <Button kind="ghost" icon="left" disabled={working} onClick={() => form(null)}>Your open hours</Button> : <Button disabled={working} onClick={close}>Cancel</Button>}
-        <span class="grow" />
+        {hours.mine.length > 0 ? <><Button kind="ghost" icon="left" disabled={working} onClick={() => form(null)}>Your open hours</Button><span class="grow" /></> : <><span class="grow" /><Button disabled={working} onClick={close}>Cancel</Button></>}
         <Button kind="primary" class="away-share" disabled={working || hours.offline || hours.readOnly} onClick={share}>{of ? "Save for" : "Share with"} everyone in {place}</Button>
       </> : <>
         <Button kind="ghost" icon="plus" class="open-add" disabled={working || hours.readOnly || hours.mine.length >= MINE_MAX} onClick={() => form(blankDraft(now, work))}>Offer more times</Button>

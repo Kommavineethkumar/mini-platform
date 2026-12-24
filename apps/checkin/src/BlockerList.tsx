@@ -162,7 +162,7 @@ export function BlockerList({ way, away, needs, above, talk, onGone }: { way: Wa
           <p class="muted lab-small">They see it first when they open Check-ins. Everyone in {place} sees whom you ask and what they say.</p>
           <span class="way-acts">{!!left?.length && <Button size="sm" class="way-send" disabled={!choosing.length} onClick={once(() => void ask(b, choosing))}>{choosing.length ? `Ask ${listNames(choosing.map(p => p.name))}` : "Ask"}</Button>}<Button size="sm" kind="ghost" onClick={() => stopChoosing(b)}>Cancel</Button></span>
           {/* Last, so that nothing moves under a press when Schedule turns out to be here. */}
-          {schedule && !ahead.some(m => m.mine) && <p class="lab-small way-said"><span>Needs more than an answer?</span><LinkButton label={`Talk about “${words}” in a meeting`} onClick={() => pickMeeting(b)}>Talk about it in a meeting</LinkButton></p>}
+          {schedule && !ahead.some(m => m.mine) && <p class="lab-small way-said"><span>Needs more than an answer?</span><LinkButton tone="muted" label={`Talk about “${words}” in a meeting`} onClick={() => pickMeeting(b)}>Talk about it in a meeting</LinkButton></p>}
         </div>}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: watches Escape from the meetings and buttons inside, which stay the keyboard path */}
         {picking && <div class="way-choose" onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); donePicking(b); } }}>

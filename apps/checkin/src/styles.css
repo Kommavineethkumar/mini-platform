@@ -392,6 +392,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .who-lines { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 /* While both are only offers, they share a line. */
 .who-lines:not(:has(.who-line, .days-edit, .asks-edit, .days-undo)) { flex-flow: row wrap; gap: var(--sp-1) var(--sp-4); }
+/* Being changed, each is a card of its own with its name on top: loose on the page, the two ran into each other and nothing said what the days were for. */
+.who-lines :is(.days-edit, .asks-edit) { box-sizing: border-box; padding: var(--sp-4); background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); }
+.who-lines .line-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); color: var(--ink); }
 .days-undo { margin: 0; }
 .days > .days-change { align-self: flex-start; }
 .days-row, .days-acts, .days-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); min-width: 0; }

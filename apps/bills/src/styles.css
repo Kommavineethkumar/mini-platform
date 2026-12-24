@@ -82,6 +82,9 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .bi-page { display: flex; flex-direction: column; gap: var(--sp-4); }
 .bi-top { display: grid; gap: var(--sp-1); }
+.bi-top:has(> .ib) { grid-template-columns: 1fr auto; column-gap: var(--sp-2); }
+.bi-top > .ib { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+.bi-top:has(> .ib) > p { grid-column: 1; }
 .bi-price-now b { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; }
 .bi-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .bi-grow { flex: 1; }
@@ -91,7 +94,7 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-page-links { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
 .bi-page section > p + p, .bi-page section > .btn { margin-top: var(--sp-1); }
 .bi-facts { display: grid; gap: var(--sp-15); }
-.bi-facts > div { display: grid; grid-template-columns: 8em 1fr; gap: var(--sp-2); }
+.bi-facts > div { display: grid; grid-template-columns: 10em 1fr; gap: var(--sp-2); }
 .bi-facts dt { color: var(--muted); }
 .bi-facts dd { margin: 0; overflow-wrap: anywhere; }
 .bi-note { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }

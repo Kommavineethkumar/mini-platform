@@ -618,6 +618,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-answers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .who-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .late { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
+/* On the card of an event that is on: beside how long is left while it is one press, a line of its own once it says or asks something. */
+.schedule-app .card-foot > .late:has(> .who-say, > .late-ask, > :not(.sr-only, .late-act)) { flex: 1 0 100%; order: 1; }
 .late-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .who-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The group's name on the left like a rail, its people wrapping beside it. */
@@ -725,7 +727,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .away-list ul { padding: 0; list-style: none; }
 .away-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; }
 .away-row + .away-row { border-top: 1px solid var(--hair-0); }
-.away-words { display: flex; flex: 1 1 14em; flex-direction: column; min-width: 0; }
+.away-col { display: flex; flex: 1 1 14em; flex-direction: column; min-width: 0; }
 .away-title { overflow-wrap: anywhere; }
 .away-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .away-done > .mini-disc-head { width: calc(100% + 2 * var(--sp-2)); margin-inline: calc(-1 * var(--sp-2)); }

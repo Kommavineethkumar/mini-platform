@@ -42,18 +42,21 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
     ["Looked after by", `${sub.owner.id === me.id ? "You" : sub.owner.name}${row.offer ? ", until someone else does" : ""}`],
     ["Decided", sub.plan?.say === "cancel" ? `${sub.plan.name} plans to cancel it` : sub.plan && sub.plan.for >= today && `${sub.plan.name} keeps it for ${fullDate(sub.plan.for)}`],
   ].filter((f): f is [string, string] => !!f[1]);
+  // On the line of the buttons where there are any; beside the price where there are none, not on a line of its own.
+  const more = can && <IconButton icon="more" label={`More for ${sub.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />;
   return (
     <div ref={page} class="bi-page">
       <div class="bi-top">
         <p class="bi-price-now"><b class="num"><RollingFigures text={capital(price(sub.amount))} /></b> <span class="muted">{howOften(sub)}</span></p>
         <p>{stateText(row, today)}</p>
+        {!mine && more}
       </div>
-      {can && <div class="bi-acts">
-        {mine && (over ? <Button onClick={() => onResume(row)}>Use it again</Button>
+      {can && mine && <div class="bi-acts">
+        {over ? <Button onClick={() => onResume(row)}>Use it again</Button>
           : where === "cancel" ? <><Button icon="check" onClick={() => onCancelled(row)}>It is cancelled</Button><Button onClick={() => onKeep(row)}>Keep it after all</Button></>
-          : <>{where === "decide" && <Button onClick={() => onKeep(row)}>Keep it</Button>}<Button onClick={() => onPlan(row)}>Plan to cancel</Button></>)}
+          : <>{where === "decide" && <Button onClick={() => onKeep(row)}>Keep it</Button>}<Button onClick={() => onPlan(row)}>Plan to cancel</Button></>}
         <span class="bi-grow" />
-        <IconButton icon="more" label={`More for ${sub.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />
+        {more}
       </div>}
       {row.offer && <section class="bi-offer" aria-label="Who looks after it">
         <p>{`${offerText(row, me)}${sub.owner.id === me.id ? "" : " Whoever does decides whether to keep it, and is asked in time."}`}</p>
