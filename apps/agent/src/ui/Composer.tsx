@@ -374,6 +374,14 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   const usual = effortFor(readSettings(c.mini?.settings).thinking);
   const fullName = cur ? modelFullName(cur) : picked;
   const options = modelOptions(s.models, s.modelProviders);
+  // With no model there is nothing to pick and no effort to set: the button is the way to connect one.
+  if (s.modelsLoaded && !s.models.length && !s.modelsError && !picked) return (
+    <span class="pick-model">
+      <button type="button" class="pick" onClick={() => connectModel(c)}>
+        <span class="pick-model-ic" aria-hidden="true"><Icon name="plus" size={12} /></span><span class="pick-label">Connect a model</span>
+      </button>
+    </span>
+  );
   return (
     <span class="pick-model" style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${label === "Model" ? "none chosen" : label}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
