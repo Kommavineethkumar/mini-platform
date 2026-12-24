@@ -5,7 +5,7 @@
 //   import { LogActions } from "./LogActions";   ...   <LogActions />
 // It needs no props and calls the shell-only routes in crates/mini-host/src/logs_api.rs.
 import { useState } from "preact/hooks";
-import { Button, ErrorNote } from "@mini/kit";
+import { Button, ErrorNote, platformKind, tidyPath } from "@mini/kit";
 import { hostUrl, shellToken } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { copiedMessage, copyText, parseLogs } from "./logActionsModel";
@@ -26,13 +26,13 @@ export function LogActions() {
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Log files</div>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Mini keeps the last 7 days of logs on this computer. Passwords, keys and private text are removed before they are written.{dir ? ` Folder: ${dir}` : ""}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Mini keeps the last 7 days of logs on this computer. Passwords, keys and private text are removed before they are written.{dir ? ` Folder: ${tidyPath(dir)}` : ""}</div>
         </div>
         <Button icon="folder" disabled={act.busy} onClick={async () => {
           setNote("");
           const r = await act.run(async () => parseLogs(await call("POST", "/api/v1/diagnostics/logs/reveal")));
           if (r) setDir(r.dir);
-        }}>Reveal log folder</Button>
+        }}>{platformKind() === "windows" ? "Open log folder" : "Reveal log folder"}</Button>
         <Button icon="copy" disabled={act.busy} onClick={async () => {
           setNote("");
           const r = await act.run(async () => parseLogs(await call("GET", "/api/v1/diagnostics/logs?tail=200")));

@@ -4,7 +4,7 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, formatShortcut, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, fileNameProblem, formatShortcut, isWindowsPath, keepLineEndings, platformKind, usesCrlf, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useListMotion, useScrollEdges } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
@@ -98,6 +98,20 @@ function createCursorTracker(): CursorTracker {
     },
   };
 }
+
+/** The path inside the workspace of a file named by its full path: the same file, by size and time. Throws when it is not in there. */
+async function workspaceRel(abs: string): Promise<string> {
+  const [root, target] = await Promise.all([mini.fs.stat(WORKSPACE), mini.fs.stat(abs)]);
+  if (!target.exists) throw new Error(`${abs} does not exist.`);
+  for (const rel of relCandidates(abs, typeof root.name === "string" ? root.name : "")) {
+    const st = await fsx.stat(rel).catch(() => null);
+    if (st?.exists && st.size === target.size && st.mtime === target.mtime) return rel;
+  }
+  throw new Error(`${abs} is not inside your workspace folder.`);
+}
+
+/** Why this computer would refuse a new file at this path (a `:` or a name such as `aux` on Windows), or undefined. */
+const nameRefused = (rel: string): string | undefined => rel.split("/").map((part) => fileNameProblem(part, platformKind())).find((x) => x !== null) ?? undefined;
 
 /** Leaf status-bar indicator: updates on cursor movement without re-rendering App or Tree. */
 function CursorPos({ tracker }: { tracker: CursorTracker }) {
@@ -229,6 +243,9 @@ export function App() {
   const view = useRef<EditorView | null>(null);
   const states = useRef(new Map<string, EditorState>());
   const saved = useRef(new Map<string, Text>());
+  /** Files whose lines end the Windows way (CRLF): a save keeps that, and the status bar's language says it on Windows. */
+  const crlf = useRef(new Set<string>());
+  const noteEnding = (path: string, disk: string) => { if (usesCrlf(disk)) crlf.current.add(path); else crlf.current.delete(path); };
   const tabsRef = useRef<Tab[]>([]); tabsRef.current = tabs;
   const activeRef = useRef<string | null>(null);
   const modeRef = useRef<Mode>("edit"); modeRef.current = mode;
@@ -540,7 +557,7 @@ export function App() {
     const s = newState(core, restore ? restore.text : text, lang, path);
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
     const dirty = !s.doc.eq(disk);
-    states.current.set(path, s); saved.current.set(path, disk);
+    states.current.set(path, s); saved.current.set(path, disk); noteEnding(path, text);
     return { path, name, lang, dirty, mtime: st.mtime, kind: "text", ...(dirty && restore ? { restored: restore.at, external: !!changed } : {}) };
   }, [store]);
 
@@ -569,7 +586,7 @@ export function App() {
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
     const seq = contextSeq.current;
     let path: string;
-    try { path = relPath(input); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
+    try { path = isWindowsPath(input) ? await workspaceRel(input) : relPath(input); if (!live(seq)) throw new Error("Workspace changed while opening the file."); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null);
     // Recent files (recent.ts): only the path, and not while the person has taken the Editor's storage back on Mini's map.
     const noteOpened = () => { if (!takenRef.current.includes(STORAGE_CAP)) void recentFiles.opened(wsRef.current, path); };
@@ -747,7 +764,8 @@ export function App() {
         if (seq !== contextSeq.current || !currentTab()) return false;
         if (currentTab()?.external || disk.replace(/\r\n?/g, "\n") !== base.toString()) return keepDraft();
         wrote = true;
-        await fsx.write(p, doc.toString());
+        await fsx.write(p, keepLineEndings(doc.toString(), disk, platformKind()));
+        noteEnding(p, disk);
         if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
         saved.current.set(p, doc);
         const st = await fsx.stat(p).catch(() => null);
@@ -924,6 +942,8 @@ export function App() {
     try {
       const rel = relPath(join(dir, name.trim()));
       if (!rel) throw new Error("Give the file a name.");
+      const refused = nameRefused(rel);
+      if (refused) { setNewFileError(refused); return; }
       await fsx.create(rel);
       if (!live(seq)) return;
       setNewFile(null);
@@ -959,6 +979,8 @@ export function App() {
     try {
       const path = relPath(name);
       if (!path) throw new Error("Give the file a name.");
+      const refused = nameRefused(path);
+      if (refused) throw new Error(refused);
       // create refuses existing files, so a snippet never silently overwrites workspace content.
       await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString(), createDirs: true });
       if (seq !== contextSeq.current || activeSaveAs.current?.token !== token) return;
@@ -989,15 +1011,9 @@ export function App() {
   const openFileUrl = async (url: unknown) => {
     const abs = fileUrlPath(url);
     if (!abs) { setError("Editor opens files on this computer (file: links) only."); return; }
-    try {
-      const [root, target] = await Promise.all([mini.fs.stat(WORKSPACE), mini.fs.stat(abs)]);
-      if (!target.exists) { setError(`${abs} does not exist.`); return; }
-      for (const rel of relCandidates(abs, typeof root.name === "string" ? root.name : "")) {
-        const st = await fsx.stat(rel).catch(() => null);
-        if (st?.exists && st.size === target.size && st.mtime === target.mtime) { await openFile(rel); return; }
-      }
-      setError(`${abs} is not inside your workspace folder.`);
-    } catch (e) { setError(explain(e)); }
+    let rel: string;
+    try { rel = await workspaceRel(abs); } catch (e) { setError(explain(e)); return; }
+    await openFile(rel).catch(() => {}); // it says itself what went wrong
   };
 
   /** `{ path, line, column }` as view params (at open and on later hand-offs): open the file there. */
@@ -2065,7 +2081,8 @@ export function App() {
             if (e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
           }} data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
-              <div key={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
+              <div key={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}
+                onAuxClick={(e) => { if (e.button === 1 && platformKind() === "windows") { e.preventDefault(); closeTab(t.path); } }}>
                 <button type="button" class="name" title={t.path} onClick={() => activate(t.path)}><Icon name={fileIcon(t.name)} size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
@@ -2177,7 +2194,7 @@ export function App() {
         </div>
 
         <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title="UTF-8">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb lang" title={platformKind() === "windows" ? `UTF-8, ${crlf.current.has(tab.path) ? "Windows (CRLF)" : "Unix (LF)"} line endings` : "UTF-8"}>{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>

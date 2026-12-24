@@ -1,6 +1,7 @@
 // Settings > MCP servers (PAR7/H25): the servers Mini connects to as a client. Consent is once per server.
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx, tidyPath } from "@mini/kit";
+import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { contexts, mcpTick, vaultLocked, vaultTick } from "../../state";
 import { askConfirm } from "../../state/store";
@@ -46,7 +47,7 @@ export function McpServers(props: PageProps) {
   return (
     <>
       <SectionHead title="Tools for the agent" sub="Tools from other programs (MCP servers) that the agent can use." />
-      <SettingGroup id="mcp-servers-list" title="Servers" sub={list.data?.path ? <>Saved in <span class="mono">{list.data.path}</span></> : undefined}>
+      <SettingGroup id="mcp-servers-list" title="Servers" sub={list.data?.path ? <>Saved in <span class="mono">{tidyPath(list.data.path)}</span></> : undefined}>
         <Setting id="add-server" title="Add server" sub="Each server needs your OK once." help="Mini starts a server only when it is needed. If you later change what it runs, Mini asks again."
           control={<Button icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
@@ -143,7 +144,7 @@ function ServerDialog({ editing, draft, others, onClose, onOpenVault, onSaved }:
       {d.transport === "stdio" ? (
         <>
           <Field label="Command" value={d.command} onInput={(v) => setD({ ...d, command: v })} placeholder="npx" mono error={errs.command} />
-          <Field label="Arguments" value={d.args} onInput={(v) => setD({ ...d, args: v })} placeholder='-y @modelcontextprotocol/server-filesystem "/Users/me/docs"' mono />
+          <Field label="Arguments" value={d.args} onInput={(v) => setD({ ...d, args: v })} placeholder={`-y @modelcontextprotocol/server-filesystem "${pathExample("/Users/me/docs")}"`} mono />
           {/* Simple first (docs/dev/SIMPLE_FIRST.md): the optional fields wait under one fold, open whenever one is filled in
               or has a problem, so nothing set is ever hidden. */}
           <details class="set-disc" open={moreOpen || !!errs.env}>

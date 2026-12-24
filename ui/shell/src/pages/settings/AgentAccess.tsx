@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Rule, RuleDecision } from "@mini/types";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Select, Table } from "@mini/kit";
+import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { useContexts } from "../common/data";
 import { rulesTick } from "../../state";
@@ -113,7 +114,7 @@ function RuleDialog({ id, initial, others, onClose, onSaved }: { id?: string; in
       <Field label="Action" value={d.actionPattern} onInput={(v) => setD({ ...d, actionPattern: v })} placeholder="terminal.* or cap:vault.fill" mono error={errs.actionPattern} autoFocus
         hint="An action id with * as a wildcard. Capabilities start with cap:." />
       <Select label="Applies to" value={d.actorKind} onChange={(v) => setD({ ...d, actorKind: v })} options={ACTOR_KINDS} />
-      <Field label="Where" value={d.where} onInput={(v) => setD({ ...d, where: v })} placeholder="github.com, ~/projects or *" error={errs.where} hint="A site, a folder, or * for anywhere." />
+      <Field label="Where" value={d.where} onInput={(v) => setD({ ...d, where: v })} placeholder={`github.com, ${pathExample("~/projects")} or *`} error={errs.where} hint="A site, a folder, or * for anywhere." />
       <Select label="Then" value={d.decision} onChange={(v) => setD({ ...d, decision: v })} options={DECISIONS} />
       <ErrorNote error={act.error} />
     </Dialog>

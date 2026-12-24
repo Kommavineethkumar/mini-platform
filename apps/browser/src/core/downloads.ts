@@ -1,4 +1,5 @@
 // Downloads list for the popover: built from the desktop's `download` webview events.
+import { sizeStep } from "./sizeStep";
 
 export interface Download {
   id: string;
@@ -119,20 +120,20 @@ export function canRetry(
 export function downloadOpenData(d: Download): { path: string; mime: "application/pdf"; kinFrom?: string } {
   return { path: d.path ?? "", mime: "application/pdf", ...(d.tabId && !d.private ? { kinFrom: d.tabId } : {}) };
 }
-// From 999,950 B the KB figure would round up to "1000.0 KB", so megabytes start there.
-const bytes = (n: number) => n >= 999_950 ? `${(n / 1_000_000).toFixed(1)} MB` : n >= 1000 ? `${(n / 1000).toFixed(1)} KB` : `${n} B`;
+// From 999,950 B the KB figure would round up to "1000.0 KB", so megabytes start there (and at 1,023.95 KB on Windows).
+const bytes = (n: number, step: number) => n >= (step - 0.05) * step ? `${(n / (step * step)).toFixed(1)} MB` : n >= step ? `${(n / step).toFixed(1)} KB` : `${n} B`;
 
 export const inProgress = (list: Download[]) => list.filter((d) => d.state === "started").length;
 
 /** What is shown under the file name. */
-export function statusLine(d: Download, now: number): string {
+export function statusLine(d: Download, now: number, step: number = sizeStep()): string {
   const secs = Math.max(0, Math.round(((d.endedAt ?? now) - d.startedAt) / 1000));
   if (d.blocked) return d.state === "completed" ? "Blocked by your organization. Delete the file if it was saved" : "Blocked by your organization";
   const took = secs < 2 ? "" : secs < 90 ? ` · ${secs} s` : ` · ${Math.round(secs / 60)} min`;
   if (d.state === "started") {
     const { receivedBytes, totalBytes } = d;
     if (receivedBytes === undefined || (receivedBytes === 0 && !totalBytes)) return `Downloading${took}`;
-    return `${bytes(receivedBytes)}${totalBytes ? ` / ${bytes(totalBytes)}` : ""}`;
+    return `${bytes(receivedBytes, step)}${totalBytes ? ` / ${bytes(totalBytes, step)}` : ""}`;
   }
   if (d.state === "cancelled") return "Cancelled";
   if (d.state === "failed") return "Failed. Try the link again";

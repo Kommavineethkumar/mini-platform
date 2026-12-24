@@ -30,6 +30,7 @@ export function isBlockedPath(path: string): string | undefined {
   if (leaf.startsWith(".env") || leaf.endsWith(".pem") || leaf.endsWith(".key")) return "Secret or private-key files are blocked.";
   if (parts.some((p) => blockedParts.has(p))) return "Credential and token folders are blocked.";
   if (parts.some((p, i) => p === "application support" && parts[i + 1] === "mini")) return "Mini's private application data is blocked.";
+  if (parts.some((p, i) => p === "appdata" && parts[i + 1] === "roaming" && parts[i + 2] === "mini")) return "Mini's private application data is blocked.";
   return undefined;
 }
 

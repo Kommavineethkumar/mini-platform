@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren, type JSX } from "preact";
 import { mini } from "@mini/sdk";
-import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, useScrollEdges, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
+import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, useScrollEdges, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, relativeTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
@@ -1136,6 +1136,8 @@ export function App() {
     setCopyMatched(false);
     try {
       const name = requireLeafName(nameRef.current?.value ?? nameValue);
+      const refused = nameDialog.mode === "rename" && name === basename(nameDialog.target) ? null : fileNameProblem(name, platformKind());
+      if (refused) throw new Error(refused);
       if (nameDialog.mode === "create") {
         const folder = nameDialog.target;
         const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
@@ -1311,7 +1313,8 @@ export function App() {
       return;
     }
     const revision = draftRevision.current, submittedOpening = editOpening.current;
-    const text = currentDraft.current;
+    // A text box holds plain line feeds only: on Windows a file with CRLF line endings gets them back, so one edit changes one line.
+    const text = keepLineEndings(currentDraft.current, rawText(preview) ?? "", platformKind());
     const view = previewRequest.current;
     // Finish an unchanged edit locally only when the displayed text is the verified base.
     if (mounted.current && submittedOpening && renderedPreview === view && selectionRef.current === selection &&

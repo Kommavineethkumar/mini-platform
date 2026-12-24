@@ -26,6 +26,8 @@ export * from "./roll";
 export * from "./settle";
 export * from "./spring";
 export * from "./platform";
+export * from "./nativePath";
+export * from "./windowsMouse";
 export * from "./popup";
 export * from "./trafficZone";
 export * from "./tactile";

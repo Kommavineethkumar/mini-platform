@@ -11,7 +11,7 @@ import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { isSecretPrompt } from "./history";
-import { shortcutFor, type Shortcut } from "./keys";
+import { pasteChord, shortcutFor, type Shortcut } from "./keys";
 import { LineTracker } from "./linetrack";
 import { needsPasteConfirm, sanitizePaste } from "./paste";
 import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type RendererHandle, type RendererKind } from "./renderer";
@@ -462,7 +462,7 @@ export class LiveSession {
       provideLinks: (y, cb) => {
         if (!this.settings.fileLinks) { cb(undefined); return; }
         const line = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
-        const found = findFileLinks(line);
+        const found = findFileLinks(line, { windows: this.o.os === "win" });
         if (!found.length) { cb(undefined); return; }
         cb(found.map((f) => ({
           range: { start: { x: f.start + 1, y }, end: { x: f.end, y } },
@@ -663,12 +663,17 @@ export class LiveSession {
   }
 
   private key(e: KeyboardEvent): boolean {
+    if (pasteChord(e, this.o.os)) return false; // the webview's own paste follows, and `onPaste` takes it
     const sc = shortcutFor(e, this.o.os, this.term.hasSelection());
     if (!sc) return true;
     e.preventDefault();
     const h = this.o.hooks;
     switch (sc) {
-      case "copy": void this.copy(); break;
+      case "copy":
+        void this.copy();
+        // Plain Ctrl+C (Windows): the next one must reach the program, so the selection goes once it is copied.
+        if (!e.shiftKey && this.o.os === "win") this.term.clearSelection();
+        break;
       case "paste": void this.pasteFromClipboard().catch(() => {}); break;
       case "find": h.onFind(); break;
       case "findNext": h.onFindStep(1); break;
@@ -769,7 +774,7 @@ export class LiveSession {
     // Never at an echo-off prompt ("Password:"): what is typed there is not a command.
     if (isSecretPrompt(before.slice(0, Math.max(0, before.length - typed.length)))) return null;
     const after = row.translateToString(false, x);
-    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x });
+    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x }, this.o.os);
   }
 
   private cellGeometry(): CellGeometry | null {

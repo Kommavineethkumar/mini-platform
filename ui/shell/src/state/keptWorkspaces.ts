@@ -7,6 +7,7 @@
 // - keep: before the host removes it, Mini copies its name, folder and layout into this device's storage, so it can be added
 //   back later (or at once, with Undo). Added back, it is a new workspace with the same name, folder and layout.
 // - delete: the host removes it as it always has, and Mini keeps no copy. A second confirm (typing the name) goes first.
+import { tidyPath } from "@mini/kit";
 import type { Layout } from "@mini/types";
 
 export type RemoveChoice = "keep" | "delete";
@@ -118,5 +119,5 @@ export function addedBackText(name: string, asName: string, folderGone: string |
 export function keptSub(e: Pick<KeptWorkspace, "folder" | "removedAt">, now: number): string {
   const d = Math.max(0, Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(e.removedAt).setHours(0, 0, 0, 0)) / 86_400_000));
   const when = d === 0 ? "Removed today" : d === 1 ? "Removed yesterday" : `Removed ${d} days ago`;
-  return `${when} · ${e.folder ?? "No folder"}`;
+  return `${when} · ${e.folder ? tidyPath(e.folder) : "No folder"}`;
 }

@@ -1,4 +1,5 @@
 // Account connection helpers (pure, unit tested).
+import { platformKind, type PlatformKind } from "@mini/kit";
 export interface InviteParts { portalUrl?: string; token: string }
 
 /** Accept a bare token, an https invite link (?token=...), or a mini:// link (?portal=...&token=...). */
@@ -152,8 +153,13 @@ export function signOutElsewhereError(e: unknown): string {
 export const DEMO_PORTAL_URL = "http://127.0.0.1:7421";
 /** The demo's operator account (`admin@` + `DEMO_DOMAIN` in seed.rs). */
 export const DEMO_ADMIN_EMAIL = "admin@acme.test";
-/** Its own data folder, so the demo never mixes with a real portal's data. */
-export const DEMO_COMMAND = "mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo";
+/**
+ * Its own data folder, so the demo never mixes with a real portal's data. Neither Command Prompt nor Windows PowerShell turns `~` into the
+ * home folder for a program (the folder would really be called "~"), so on Windows it is a folder where the terminal is.
+ */
+export const demoCommand = (platform: PlatformKind = platformKind()): string =>
+  `mini portal --data ${platform === "windows" ? "mini-demo-portal" : "~/mini-demo-portal"} --listen 127.0.0.1:7421 --seed-demo`;
+export const DEMO_COMMAND = demoCommand();
 
 /** The sign-in form, filled in for the demo admin. The password is the one the terminal printed; it is never filled in. */
 export const demoConnectInitial = (): Partial<ConnectForm> => ({ mode: "signin", portal: DEMO_PORTAL_URL, email: DEMO_ADMIN_EMAIL, password: "" });
