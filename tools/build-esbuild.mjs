@@ -96,6 +96,21 @@ function createMiniEsbuildPlugins(state) {
       },
     },
     {
+      // Vite's `?worker&inline`: a script bundled on its own, kept as text and started from a blob: URL. An app's frame has no
+      // origin of its own, so a worker cannot be started from a file of its package.
+      name: "mini-inline-worker",
+      setup(build) {
+        build.onResolve({ filter: /\?worker&inline$/ }, async (args) => {
+          const resolved = await build.resolve(args.path.replace(/\?.*$/, ""), { resolveDir: args.resolveDir, kind: "import-statement" });
+          return resolved.errors.length ? { errors: resolved.errors } : { path: resolved.path, namespace: "mini-inline-worker" };
+        });
+        build.onLoad({ filter: /.*/, namespace: "mini-inline-worker" }, async (args) => {
+          const built = await esbuild.build({ entryPoints: [args.path], bundle: true, write: false, format: "iife", platform: "browser", target: "es2022", minify: true, charset: "utf8", legalComments: "none", define: viteEnvDefines("./") });
+          return { contents: `let url;\nexport default function () { return new Worker((url ??= URL.createObjectURL(new Blob([${JSON.stringify(built.outputFiles[0].text)}], { type: "text/javascript" })))); }`, loader: "js" };
+        });
+      },
+    },
+    {
       name: "mini-shared-kit-and-fonts",
       setup(build) {
         build.onLoad({ filter: /\.css$/ }, (args) => {

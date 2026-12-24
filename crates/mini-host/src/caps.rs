@@ -278,7 +278,7 @@ async fn call_as(
         "shell.views" if op == "readFixtureCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentFixture),
         "shell.views" if op == "readPublicationCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentPublication),
         "shell.views" if op == "readPlaybookCheck" => crate::packet_presence::read_playbook_checks(state, &app, &call),
-        "actions.invoke" => actions_invoke(state, &app, call).await,
+        "actions.invoke" => actions_invoke(state, &app, call, view.is_some()).await,
         "shell.views" => shell_views(state, &app, call, relay_session),
         "activity.read" => activity_read(state, call),
         #[cfg(feature = "agent-progress-checkpoints")]
@@ -633,7 +633,8 @@ fn invoke_key_arg(args: &Value) -> MiniResult<Option<String>> {
     }
 }
 
-async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
+/// `from_view`: called by an open view, not by a worker. Only then can its word that the person is there count (ask_every.rs).
+async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view: bool) -> MiniResult<CapOutput> {
     match call.op.as_str() {
         "invoke" => {
             let action = call.args.get("action").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("action is required"))?;
@@ -652,6 +653,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
                 claim: None,
                 idempotency_key,
+                attended: from_view && call.args.get("attended") == Some(&Value::Bool(true)),
             };
             // External agents acting through the app keep their identity; otherwise the calling app.
             let actor = match &call.actor {
@@ -1346,7 +1348,7 @@ mod tests {
                         constraints: json!({}),
                         env: crate::env::host_env(&h.state),
                     };
-                    let mut pending = std::pin::pin!(actions_invoke(&h.state, &app, call));
+                    let mut pending = std::pin::pin!(actions_invoke(&h.state, &app, call, false));
                     let first = pending
                         .as_mut()
                         .poll(&mut std::task::Context::from_waker(Waker::noop()));
