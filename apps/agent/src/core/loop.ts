@@ -77,7 +77,7 @@ import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, 
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
-import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
+import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, outOfCredit, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
 import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock } from "./skills";
@@ -3745,9 +3745,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
     // The call's retry key goes with every invoke of it, so one the host already ran is not run again.
     const idempotencyKey = simulated ? undefined : invokeKeys.get(tu.id);
+    // An action that asks the person before every run (CONTRACT § 4.2) hears whether they are in this chat and just asked (asked.ts).
+    // The host refuses it without this word.
+    const attended = !!action.asks && !!conv && !simulated && !dryRun && !ephemeral && askedByPerson(run, conv, opts, { sub: isSub, driven: goalDriven });
     // Orders were found in what this chat read: a permission given for good was not given for somebody else's words.
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
-    const extraWith = (key: string | undefined) => hostStain || key || mustAsk ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}) } : undefined;
+    const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
@@ -4550,7 +4553,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    */
   const recoverModelCall = async (failure: unknown, sameModelAttempt: number, silent: boolean, outage: { since?: number; waits: number }): Promise<"retry" | "fallback" | undefined> => {
     const cls = classifyError(failure);
-    const decision = shouldRetryError(cls, sameModelAttempt);
+    const decision = outOfCredit(failure) ? { retry: false, delayMs: 0, useFallback: true } : shouldRetryError(cls, sameModelAttempt);
     let remedy: "retry" | "fallback" | undefined;
     let compacted = false;
     if (decision.retry && decision.compactFirst) {

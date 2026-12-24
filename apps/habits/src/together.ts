@@ -9,6 +9,7 @@
 //   u:<habit>                    the last day they keep it together, and the day that was agreed; anyone who keeps it may change it
 //   a:<person>                   that this person is away from everything they keep here, and the day they are back; said by themselves
 //   t: and i:                    a time to do it together, and who is in (meet.ts)
+//   r:<habit>                    the days in a row they kept it going between them (between.ts)
 //   n:<habit>:<person>           a line this person wrote about the newest day they did it; it is taken away again two days later
 // While a habit has a last day, `m:` also says how many days its person did it since that was agreed, so it can be added up at the end.
 // Never a day before the person joined, never a skip, a pause or a day not done, and nothing of any other habit.
@@ -19,6 +20,7 @@
 // the next time Habits is open. A worker cannot open a room, so nothing is written while it is closed.
 // `tag` tells a person's own computers apart: each writes its own entry, and they are read as one.
 import { AMOUNT_MAX, type Every, type HabitView, howOften, NAME_MAX, oneLine, UNIT_MAX } from "./core";
+import { type Run, RUN_DAYS, runNext, runWords } from "./between";
 import { inId, type In, isIn, isOn, isSuggested, type Meet, meetId, PLACE_MAX, type Suggested, whenWords } from "./meet";
 import { DAY_IDS, type DayId, dateText, longDate, mondayOf, parseDate, shortDate, weekdayOf, wordList } from "./days";
 
@@ -41,11 +43,12 @@ export interface Cheer { name: string; day: string }
 export interface Goal { times: number }
 /** `from`: the day the last day was agreed, and counting began. */
 export interface End { from: string; until: string }
+export interface Row { from: string; to: string }
 /** `back`: the first day they are there again. */
 export interface Away { name: string; from: string; back: string }
 export interface Words { day: string; text: string }
 export interface RoomEntry { id: string; by: string; value: unknown }
-export type Op = { op: "set"; id: string; value: SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In } | { op: "del"; id: string };
+export type Op = { op: "set"; id: string; value: SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In | Row } | { op: "del"; id: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isDate = (v: unknown): v is string => typeof v === "string" && DATE.test(v) && parseDate(v) !== null;
@@ -63,11 +66,12 @@ const isWords = (v: unknown): v is Words => isObj(v) && isDate(v.day) && isText(
 const isGoal = (v: unknown): v is Goal => isObj(v) && isWhole(v.times, 1, GOAL_MAX);
 const isEnd = (v: unknown): v is End => isObj(v) && isDate(v.from) && isDate(v.until) && v.from <= v.until;
 
+const isRow = (v: unknown): v is Row => isObj(v) && isDate(v.from) && isDate(v.to) && v.from <= v.to && (parseDate(v.to) ?? 0) - (parseDate(v.from) ?? 0) < RUN_DAYS;
 const isAway = (v: unknown): v is Away => isObj(v) && isText(v.name, PERSON_MAX) && isDate(v.from) && isDate(v.back) && v.from < v.back;
 
 /** For the room: why a value is not one of ours, or null. */
 export function entryProblem(id: string, value: unknown): string | null {
-  const good = id.startsWith("h:") ? isHabit(value) : id.startsWith("m:") ? isMember(value) : id.startsWith("c:") ? isCheer(value) : id.startsWith("g:") ? isGoal(value) : id.startsWith("u:") ? isEnd(value) : id.startsWith("n:") ? isWords(value) : id.startsWith("a:") ? isAway(value) : id.startsWith("t:") ? isSuggested(value) : id.startsWith("i:") ? isIn(value) : false;
+  const good = id.startsWith("h:") ? isHabit(value) : id.startsWith("m:") ? isMember(value) : id.startsWith("c:") ? isCheer(value) : id.startsWith("g:") ? isGoal(value) : id.startsWith("u:") ? isEnd(value) : id.startsWith("r:") ? isRow(value) : id.startsWith("n:") ? isWords(value) : id.startsWith("a:") ? isAway(value) : id.startsWith("t:") ? isSuggested(value) : id.startsWith("i:") ? isIn(value) : false;
   return good ? null : "not an entry of a habit kept together";
 }
 
@@ -77,6 +81,7 @@ export const cheerId = (id: string, to: string, from: string) => `c:${id}:${to}:
 export const wordsId = (id: string, person: string) => `n:${id}:${person}`;
 export const awayId = (person: string) => `a:${person}`;
 export const goalId = (id: string) => `g:${id}`;
+export const rowId = (id: string) => `r:${id}`;
 export const endId = (id: string) => `u:${id}`;
 /** The habit an entry is about. */
 const about = (entryId: string) => entryId.split(":")[1] ?? "";
@@ -107,7 +112,7 @@ export const unlinked = (l: Links, link: Pick<Link, "place" | "id">): Links =>
 
 export interface Person { id: string; name: string; me: boolean; done: Set<string>; away?: { from: number; back: number }; /** The most any of their computers counted. */ sum?: Sum }
 export interface CheerFor { from: string; name: string; to: string; day: string }
-export interface Group { id: string; habit: SharedHabit; people: Person[]; cheers: CheerFor[]; /** Times in a week, everyone added up. */ goal?: number; /** The last day they keep it together. */ end?: { from: number; until: number }; /** What people wrote about a day, by who wrote it. */ words: Map<string, Words>; /** Times to do it together, whether over or not. */ meets: Meet[] }
+export interface Group { id: string; habit: SharedHabit; people: Person[]; cheers: CheerFor[]; /** Times in a week, everyone added up. */ goal?: number; /** The last day they keep it together. */ end?: { from: number; until: number }; /** The days in a row as they are remembered. */ run?: Run; /** What people wrote about a day, by who wrote it. */ words: Map<string, Words>; /** Times to do it together, whether over or not. */ meets: Meet[] }
 
 // Characters that steer the direction of the text round them: a name may not turn the line about.
 const STEER = /[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
@@ -130,6 +135,7 @@ export function groups(entries: readonly RoomEntry[], me: string | undefined): G
     if (!g) continue;
     if (e.id === goalId(g.id) && isGoal(e.value)) g.goal = e.value.times;
     else if (e.id === endId(g.id) && isEnd(e.value)) g.end = { from: parseDate(e.value.from) ?? 0, until: parseDate(e.value.until) ?? 0 };
+    else if (e.id === rowId(g.id) && isRow(e.value)) g.run = { from: parseDate(e.value.from) ?? 0, to: parseDate(e.value.to) ?? 0 };
     else if (e.id === wordsId(g.id, e.by) && isWords(e.value)) g.words.set(e.by, { day: e.value.day, text: cleanWords(e.value.text) });
     else if (e.id === meetId(g.id, e.by) && isSuggested(e.value)) g.meets.push({ from: e.by, name: "", mine: e.by === me, at: e.value.at, place: cleanPlace(e.value.place ?? ""), ins: [] });
     else if (e.id.startsWith("m:") && isMember(e.value)) {
@@ -202,6 +208,10 @@ export function goalWords(done: number, goal: number): string {
   if (done < goal) return `${done} of ${goal} this week, between you`;
   return `You reached ${goal} this week, between you${done > goal ? `, and went on to ${done}` : ""}`;
 }
+
+const didIt = (g: Group) => (day: number) => { const text = dateText(day); return g.people.some((p) => p.done.has(text)); };
+/** "12 days in a row", once somebody did it on every one of them, and "" before it is worth a word. Nothing is said when it ends. */
+export const rowWords = (g: Group, today: number): string => (g.people.length > 1 ? runWords(g.habit, didIt(g), g.run, today) : "");
 
 export const isOver = (g: Group, today: number): boolean => !!g.end && g.end.until < today;
 /** How often they did it, all of them, since they agreed on a last day. */
@@ -285,13 +295,18 @@ export function wanted(o: { entries: readonly RoomEntry[]; me: string; name: str
     const shared = sharedOf(habit);
     if (!there || !isHabit(there.value) || (link.made && there.by === me && !same(orderedHabit(there.value), orderedHabit(shared)))) ops.push({ op: "set", id: habitId(link.id), value: shared });
   }
+  // From what everybody sees, so only once the person's own days there are right.
+  if (!ops.length) for (const g of groups(entries, me)) {
+    const next = mine.has(memberId(g.id, links.tag, me)) && g.people.length > 1 ? runNext(g.habit, didIt(g), g.run, today) : undefined;
+    if (next !== undefined) ops.push(next ? { op: "set", id: rowId(g.id), value: { from: dateText(next.from), to: dateText(next.to) } } : { op: "del", id: rowId(g.id) });
+  }
   const left = new Set<string>();
   for (const e of entries) {
     if (e.by === me && e.id.startsWith("m:") && links.tag && e.id === memberId(about(e.id), links.tag, me) && !mine.has(e.id)) { ops.push({ op: "del", id: e.id }); left.add(about(e.id)); }
   }
   const gone = new Set(ops.flatMap((op) => (op.op === "del" ? [op.id] : [])));
   const kept = (id: string, by?: string) => [...mine].some((k) => about(k) === id) || entries.some((e) => e.id.startsWith(`m:${id}:`) && !gone.has(e.id) && (by === undefined || e.by === by));
-  for (const id of left) if (!kept(id)) for (const key of [habitId(id), goalId(id), endId(id)]) if (at.has(key)) ops.push({ op: "del", id: key });
+  for (const id of left) if (!kept(id)) for (const key of [habitId(id), goalId(id), endId(id), rowId(id)]) if (at.has(key)) ops.push({ op: "del", id: key });
   // Being away counts for the week it was in. After that, or when nothing is kept here any more, nobody needs to know.
   const away = at.get(awayId(me));
   if (away?.by === me && (!isAway(away.value) || (parseDate(away.value.back) ?? 0) <= mondayOf(today) || (!mine.size && !entries.some((e) => e.by === me && e.id.startsWith("m:") && !gone.has(e.id))))) ops.push({ op: "del", id: away.id });

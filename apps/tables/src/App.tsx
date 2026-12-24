@@ -1,17 +1,19 @@
 // Tables: open a CSV or Excel file, find, sort, type, save. The desk (desk.ts) holds the files; this file draws it, listens to Mini
 // and to the keys, and shows one line at a time about what needs saying.
-import { Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
-import { mini } from "@mini/sdk";
+import { Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
+import { makeAppRequest, mini } from "@mini/sdk";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { libraryPage, takenWords } from "./access";
 import { Ask, litRows, RowsLine } from "./Ask";
 import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow } from "./api";
-import { Bar, SheetTabs } from "./Bar";
+import { Bar, sheetName, SheetTabs } from "./Bar";
 import { Bring, type Bringing } from "./Bring";
 import type { OpenFile } from "./desk";
 import { MAX_BYTES, Stopped, TooBig } from "./disk";
+import { tableSeed } from "./makeAppFrom";
 import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
 import { readGiven } from "./made";
+import { boardPath, useOnBoards } from "./onBoards";
 import { ColumnMenu, Grid, pasted, RowMenu } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
@@ -72,6 +74,7 @@ export function App() {
 
   const file = desk.front, view = desk.view(), ready = file?.status === "ready" && !!view;
   const unsaved = file ? desk.unsaved(file) : 0;
+  const onBoards = useOnBoards(boardPath(file), workspace);
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
   useEffect(() => { setHeading(null); setRowMenu(null); setTidying(null); setBringing(null); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
@@ -106,6 +109,11 @@ export function App() {
     requestAnimationFrame(() => { grid.current?.reveal(row, narrow ? 0 : col); grid.current?.focus(); });
   };
   const startFind = () => { setFinding(true); requestAnimationFrame(() => { findInput.current?.focus(); findInput.current?.select(); }); };
+  const offered = useMakeApp(), sheets = file?.table?.sheets ?? [];
+  const makeApp = offered && ready && file && view && view.shown.columns.length > 0 ? () => {
+    const seed = tableSeed({ name: file.name, path: file.path, sheets: sheets.map((_, i) => sheetName(sheets, i)), sheet: file.sheet, shown: view.shown, rows: view.rows });
+    void mini.intents.send(makeAppRequest(seed)).catch(() => mini.ui.toastError("Tables could not hand this over. Try again."));
+  } : undefined;
   /** A table that is no file yet is given a name first. */
   const saveNow = () => { const f = desk.front; if (f?.made) { if (desk.unsaved(f)) setNaming(f); } else void desk.save(); };
   const begin = async () => { setFinding(false); await desk.begin(); requestAnimationFrame(() => grid.current?.name(0)); };
@@ -260,8 +268,8 @@ export function App() {
     <div ref={root} class="tables" {...drop}>
       <input ref={fileInput} type="file" multiple accept=".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { const i = e.currentTarget, files = [...(i.files ?? [])]; i.value = ""; void openFiles(files); }} />
-      {file && <Bar desk={desk} file={file} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
-        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => setTidying({})} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} onBring={(what) => void bring(what)} />}
+      {file && <Bar desk={desk} file={file} onBoards={onBoards} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
+        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => setTidying({})} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} onMakeApp={makeApp} onBring={(what) => void bring(what)} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div class="line">{line()}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}

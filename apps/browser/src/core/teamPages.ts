@@ -10,6 +10,7 @@
 // does not fill it with a mark for every page and person.
 import type { CollabEntry } from "@mini/types";
 import { laterKey, laterTitle } from "./readLater";
+import { isDay } from "./teamNeeded";
 import { displayUrl, isWebUrl } from "./url";
 import { shareableUrl } from "./walkthrough";
 
@@ -20,7 +21,7 @@ export const TITLE_MAX = 200;
 const NAME_MAX = 200, ID_MAX = 128;
 
 export interface Person { id: string; name: string }
-export interface TeamPage { v: 1; url: string; title: string; why?: string; at: number; by: Person }
+export interface TeamPage { v: 1; url: string; title: string; why?: string; /** The day the team is to have read it by ("2026-12-26"), when who added it said one. */ needed?: string; at: number; by: Person }
 export interface TeamReads { v: 1; read: string[]; by: Person }
 export type TeamEntry = TeamPage | TeamReads;
 
@@ -86,7 +87,7 @@ const PAGE_ID = /^p:[A-Za-z0-9_-]{4,64}$/;
 
 function isPage(v: unknown): v is TeamPage {
   return isObj(v) && v.v === 1 && typeof v.url === "string" && teamUrl(v.url) === v.url && isText(v.title, TITLE_MAX) && laterTitle(v.title, "") === v.title
-    && (v.why === undefined || (isText(v.why, WHY_MAX) && v.why !== "" && cleanWhy(v.why) === v.why)) && isTime(v.at) && isPerson(v.by);
+    && (v.why === undefined || (isText(v.why, WHY_MAX) && v.why !== "" && cleanWhy(v.why) === v.why)) && (v.needed === undefined || isDay(v.needed)) && isTime(v.at) && isPerson(v.by);
 }
 const isReads = (v: unknown): v is TeamReads =>
   isObj(v) && v.v === 1 && isPerson(v.by) && Array.isArray(v.read) && v.read.length <= TEAM_PAGES_MAX * 2 && v.read.every((x) => typeof x === "string" && PAGE_ID.test(x));
