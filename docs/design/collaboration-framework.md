@@ -111,10 +111,18 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 
 ### One way in, and nothing for somebody alone
 
-- **One way in.** The faces open "Here now", and "More" at its foot has the rest: "Discussions", "What changed", "Team shelf", "Who to ask…", "Hand over your work…" and "Going away…". Each is in the command bar too, and the shelf stays in the workspace menu and on Home. A new list for the team goes behind this "More", not beside it. The list is a file of its own (`frame/PeopleHere.tsx`), loaded when the pointer or the keyboard comes to the faces (`frame/PresenceStack.tsx`).
+- **One way in.** The faces open "Here now", and "More" at its foot has the rest: "Discussions", "What changed", "Team shelf", "Who to ask…", "Who can see this…", "Hand over your work…" and "Going away…". Each is in the command bar too, and the shelf stays in the workspace menu and on Home. A new list for the team goes behind this "More", not beside it. The list is a file of its own (`frame/PeopleHere.tsx`), loaded when the pointer or the keyboard comes to the faces (`frame/PresenceStack.tsx`).
 - **Alone.** In a team's workspace or project with no other member the top bar, the workspace menu, the command bar, a pane's header and its View options offer none of it. `state/teamSize.ts` asks the Portal who is in the place, when the place changes and when its Portal is back in reach. Until it has answered, and when it cannot, everything is offered.
 - **Company** is a second member, somebody seen here, or anything a teammate left: a comment, something on the shelf, a change. What the person kept or wrote alone keeps the way to its own list, so nothing that exists is out of reach.
 - A feature that needs a teammate asks `alone`, or `shareable(itemId)` for what a pane shows (`frame/discussionCommands.ts`).
+
+### Who can see this
+
+"Who can see this…" names everybody who can see an item, says who of them can change it, and why each one can: "Admin of Design", "Added to this project", "Guest". It is in View options for a shared item, in the pill in the top bar, behind "More" in "Here now", and in the command bar. An item is seen by whoever sees the place it is shared in, so the list is the place's.
+
+- **It reads out what the Portal does, and does nothing itself.** `state/whoCanSee.ts` says in words what `crates/mini-portal/src/perm.rs` (`allowed`) decides: somebody sees a project when they are in it, are in its workspace, or run the organisation; and they can change what is in it unless they are a guest, or a viewer of either who does not run something there. When that check changes, this changes with it. `state/whoCanSee.e2e.test.ts` holds what each person is told against what the Portal then lets them do.
+- **Never more than is known.** A guest of one project may not read its workspace, so they are told that everyone in the workspace can see this too, and no count is said to be all. When a list cannot be read, the dialog says so and names nobody. Somebody on their way out of the organisation is left out, since they reach nothing any more. The dialog also says that whoever runs the Portal can see what is on it.
+- **Someone who can only look is told why, and whom to ask.** A guest, a viewer in the workspace and a viewer in the project are three different things, and different people can lift each: an owner or admin of the organisation, an admin of the workspace, or whoever manages the project. Only people who really can are offered. "Ask for access…" has a first draft the person can change, and goes as a message when they press "Send". The Portal takes no messages from guests, so a guest gets the words to copy instead.
 
 ### On the item itself
 
