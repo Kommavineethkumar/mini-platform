@@ -86,7 +86,7 @@ it("with the switch off a database is a binary file, and nothing is asked of it"
   mocks.settings = {};
   await start(); await open("shop.db");
   await until(() => expect(root.textContent).toContain("This looks like a binary file"));
-  expect(root.querySelector(".db")).toBeNull();
+  expect(root.querySelector(".db-pane")).toBeNull();
   expect(mocks.db.tables).not.toHaveBeenCalled();
 });
 
@@ -189,10 +189,10 @@ it("knows a database by its first bytes, leaves other files alone, and says when
   await open("photo.bin");
   await until(() => expect(root.textContent).toContain("This looks like a binary file"));
   await open("locked.db");
-  await until(() => expect(root.querySelector(".db")?.textContent).toContain("This database is encrypted"));
-  await click(byText(".db button", "Open in Files"));
+  await until(() => expect(root.querySelector(".db-pane")?.textContent).toContain("This database is encrypted"));
+  await click(byText(".db-pane button", "Open in Files"));
   expect(mocks.send).toHaveBeenCalledWith({ intent: "show.file", data: { path: path("locked.db") } });
   // Turned off while it shows: the file is a binary one again.
   await act(async () => { mocks.settings = {}; for (const f of mocks.listeners) f({}); });
-  expect(root.querySelector(".db")).toBeNull();
+  expect(root.querySelector(".db-pane")).toBeNull();
 });
