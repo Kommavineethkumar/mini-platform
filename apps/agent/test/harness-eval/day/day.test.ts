@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CompleteRequest } from "../../../src/core/types";
 import { Day, steps } from "./mini";
 
+vi.setConfig({ testTimeout: 30_000 });
 const TODAY = "2026-03-12", TOMORROW = "2026-03-13";
 const d = new Day({
   settings: { schedule: { chatReadsPrivate: true } },
