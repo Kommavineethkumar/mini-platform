@@ -126,10 +126,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     expect(off).toMatchObject({ card: { what: { text: "Take a decision off: 'Launch board'" }, preview: { text: "The top row is done" } }, done: { output: { changed: true } } });
     expect(await lines(vic), "a viewer sees what was decided too").toEqual([["Release on Friday", "Asha", "Claude"]]);
     await expect(vic.action("platform.team.discussion.undecide.v1", { ...item, seq: 5, text: "Release on Friday" })).rejects.toThrow(/Vic may look here but not change it/);
+    // Plans change: the new decision takes the old one's place, and the card shows both.
+    const changed = await allowed("platform.team.discussion.decide.v1", { ...item, text: "Release on Monday", was: "Release on Friday" });
+    expect(changed).toMatchObject({ card: { preview: { text: "Instead of “Release on Friday”:\nRelease on Monday" } }, done: { output: { changed: true, seq: 6 } } });
+    expect((await ben.asAgent("Claude", "platform.team.items.v1", { show: "decisions" })).output.items[0].decided).toEqual([expect.objectContaining({ text: "Release on Monday", before: expect.objectContaining({ text: "Release on Friday", decidedBy: "Asha", seq: 5 }) })]);
     // And Asha's closes it, for both, with its name on it.
     const closed = await allowed("platform.team.discussion.resolve.v1", item);
     expect(closed).toMatchObject({ card: { what: { text: "Resolve the discussion of: 'Launch board'" } }, done: { output: { changed: true } } });
-    expect((await room("items")).entries[ID].value).toMatchObject({ count: 5, decided: [{ seq: 5, via: "Claude" }], resolved: { by: asha.id, byName: "Asha", via: "Claude" } });
+    expect((await room("items")).entries[ID].value).toMatchObject({ count: 6, decided: [{ seq: 6, via: "Claude", was: { seq: 5 } }], resolved: { by: asha.id, byName: "Asha", via: "Claude" } });
 
     // Vic may only look, and what an agent calls by another title is nobody's yes.
     await expect(vic.action("platform.team.discussion.reply.v1", { ...item, text: "Hi" })).rejects.toThrow(/Vic may look here but not write/);

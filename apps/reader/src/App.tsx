@@ -49,7 +49,7 @@ import { useFollowPerson } from "./live/useFollowPerson";
 import { useLiveReview } from "./live/useLiveReview";
 import { useReviewMarks } from "./reviewMarks/useReviewMarks";
 import type { PdfDocument } from "./pdf";
-import type { TasksApi } from "./tasks/ReviewTasks";
+import type { TaskDraft, TasksApi } from "./tasks/ReviewTasks";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import type { DrawnPage } from "./view/PageView";
@@ -1158,6 +1158,8 @@ export function App() {
   // Tasks made from comments (Labs, the same switch; tasks/), and what an agent may read of a review: only for one of the project in front.
   const reviewTeam = labs.on.reviewMarks && !presenting && !live.denied && commentRefresh ? activeReview : null;
   const tasksOf = reviewTeam?.view ?? workOn;
+  // What was typed for a task and not made yet: it stays while another revision opens.
+  const taskDrafts = useRef(new Map<string, TaskDraft>());
   agentReview.current = () => (reviewTeam && commentRefresh?.current() ? { view: reviewTeam.view, revision: reviewTeam.revision, me: mini.collab?.scope()?.self?.id, known: tasks?.known } : null);
   const overDrawn = withLines(labs.learn, marks ? (d: DrawnPage) => {
     const here = marks.index.page(d.page);
@@ -2047,7 +2049,7 @@ export function App() {
           {/* The rest of the menu folds behind More…, which shows it in place and moves focus to its first row; the fold
               closes again with the menu. */}
           {moreAll ? (
-            <>
+            <div role="none" class="fold">
               <hr />
               <button type="button" role="menuitem" ref={moreFirst} disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="print" size={14} />Print</button>
               {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="present" size={14} />Present</button>}
@@ -2069,7 +2071,7 @@ export function App() {
               <hr />
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
               <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
-            </>
+            </div>
           ) : <button type="button" role="menuitem" aria-expanded={false} onClick={() => setMoreAll(true)}><Icon name="more" size={14} />More…</button>}
           <hr />
           <button type="button" role="menuitem" onClick={event => {
@@ -2146,7 +2148,7 @@ export function App() {
       {ready && teamScope && <TeamMarks key={teamScope.key} scope={teamScope} session={session} s={s} study={study} quiet={presenting || !!follow.on || !!recall.round}
         openStudy={() => { if (visibleReviewTools) closeReviewTools(visibleReviewTools); allExcerpts.setScope("this"); study.setOpen(true); }} refocus={() => scroller.current?.focus({ preventScroll: true })}
         tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} onApi={setTeam} onLoadFailed={() => setNotice("Couldn’t load team highlights. Your PDF is still open.")} />}
-      {tasksOf && <ReviewTasks key={tasksOf.review.id} view={tasksOf} resolves={!!reviewTeam} life={work.api?.life} say={(t) => say(t)} onApi={setTasks} />}
+      {tasksOf && <ReviewTasks key={tasksOf.review.id} view={tasksOf} drafts={taskDrafts.current} resolves={!!reviewTeam} life={work.api?.life} say={(t) => say(t)} onApi={setTasks} />}
       {work.draw(tasksOf ? tasks : null)}
       {home.hunt && <FindPdf home={finder} excerpts={allExcerpts.countOf(home.hunt.path)} />}
       {labs.on.dates && <KeptDates session={session} s={s} moves={home.moves} asked={dateAsked} task={pass?.task ?? null} openList={() => labs.open("facts")} seek={(quote, page, path, opening) => void arrivalRef.current?.seek(quote, page, path, opening)}

@@ -3,8 +3,8 @@
 // a surface shows is replaced (another page, another item, another step) and when a surface takes a new size (a pane
 // filling the window). The CSS form is `.mini-settle` (motion.css): a keyed element plays it when it mounts. This file
 // is the form for an element that stays mounted while its content changes.
-// Reduced motion keeps a short fade and no scale; motion off does nothing. Nothing is left behind: the animation has no
-// fill, so an interrupted one is just the element as it is drawn, and input is never held back.
+// Reduced motion keeps a short fade and no scale; motion off does nothing. Nothing is left behind: the animation never
+// fills forwards, so an interrupted one is just the element as it is drawn, and input is never held back.
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { motionLevel } from "./motion";
@@ -31,6 +31,8 @@ export interface SettleOptions {
   scale?: number;
   /** The opacity to start from (0 by default; higher for a surface that was already on screen). */
   opacity?: number;
+  /** Something slides out of its place at the same time (useMakesRoom): it comes a beat later (`--dur-fast`), so words do not cross. */
+  after?: boolean;
 }
 
 /**
@@ -70,7 +72,7 @@ export function settle(el: HTMLElement, opts: SettleOptions = {}): Animation | n
     const grow = ox || oy ? `translate(${ox}px, ${oy}px) scale(${scale}) translate(${-ox}px, ${-oy}px)` : `scale(${scale})`;
     return el.animate(
       [{ opacity: from, transform: `${base}${grow}` }, { opacity: 1, transform: base.trim() || "none" }],
-      { duration: toMs(token("--dur-settle", ""), FALLBACK_MS), easing: token("--ease-settle", FALLBACK_EASE) },
+      { duration: toMs(token("--dur-settle", ""), FALLBACK_MS), easing: token("--ease-settle", FALLBACK_EASE), ...(opts.after ? { delay: toMs(token("--dur-fast", ""), 70), fill: "backwards" as const } : {}) },
     );
   } catch { return null; }
 }
