@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { awayId, doneId, factsId, handId, partsId, thanksId, turnId } from "../src/shared";
+import { awayId, doneId, factsId, handId, noteId, partsId, thanksId, turnId } from "../src/shared";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
@@ -343,6 +343,42 @@ describe("a shared chore", () => {
     await press("Leave the turns");
     expect(ids()).not.toContain(turnId("bins1", "me1"));
   });
+  it("leaves a note for next time once it is done, which the others read until someone does it again", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await press("Take out the bins");
+    expect(has("Leave a note")).toBe(false);
+    await press("Done"); await press("Leave a note");
+    expect(document.body.textContent).toContain("Whoever does “Take out the bins” next sees it.");
+    await press("Leave note");
+    expect(document.body.textContent).toContain("Write what the next person should know.");
+    await type("What they should know", "x".repeat(400)); await press("Leave note");
+    expect(document.body.textContent).toContain("The note can be"); // too long: it stays, with what was typed
+    await type("What they should know", "The bags are nearly gone"); await press("Leave note");
+    expect(team.all("chores").find((e) => e.id === noteId("bins1", "me1"))?.value).toEqual({ name: "Ben", day: TODAY, note: "The bags are nearly gone" });
+    expect(shell.did.mock.calls.at(-1)?.[0]).toBe("left a note for next time");
+    expect(dialog()).toContain("The bags are nearly gone"); expect(dialog()).toContain("You, today"); expect(row("bins1")).not.toContain("Note from");
+    await press("Edit note"); await type("What they should know", "New bags are in the hall"); await press("Save changes");
+    expect(dialog()).toContain("New bags are in the hall"); expect(dialog()).not.toContain("nearly gone");
+    await press("Edit note"); await press("Take away");
+    expect(ids()).not.toContain(noteId("bins1", "me1"));
+    await press("Undo");
+    expect(dialog()).toContain("New bags are in the hall");
+  });
+  it("names whoever left a note in the list, and shows no way to change theirs", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", noteId("bins1", "asha"), { name: "Asha", day: TODAY, note: "The lid is loose" });
+    await mount();
+    expect(row("bins1")).toContain("Note from Asha");
+    await press("Take out the bins");
+    expect(dialog()).toContain("The lid is loose"); expect(has("Change your note for next time")).toBe(false);
+    await press("More for Take out the bins"); await press("Note for next time…"); await type("What they should know", "It is fixed"); await press("Leave note");
+    expect(dialog()).toContain("It is fixed");
+    team.state.refuse = new Error("No.");
+    await press("Change your note for next time"); await type("What they should know", "Hm"); await press("Save changes");
+    expect(document.body.textContent).toContain("No."); expect(has("Save changes")).toBe(true);
+    team.state.refuse = undefined;
+  });
   it("asks for a hand with a word, and hears who does it", async () => {
     await put("asha", factsId("bins1"), bins());
     await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
@@ -609,5 +645,25 @@ describe("when it cannot be changed or reached", () => {
     await act(async () => { team.setStatus("offline"); }); await settle();
     expect(root.querySelector('.ch-notice > [role="status"]')).toBe(region);
     expect(region?.textContent).toMatch(/^You are offline/);
+  });
+});
+
+describe("the days on a shared chore's page, with the keyboard alone", () => {
+  it("are one stop for Tab, with the arrows and End between them, Say thanks as well", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    await put("asha", factsId("bins1"), bins({ log: [] }));
+    for (const day of ["2026-12-20", "2026-12-21", "2026-12-22"]) await put("me1", doneId("bins1", day, "me1"), { name: "Ben" });
+    await put("asha", doneId("bins1", "2026-12-23", "asha"), { name: "Asha" });
+    await mount();
+    await press("Take out the bins");
+    const all = () => [...document.querySelectorAll<HTMLElement>(".ch-history button")];
+    expect(all().map(nameOf)[0]).toBe("Say thanks to Asha");
+    expect(all()).toHaveLength(4);
+    expect(all().filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    all()[0]?.focus();
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(all().at(-1));
+    expect(all().filter((b) => b.tabIndex === 0)).toEqual([document.activeElement]);
+    vi.restoreAllMocks();
   });
 });

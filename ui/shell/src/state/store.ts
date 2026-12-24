@@ -993,8 +993,8 @@ export function openView(req: OpenRequest): string | null {
     if (slot !== "window" && (!slot || !effectiveSlots.includes(slot))) {
       const def = view.default && effectiveSlots.includes(view.default) ? view.default : (SLOT_PREF.find((s) => effectiveSlots.includes(s)) ?? "pane");
       // A view whose default is the full page must not collapse a split the person chose: with no slot asked for,
-      // it fills a column when the window is split, when it opens beside, or when a runtime window already holds panes.
-      const inSplit = layout.value.mode > 1 || req.placement === "beside" || (isRuntimeWindow && columns(layout.value).length > 0);
+      // it fills a column when the window is split, when it opens beside (`arrive` does), or when a runtime window already holds panes.
+      const inSplit = layout.value.mode > 1 || req.placement === "beside" || !!req.arrive || (isRuntimeWindow && columns(layout.value).length > 0);
       slot = !req.slot && def === "full-page" && inSplit ? "pane" : def;
     }
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
@@ -2612,6 +2612,8 @@ export async function init() {
         newSession = false;
         void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
       } else broadcastEventsStatus(online);
+      // The first connection opens after the first reads: an app installed or a request made in between came in neither.
+      if (online && !again) void Promise.all([refreshApps(), refreshRequests()]).catch(() => {});
       // Reconcile the workspace too: a switch may have happened while this client was offline.
       if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
     },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Row } from "../src/core";
-import { dayHours, freeGaps, freeWords, hourAt, rangeWords, takenStarts, timeline, toMinutes, toTime } from "../src/dayTime";
+import { dayHours, freeGaps, freeWords, hourAt, rangeWords, takenStarts, timeline, toMinutes, toTime, workOn, COMMON_WORK } from "../src/dayTime";
 
 const day = "2026-12-24";
 const hour = (id: string, startTime: string, extra: Partial<Row> = {}): Row => ({ id, date: day, startTime, intention: `Hour ${id}`, status: "planned", ...extra });
@@ -68,5 +68,25 @@ describe("timeline", () => {
     expect(words([{ id: "x", date: day, intention: "Imported" }, hour("a", "09:00")], "08:10")).toEqual(["a", "10:00 AM – 6:00 PM", "x"]);
     expect(dayHours([hour("b", "10:00"), hour("a", "09:00")], day).map(h => h.id)).toEqual(["a", "b"]);
     expect(takenStarts([hour("b", "10:00"), hour("a", "09:00")], day)).toEqual([m("09:00"), m("10:00")]);
+  });
+});
+
+describe("the person's own working hours", () => {
+  const known = new Map([[day, { off: false, parts: [{ from: 600, to: 780 }, { from: 840, to: 1140 }] }], ["2026-12-25", { off: true, parts: [] }]]);
+  const gaps = (rows: ReturnType<typeof timeline>) => rows.flatMap(r => (r.kind === "gap" ? [`${toTime(r.gap.start)}-${toTime(r.gap.end)}`] : []));
+  it("are the day's own, none on a day off, and the common ones when nothing is known", () => {
+    expect(workOn(known, day)).toEqual([{ start: 600, end: 780 }, { start: 840, end: 1140 }]);
+    expect(workOn(known, "2026-12-25")).toEqual([]);
+    expect(workOn(new Map(), day)).toBe(COMMON_WORK);
+  });
+  it("leave lunch out of the free time, and reach to an hour planned outside them", () => {
+    const work = workOn(known, day);
+    expect(gaps(timeline([hour("a", "11:00")], day, m("08:20"), [], false, work))).toEqual(["10:00-11:00", "12:00-13:00", "14:00-19:00"]);
+    expect(gaps(timeline([hour("a", "08:00"), hour("b", "21:00")], day, m("07:20"), [], false, work))).toEqual(["09:00-13:00", "14:00-21:00"]);
+    expect(gaps(timeline([hour("a", "11:00")], day, m("08:20")))).toEqual(["09:00-11:00", "12:00-18:00"]);
+  });
+  it("offer nothing on a day off but the time between hours planned all the same", () => {
+    expect(gaps(timeline([hour("a", "11:00")], day, m("08:20"), [], false, []))).toEqual([]);
+    expect(gaps(timeline([hour("a", "09:00"), hour("b", "12:00")], day, m("08:20"), [], false, []))).toEqual(["10:00-12:00"]);
   });
 });

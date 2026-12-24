@@ -93,7 +93,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
       {/* What needs a decision sits above the list, and only while something does. */}
       {!res.loading && (res.error || waiting.length > 0) && (
         <section aria-label="Waiting for approval" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650 }}>Waiting for approval</h3>
+          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)" }}>Waiting for approval</h3>
             {res.error ? <div><p role="status">Mini couldn’t check waiting devices.</p>
                 <Button size="sm" onClick={() => void res.reload()}>Retry device check</Button>
               </div>
@@ -115,7 +115,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
       )}
       <div ref={box} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
         {visible.data && findable && <SearchBox value={q} onInput={setQ} placeholder="Find a device" page />}
-        {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "approved", label: "Approved" }, { value: "revoked", label: "Revoked" }]} />}
+        {(statuses > 1 || f !== "all") && <Segmented kind="choice" label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "approved", label: "Approved" }, { value: "revoked", label: "Revoked" }]} />}
         {/* With every device waiting, the list below would only say that it is empty. */}
         {!(visible.data && decided.length === 0 && waiting.length > 0 && !words) && <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={waitingMatches > 0 ? `${plural(waitingMatches, "device")} waiting above ${waitingMatches === 1 ? "matches" : "match"}.` : words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."}
           action={words || f !== "all" ? <Button onClick={() => { setQ(""); setF("all"); }}>Show all devices</Button> : undefined} />}>

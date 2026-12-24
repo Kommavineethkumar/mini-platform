@@ -36,8 +36,8 @@
 .invite-room-card.brainstorm { --k: var(--agent-ink); }
 .invite-room-card.build { --k: var(--ok-ink); }
 .invite-room-card.review { --k: var(--warn-ink); }
-.invite-room-kind { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--k); font-size: var(--fs-sm); font-weight: 600; }
-.invite-room-title { margin: 0; font-size: var(--fs-title); text-align: center; max-width: 70vw; overflow-wrap: anywhere; }
+.invite-room-kind { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--k); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.invite-room-title { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); text-align: center; max-width: 70vw; overflow-wrap: anywhere; }
 .invite-room-here { margin: 0; font-size: var(--fs-lead); color: var(--ink2); }
 .invite-room-link { max-width: min(70vw, 640px); overflow-wrap: anywhere; text-align: center; font-size: var(--fs-sm); color: var(--muted); user-select: all; }
 @keyframes invite-room-in { from { opacity: 0; } to { opacity: 1; } }
