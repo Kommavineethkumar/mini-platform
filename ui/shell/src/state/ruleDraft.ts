@@ -28,6 +28,9 @@ export type { Do, On } from "@mini/types/teamRules";
 export interface StepDraft { key: number; do: Do; title: string; text: string; /** "none", "who" or a person's id. */ for: string; /** A person's id, or "" for nobody. */ to: string; days: string; /** Minutes from midnight. */ at: string; column: string; label: string; /** To a question for everybody. */ answers: string[] }
 export interface Draft { on: On; /** The column a task is moved to, or stands in. */ column: string; /** For how many days nothing happens to it, or nobody takes it. */ still: string; /** Whom it is given or handed to: "" is anybody. */ who: string; /** Only a task that has this label: "" is any task. */ label: string; /** Only an item of this app: "" is any. */ app: string; /** A set of tasks: the ones in this milestone, or "" for the ones with the label. */ milestone: string; /** How often a day comes, and which. */ each: Each["each"]; day: Record<Each["each"], string>; steps: StepDraft[] }
 
+/** In a step's `to`: whom a ready-made rule tells is still to say, and the rule cannot be kept before. */
+export const CHOOSE = "?";
+
 let next = 0;
 export const newStep = (kind: Do = "task"): StepDraft => ({ key: ++next, do: kind, title: "", text: "", for: "none", to: "", days: "", at: String(10 * 60), column: "", label: "", answers: ["", ""] });
 /** Monday, and the 1st. Of the days every other week it is the next Monday, which only the day itself can say (`dayOf`). */
@@ -177,17 +180,17 @@ export function ideas(place: Place, rules: readonly RuleWords[] = []): { title: 
   const first = (s: Partial<StepDraft>, d: Partial<Draft>): Draft => ({ ...newDraft(), ...d, steps: [{ ...newStep(s.do), ...s }] });
   const all = [
     check
-      ? { title: `Tell somebody when a task needs a look`, sub: `When a task is moved to ${check.name}, tell a teammate`, draft: first({ do: "say", text: "This is ready for you to look at" }, { on: "moved", column: check.id }) }
+      ? { title: `Tell somebody when a task needs a look`, sub: `When a task is moved to ${check.name}, tell a teammate`, draft: first({ do: "say", to: CHOOSE, text: "This is ready for you to look at" }, { on: "moved", column: check.id }) }
       : { title: "Have finished work checked", sub: "When a task is finished, add a task for whoever checks it", draft: first({ do: "task", title: "Check it", days: "1" }, { on: "done" }) },
     { title: "Begin the week with a plan", sub: "Every Monday, add a task to prepare it", draft: first({ do: "task", title: "Plan the week", days: "0" }, { on: "time" }) },
     ...(place.columns[0] && place.columns[0].id !== place.done ? [{ title: "Find somebody for what waits", sub: `When nobody takes a task in ${place.columns[0].name} for 3 days, ask who can`, draft: first({ do: "say", text: "Who can take this?" }, { on: "free", column: place.columns[0].id }) }] : []),
     ...(work ? [{ title: "Help with what is stuck", sub: `When nothing happens to a task in ${work.name} for 3 days, ask what is in the way`, draft: first({ do: "say", text: "Is anything in the way here?" }, { on: "still", column: work.id }) }] : []),
     { title: "Keep what is finished at hand", sub: "When a task is finished, put it on the team shelf", draft: first({ do: "shelf" }, { on: "done" }) },
     { title: "Hear how the week went", sub: "Every Friday, ask everybody one question", draft: first({ do: "ask", text: "How did this week go?", answers: ["Well", "So so", "It was hard"] }, { on: "time", day: { ...DAYS, week: "5" } }) },
-    { title: "Never miss a new task", sub: "When a task is added, tell whoever sorts them", draft: first({ do: "say", text: "Who takes this one?" }, { on: "added" }) },
+    { title: "Never miss a new task", sub: "When a task is added, tell whoever sorts them", draft: first({ do: "say", to: CHOOSE, text: "Who takes this one?" }, { on: "added" }) },
     { title: "Carry out what is decided", sub: "When something is decided in a discussion, add a task for it", draft: first({ do: "task", title: "Carry out", for: "who" }, { on: "decided" }) },
-    { title: "Get ready in time", sub: "When a task is due soon, tell whoever waits for it", draft: first({ do: "say", text: "This is due soon. Is anything in the way?" }, { on: "soon" }) },
-    { title: "Notice what is late", sub: "When a task is late, tell whoever looks after the plan", draft: first({ do: "say", text: "This is late. What does it need?" }, { on: "late" }) },
+    { title: "Get ready in time", sub: "When a task is due soon, tell whoever waits for it", draft: first({ do: "say", to: CHOOSE, text: "This is due soon. Is anything in the way?" }, { on: "soon" }) },
+    { title: "Notice what is late", sub: "When a task is late, tell whoever looks after the plan", draft: first({ do: "say", to: CHOOSE, text: "This is late. What does it need?" }, { on: "late" }) },
     ...(place.milestones?.length ? [{ title: "Learn from a milestone", sub: "When all of its tasks are finished, start a look back with everybody", draft: first({ do: "look" }, { on: "all", milestone: place.milestones[0]?.id ?? "" }) }] : []),
   ];
   // One the team has a rule like already is no idea any more.

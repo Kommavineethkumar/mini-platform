@@ -1,5 +1,5 @@
 // "More actions" for the focused app's top-bar actions (docs/design/app-kinds.md § 7.5, AK17): a menu of the actions that do not
-// fit in the strip, "Customize actions…" (show, hide, reorder) and "Reset to default". The default chrome's strip
+// fit in the strip, "Customise actions…" (show, hide, reorder) and "Reset to default". The default chrome's strip
 // (TopbarActions.tsx) and the theme frames (frames/actions.tsx) draw their own button and open the same menu through
 // `useMoreActions`. A leaf: it imports state/ modules and the kit only, so frames may reach it (see frames/registry.ts).
 import type { JSX } from "preact";
@@ -83,7 +83,7 @@ export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreAct
           <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`${appName} actions`} onClose={() => setMenu(null)}>
             {listed.map((a, i) => <MenuItem key={a.id} icon={a.icon} shortcut={a.shortcut ? shortcutLabel(a.shortcut) : undefined} sub={shown && lines[i] ? <span class="call-sub">{callLineShown(lines[i])}</span> : undefined} onClick={() => choose(a, i)}>{a.title}</MenuItem>)}
             {listed.length > 0 && <MenuSep />}
-            <MenuItem icon="gear" onClick={() => { setMenu(null); setCustomize(true); }}>Customize actions…</MenuItem>
+            <MenuItem icon="gear" onClick={() => { setMenu(null); setCustomize(true); }}>Customise actions…</MenuItem>
             <MenuItem icon="refresh" disabled={!hasChoices(appId)} onClick={() => { setMenu(null); void resetActions(appId); }}>Reset to default</MenuItem>
           </Popover>
         )}
@@ -99,7 +99,7 @@ function Customize({ appId, appName, onClose }: { appId: string; appName: string
   const all = s?.appId === appId ? s.model.all : [];
   const hidden = new Set((s?.appId === appId ? s.model.hidden : []).map((a) => a.id));
   return (
-    <Dialog title="Customize actions" sub={`Choose which ${appName} actions show in the top bar, and their order. ${s?.capacity ? `The first ${s.capacity} fit; the rest are under More.` : "In a narrow window all of them are under More."}`} width={460} onClose={onClose}
+    <Dialog title="Customise actions" sub={`Choose which ${appName} actions show in the top bar, and their order. ${s?.capacity ? `The first ${s.capacity} fit; the rest are under More.` : "In a narrow window all of them are under More."}`} width={460} onClose={onClose}
       footer={<><Button kind="ghost" disabled={!hasChoices(appId)} onClick={() => void resetActions(appId)}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
       <ul class="tb-cust" aria-label="Actions">
         {all.map((a, i) => (

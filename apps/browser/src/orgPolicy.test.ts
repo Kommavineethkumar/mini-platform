@@ -233,7 +233,7 @@ describe("downloads", () => {
     dl("started");
     expect(wv.stop).toHaveBeenCalledWith("wv1");
     expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", blocked: true });
-    expect(statusLine(live.downloads.value[0]!, Date.now())).toBe("Blocked by your organization");
+    expect(statusLine(live.downloads.value[0]!, Date.now())).toBe("Blocked by your organisation");
     dl("completed");
     expect(statusLine(live.downloads.value[0]!, Date.now())).toContain("Delete the file");
     expect(said(live).some((t) => t.text.includes("was blocked"))).toBe(true);
@@ -281,7 +281,7 @@ describe("downloads the engine holds for an answer (CONTRACT § 3.1.1, CR F3-4)"
     expect(wv.stop).not.toHaveBeenCalled();
     expect(wv.cancelDownload).not.toHaveBeenCalled();
     expect(said(live)).toHaveLength(0);
-    expect(statusLine(first(), Date.now())).toBe("Blocked by your organization");
+    expect(statusLine(first(), Date.now())).toBe("Blocked by your organisation");
   });
 
   it("allow and ask: answers yes and the download goes on as before", async () => {
@@ -369,7 +369,7 @@ it("cancels policy-blocked Chromium downloads by id, falling back to stop on old
 });
 
 describe("warming up a connection", () => {
-  it("is left out for a site the organization blocks", async () => {
+  it("is left out for a site the organisation blocks", async () => {
     const { mini } = await import("./mini");
     const cap = mini.cap as unknown as ReturnType<typeof vi.fn>;
     await set(pol({ blockedDomains: ["bad.example"] }));

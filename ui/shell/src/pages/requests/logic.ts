@@ -24,16 +24,17 @@ export const RISK_META: Record<Risk, { label: string; pill: PillKind }> = {
   high: { label: "High", pill: "danger" },
 };
 
-export function decisionLabel(d: Decision | undefined, status: ApprovalRequest["status"]): string {
+/** `ends`: a lasting yes that has an end, as every one but a network address or a saved key has. */
+export function decisionLabel(d: Decision | undefined, status: ApprovalRequest["status"], ends = true): string {
   if (status === "expired") return "Expired";
   switch (d) {
     case "allow_once": return "Allowed once";
     case "allow_task": return "Allowed for the task";
     case "allow_task_site": return "Allowed on that site for the task";
     case "answer": return "Answered";
-    case "allow_always": return "Always allowed";
-    case "deny": return "Denied";
-    default: return status === "allowed" ? "Allowed" : status === "denied" ? "Denied" : "Waiting";
+    case "allow_always": return ends ? "Allowed for a while" : "Always allowed";
+    case "deny": return "Not allowed";
+    default: return status === "allowed" ? "Allowed" : status === "denied" ? "Not allowed" : "Waiting";
   }
 }
 
@@ -45,7 +46,7 @@ export function statusPill(r: ApprovalRequest): { kind: PillKind; text: string }
   const said = r.decision === "allow_once" || r.decision === "deny";
   if (said && r.kind === "agent_connect") return { kind: yes ? "ok" : "danger", text: yes ? "Connected" : "Not connected" };
   if (r.decision === "allow_once" && (r.kind === "install" || r.kind === "update")) return { kind: "ok", text: "Allowed" };
-  return { kind: yes ? "ok" : "danger", text: decisionLabel(r.decision, r.status) };
+  return { kind: yes ? "ok" : "danger", text: decisionLabel(r.decision, r.status, !isNetAsk(r)) };
 }
 
 /** Who answered, for the person: "You", an admin's address as it is, and never the host's own word for the person. */
@@ -71,7 +72,7 @@ export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionBu
     case "question":
       return []; // answered with the question form, or cancelled with its own button
     case "credential":
-      return [{ decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Allow once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow here" }];
+      return [{ decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Allow once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Allow for a while here" }];
     case "agent_connect":
       return [{ decision: "deny", label: "Don't connect" }, { decision: "allow_once", label: "Connect", primary: true }];
     case "install":
@@ -82,7 +83,7 @@ export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionBu
       const buttons: DecisionButton[] = [
         { decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Allow once", primary: true },
         ...(host ? [{ decision: "allow_task_site" as Decision, label: `Allow ${host} for this task` }] : []),
-        { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow" },
+        { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Allow for a while" },
       ];
       if (kind !== "capability" || !r) return buttons;
       const desktopAction = r.action?.startsWith("cap:host.desktop.");
@@ -516,7 +517,7 @@ export interface FacetChip { kind: FacetKind; key: string; label: string; count:
 /** The chosen value of each facet; facets combine (a request must match every one chosen). */
 export type RequestFilter = Partial<Record<FacetKind, string>>;
 
-export const STATUS_LABEL: Record<string, string> = { waiting: "Waiting", admins: "With admins", allowed: "Allowed", answered: "Answered", denied: "Denied", expired: "Expired" };
+export const STATUS_LABEL: Record<string, string> = { waiting: "Waiting", admins: "With admins", allowed: "Allowed", answered: "Answered", denied: "Not allowed", expired: "Expired" };
 
 /** The app a request is about: the one it names, else the app that asked (an agent's own app is not "the app"). */
 export function requestApp(r: Pick<ApprovalRequest, "appId" | "actor">, apps: AppNames): { key: string; label: string } | undefined {

@@ -128,7 +128,10 @@ describe("setting a rule", () => {
   it("starts from a rule many teams want", async () => {
     await open();
     await click([...must(dialog()).querySelectorAll<HTMLElement>(".rules-ideas button")][0]);
-    expect(says()).toBe("When a task is moved to Review, write “This is ready for you to look at” on it.");
+    expect(says()).toBe("Fill in what is missing, and the rule stands here in words.");
+    expect(offered("Whom to tell")[0]).toBe("Choose who to tell");
+    await choose("Whom to tell", "u_priya");
+    expect(says()).toMatch(/^When a task is moved to Review, .*This is ready for you to look at.*Priya/);
     await click(button("Back"));
     expect(list()).toEqual([]);
   });
@@ -145,6 +148,7 @@ describe("setting a rule", () => {
     expect(document.activeElement?.textContent).toBe(titles()[0]);
     expect(titles().some((t) => t.startsWith("Keep what is finished at hand"))).toBe(false);
     await click(document.activeElement as HTMLElement);
+    await choose("Whom to tell", "u_priya");
     expect(says()).toContain("When a task is moved to Review");
   });
   it("never offers to finish a task: that is a person's to say", async () => {

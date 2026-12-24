@@ -444,7 +444,7 @@ export function LibraryPage(props: PageProps) {
   };
   const statusOf = (a: ShellApp) => {
     const s = blockedHostNotice(a) ? installedStatus(a) : noteOf(a)?.status ?? installedStatus(a);
-    return s.text === "On" || s.text === "Disabled" ? undefined : s;
+    return s.text === "On" || s.text === "Off" ? undefined : s;
   };
   const installedAll = dedupedApps(tree.data);
   const removeApp = (id: string) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() });
@@ -498,10 +498,10 @@ export function LibraryPage(props: PageProps) {
                   <Pill kind={blocked ? "warn" : i.active && i.enabled ? "ok" : "neutral"}>{i.label} · <span class="num">{i.version}</span></Pill>
                 </span>;
               })}</span> },
-              // Where an app appears is in its settings and its details sheet. "On" and "Disabled" are what the toggle beside says already.
+              // Where an app appears is in its settings and its details sheet. "On" and "Off" are what the toggle beside says already.
               // With nothing to say about any app, the column is not there.
               ...(installedApps.some(({ app: a }) => statusOf(a)) ? [{ key: "status", title: "Status", render: ({ app: a }: (typeof installedApps)[number]) => { const s = statusOf(a); return s && <Pill kind={s.kind}>{s.text}</Pill>; } }] : []),
-              { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span class="lib-on" role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
+              { key: "on", title: "On", width: 70, align: "center", render: ({ app: a }) => <span class="lib-on" role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Turn on ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
               { key: "acts", title: <span class="sr-only">Open or remove</span>, width: 110, align: "right", render: ({ app: a }) => <InstalledRowActs app={a} onSettings={openSettings} onRemove={removeApp} /> },
             ]} /></div></>}
           {installedAll.some((e) => e.installs.length > 1) && <details class="set-disc"><summary>Some apps are installed more than once</summary>
@@ -512,7 +512,7 @@ export function LibraryPage(props: PageProps) {
     if (catalog.error && hostDown && !entries.length) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
     if (catalog.loading && !catalog.data && !entries.length) return tab === "apps" ? <CardsLoading /> : <Loading rows={5} />;
     if (!shown.length) {
-      const unavailable = scopeUnavailable ? <Empty icon="search" title="Selected organization is unavailable" sub="Choose another scope to see results." /> : undefined;
+      const unavailable = scopeUnavailable ? <Empty icon="search" title="Selected organisation is unavailable" sub="Choose another scope to see results." /> : undefined;
       if (tab === "updates") {
         if (catalog.loading) return <Loading />;
         if (catalog.error) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini couldn’t check for updates" safe="Your installed apps were not changed." />;
@@ -566,7 +566,7 @@ export function LibraryPage(props: PageProps) {
           <span class="lib-bar-gap" />
           {/* Everywhere and Global are always there; the select is a choice only once an organisation adds its own row (or one was chosen). */}
           {tab !== "installed" && (scopeOptions.length > 2 || scope !== "all") && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
-            options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
+            options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organisation unavailable" }] : scopeOptions} />}
           {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
           <div ref={searchBox} class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
             <Field width={240} icon="search" value={query} onInput={setQuery} placeholder={tab === "apps" && appsTotal > 1 ? `Search ${appsTotal} apps` : tab === "installed" ? "Search installed apps" : tab === "updates" ? "Search updates" : "Search library"} ariaLabel="Search library"
@@ -767,7 +767,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
             : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
             : status?.kind === "ok" && openButton ? openButton
             : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
-            : engine ? <Button size="sm" label={`Set up ${engine.label} in Settings, Browser engine`} tabIndex={tabIndex} onClick={onGet}>Set up</Button>
+            : engine ? <Button size="sm" label={`Set up ${engine.label} in Settings › Advanced › Browser engine`} tabIndex={tabIndex} onClick={onGet}>Set up</Button>
             : e.savedAt ? <Pill kind="warn">Offline</Pill>
             : <Button size="sm" label={`Install ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Install</Button>}
         </>}
