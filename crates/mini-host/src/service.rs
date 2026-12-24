@@ -4,11 +4,13 @@
 //! app that needs a helper that keeps running (an engine pack such as a Chromium build speaking CDP, a
 //! local language server …) starts it here:
 //!
-//! * `start {id, command, args?, readyTimeoutMs?}` → `{service}`. `command` must be one of the
+//! * `start {id, command, args?, readyTimeoutMs?, transport?, workspace?, unusedStopMs?}` → `{service}`. `command` must be one of the
 //!   `commands` the manifest declares (and the person accepted at install). In `args` (and in a
 //!   declared command) `${port}` becomes a free loopback port the host picked, `${dataDir}` the app's
 //!   own folder `<profile>/services/<appId>`. With `${port}` the call returns once the helper accepts
 //!   connections on it. Starting an id that is already running returns it (`alreadyRunning: true`).
+//!   With `workspace: true` the helper works in the caller's workspace folder instead of `${dataDir}`; the app
+//!   must also hold `host.fs` for that folder. `unusedStopMs` ends a stdio helper nobody is connected to.
 //! * `stop {id}` → `{stopped}`: SIGTERM to the helper's process group, SIGKILL after 3 s.
 //! * `status {id?}` → `{service}` or `{services}`, with live memory/CPU of the whole process group (Linux).
 //! * `probe {}` → `{commands: [{command, path}]}`: which declared commands exist on this machine.
@@ -35,8 +37,8 @@ use axum::routing::any;
 use axum::{Extension, Router};
 use futures_util::{SinkExt, StreamExt};
 use mini_contract::{
-    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, ErrorCode, Event, MiniError, MiniResult, RuleDecision,
-    ScopeKind, SideEffect,
+    now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, ErrorCode, Event, InstalledApp, MiniError, MiniResult,
+    RuleDecision, ScopeKind, SideEffect,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -46,6 +48,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{oneshot, watch};
+use tokio::time::Instant;
 
 pub const CAPABILITY: &str = "host.service";
 pub const OPS: &[&str] = &["start", "stop", "status", "probe"];
@@ -63,6 +66,8 @@ const MAX_PROXY_BODY: usize = 2 * 1024 * 1024;
 const MAX_FRAME: usize = 64 << 20;
 const MAX_FRAME_HEADER: usize = 8 * 1024;
 const STDIO_QUEUE: usize = 256;
+/// `unusedStopMs`: how long a stdio helper may run with no socket open.
+const UNUSED_STOP_MS: std::ops::RangeInclusive<u64> = 5_000..=600_000;
 const MAX_PROXY_RESPONSE: usize = 32 * 1024 * 1024;
 const PROXY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Environment passed to helpers; everything else (tokens, keys) stays in the host.
@@ -79,11 +84,13 @@ struct Svc {
     command: String,
     path: PathBuf,
     args: Vec<String>,
+    /// `Some` when it was started with `workspace: true`: the workspace folder it works in.
+    workspace: Option<PathBuf>,
     port: Option<u16>,
     pid: Option<u32>,
     started_at: i64,
     log: Mutex<VecDeque<u8>>,
-    /// `Some` once the process ended: `{code, signal}`.
+    /// `Some` once the process ended: `{code, signal, at, expected}`.
     exit: Mutex<Option<Value>>,
     /// Asks the supervisor to end the process; `true` = right now (SIGKILL).
     kill: Mutex<Option<oneshot::Sender<bool>>>,
@@ -94,17 +101,69 @@ struct Svc {
     stdio: Option<StdioPipes>,
 }
 
-/// The pipes of a stdio helper. Each is taken by the one connected socket and put back when it closes,
+/// The pipes of a stdio helper. They are taken by the one connected socket and put back when it closes,
 /// so a reconnect continues the same stream (a frame half-read by the parser task is never lost).
 struct StdioPipes {
-    stdin: tokio::sync::Mutex<Option<tokio::process::ChildStdin>>,
+    /// `None` while a socket holds them. Also the lock that decides between a socket opening and an unused stop.
+    free: Mutex<Option<Pipes>>,
+    /// Since when no socket has been open; `None` while one is.
+    unused_since: watch::Sender<Option<Instant>>,
+}
+
+struct Pipes {
+    stdin: tokio::process::ChildStdin,
     /// Whole message bodies parsed out of stdout's `Content-Length` frames.
-    out: tokio::sync::Mutex<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>>,
+    out: tokio::sync::mpsc::Receiver<Vec<u8>>,
+}
+
+/// One socket's hold on the pipes, from before its upgrade until it ends, however it ends.
+struct StdioSession {
+    svc: Arc<Svc>,
+    pipes: Option<Pipes>,
+    /// A frame is being written. Dropped then (a revoked token), stdin holds half a frame and nothing can follow it.
+    writing: bool,
+}
+
+impl StdioSession {
+    fn open(svc: &Arc<Svc>) -> Result<Self, ApiError> {
+        let stdio = svc.stdio.as_ref().ok_or_else(|| err(ErrorCode::NotFound, "That service has no socket."))?;
+        let mut free = stdio.free.lock().unwrap();
+        if svc.is_stopping() {
+            return Err(err(ErrorCode::NotFound, "That service is not running."));
+        }
+        let pipes = free.take().ok_or_else(|| err(ErrorCode::Conflict, "Another connection is already using this service."))?;
+        stdio.unused_since.send_replace(None);
+        Ok(Self { svc: svc.clone(), pipes: Some(pipes), writing: false })
+    }
+}
+
+impl Drop for StdioSession {
+    fn drop(&mut self) {
+        let Some(stdio) = self.svc.stdio.as_ref() else { return };
+        let mut free = stdio.free.lock().unwrap();
+        if !self.writing {
+            *free = self.pipes.take();
+        }
+        stdio.unused_since.send_replace(Some(Instant::now()));
+    }
 }
 
 impl Svc {
     fn running(&self) -> bool {
         !*self.done.borrow()
+    }
+    fn is_stopping(&self) -> bool {
+        self.stopping.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    /// The app asked for this running helper again: an unused stop counts from now. False when it is already ending.
+    fn renew(&self) -> bool {
+        let Some(stdio) = self.stdio.as_ref() else { return !self.is_stopping() };
+        let _free = stdio.free.lock().unwrap();
+        if self.is_stopping() {
+            return false;
+        }
+        stdio.unused_since.send_if_modified(|since| since.replace(Instant::now()).is_some());
+        true
     }
     /// `stats`: a sample from `Services::stats_for` (empty for a helper known to have exited).
     fn view(&self, stats: &HashMap<u32, GroupStats>) -> Value {
@@ -125,6 +184,7 @@ impl Svc {
             "command": self.command,
             "path": self.path.to_string_lossy(),
             "args": self.args,
+            "workspace": self.workspace.as_ref().map(|w| w.to_string_lossy()),
             "pid": self.pid,
             "port": self.port,
             "transport": if self.stdio.is_some() { "stdio" } else { "tcp" },
@@ -217,6 +277,15 @@ impl Services {
         self.map.lock().unwrap().get(&(app_id.to_string(), id.to_string())).cloned()
     }
 
+    /// Drop a helper from the list, unless its id already belongs to a newer one.
+    fn forget(&self, svc: &Arc<Svc>) {
+        let key = (svc.app_id.clone(), svc.id.clone());
+        let mut map = self.map.lock().unwrap();
+        if map.get(&key).is_some_and(|s| Arc::ptr_eq(s, svc)) {
+            map.remove(&key);
+        }
+    }
+
     fn of_app(&self, app_id: &str) -> Vec<Arc<Svc>> {
         let mut v: Vec<Arc<Svc>> = self.map.lock().unwrap().values().filter(|s| s.app_id == app_id).cloned().collect();
         v.sort_by(|a, b| a.id.cmp(&b.id));
@@ -243,14 +312,22 @@ impl Services {
 
     /// Stop every helper of an app (stop, disable, uninstall). Returns how many were running.
     pub async fn stop_app(&self, app_id: &str) -> usize {
-        let list = self.of_app(app_id);
+        self.stop_list(self.of_app(app_id)).await
+    }
+
+    /// Stop the helpers of an app that work in a workspace folder (it may no longer use that folder).
+    async fn stop_in_workspace(&self, app_id: &str) -> usize {
+        self.stop_list(self.of_app(app_id).into_iter().filter(|s| s.workspace.is_some()).collect()).await
+    }
+
+    async fn stop_list(&self, list: Vec<Arc<Svc>>) -> usize {
         let mut n = 0;
         for s in list {
             if s.running() {
                 n += 1;
             }
             stop_svc(&s, false).await;
-            self.map.lock().unwrap().remove(&(s.app_id.clone(), s.id.clone()));
+            self.forget(&s);
         }
         n
     }
@@ -298,20 +375,21 @@ impl Services {
                 Ok(v) => v,
                 Err(_) => continue,
             };
-            let grants = match state.store.grants_for(&id, CAPABILITY) {
-                Ok(v) => v,
-                Err(_) => continue,
-            };
             // The same rule the broker applies: an allow for the install's scope, or a per-user request decision.
-            let allowed = installs.iter().any(|app| {
-                app.enabled
-                    && grants
-                        .iter()
-                        .find(|g| g.scope == app.scope || (g.scope.kind == ScopeKind::User && g.granted_by == GRANTED_BY_REQUEST))
-                        .is_some_and(|g| g.decision == RuleDecision::Allow)
-            });
-            if !allowed {
+            let allowed = |capability: &str| {
+                let grants = state.store.grants_for(&id, capability).ok()?;
+                Some(installs.iter().any(|app| {
+                    app.enabled
+                        && grants
+                            .iter()
+                            .find(|g| g.scope == app.scope || (g.scope.kind == ScopeKind::User && g.granted_by == GRANTED_BY_REQUEST))
+                            .is_some_and(|g| g.decision == RuleDecision::Allow)
+                }))
+            };
+            if allowed(CAPABILITY) == Some(false) {
                 stopped += self.stop_app(&id).await;
+            } else if allowed("host.fs") == Some(false) {
+                stopped += self.stop_in_workspace(&id).await;
             }
         }
         if stopped > 0 {
@@ -344,10 +422,11 @@ impl Services {
                 let app = a.and_then(|a| a.get("appId")).and_then(Value::as_str);
                 // The person revoked `host.service`: the helpers it allowed must not keep running (PL-28, CR EN4).
                 let revoked = a.and_then(|a| a.get("detail")).and_then(|d| d.get("capability")).and_then(Value::as_str);
-                if let (Some("grant.revoked"), Some(CAPABILITY), Some(app)) = (kind, revoked, app) {
-                    let (me, app) = (self.clone(), app.to_string());
+                // Without `host.fs` the ones working in the workspace folder go.
+                if let (Some("grant.revoked"), Some(capability @ (CAPABILITY | "host.fs")), Some(app)) = (kind, revoked, app) {
+                    let (me, app, all) = (self.clone(), app.to_string(), capability == CAPABILITY);
                     tokio::spawn(async move {
-                        let n = me.stop_app(&app).await;
+                        let n = if all { me.stop_app(&app).await } else { me.stop_in_workspace(&app).await };
                         if n > 0 {
                             tracing::info!(app, n, "stopped app services after the grant was revoked");
                         }
@@ -390,6 +469,32 @@ async fn stop_svc(s: &Arc<Svc>, now: bool) {
     .await;
 }
 
+/// Ends a stdio helper once no socket has been open for `after`.
+async fn stop_when_unused(svc: Arc<Svc>, after: Duration) {
+    let Some(stdio) = svc.stdio.as_ref() else { return };
+    let (mut since, mut done) = (stdio.unused_since.subscribe(), svc.done.clone());
+    loop {
+        let from = *since.borrow_and_update();
+        tokio::select! {
+            _ = done.changed() => return,
+            _ = since.changed() => {}
+            _ = tokio::time::sleep_until(from.unwrap_or_else(Instant::now) + after), if from.is_some() => {
+                {
+                    // Under the lock a socket takes to open: either it was first, or it finds the helper stopping.
+                    let _free = stdio.free.lock().unwrap();
+                    if *stdio.unused_since.borrow() != from {
+                        continue;
+                    }
+                    svc.stopping.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                tracing::info!(app = svc.app_id, id = svc.id, "stopped an unused app service");
+                stop_svc(&svc, false).await;
+                return;
+            }
+        }
+    }
+}
+
 /// SIGKILLs a helper's process group once: on [`GroupGuard::kill`], or on drop if that never ran.
 struct GroupGuard(Option<u32>);
 
@@ -430,6 +535,27 @@ fn kill_group(pid: Option<u32>, hard: bool) {
 
 pub struct ServiceCap(pub Arc<Services>);
 
+/// Whether a capability call starts a helper in the workspace folder. The broker then also needs the app's `host.fs`
+/// ([`check_workspace_grant`]) and, from a surface, that the surface lists it.
+pub(crate) fn asks_workspace(capability: &str, op: &str, args: &Value) -> bool {
+    capability == CAPABILITY && op == "start" && args.get("workspace") == Some(&Value::Bool(true))
+}
+
+/// The workspace folder is `host.fs`'s to open: the app must both declare and be granted it as a root.
+pub(crate) fn check_workspace_grant(state: &HostState, app: &InstalledApp) -> MiniResult<()> {
+    let declared = app.manifest.declares("host.fs").is_some_and(|c| mini_caps::grants_workspace(&Value::Object(c.constraints.clone())));
+    let granted = match crate::dispatch::grant_constraints(state, app, "host.fs") {
+        Ok(c) => mini_caps::grants_workspace(&c),
+        Err(e) if matches!(e.code, ErrorCode::CapabilityNotDeclared | ErrorCode::CapabilityNotGranted) => false,
+        Err(e) => return Err(e),
+    };
+    if declared && granted {
+        return Ok(());
+    }
+    Err(MiniError::forbidden(format!("{} may not use this workspace's folder, so it cannot run a helper there.", app.manifest.name))
+        .with_detail(json!({ "reason": "workspace_not_granted" })))
+}
+
 impl Capability for ServiceCap {
     fn id(&self) -> &'static str {
         CAPABILITY
@@ -453,14 +579,14 @@ impl Capability for ServiceCap {
                 _ => return Err(MiniError::forbidden("Only the app itself can manage its services.")),
             };
             let out = match call.op.as_str() {
-                "start" => start(&svcs, &app_id, &call.constraints, &call.args).await?,
+                "start" => start(&svcs, &app_id, &call.constraints, &call.args, || mini_caps::workspace_root(call.env.as_ref(), &call.context)).await?,
                 "stop" => {
                     let id = service_id(&call.args)?;
                     match svcs.get(&app_id, &id) {
                         Some(s) => {
                             let was = s.running();
                             stop_svc(&s, false).await;
-                            svcs.map.lock().unwrap().remove(&(app_id.clone(), id));
+                            svcs.forget(&s);
                             json!({ "stopped": was })
                         }
                         None => json!({ "stopped": false }),
@@ -586,7 +712,14 @@ fn free_port() -> MiniResult<u16> {
     Ok(l.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port())
 }
 
-async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &Value) -> MiniResult<Value> {
+/// `folder` finds the caller's workspace folder; asked only for `workspace: true`.
+async fn start(
+    svcs: &Arc<Services>,
+    app_id: &str,
+    constraints: &Value,
+    args: &Value,
+    folder: impl FnOnce() -> MiniResult<PathBuf>,
+) -> MiniResult<Value> {
     let id = service_id(args)?;
     if svcs.state.get().and_then(Weak::upgrade).is_some_and(|st| crate::background::paused(&st)) {
         return Err(MiniError::new(ErrorCode::Conflict, "Background work is paused. Resume it from Mini's icon menu or in Settings > General > Background, then start the service.").with_detail(json!({ "reason": "background_paused" })));
@@ -596,14 +729,41 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
     if !allowed.iter().any(|c| c == command) {
         return Err(MiniError::forbidden(format!("`{command}` is not one of the services this app may run")));
     }
+    let stdio = match args.get("transport") {
+        None | Some(Value::Null) => false,
+        Some(v) if v == "tcp" => false,
+        Some(v) if v == "stdio" => true,
+        Some(_) => return Err(MiniError::invalid("`transport` must be \"tcp\" or \"stdio\"")),
+    };
+    let unused_stop = match args.get("unusedStopMs") {
+        None | Some(Value::Null) => None,
+        Some(_) if !stdio => return Err(MiniError::invalid("`unusedStopMs` is for the stdio transport")),
+        Some(v) => Some(v.as_u64().filter(|ms| UNUSED_STOP_MS.contains(ms)).map(Duration::from_millis).ok_or_else(|| {
+            MiniError::invalid(format!("`unusedStopMs` must be a whole number from {} to {}", UNUSED_STOP_MS.start(), UNUSED_STOP_MS.end()))
+        })?),
+    };
+    // The broker checked the app's `host.fs` (`check_workspace_grant`); which folder it is comes from the call's context alone.
+    let workspace = match args.get("workspace") {
+        None | Some(Value::Null | Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(folder()?),
+        Some(_) => return Err(MiniError::invalid("`workspace` is true or false: an app cannot name a folder")),
+    };
     if let Some(s) = svcs.get(app_id, &id) {
+        if s.running() && s.workspace != workspace {
+            return Err(MiniError::new(ErrorCode::Conflict, "This helper is already running in another folder. Stop it first.")
+                .with_detail(json!({ "reason": "other_workspace" })));
+        }
+        if s.running() && !s.renew() {
+            // It is ending: wait for that, then start a new one.
+            stop_svc(&s, false).await;
+        }
         if s.running() {
             let stats = svcs.stats_for(std::slice::from_ref(&s)).await;
             let mut v = s.view(&stats);
             v["alreadyRunning"] = Value::Bool(true);
             return Ok(json!({ "service": v }));
         }
-        svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
+        svcs.forget(&s);
     }
     let raw_args: Vec<String> = match args.get("args") {
         None | Some(Value::Null) => Vec::new(),
@@ -617,12 +777,6 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
         return Err(MiniError::invalid(format!("`args`: at most {MAX_ARGS} strings of at most {MAX_ARG_LEN} bytes, no NUL")));
     }
     let ready_ms = args.get("readyTimeoutMs").and_then(Value::as_u64).unwrap_or(DEFAULT_READY_MS).clamp(100, MAX_READY_MS);
-    let stdio = match args.get("transport") {
-        None | Some(Value::Null) => false,
-        Some(v) if v == "tcp" => false,
-        Some(v) if v == "stdio" => true,
-        Some(_) => return Err(MiniError::invalid("`transport` must be \"tcp\" or \"stdio\"")),
-    };
     {
         let map = svcs.map.lock().unwrap();
         let mine = map.values().filter(|s| s.app_id == app_id && s.running()).count();
@@ -653,7 +807,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
 
     let mut cmd = tokio::process::Command::new(&path);
     let stdin = if stdio { Stdio::piped() } else { Stdio::null() };
-    cmd.args(&argv).current_dir(&data_dir).env_clear().stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(&argv).current_dir(workspace.as_ref().unwrap_or(&data_dir)).env_clear().stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
     for k in PASS_ENV {
         if let Some(v) = std::env::var_os(k) {
             cmd.env(k, v);
@@ -679,11 +833,11 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
     let (done_tx, done_rx) = watch::channel(false);
     let mut stdout_frames = None;
     let pipes = if stdio {
-        let (tx, rx) = tokio::sync::mpsc::channel(STDIO_QUEUE);
+        let (tx, out) = tokio::sync::mpsc::channel(STDIO_QUEUE);
         stdout_frames = Some(tx);
         Some(StdioPipes {
-            stdin: tokio::sync::Mutex::new(child.stdin.take()),
-            out: tokio::sync::Mutex::new(Some(rx)),
+            free: Mutex::new(child.stdin.take().map(|stdin| Pipes { stdin, out })),
+            unused_since: watch::Sender::new(Some(Instant::now())),
         })
     } else {
         None
@@ -694,6 +848,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
         command: command.to_string(),
         path: path.clone(),
         args: argv,
+        workspace,
         port,
         pid,
         started_at: now_ms(),
@@ -744,9 +899,9 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
             // Whatever the helper left behind in its group goes too.
             group.kill();
             let (code, signal) = exit_parts(status);
-            *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms() }));
+            let expected = svc.is_stopping();
+            *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms(), "expected": expected }));
             let _ = done_tx.send(true);
-            let expected = svc.stopping.load(std::sync::atomic::Ordering::Relaxed);
             if let Some(st) = state.and_then(|w| w.upgrade()) {
                 st.emit(
                     Event::new(
@@ -760,6 +915,9 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
         });
     }
     svcs.map.lock().unwrap().insert((app_id.to_string(), id.clone()), svc.clone());
+    if let Some(after) = unused_stop {
+        tokio::spawn(stop_when_unused(svc.clone(), after));
+    }
     if let Some(st) = svcs.state.get().and_then(|w| w.upgrade()) {
         crate::background::announce_changed(&st, "service");
     }
@@ -871,27 +1029,23 @@ fn log_bytes(svc: &Svc, bytes: &[u8]) {
 /// Bridges an app's socket to a stdio helper: each text or binary message is one body, sent to stdin
 /// with its `Content-Length` header; each stdout frame comes back as one text message (binary when it
 /// is not UTF-8). One socket at a time; a second is refused before the upgrade.
-async fn bridge_stdio(sock: WebSocket, svc: Arc<Svc>) {
+async fn bridge_stdio(sock: WebSocket, mut session: StdioSession) {
     use AxMsg as M;
-    let Some(pipes) = svc.stdio.as_ref() else { return };
-    let (Some(mut stdin), Some(mut out)) = (pipes.stdin.lock().await.take(), pipes.out.lock().await.take()) else {
-        return;
-    };
+    let StdioSession { svc, pipes: Some(pipes), writing } = &mut session else { return };
     let mut done = svc.done.clone();
     let (mut tx, mut rx) = sock.split();
     loop {
         tokio::select! {
             m = rx.next() => match m {
-                Some(Ok(M::Text(t))) => {
-                    if write_frame(&mut stdin, t.as_bytes()).await.is_err() { break; }
-                }
-                Some(Ok(M::Binary(b))) => {
-                    if write_frame(&mut stdin, &b).await.is_err() { break; }
+                Some(Ok(m @ (M::Text(_) | M::Binary(_)))) => {
+                    *writing = true;
+                    if write_frame(&mut pipes.stdin, &m.into_data()).await.is_err() { break; }
+                    *writing = false;
                 }
                 Some(Ok(M::Ping(_) | M::Pong(_))) => {}
                 _ => break,
             },
-            body = out.recv() => match body {
+            body = pipes.out.recv() => match body {
                 Some(body) => {
                     let msg = match String::from_utf8(body) {
                         Ok(s) => M::Text(s.into()),
@@ -904,9 +1058,9 @@ async fn bridge_stdio(sock: WebSocket, svc: Arc<Svc>) {
             _ = done.changed() => break,
         }
     }
+    // The pipes go back before the app hears that the socket closed, so its reconnect finds them.
+    drop(session);
     let _ = tx.send(M::Close(None)).await;
-    *pipes.stdin.lock().await = Some(stdin);
-    *pipes.out.lock().await = Some(out);
 }
 
 async fn write_frame(w: &mut tokio::process::ChildStdin, body: &[u8]) -> std::io::Result<()> {
@@ -1084,23 +1238,20 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
         return Err(forbidden("Only the app that started this service can reach it."));
     }
     let svc = svcs.get(&app, &id).filter(|v| v.running()).ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
-    if let Some(pipes) = svc.stdio.as_ref() {
+    if svc.stdio.is_some() {
         if !path.is_empty() {
             return Err(err(ErrorCode::InvalidInput, "A stdio service is reached at its own address, with no path."));
         }
         // Refused before the upgrade while another socket holds the pipes.
-        if pipes.out.lock().await.is_none() {
-            return Err(err(ErrorCode::Conflict, "Another connection is already using this service."));
-        }
+        let session = StdioSession::open(&svc)?;
         let ws = WebSocketUpgrade::from_request_parts(&mut parts, &s)
             .await
             .map_err(|_| err(ErrorCode::InvalidInput, "A stdio service is reached over a WebSocket."))?;
-        let svc = svc.clone();
         return Ok(ws.max_message_size(MAX_FRAME).on_upgrade(move |sock| async move {
             tokio::select! {
                 biased;
                 _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
-                _ = bridge_stdio(sock, svc) => {},
+                _ = bridge_stdio(sock, session) => {},
             }
         }));
     }
@@ -1342,7 +1493,7 @@ mod tests {
         let pid_file = dir.path().join("grandchild.pid");
         let script = format!("sleep 30 & echo $! > '{}'; wait", pid_file.display());
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let started = runtime.block_on(start(&svcs, "dev.test", &json!({"commands": ["sh"]}), &json!({"id": "g", "command": "sh", "args": ["-c", script]})));
+        let started = runtime.block_on(start(&svcs, "dev.test", &json!({"commands": ["sh"]}), &json!({"id": "g", "command": "sh", "args": ["-c", script]}), || unreachable!()));
         assert!(started.is_ok(), "{started:?}");
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let grandchild = loop {
@@ -1392,7 +1543,7 @@ mod tests {
         let allow = json!({ "commands": ["sh"] });
         runtime.block_on(async {
             for id in ["a", "b"] {
-                let r = start(&svcs, "dev.test", &allow, &json!({ "id": id, "command": "sh", "args": ["-c", "sleep 30"] })).await;
+                let r = start(&svcs, "dev.test", &allow, &json!({ "id": id, "command": "sh", "args": ["-c", "sleep 30"] }), || unreachable!()).await;
                 assert!(r.as_ref().is_ok_and(|v| v["service"]["stats"]["processes"].as_u64() >= Some(1)), "{r:?}");
             }
             assert_eq!(svcs.samples.load(Ordering::Relaxed), 2, "each new helper is sampled once at start");
@@ -1445,10 +1596,19 @@ mod tests {
             })
             .unwrap();
         let args = json!({"id": "g", "command": "sh", "args": ["-c", "sleep 30"]});
-        start(&host.services, &app.id, &json!({"commands": ["sh"]}), &args).await.unwrap();
+        start(&host.services, &app.id, &json!({"commands": ["sh"]}), &args, || unreachable!()).await.unwrap();
 
         host.services.reconcile(&state).await;
         assert_eq!(host.services.running_count(), 1, "an enabled, allowed app keeps its helper");
+
+        // One in the workspace folder also needs `host.fs`, which a missed revoke has taken back.
+        for g in state.store.grants_for(&app.id, "host.fs").unwrap() {
+            state.store.grant_delete(&g.id).unwrap();
+        }
+        let args = json!({"id": "w", "command": "sh", "args": ["-c", "sleep 30"], "workspace": true});
+        start(&host.services, &app.id, &json!({"commands": ["sh"]}), &args, || Ok(dir.path().to_path_buf())).await.unwrap();
+        host.services.reconcile(&state).await;
+        assert_eq!(host.services.running_pids().iter().map(|p| p.1.as_str()).collect::<Vec<_>>(), ["g"]);
 
         // Disable straight in the store, then overflow the bus before the watcher reads a single event.
         state.store.app_set_enabled(&app.id, &scope, false).unwrap();
