@@ -136,7 +136,7 @@ describe("the engine with the notebook", () => {
   it("keeps a held line out of every read that reaches the agent until the person keeps it", async () => {
     const { e } = make();
     await e.save({ text: "The staging server is called Orion" }, CTX, person);
-    const held = await e.save({ text: "The deploy window is Friday evening" }, CTX, agent({ web: ["wiki.example"] }));
+    const held = await e.save({ text: "The deploy window is Friday evening" }, CTX, agent({ tools: ["files.read.v1"] }));
     expect(held.status).toBe("saved");
     const id = held.item!.id;
     const shown = async () => ({
@@ -160,14 +160,14 @@ describe("the engine with the notebook", () => {
     expect(after.items).toContain("The deploy window is Friday evening");
     expect(after.recall).toEqual(["The deploy window is Friday evening"]);
     // the line keeps its provenance; Undo puts it back on hold
-    expect((await e.sheet(CTX)).items.find((i) => i.id === id)?.source.web).toEqual(["wiki.example"]);
+    expect((await e.sheet(CTX)).items.find((i) => i.id === id)?.source.tools).toEqual(["files.read.v1"]);
     expect(await e.undo(undo!, CTX)).toBe(true);
     expect((await e.recall("deploy window", CTX)).length).toBe(0);
   });
 
   it("with the lab off, reads exactly as before", async () => {
     const { e } = make(false);
-    await e.save({ text: "The deploy window is Friday evening" }, CTX, agent({ web: ["wiki.example"] }));
+    await e.save({ text: "The deploy window is Friday evening" }, CTX, agent({ tools: ["files.read.v1"] }));
     expect((await e.recall("deploy window", CTX)).map((h) => h.item.text)).toEqual(["The deploy window is Friday evening"]);
   });
 
@@ -208,7 +208,7 @@ describe("the engine with the notebook", () => {
   it("never writes anything new: the lab changes no status and saves nothing on its own", async () => {
     const on = make(true);
     const off = make(false);
-    for (const { e } of [on, off]) await e.save({ text: "The deploy window is Friday evening" }, CTX, agent({ web: ["wiki.example"] }));
+    for (const { e } of [on, off]) await e.save({ text: "The deploy window is Friday evening" }, CTX, agent({ tools: ["files.read.v1"] }));
     const a = (await on.e.sheet(CTX)).items.map(({ id: _id, ...rest }) => rest);
     const b = (await off.e.sheet(CTX)).items.map(({ id: _id, ...rest }) => rest);
     expect(a).toEqual(b);
@@ -222,7 +222,7 @@ describe("a run with the notebook on", () => {
     const p = new FakePlatform({ actions: memoryActions, script: [[text("ok"), done()], [text("ok"), done()]] });
     const e = new MemoryEngine({ kv: p.store, now: () => 1000 });
     await e.save({ text: "The staging server is called Orion" }, {}, person);
-    await e.save({ text: "Payments go to the vendor portal first" }, {}, agent({ web: ["vendor.example"] }));
+    await e.save({ text: "Payments go to the vendor portal first" }, {}, agent({ tools: ["files.read.v1"] }));
     const memoryConfig = { ...DEFAULT_MEMORY_CONFIG, hold: true };
     const r = await runTurn(p, { text: "Where do payments go?", options: opts({ memoryConfig }) });
     const sys = p.requests[0].system ?? "";

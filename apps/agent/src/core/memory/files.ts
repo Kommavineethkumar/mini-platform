@@ -8,6 +8,7 @@ import { DAY } from "./config";
 import { dayLabel } from "./digest";
 import type { ScopedPage } from "./onepager";
 import type { MemoryItem, PageScope } from "./types";
+import { unconfirmed } from "./upkeep";
 
 export interface MemoryFile {
   path: string;
@@ -136,7 +137,7 @@ const date = (t: number, tz: number): string => dayLabel(t, tz);
 const WHO: Record<MemoryItem["author"], string> = { person: "by the person", agent: "learned by the agent", dream: "written by the tidy", external: "from another tool", import: "imported" };
 
 function entryLines(i: MemoryItem, tz: number, inTree: ReadonlySet<string>): string[] {
-  const lines = [`- ${i.text} ^${i.id}`];
+  const lines = [`- ${i.text} ^${i.id}${unconfirmed(i) ? " (unconfirmed)" : ""}`];
   if (i.digest) {
     for (const p of i.digest.parts) lines.push(`  - ${p.text}${inTree.has(p.id) ? ` [[${p.id}]]` : ""}`);
   } else if (i.detail) {

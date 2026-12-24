@@ -39,7 +39,7 @@
 .pt-fit:empty { display: none; }
 .pt-picks { display: flex; flex-direction: column; gap: var(--sp-15); }
 .pt-picks:empty { display: none; }
-.pt-pick { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); cursor: grab; }
+.pt-pick { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); cursor: grab; }
 .pt-pick:active { cursor: grabbing; }
 .pt-pick[data-drop]::before { content: ""; position: absolute; left: 0; right: 0; height: 2px; border-radius: var(--r-2xs); background: var(--accent); }
 .pt-pick[data-drop="before"]::before { top: calc(-1 * var(--sp-1)); }
