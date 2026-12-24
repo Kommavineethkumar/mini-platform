@@ -228,7 +228,7 @@ describe("the person's own commands", () => {
     await act(async () => { await loadLauncherSettings(); });
     await type("tidy my shelf"); await key("Enter");
     expect(shown()!.dataset.place).toBe("ask");
-    expect(shown()!.textContent).toContain('Agent made this command. It runs “Add to books” in Books with {"title":"Dune"}.');
+    expect(shown()!.textContent).toContain('An agent named “Agent” made this command. It runs “Add to books” in Books with {"title":"Dune"}.');
     expect(calls).toEqual([]);
     await act(async () => { shown()!.querySelector<HTMLElement>(".lp-yes")!.click(); }); await flush(); await flush();
     expect(calls).toEqual([{ action: "books.add.v1", input: { title: "Dune" } }]);
