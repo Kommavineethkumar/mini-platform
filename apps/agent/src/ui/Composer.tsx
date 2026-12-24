@@ -419,7 +419,7 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
 }
 
 /** How full the chat's memory is. A press shows what fills it and what to do about it (ChatMemory.tsx). */
-export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
+export function ContextMeter({ c, s, inPlace }: { c: Controller; s: UiState; inPlace?: boolean }) {
   const [open, setOpen] = useState(false);
   const m = c.contextMeter();
   if (!m) return null;
@@ -431,7 +431,7 @@ export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
         {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
         <span>{pct}%</span>
       </button>
-      {open && <Pop label="Conversation memory" onClose={() => setOpen(false)} width={300}><MemoryPop c={c} s={s} onClose={() => setOpen(false)} /></Pop>}
+      {open && <Pop label="Conversation memory" onClose={() => setOpen(false)} width={300}><MemoryPop c={c} s={s} inPlace={inPlace} onClose={() => setOpen(false)} /></Pop>}
     </span>
   );
 }
@@ -2317,7 +2317,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </>}
             <span style={{ flex: 1 }} />
             {!hero && <TextCount text={text} />}
-            <ContextMeter c={c} s={s} />
+            <ContextMeter c={c} s={s} inPlace={compact} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
             {mode.preset === "vibe" && !s.conv?.bot && <TalkButton c={c} who={s.conv?.items.length ? { id: s.conv.id, title: s.conv.title, kind: "chat" } : undefined} />}
             {!compact && !hero && canReview && (

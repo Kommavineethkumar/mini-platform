@@ -820,6 +820,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
    border was, so the indicator still sits on it and the scroll box does not clip it. */
 .mini-tabs { position: relative; display: flex; gap: 18px; padding-bottom: 1px; box-shadow: inset 0 -1px 0 var(--hair); max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .mini-tabs::-webkit-scrollbar { display: none; }
+/* A strip that scrolls sideways has no height of its own to defend, so a full sheet or dialog squeezed it to its underline. */
+:is(.mini-sheet, .mini-dialog) .db > .mini-tabs { flex: none; }
 .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }

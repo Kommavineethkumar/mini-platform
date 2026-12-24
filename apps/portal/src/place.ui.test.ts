@@ -6,6 +6,7 @@ import { useCallback, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { placeOf } from "./place";
+import { linkFor } from "./useShared";
 
 const w = vi.hoisted(() => ({ commands: new Set<(c: unknown) => void>() }));
 vi.mock("./host", async (orig) => ({
@@ -35,6 +36,7 @@ const page = (name: string) => async () => {
 vi.mock("./sections/Messages", () => page("Messages")());
 vi.mock("./sections/Projects", () => page("Projects")());
 vi.mock("./sections/People", () => page("People")());
+vi.mock("./sections/Shared", () => page("Shared")());
 
 const root = document.createElement("div");
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -50,6 +52,8 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 it("reads a conversation or a project, with or without its section, and nothing that is not an id", () => {
   expect(placeOf({ section: "messages", conversation: "c_1", message: "m_1" })).toEqual({ section: "messages", params: { conversation: "c_1", message: "m_1" } });
   expect(placeOf({ project: "p1" })).toEqual({ section: "projects", params: { project: "p1" } });
+  expect(placeOf({ section: "projects", project: "p1", milestone: "m1" })).toEqual({ section: "projects", params: { project: "p1", milestone: "m1" } });
+  expect(placeOf({ project: "p1", milestone: "../m" })).toEqual({ section: "projects", params: { project: "p1" } });
   expect(placeOf({ conversation: "c1", message: "../m" })).toEqual({ section: "messages", params: { conversation: "c1" } });
   for (const bad of [undefined, null, "c1", {}, { section: "messages" }, { conversation: "a/b" }, { project: 4 }, { section: "devices", project: "p1" }, { section: "projects", conversation: "c1" }]) expect(placeOf(bad)).toBeUndefined();
 });
@@ -69,4 +73,15 @@ it("goes there when it is already open, and again after the person moved on", as
   expect(nav().params.at).not.toBe(first.params.at);
   await again({ project: "p1" });
   expect(nav()).toMatchObject({ section: "projects", params: { project: "p1" } });
+});
+
+it("opens the shared item a link on a Board task is about, when it starts and when it is already open", async () => {
+  const params = linkFor({ id: "snap_a-1", title: "Launch message" })?.data.back.params ?? {};
+  await start(params);
+  expect(nav()).toMatchObject({ section: "shared", params: { tab: "snapshots", snapshot: "snap_a-1" } });
+  await again({ project: "p1" });
+  await again(params);
+  expect(nav()).toMatchObject({ section: "shared", params: { tab: "snapshots", snapshot: "snap_a-1" } });
+  await again({ section: "shared", page: "../me" });
+  expect(nav().params.snapshot).toBe("snap_a-1");
 });

@@ -56,6 +56,8 @@ export const BOT_FIELDS = {
   botTakesWork: {},
   botAcceptsFrom: {},
   botMayAssign: { task: on },
+  // What the person agreed to with Start: how it may look around by itself. Theirs alone, so no pack, thread or task carries it.
+  botLooks: { studio: on, clears: on, list: on },
   // Written by the engine after each run, never by a person.
   botHealth: { clears: on, list: on },
   // Who the bot is to the person meeting it. A thread or a task reads it from its bot, so there is one copy to edit.

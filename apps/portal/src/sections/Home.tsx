@@ -17,6 +17,7 @@ import { memberNews, snapshotIcon, snapshotLabel, snapshotWhere } from "../colla
 import { AccessNotices } from "./AccessNotices";
 import { isNeededTask } from "../whatNeedsMe";
 import { CollaborationInbox, type InboxLayoutProps } from "./CollaborationInbox";
+import { Elsewhere } from "./Elsewhere";
 import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
 import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
@@ -92,10 +93,10 @@ export function Home() {
   return <CollaborationInbox layout={HomeContent} />;
 }
 
-// Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "Your work",
-// "Work you gave out", "With your teams", "Your workspaces and projects", then "More on Home": one closed fold holding the rest
-// (apps, shared, team skills, news, the catalog and outside mail), which opens by itself when something in it failed or a
-// workspace was chosen.
+// Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "In your
+// other organisations" (only when something waits there), "Your work", "Work you gave out", "With your teams", "Your
+// workspaces and projects", then "More on Home": one closed fold holding the rest (apps, shared, team skills, news,
+// the catalog and outside mail), which opens by itself when something in it failed or a workspace was chosen.
 function HomeContent({ needs }: InboxLayoutProps) {
   const s = useSession();
   const org = bare(s.org.id);
@@ -228,6 +229,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
         tasks: tasks.data, dueTaskCheck: tasks.error ? "unavailable" : tasks.loading ? "checking" : undefined,
         today, approvals: canApprove ? waiting.data : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
       })}
+      <Elsewhere ready={!tasks.loading && !waiting.loading && !effective.loading && !catalog.loading} />
 
       <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={visibleWork} rows={3}>

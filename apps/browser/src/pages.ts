@@ -55,6 +55,7 @@ import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, 
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
+import { darkPending, darkStart } from "./darkPagesLab";
 import { noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { waitFor } from "./sitesWait";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
@@ -1328,7 +1329,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   pendingCreates++;
   try {
     wv.onEvent(onEvent);
-    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
+    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab) });
     const { id } = made;
     if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
       await wv.close(id).catch(() => {}); return "failed";
@@ -2782,11 +2783,21 @@ async function readPageColor(tab: Tab) {
   }
 }
 
+/** Dark websites (Labs): the page changed its colours. Read the one Mini's bar takes again, or let the bar keep its own. */
+export function pageColorAgain(tabId: string, read: boolean): void {
+  const t = tabs.peek().tabs.find((x) => x.id === tabId), page = pages.peek()[tabId];
+  if (!t || !page || t.private || t.agent || t.peek) return;
+  if (!read) setPage(tabId, { color: undefined });
+  // While the page still loads, `afterLoad` reads it.
+  else if (!page.loading) void readPageColor(t);
+}
+
 function afterLoad(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t || t.private || t.peek) return;
   if (!t.agent) {
-    void readPageColor(t);
+    // Dark websites (Labs): a page about to be turned has its colour read after (darkPages.ts).
+    if (!darkPending(t)) void readPageColor(t);
     if (answersScripts(tabId)) void fetchIcon(t.url, (s) => evalIn(tabId, s));
   }
   scheduleThumb(tabId);
