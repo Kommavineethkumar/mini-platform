@@ -12,12 +12,12 @@ import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, 
 import { quietToast } from "./live";
 import { mini } from "./mini";
 import { tabs, uid } from "./state";
-import { REFUSED, TEAM_CLOSED, frontTeamPage, hideNote, markTeamPage, putTeamPage, said, teamHere, teamNoteFor, teamPages, teamPagesStatus, teamPassages, teamPlace, teamRowOf, teamWhy } from "./teamPages";
+import { REFUSED, TEAM_CLOSED, askOfTeam, frontTeamPage, hideNote, markTeamPage, putTeamPage, said, teamHere, teamNoteFor, teamPages, teamPagesStatus, teamPassages, teamPlace, teamRowOf, teamWhy } from "./teamPages";
 
 /** The row in every menu on selected words. */
 export const POINT_OUT_LABEL = "Point this out to the team…";
 /** What the dialog is asked to share. */
-export const teamPassageAsk = signal<{ offer: Offer; quote: string; cut: boolean } | null>(null);
+export const teamPassageAsk = askOfTeam<{ offer: Offer; quote: string; cut: boolean }>();
 
 /** Read the words selected in a tab and show what the team would get of them, or say why they cannot go. Nothing has gone anywhere yet. */
 export async function askTeamPassage(tabId: string, selected?: string, captured?: PageActionSource): Promise<void> {
