@@ -9,6 +9,7 @@ import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
 import { HOME } from "./ready/home";
 import { PLAN } from "./ready/plan";
+import { TEAM } from "./ready/team";
 import { TIDY } from "./ready/tidy";
 import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
@@ -446,6 +447,7 @@ export const BUILTIN: Recipe[] = [
   ...WORK,
   ...HOME,
   ...PLAN,
+  ...TEAM,
 ];
 
 // ---------------------------------------------------------------- validation
