@@ -934,6 +934,7 @@ impl Engines {
         e["features"] = spec.features_json();
         if let Some(md) = &spec.min_upstream {
             e["minUpstream"] = json!(md);
+            e["startsUntil"] = json!(er1::starts_until(md));
         }
         if let Some((days, level)) = stale {
             e["staleDays"] = json!(days);
@@ -3153,7 +3154,10 @@ mod tests {
         assert_eq!(m.id, "dev.mini.engine.chromium");
         let s = EngineSpec::parse(m.engine_block().unwrap()).unwrap();
         assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
-        assert_eq!(s.min_upstream.as_deref(), Some("2026-12-17"), "the pack says which upstream stable it includes");
+        // Its age is `tools/chromium-pack.mjs check`'s to judge, which says how to update it; this test holds on any day.
+        assert!(s.min_upstream.is_some(), "the pack says which upstream stable it includes");
+        let source = m.engine_block().unwrap()["minUpstreamSource"].as_str().unwrap().to_owned();
+        assert!(source.contains(&s.version), "and where that date comes from, for this very version: {source}");
         for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {
             let a = &s.artifacts[p];
             assert!(a.url.contains(&s.version) && a.url.ends_with(&format!("chrome-{p}.zip")), "{p}");

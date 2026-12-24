@@ -326,6 +326,8 @@ export const KV = {
   owners: "browser.owners",
   /** The last local day the automatic tidy ran, per workspace: `{ day: "YYYY-MM-DD", by: view instance }` (autoTidy.ts). */
   autoTidy: "browser.autoTidy",
+  /** The tellings of an engine's last day (engines/age.ts) the person closed: `<engine>@<version>:<soon|last>`, newest last. */
+  engineAgeClosed: "browser.engineAgeClosed",
   /** Recent downloads (never from private tabs). */
   downloads: "browser.downloads",
   /** Labs, Downloads land: the ids of downloads taken off the shelf (ids only, never names or paths; never private rows). */

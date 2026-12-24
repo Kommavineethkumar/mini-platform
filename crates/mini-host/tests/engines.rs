@@ -862,6 +862,7 @@ async fn stale_engines_are_flagged_and_not_started() {
     assert_eq!(old["features"]["drmProbed"], false);
     let fresh = t.engine("dev.test.cr.fresh").await;
     assert_eq!(fresh["stale"], "ok", "{fresh}");
+    assert_eq!(old["startsUntil"], "2020-02-12", "the last day it was started: {old}");
     assert!(fresh.get("warning").is_none_or(|w| w.is_null()), "{fresh}");
     let tok = t.app_token(BROWSER).await;
     let r = t.wv(&tok, "create", json!({ "engine": "dev.test.cr.old", "url": "about:blank", "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1" })).await;
