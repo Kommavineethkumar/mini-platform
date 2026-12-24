@@ -371,6 +371,16 @@ describe("what is due, for the Agent and the widget", () => {
     for (const i of await review()) await run("flashcards.review.answer.v1", { deck: i.deck, card: i.card.id, answer: "easy", reps: 0 });
     expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "Nothing to review now. 2 cards tomorrow." } });
   });
+  it("set to one deck, it counts and starts only that one, also when others are ready", async () => {
+    await add("A", 2); await add("B", 12);
+    const { choices } = await run("flashcards.widget.decks.v1", {});
+    expect(choices.map((c) => [c.label, c.hint])).toEqual([["A", "2 to review"], ["B", "10 to review"]]);
+    const deck = choices[0]?.value ?? "", one = async (id: string) => { const w = await run("flashcards.widget.due.v1", { deck: id }); expect(checkWidgetData(w)).toBeNull(); return w; };
+    expect(await one(deck)).toMatchObject({ value: 2, chosen: { text: "A" }, items: [{ title: "A", subtitle: "2 cards in the deck" }], footer: { text: "Review 2 cards", open: { params: { review: true, deck } } } });
+    for (const i of await review()) if (i.deck === deck) await run("flashcards.review.answer.v1", { deck, card: i.card.id, answer: "easy", reps: 0 });
+    expect(await one(deck)).toMatchObject({ kind: "empty", chosen: { text: "A" }, glance: { text: "Nothing to review" } });
+    expect(await one("nope")).toMatchObject({ value: 10, chosen: { gone: "deck" } });
+  });
   it("the gallery's preview is one Mini can draw", () => { for (const w of manifest.widgets) expect(checkWidgetData(w.preview)).toBeNull(); });
   it("junk in storage is skipped", async () => {
     host.kv.set("deck:x", "?"); host.kv.set("deck:y", { id: "y", name: "Y", chunks: [[1, 3]], total: 3, fresh: 3 }); host.kv.set("cards:y:1", null);

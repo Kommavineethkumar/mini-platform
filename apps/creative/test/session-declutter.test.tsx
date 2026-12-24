@@ -135,7 +135,7 @@ it("keeps one More in the header and folds the order, the summary and the people
   expect(header().textContent).toContain("Brainstorm · 2 cards");
 
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Copy summary", "Put on a board", "Make an app from this", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Bring in from other apps…B", "Copy summary", "Put on a board", "Make an app from this", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
   expect(item("Oldest first")?.getAttribute("aria-current")).toBe("true");
   expect(root.querySelector(".lane .card .card-text")?.textContent).toBe("Customer day");
   await click(item("Most votes first"));
@@ -364,7 +364,7 @@ it("has nothing to sort or copy on an empty board", async () => {
   const readout = header().querySelector(".heading .muted")?.textContent;
   expect(readout).toBe("Brainstorm");
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Add to a task…", "Show people", "Voting", "Keyboard shortcuts?"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Bring in from other apps…B", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?"]);
 });
 
 it("keeps a draft but cannot silently undo another person's card edit", async () => {
