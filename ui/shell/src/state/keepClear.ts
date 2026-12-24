@@ -23,7 +23,8 @@ export function parseKeepClear(rects: unknown): ClearRect[] | null {
   return out;
 }
 
-interface Held { rects: ClearRect[]; frame: HTMLElement; box: () => FrameBox | null; shown: () => boolean; /** `frame` is a bar of the shell's own, not a view: it is kept clear although it is all of its frame. */ part?: boolean }
+/** `part`: the frame is a part of a page (the bar with the buttons in Requests), so covering it whole is not a view asking to be left alone. */
+interface Held { rects: ClearRect[]; frame: HTMLElement; box: () => FrameBox | null; shown: () => boolean; part?: boolean }
 const held = new Map<string, Held>();
 /** Moves on whenever a frame's boxes change, or a frame that has some is shown, hidden or closed. */
 export const keepClearRev = signal(0);
