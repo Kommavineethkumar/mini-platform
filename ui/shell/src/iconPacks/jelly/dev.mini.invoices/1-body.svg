@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Invoices, layer 1</title>
+<defs>
+  <linearGradient id="invoices-body-1" gradientUnits="userSpaceOnUse" x1="18" y1="4" x2="38" y2="58">
+    <stop offset="0" stop-color="#87EFCC"/>
+    <stop offset="1" stop-color="#00C197"/>
+  </linearGradient>
+</defs>
+<rect x="8" y="4" width="42" height="54" rx="12" fill="url(#invoices-body-1)"/>
+</svg>
