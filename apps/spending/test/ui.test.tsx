@@ -10,12 +10,14 @@ import worker from "../src/worker";
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[],
+  handled: {} as Record<string, (input: unknown) => unknown>,
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
+      handle: (name: string, f: (input: unknown) => unknown) => { shell.handled[name] = f; return () => { delete shell.handled[name]; }; },
       call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
       onViewParams: (f: (p: Record<string, unknown>) => void) => { f(shell.params); return () => {}; },
@@ -77,6 +79,32 @@ describe("first run", () => {
     expect((control(LINE) as HTMLInputElement).value).toBe("200 coffee");
     expect(document.activeElement).toBe(control(LINE));
     expect(document.querySelector(".entry-panel")?.textContent).toContain("₹200");
+  });
+  it("shows the month by category from a rough sum for each, and takes them back together", async () => {
+    await open();
+    await press("Add the month so far");
+    expect(document.activeElement).toBe(control("Food"));
+    await type("Food", "4,200"); await type("Home", "15000"); await type("Fun", "a lot");
+    await press("Add", ".mini-dialog .btn.primary");
+    expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toContain("as a number");
+    expect([...host.kv.keys()]).toEqual(["book"]);
+    await type("Fun", "800");
+    await press("Add ₹20,000");
+    expect(document.querySelector(".side")?.textContent).toContain("₹20,000 spent");
+    expect(all(".bar-name").map((b) => b.textContent)).toEqual(["Home", "Food", "Fun"]);
+    expect(rows()[0]).toContain("Roughly, up to this day");
+    expect(told()).toContain("Added ₹20,000 for December so far.");
+    await press("Undo");
+    expect(page()).toContain("Write down what you spend");
+  });
+  it("has the entry line ready when Mini asks for the first step, and leaves a month alone", async () => {
+    await open({ startWith: "first" });
+    expect(document.activeElement).toBe(control(LINE));
+    await act(async () => { render(null, root); });
+    await run("spending.add.v1", { text: "40 bus" });
+    await open({ startWith: "first" });
+    expect(document.activeElement).toBe(document.body);
+    expect(rows()).toEqual(["bus Transport₹40"]);
   });
   it("starts in the currency of the person's language, once", async () => {
     host.kv.clear();
@@ -385,6 +413,22 @@ describe("behind More", () => {
     expect(told()).toContain("Took back 2 entries from bank.csv.");
     expect(host.kv.has("month:2026-11")).toBe(false);
   });
+  it("shows a file brought in from Mini in the same window, and turns one away while an entry is open", async () => {
+    await run("spending.add.v1", { text: "50 rent" });
+    await open();
+    const bring = async (id: string): Promise<unknown> => {
+      let said: unknown;
+      await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File(["Date,Description,Amount\n2026-11-03,CAFE,-50\n"], "bank.csv") }); });
+      await settle(20);
+      return said;
+    };
+    expect(await bring("1")).toEqual({ taken: true });
+    expect(page()).toContain("1 entry to add");
+    expect(host.kv.has("month:2026-11")).toBe(false);
+    await press("Cancel");
+    await press(/rent/, ".days li button, .days li [tabindex]");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Spending first." });
+  });
 });
 
 describe("motion", () => {
@@ -450,7 +494,7 @@ describe("to a screen reader (a11y)", () => {
     const line = await type(LINE, "coffee");
     expect(document.getElementById(line.getAttribute("aria-describedby") ?? "")?.textContent).toBeTruthy();
     await type(LINE, "");
-    await press("Import it");
+    await press("Import a file");
     const region = document.querySelector('[role="dialog"] .sr-only[role="status"]');
     expect(region?.textContent).toBe("");
     const picker = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="file"]');

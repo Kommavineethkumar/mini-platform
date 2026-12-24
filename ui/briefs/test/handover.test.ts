@@ -76,6 +76,7 @@ describe("a note that work is finished", () => {
     expect(outcomeNote(takeBody("usr_a"), "usr_a")).toEqual({ came: "taken", note: "" });
     expect(outcomeNote(giveBackBody("usr_a", "Away next week"), "usr_a")).toEqual({ came: "returned", note: "Away next week" });
     expect(outcomeNote(finishedBody(["usr_c", "usr_a"], "Sent it"), "usr_a")).toEqual({ came: "finished", note: "Sent it" });
+    expect(outcomeNote(takeBackBody("usr_a"), "usr_a")).toEqual({ came: "retaken", note: "" });
     expect(outcomeNote(looksGoodBody("usr_a"), "usr_a")).toEqual({ came: "looked", note: "" });
     for (const more of ["Looks good. @{usr_a} but the date is wrong", "Looks good to me. @{usr_a}", "Looks good. @{usr_c}"]) expect(outcomeNote(more, "usr_a"), more).toBeUndefined();
     expect(outcomeNote(finishedBody(["usr_c"], "For @{usr_a}"), "usr_a")).toBeUndefined();

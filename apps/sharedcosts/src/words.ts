@@ -45,6 +45,9 @@ export function budgetWords(spent: number, budget: number, code: string, say: Sa
   return left > 0 ? `${say(spent, code)} of the ${all} budget spent, ${say(left, code)} left` : left ? `${say(-left, code)} over the ${all} budget` : `All of the ${all} budget is spent`;
 }
 
+/** An amount means nothing in another currency. */
+export const NO_BUDGET = "The budget was in the old currency, so it was taken away.";
+
 interface Left { left: number; text: string }
 /** Said once, with the change that took the group over its budget. */
 export const wentOver = (was: Left | undefined, now: Left | undefined): string => (now && now.left < 0 && !(was && was.left < 0) ? ` That is ${now.text}.` : "");
