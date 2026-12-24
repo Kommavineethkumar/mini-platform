@@ -1641,7 +1641,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .steps-chat { background: var(--cushion-msg); box-shadow: 0 0 0 var(--bw) var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-35); margin-inline: calc(-1 * var(--sp-35)); }
 .ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-msg-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
 /* The panels between the header and the thread run edge to edge and hold words too: a bot's header, checkpoints, Replay. */
-.ag-art-thread :is(.bot-presence, .bot-working, .ag-cp, .ag-replay-scrub) { background: var(--cushion-msg); }
+.ag-art-thread :is(.bot-presence, .bot-working, .ag-cp, .ag-replay-scrub, .customs-carrying-line, .customs-arrival-line) { background: var(--cushion-msg); }
 /* What stands between the thread and the message box, on the box's own column: the sub-agents strip, notes and schedules. */
 .ag-art-thread .ag-strip { box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-xl); background: var(--cushion-msg); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .composer-wrap :is(.queue:not(.ag-queue-chip), .ag-queue-tray, .ag-sched) { background: var(--cushion-msg); }
@@ -1662,6 +1662,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread :is(.bot-welcome-id, .bot-turn, .run-working) { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }
+/* The small print under a reply: its sources, what was answered, how the run went and what it changed. */
+.ag-art-thread :is(.run-foot, .ag-rewind-row, .sources, .run-waiting, .noticed, .agent-said, .ask-fold, .ask-answered:not(.ask-fold > *)) { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-lg); background: var(--cushion-msg); }
 /* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
 .ag-art-thread .msg-actions { align-self: flex-start; margin-left: 0; padding: var(--sp-05); border-radius: var(--r-lg); background: var(--cushion); }
 /* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
