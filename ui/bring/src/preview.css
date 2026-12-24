@@ -7,6 +7,8 @@
 :is(.bring-form, .bring-found) > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bring-sample { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); table-layout: fixed; }
 .bring-sample :is(th, td) { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bring-sample .n { text-align: end; font-variant-numeric: tabular-nums; }
+.bring-sample .n:not(:last-child) { padding-inline-end: var(--sp-4); }
 .bring-sample th { color: var(--muted); font-weight: var(--fw-medium); }
 .bring-sample td { border-top: var(--bw) solid var(--hair); }
 .bring-left { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; font-size: var(--fs-sm); overflow-wrap: anywhere; }

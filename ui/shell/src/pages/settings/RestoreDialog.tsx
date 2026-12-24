@@ -15,7 +15,7 @@ const column = { display: "flex", flexDirection: "column", gap: "var(--sp-25)" }
 /** The host found the restore too large to keep a way back (`mini_store::restore_undo`). */
 const tooLarge = (e: unknown) => ((e as { detail?: { reason?: string } } | undefined)?.detail?.reason === "no_way_back");
 
-export function RestoreDialog({ onClose, onDone }: { onClose: () => void; onDone: (msg: string, workspaces?: { id: string; name: string }[]) => void }) {
+export function RestoreDialog({ onClose, onDone, given }: { /** A file chosen in "Bring something in". */ given?: File; onClose: () => void; onDone: (msg: string, workspaces?: { id: string; name: string }[]) => void }) {
   const [file, setFile] = useState<{ name: string; b64: string } | undefined>();
   const [info, setInfo] = useState<BackupInfo | undefined>();
   const [typed, setTyped] = useState("");
@@ -38,6 +38,7 @@ export function RestoreDialog({ onClose, onDone }: { onClose: () => void; onDone
     });
     if (i) setInfo(i);
   };
+  useEffect(() => { if (given) void pick(given); }, [given]);
   const look = async () => {
     if (!file || !info || !typed.trim() || act.busy) return;
     const p = await act.run(() => api.dpRestorePreview(file.b64, secret));
@@ -114,7 +115,7 @@ function Choices({ seen, choice: c }: { seen: RestorePreview; choice: ReturnType
       {c.lines.length > 0 ? (
         <fieldset aria-label="What comes back" style={{ ...column, gap: "var(--sp-2)", border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           {shown.map((l) => <Checkbox key={l.id} checked={c.ticked.has(l.id)} disabled={l.disabled} onChange={(on) => c.tick(l.id, on)} label={l.name} sub={l.note} />)}
-          {shown.length < c.lines.length && <div><Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show all {c.lines.length}</Button></div>}
+          {shown.length < c.lines.length && <div><Button size="sm" kind="ghost" style={{ marginInlineStart: "calc(-1 * var(--sp-2))" }} onClick={() => setAll(true)}>Show all {c.lines.length}</Button></div>}
         </fieldset>
       ) : <div style={{ fontSize: "var(--fs-body)" }}>{seen.leftOut.length > 0 ? "Everything else in this backup is here already." : "Everything in this backup is here already, so there is nothing to bring back."}</div>}
       {c.lines.length > 0 && c.sameHere > 0 && <div class="muted" style={small}>{c.sameHere === 1 ? "1 more part of the backup is" : `${c.sameHere} more parts of the backup are`} here already, the same as in the file.</div>}

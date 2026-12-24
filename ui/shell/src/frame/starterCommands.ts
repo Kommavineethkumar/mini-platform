@@ -8,22 +8,30 @@ import { openSteps } from "../state/firstStepsStore";
 import { canHand, openHand } from "../state/handWorkStore";
 import { canInvite, openInvite } from "../state/inviteStore";
 import { activeTeamScope } from "../state/itemDiscussions";
-import { paletteOpen } from "../state/store";
+import { focused, paletteOpen } from "../state/store";
 import { explained } from "../state/teamWords";
 import { alone, sharedPlace } from "../state/teamSize";
 import { openWords, teamWords, wordsScope } from "../state/teamWordsStore";
 import { topicWords } from "../state/whoToAsk";
+import { openWhoSees } from "../state/whoCanSeeStore";
 import { askAbout, asks, openAsk } from "../state/whoToAskStore";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
 import { canKick, openKick } from "../state/kickOffStore";
 import { canWrap, openWrap } from "../state/wrapUpStore";
+import { shareable } from "./discussionCommands";
 
 export const STARTER_PREFIX = "starter.";
 const TAKE_OUT = "starter.takeOut", ASK = "starter.ask:", WORD = "starter.word:", MATE = "starter.mate:";
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
+/** Who sees what is in front: the shared item there, else the place itself. */
+function seeFront(): void {
+  const v = shareable(focused.peek()?.id);
+  if (v) openWhoSees(v.scope, { item: v.title }); else openWhoSees();
+}
+
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { invitePeople: () => { paletteOpen.value = false; openInvite(); }, startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { invitePeople: () => { paletteOpen.value = false; openInvite(); }, startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. The Portal sends the invites",
   keywords: ["invite", "add", "people", "person", "teammate", "member", "team", "join", "share", "workspace", "email", "bring"], icon: "users", available: () => canInvite.value,
@@ -45,6 +53,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "whoToAsk", title: "Who to ask…", sub: "Who in your team looks after what here, and a message to them",
   keywords: ["who", "ask", "help", "expert", "contact", "owner", "responsible", "question", "team", "looks after", "person"], icon: "users", available: () => sharedPlace.value?.self != null,
+}, {
+  name: "whoCanSee", title: "Who can see this…", sub: "Everyone who can see what is shared here, and who of them can change it",
+  keywords: ["who", "see", "access", "permission", "permissions", "guest", "guests", "viewer", "private", "shared", "visible", "edit", "read only", "sharing", "allowed", "ask for access"], icon: "eye", available: () => sharedPlace.value != null,
 }, {
   name: "meetTeam", title: "Meet your team…", sub: "What everybody does, how to reach them, and their usual hours in your time",
   keywords: ["meet", "team", "people", "who", "about", "teammates", "colleagues", "contact", "hours", "time zone", "reach", "profile", "new"], icon: "users", available: () => teamScope.value?.self != null && !alone.value,

@@ -644,6 +644,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .ed-problem-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
 .ed .ed-problem-acts .kbd { margin-left: var(--sp-05); }
 .ed .ed-problems-count { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; padding: 0; background: none; color: var(--danger-ink); font: inherit; white-space: nowrap; cursor: pointer; }
+.ed .status .ed-problem-nothing { color: var(--ink); }
 .ed .ed-problems-count:hover { text-decoration: underline; }
 .ed .ed-problems-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 .ed .ed-problem-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -659,7 +660,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-lineNumbers .cm-gutterElement.cm-lastrun-error::before { content: ""; position: absolute; left: var(--sp-05); top: 50%; width: var(--sp-15); height: var(--sp-15); margin-top: calc(var(--sp-15) / -2); border-radius: var(--r-round); background: var(--danger); }
 .ed .cm-lineNumbers .cm-gutterElement.cm-lastrun-warning { color: var(--warn-ink); }
 .ed .cm-lineNumbers .cm-gutterElement.cm-lastrun-warning::before { background: var(--warn); }
-.ed .cm-editor:has(.cm-lastrun-mark) .cm-gutters { background: var(--ed-surface, var(--ground)); }
+/* Run and fix keeps a place left of the number for its own marks: there both kinds of run mark the edge the same way. */
+.ed.runs .cm-lineNumbers .cm-gutterElement.cm-lastrun-error::before { left: 0; top: 0; width: 3px; height: 100%; margin-top: 0; border-radius: 0; /* style-ok: as wide as the run's own mark in run.css */ }
+.ed .cm-editor:has(.cm-lastrun-error) .cm-gutters { background: var(--ed-surface, var(--ground)); }
 .ed .ed-problem p.ed-lastrun-from { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
 .ed .ed-lastrun { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
 .ed .ed-lastrun button { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }

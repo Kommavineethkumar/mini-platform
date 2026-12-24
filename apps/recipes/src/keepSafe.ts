@@ -26,10 +26,13 @@ export function safeOutput(v: unknown): unknown {
   return walk(v, "", 0);
 }
 
+/** Would any of this be left out, by the look of it or by the name of its field? Then what a person typed is not kept at all. */
+export const holdsSecret = (name: string, v: string): boolean => (!!name && secretKey(name) && hidesValue(name, v)) || maskSecrets(v) !== v;
+
 /** The words of a run without its secrets. Its steps' answers go through `safeOutput`. */
 export function safeWords<T extends RunRecord>(run: T): T {
   return {
-    ...run, summary: maskSecrets(run.summary),
+    ...run, summary: maskSecrets(run.summary), ...(run.list ? { list: { ...run.list, name: maskSecrets(run.list.name) } } : {}),
     ...(run.text ? { text: maskSecrets(run.text) } : {}), ...(run.error ? { error: maskSecrets(run.error) } : {}), ...(run.prompt ? { prompt: maskSecrets(run.prompt) } : {}),
     steps: run.steps.map((s) => (s.error || s.note ? { ...s, ...(s.error ? { error: maskSecrets(s.error) } : {}), ...(s.note ? { note: maskSecrets(s.note) } : {}) } : s)),
   };

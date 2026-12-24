@@ -68,7 +68,9 @@ const ADDED_RULES: readonly string[] = [
   ".plan-times p{padding-bottom: var(--sp-1);}",
   ".plan-wait{height: var(--menu-row);display: flex;align-items: center;padding: 0 var(--sp-2);}",
   // Time set aside in Schedule (Labs): one button on a line of its own, whose words may take two lines (asideTime.css).
-  ".btn.mini-aside{align-self: flex-start;justify-self: start;max-width: 100%;white-space: normal;text-align: start;font-variant-numeric: tabular-nums;}",
+  ".btn.mini-aside{margin-inline-start: calc(-1 * var(--sp-2));align-self: flex-start;justify-self: start;max-width: 100%;white-space: normal;text-align: start;font-variant-numeric: tabular-nums;}",
+  // An offer in the page (Banner, `mini-offer`): its buttons keep one line.
+  ".mini-banner.mini-offer .mini-banner-actions{max-width: none;}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
@@ -242,10 +244,10 @@ const ADDED_RULES: readonly string[] = [
   // A menu row whose sub is a sentence puts the sub under the title, whole, instead of cutting it at the menu's edge.
   ".mi.mi-stack{white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k{min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
-  ".mi.mi-stack .mi-sub{display: block;margin-left: 0;}",
+  ".mi.mi-stack .mi-sub{display: block;margin-inline-start: 0;}",
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub){white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k){min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
-  ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-left: 0;}",
+  ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-inline-start: 0;}",
   // A dialog or sheet body that is a Tab stop so it can be scrolled draws its ring inside its edges (keyboard.css).
   ".mini-dialog > .db:focus-visible, .mini-sheet > .db:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: -2px;}",
   // The middle line width (selected cards and choices) is a whole pixel below a 2x screen.
@@ -423,6 +425,26 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta{order: 0;width: auto;margin-inline-start: auto;}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
+  // Right to left: native select chevron, slider fill, switch and date parts.
+  '[dir="rtl"] select.inp:not([multiple], [size]:not([size="1"])){padding-right: var(--sp-25);padding-left: calc(var(--sp-2) * 3 + var(--sp-15));background-position: 13px 50%, 16px 50%;}',
+  ':where([dir="rtl"]) .mini-range::-webkit-slider-runnable-track{background: linear-gradient(to left, var(--accent) var(--p), var(--faint) var(--p));}',
+  '[dir="rtl"] .inp::-webkit-datetime-edit{direction: ltr;}',
+  '[dir="rtl"] .mini-switch{scale: -1 1;}',
+  // Fieldset (components.tsx): a legend WebKit does not count twice.
+  ".mini-fieldset{min-width: 0;margin: 0;padding: 0;border: 0;}",
+  ".mini-fieldset > legend{float: left;width: 100%;padding: 0;}",
+  ".mini-fieldset > .mini-fieldset-in{clear: both;}",
+  // A banner with a button and a cross: the cross keeps the end of the first line.
+  ".mini-banner:has(> .mini-banner-actions):has(> .mini-banner-dismiss){position: relative;padding-inline-end: calc(var(--icon-hit) + var(--sp-25) + var(--sp-2));}",
+  ".mini-banner > .mini-banner-actions + .mini-banner-dismiss{position: absolute;inset-block-start: var(--sp-1);inset-inline-end: var(--sp-3);}",
+  // A long LinkButton wraps inside its place.
+  ".btn.mini-linkbtn{max-width: 100%;white-space: normal;overflow-wrap: break-word;}",
+  ":is(td, th) > .btn.mini-linkbtn:not(.mini-linkbtn-inline){white-space: nowrap;}",
+  // No key caps under a finger, and cut words in a one-line field end in an ellipsis.
+  ':root[data-pointer="coarse"] :is(.btn .kbd, button > .kbd, [role="option"] .kbd, [aria-hidden="true"][title^="Press / "], [aria-hidden="true"][class$="-key"]){display:none}',
+  ":where(input:not(:focus)){text-overflow:ellipsis}",
+  // No icon slot in a menu where no row has an icon.
+  ":is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child{display: none;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

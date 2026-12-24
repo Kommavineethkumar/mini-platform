@@ -241,6 +241,24 @@ export function usePanelState(host: HelperHost, options: HelperOptions): { helpe
 
 `examples/hello-panel` is the whole pane: a manifest with one `host.service` command, the three screens (starting, failed with the program's output and Restart, ready), and a test for each.
 
+### A language server
+
+A program that talks over stdin and stdout (a language server, a debug adapter) has no port. Use `createStdioHelper` from `@mini/sdk/helper`: each message you send is one whole JSON body, and each one you get back is too, because Mini adds and removes the `Content-Length` framing.
+
+```ts
+const ls = createStdioHelper(mini, { id: "ts", command: "typescript-language-server", args: ["--stdio"], workspace: true, unusedStopMs: 60_000 });
+ls.onMessage((text) => receive(JSON.parse(text)));
+ls.onState((s) => render(s)); // starting, ready { workspace }, reconnecting, or failed { message, logTail, reason }
+await ls.start();
+ls.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params }));
+```
+
+- **`workspace: true`** starts the program in the workspace's folder; `state().workspace` is its absolute path, for `rootUri`. You cannot name a folder. Your app must also hold `host.fs` with a `${workspace}` root; without it, or in a workspace with no folder, the start fails with a sentence that says so.
+- **`unusedStopMs`** (5,000 to 600,000) stops the program once no view has been connected for that long, so a pane that closes leaves nothing running.
+- **One view at a time** can be connected to a helper. If the connection drops while the program runs, it reconnects once by itself; a message that was on its way can be lost.
+- **`dispose()`** closes the connection; **`stop()`** ends the program.
+- Mini does not install programs. `failed` with `reason: "command_missing"` means that it is not on this computer.
+
 ## vault
 
 Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, unless the person set an "always allow" rule. Show a waiting state, because the call can take up to two minutes.
@@ -477,7 +495,7 @@ Saving a skill to the person's own skills folder. Reserved for Mini's own Agent 
 ```
 
 - **Not granted automatically.** The person allows it at install, and it is shown as sensitive because skill text steers the Agent.
-- **Four ops: `check`, `save`, `update` and `reset`.** `check` takes no arguments and answers `{ ok: true }` when the caller may save, and refuses otherwise; it does not look at a draft. `save` takes `{ name, description, body }` and creates `<profile>/skills/<name>/SKILL.md`. `update` takes the same three fields and rewrites the person's own skill (for a starter skill it saves their own copy and answers `copied: true`; an unknown name is `not_found`). `reset` takes `{ name }` and removes the person's copy of a starter skill; it is refused with `no_original` when no starter skill has that name and `has_other_files` when the folder holds more than `SKILL.md`.
+- **Five ops: `check`, `save`, `update`, `reset` and `remove`.** `remove` takes `{ name }`, deletes a skill the person saved and answers with its description and body, so it can be put back. `check` takes no arguments and answers `{ ok: true }` when the caller may save, and refuses otherwise; it does not look at a draft. `save` takes `{ name, description, body }` and creates `<profile>/skills/<name>/SKILL.md`. `update` takes the same three fields and rewrites the person's own skill (for a starter skill it saves their own copy and answers `copied: true`; an unknown name is `not_found`). `reset` takes `{ name }` and removes the person's copy of a starter skill; it is refused with `no_original` when no starter skill has that name and `has_other_files` when the folder holds more than `SKILL.md`.
 - **`save` never overwrites.** A name that is taken (in any letter case) is refused, and so is a 101st skill. The same name, description (one line, up to 300 characters) and size (64 KB) rules apply as for any skill.
 - **First party only.** Another app that declares and is granted `skills.write` still gets `forbidden`, as does a run, a remote session and any organisation context. Third-party apps should not plan around it.
 
