@@ -49,6 +49,8 @@ export function muchLess(before: Memory | undefined, now: Reading): boolean {
   return was >= 600 && sizeOf(now.lines) < was * 0.25;
 }
 
+/** Told after two checks in a row: waiting will hardly help, and the person can do something about it. */
+export const soon = (p: ProblemCode): boolean => lasting(p) || p === "part_gone";
 /** Problems that a later check is unlikely to get past, told one check sooner. */
 export const lasting = (p: ProblemCode): boolean => p === "gone" || p === "sign_in" || p === "not_public" || p === "no_model" || p === "not_a_page";
 
@@ -63,6 +65,7 @@ const WORDS: Record<ProblemCode, string> = {
   too_large: "The page is too large to check.",
   empty: "The page came back without any words on it.",
   looks_wrong: "The page came back with much less on it than usual.",
+  part_gone: "The part you picked is not on the page any more, or Mini cannot tell which one it is.",
   not_public: "This address is not on the public web.",
   no_model: "Mini needs an AI service to understand what to look for.",
   model_failed: "Your AI service did not answer.",

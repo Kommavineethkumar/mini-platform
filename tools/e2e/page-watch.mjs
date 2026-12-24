@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createServer } from "vite";
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 const BIN = resolve(arg("--binary") ?? "target/debug/mini"), WINDOW = process.argv.includes("--window"), WAIT = process.argv.includes("--wait-schedule");
@@ -20,6 +21,13 @@ const SITE = `http://${ip}${port === "80" ? "" : `:${port}`}`, APP = "dev.mini.b
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
 const check = async (name, fn) => { const at = Date.now(); try { await fn(); console.log(`ok    ${name} (${Date.now() - at} ms)`); } catch (e) { failures++; console.log(`FAIL  ${name}\n      ${String(e.message ?? e).slice(0, 900)}`); } };
+
+// ------------------------------------------------------------------ describing a part, with the Browser's own code
+const vite = await createServer({ root: resolve("apps/browser"), server: { middlewareMode: true }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true } });
+const parts = await vite.ssrLoadModule("/src/core/pagePart.ts"), trees = await vite.ssrLoadModule("/src/core/pagePartTree.ts");
+await vite.close();
+/** What the picker hands over for the smallest element that says `text`. */
+const partOf = (html, text) => { const t = trees.treeOfHtml(html), all = t.els.filter((e) => trees.wordsOf(t, e) === text), d = parts.describePart(t, all.at(-1)?.i ?? -1); assert.ok(d.ok, `${text}: ${d.why}`); return d.ref; };
 
 // ------------------------------------------------------------------ the site
 const page = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body><nav>Home Shop Help</nav><main>${body}</main></body></html>`;
@@ -166,6 +174,39 @@ try {
     if (c.result === "again") c = (await call("check", { id: app })).check;
     assert.equal(c.result, "match", JSON.stringify(c));
     assert.ok(asked.filter((a) => a.path === "/app").every((a) => !a.cookie), "no sign-in goes along");
+  });
+  await check("one part of a page is followed through a redesign, and a missing one is a problem, not a change", async () => {
+    const news = (n) => `<section><h2>News</h2>${long}<p>Story number ${n} is wholly new today.</p></section>`;
+    state["/rates"] = page("Rates", `${news(1)}<h2>Exchange rate</h2><div class="rate"><span>One dollar:</span> <b class="v">84.91</b></div>`);
+    const part = partOf(state["/rates"], "84.91"), r = await call("create", { url: `${SITE}/rates`, part });
+    assert.equal(r.check.result, "first", JSON.stringify(r)); assert.equal(r.watch.part.name, "One dollar");
+    state["/rates"] = page("Rates", `${news(2)}<h2>Exchange rate</h2><div class="rate"><span>One dollar:</span> <b class="v">84.91</b></div>`);
+    assert.equal((await call("check", { id: r.watch.id })).check.result, "no");
+    const told = toasts().length;
+    state["/rates"] = page("Rates", `<h2>Winter sale</h2><div class="x9f"><h2>Exchange rate</h2><p class="q1z">One dollar: <b>85.02</b></p></div>${news(3)}`);
+    const c = (await call("check", { id: r.watch.id })).check;
+    assert.equal(c.result, "match", JSON.stringify(c)); assert.deepEqual([c.gone, c.added], [["84.91"], ["85.02"]]);
+    await sleep(400); assert.equal(toasts().length, told + 1); assert.equal(toasts().at(-1).text, "One dollar on Rates changed from “84.91” to “85.02”.");
+    state["/rates"] = page("Rates", news(4));
+    const gone = (await call("check", { id: r.watch.id })).check;
+    assert.equal(gone.problem, "part_gone", JSON.stringify(gone));
+    await call("remove", { id: r.watch.id });
+  });
+  if (WINDOW) await check("a part inside a component, and one that comes only far down the page, are read in a page opened out of sight", async () => {
+    const lazy = (rate) => `<!doctype html><title>Live</title><h1>Live</h1>${long}<x-rate></x-rate><div style="height:5000px"></div><div id="low"></div><script>
+      customElements.define("x-rate", class extends HTMLElement { connectedCallback(){ this.attachShadow({mode:"open"}).innerHTML = "<div><span>One dollar:</span> <b>${rate}</b></div>"; } });
+      addEventListener("scroll", () => { const l = document.getElementById("low"); if (!l.firstChild && scrollY > 3000) l.innerHTML = "<h2>Queue</h2><div><span>In front of you:</span> <b>${rate === "84.91" ? 12 : 11}</b></div>"; });</script>`;
+    state["/live"] = lazy("84.91");
+    const inside = partOf('<main><div><span>One dollar:</span> <b>84.91</b></div></main>', "84.91"), low = partOf('<main><h2>Queue</h2><div><span>In front of you:</span> <b>12</b></div></main>', "12");
+    for (const [part, was, now] of [[inside, "84.91", "85.02"], [low, "12", "11"]]) {
+      state["/live"] = lazy("84.91");
+      const r = await call("create", { url: `${SITE}/live`, part });
+      assert.equal(r.check.result, "first", JSON.stringify(r)); assert.equal(r.check.via, "page");
+      state["/live"] = lazy("85.02");
+      const c = (await call("check", { id: r.watch.id })).check;
+      assert.deepEqual([c.result, c.gone, c.added], ["match", [was], [now]], JSON.stringify(c));
+      await call("remove", { id: r.watch.id });
+    }
   });
   await check("watches, what they knew and the events are there after Mini starts again", async () => {
     const before = await call("list"), seen = await call("events");

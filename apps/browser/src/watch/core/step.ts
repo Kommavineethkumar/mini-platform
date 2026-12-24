@@ -1,8 +1,9 @@
 // One check, from what was read to what is told: the only place that decides that a watch matched, failed or ends. Pure, so every case
 // is a test. watch/worker.ts reads the page, asks the model when `look` says so, and saves what `settle` answers.
 import { nextAfterFail, nextCheck } from "./cadence";
-import { lasting, muchLess, readingProblem } from "./health";
+import { muchLess, readingProblem, soon } from "./health";
 import { cut, hostName } from "./page";
+import { partDiff } from "./part";
 import { diffLines, judge, told, type Diff, type Verdict } from "./rule";
 import { AGAIN_MS, DAY, RESTLESS, TITLE_MAX, TROUBLE_AFTER, type Check, type Memory, type ProblemCode, type Reading, type Watch, type WatchEvent } from "./types";
 
@@ -17,13 +18,13 @@ export interface Settled {
   notice: boolean;
 }
 
-const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
+const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.part?.name ? { part: w.part.name } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
 const due = (w: Watch, at: number): number | null => (w.status === "on" ? at : null);
 
 /** The page could not be read, or not be judged. Nothing it said is remembered, so nothing that happened meanwhile is lost. */
 export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number; retryAfter?: number }): Settled {
   const fails = w.fails + 1, since = w.problem?.code === code ? w.problem.since : o.now;
-  const tell = !w.problem?.told && fails >= (lasting(code) ? TROUBLE_AFTER - 1 : TROUBLE_AFTER);
+  const tell = !w.problem?.told && fails >= (soon(code) ? TROUBLE_AFTER - 1 : TROUBLE_AFTER);
   const watch: Watch = {
     ...w, fails, lastAt: o.now, nextAt: due(w, nextAfterFail(w, fails, code, o.now, o.retryAfter)),
     problem: { code, since, at: o.now, ...(tell || w.problem?.told ? { told: true as const } : {}) },
@@ -43,11 +44,12 @@ export interface Look {
 
 /** What a reading comes to before any model is asked. */
 export function look(w: Watch, memory: Memory | undefined, now: Reading): Look {
-  const problem = readingProblem(now, w.url);
+  // Of one part only the part is here: whether the page itself came was asked where it was read (load.ts).
+  const problem = now.part ? null : readingProblem(now, w.url);
   if (problem) return { problem };
   const less = muchLess(memory, now);
   if (less && w.confirm?.why !== "less") return { less: true };
-  const diff = memory && memory.via === now.via ? diffLines(memory.lines, now.lines) : undefined;
+  const diff = memory && memory.via === now.via ? (now.part ? partDiff : diffLines)(memory.lines, now.lines) : undefined;
   if (w.rule.kind !== "meaning") return { ...(diff ? { diff } : {}), verdict: judge(w.rule, now, diff) };
   // Nothing to ask about when nothing is different: the last answer still holds.
   if (w.met !== undefined && diff && !diff.added.length && !diff.gone.length) return { diff, verdict: { met: w.met } };

@@ -1,12 +1,14 @@
 // The page watcher's actions, answered by the Browser's headless worker, so all of it works with no Browser view open.
 // What each takes and answers is documented in docs/design/page-watch.md; the deciding is core/step.ts, the reading load.ts.
 import { admit, dayOf, emptyLedger, finished, started, type Conditions, type Ledger } from "../core/backgroundLimits";
+import { readPartRef, type PartRef } from "../core/pagePart";
 import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
 import { KV, type TabsState } from "../core/types";
 import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
 import { problemWords } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
+import { samePart } from "./core/part";
 import { ruleOf, ruleWords, type Verdict } from "./core/rule";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type Watch, type WatchEvent, type WatchOwner } from "./core/types";
@@ -45,7 +47,7 @@ const ownOne = (watches: readonly Watch[], id: unknown, who: WatchOwner): Watch 
 
 export interface WatchInput {
   url?: unknown; ask?: unknown; title?: unknown; every?: unknown; at?: unknown; once?: unknown; days?: unknown;
-  tell?: unknown; allowModel?: unknown; ref?: unknown; call?: unknown; private?: unknown; tabId?: unknown; check?: unknown;
+  tell?: unknown; allowModel?: unknown; ref?: unknown; call?: unknown; private?: unknown; tabId?: unknown; check?: unknown; part?: unknown;
 }
 const textOf = (v: unknown, name: string, max: number): string => {
   if (v === undefined || v === null) return "";
@@ -55,6 +57,14 @@ const textOf = (v: unknown, name: string, max: number): string => {
   return s;
 };
 const flag = (v: unknown, name: string): boolean | undefined => { if (v === undefined || v === null) return undefined; if (typeof v !== "boolean") throw invalid(`${name} must be true or false.`); return v; };
+
+/** The part of the page to watch: undefined when it is not spoken of, null for the whole page. */
+function partOf(v: unknown): PartRef | null | undefined {
+  if (v === undefined || v === null) return v;
+  const part = readPartRef(v);
+  if (!part) throw invalid("part must be a part of a page as Mini's picker describes it.", { reason: "bad_part" });
+  return part;
+}
 
 /** The parts of a watch the caller chose, checked. Only what was given is in it. */
 function chosen(input: WatchInput): Partial<Pick<Watch, "ask" | "title" | "every" | "at" | "once" | "tell" | "allowModel" | "ref">> & { days?: number } {
@@ -104,15 +114,15 @@ const modelReady = async (ctx: Ctx): Promise<boolean> => {
   try { return ((await ctx.cap("model", "models", {}))?.models?.length ?? 0) > 0; } catch { return false; }
 };
 /** Words only a model can check need the person's yes: the page's text leaves for the service they chose. */
-function needYes(w: Pick<Watch, "rule" | "allowModel" | "ask">): void {
-  if (w.rule.kind === "meaning" && !w.allowModel) throw invalid("Mini needs your AI service to understand this. Say yes to that, or put the exact words to look for in quotes.", { reason: "needs_model", means: ruleWords(w.rule, w.ask) });
+function needYes(w: Pick<Watch, "rule" | "allowModel" | "ask" | "part">): void {
+  if (w.rule.kind === "meaning" && !w.allowModel) throw invalid("Mini needs your AI service to understand this. Say yes to that, or put the exact words to look for in quotes.", { reason: "needs_model", means: ruleWords(w.rule, w.ask, !!w.part) });
 }
 
 // ------------------------------------------------------------------ what is answered
 
 /** A watch as every action gives it: the stored one, with the sentences a screen needs. `title` and `quote` are the page's words. */
 export type ShownWatch = Watch & { means: string; when: string; problemSays?: string };
-export const shown = (w: Watch): ShownWatch => ({ ...w, title: w.title || hostName(w.url), means: ruleWords(w.rule, w.ask), when: everyWords(w.every, w.at), ...(w.problem ? { problemSays: problemWords(w.problem.code) } : {}) });
+export const shown = (w: Watch): ShownWatch => ({ ...w, title: w.title || hostName(w.url), means: ruleWords(w.rule, w.ask, !!w.part), when: everyWords(w.every, w.at), ...(w.problem ? { problemSays: problemWords(w.problem.code) } : {}) });
 
 // ------------------------------------------------------------------ the schedule
 
@@ -146,7 +156,7 @@ type Ran = { watch: Watch; check: Check; events: WatchEvent[]; notice: boolean }
 /** Read the page, judge it, save it. Null when the watch changed meanwhile. Telling is the caller's. */
 async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }): Promise<{ ran: Ran | null; bytes: number }> {
   const from = Date.now();
-  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), allowed })]);
+  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), ...(w.part ? { part: w.part } : {}), allowed })]);
   const took = () => ({ now: Date.now(), ms: Date.now() - from });
   let watch = w, s: Settled;
   if (!page.ok) s = failed(w, page.problem, { ...took(), ...(page.retryAfter ? { retryAfter: page.retryAfter } : {}) });
@@ -195,21 +205,21 @@ const matchOf = (r: Ran) => { const event = r.events.find((e) => e.kind === "mat
 
 export const watchActions = {
   /** What Mini makes of the words, before anything is set up. */
-  async "browser.watch.plan.v1"(input: { ask?: unknown } | undefined, ctx: Ctx) {
+  async "browser.watch.plan.v1"(input: { ask?: unknown; part?: unknown } | undefined, ctx: Ctx) {
     const ask = textOf(input?.ask, "ask", ASK_MAX), rule = ruleOf(ask), needsModel = rule.kind === "meaning";
-    return { rule, means: ruleWords(rule, ask), needsModel, modelReady: needsModel ? await modelReady(ctx) : null };
+    return { rule, means: ruleWords(rule, ask, !!input?.part), needsModel, modelReady: needsModel ? await modelReady(ctx) : null };
   },
 
   async "browser.watch.create.v1"(input: WatchInput | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), given = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
-    const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60;
+    const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60, part = partOf(input?.part) ?? undefined;
     let call: string | undefined;
     if (input?.call !== undefined) {
       if (who.kind !== "app" || typeof input.call !== "string" || !(await isActionOf(ctx, input.call, who.appId ?? ""))) throw invalid("call must be an action of the app that makes the watch.");
       call = input.call;
     }
     const watch: Watch = {
-      id: newId(), url, title: given.title ?? "", ask, rule, every, ...(given.at && every >= 1440 ? { at: given.at } : {}),
+      id: newId(), url, title: given.title ?? "", ask, rule, ...(part ? { part } : {}), every, ...(given.at && every >= 1440 ? { at: given.at } : {}),
       once: given.once ?? rule.kind !== "change", tell: given.tell ?? "notice", allowModel: given.allowModel ?? false,
       owner: who, ...(given.ref ? { ref: given.ref } : {}), ...(call ? { call } : {}),
       status: "on", createdAt: now, updatedAt: now, until: now + (given.days ?? DEFAULT_DAYS) * DAY, nextAt: now, fails: 0, matches: 0,
@@ -217,7 +227,7 @@ export const watchActions = {
     needYes(watch);
     // The same page, words and maker once: a second press gives back the first watch.
     const made = await changeWatches(ctx, (watches) => {
-      const twin = watches.find((w) => w.status !== "ended" && w.status !== "done" && w.url === url && w.ask === ask && w.ref === watch.ref && w.owner.kind === who.kind && w.owner.appId === who.appId);
+      const twin = watches.find((w) => w.status !== "ended" && w.status !== "done" && w.url === url && w.ask === ask && samePart(w.part, part) && w.ref === watch.ref && w.owner.kind === who.kind && w.owner.appId === who.appId);
       if (twin) return { watches, result: { watch: twin, created: false } };
       if (watches.length >= WATCHES_MAX) throw fail("conflict", `Mini can watch ${WATCHES_MAX} pages at a time. Remove one first.`, { reason: "too_many" });
       return { watches: [...watches, watch], result: { watch, created: true } };
@@ -232,7 +242,7 @@ export const watchActions = {
   },
 
   async "browser.watch.edit.v1"(input: (WatchInput & { id?: unknown }) | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), given = chosen(input ?? {});
+    const who = ownerOf(ctx), given = chosen(input ?? {}), part = partOf(input?.part);
     ownOne(await readWatches(ctx), input?.id, who);
     const url = input?.url === undefined ? undefined : await pageToWatch(ctx, input);
     const out = await changeWatches(ctx, (watches) => {
@@ -240,16 +250,19 @@ export const watchActions = {
       const every = rest.every ?? was.every, { at: _at, ...base } = was, keepAt = input?.at === undefined ? was.at : at;
       let next: Watch = { ...base, ...rest, every, ...(keepAt && every >= 1440 ? { at: keepAt } : {}), updatedAt: now, ...(url ? { url } : {}), ...(days ? { until: now + days * DAY } : {}) };
       const rule = ruleOf(next.ask), other = next.url !== was.url, words = next.ask !== was.ask;
-      if (other || words) {
+      // Another page has none of the parts of the last one.
+      if (part !== undefined || other) { const { part: _p, ...whole } = next; next = { ...whole, ...(part ? { part } : {}) }; }
+      if (other || words || !samePart(next.part, was.part)) {
         // Another question starts from a first look again: what held for the old one says nothing about it.
-        const { met: _m, confirm: _c, problem: _p, streak: _s, quietUntil: _q, lastMatch: _l, ...fresh } = next;
-        next = { ...fresh, rule, fails: 0, ...(other && rest.title === undefined ? { title: "" } : {}) };
+        const { met: _m, confirm: _c, problem: _p, streak: _s, quietUntil: _q, lastMatch: _l, via, ...fresh } = next;
+        // How the page has to be read was found out for the part it had.
+        next = { ...fresh, rule, fails: 0, ...(via && !other && samePart(next.part, was.part) ? { via } : {}), ...(other && rest.title === undefined ? { title: "" } : {}) };
         if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = rule.kind !== "change";
       }
       needYes(next);
       if (was.status === "done" || was.status === "ended") next = { ...next, status: "on", until: Math.max(next.until, now + (days ?? DEFAULT_DAYS) * DAY) };
       if (next.status === "on") next.nextAt = now;
-      return { watches: watches.map((w) => (w.id === was.id ? next : w)), result: next, ...(other ? { drop: [was.id] } : {}) };
+      return { watches: watches.map((w) => (w.id === was.id ? next : w)), result: next, ...(other || !samePart(next.part, was.part) ? { drop: [was.id] } : {}) };
     });
     if (!out) throw fail("not_found", "This page is not being watched.");
     await syncSchedule(ctx, await readWatches(ctx));

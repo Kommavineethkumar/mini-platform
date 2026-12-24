@@ -43,6 +43,25 @@ and tells again when it was false in between, or when a new line makes it true a
 A page that rewrites itself all day would tell of a change at every check. From the third in a row, there is one notice a day; every
 event is still kept.
 
+## One part of a page
+
+`part` on `create` makes a watch follow only the part of the page a person pointed at: a price, a status line, one row of a table, a list.
+The rest of the page is as if it were not there. It is not a change, it is not searched for words, and it does not go to a model.
+[page-parts.md](page-parts.md) says how a part is described, found again and picked; `core/part.ts` is the watcher's side.
+
+* **What counts as a change is different.** On a whole page dates, counters and single words are noise. In a part they are what the person
+  pointed at: 84.91 that becomes 85.02, "Packed" that becomes "Sent". Only the page's own clock ("Updated 3 minutes ago") and a line that
+  moved do not count. With one line before and after, the notice gives both.
+* **A part that can't be found is `part_gone`**, a problem and never a change. `trouble` is told after two checks. What happened meanwhile
+  is told when the part is back.
+* **Where it is read.** The part of the plain request is taken when it says, at the first look, what the person saw. Otherwise its script
+  fills it in, so the page is opened. A part that is still not there is looked for down the page, a screen at a time, up to twelve.
+* **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part.
+* A stored part that can't be read back drops the watch. It never turns into a watch on the whole page.
+
+The person starts it with **Watch a part of this page…** in the Browser's More menu, or **Watch this part of the page…** in a page's
+right-click menu (`src/watchPart.ts`, `ui/WatchPartBar.tsx`). Other screens can call `startWatchPart(tabId)`.
+
 ## Reading the page
 
 `load.ts`. Nobody's Browser view is used, and none has to be open: the host's scheduler calls the Browser's worker.
@@ -83,7 +102,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | Action | Input | Answer |
 | --- | --- | --- |
 | `browser.watch.plan.v1` | `{ask}` | `{rule, means, needsModel, modelReady}`. Sets nothing up |
-| `browser.watch.create.v1` | `{url, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
+| `browser.watch.create.v1` | `{url, part?, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
 | `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
 | `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
@@ -114,11 +133,11 @@ Errors: `invalid_input` with `detail.reason` `needs_model` (with `means`; ask th
 ## When a page cannot be read
 
 Codes and one plain sentence for each are in `core/health.ts`: `offline`, `site_error`, `gone`, `refused`, `slow_down`, `sign_in`,
-`not_a_page`, `too_large`, `empty`, `looks_wrong`, `not_public`, `no_model`, `model_failed`.
+`not_a_page`, `too_large`, `empty`, `part_gone`, `looks_wrong`, `not_public`, `no_model`, `model_failed`.
 
 A failed check remembers nothing of what came, so what happens meanwhile is still found later. The next try comes after 20 minutes,
 then 40, then further and further apart up to a day; `Retry-After` is kept to. `trouble` is told once, after three failures, or two when
-waiting will not help (`gone`, `sign_in`).
+waiting will not help (`gone`, `sign_in`, `part_gone`).
 
 ## One check, step by step
 
@@ -138,7 +157,7 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 | Part | Where |
 | --- | --- |
 | Setup and managing screens | Call `plan`, `create`, `edit`, `pause`, `remove`, `list` and `results`. `alreadyTrue` and `needs_model` are the two answers to design for |
-| Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading` |
+| Watching one part of a page | Done: [One part of a page](#one-part-of-a-page) |
 | Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
 | What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
 | A daily summary | `tell: "quiet"`, or the events of the day from `events` |

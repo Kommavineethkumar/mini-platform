@@ -72,6 +72,11 @@ that lost its id and its number while a stranger was put in its place.
 `deep` sees into the page's open components and the frames of the same site. A frame of another site can't be read, and a press on it is
 refused with `frame`. `one` has room for one part: the next press takes its place, and a press inside it takes the smaller part.
 
+![The outline on the page and the bar above it](page-parts-pick.png)
+
+The bar above the page names the part, has a box for what to tell about, and one button, **Watch this part**. A part that can't be told
+from the ones beside it is not taken: the outline grows to the part around it, and the bar says so.
+
 Without a pointer: the arrows walk (Up and Down out and in, Left and Right to the part before and after), Space takes the part outlined,
 Enter takes it and is done, Escape stops. Each part walked to is scrolled into sight and said to a screen reader.
 

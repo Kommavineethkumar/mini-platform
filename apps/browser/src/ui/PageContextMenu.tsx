@@ -23,7 +23,7 @@ import { addPageImageToChat, sendPageImage, copyPageImage, savePageImage } from 
 import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
-export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onLiveCard }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void }) {
+export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onLiveCard, onWatchPart }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void; /** Watch the part under the pointer (watchPart.ts). */ onWatchPart?(at: { x: number; y: number }): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const privateTab = tab?.private ?? false;
@@ -130,6 +130,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
     {onLiveCard && <MenuItem icon="eye" onClick={() => run(() => onLiveCard(atPoint))}>Make a live card from this…</MenuItem>}
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
+    {onWatchPart && <MenuItem icon="eye" onClick={() => run(() => onWatchPart(atPoint))}>Watch this part of the page…</MenuItem>}
     {!!hit.selectionText && sendImageRow}
     {linkedImage && <>
       {!linkOpenAtRest && openLinkRow}
