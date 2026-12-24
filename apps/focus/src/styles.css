@@ -327,7 +327,7 @@ body {
   align-items: center;
   gap: var(--sp-2);
 }
-.done { margin: 0; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
+.done { margin: 0; text-align: center; text-wrap: balance; color: var(--ok-ink); font-size: calc(12.5px * var(--text-scale)); }
 
 /* Quiet inline stats */
 .stats {
@@ -558,7 +558,8 @@ body {
 .lab-line { margin: 0; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
 
 /* Start from your tasks: a quiet list under the Start button (FocusTasksView.tsx). */
-.lab-tasks { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: start; }
+/* One column that may shrink, so a long title is cut inside it and never runs past the pane. */
+.lab-tasks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: start; }
 .lab-tasks h3 { margin: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .lab-tasks ul { width: 100%; margin: 0; padding: 0; list-style: none; }
 .lab-tasks > .mini-linkbtn { margin-inline-start: var(--sp-2); }
@@ -652,6 +653,41 @@ body {
 .ends-off { visibility: hidden; }
 .stage-card .face-choice { margin-top: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }
+
+/* Start what you planned: the same card as a next step, with what comes later folded in it (PlannedCard.tsx). */
+.planned-when { color: var(--muted); }
+.planned-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.planned-list { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
+.planned-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); }
+.planned-b { display: grid; min-width: 0; line-height: var(--lh-tight); }
+.planned-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
+.planned-m { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.planned-row .mini-linkbtn { flex: none; }
+
+/* The fold's own edges stand out, so its arrow and its rows line up with the card's words. */
+.planned-later { margin-inline: calc(-1 * var(--sp-2)); }
+/* What can be done with a finished block's task stands on one line where the pane has room. */
+.task-after { max-width: 100%; }
+.task-after .actions { column-gap: var(--sp-05); }
+.task-after .sec-btn { padding-inline: var(--sp-25); }
+/* The next event inside that card reads on from it. */
+.next-card .event-line { justify-items: start; max-width: none; }
+.next-card .event-line p { max-width: none; text-align: start; text-wrap: pretty; }
+
+/* Where your time went: a line for each task with its minutes and a plain bar (TimeByTask.tsx). */
+/* The fold's own edges stand out, so its arrow and words line up with the list above. */
+.spent-fold { margin-inline: calc(-1 * var(--sp-2)); }
+.spent-body { display: grid; gap: var(--sp-2); justify-items: start; padding-top: var(--sp-1); }
+.spent-body p { margin: 0; text-wrap: pretty; }
+.spent-say { font-size: var(--fs-body); color: var(--ink2); }
+.recent .spent { width: 100%; gap: var(--sp-2); }
+.spent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-05) var(--sp-3); }
+.spent-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
+.spent-m { font-variant-numeric: tabular-nums; }
+.spent-bar { grid-column: 1 / -1; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
+.spent-fill { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--ink2); }
+.spent-fill[data-quiet] { background: var(--faint); }
+@media (forced-colors: active) { .spent-fill { background: CanvasText; forced-color-adjust: none; } }
 
 /* A block cancelled a moment ago, and the way back to it (CancelledBlock.tsx). */
 .cancelled-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-2); width: 100%; max-width: 320px; }

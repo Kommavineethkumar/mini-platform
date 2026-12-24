@@ -77,7 +77,8 @@
             "type": "string"
           },
           "linkedTaskId": {
-            "type": "string"
+            "type": "string",
+            "description": "The Team board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless."
           },
           "linkedNoteId": {
             "type": "string"
@@ -369,8 +370,8 @@
           "limit": {
             "type": "number",
             "minimum": 1,
-            "maximum": 100,
-            "description": "Most records to return (default 20)."
+            "maximum": 200,
+            "description": "Most records to return (default 20). Focus keeps the latest 200."
           },
           "expectedWorkspace": {
             "type": "string"
@@ -559,6 +560,7 @@
         "title": "$.title",
         "minutes": "$.minutes",
         "linkedHourId": "$.linkedHourId",
+        "linkedTaskId": "$.linkedTaskId",
         "category": "$.category",
         "expectedWorkspace": "$.expectedWorkspace"
       }
@@ -631,6 +633,13 @@
       "type": "boolean",
       "title": "Labs: Plan a few blocks",
       "description": "Plan a few blocks, under the Start button, lines up two to five focus blocks: give each an intention and a length (or pick one of your tasks when that lab is on), move or remove them, and see when each would start and end with 5 minute breaks between. You start the first; when a block ends, a break and then Start next are offered, and nothing starts by itself. While a block runs, the times of the rest follow it. The plan is for today only: it is kept on this device for each workspace and clears at midnight or when its last block is done. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPlannedNext",
+      "type": "boolean",
+      "title": "Labs: Start what you planned",
+      "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
