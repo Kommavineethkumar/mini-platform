@@ -110,7 +110,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
-.br-peek-bar button { flex: none; min-height: 28px; min-width: 28px; }
+.br-peek-bar button { flex: none; min-height: var(--hit); min-width: var(--hit); }
 .br-peek-label { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; }
 .br-peek-host { display: block; flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 420px) {
@@ -750,7 +750,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-panel:focus-visible { box-shadow: inset 0 0 0 var(--bw-md) var(--focus-ring); }
 .la-head { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
 .la-title { flex: 1; min-width: 0; color: var(--ink); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.la-head .ib { width: 24px; height: 24px; }
+.la-head .ib { width: var(--hit-sm); height: var(--hit-sm); }
 .la-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .la-item { display: flex; gap: var(--sp-15); align-items: baseline; padding: var(--sp-1) var(--sp-2); border-left: 2px solid var(--hair3); border-radius: var(--r-xs); line-height: var(--lh); }
 .la-item ins, .la-item del { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
@@ -793,7 +793,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-chip-wrap { align-items: center; gap: var(--sp-1); }
 .la-show { flex: none; display: inline-flex; }
 .la-steps { flex: none; display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
-.la-steps .ib { width: 24px; height: 24px; }
+.la-steps .ib { width: var(--hit-sm); height: var(--hit-sm); }
 .la-steps-n { min-width: 4.5em; text-align: center; color: var(--ink); white-space: nowrap; }
 .la-steps-miss { color: var(--muted); font-size: var(--fs-meta); }
 .la-chip-wrap .la-steps-miss { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
@@ -813,12 +813,12 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-before-band > .la-before-gap { flex: 1; }
 .la-before-gap del.la-before-t { text-decoration-color: var(--muted); }
 .la-before-w { margin: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.la-before-band .ib { width: 24px; height: 24px; flex: none; }
+.la-before-band .ib { width: var(--hit-sm); height: var(--hit-sm); flex: none; }
 @media (max-width: 520px) { .la-chip { max-width: 120px; } .la-done-t { max-width: 120px; } }
 @media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del, .la-swap del { color: var(--ink); } }
 /* Look again, the links on a page: "3 linked pages changed" by the address bar and its list (ui/LookAgainLinks.tsx). */
 .lal-chip { flex: none; }
-.lal-row { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-left: 2px solid var(--accent); border-radius: var(--r-xs); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.lal-row { display: flex; align-items: center; min-height: var(--hit-sm); gap: var(--sp-2); width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-left: 2px solid var(--accent); border-radius: var(--r-xs); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .lal-row:hover { background: var(--sel); }
 .lal-row:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--focus-ring); }
 .lal-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -986,6 +986,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .rw-cols { grid-template-columns: minmax(0, 1fr); padding: 0 var(--sp-4); background: inherit; }
   .rw-src { top: auto; bottom: 0; max-height: 30vh; margin-top: 0; background: inherit; }
   .rw-drops { border-top: 0; }
+  /* The notes, the rewrite and what was dropped share one left edge. */
+  .rw-note, .rw-status > .rw-empty, .rw-drops { padding-inline: var(--sp-4); }
+  .rw-ask > .rw-note { padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .rw-s { transition: none; } }
 
