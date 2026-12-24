@@ -65,6 +65,7 @@ h2 { margin-top: 0; }
   transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
 .sections button:hover:not(:disabled) { background: var(--hover); color: var(--ink); box-shadow: none; }
+.sections button:focus-visible { outline-offset: -2px; } /* inside the tab: the strip scrolls, and cut a ring drawn outside it */
 .sections button[aria-current] {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
