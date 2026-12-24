@@ -278,6 +278,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 @keyframes omni-load { from { transform: translateX(-100%) } to { transform: translateX(260%) } }
 @media (prefers-reduced-motion: reduce) { .dl-bar:where(:not([aria-valuenow])) span { animation: none; width: 100%; opacity: .5; } }
 /* Downloads land (Labs): the strip under the page where a finished download lands as a card, and the shelf of recent ones. */
+.dl-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
 .dl-land { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); background: var(--wash); min-width: 0; }
 .dll-row { flex: 1; min-width: 0; display: flex; gap: var(--sp-2); overflow-x: auto; scrollbar-width: thin; }
 .dll-side { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
@@ -378,7 +379,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 :is(.hist-row, .dl-row, .bm-folder):is(:hover, :focus-within) .row-acts { opacity: 1; }
 /* While a row's menu is open the pointer is on the menu: the row stays lit, so it is clear which page the menu is for. */
 .hist-row:has(.row-acts [aria-expanded="true"]) { background: var(--c-row-hov-c, var(--hover)); }
-.hist-row .row-acts:has([aria-expanded="true"]) { opacity: 1; }
+:is(.hist-row, .dl-row) .row-acts:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none) { .row-acts { opacity: 1; } }
 /* Where rows take a pointer, the hidden controls of a page in History, a bookmark, a folder or a download keep no room for themselves: the name uses the
    whole row, and they arrive over its end on the row's own ground. */
