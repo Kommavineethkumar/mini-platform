@@ -855,6 +855,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .composer-wrap { padding-bottom: calc(16px + var(--safe-bottom)); }
 @media (max-width: 719px) {
   .ag-shell.list-drawer .ag-list { position: absolute; left: 0; top: 0; bottom: 0; z-index: 33; width: min(300px, calc(100vw - 48px)); box-shadow: var(--pop-shadow); padding-left: var(--safe-left); }
+  /* Over the thread, not beside it: under Liquid Glass the column's own ground is clear, and the chat read through the list. */
+  :root[data-material="liquid"] .ag-shell.list-drawer .ag-list { background: var(--mat-chrome); }
   .ag-shell.list-drawer .ag-list-scrim { display: block; position: absolute; inset: 0; z-index: 32; background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
   .ag-thread { padding: var(--sp-4) var(--sp-35) var(--sp-5); }
   .composer-wrap { padding: 0 var(--sp-25) calc(10px + var(--safe-bottom)); }
@@ -972,7 +974,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 
 /* ---------------------------------------------------------------- inspector drawer */
 .ag-inspector { display: flex; flex-direction: column; flex: none; width: 320px; min-height: 0; background: var(--side); border-left: 1px solid var(--hair); }
-.ag-inspector-sheet { display: flex; flex-direction: column; min-height: 0; background: var(--raised); box-shadow: var(--c-pop-sh, var(--pop-shadow)); border-radius: var(--c-dlg-r, var(--r-xl)); }
+.ag-inspector-sheet { display: flex; flex-direction: column; min-height: 0; background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); border-radius: var(--c-dlg-r, var(--r-xl)); }
 .ag-inspector-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); }
 .ag-ctx-breakdown { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ag-ctx-bar { display: flex; height: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill2); }
@@ -987,7 +989,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-checkpoint-list li { border-left: 2px solid var(--agent-line); border-radius: 0 var(--r-md) var(--r-md) 0; }
 
 /* ---------------------------------------------------------------- power composer and queue */
-.ag-plus-menu, .ag-mention-menu { min-width: 200px; max-width: min(340px, calc(100vw - 24px)); max-height: 300px; overflow: auto; padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--raised)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); }
+.ag-plus-menu, .ag-mention-menu { min-width: 200px; max-width: min(340px, calc(100vw - 24px)); max-height: 300px; overflow: auto; padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); }
 .ag-plus-menu button, .ag-mention-menu [role="option"], .ag-mention-menu button { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; }
 .ag-plus-menu button:hover, .ag-mention-menu [role="option"]:hover, .ag-mention-menu [aria-selected="true"], .ag-mention-menu button:hover { background: var(--sel); }
 /* A mention row is a name over its one-line note. The menu is a capped flex column, so rows must not shrink (they would
@@ -1009,7 +1011,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 
 /* ---------------------------------------------------------------- command palette and shortcuts */
 .ag-palette-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; align-items: flex-start; padding: 12vh var(--sp-4) var(--sp-4); background: color-mix(in srgb, var(--ink) 22%, transparent); }
-.ag-palette { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(480px, 70vh); border-radius: var(--c-dlg-r, var(--r-2xl)); background: var(--raised); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; }
+.ag-palette { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(480px, 70vh); border-radius: var(--c-dlg-r, var(--r-2xl)); background: var(--pop); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; }
 .ag-palette-input { flex: none; box-sizing: border-box; width: 100%; height: 44px; padding: 0 var(--sp-35); border: 0; border-bottom: 1px solid var(--hair); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); outline: none; }
 .ag-palette-input::placeholder { color: var(--faint); }
 .ag-palette-list { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--sp-1); list-style: none; }
@@ -1274,6 +1276,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 }
 @container ag-workspace (max-width: 900px) {
   .ag-inspector { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(340px, 100%); box-shadow: var(--pop-shadow); }
+  /* As the list's drawer: it lies over the thread here, so it needs a ground of its own under Liquid Glass. */
+  :root[data-material="liquid"] .ag-inspector:not(.ag-inspector-sheet) { background: var(--mat-chrome); }
 }
 @media (max-width: 719px) {
   .bs-studio { grid-template-columns: minmax(0, 1fr); }
@@ -2234,8 +2238,9 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-bg-page > p { max-width: 64ch; line-height: 1.5; }
 
 /* Jump to latest: a small pill floating over the thread's foot once the person scrolled well up. */
-.ag-jump-latest { position: absolute; left: 50%; bottom: var(--sp-3); transform: translateX(-50%); z-index: 3; /* style-ok: above the thread, under its popovers */ display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25); border: var(--bw) solid var(--hair2); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-meta); box-shadow: var(--pop-shadow); cursor: pointer; }
-.ag-jump-latest:hover { background: var(--hover); }
+/* It floats, so it has the popover's fill at rest and pointed at: the hover wash alone let the chat's words read through it. */
+.ag-jump-latest { position: absolute; left: 50%; bottom: var(--sp-3); transform: translateX(-50%); z-index: 3; /* style-ok: above the thread, under its popovers */ display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25); border: var(--bw) solid var(--hair2); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font: inherit; font-size: var(--fs-meta); box-shadow: var(--pop-shadow); cursor: pointer; }
+.ag-jump-latest:hover { background: color-mix(in srgb, var(--ink) 5%, var(--pop)); }
 .ag-jump-latest:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* A long message folds to a preview; the toggle sits on its own line under the text. */
@@ -2252,7 +2257,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-text-count { font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); }
 
 /* Find in this chat: a pill search floating at the thread's top-right, opened with "/". */
-.ag-find { position: absolute; top: var(--sp-2); inset-inline-end: var(--sp-3); z-index: 4; /* style-ok: above the thread and the jump pill */ display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-25); border: var(--bw) solid var(--hair2); border-radius: var(--r-pill); background: var(--raised); color: var(--muted); box-shadow: var(--pop-shadow); width: min(440px, calc(100% - var(--sp-6))); }
+.ag-find { position: absolute; top: var(--sp-2); inset-inline-end: var(--sp-3); z-index: 4; /* style-ok: above the thread and the jump pill */ display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-25); border: var(--bw) solid var(--hair2); border-radius: var(--r-pill); background: var(--pop); color: var(--muted); box-shadow: var(--pop-shadow); width: min(440px, calc(100% - var(--sp-6))); }
 .ag-find:focus-within { border-color: var(--agent); }
 .ag-find-input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: var(--sp-05) 0; }
 .ag-find-input::-webkit-search-cancel-button { display: none; }
