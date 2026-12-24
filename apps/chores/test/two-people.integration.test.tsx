@@ -115,11 +115,19 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     (await part(ben, "Floor")).click();
     await vic.says("last done today by Ben and Asha");
 
+    // Ben has it open and did it today: he leaves a note, and everyone reads it.
+    await ben.press("Leave a note");
+    const words = await until("the box for the note", () => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea'));
+    words.value = "The mop is worn out"; words.dispatchEvent(new Event("input", { bubbles: true }));
+    (await until("the button to leave it", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Leave note"))).click();
+    await asha.says("The mop is worn out");
+    await vic.says("Note from Ben");
+
     const room = await vic.mini.collab.room("chores", { presenceMs: 0 });
     const id = (who: string) => t.of(who).id;
     const kinds = room.entries().map((e) => [e.id.split(":")[0], e.by]).sort();
     expect(kinds).toEqual([["c", id("Asha")], ["d", id("Ben")], ["h", id("Asha")], ["t", id("Asha")], ["t", id("Ben")],
-      ["c", id("Asha")], ["p", id("Asha")], ["p", id("Ben")], ["d", id("Ben")]].sort());
+      ["c", id("Asha")], ["p", id("Asha")], ["p", id("Ben")], ["d", id("Ben")], ["n", id("Ben")]].sort());
     room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }

@@ -88,7 +88,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     await closed();
 
     // Ben pays for something, and Asha sees it come, with his name, and what it does to her balance.
-    await pb.press("Add a cost");
+    await pb.press("Add cost");
     await type("what", "Internet");
     await type("amount", "1500");
     await act(async () => { [...document.querySelectorAll<HTMLElement>('.mini-dialog [data-at="paid"] button')].find((x) => x.textContent === "Me")?.click(); });
@@ -116,7 +116,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared group is one list for the work
     await pv.says("You can look, not change.");
     await pv.says("Internet");
     await pv.says("Everyone is even");
-    expect(pv.button(/^(Add a cost|Paid|More for)/)).toBeUndefined();
+    expect(pv.button(/^(Add cost|Paid|More for)/)).toBeUndefined();
     expect(pv.text()).not.toContain("Which one are you?");
     expect(pv.shown.at(-1)).toEqual({ key: flat, title: "Flat" });
 

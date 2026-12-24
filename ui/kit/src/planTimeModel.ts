@@ -84,14 +84,14 @@ export function readPlanned(out: unknown, taskId: string, now: number): PlannedS
 
 // ------------------------------------------------------------------ what is asked
 
-/** What the time is for: the app's own id for it (one line, no spaces, at most 200 characters) and its words. */
-export interface PlanFor { id: string; title: string }
+/** What the time is for: the app's own id for it (one line, no spaces, at most 200 characters) and its words. `project`: the id of the project a task is in, "" for the workspace's own board; left out where there are no projects. */
+export interface PlanFor { id: string; title: string; project?: string }
 
 /** An event's title holds 120 characters and a task's holds more. Never ends on half of a character. */
 const TITLE_MAX = 120;
 export const eventTitle = (title: string): string => title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).replace(/[\ud800-\udbff]$/, "") || "Planned task";
 
-const aboutOf = (app: string, t: PlanFor) => ({ app, task: t.id, title: eventTitle(t.title) });
+const aboutOf = (app: string, t: PlanFor) => ({ app, task: t.id, title: eventTitle(t.title), ...(t.project === undefined ? {} : { project: t.project }) });
 
 /** What Schedule is given: the title, the time and which thing of `app` it is for, and nothing else. */
 export const planInput = (app: string, t: PlanFor, s: Slot) =>

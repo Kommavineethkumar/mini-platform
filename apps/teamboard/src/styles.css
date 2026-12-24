@@ -145,14 +145,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The date takes the room its row has, like every other field; what sits beside it (Clear, Today, Open) keeps its own width. */
 .kv .due-row > :first-child { flex: 1 1 9.5em; min-width: 0; }
 .kv .due-row > :not(:first-child) { flex: none; }
-/* "Plan time" (PlanTime.tsx): when the task is planned, under its due date, and the small panel that offers open times. */
-.kv > .plan-line { grid-column: 2; min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
-.kv > .focus-row { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-variant-numeric: tabular-nums; }
-.kv > .focus-row > .btn:first-child { margin-left: calc(-1 * var(--sp-2)); }
 .plan-words { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .plan-words > svg { color: var(--muted); }
 /* A quiet button that starts the line has its words, not its padding, in line with the fields. */
-.kv > .plan-line > .btn:first-child, .hand-line > .btn { margin-left: calc(-1 * var(--sp-2)); }
+.hand-line > .btn { margin-left: calc(-1 * var(--sp-2)); }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: var(--lh); font-size: var(--fs-body); }
@@ -541,7 +537,6 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .work-hint:empty { display: none; }
 .work-add .dep-opt[aria-disabled="true"] { cursor: default; }
 /* "Link something…" (LinkFind.tsx): each app's rows are a group of their own. */
-.work > .work-link { align-self: flex-start; }
 .work-found, .work-found > section { display: flex; flex-direction: column; min-width: 0; }
 .work-found { gap: var(--sp-3); }
 .work-found:empty { display: none; }
