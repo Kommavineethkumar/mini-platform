@@ -433,6 +433,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .file-sub mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
 
 /* A quiet count and size of what the list shows, under the list. */
+.through { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .folder-summary {
   margin: 0;
   padding: var(--sp-1) var(--sp-3) var(--sp-2);

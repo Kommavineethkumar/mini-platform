@@ -158,3 +158,28 @@ it("says which files a search knew by name only", async () => {
   expect(root.textContent).toContain("1 PDF, Office or large file was searched by name only.");
   expect(root.textContent).not.toContain("incomplete");
 });
+
+it("goes from file to file in a narrow pane without the list, and comes back to the last one", async () => {
+  sdk.slot = "sidebar-panel";
+  await mount({ "a.txt": "first", "b.txt": "second", "c.txt": "third", "docs/x.txt": "x" });
+  await press(row("a.txt"));
+  await opened("a.txt");
+  const bar = () => need(root.querySelector<HTMLElement>('[aria-label="Files in this list"]'), "bar");
+  expect(bar().textContent).toContain("1 of 3");
+  expect([...bar().querySelectorAll("button")].map((b) => b.disabled)).toEqual([true, false]);
+  await press(button("Next file, b.txt"));
+  await opened("b.txt");
+  await press(button("Next file, c.txt"));
+  await opened("c.txt");
+  expect(root.textContent).toContain("third");
+  expect(focused()).toBe(button("Previous file, b.txt")); // Next went away under the finger
+  await press(button("Back to files"));
+  expect(cursor()).toBe("c.txt");
+});
+
+it("has no such bar beside a list that is in sight", async () => {
+  await mount({ "a.txt": "first", "b.txt": "second" });
+  await press(row("a.txt"));
+  await opened("a.txt");
+  expect(root.querySelector('[aria-label="Files in this list"]')).toBeNull();
+});
