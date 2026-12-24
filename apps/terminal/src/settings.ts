@@ -58,6 +58,8 @@ export interface TermSettings {
   labsRepeat: boolean;
   /** Labs: Save a session as a note (sessionNote.ts, sessionNoteLab.tsx). The commands and output the person keeps go to Notes, which saves on a press there. */
   labsSessionNote: boolean;
+  /** Open a commit git printed (commitLinks.ts). */
+  labsCommitLinks: boolean;
   /** Ask the host to load its hooks into zsh, bash and fish, so commands (and coding agents) are noticed without prompt setup. */
   shellIntegration: boolean;
   /** Show coding agents running in sessions. Off: the host's `agent` is ignored everywhere. */
@@ -107,6 +109,7 @@ export const DEFAULTS: TermSettings = {
   labsSayIt: false,
   labsRepeat: false,
   labsSessionNote: false,
+  labsCommitLinks: false,
   shellIntegration: true,
   agentDetect: true,
   agentNotifyWaiting: true,
@@ -213,6 +216,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsSayIt: typeof r.labsSayIt === "boolean" ? r.labsSayIt : DEFAULTS.labsSayIt,
     labsRepeat: typeof r.labsRepeat === "boolean" ? r.labsRepeat : DEFAULTS.labsRepeat,
     labsSessionNote: typeof r.labsSessionNote === "boolean" ? r.labsSessionNote : DEFAULTS.labsSessionNote,
+    labsCommitLinks: typeof r.labsCommitLinks === "boolean" ? r.labsCommitLinks : DEFAULTS.labsCommitLinks,
     shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,
     agentDetect: typeof r.agentDetect === "boolean" ? r.agentDetect : DEFAULTS.agentDetect,
     agentNotifyWaiting: typeof r.agentNotifyWaiting === "boolean" ? r.agentNotifyWaiting : DEFAULTS.agentNotifyWaiting,

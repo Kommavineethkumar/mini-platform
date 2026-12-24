@@ -41,6 +41,7 @@ import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./se
 import { EditorFolderRow } from "./editorFolder";
 import { findSend, findable } from "./findInFiles";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
+import { commitLinks } from "./commitLinks";
 import { resolvePath, type FileLink } from "./shellint";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
@@ -85,6 +86,9 @@ const AGENT_APP = "dev.mini.agent";
 const OS = osOf(typeof navigator === "undefined" ? "" : navigator.platform, typeof navigator === "undefined" ? "" : navigator.userAgent);
 const MOD = OS === "mac" ? "⌘" : "Ctrl+Shift+";
 const NO_SESSIONS: readonly SessionView[] = [];
+/** Labs, Open a commit from Terminal: the commits git was asked about, and one as a page in the Editor. */
+const commits = commitLinks((o) => mini.git.log(o));
+const openCommit = (commit: string, folder: string) => { void mini.intents.send({ intent: "show.changes", data: { commit, folder } }).catch(() => mini.ui.toastError("Could not open the Editor. Try again.")); };
 const LAYOUT_KEY = "layout/v1";
 const PROFILES_KEY = "profiles/v1";
 const AGENT_COMMANDS_KEY = "agent-commands/v1";
@@ -491,6 +495,7 @@ export function App() {
       saveLayout();
     },
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
+    commitOf: (c, cwd, id) => commits.whole(c, cwd || folderOf(id)), onCommitLink: (c, cwd, id) => openCommit(c, cwd || folderOf(id)),
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
     onDropped: (d, id) => { void dropInto(d, id); },
     // Living seams (labs; seams.ts): a paste that reached the shell is reported by kind, with a token when it can be taken back out.

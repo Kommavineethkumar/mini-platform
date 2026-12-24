@@ -245,6 +245,7 @@ const pathWords = (v: unknown, n = 90): string => {
 
 /** Which changes are asked for: one file by its name, several by how many, none for everything since the last commit. */
 const changesWords = (data: Record<string, unknown>): string => {
+  if (str(data.commit)) return `Commit ${str(data.commit).slice(0, 8)}`;
   const paths = (Array.isArray(data.paths) ? data.paths : []).filter((p) => str(p));
   return paths.length === 1 ? pathWords(paths[0]) : paths.length ? `${paths.length} files` : "Everything changed since your last commit";
 };

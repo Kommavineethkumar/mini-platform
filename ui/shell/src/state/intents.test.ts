@@ -174,6 +174,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(summarize("show.changes", { paths: [`${WORKSPACE}/src/a.ts`] })).toBe("src/a.ts");
     expect(summarize("show.changes", { paths: ["/w/a.ts", "/w/b.ts", 3] })).toBe("2 files");
     expect(summarize("show.changes", {})).toBe("Everything changed since your last commit");
+    expect(summarize("show.changes", { commit: "3f2a9c1d5e6b7a8091a2b3c4d5e6f708192a3b4c", folder: "/x" })).toBe("Commit 3f2a9c1d");
     expect(noAppWords("show.changes", {})).toBe("No app here shows what changed in your files yet. Get one in the Library.");
     expect(noAppWords("open.places", { text: "a.ts:1" })).toBe("No app here opens the places a text names yet. Get one in the Library.");
     expect(noAppWords("find.text", { text: "price" })).toBe("No app here finds text in your files yet. Get one in the Library.");

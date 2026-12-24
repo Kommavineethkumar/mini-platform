@@ -118,6 +118,9 @@ import { RunStatus } from "./run/RunStatus";
 import { type Run, useRun } from "./run/useRun";
 import { NameActions, NamesBack, NamesPanel } from "./names/NamesViews";
 import { useNames } from "./names/useNames";
+import { HistoryAction, HistoryPanels, HistoryStatus } from "./history/HistoryParts";
+import { commitIdIn } from "./history/model";
+import { FILE_KEY, useHistory } from "./history/useHistory";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
@@ -422,7 +425,7 @@ export function App() {
   const textShows = useRef(false);
   /** Changes since your last commit (Labs, ./gitchanges): what git says of the folder, only read, and the texts the marks count from. */
   const frontFile = tabs.find((t) => t.path === active && t.kind === "text" && !t.draft && !t.unavailable)?.path ?? null;
-  /** The file whose earlier versions are listed. */
+  /** The file whose earlier versions are listed, where its whole history (Labs, ./history) is not on. */
   const [versions, setVersions] = useState<string | null>(null);
   /** Review and commit, once it is made below: with both switches on it asks git for the two of them, and its list is the one that shows. */
   const commitSide = useRef<CommitView>(null);
@@ -1513,6 +1516,8 @@ export function App() {
     const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
     if ((p as { changes?: unknown } | null | undefined)?.changes === true) { commits.show(); return; }
+    const commit = (p as { commit?: unknown } | null | undefined)?.commit;
+    if (typeof commit === "string" && commitIdIn(commit)) { history.showHanded(commit, ""); return; }
     if (p?.review !== undefined) {
       const seq = contextSeq.current;
       void showReview(p.review).catch((e) => {
@@ -1530,7 +1535,12 @@ export function App() {
 
   /** `show.changes`: the changes since the last commit, these files first (./gitchanges). */
   const showChanges = async (data: unknown) => {
-    const { paths, title } = changesToShow(data), seq = contextSeq.current;
+    const { paths, title, commit, folder } = changesToShow(data), seq = contextSeq.current;
+    if (commit) {
+      const at = folder ? await openPath(folder, (p) => mini.fs.stat(p)).catch(() => null) : "";
+      if (live(seq)) { if (at === null) mini.ui.toast("That commit is not in this workspace's folder"); else history.showHanded(commit, at); }
+      return;
+    }
     const asked = await askedPaths(paths, (p) => mini.fs.stat(p));
     if (live(seq)) git.showAsked(asked, title);
   };
@@ -1673,7 +1683,7 @@ export function App() {
     after: () => { reloadTree(true); void checkExternal(); }, covered: quick || find !== null || !!review,
     back: useRef(() => { view.current?.focus(); gridLink.focus(); }),
   });
-  leaveChanges.current = commits.leave; commitSide.current = commits;
+  commitSide.current = commits;
   useEffect(() => { if (commits.open && compactRef.current) setShowTree(false); }, [commits.open]);
   useEffect(() => { git.alongside(commits.open); if (commits.open) { git.hide(); leaveReview(); setVersions(null); } }, [commits.open]);
   /** From the review on to the commit, where the Changes view is on. */
@@ -1688,6 +1698,14 @@ export function App() {
     back: () => { void trail.go(-1); }, before: () => { const s = trail.next(-1); return s && { ...s, name: tabsRef.current.find((t) => t.path === s.path)?.name ?? basename(s.path) }; },
   });
   const namesRef = useRef(names); namesRef.current = names;
+
+  /** See how a file got here (Labs, ./history): who changed the line at hand, a file's commits, and one commit as a page. */
+  const history = useHistory({
+    view, active: activeRef, front: frontFile, docOf: (p) => stateOf(p)?.doc, unsaved: isEdited, crlf: (p) => crlf.current.has(p), openFile, openDraft: (d) => openDraft(d), taken: folderGone,
+    editing: () => modeRef.current === "edit", covered: quick || find !== null || !!review || commits.open || !!names.panel, back: () => { view.current?.focus(); gridLink.focus(); },
+    clearWay: () => { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); commits.leave(); git.hide(); leaveReview(); if (compactRef.current) { setShowTree(false); comments?.closePanel(); } },
+  });
+  leaveChanges.current = () => { commits.leave(); history.leave(); };
 
   /** Settle merge conflicts (./conflicts): what git says of the folder is used where one of the switches that read git is on. */
   const clash = useClash(git, commits);
@@ -2937,11 +2955,12 @@ export function App() {
 
           {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
           {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
-          {showEditor && sel && !lines.open && !quick && !parts && find === null && !names.panel && (
+          {showEditor && sel && !lines.open && !quick && !parts && find === null && !names.panel && !commits.open && !history.screens.length && (
             <Toolbar roving={false} surface role="toolbar" label={tab && isMarkdownPath(tab.path) ? "Selection" : comments ? "Selected lines" : "Ask Agent about the selection"} class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
               {tab && isMarkdownPath(tab.path) && <TextMarkButtons view={view} />}
               <Icon name="agent" size={13} /><span class="what">{sel.from === sel.to ? `Line ${sel.from}` : `Lines ${sel.from}–${sel.to}`}</span>
               {names.on && sel.from === sel.to && <NameActions names={names} follow={cursor} />}
+              <HistoryAction history={history} />
               {comments && <ToolbarButton size="sm" kind="ghost" title={`Comment on ${sel.from === sel.to ? "this line" : "these lines"} for your team (${formatShortcut(COMMENT_KEY)})`} onClick={() => comments.compose()}>Comment</ToolbarButton>}
               {tab && sel.from === sel.to && <SelectionToTerminal view={view} tab={tab} to={neighbours} follow={cursor} />}
               {ASK_KINDS.map((k) => <ToolbarButton key={k.kind} size="sm" kind="ghost" title={k.hint} onClick={() => void ask(k.kind)}>{k.label}</ToolbarButton>)}
@@ -2950,17 +2969,18 @@ export function App() {
 
           {dryRun && <BarDryRunView run={dryRun} />}
           {run.picker && <LazyRunPicker run={run} desk={run.desk} held={viewsHeld} onLibrary={openLibrary} />}
-          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} current={isText ? tab : undefined} truncated={index.truncated} loading={index.loading} error={index.error} onRetry={() => void openQuick(true)} onNames={names.on ? names.find : undefined} onCommit={history.live ? history.findCommit : undefined} held={viewsHeld} onLibrary={openLibrary} onPlaces={(text) => places.read(text)} onPick={(p, at) => void openFile(p, at).catch(() => {})} onBeside={two.on ? (p) => { setQuick(false); two.keep(p); view.current?.focus(); } : undefined} onClose={() => { setQuick(false); view.current?.focus(); gridLink.focus(); }} />}
           {places.shown && <LazyPlacesPanel key={places.asking ? "ask" : "list"} places={places} error={index.error} onRetry={() => void loadIndex(true)} held={viewsHeld} onLibrary={openLibrary} onClose={() => { places.hide(); view.current?.focus(); gridLink.focus(); }} />}
           <NamesPanel names={names} front={active} held={viewsHeld} onFiles={() => { names.close(); void openQuick(); }} />
           {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onCommit={goCommit} onOpen={(f) => void openChanged(f)} />}
-          {versions !== null && versions === active && view.current && <LazyEarlierVersions key={versions} path={versions} view={view.current} unsaved={!!dirtyTab} onClose={() => setVersions(null)}
+          {versions !== null && !history.live && versions === active && view.current && <LazyEarlierVersions key={versions} path={versions} view={view.current} unsaved={!!dirtyTab} onClose={() => setVersions(null)}
             onUsed={(when) => { setVersions(null); setMode("edit"); mini.ui.toast(`The version from ${when} is in the editor${autosaveOn() ? "" : ", not saved yet"}`); requestAnimationFrame(() => view.current?.focus()); }} />}
           {find !== null && <LazyFindInFiles key={findTurn} initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
         {commits.open && <LazyChangesView git={git.one ? git : undefined} host={commits.host} memory={commits.memory} unsaved={tabs.filter((t) => t.dirty && t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path)} taken={folderGone} places={{ index, loadIndex, take: places.take }}
           onOpen={(p, line) => { void openFile(p, { line }).catch(() => {}); }} onSave={(p) => { void save(false, p, true); }} onLibrary={openLibrary} onClose={() => { commits.leave(); view.current?.focus(); gridLink.focus(); }} />}
+        <HistoryPanels history={history} onLibrary={openLibrary} />
         {run.on && run.desk && <LazyRunResults run={run} desk={run.desk} />}
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
@@ -2971,6 +2991,7 @@ export function App() {
           <PlacesStatus places={places} />
           {comments && <LazyCommentCount desk={comments} />}
           <span class="grow" />
+          <HistoryStatus history={history} />
           {git.look.paused !== null && !git.look.on && !git.shown && !commits.open && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
           <RunStatus run={run} held={runErrors.shown} />
           {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
@@ -2980,7 +3001,7 @@ export function App() {
       {comments && commentsOpen && <LazyCommentsPanel desk={comments} compact={compact} />}
 
       {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}
-      {keysOpen && <LazyShortcuts tabLeaves={!!view.current && !!loadedEditorCore()?.tabLeaves(view.current)} onTab={() => { const v = view.current; if (v) loadedEditorCore()?.toggleTabOut(v); }} onClose={() => { setKeysOpen(false); view.current?.focus(); }} />}
+      {keysOpen && <LazyShortcuts history={history.live} tabLeaves={!!view.current && !!loadedEditorCore()?.tabLeaves(view.current)} onTab={() => { const v = view.current; if (v) loadedEditorCore()?.toggleTabOut(v); }} onClose={() => { setKeysOpen(false); view.current?.focus(); }} />}
       {askMenu && (
         <Popover x={askMenu.x} y={askMenu.y} width={Math.min(330, window.innerWidth - 16)} label="Ask Agent" onClose={() => setAskMenu(null)}>
           <MenuItem icon="info" agent shortcut={formatShortcut("Mod+Shift+E")} sub="What this code does" onClick={() => void ask("explain")}>Explain</MenuItem>
@@ -2996,7 +3017,7 @@ export function App() {
           {showEditor && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) loadedEditorCore()?.openSearchPanel(v); }}>Find in this file</MenuItem>}
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {/* With Review and commit on, the status bar has it. */}{git.offered && !(git.one && git.ready) && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>}
-          <Rare n={3}>{git.ready && frontFile && view.current && <MenuItem icon="clock" onClick={() => { setMoreMenu(null); setVersions(frontFile); }}>Earlier versions</MenuItem>}</Rare>
+          <Rare n={3}>{git.ready && frontFile && view.current && <MenuItem icon="clock" shortcut={history.live ? formatShortcut(FILE_KEY) : undefined} onClick={() => { setMoreMenu(null); if (history.live) history.show({ kind: "file", path: frontFile }); else setVersions(frontFile); }}>Earlier versions</MenuItem>}</Rare>
           <Rare n={13}>{showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}</Rare>
           {placeBack && <MenuItem icon="left" shortcut={formatShortcut(backKey())} sub={placeWords(placeBack)} onClick={() => { setMoreMenu(null); void trail.go(-1); }}>Back</MenuItem>}
           {placeAhead && <MenuItem icon="right" shortcut={formatShortcut(forwardKey())} sub={placeWords(placeAhead)} onClick={() => { setMoreMenu(null); void trail.go(1); }}>Forward</MenuItem>}

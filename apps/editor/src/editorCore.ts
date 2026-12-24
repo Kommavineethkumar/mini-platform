@@ -16,6 +16,7 @@ export { toggleLink, toggleMark } from "./textMarks";
 export { defaultIndent, detectIndent } from "./indent/detect";
 export { conflictsSlot } from "./conflicts/slot";
 export { guidesSlot } from "./guides/slot";
+export { historyAsked, historyForgets, historyIn, historyOf, historySays, historyTold, putLines } from "./history/lineField";
 export { indentExtension } from "./indent/indentField";
 export { keepIndents } from "./indent/keep";
 export { KindItems } from "./langs/KindItems";

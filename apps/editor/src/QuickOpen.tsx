@@ -5,6 +5,8 @@ import { placesInText } from "@mini/kit/src/places";
 import { useGiveBack } from "./keyboard";
 import { FileName } from "./fileName";
 import { findFiles, type FileHit } from "./lineRef";
+import { compareIn } from "./history/compare";
+import { commitIdIn } from "./history/model";
 import { basename, dirname } from "./paths";
 
 /** Nothing found: with only a line typed, what is missing is an open file, or the number. */
@@ -29,7 +31,7 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
  * listed under it and can be picked as usual; nothing else is.
  * `current`: the file in front, which ":12" goes to. A place in what was typed or pasted ("src/a.ts:12", lineRef.ts) goes with the file.
  */
-export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, onNames, held, onLibrary, onPlaces, onPick, onBeside, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; /** Find a name in the project instead (Labs): "@" as the first letter. */ onNames?(q: string): void; held?: string; onLibrary?(): void; /** Several lines were pasted that name places in files (./pasted): list those instead. */ onPlaces?(text: string): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
+export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, onNames, onCommit, held, onLibrary, onPlaces, onPick, onBeside, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; /** Find a name in the project instead (Labs): "@" as the first letter. */ onNames?(q: string): void; /** The commit with a pasted id, or two points to compare ("compare main") (Labs, ./history): its line in the list, or null where there is none. */ onCommit?(id: string): Promise<{ title: string; sub: string; go(): void } | null>; held?: string; onLibrary?(): void; /** Several lines were pasted that name places in files (./pasted): list those instead. */ onPlaces?(text: string): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
@@ -61,9 +63,18 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
     const seen = new Set(open);
     return [...open, ...files.filter((f) => !seen.has(f)).slice(0, 30)].map((path) => ({ path, score: 0, positions: [] as number[] }));
   }, [q, files, open, held, currentPath]);
-  const selected = Math.min(i, results.length - 1);
+  const id = onCommit ? commitIdIn(q) ?? (compareIn(q) ? q.trim() : null) : null, [commit, setCommit] = useState<{ id: string; title: string; sub: string; go(): void } | null>(null), hit = commit && commit.id === id ? commit : null;
+  useEffect(() => {
+    if (!id || !onCommit) return;
+    let here = true;
+    const t = setTimeout(() => { void onCommit(id).then((c) => { if (here) setCommit(c && { ...c, id }); }); }, 120);
+    return () => { here = false; clearTimeout(t); };
+  }, [id, !!onCommit]);
+  // A commit stands alone under what was pasted: no file is called that, or it is listed below.
+  const total = results.length + (hit ? 1 : 0), first = hit ? 1 : 0;
+  const selected = Math.min(i, total - 1);
   const activeId = selected >= 0 ? `${listId}-${selected}` : undefined;
-  const activePath = results[selected]?.path;
+  const activePath = results[selected - first]?.path;
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, activePath]);
 
   // How many files match, said once the typing pauses; the row the arrow keys are on is read by itself.
@@ -71,9 +82,9 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
   const asked = q.trim(), count = results.length, waiting = !held && (loading || !!error);
   useEffect(() => {
     if (!asked || waiting) return;
-    const t = setTimeout(() => setFound(count === 0 ? "No matching files" : count === 1 ? "1 matching file" : `${count} matching files`), 500);
+    const t = setTimeout(() => setFound(hit ? hit.title : count === 0 ? "No matching files" : count === 1 ? "1 matching file" : `${count} matching files`), 500);
     return () => clearTimeout(t);
-  }, [asked, count, waiting]);
+  }, [asked, count, waiting, !!hit]);
 
   const pick = ({ path, line, column }: FileHit, e: MouseEvent | KeyboardEvent) => {
     // If typing reached the input before the menu repainted, the old row is not a reviewed result.
@@ -90,11 +101,11 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
   };
   const key = (e: KeyboardEvent) => {
     if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
-    const index = Math.min(selection.current, results.length - 1);
+    const index = Math.min(selection.current, total - 1);
     if (e.key === "Escape") { e.preventDefault(); dismiss(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, index + 1))); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(total - 1, index + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, index - 1)); }
-    else if (e.key === "Enter") { e.preventDefault(); if (e.repeat) return; const r = results[index]; if (r) pick(r, e); }
+    else if (e.key === "Enter") { e.preventDefault(); if (e.repeat) return; if (hit && index === 0) { hit.go(); return; } const r = results[index - first]; if (r) pick(r, e); }
   };
 
   return (
@@ -105,7 +116,11 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "quick-open" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
         <div class="sr-only" role="status">{found}</div>
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Files">
-          {results.map((r, n) => {
+          {/* biome-ignore lint/a11y/useFocusableInteractive: the field keeps the focus, as for the files below */}
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: Enter in the field opens it */}
+          {hit && <div class="res" role="option" id={`${listId}-0`} aria-selected={selected === 0} title={hit.title} onMouseMove={() => setI(0)} onClick={hit.go}><Icon name="history" size={14} /><span class="n said">{hit.title}</span><span class="at num">{hit.sub}</span></div>}
+          {results.map((r, k) => {
+            const n = k + first;
             const name = r.path === current?.path ? current.name : basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;
             const pos = new Set(r.positions);
             return (
@@ -120,7 +135,7 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
           {!held && error && <EmptyPanel size="compact" kind="error" title="Could not index workspace files" body={error}
             action={onRetry ? { label:"Retry file index", icon:"refresh", onClick:() => { input.current?.focus(); onRetry(); } } : undefined} />}
           {/* Said under the open tabs too: until the list is built they looked like the only files there are. */}
-          {!held && !error && (loading || !results.length) && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : noMatch(q, !!current)} />}
+          {!held && !error && !hit && (loading || !results.length) && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : noMatch(q, !!current)} />}
           {held && !results.length && q.trim() && <EmptyPanel size="inline" icon={null} title={`No open file matches “${q}”.`} />}
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>

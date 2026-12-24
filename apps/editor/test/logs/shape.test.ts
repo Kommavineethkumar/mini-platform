@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { shapeOf, shapeOfPath } from "../../src/logs/shape";
+import { worked } from "../took";
 
 it("leaves out what changes and keeps what tells one problem from another", () => {
   const cases: [string, string][] = [
@@ -22,7 +23,7 @@ it("a path keeps its words", () => {
   expect(["/api/v1/orders/1841/items?x=1", "/img/logo2.png", "/u/7f3c1a9e55aa/edit"].map(shapeOfPath)).toEqual(["/api/v1/orders/…/items", "/img/logo2.png", "/u/…/edit"]);
 });
 it("stays quick on a long line", () => {
-  const t = performance.now();
+  const t = worked();
   shapeOf("a1b2-".repeat(5000)); shapeOf("'".repeat(5000)); shapeOf(`"${"x".repeat(9000)}`);
-  expect(performance.now() - t).toBeLessThan(200);
+  expect(worked() - t).toBeLessThan(200);
 });

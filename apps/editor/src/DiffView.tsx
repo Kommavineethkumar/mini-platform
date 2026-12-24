@@ -1,10 +1,12 @@
+import type { ComponentChild } from "preact";
 import { useMemo } from "preact/hooks";
 import { changedParts, type DiffRow } from "./diff";
 
 /** More rows than this are not drawn (a rewrite of a very long file); the note says so. */
 const MAX_ROWS = 4000;
 
-export function DiffView({ rows, note, label }: { rows: DiffRow[]; note?: string; label: string }) {
+/** `act`: a button for the row at a place in `rows`, at the edge that stays in sight. */
+export function DiffView({ rows, note, label, act }: { rows: DiffRow[]; note?: string; label: string; act?(row: number): ComponentChild }) {
   const shown = rows.length > MAX_ROWS ? rows.slice(0, MAX_ROWS) : rows;
   const parts = useMemo(() => changedParts(shown), [rows]);
   // The number columns are as wide as the longest number here, so a short file does not lose a third of a narrow window to them.
@@ -21,6 +23,7 @@ export function DiffView({ rows, note, label }: { rows: DiffRow[]; note?: string
               {r.kind === "ctx" ? <span class="sg" aria-hidden="true"> </span> : <span class="sg" role="img" aria-label={r.kind === "add" ? "Added" : "Removed"}>{r.kind === "add" ? "+" : "−"}</span>}
             </span>
             <span class="tx">{part ? <>{r.text.slice(0, part[0])}<span class="ch">{r.text.slice(...part)}</span>{r.text.slice(part[1])}</> : r.text}</span>
+            {act?.(i)}
           </div>
         );
       })}

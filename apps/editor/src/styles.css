@@ -760,3 +760,18 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @container (max-width: 42em) { .ed .status:has(.ed-branch, .ed-lastrun, .ed-run[data-phase]) :is(.sb.pick, .sb.unsaved .kbd) { display: none; } }
 @container (max-width: 36em) { .ed .status:has(.ed-branch):has(.ed-lastrun, .ed-run[data-phase]) > .sb.num { display: none; } }
 @container (max-width: 30em) { .ed .status:has(.ed-branch):has(.ed-lastrun, .ed-run[data-phase]) > .sb.saved { display: none; } }
+
+/* See how a file got here (Labs, history/): the words after the line the caret is on, and History in the status bar. The pages'
+   own styles come with them (history/history.css). The words hang off the end of the line and take no room in it. */
+.ed .cm-who { position: relative; display: inline-block; width: 0; height: 1em; vertical-align: baseline; }
+.ed .cm-who-words { position: absolute; left: var(--sp-6); bottom: calc(-1 * var(--sp-1)); box-sizing: border-box; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; border: 0; padding: 0 var(--sp-1); border-radius: var(--r-xs); background: none; color: var(--muted); font-family: var(--sans); font-size: var(--fs-sm); line-height: 1.6; cursor: pointer; }
+/* One thing at a time at the end of a line: what is wrong there, then what can be run from it, then who wrote it. */
+.ed .cm-editor:has(.ed-problem) .cm-who, .ed .cm-line:has(> .cm-run) > .cm-who { display: none; }
+.ed .cm-who-words:hover { background: var(--fill2); color: var(--ink); }
+.ed .qo .res .n.said { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .ed .cm-who-words { animation: mini-fade var(--dur-enter) var(--ease); } }
+.ed .status .sb.ed-history { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .ed-history:hover { color: var(--ink); }
+.ed .ed-history:hover > span { text-decoration: underline; }
+.ed .ed-history:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+@container (max-width: 42em) { .ed .ed-history > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

@@ -9,6 +9,7 @@ import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
 import { conflictsSlot } from "./conflicts/slot";
 import { guidesSlot } from "./guides/slot";
+import { historySlot } from "./history/lineField";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
 import { editKeys } from "./keys/editKeys";
 import { matchCount } from "./matchCount";
@@ -213,6 +214,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     conflictsSlot.of([]),
     runSlot.of([]),
     namesSlot.of([]),
+    historySlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

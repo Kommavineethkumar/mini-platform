@@ -947,6 +947,13 @@
       "title": "Labs: Go to where a name is defined",
       "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and @ in Quick open finds any function, type or heading of the folder. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsHistory",
+      "type": "boolean",
+      "title": "Labs: See how a file got here",
+      "description": "In a folder kept in git, faint words after the line you are on say who changed it last, when and why. Press them, or Shift+Alt+L, for the whole message, what the line was before, and the change before that. History in the status bar, or Shift+Alt+H, lists the file's commits: see what each one did, read the file as it was, and bring a version or a few lines back with one Undo. Paste a commit's id into Quick open to read that commit. Compare, on the page of a commit or of all of them, or \"compare main\" in Quick open, lists the files that differ between two branches or commits, or one of them and your files now. It only reads git. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "extensionPoints": [

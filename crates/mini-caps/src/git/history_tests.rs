@@ -151,6 +151,46 @@ async fn diff_between_commits_and_of_one_commit() {
     assert_eq!(git(&env, "diff", json!({"commit": "nope"})).await.unwrap_err().code, ErrorCode::NotFound);
 }
 
+#[tokio::test]
+async fn diff_from_where_two_branches_parted() {
+    let (env, dir, _t) = repo();
+    write(&dir, "gone.txt", "g\n");
+    commit_all(&dir, "both");
+    let parted = env_rev(&dir, "HEAD");
+    sh(&dir, &["checkout", "-q", "-b", "side"]);
+    write(&dir, "side.txt", "s\n");
+    std::fs::remove_file(dir.join("gone.txt")).unwrap();
+    commit_all(&dir, "side");
+    sh(&dir, &["checkout", "-q", "main"]);
+    write(&dir, "main.txt", "m\n");
+    commit_all(&dir, "main moves on");
+    sh(&dir, &["checkout", "-q", "side"]);
+    let files = |v: &Value| v["files"].as_array().unwrap().iter().map(|f| format!("{} {}", f["path"].as_str().unwrap(), f["status"].as_str().unwrap())).collect::<Vec<_>>();
+    let d = git(&env, "diff", json!({"base": "main", "to": "side"})).await.unwrap();
+    assert_eq!((files(&d), d["base"].as_str()), (vec![s("gone.txt deleted"), s("main.txt deleted"), s("side.txt added")], Some("main")));
+    let d = git(&env, "diff", json!({"base": "main", "to": "side", "mergeBase": true})).await.unwrap();
+    assert_eq!((files(&d), d["base"].as_str()), (vec![s("gone.txt deleted"), s("side.txt added")], Some(parted.as_str())));
+    // The same against the files as they are, new ones included.
+    write(&dir, "a.txt", "one\n2\n");
+    write(&dir, "new.txt", "n\n");
+    let d = git(&env, "diff", json!({"base": "main", "mergeBase": true, "includeUntracked": true, "stat": true})).await.unwrap();
+    assert_eq!((files(&d), d["base"].as_str()), (vec![s("a.txt modified"), s("gone.txt deleted"), s("side.txt added"), s("new.txt added")], Some(parted.as_str())));
+    for bad in [json!({"mergeBase": true}), json!({"commit": "HEAD", "mergeBase": true}), json!({"mergeBase": true, "to": "HEAD"})] {
+        assert_eq!(git(&env, "diff", bad.clone()).await.unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
+    }
+    sh(&dir, &["stash", "-qu"]);
+    sh(&dir, &["checkout", "-q", "--orphan", "alone"]);
+    sh(&dir, &["commit", "-q", "-m", "alone"]);
+    for args in [json!({"base": "main", "mergeBase": true}), json!({"base": "main", "to": "alone", "mergeBase": true})] {
+        assert_eq!(reason(&git(&env, "diff", args.clone()).await.unwrap_err()), "no_common_commit", "{args}");
+    }
+    assert_eq!(reason(&git(&env, "diff", json!({"base": "nope", "mergeBase": true})).await.unwrap_err()), "no_such_revision");
+}
+fn env_rev(dir: &Path, rev: &str) -> String {
+    let out = std::process::Command::new("git").arg("-C").arg(dir).args(["rev-parse", rev]).output().unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
 /// The work-tree diff keeps the fields it had, and only those.
 #[tokio::test]
 async fn a_work_tree_diff_has_no_new_fields() {
@@ -198,6 +238,56 @@ async fn log_follows_a_file_pages_and_searches() {
     for bad in [json!({"follow": true}), json!({"follow": true, "paths": ["a", "b"]}), json!({"search": "a\nb"}), json!({"author": "x".repeat(201)}), json!({"skip": -1})] {
         assert_eq!(git(&env, "log", bad.clone()).await.unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
     }
+}
+
+/// git passes over a commit it skips, or that does not match, without looking at its files, so it never sees a rename there:
+/// pages of a renamed file were of other files' commits, and a search ended at the rename.
+#[tokio::test]
+async fn a_followed_log_pages_and_searches_through_renames() {
+    let (env, dir, _t) = repo();
+    let body = |n: usize| format!("{}line {n}\n", "the same\n".repeat(20));
+    write(&dir, "a.txt", body(0));
+    commit_all(&dir, "Zero, with the word pear");
+    for n in 1..5 {
+        write(&dir, "a.txt", body(n));
+        commit_all(&dir, &format!("Old {n}"));
+        write(&dir, "other.txt", format!("{n}"));
+        commit_all(&dir, &format!("Another file {n}, pear"));
+    }
+    sh(&dir, &["mv", "a.txt", "b.txt"]);
+    commit_all(&dir, "Rename");
+    for n in 5..9 {
+        write(&dir, "b.txt", body(n));
+        sh(&dir, &["add", "-A"]);
+        sh(&dir, &["-c", "user.name=Ada L.", "commit", "-qm", &format!("New {n}\n\nAbout a pear, further down."), "--allow-empty"]);
+        write(&dir, "other.txt", format!("{n}"));
+        commit_all(&dir, &format!("Another file {n}"));
+    }
+    // A name that was used before for something else.
+    write(&dir, "a.txt", "not the same file\n");
+    commit_all(&dir, "A new a.txt");
+    let log = |args: Value| { let env = env.clone(); async move { git(&env, "log", args).await.unwrap()["commits"].as_array().unwrap().clone() } };
+    let all = log(json!({"paths": ["b.txt"], "follow": true})).await;
+    let subject = |c: &Value| c["subject"].as_str().unwrap().to_string();
+    assert_eq!(all.iter().map(subject).collect::<Vec<_>>(), ["New 8", "New 7", "New 6", "New 5", "Rename", "Old 4", "Old 3", "Old 2", "Old 1", "Zero, with the word pear", "first"]);
+    // Whatever the size of the pages, together they are the whole list, each commit with its fields and names.
+    for limit in 1..=6usize {
+        let mut paged = Vec::new();
+        for skip in (0..all.len() + limit).step_by(limit) {
+            let page = log(json!({"paths": ["b.txt"], "follow": true, "limit": limit, "skip": skip})).await;
+            assert_eq!(page.len(), limit.min(all.len().saturating_sub(skip)), "{limit} after {skip}");
+            paged.extend(page);
+        }
+        assert_eq!(paged, all, "pages of {limit}");
+    }
+    let found = |args: Value| { let log = &log; async move { log(args).await.iter().map(|c| (c["subject"].as_str().unwrap().to_string(), c["path"].as_str().unwrap().to_string())).collect::<Vec<_>>() } };
+    let pairs = |list: &[(&str, &str)]| list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+    assert_eq!(found(json!({"paths": ["b.txt"], "follow": true, "search": "PEAR"})).await, pairs(&[("New 8", "b.txt"), ("New 7", "b.txt"), ("New 6", "b.txt"), ("New 5", "b.txt"), ("Zero, with the word pear", "a.txt")]));
+    assert_eq!(found(json!({"paths": ["b.txt"], "follow": true, "search": "old", "skip": 1, "limit": 2})).await, pairs(&[("Old 3", "a.txt"), ("Old 2", "a.txt")]));
+    assert_eq!(found(json!({"paths": ["b.txt"], "follow": true, "author": "ada", "search": "new 6"})).await, pairs(&[("New 6", "b.txt")]));
+    assert_eq!(found(json!({"paths": ["b.txt"], "follow": true, "search": "nowhere"})).await, pairs(&[]));
+    assert_eq!(log(json!({"paths": ["b.txt"], "follow": true, "skip": 99})).await, Vec::<Value>::new());
+    assert_eq!(log(json!({"paths": ["b.txt"], "follow": true, "skip": 5, "limit": 1, "ref": "HEAD~2"})).await[0]["subject"], "Old 4");
 }
 
 /// `since` without `ref` used to answer with nothing at all.

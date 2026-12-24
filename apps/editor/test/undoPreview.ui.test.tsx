@@ -32,6 +32,8 @@ const HINT = { id: "uw_1", path: "util.ts", writtenHash: textHash(WRITTEN) };
 let root: HTMLDivElement;
 let disk: Record<string, string>;
 let stored: Record<string, unknown>;
+/** What opening writes (the tabs, the place in the file, a while after) is written. */
+const settled = async () => { for (let was = "", now = "…"; now !== was; now = JSON.stringify(writes())) { was = now; await act(async () => { await new Promise((r) => setTimeout(r, 1_600)); }); } };
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const keep = (...ids: string[]) => {
   stored[undoKey("ws-a")] = { v: 1, kept: ids.map((id) => ({ id, path: "util.ts", before: BEFORE, writtenHash: textHash(WRITTEN), at: Date.now() - 30_000 })) };
@@ -68,7 +70,7 @@ const writes = () => ({ fs: mocks.write.mock.calls.length, set: kv.set.mock.call
 
 it("draws what Undo would put back from the copy the Editor keeps, and changes nothing", async () => {
   keep("uw_1");
-  await start();
+  await start(); await settled();
   const before = writes();
   const drawn = await ask(UNDO_ACTION, HINT);
   expect(drawn?.label).toBe("“util.ts” would go back as it was before the write: 1 line added, 1 taken away");

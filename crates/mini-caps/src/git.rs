@@ -47,6 +47,8 @@ const MAX_LOG: u64 = 500;
 /// Most commits `log` skips (paging), and the longest `search` / `author` text.
 const MAX_SKIP: u64 = 1_000_000;
 const MAX_SEARCH: usize = 200;
+/// How many of a file's newest commits a search that follows it through renames looks at.
+const MAX_FOLLOWED: u64 = 10_000;
 /// Untracked files larger than this are listed without line counts or a synthesized patch.
 const UNTRACKED_TEXT_MAX: u64 = 256 * 1024;
 /// Where `worktreeAdd` puts a worktree when no `path` is given, relative to the repository's top level.
@@ -688,6 +690,12 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
     if args.get("to").is_some_and(|v| !v.is_null()) || args.get("commit").is_some_and(|v| !v.is_null()) {
         return history::op_diff_commits(repo, args, base, staged);
     }
+    // From where the work here and on `base` parted, which leaves out what only `base` has got since.
+    let base = match base {
+        Some(b) if opt_bool(args, "mergeBase").unwrap_or(false) => Some(history::merge_base(repo, &need_commit(repo, &b)?, &need_commit(repo, "HEAD")?)?),
+        None if opt_bool(args, "mergeBase").unwrap_or(false) => return Err(MiniError::invalid("`mergeBase` goes with `base`")),
+        b => b,
+    };
     let context = opt_u64(args, "context")?.unwrap_or(3).min(50);
     let mut paths = pathspecs(repo, args)?;
     if paths.len() == 1 {
@@ -701,12 +709,12 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
     if let Some(b) = &base { common.push(b.clone()); }
     let tail = |mut v: Vec<String>| { v.push(s("--")); v.extend(paths.iter().cloned()); v };
     let mut numstat = common.clone();
-    numstat.extend([s("--numstat"), s("-z")]);
+    numstat.extend([s("--raw"), s("--numstat"), s("-z")]);
     let ns = git_ok(&repo.top, &tail(numstat))?;
     let mut patch_args = common;
     patch_args.push(format!("-U{context}"));
     let patch = if opt_bool(args, "stat").unwrap_or(false) { None } else { Some(git_ok(&repo.top, &tail(patch_args))?) };
-    let mut files = parse_numstat(&ns.stdout);
+    let mut files = history::parse_commit_files(&ns.stdout);
     let mut text = patch.as_ref().map(|p| p.stdout.clone()).unwrap_or_default();
     let mut truncated = patch.as_ref().is_some_and(|p| p.truncated);
     // Untracked files are part of "what changed in the work tree" (not of a staged diff).
@@ -721,7 +729,7 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
             files.push(json!({
                 "path": p, "oldPath": Value::Null,
                 "additions": text_body.as_deref().map(line_count).unwrap_or(0),
-                "deletions": 0, "binary": text_body.is_none(), "untracked": true,
+                "deletions": 0, "binary": text_body.is_none(), "untracked": true, "status": "added",
             }));
             if let Some(t) = text_body {
                 if text.len() + t.len() < MAX_OUTPUT && patch.is_some() { text.push_str(&new_file_patch(p, &t)); } else if patch.is_some() { truncated = true; }
@@ -1164,14 +1172,23 @@ fn op_log(repo: &Repo, args: &Value) -> MiniResult<Value> {
     if follow && paths.len() != 1 {
         return Err(MiniError::invalid("`follow` needs exactly one path"));
     }
-    let mut a = vec![s("log"), format!("-n{limit}"), s("--no-show-signature")];
-    if skip > 0 { a.push(format!("--skip={skip}")); }
-    let (search, author) = (search_arg(args, "search")?, search_arg(args, "author")?);
-    if search.is_some() || author.is_some() { a.extend([s("--fixed-strings"), s("--regexp-ignore-case")]); }
-    if let Some(q) = search { a.push(format!("--grep={q}")); }
-    if let Some(q) = author { a.push(format!("--author={q}")); }
+    // Which commits are wanted, by their words and people.
+    let mut wanted: Vec<String> = Vec::new();
+    if let Some(q) = search_arg(args, "search")? { wanted.push(format!("--grep={q}")); }
+    if let Some(q) = search_arg(args, "author")? { wanted.push(format!("--author={q}")); }
+    if !wanted.is_empty() { wanted.extend([s("--fixed-strings"), s("--regexp-ignore-case")]); }
+    // git learns of a rename only from a commit it shows, so a followed file's pages and searches are counted here.
+    let pick = follow && (skip > 0 || !wanted.is_empty());
+    let mut a = vec![s("log"), s("--no-show-signature")];
+    if pick {
+        a.push(format!("-n{}", if wanted.is_empty() { skip + limit } else { MAX_FOLLOWED }));
+    } else {
+        a.push(format!("-n{limit}"));
+        if skip > 0 { a.push(format!("--skip={skip}")); }
+        a.extend(wanted.iter().cloned());
+    }
     if follow {
-        a.extend([s("--follow"), s("-M"), s("--name-status"), s("-z"), format!("--format={}", history::FOLLOW_FORMAT)]);
+        a.extend([s("--follow"), s("-M"), s("--name-status"), s("-z"), format!("--format={}", if pick { history::FOLLOW_IDS } else { history::FOLLOW_FORMAT })]);
     } else {
         a.push(format!("--format={LOG_FORMAT}"));
     }
@@ -1191,7 +1208,11 @@ fn op_log(repo: &Repo, args: &Value) -> MiniResult<Value> {
     if out.code != Some(0) {
         return Err(git_failed(&out));
     }
-    Ok(json!({ "commits": if follow { history::parse_follow_log(&out.stdout, &paths[0]) } else { parse_log(&out.stdout) } }))
+    let commits = if !follow { parse_log(&out.stdout) } else {
+        let all = history::parse_follow_log(&out.stdout, &paths[0]);
+        if pick { history::pick_followed(repo, all, wanted, skip as usize, limit as usize)? } else { all }
+    };
+    Ok(json!({ "commits": commits }))
 }
 
 impl Capability for GitCap {

@@ -1,0 +1,148 @@
+/* See how a file got here (Labs, history/): the card about a line, and the pages, which stand over the file and its tabs and leave
+   the status bar in sight, as Changes does. */
+.ed .col:has(> .ed-hist) { position: relative; }
+.ed .ed-hist { position: absolute; inset: 0 0 calc(26px * var(--text-scale) + var(--bw)); z-index: 4; /* style-ok: over the file and its tabs, under the Editor's own panels */ background: var(--ground-solid); outline: none; font-size: var(--fs-sm); color: var(--ink2); }
+.ed .hi-layer { position: absolute; inset: 0; }
+.ed .hi-layer[hidden] { display: none; }
+.ed .hi-page { height: 100%; display: flex; flex-direction: column; min-height: 0; outline: none; }
+.ed .hi-head { flex: none; display: flex; align-items: center; gap: var(--sp-15); min-height: max(36px, var(--hit)); box-sizing: border-box; padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
+.ed .hi-head:has(> .ib:first-child) { padding-left: var(--sp-1); }
+.ed .hi-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.ed .hi-head .grow, .ed .hi-bar .grow { flex: 1; }
+.ed .hi-head .btn { flex: none; }
+.ed .hi-middle { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--sp-4); overflow: auto; text-align: center; }
+.ed .hi-middle .mini-empty { max-width: 380px; }
+.ed .hi-quiet { margin: 0; color: var(--muted); }
+.ed .hi-told { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ed .hi-sides { flex: 1; min-height: 0; display: flex; }
+.ed :is(.hi-list-side, .hi-read) { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ed .ed-hist.wide .hi-list-side { flex: 0 0 clamp(260px, 36%, 360px); border-right: 1px solid var(--hair); }
+/* Nothing to read beside it: one calm page. */
+.ed .ed-hist.wide .hi-sides:not(:has(.hi-read)) .hi-list-side:not(:has(.hi-list)) { flex: 1; border: 0; }
+
+/* The list of commits */
+.ed .hi-find { flex: none; display: flex; align-items: center; gap: var(--sp-15); min-height: max(34px, var(--hit-sm)); padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--muted); }
+.ed .hi-find > svg { flex: none; }
+.ed .hi-find input { flex: 1; min-width: 0; height: 28px; border: 0; padding: 0; background: none; color: var(--ink); font: inherit; outline: none; }
+.ed .hi-find:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .hi-find input::placeholder { color: var(--muted); }
+.ed .hi-line { flex: none; margin: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: max(34px, var(--hit-sm)); padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--ink); font-variant-numeric: tabular-nums; }
+.ed .hi-list { flex: 1; min-height: 72px; overflow: auto; padding: var(--sp-1) var(--sp-15) var(--sp-2); outline: none; }
+.ed .hi-day { padding: var(--sp-25) var(--sp-15) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.ed .hi-day:first-child { padding-top: var(--sp-1); }
+.ed .hi-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: center; padding: var(--sp-1) var(--sp-15); border-radius: var(--c-row-r, var(--r-sm)); cursor: default; content-visibility: auto; contain-intrinsic-size: auto calc(42px * var(--text-scale)); }
+.ed .hi-row > .hi-init { grid-row: 1 / 3; }
+.ed .hi-row-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); line-height: 1.45; }
+.ed .hi-row-w { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ed .hi-row-s { grid-column: 2 / 4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; }
+.ed :is(.hi-row, .hi-file):hover { background: var(--c-row-hov-c, var(--hover)); }
+.ed :is(.hi-row, .hi-file)[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.ed .hi-list:focus-visible [aria-selected="true"], .ed .hi-find:focus-within ~ .hi-list [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .hi-end { margin: 0; padding: var(--sp-25) var(--sp-15) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; list-style: none; }
+:is(.ed, .hi-card) .hi-init { flex: none; display: inline-flex; align-items: center; justify-content: center; width: calc(20px * var(--text-scale)); height: calc(20px * var(--text-scale)); border-radius: var(--r-round); background: var(--fill2); color: var(--ink2); font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: 1; }
+
+/* Who, when and which */
+.hi-meta { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.hi-by { color: var(--ink); overflow-wrap: anywhere; }
+.hi-id { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 20px; border: 0; padding: 0 var(--sp-1); border-radius: var(--r-xs); background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.hi-id:hover { background: var(--hover); color: var(--ink); }
+.hi-id:focus-visible, .hi-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.hi-hash { font-family: var(--mono); font-size: var(--fs-meta); }
+.hi-exact { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; }
+.hi-link { border: 0; padding: 0; background: none; color: var(--link); font-family: var(--mono); font-size: inherit; border-radius: var(--r-xs); cursor: pointer; }
+.hi-link:hover { text-decoration: underline; }
+.hi-body { max-height: 160px; overflow: auto; color: var(--ink2); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.hi-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+
+/* Reading */
+.ed .hi-about { flex: none; display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-15); }
+.ed .ed-hist:not(.wide) .hi-about { padding-left: var(--sp-1); }
+.ed .hi-about-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ed .hi-about .btn { flex: none; }
+.ed .hi-subject { font-weight: var(--fw-semibold); font-size: var(--fs-body); color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ed .hi-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-25); min-height: max(36px, var(--hit)); box-sizing: border-box; padding: var(--sp-1) var(--sp-3) var(--sp-15); border-bottom: 1px solid var(--hair); }
+.ed .hi-bar > .btn { margin-left: auto; }
+.ed .hi-bar.file { padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); }
+.ed .ed-hist:not(.wide) .hi-bar.file { padding-left: var(--sp-1); }
+.ed .hi-n { flex: none; display: inline-flex; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.ed .hi-n .add { color: var(--ok-ink); }
+.ed .hi-n .del { color: var(--danger-ink); }
+.ed .hi-body-pane { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; outline: none; position: relative; /* always there: an outline goes under the line numbers, which stay in place while a long line scrolls */ border: 2px solid transparent; }
+.ed .hi-body-pane:focus-visible { border-color: var(--focus-ring); }
+.ed .hi-body-pane > .diff { flex: 1 0 auto; }
+.ed .hi-body-pane.text { overflow: hidden; --ed-surface: var(--ground-solid); }
+.ed .hi-text { position: absolute; inset: 0; }
+.ed .hi-text > .cm-editor { height: 100%; }
+/* At the edge that stays in sight, however long the lines are. */
+.ed .diff .hi-back { position: sticky; right: var(--sp-2); margin-left: auto; flex: none; align-self: flex-start; min-height: 0; height: 1.5em; padding: 0 var(--sp-15); font-family: var(--sans); font-size: var(--fs-meta); }
+
+/* A commit */
+.ed .hi-commit { flex: none; max-height: 45%; overflow: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); }
+.ed .hi-list-side > .hi-commit { border-bottom: 1px solid var(--hair); }
+.ed .hi-commit h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
+.ed .hi-commit .hi-body { max-height: none; }
+.ed .hi-refs { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); font-size: var(--fs-meta); }
+.ed .hi-refs > span { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--ink2); overflow-wrap: anywhere; }
+
+/* Compare: the two points, and the list to pick one from (in a portal, so not under .ed) */
+.ed .hi-ends { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); min-height: max(40px, var(--hit)); box-sizing: border-box; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); }
+.ed .hi-ends-two { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; color: var(--muted); }
+.ed .hi-ends-two > svg { flex: none; }
+.ed .hi-end-b { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 32ch; min-height: max(26px, var(--hit-sm)); border: 0; padding: 0 var(--sp-2); border-radius: var(--r-sm); background: var(--fill2); color: var(--ink); font: inherit; cursor: pointer; }
+.ed .hi-end-b:hover { background: var(--press); }
+.ed .hi-end-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ed .hi-end-b > svg { flex: none; color: var(--muted); }
+.ed .hi-end-b .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .hi-end-b .hi-hash { flex: none; color: var(--muted); }
+.ed .hi-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--ink2); }
+.hi-points { display: flex; flex-direction: column; font-size: var(--fs-sm); }
+.hi-points-in { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-2); min-height: max(32px, var(--hit-sm)); border-bottom: 1px solid var(--hair); color: var(--muted); }
+.hi-points-in > svg { flex: none; }
+.hi-points-in input { flex: 1; min-width: 0; height: 28px; border: 0; padding: 0; background: none; color: var(--ink); font: inherit; outline: none; }
+.hi-points-in input::placeholder { color: var(--muted); }
+.hi-points-list { max-height: min(320px, 50vh); overflow: auto; padding-top: var(--sp-1); }
+.hi-points-list .hi-day { padding: var(--sp-2) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+.hi-points-list .hi-end { margin: 0; padding: var(--sp-2); color: var(--muted); }
+.hi-point { display: flex; align-items: center; gap: var(--sp-15); min-height: max(28px, var(--hit-sm)); padding: 0 var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); color: var(--ink); cursor: default; }
+.hi-point[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.hi-point > svg { flex: none; color: var(--muted); }
+.hi-point .n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hi-point .d { flex: 1 1000 0; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--muted); font-size: var(--fs-meta); }
+
+.ed .hi-sum { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-3) var(--sp-05); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed .hi-file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--sp-15); width: 100%; box-sizing: border-box; min-height: calc(28px * var(--text-scale)); border: 0; padding: 0 var(--sp-15); border-radius: var(--c-row-r, var(--r-sm)); background: none; color: var(--ink); font: inherit; text-align: left; cursor: default; content-visibility: auto; contain-intrinsic-size: auto calc(28px * var(--text-scale)); }
+.ed button.hi-file { cursor: pointer; }
+.ed button.hi-file:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .hi-file > svg { color: var(--muted); }
+.ed .hi-file-n, .ed .hi-path { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; white-space: nowrap; }
+.ed :is(.hi-file-n .n, .hi-path b) { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.ed :is(.hi-file-n .d, .hi-path .d) { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); }
+.ed .hi-file.gone .n { text-decoration: line-through; }
+.ed .hi-kind { color: var(--muted); font-size: var(--fs-meta); }
+.ed .hi-kind:empty { display: none; }
+.ed .hi-path { flex: 1 1 8ch; }
+.ed .hi-path b { font-weight: var(--fw-medium); color: var(--ink); }
+.ed .hi-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
+.ed .ed-hist:not(.wide) .hi-acts { flex: 1 0 100%; justify-content: flex-end; }
+.ed .hi-glance { flex: 1; min-height: 0; overflow: auto; }
+.ed .hi-glance-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); padding-right: var(--sp-3); border-bottom: 1px solid var(--hair); }
+.ed .hi-glance-head .hi-commit { flex: 1; min-width: 0; max-height: none; }
+.ed .hi-glance-head .btn { flex: none; margin-top: var(--sp-2); }
+.ed .hi-files { margin: 0; padding: 0 var(--sp-15) var(--sp-3); list-style: none; }
+
+/* The card (in a portal, so not under .ed). Solid: the code behind it would show through the code on it. */
+.mini-menu:has(> * > .hi-card) { background: var(--c-pop-c, var(--sheet)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.hi-card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) var(--sp-2); font-size: var(--fs-sm); }
+.hi-card-head { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.hi-card .hi-card-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; outline: none; }
+.hi-card .hi-body { max-height: 130px; }
+.hi-says, .hi-lead { margin: 0; color: var(--ink2); line-height: 1.45; }
+.hi-lead { margin-top: var(--sp-1); color: var(--muted); }
+.hi-says:has(> :first-child:not(:only-child)) { display: flex; align-items: center; gap: var(--sp-15); }
+.hi-card pre { margin: 0; padding: var(--sp-15) var(--sp-2); max-height: 170px; overflow: auto; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.hi-card pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.hi-card-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); margin-top: var(--sp-1); }
+.hi-card-acts > :first-child { margin-right: auto; }
+.hi-card-foot { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.hi-card-foot { color: var(--muted); }
+@media (forced-colors: active) { .ed :is(.hi-row, .hi-file)[aria-selected="true"], .hi-point[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }

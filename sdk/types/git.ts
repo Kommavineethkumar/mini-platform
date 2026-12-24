@@ -31,6 +31,8 @@ export interface GitDiffFile {
   deletions: number;
   binary: boolean;
   untracked?: boolean;
+  /** What happened to it. Absent from an older Mini. */
+  status?: "added" | "modified" | "deleted" | "renamed" | "copied" | "type";
 }
 
 export interface GitHunkOptions { repo?: string; path: string; hunkHeader: string; patchHash: string }
@@ -44,7 +46,7 @@ export interface GitDiff {
   additions: number;
   deletions: number;
   staged: boolean;
-  /** What it is compared with. For a `commit`, its first parent's id, or `null` for a first commit. */
+  /** What it is compared with. With `mergeBase`, the id of the commit where the two parted. For a `commit`, its first parent's id, or `null` for a first commit. */
   base: string | null;
   /** The newer side, when `to` was asked for. */
   to?: string;
@@ -58,6 +60,11 @@ export interface GitDiffOptions {
   base?: string;
   /** Compare `base` with this revision instead of with the work tree. */
   to?: string;
+  /**
+   * Compare from where `base` and the other side parted, their newest common commit, which leaves out what only `base` has
+   * got since. The answer's `base` is that commit's id. `no_common_commit` when there is none.
+   */
+  mergeBase?: boolean;
   /** What one commit changed, against its first parent. Use it alone, without `base` or `to`. */
   commit?: string;
   paths?: string[];
@@ -117,7 +124,7 @@ export interface GitLogOptions {
   ref?: string;
   since?: string;
   paths?: string[];
-  /** Keep following the file through renames; needs exactly one path. */
+  /** Keep following the file through renames; needs exactly one path. With `search` or `author`, its newest 10,000 commits are looked through. */
   follow?: boolean;
   /** Only commits whose message holds this text, in any case. Text, not a pattern. */
   search?: string;
@@ -308,7 +315,7 @@ export type GitErrorReason =
   // not_found
   | "not_a_repository" | "no_such_revision" | "no_such_branch" | "no_such_remote" | "no_such_stash"
   // conflict
-  | "would_overwrite" | "in_progress" | "unresolved" | "branch_exists" | "in_other_worktree" | "commits_not_on_branch" | "no_commits"
+  | "would_overwrite" | "in_progress" | "unresolved" | "no_common_commit" | "branch_exists" | "in_other_worktree" | "commits_not_on_branch" | "no_commits"
   | "detached" | "no_upstream" | "upstream_gone" | "diverged" | "no_remote" | "which_remote" | "behind" | "refused_by_remote"
   | "not_conflicted" | "markers_left" | "nothing_in_progress" | "nothing_to_commit" | "unsupported"
   // upstream_error

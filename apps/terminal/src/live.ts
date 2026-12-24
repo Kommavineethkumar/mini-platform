@@ -27,6 +27,7 @@ import { lastLines } from "./sessions";
 import { xtermOptions, type OsKind, type TermSettings } from "./settings";
 import type { Rect } from "./layout";
 import { AskPill, pillPlace } from "./askPill";
+import { maybeCommits } from "./commitLinks";
 import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type FileLink } from "./shellint";
 import { findColors, schemeIsDark, schemeTheme, type SchemeId } from "./theme";
 import type { CloseReason, PtyLink } from "./ptylink";
@@ -83,6 +84,9 @@ export interface LiveHooks {
   onBell?(id: string): void;
   /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
   onFileLink?(link: FileLink, cwd: string, id: string): void;
+  /** Labs, Open a commit from Terminal: whether an id is a commit of the repository `cwd` is in (its whole id), and one was pressed. */
+  commitOf?(commit: string, cwd: string, id: string): Promise<string | null>;
+  onCommitLink?(sha: string, cwd: string, id: string): void;
   /** Labs, Drop files to paste paths: something was dropped on this pane. Only names and URLs were read, never a file's contents. */
   onDropped?(drop: Dropped, id: string): void;
   /** Labs, Commands in this session and Errors you can open: a session's command log changed. */
@@ -572,7 +576,22 @@ export class LiveSession {
         })));
       },
     });
-    this.offs.push(() => osc133.dispose(), () => named.dispose(), () => osc7.dispose(), () => title.dispose(), () => bell.dispose(), () => links.dispose());
+    const commits = t.registerLinkProvider({
+      provideLinks: (y, cb) => {
+        const cwd = this.cwd, ids = this.settings.labsCommitLinks && h.commitOf ? maybeCommits(t.buffer.active.getLine(y - 1)?.translateToString(true) ?? "") : [];
+        if (!ids.length) { cb(undefined); return; }
+        void Promise.all(ids.map(async (c) => ({ ...c, sha: await h.commitOf?.(c.id, cwd, this.id) ?? null }))).then((all) => {
+          const real = all.flatMap((c) => (c.sha ? [{ ...c, sha: c.sha }] : []));
+          cb(real.length ? real.map((c) => ({
+            range: { start: { x: c.start + 1, y }, end: { x: c.end, y } },
+            text: c.id,
+            decorations: { pointerCursor: true, underline: true },
+            activate: (e: MouseEvent) => { if (this.o.os === "mac" ? e.metaKey : e.ctrlKey) h.onCommitLink?.(c.sha, cwd, this.id); },
+          })) : undefined);
+        }, () => cb(undefined));
+      },
+    });
+    this.offs.push(() => osc133.dispose(), () => commits.dispose(), () => named.dispose(), () => osc7.dispose(), () => title.dispose(), () => bell.dispose(), () => links.dispose());
   }
 
   /** A red mark in the overview ruler and the left margin at the prompt of the command that just failed. */

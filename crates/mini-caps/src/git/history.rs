@@ -23,6 +23,37 @@ const BINARY_PROBE: usize = 8000;
 /// `log --follow --name-status -z`: seven fields that end in NUL, the first one marked, then the commit's file entry.
 pub(super) const FOLLOW_FORMAT: &str = "%x1e%H%x00%h%x00%an%x00%ae%x00%at%x00%P%x00%s%x00";
 
+/// The same fields with only the id in them, for the commits that are counted or searched first ([`pick_followed`]).
+pub(super) const FOLLOW_IDS: &str = "%x1e%H%x00%x00%x00%x00%x00%x00%x00";
+
+/// Out of all commits of a followed file (`all`, parsed from [`FOLLOW_IDS`]), those `wanted` matches, then one page of them.
+/// git's own `--skip`, `--grep` and `--author` pass over a commit without looking at its files, so with `--follow` a
+/// rename among those is never seen, and the pages after it are of the wrong commits.
+pub(super) fn pick_followed(repo: &Repo, all: Vec<Value>, wanted: Vec<String>, skip: usize, limit: usize) -> MiniResult<Vec<Value>> {
+    let id = |c: &Value| c["sha"].as_str().unwrap_or("").to_string();
+    // These commits and no others, in this order.
+    let just = |ids: Vec<String>, how: Vec<String>, format: &str| -> MiniResult<String> {
+        // Without an id git would answer about the branch.
+        if ids.is_empty() { return Ok(String::new()); }
+        let mut a = vec![s("log"), s("--no-show-signature"), s("--no-walk=unsorted"), s("--stdin"), format!("--format={format}")];
+        a.extend(how);
+        let out = run_git_input(&repo.top, &a, Some(ids.join("\n").into_bytes()))?;
+        if out.code != Some(0) { return Err(git_failed(&out)); }
+        Ok(out.stdout)
+    };
+    let page: Vec<Value> = if wanted.is_empty() { all.into_iter().skip(skip).take(limit).collect() } else {
+        let found = just(all.iter().map(id).collect(), wanted, "%H")?;
+        let found: std::collections::HashSet<&str> = found.lines().collect();
+        all.into_iter().filter(|c| found.contains(id(c).as_str())).skip(skip).take(limit).collect()
+    };
+    let mut full: HashMap<String, Value> = parse_log(&just(page.iter().map(id).collect(), Vec::new(), LOG_FORMAT)?).into_iter().map(|c| (id(&c), c)).collect();
+    Ok(page.into_iter().filter_map(|c| {
+        let mut commit = full.remove(&id(&c))?;
+        for key in ["path", "oldPath"] { if !c[key].is_null() { commit[key] = c[key].clone(); } }
+        Some(commit)
+    }).collect())
+}
+
 /// Parse a followed log, newest first. Each commit also says what the file was called in it (`path`, and `oldPath` where
 /// the commit renamed it), so an older version can be asked for by the name it had.
 pub(super) fn parse_follow_log(out: &str, path: &str) -> Vec<Value> {
@@ -63,7 +94,7 @@ pub(super) fn parse_follow_log(out: &str, path: &str) -> Vec<Value> {
 }
 
 /// Parse `git diff --raw --numstat -z` into the files of a commit: [`parse_numstat`] plus what happened to each.
-fn parse_commit_files(out: &str) -> Vec<Value> {
+pub(super) fn parse_commit_files(out: &str) -> Vec<Value> {
     let mut status: HashMap<String, &'static str> = HashMap::new();
     let mut numstat = Vec::new();
     let mut recs = out.split('\0');
@@ -332,6 +363,16 @@ pub(super) fn op_commit_info(repo: &Repo, args: &Value) -> MiniResult<Value> {
     Ok(v)
 }
 
+/// Where the work on two commits parted: their newest common commit.
+pub(super) fn merge_base(repo: &Repo, a: &str, b: &str) -> MiniResult<String> {
+    let out = run_git(&repo.top, &[s("merge-base"), s(a), s(b)])?;
+    match out.code {
+        Some(0) => Ok(out.stdout.trim().to_string()),
+        Some(1) => Err(MiniError::new(ErrorCode::Conflict, "these two have no commit in common").with_detail(json!({ "reason": "no_common_commit" }))),
+        _ => Err(git_failed(&out)),
+    }
+}
+
 /// `diff` between two revisions (`base` and `to`) or of one `commit` against its first parent. Same shape as the work-tree
 /// diff, plus `to` or `commit`.
 pub(super) fn op_diff_commits(repo: &Repo, args: &Value, base: Option<String>, staged: bool) -> MiniResult<Value> {
@@ -339,8 +380,15 @@ pub(super) fn op_diff_commits(repo: &Repo, args: &Value, base: Option<String>, s
     if staged || opt_bool(args, "includeUntracked").unwrap_or(false) {
         return Err(MiniError::invalid("`staged` and `includeUntracked` are about the work tree, not about commits"));
     }
+    let parted = opt_bool(args, "mergeBase").unwrap_or(false);
+    if parted && commit.is_some() {
+        return Err(MiniError::invalid("`mergeBase` goes with `base`"));
+    }
     let (left, right, base) = match (&base, &to, &commit) {
-        (Some(b), Some(t), None) => (need_commit(repo, b)?, need_commit(repo, t)?, Some(b.clone())),
+        (Some(b), Some(t), None) => {
+            let (l, r) = (need_commit(repo, b)?, need_commit(repo, t)?);
+            if parted { let m = merge_base(repo, &l, &r)?; (m.clone(), r, Some(m)) } else { (l, r, Some(b.clone())) }
+        }
         (None, None, Some(c)) => {
             let sha = need_commit(repo, c)?;
             let (before, parent) = before_commit(repo, &sha)?;
@@ -362,9 +410,9 @@ pub(super) fn op_diff_commits(repo: &Repo, args: &Value, base: Option<String>, s
         if let Some(name) = other { paths.push(s(name)); }
     }
     let with = |extra: &[String]| { let mut v = common.clone(); v.extend_from_slice(extra); v.push(s("--")); v.extend(paths.iter().cloned()); v };
-    let ns = git_ok(&repo.top, &with(&[s("--numstat"), s("-z")]))?;
+    let ns = git_ok(&repo.top, &with(&[s("--raw"), s("--numstat"), s("-z")]))?;
     let patch = if opt_bool(args, "stat").unwrap_or(false) { None } else { Some(git_ok(&repo.top, &with(&[format!("-U{context}")]))?) };
-    let files = parse_numstat(&ns.stdout);
+    let files = parse_commit_files(&ns.stdout);
     let sum = |k: &str| files.iter().map(|f| f[k].as_u64().unwrap_or(0)).sum::<u64>();
     let mut v = json!({
         "additions": sum("additions"), "deletions": sum("deletions"),

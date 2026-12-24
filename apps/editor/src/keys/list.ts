@@ -36,3 +36,8 @@ export const EDIT_KEYS: readonly (readonly [group: string, rows: readonly KeyRow
     { does: "Redo", keys: "Mod+Y", mac: "Mod+Shift+Z" },
   ]],
 ];
+/** Listed while See how a file got here (Labs, ../history) is on. */
+export const HISTORY_KEYS: readonly KeyRow[] = [
+  { does: "How this file, or the lines you selected, got here", keys: "Shift+Alt+H" },
+  { does: "Who changed the line you are on", keys: "Shift+Alt+L" },
+];

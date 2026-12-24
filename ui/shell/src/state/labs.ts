@@ -336,7 +336,7 @@ export type LabId =
   | "plandayhours"
   | "fillhours"
   | "pdfreviewmarks"
-  | "teammarks"
+  | "teammarks" | "filehistory" | "commitlinks" | "pageguide" 
   | "scripts"
   | "runerrors"
   | "codeleftoff"
@@ -2387,6 +2387,13 @@ export const LABS: readonly Lab[] = [
     get where() { return `Editor: F12 on a name; Quick open (${formatShortcut("Mod+P")}), then "@" and a name`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsNames" },
   },
+  {
+    id: "filehistory",
+    name: "See how a file got here",
+    sentence: "In a folder kept in git, faint words after the line you are on say who changed it last, when and why. Press them for the whole message, what the line was before, and the change before that one. History in the status bar lists the file's commits: see what each did, read the file as it was, and bring a version or a few lines back with one Undo. Compare shows what differs between two branches or commits, or one of them and your files now. It only reads git.",
+    get where() { return `Editor: rest on a line, History in the status bar (${formatShortcut("Shift+Alt+H")}), or a commit's id, or "compare main", in Quick open`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsHistory" },
+  },
   // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
   // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.
   {
@@ -3054,6 +3061,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Save the tabs, splits and folders you have open under a name, and open them all again in one press. A saved command is put at the prompt and never run.",
     where: "Terminal, More › Save these tabs as a set-up… and Open a set-up…",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsSetups" },
+  },
+  {
+    id: "commitlinks",
+    name: "Open a commit from Terminal",
+    sentence: "Hold ⌘ or Ctrl and press a commit's id that git printed, in a log, a blame or after a commit, to read that commit in the Editor: its message, its files and what changed in each. Only an id that really is a commit of the folder you are in is a link. It only reads git.",
+    where: "Terminal: hold ⌘ or Ctrl and press a commit's id",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsCommitLinks" },
   },
   {
     id: "sessionnote",

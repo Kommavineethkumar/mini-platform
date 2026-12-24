@@ -1,17 +1,19 @@
 // `show.changes` (CONTRACT § 3.8): another app, such as the Agent after it wrote files, asks for the changes since the last
 // commit with some files first. The person pressed for it, so it also works while the Labs switch is off.
+import { commitIdIn } from "../history/model";
 import { openPath } from "../openPath";
 import { isFullPath } from "@mini/kit/src/workspacePath";
 
 export const MAX_ASKED = 200;
-export interface AskedChanges { paths: string[]; title?: string }
+export interface AskedChanges { paths: string[]; title?: string; /** One commit in place of what changed since the last one, and the folder whose repository it is in. */ commit?: string; folder?: string }
 
-/** The data of `show.changes {paths?, title?}`, from outside: what is not text is dropped. */
+/** The data of `show.changes {paths?, title?, commit?, folder?}`, from outside: what is not text is dropped. */
 export function changesToShow(data: unknown): AskedChanges {
-  const d = data as { paths?: unknown; title?: unknown } | null | undefined;
+  const d = data as { paths?: unknown; title?: unknown; commit?: unknown; folder?: unknown } | null | undefined;
   const paths = Array.isArray(d?.paths) ? d.paths.filter((p): p is string => typeof p === "string" && p.trim().length > 0 && p.length <= 4096).slice(0, MAX_ASKED) : [];
   const title = typeof d?.title === "string" ? d.title.replace(/\s+/g, " ").trim().slice(0, 80) : "";
-  return { paths, ...(title ? { title } : {}) };
+  const commit = typeof d?.commit === "string" ? commitIdIn(d.commit) : null, folder = typeof d?.folder === "string" && d.folder.length <= 4096 ? d.folder.trim() : "";
+  return { paths, ...(title ? { title } : {}), ...(commit ? { commit, ...(folder ? { folder } : {}) } : {}) };
 }
 
 /** `paths` as the workspace folder names them. A deleted file has a name too; one outside the folder has none and is left out. */
