@@ -47,6 +47,9 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Commands in this session | Terminal app setting `labsCommandList` | Terminal, More › Commands in this session, or ⌘⇧O (Ctrl+Shift+O) | Off: checked with a real bash session and unit tests; not yet seen in a running Mini |
 | Errors you can open | Terminal app setting `labsOpenErrors` | Terminal, the button beside the status pill after a command fails | Off: checked on real output from common compilers and test tools; not yet seen in a running Mini |
 | Keep the command in sight | Terminal app setting `labsStickyCommand` | Terminal, scroll back inside long output | Off: its place over the first row needs a look in a running Mini |
+| What changed between two PDFs | Reader app setting `labsCompare` | Reader, More › Compare with another version… | Off: checked in unit tests on made-up and fixture PDFs; not yet seen in a running Mini |
+| Dates, amounts and duties | Reader app setting `labsKeyFacts` | Reader, More › Dates, amounts and duties | Off: works by rules and duties are English only; not yet seen in a running Mini |
+| Terms explained | Reader app setting `labsTerms` | Reader, point at a term, and More › Terms in this PDF | Off: the card's place on a drawn page needs a look in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
