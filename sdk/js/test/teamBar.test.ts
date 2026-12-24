@@ -89,7 +89,8 @@ describe("in the page", () => {
     document.body.innerHTML = '<div id="root"><header data-mini-team></header></div>';
     off = mountTeamBar(fakeTeam().team, document); await tick();
     expect(document.querySelector("[data-mini-team]")?.contains(bar())).toBe(true);
-    document.querySelector("#root")!.innerHTML = '<header data-mini-team></header><p>Redrawn</p>'; await tick(20);
+    document.querySelector("#root")?.replaceChildren(Object.assign(document.createElement("header"), { id: "spot" }));
+    document.querySelector("#spot")?.setAttribute("data-mini-team", ""); await tick(20);
     expect(document.querySelector("[data-mini-team]")?.contains(bar())).toBe(true);
     expect(document.querySelectorAll("[data-mini-team-bar]")).toHaveLength(1);
   });

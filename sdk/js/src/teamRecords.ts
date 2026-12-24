@@ -279,7 +279,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       });
       room.subscribe("access", () => { call(stateSubs); call(tableSubs.get(t) ?? []); });
     }
-    return (rooms = opened);
+    rooms = opened;
+    return opened;
   }
   function closeRooms() {
     const open = rooms;
@@ -374,7 +375,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   const mine = (t: string) => {
     let s = mineStores.get(t);
     if (!s) {
-      mineStores.set(t, (s = opts.mine(t)));
+      s = opts.mine(t);
+      mineStores.set(t, s);
       offs.push(s.subscribe(() => { if (using === "mine") call(tableSubs.get(t) ?? []); }));
     }
     return s;

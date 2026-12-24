@@ -21,7 +21,7 @@ function setup(rows: RecordRow[] = []) {
   };
   const state = { using: "mine" as TeamState["using"] }, say = vi.fn();
   const team = { state: () => state, store: () => store, say } as unknown as TeamRecords;
-  return { page: pageStore(own, team, ["leads"]), kept, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => cb()), use: (u: TeamState["using"]) => { state.using = u; }, refuse: (m: string) => { refuse = m; } };
+  return { page: pageStore(own, team, ["leads"]), kept, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"]) => { state.using = u; }, refuse: (m: string) => { refuse = m; } };
 }
 
 describe("the page's store", () => {

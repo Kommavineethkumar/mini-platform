@@ -11,7 +11,7 @@ const KEY = "k3y9";
 /** A private store as mini.table keeps it on one device. */
 function privateStores(seed: Record<string, RecordRow[]> = {}) {
   const data = new Map(Object.entries(seed).map(([t, rows]) => [t, new Map(rows.map((r) => [r.id, r.value]))]));
-  const of = (t: string) => { let m = data.get(t); if (!m) data.set(t, (m = new Map())); return m; };
+  const of = (t: string) => { const m = data.get(t) ?? new Map(); data.set(t, m); return m; };
   const store = (t: string): RecordStore => ({
     load: async () => [...of(t)].map(([id, value]) => ({ id, value })),
     set: async (id, value) => { if (!self.broken) of(t).set(id, value); },
@@ -27,15 +27,15 @@ function privateStores(seed: Record<string, RecordRow[]> = {}) {
 function office() {
   const rooms = new Map<string, ReturnType<typeof fakePortal>>();
   const people: { host: ReturnType<typeof fakeCollabHost>; id: string }[] = [];
-  const state = { up: true, wait: null as Promise<void> | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: any) => { code: string; current?: unknown } | null) };
+  const state = { up: true, wait: null as Promise<void> | null, removed: new Set<string>(), refuse: null as null | ((room: string, op: unknown) => { code: string; current?: unknown } | null) };
   const roomOf = (path: string) => {
-    const name = decodeURIComponent(path.split("?")[0]!.split("/")[6]!);
+    const name = decodeURIComponent(path.split("?")[0]?.split("/")[6] ?? "");
     let r = rooms.get(name);
     if (!r) { r = fakePortal(); rooms.set(name, r); }
     return { name, room: r };
   };
   function person(id: string, role: CollabRole = "member", o: { project?: boolean; mine?: Record<string, RecordRow[]>; kv?: ReturnType<typeof fakeKv> } = {}) {
-    const scope: CollabScope = { ...teamScope(role, { project: o.project ?? false }), self: { id, name: id[0]!.toUpperCase() + id.slice(1) } };
+    const scope: CollabScope = { ...teamScope(role, { project: o.project ?? false }), self: { id, name: id[0]?.toUpperCase() + id.slice(1) } };
     const kv = o.kv ?? fakeKv(scope.workspaceId);
     const host = fakeCollabHost(scope, {
       kv,
@@ -47,7 +47,7 @@ function office() {
         room.reject = (op) => state.refuse?.(name, op) ?? null;
         if (method === "DELETE") { room.drop(); announce(name, { deleted: true, head: 0, roomGeneration: room.roomGeneration }); return { ok: true, deleted: true }; }
         const res = await room.request(method, path, body);
-        if (method === "POST" && path.includes("/ops")) announce(name, { head: room.head, roomGeneration: room.roomGeneration, session: (body as any).session });
+        if (method === "POST" && path.includes("/ops")) announce(name, { head: room.head, roomGeneration: room.roomGeneration, session: (body as { session?: string }).session });
         return res;
       },
     });
@@ -134,7 +134,7 @@ describe("off until someone turns it on", () => {
     const t = await sam.open();
     await expect(t.share({ copy: true })).rejects.toThrow();
     expect(t.state()).toMatchObject({ shared: false, using: "mine" });
-    expect(Object.values(o.room("t-deals")!.entries).filter((e: any) => !e.tomb)).toEqual([]);
+    expect(Object.values(o.room("t-deals")?.entries ?? {}).filter((e) => !(e as { tomb?: boolean }).tomb)).toEqual([]);
   });
 });
 
@@ -152,7 +152,7 @@ describe("each person chooses", () => {
     expect(kim.state()).toMatchObject({ shared: true, using: "mine", undecided: true, sharedBy: "Sam" });
     expect(await rowsOf(kim)).toMatchObject([{ id: "k", value: { name: "Kim only" } }]);
     await kim.store("deals").set("k2", { name: "Still private" });
-    expect(JSON.stringify(o.room("t-deals")!.entries)).not.toContain("private");
+    expect(JSON.stringify(o.room("t-deals")?.entries)).not.toContain("private");
 
     await kim.join();
     expect(kim.state()).toMatchObject({ using: "team", undecided: false });
@@ -205,23 +205,23 @@ describe("working together", () => {
     expect(kim.store("deals").readOnly).toBe(true);
     expect(kim.state().readOnly).toBe(true);
     expect(await rowsOf(kim)).toHaveLength(1);
-    const before = o.room("t-deals")!.opsPosted().length;
+    const before = o.room("t-deals")?.opsPosted().length;
     await expect(kim.store("deals").set("a", { name: "Changed" })).rejects.toThrow("You can look at these records but not change them.");
     await expect(kim.store("deals").remove("a")).rejects.toThrow("You can look at these records but not change them.");
-    expect(o.room("t-deals")!.opsPosted()).toHaveLength(before);
+    expect(o.room("t-deals")?.opsPosted()).toHaveLength(before);
   });
 
   it("an edit goes out with what it started from, so the Portal can merge two people's fields", async () => {
     const { o, sam } = await both();
     await sam.store("deals").set("a", { name: "Acme", stage: "new" });
     await sam.store("deals").set("a", { name: "Acme", stage: "won" }, { name: "Acme", stage: "new" });
-    expect(o.room("t-deals")!.opsPosted().at(-1)).toMatchObject({ id: "a", value: { stage: "won" }, base: { stage: "new" } });
+    expect(o.room("t-deals")?.opsPosted().at(-1)).toMatchObject({ id: "a", value: { stage: "won" }, base: { stage: "new" } });
   });
 
   it("when someone changed the same thing first, the person is told and theirs is kept", async () => {
     const { o, sam } = await both();
     await sam.store("deals").set("a", { stage: "new" });
-    const theirs = o.room("t-deals")!.set("a", { stage: "lost" });
+    const theirs = o.room("t-deals")?.set("a", { stage: "lost" });
     o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code: "conflict", current: theirs } : null);
     await expect(sam.store("deals").set("a", { stage: "won" }, { stage: "new" })).rejects.toThrow(/changed this first/);
     expect(sam.state().notice).toMatch(/changed this first/);
@@ -241,11 +241,11 @@ describe("working together", () => {
     expect(await rowsOf(again)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
     await again.store("deals").set("b", { name: "Written offline" });
     expect(await rowsOf(again)).toHaveLength(2);
-    expect(o.room("t-deals")!.entries.b).toBeUndefined();
+    expect(o.room("t-deals")?.entries.b).toBeUndefined();
     o.state.up = true;
     kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
     await tick(900);
-    expect(o.room("t-deals")!.entries.b.value).toEqual({ name: "Written offline" });
+    expect(o.room("t-deals")?.entries.b.value).toEqual({ name: "Written offline" });
     expect(again.state().offline).toBe(false);
   });
 
@@ -271,7 +271,7 @@ describe("working together", () => {
     await sam.store("deals").set("a", { name: "From a project" });
     await settle();
     expect(await rowsOf(kim)).toMatchObject([{ id: "a", value: { name: "From a project" } }]);
-    expect(o.room("t-deals")!.calls.every((c) => c.path.startsWith("/api/v1/collab/workspace/ws_1/"))).toBe(true);
+    expect(o.room("t-deals")?.calls.every((c) => c.path.startsWith("/api/v1/collab/workspace/ws_1/"))).toBe(true);
   });
 
   it("someone removed finds out from their own change too, with no word from the Portal", async () => {
@@ -336,7 +336,7 @@ describe("turning it off", () => {
     for (const t of [sam, kim]) expect(t.state()).toMatchObject({ shared: false, using: "mine" });
     expect(await rowsOf(kim)).toEqual([]);
     expect(kimP.kv.keys("collab/v1/t/").filter((k) => /\/e\//.test(k) && k.includes("t-deals"))).toEqual([]);
-    expect(o.room("t-deals")!.entries.a.value).toEqual({ name: "Acme" });
+    expect(o.room("t-deals")?.entries.a.value).toEqual({ name: "Acme" });
     // Turning it on again brings them back, and asks everyone again.
     await sam.share({ copy: false });
     await settle();
@@ -355,7 +355,7 @@ describe("turning it off", () => {
     const { o, sam, samP } = await started();
     samP.mine.broken = true;
     await expect(sam.stop({ keepCopy: true })).rejects.toThrow(/copy could not be saved/);
-    expect(o.room("sharing")!.entries.sharing.value.on).toBe(true);
+    expect(o.room("sharing")?.entries.sharing.value.on).toBe(true);
     expect(sam.state()).toMatchObject({ shared: true, using: "team" });
   });
 
@@ -368,7 +368,7 @@ describe("turning it off", () => {
     expect(boss.state()).toMatchObject({ canStop: true, canDelete: true });
     await boss.stop({ remove: true });
     await settle();
-    expect(o.room("t-deals")!.entries).toEqual({});
+    expect(o.room("t-deals")?.entries).toEqual({});
     expect(sam.state()).toMatchObject({ shared: false, using: "mine" });
   });
 });

@@ -58,7 +58,7 @@ export function pageHost(bridge: PageBridge): CollabHost {
     onLocal(cb) { localSubs.add(cb); return () => { localSubs.delete(cb); }; },
     hostEvent(type, cb) {
       let subs = eventSubs.get(type);
-      if (!subs) { eventSubs.set(type, (subs = new Set())); if (EVENTS.includes(type)) bridge.post("events.sub", { types: EVENTS }); }
+      if (!subs) { subs = new Set(); eventSubs.set(type, subs); if (EVENTS.includes(type)) bridge.post("events.sub", { types: EVENTS }); }
       subs.add(cb);
       return () => { subs.delete(cb); };
     },
@@ -78,7 +78,7 @@ export interface PageStore {
 
 const isRow = (r: unknown): r is PageRecord => isRecord(r) && typeof r.id === "string" && r.id !== "";
 /** The id names the row and the time belongs to the change, so neither is part of what two people edit. */
-const valueOf = ({ id: _id, updatedAt: _at, ...value }: PageRecord): RecordValue => value;
+const valueOf = ({ id: _id, updatedAt: _time, ...value }: PageRecord): RecordValue => value;
 
 /** The app's own store as the private side of the shared one. */
 function privateSide(own: PageStore, table: string): RecordStore {
@@ -99,7 +99,7 @@ function privateSide(own: PageStore, table: string): RecordStore {
 export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[]): PageStore {
   /** What the page was last given of each shared record: what an edit started from. */
   const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
-  const seen = (t: string) => { let m = given.get(t); if (!m) given.set(t, (m = new Map())); return m; };
+  const seen = (t: string) => { const m = given.get(t) ?? new Map<string, RecordValue>(); given.set(t, m); return m; };
   const shared = () => team.state().using === "team";
   let tell: Parameters<PageStore["watch"]>[0] = () => {};
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
@@ -140,7 +140,7 @@ const OPEN_WAIT_MS = 2500;
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; doc?: Document }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>();
-  const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { let s = mine.get(t); if (!s) mine.set(t, (s = privateSide(o.store, t))); return s; } });
+  const team = await openTeamRecords(pageHost(bridge), { key: o.key, tables: o.tables, mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t); mine.set(t, s); return s; } });
   const store = pageStore(o.store, team, o.tables);
   mountTeamBar(team, o.doc ?? document);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
