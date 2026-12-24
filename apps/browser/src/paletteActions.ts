@@ -44,8 +44,19 @@ type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
 const refuse = (text: string) => new MiniApiError("conflict", text);
 
-/** One command bar action. Failures are plain sentences the shell shows as they are. */
-export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<{ ok: boolean } | { muted: boolean } | { readOnly: boolean }> {
+type Done = { ok: boolean } | { muted: boolean } | { readOnly: boolean };
+
+/**
+ * One command bar action. Failures are plain sentences the shell shows as they are. When it worked there is nothing for the shell to
+ * add: each of these opens what it names, moves to it, or says in its own message how it went ("Reopened 3 tabs."). The empty
+ * `message` tells the shell so; without it the command bar said "Point out selected words to the team: done." over a dialog
+ * where nothing had been sent yet.
+ */
+export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<Done & { message: "" }> {
+  return { ...(await run(id, ctx)), message: "" };
+}
+
+async function run(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<Done> {
   // Only the person at the command bar. Stricter than `openAction` on purpose: these close tabs and change site rules, so an
   // assistant, another app, an outside caller or the system is refused, and so is any call that belongs to a task.
   // A call with no context at all is the person (a direct call from the view itself).

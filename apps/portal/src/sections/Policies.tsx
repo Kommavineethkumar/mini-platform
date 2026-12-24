@@ -359,7 +359,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
           ))}
         </Rows>
       )}
-      {error && <div class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
       {editing !== null && !disabled && <RuleDialog key={editing} rule={rules[editing]} others={rules.filter((_, i) => i !== editing).map((r) => r.action)} onClose={() => setEditing(null)} onSave={save} />}
     </div>
   );

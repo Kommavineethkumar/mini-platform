@@ -1,3 +1,4 @@
+import "./state/regionStart"; // first: what is written with no locale named follows where the person is
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { handleNativePageFocus } from "./state/menusCore";
 import { receiveLiveCardClosed } from "./state/floatClosed";

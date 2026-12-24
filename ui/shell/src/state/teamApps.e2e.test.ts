@@ -45,7 +45,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("somebody without an app the team works 
     await ben.call("DELETE", `/apps/${BOARD}?scope=user`);
 
     const hers = await be(t.of("Asha"));
-    expect(await keepQuietly(hers, { appId: BOARD, viewId: "main", key: "task/t1", title: "Launch plan" })).toBe(true);
+    expect(await keepQuietly(hers, { appId: BOARD, viewId: "main", key: "task/t1", title: "Launch plan" })).toBe("put");
     lookTeamApps(); await loadShelf(hers); lookTeamApps();
     expect(appsOffered.value).toEqual([]);
 

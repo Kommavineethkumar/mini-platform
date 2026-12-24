@@ -5,524 +5,641 @@
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
 import * as MINI from "@mini/types/appIds";
-import { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labFileDrag, labPieces, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labProjectDesk, labProjectEvents, labPagesAcross, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labOpenLinks, labKeepWidget, labAcrossDay, labKeptOnHome } from "./labSignals";
+import {
+  // sorted:begin
+  labA11yPreview,
+  labAcrossDay,
+  labAddonPerf,
+  labAgentIds,
+  labAttention,
+  labBackdrop,
+  labBar,
+  labBarAnswers,
+  labBaton,
+  labCables,
+  labCairn,
+  labChromeOnDemand,
+  labCircleIt,
+  labClosedTabs,
+  labCommons,
+  labCopyCall,
+  labCueSheet,
+  labCustoms,
+  labDashWrite,
+  labDeskHour,
+  labDeskTab,
+  labDoor,
+  labDrift,
+  labEngineSites,
+  labFifteen,
+  labFileDrag,
+  labFledge,
+  labFocusDim,
+  labFork,
+  labGlance,
+  labGlide,
+  labGravity,
+  labGrow,
+  labHyper,
+  labIntentTile,
+  labIslandControls,
+  labJournal,
+  labKeepWidget,
+  labKeptOnHome,
+  labKin,
+  labKind,
+  labLanes,
+  labLeash,
+  labLibBlocked,
+  labLibRollBack,
+  labMakeApp,
+  labMaterials,
+  labMise,
+  labMolt,
+  labMoving,
+  labNextThing,
+  labOpenLinks,
+  labOtherSchedules,
+  labPagesAcross,
+  labPair,
+  labPaper,
+  labPhoneShell,
+  labPhoneToday,
+  labPieces,
+  labPoint,
+  labPointLive,
+  labPointerTail,
+  labPremended,
+  labProjectDesk,
+  labProjectEvents,
+  labProjects,
+  labQuiet,
+  labRecall,
+  labRecdo,
+  labReceipt,
+  labReel,
+  labRehearse,
+  labRemoteHand,
+  labRim,
+  labRunCard,
+  labSayIt,
+  labSayLand,
+  labSeams,
+  labSeasons,
+  labSendPlace,
+  labSiteCards,
+  labSitesWait,
+  labStreet,
+  labSurface,
+  labTabCards,
+  labTabletRooms,
+  labTalkpoint,
+  labTape,
+  labTide,
+  labTideLine,
+  labTideSnooze,
+  labTilt,
+  labTouch,
+  labTypedFields,
+  labUnfold,
+  labWentTo,
+  labWidgetGlance,
+  labWinPicture,
+  labWipe,
+  labZoomOut,
+  labsKnown,
+  // sorted:end
+} from "./labSignals";
 import { formatShortcut, isApplePlatform, keyClick, keyWord, platformKind, dockName } from "@mini/kit";
 import { api } from "../api/client";
 import type { LabGuestApp, LabPart } from "./labPlaces";
 import { hyperKeys, osOf } from "./shortcutsModel";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-// One id to a line, so that two labs added at the same time merge without a clash.
+// One id to a line and in order, so that two labs added at the same time merge without a clash (tools/sorted-lines.mjs).
 export type LabId =
-  | "hourtargets"
-  | "stain"
-  | "hands"
-  | "kin"
-  | "point"
-  | "paper"
-  | "customs"
-  | "touch"
-  | "bar"
-  | "premended"
-  | "recall"
-  | "seams"
-  | "gravity"
-  | "askwhere"
-  | "replay"
-  | "tide"
-  | "tidesnooze"
-  | "copycall"
-  | "hyper"
-  | "cairn"
-  | "journal"
-  | "pair"
-  | "stream"
-  | "talkpoint"
-  | "receipt"
-  | "mise"
-  | "moving"
-  | "tape"
-  | "shades"
-  | "tagbots"
-  | "crew"
-  | "helperstory"
-  | "annotate"
-  | "wipe"
-  | "review"
-  | "diagram"
-  | "boardtalk"
-  | "flow"
-  | "lantern"
-  | "ports"
-  | "loops"
-  | "tallies"
-  | "sprout"
-  | "turn"
-  | "borrow"
-  | "cursorchat"
-  | "laser"
-  | "edgemarks"
-  | "follow"
-  | "spotlight"
-  | "rollcall"
-  | "framehop"
-  | "mapfaces"
-  | "cheer"
-  | "peek"
-  | "boardtimer"
-  | "measure"
-  | "focusframe"
-  | "dotvote"
-  | "tidyup"
-  | "listnotes"
-  | "outandback"
-  | "speakernotes"
-  | "porthole"
-  | "leash"
-  | "desktop"
-  | "backdrop"
-  | "setuptalk"
+  // sorted:begin
   | "a11ypreview"
-  | "seasons"
-  | "glance"
-  | "glide"
-  | "nocode"
-  | "firstlook"
-  | "tideline"
-  | "agentids"
-  | "reel"
-  | "zoom"
-  | "quiet"
-  | "zoomout"
-  | "rim"
-  | "typeset"
-  | "rehearse"
-  | "doorway"
-  | "doorwaycreative"
-  | "invite"
-  | "lightup"
-  | "catchmeup"
-  | "catchup"
-  | "pins"
-  | "reactions"
-  | "stacks"
-  | "marks"
-  | "round"
-  | "play"
-  | "occasions"
-  | "helper"
-  | "holdmove"
-  | "together"
-  | "lanelife"
-  | "thumbreach"
-  | "pour"
-  | "pourcreative"
-  | "pourbuilder"
-  | "fifteen"
-  | "intenttile"
-  | "policyread"
-  | "kind"
-  | "xray"
-  | "cables"
-  | "nextthing"
-  | "copilot"
-  | "capitalwords"
-  | "river"
-  | "notebook"
-  | "door"
-  | "dashwrite"
-  | "materials"
-  | "focusdim"
-  | "pond"
-  | "lanes"
-  | "deskhour"
-  | "sayit"
-  | "grow"
-  | "floor"
-  | "recdo"
-  | "routineweek"
-  | "rundetail"
-  | "recipefile"
-  | "stepfails"
-  | "recipeideas"
-  | "sentenceapp"
-  | "surface"
-  | "moldtalk"
-  | "fork"
-  | "wakelater"
-  | "pointlive"
-  | "tabletrooms"
-  | "sayland"
-  | "pocket"
-  | "nightcrew"
-  | "worktreeseed"
-  | "baranswers"
-  | "chromeond"
-  | "remotehand"
-  | "circleit"
-  | "baton"
-  | "desktab"
-  | "commons"
-  | "pointertail"
-  | "cuesheet"
-  | "drift"
-  | "attention"
-  | "designpick"
-  | "partcode"
-  | "editwords"
-  | "pagelook"
-  | "yourpage"
-  | "pageafter"
-  | "practice"
-  | "pagechecks"
-  | "testrows"
-  | "testcompare"
-  | "testwatch"
-  | "testpretend"
-  | "islandcc"
-  | "runcard"
-  | "street"
-  | "phoneshell"
-  | "termdrop"
-  | "cmdlist"
-  | "openerrors"
+  | "acrossday"
+  | "actionitems"
+  | "activity"
+  | "addonperf"
   | "afterfail"
   | "afterpull"
-  | "stickycmd"
-  | "localsite"
-  | "outputfilter"
-  | "coversecrets"
-  | "termsetups"
-  | "termsay"
-  | "termatwork"
-  | "runtime"
-  | "notesteps"
-  | "termcard"
-  | "libblocked"
-  | "addonperf"
-  | "enginesites"
-  | "genui"
-  | "rapid"
-  | "pointat"
-  | "compare"
-  | "words"
-  | "look"
-  | "ideas"
-  | "another"
-  | "apppics"
-  | "appnotes"
-  | "otherways"
-  | "versions"
-  | "askabout"
+  | "afterwards"
+  | "agentids"
+  | "agree"
   | "allsizes"
-  | "lineup"
-  | "wherechanged"
-  | "watchwork"
-  | "plansteps"
-  | "timesplit"
-  | "planactual"
-  | "costsplit"
-  | "awayrecap"
-  | "spendpace"
-  | "liveboard"
-  | "outsideboards"
-  | "boardkits"
-  | "projects"
-  | "projectdesk"
-  | "otherschedules"
-  | "pagesacross"
-  | "projectevents"
-  | "closedtabs"
-  | "sitecards"
-  | "pieces"
-  | "stepnarrate"
-  | "librollback"
-  | "typedfields"
-  | "framerefused"
-  | "droplet"
-  | "fanout"
-  | "fanoutcreative"
-  | "togetherbuilder"
-  | "molt"
-  | "trailcanvas"
-  | "trailcreative"
-  | "trailbuilder"
-  | "unfold"
-  | "tabcards"
-  | "tilt"
-  | "fledge"
-  | "study"
-  | "studyreview"
-  | "pdfchanges"
-  | "keyfacts"
-  | "termsexplained"
-  | "pagebeside"
-  | "copytable"
-  | "pdfreferences"
-  | "pdfreviewmarks"
-  | "teammarks"
-  | "jsonview"
-  | "logview"
-  | "database"
-  | "readaloud" | "formblanks" | "chaptertime"
-  | "liveahead"
-  | "findtime"
-  | "holdfocus"
-  | "secondclock"
-  | "focustasks"
-  | "parkthought"
-  | "besthours"
-  | "walkboard"
-  | "whohasroom"
-  | "quietcards"
-  | "leftoff"
-  | "blockersstay"
-  | "healthweeks"
-  | "todos"
-  | "todaynote"
-  | "quickinsert"
-  | "outline"
-  | "filepreviews"
-  | "filetables"
-  | "pickseveral"
-  | "filespace"
-  | "filedrag"
-  | "grid"
-  | "parts"
-  | "bothviews"
-  | "filechanges"
-  | "gitchanges"
-  | "roundup"
-  | "whosin"
-  | "sayitshort"
-  | "nextstep"
-  | "blockplan"
-  | "quietdial"
-  | "typeevent"
-  | "dayload"
-  | "endearly"
-  | "wrapup"
-  | "lookcloser"
-  | "calmboard"
-  | "sinceyou"
-  | "tasksfromlist"
-  | "columnroom"
-  | "severaltasks"
-  | "dueahead"
-  | "inboxbrief"
-  | "messagesbrief"
-  | "findnote"
-  | "relatednotes"
-  | "followup"
-  | "notetables"
-  | "notepictures"
-  | "comparefiles"
-  | "foldernote"
-  | "filenames"
-  | "clearcopies"
-  | "filetree"
-  | "sharedfiles"
+  | "annotate"
+  | "another"
+  | "appdates"
+  | "appnotes"
+  | "appopens"
+  | "apppics"
+  | "apprealpreview"
+  | "appsends"
+  | "appsources"
+  | "askabout"
   | "askfolder"
-  | "twofiles"
-  | "fileproblems" | "codehelp"
-  | "replacefiles"
-  | "filelines"
-  | "linecomments"
-  | "codeguides"
-  | "commitfiles"
-  | "runandfix"
-  | "findnames" | "sayedit"
-  | "sharefree"
-  | "everyonesday"
-  | "whatholds"
-  | "dayparts"
-  | "notetodos"
-  | "restofday"
-  | "plannednext"
-  | "saidanddone"
-  | "nexttotasks"
-  | "fittasks"
-  | "plantoday"
-  | "plandayhours"
-  | "fillhours"
-  | "phonepresent"
-  | "passon"
-  | "readto"
-  | "papertag"
-  | "reviewthrough"
-  | "keepdates"
-  | "cutout"
-  | "scripts"
-  | "runerrors"
-  | "seevalue"
-  | "codeleftoff"
-  | "noteconnections"
   | "asknotes"
-  | "notetemplates"
-  | "filesgit"
-  | "player"
-  | "translate"
-  | "comparepages"
-  | "openlinks"
-  | "pageoffers"
-  | "pagelinks"
-  | "videonotes"
-  | "newsshort"
-  | "pageguide"
-  | "siteswait"
-  | "picturesready"
-  | "zipfiles"
-  | "cleanpapers"
-  | "widgetglance"
-  | "repeatweek"
-  | "weekwent"
-  | "picknotes"
-  | "tidytags"
-  | "noteparts"
-  | "noteformat"
-  | "livemarks"
-  | "bringback"
-  | "movewords"
-  | "notecards"
-  | "gothrough"
-  | "keptlists"
-  | "reword"
-  | "editpicture"
-  | "morekinds"
-  | "filefinder"
-  | "filemake"
-  | "focusgoal"
-  | "pagewatch"
-  | "sessionnote"
-  | "comparesources"
-  | "livecards"
-  | "recipeshere"
-  | "repeatrun"
-  | "printnote"
-  | "teamnote"
-  | "foldercheckpoint"
-  | "boardtime"
+  | "asks"
+  | "askwhere"
+  | "attention"
+  | "awayrecap"
+  | "backdrop"
+  | "bar"
+  | "baranswers"
+  | "baton"
+  | "besthours"
+  | "blockersstay"
+  | "blockplan"
+  | "boardkits"
+  | "boardmap"
+  | "boardtalk"
   | "boardthings"
-  | "sessionlooks"
-  | "faces"
-  | "teamspace"
-  | "draw"
-  | "undotogether"
-  | "activity"
-  | "hostnotes"
-  | "livenotify"
-  | "pointers"
+  | "boardtime"
+  | "boardtimer"
+  | "borrow"
+  | "bothviews"
+  | "branchwork"
+  | "breakout"
+  | "bring"
+  | "bringback"
+  | "buildalong"
+  | "cables"
+  | "cairn"
+  | "calmboard"
+  | "calmroom"
+  | "capitalwords"
+  | "cardlinks"
+  | "carryapp"
+  | "catchUp"
+  | "catchmeup"
+  | "catchup"
+  | "chaptertime"
+  | "cheer"
+  | "chromeond"
+  | "circleit"
+  | "cleanpapers"
+  | "clearcopies"
+  | "closedtabs"
+  | "cmdlist"
+  | "codeguides"
+  | "codehelp"
+  | "codeleftoff"
+  | "codemap"
+  | "codenotes"
+  | "codetodos"
+  | "coins"
+  | "columnroom"
+  | "comesround"
+  | "commitfiles"
+  | "commons"
+  | "compare"
+  | "comparefiles"
+  | "comparepages"
+  | "comparesources"
+  | "cookienotices"
+  | "copilot"
+  | "copyacross"
+  | "copycall"
+  | "copytable"
+  | "costsplit"
+  | "coverpdf"
+  | "coversecrets"
+  | "creativecommands"
   | "creativeprofile"
   | "creativesound"
-  | "stickers"
-  | "steady"
-  | "actionitems"
-  | "welcome"
-  | "rewind"
-  | "park"
-  | "agree"
-  | "coins"
-  | "hostplan"
-  | "followhost"
-  | "givefloor"
-  | "templates"
-  | "namesoff"
-  | "decide"
-  | "calmroom"
-  | "launchcard"
-  | "sorttogether"
-  | "kudos"
-  | "buildalong"
-  | "boardmap"
-  | "mediacards"
-  | "remix"
-  | "huddle"
-  | "breakout"
-  | "cardlinks"
-  | "tipscreative"
-  | "games"
-  | "creativecommands"
-  | "wrapupcreative"
-  | "tactile"
-  | "asks"
-  | "livedoor"
-  | "present"
-  | "warmups"
-  | "lobby"
-  | "reveal"
-  | "heard"
-  | "overdays"
+  | "crew"
   | "crmotion"
+  | "cuesheet"
+  | "cursorchat"
+  | "customs"
+  | "cutout"
+  | "darkpages"
+  | "dashwrite"
+  | "database"
+  | "datedone"
+  | "datetime"
+  | "dayload"
+  | "dayparts"
+  | "daysaway"
+  | "decide"
+  | "designpick"
+  | "deskhour"
+  | "desktab"
+  | "desktop"
+  | "diagram"
+  | "door"
+  | "doorway"
+  | "doorwaycreative"
+  | "dotvote"
+  | "draw"
+  | "drift"
+  | "droplet"
+  | "dueahead"
+  | "during"
+  | "earliertimes"
+  | "edgemarks"
+  | "editpicture"
+  | "edittogether"
+  | "editwords"
+  | "elsewhere"
+  | "endearly"
+  | "enginesites"
+  | "eventtasks"
+  | "everyonesday"
+  | "faces"
+  | "fanout"
+  | "fanoutcreative"
+  | "fifteen"
+  | "filechanges"
+  | "filedrag"
+  | "filefinder"
+  | "fileflags"
+  | "filelines"
+  | "filemake"
+  | "filenames"
+  | "filepreviews"
+  | "fileproblems"
+  | "filesgit"
+  | "filespace"
+  | "filestable"
+  | "filestory"
+  | "filetables"
+  | "filetree"
+  | "filldetails"
+  | "fillhours"
+  | "fillsign"
+  | "findSaid"
+  | "findnames"
+  | "findnote"
+  | "findtime"
+  | "firstlook"
+  | "fittasks"
+  | "fledge"
+  | "floor"
+  | "flow"
+  | "focusdim"
+  | "focusframe"
+  | "focusgoal"
+  | "focustasks"
+  | "foldercheckpoint"
+  | "foldernote"
+  | "foldersetup"
+  | "follow"
+  | "followhost"
+  | "followup"
+  | "fork"
+  | "formblanks"
+  | "framehop"
+  | "framerefused"
+  | "games"
+  | "genui"
+  | "getready"
+  | "gitchanges"
+  | "givefloor"
+  | "glance"
+  | "glide"
+  | "gothrough"
+  | "gravity"
+  | "grid"
+  | "grow"
+  | "hands"
+  | "healthweeks"
+  | "heard"
+  | "helper"
+  | "helperstory"
+  | "herealready"
+  | "hideparts"
+  | "holdfocus"
+  | "holdmove"
+  | "hostnotes"
+  | "hostplan"
+  | "hourtargets"
+  | "huddle"
+  | "hyper"
+  | "ideas"
+  | "inboxbrief"
+  | "intenttile"
+  | "invite"
+  | "islandcc"
+  | "journal"
+  | "jsonview"
+  | "keepdates"
+  | "keepwidget"
+  | "keptlists"
+  | "keptonhome"
+  | "keyfacts"
+  | "kin"
+  | "kind"
+  | "kudos"
+  | "lanelife"
+  | "lanes"
+  | "lantern"
+  | "laser"
+  | "launchcard"
+  | "learnwords"
+  | "leash"
+  | "leftoff"
+  | "libblocked"
+  | "librollback"
+  | "lightup"
+  | "linecomments"
+  | "linestory"
+  | "lineup"
+  | "listnotes"
+  | "liveahead"
+  | "liveboard"
+  | "livecards"
+  | "livedoor"
+  | "livemarks"
+  | "livenotify"
   | "livewindow"
   | "livewindownotes"
-  | "testagent"
+  | "lobby"
+  | "localsite"
+  | "logview"
+  | "look"
+  | "lookcloser"
+  | "lookphotos"
+  | "loops"
+  | "makeapp"
+  | "mapfaces"
+  | "marks"
+  | "materials"
+  | "measure"
+  | "mediacards"
+  | "messagesbrief"
+  | "mise"
+  | "moldtalk"
+  | "molt"
+  | "morekinds"
+  | "movewords"
+  | "moving"
+  | "namesoff"
+  | "newhere"
+  | "newsshort"
+  | "nextSteps"
+  | "nextstep"
+  | "nextthing"
+  | "nexttotasks"
+  | "nightcrew"
+  | "nocode"
+  | "notebook"
+  | "notecards"
+  | "notecomments"
+  | "noteconnections"
+  | "noteformat"
+  | "noteparts"
+  | "notepictures"
+  | "notereads"
+  | "notesteps"
+  | "notetables"
+  | "notetemplates"
+  | "notetodos"
+  | "occasions"
+  | "openerrors"
+  | "openlinks"
+  | "otherschedules"
+  | "otherways"
+  | "outandback"
+  | "outline"
+  | "outputfilter"
+  | "outsideboards"
+  | "overdays"
+  | "pageafter"
+  | "pagebeside"
+  | "pagechecks"
+  | "pageguide"
+  | "pagelinks"
+  | "pagelook"
+  | "pageoffers"
+  | "pagesacross"
+  | "pagewatch"
+  | "pagewords"
+  | "pair"
+  | "paper"
+  | "papertag"
+  | "park"
+  | "parkthought"
+  | "partcode"
+  | "parts"
+  | "passon"
+  | "pdfchanges"
+  | "pdfechoes"
+  | "pdfpages"
+  | "pdfreferences"
+  | "pdfreviewmarks"
+  | "peek"
+  | "phonepresent"
+  | "phoneshell"
   | "phonetoday"
-  | "carryapp"
-  | "wentto"
-  | "sendplace"
-  | "appsends"
-  | "appopens"
-  | "appsources"
-  | "apprealpreview"
-  | "winpicture"
-  | "elsewhere"
-  | "take"
-  | "walkcheckin"
-  | "herealready"
-  | "comesround"
-  | "tableask"
+  | "picknotes"
+  | "pickseveral"
+  | "picturesready"
+  | "pieces"
+  | "pins"
+  | "planactual"
+  | "plandayhours"
+  | "plannednext"
+  | "plansteps"
+  | "plantoday"
+  | "play"
+  | "player"
+  | "pocket"
+  | "point"
+  | "pointSets"
+  | "pointat"
+  | "pointers"
+  | "pointertail"
+  | "pointlive"
+  | "policyread"
+  | "pond"
+  | "porthole"
+  | "ports"
+  | "pour"
+  | "pourbuilder"
+  | "pourcreative"
+  | "practice"
+  | "premended"
+  | "present"
+  | "printnote"
+  | "projectdesk"
+  | "projectevents"
+  | "projects"
+  | "quickinsert"
+  | "quiet"
+  | "quietcards"
+  | "quietdial"
+  | "rapid"
+  | "reactions"
+  | "readaloud"
   | "readingtable"
-  | "edittogether"
-  | "bring"
-  | "taskseverywhere"
-  | "branchwork"
+  | "readinside"
+  | "readto"
+  | "recall"
+  | "recdo"
+  | "receipt"
+  | "recipefile"
+  | "recipeideas"
+  | "recipeshere"
+  | "recipewhen"
+  | "reel"
+  | "rehearse"
+  | "relatednotes"
+  | "remix"
+  | "remotehand"
+  | "repeatrun"
+  | "repeatweek"
+  | "replacefiles"
+  | "replay"
+  | "restofday"
+  | "reveal"
+  | "review"
+  | "reviewthrough"
+  | "rewind"
+  | "reword"
+  | "rim"
+  | "river"
+  | "rollcall"
+  | "round"
+  | "roundup"
+  | "routineweek"
+  | "runandfix"
+  | "runcard"
+  | "rundetail"
+  | "runerrors"
+  | "runtime"
+  | "saidanddone"
   | "sametab"
-  | "keepwidget"
-  | "appdates"
-  | "datetime"
-  | "datedone"
-  | "workhours"
-  | "daysaway"
+  | "sayedit"
+  | "sayit"
+  | "sayitshort"
+  | "sayland"
+  | "scripts"
+  | "seams"
+  | "seasons"
+  | "secondclock"
+  | "seevalue"
+  | "sendplace"
+  | "sentenceapp"
+  | "sessionlooks"
+  | "sessionnote"
+  | "setuptalk"
+  | "severaltasks"
+  | "shades"
+  | "sharedfiles"
+  | "sharefree"
+  | "sinceyou"
+  | "sitecards"
+  | "siteswait"
+  | "smallpdf"
+  | "sorttogether"
+  | "speakernotes"
+  | "spendpace"
+  | "spotlight"
+  | "sprout"
+  | "stacks"
+  | "stain"
+  | "steady"
+  | "stepfails"
+  | "stepnarrate"
+  | "stickers"
+  | "stickycmd"
+  | "stream"
+  | "street"
+  | "study"
+  | "studyreview"
+  | "surface"
+  | "tabcards"
+  | "tableask"
+  | "tablemath"
+  | "tabletrooms"
+  | "tactile"
+  | "tagbots"
+  | "take"
+  | "talkpoint"
+  | "tallies"
+  | "tape"
+  | "taskcode"
+  | "taskline"
+  | "taskseverywhere"
+  | "tasksfromlist"
+  | "teammarks"
+  | "teamnote"
+  | "teamspace"
+  | "templates"
+  | "termatwork"
+  | "termcard"
+  | "termdrop"
+  | "termsay"
+  | "termsetups"
+  | "termsexplained"
+  | "testagent"
+  | "testcompare"
+  | "testpretend"
+  | "testrows"
+  | "testwatch"
+  | "thumbreach"
+  | "tide"
+  | "tideline"
+  | "tidesnooze"
+  | "tidytags"
+  | "tidyup"
+  | "tilt"
+  | "timesplit"
+  | "tipscreative"
+  | "todaynote"
+  | "todos"
+  | "todowho"
+  | "together"
+  | "togetherbuilder"
+  | "touch"
+  | "trailbuilder"
+  | "trailcanvas"
+  | "trailcreative"
+  | "translate"
+  | "turn"
+  | "twofiles"
+  | "typedfields"
+  | "typedkept"
+  | "typeevent"
+  | "typeset"
+  | "undotogether"
+  | "unfold"
+  | "versions"
+  | "videonotes"
+  | "wakelater"
+  | "walkboard"
+  | "walkcheckin"
+  | "warmups"
+  | "watchwork"
   | "weekahead"
   | "weekreview"
-  | "taskline"
-  | "fileflags"
-  | "foldersetup"
-  | "newhere"
-  | "recipewhen"
-  | "readinside"
-  | "notecomments"
-  | "notereads"
-  | "todowho"
-  | "getready"
-  | "cookienotices"
-  | "makeapp"
-  | "darkpages"
-  | "filldetails"
-  | "typedkept"
-  | "pagewords"
-  | "hideparts"
+  | "weekwent"
+  | "welcome"
+  | "wentto"
+  | "whatholds"
+  | "wherechanged"
+  | "whohasroom"
+  | "whosin"
+  | "widgetglance"
+  | "winpicture"
+  | "wipe"
+  | "words"
+  | "workhours"
   | "workspacehistory"
-  | "lookphotos"
-  | "pdfpages"
-  | "copyacross"
-  | "fillsign"
-  | "tablemath"
-  | "pdfechoes"
-  | "learnwords"
-  | "earliertimes"
-  | "afterwards"
-  | "during"
-  | "nextSteps"
-  | "findSaid"
-  | "catchUp"
-  | "eventtasks"
-  | "filestory"
-  | "filestable"
-  | "smallpdf"
-  | "coverpdf"
-  | "acrossday"
-  | "pointSets" | "keptonhome";
+  | "worktreeseed"
+  | "wrapup"
+  | "wrapupcreative"
+  | "xray"
+  | "yourpage"
+  | "zipfiles"
+  | "zoom"
+  | "zoomout"
+  // sorted:end
+;
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -3251,6 +3368,41 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: EDITOR_APP, key: "labsProblems" },
   },
   {
+    id: "codenotes",
+    name: "Code in your notes",
+    sentence: "Select some lines in the Editor and choose Save to Notes. In the note they stay connected to the file: the note says when the code has changed, shows you how, and can take the new version. Open in Editor goes back to the lines, also after they moved.",
+    where: "Editor: select some lines, then \"Save to Notes\" in More or over the text",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsCodeNotes" },
+  },
+  {
+    id: "taskcode",
+    name: "Work on a task",
+    sentence: "Say which task of your Board you are working on, and the Editor remembers the lines you change for it. One press lists them, here or on the task. With Review and commit on, a commit names its task, for anyone who can read it. The rest is kept on this device.",
+    get where() { return `Editor: More, "Work on a task…" (${formatShortcut("Shift+Alt+J")}); a task on the Board: "Code"`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsTask" },
+  },
+  {
+    id: "linestory",
+    name: "The story of a line",
+    sentence: "Ask any line of code why it is here. A small card says which commit wrote it, who and when, its task, the notes that keep it and, for your own commits, the meeting before it. Go back through what the line was before each change. Nothing is asked until you press, and nothing is kept.",
+    get where() { return `Editor: More, "Why is this line here?" (${formatShortcut("Shift+Alt+W")})`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsLineStory" },
+  },
+  {
+    id: "codetodos",
+    name: "To-dos in your code",
+    sentence: "A comment that begins with TODO can become a task on your Board, and its line then says where the task stands. One list shows every to-do in the folder. When the comment is gone, the Editor asks once whether the task is done.",
+    get where() { return `Editor: a line with TODO in a comment; More, "To-dos in the code" (${formatShortcut("Shift+Alt+D")})`; },
+    switch: { kind: "app", app: EDITOR_APP, key: "labsCodeTodos" },
+  },
+  {
+    id: "codemap",
+    name: "A map of your code",
+    sentence: "Draw a file with what it uses and what uses it, or a whole folder, on a canvas: a card for each file and an arrow to each file it uses. You see the drawing before it goes, and a card opens its file again. Selected lines can go on a canvas too.",
+    where: "Editor: More, or a file or folder in the file list, “Draw this on a canvas”; with lines selected, More, “Put on a canvas”",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsCodeMap" },
+  },
+  {
     id: "codehelp",
     name: "Code help",
     sentence: "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name to see what it is, press F12 to go to where it is defined, or F2 to rename it in every file. It asks before it starts a language program you have installed.",
@@ -3643,7 +3795,7 @@ export const LABS: readonly Lab[] = [
     id: "worktreeseed",
     name: "Worktree setup file",
     sentence: "Works for a new worktree thread when the project has a .mini/worktree.json file. You see it all first, and its setup script runs only if you tick the box. A change in a linked folder also changes the original.",
-    where: "Agent: New worktree thread",
+    where: "Agent: New chat with its own branch and folder",
     switch: { kind: "app", app: AGENT_APP, key: "labsWorktreeSeed" },
   },
   // Shell hub: Chrome on demand (shell.html#chrome-on-demand; CRITIQUE row "Chrome on demand", once parked because Snap Layouts
@@ -4963,9 +5115,112 @@ export function appLabOn(lab: Lab, settings: Record<string, unknown>): boolean {
 export const labCameOn = (lab: Lab): boolean => (lab.comesWith ? labById(lab.comesWith) : lab)?.defaultOn === true;
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labsKnown, labMakeApp, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labPhoneToday, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labSiteCards, labFileDrag, labPieces, labLibRollBack, labTypedFields, labWentTo, labSendPlace, labMolt, labUnfold, labProjects, labProjectDesk, labProjectEvents, labPagesAcross, labOtherSchedules, labTilt, labFledge, labTabCards, labWinPicture, labSitesWait, labWidgetGlance, labOpenLinks, labKeepWidget, labAcrossDay, labKeptOnHome };
+export * from "./labSignals";
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, makeapp: labMakeApp, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, phonetoday: labPhoneToday, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, sitecards: labSiteCards, filedrag: labFileDrag, pieces: labPieces, librollback: labLibRollBack, typedfields: labTypedFields, wentto: labWentTo, sendplace: labSendPlace, molt: labMolt, unfold: labUnfold, projects: labProjects, projectdesk: labProjectDesk, projectevents: labProjectEvents, pagesacross: labPagesAcross, otherschedules: labOtherSchedules, tilt: labTilt, fledge: labFledge, tabcards: labTabCards, winpicture: labWinPicture, siteswait: labSitesWait, widgetglance: labWidgetGlance, openlinks: labOpenLinks, keepwidget: labKeepWidget, acrossday: labAcrossDay, keptonhome: labKeptOnHome };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = {
+  // sorted:begin
+  a11ypreview: labA11yPreview,
+  acrossday: labAcrossDay,
+  addonperf: labAddonPerf,
+  agentids: labAgentIds,
+  attention: labAttention,
+  backdrop: labBackdrop,
+  bar: labBar,
+  baranswers: labBarAnswers,
+  baton: labBaton,
+  cables: labCables,
+  cairn: labCairn,
+  chromeond: labChromeOnDemand,
+  circleit: labCircleIt,
+  closedtabs: labClosedTabs,
+  commons: labCommons,
+  copycall: labCopyCall,
+  cuesheet: labCueSheet,
+  customs: labCustoms,
+  dashwrite: labDashWrite,
+  deskhour: labDeskHour,
+  desktab: labDeskTab,
+  door: labDoor,
+  drift: labDrift,
+  enginesites: labEngineSites,
+  fifteen: labFifteen,
+  filedrag: labFileDrag,
+  fledge: labFledge,
+  focusdim: labFocusDim,
+  fork: labFork,
+  glance: labGlance,
+  glide: labGlide,
+  gravity: labGravity,
+  grow: labGrow,
+  hyper: labHyper,
+  intenttile: labIntentTile,
+  islandcc: labIslandControls,
+  journal: labJournal,
+  keepwidget: labKeepWidget,
+  keptonhome: labKeptOnHome,
+  kin: labKin,
+  kind: labKind,
+  lanes: labLanes,
+  leash: labLeash,
+  libblocked: labLibBlocked,
+  librollback: labLibRollBack,
+  makeapp: labMakeApp,
+  materials: labMaterials,
+  mise: labMise,
+  molt: labMolt,
+  moving: labMoving,
+  nextthing: labNextThing,
+  openlinks: labOpenLinks,
+  otherschedules: labOtherSchedules,
+  pagesacross: labPagesAcross,
+  pair: labPair,
+  paper: labPaper,
+  phoneshell: labPhoneShell,
+  phonetoday: labPhoneToday,
+  pieces: labPieces,
+  point: labPoint,
+  pointertail: labPointerTail,
+  pointlive: labPointLive,
+  premended: labPremended,
+  projectdesk: labProjectDesk,
+  projectevents: labProjectEvents,
+  projects: labProjects,
+  quiet: labQuiet,
+  recall: labRecall,
+  recdo: labRecdo,
+  receipt: labReceipt,
+  reel: labReel,
+  rehearse: labRehearse,
+  remotehand: labRemoteHand,
+  rim: labRim,
+  runcard: labRunCard,
+  sayit: labSayIt,
+  sayland: labSayLand,
+  seams: labSeams,
+  seasons: labSeasons,
+  sendplace: labSendPlace,
+  sitecards: labSiteCards,
+  siteswait: labSitesWait,
+  street: labStreet,
+  surface: labSurface,
+  tabcards: labTabCards,
+  tabletrooms: labTabletRooms,
+  talkpoint: labTalkpoint,
+  tape: labTape,
+  tide: labTide,
+  tideline: labTideLine,
+  tidesnooze: labTideSnooze,
+  tilt: labTilt,
+  touch: labTouch,
+  typedfields: labTypedFields,
+  unfold: labUnfold,
+  wentto: labWentTo,
+  widgetglance: labWidgetGlance,
+  winpicture: labWinPicture,
+  wipe: labWipe,
+  zoomout: labZoomOut,
+  // sorted:end
+};
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

@@ -11,6 +11,8 @@ task on that board and follows it until it is done.
 2. **Making a form** takes a name and at least one question. The first is always a short answer that everyone gives: it becomes the task's title.
    The others are a short or a long answer, one of a few choices, a date, yes or no, or the day it is needed by, which becomes the task's due date.
    "Where requests go" picks the column, the person and a label; left alone, requests go to the first column and to nobody.
+   A question with choices can also **show its answer on the card, as a label**, so the board shows how urgent a request is without opening it. A label
+   has up to 24 characters, so a longer choice has to be made shorter first.
 3. **Filling one in** first says where the request goes, who gets it, and **who will see the answers**, with a way to see the list of people.
    Then it asks the form's questions, and the fields that the board needs on every task.
 4. **After sending** the task is on the board. Whoever asked follows it, so they hear when it moves, changes hands, gets a comment or is finished.

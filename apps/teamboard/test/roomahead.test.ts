@@ -1,7 +1,7 @@
 // Who has room, day by day (Labs), the pure part: what Schedule shares about the people of a board, and never what an event is about.
 import { describe, expect, it } from "vitest";
 import type { Task } from "../src/core";
-import { awayLine, awayWhenDue, awayWords, busyTimes, cellOf, cellWords, daysAsked, daysShown, joined, neverOpened, readAhead, shortLength } from "../src/roomAhead";
+import { asOfDay, awayLine, awayWhenDue, awayWords, busyTimes, cellOf, cellWords, daysAsked, daysShown, joined, neverOpened, readAhead, shortLength } from "../src/roomAhead";
 
 const today = "2026-12-24"; // a Thursday
 const people = [{ id: "zoe", name: "Zoe" }, { id: "ana", name: "Ana" }, { id: "s1", name: "Sam" }, { id: "s2", name: "sam " }];
@@ -43,6 +43,11 @@ describe("readAhead", () => {
   });
   it("gives nobody the days of somebody who is not on the board, whatever they are called", () => {
     expect(read({ away: [{ person: "Zoe", id: "gone", from: today, to: today }], othersBusy: [{ person: "Ana", id: "gone", start: "2026-12-24T09:00", end: "2026-12-24T10:00" }] })?.by.size).toBe(0);
+  });
+  it("says which day an old answer is from, and nothing of one from today or that is no day", () => {
+    const of = (asOf: unknown) => read({ asOf })?.asOf;
+    expect([of("2026-12-18T17:05"), of("2026-12-24T01:00"), of("soon"), of(5), of(undefined)]).toEqual(["2026-12-18", undefined, undefined, undefined, undefined]);
+    expect(asOfDay("2026-12-18")).toBe("Fri, Dec 18");
   });
   it("says nothing of anybody where this team's schedule was never opened, and tells that apart from no answer", () => {
     expect(read({ unopened: true })).toBeNull();

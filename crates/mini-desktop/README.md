@@ -515,7 +515,7 @@ equivalents, the menu bar, then the view with the keyboard) and no other app rec
 cannot stand in for it: it hands the key to the web view directly and passes with or without the menu bar's cooperation.
 
 ```bash
-pnpm build && git checkout packages/catalog.json     # the shell and the packages
+pnpm build                                           # the shell and the packages
 cargo build -p mini-desktop --example drive
 tools/desktop-edit-keys.sh                           # or: tools/desktop-edit-keys.sh path/to/drive
 ```

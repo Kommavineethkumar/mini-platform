@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Exercise } from "../src/exercises";
-import { LINE_MAX, readLine } from "../src/line";
+import { exampleIn, LINE_MAX, readLine } from "../src/line";
 import { setsText } from "../src/sets";
 
 const KG = { weight: "kg", distance: "km" } as const, TODAY = "2026-12-23";
@@ -65,10 +65,29 @@ describe("the line", () => {
     "pull-ups 12, 10 on monday": "Pull-ups: 12, 10 reps | 2026-12-21",
     "did 3 sets of 8 push ups": "Push-ups: 8, 8, 8 reps",
     "plank 1:30": "Plank: 1 min 30 s",
+    // A unit after a clock time belongs to it, and says which half of it is the minutes.
+    "ran 5 km in 28:30 min": "Run: 5 km in 28 min 30 s",
+    "rowed 2 km in 8:30 minutes and plank 1:30 min": "Rowing machine: 2 km in 8 min 30 s | Plank: 1 min 30 s",
+    "yoga 1:30 h": "Yoga: 1 h 30 min",
+    "walk 5 km in 1:05 hours": "Walk: 5 km in 1 h 5 min",
+    "ran 21 km in 1:45:30 h": "Run: 21 km in 1 h 45 min 30 s",
     "plank 3x45 s": "Plank: 45 s, 45 s, 45 s",
     "yoga 40m": "Yoga: 40 min",
     "sun salutations 10 min": "Sun salutations*: 10 min",
   }));
+  it("reads a time in words", () => all({
+    "went swimming for half an hour": "Swim: 30 min",
+    "walked an hour": "Walk: 1 h",
+    "yoga for an hour and a half": "Yoga: 1 h 30 min",
+    "cycled an hour and 10 min": "Cycle: 1 h 10 min",
+    "rowed for a quarter of an hour": "Rowing machine: 15 min",
+    "ran 8 km in three quarters of an hour": "Run: 8 km in 45 min",
+  }));
+  it("gives its examples in the person's own units", () => {
+    const LB = { weight: "lb", distance: "mi" } as const;
+    expect(say("leg day", [], LB)).toBe("? Add how much, like bench press 135 lb 3x8 or ran 3 miles in 28 min.");
+    expect(say(exampleIn(LB), [], LB)).toBe("Run: 3 mi in 28 min");
+  });
   it("takes several exercises, and keeps other words as a note", () => all({
     "ran 5 km in 28 min and bench 60 3x8 on monday": "Run: 5 km in 28 min | Bench press: 60 kg × 8, 8, 8 | 2026-12-21",
     "squat 3x8, bench 60 3x8, plank 1 min 30": "Squat: 8, 8, 8 reps | Bench press: 60 kg × 8, 8, 8 | Plank: 1 min 30 s",
@@ -77,6 +96,8 @@ describe("the line", () => {
   }));
   it("says what to type where a reading could be wrong", () => all({
     "": "? Type what you did, like ran 5 km in 28 min.",
+    "ran 5 km in 28 min 31 feb": "? There is no such day. Write one like 3 December.",
+    "ran 5 km in 28 min feb 30": "? There is no such day. Write one like 3 December.",
     "leg day": "? Add how much, like bench press 60 kg 3x8 or ran 5 km in 28 min.",
     "60 kg 3x8": "? Say what it was, like ran 5 km in 28 min.",
     "bench 60": "? Say how many reps, like 60 kg 3x8.",

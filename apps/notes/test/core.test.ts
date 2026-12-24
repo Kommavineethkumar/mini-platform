@@ -147,3 +147,9 @@ describe("action items", () => {
     expect(buildAgentActionPrompt("Note", ["Review"], { workspace: "Local" })).not.toContain("Project:");
   });
 });
+
+it("a row of the list shows the code of a block, not the marks around it", () => {
+  expect(previewOf("isFree\n\n> ```ts\n> const a = 1;\n> ```\n>\n> after")).toBe("const a = 1; after");
+  expect(previewOf("Setup\n\n~~~\nmake\n~~~")).toBe("make");
+  expect(previewOf("Setup\n\nuse ```x``` here")).toBe("use x here");
+});

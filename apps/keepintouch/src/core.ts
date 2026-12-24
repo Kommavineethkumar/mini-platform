@@ -396,7 +396,7 @@ export function summaryText(coming: readonly Coming[], people: number, hello = 0
   if (now.length) return `${now.length} dates today`;
   if (coming.length) return `${coming.length} ${coming.length === 1 ? "date" : "dates"} in the next ${COMING_DAYS} days`;
   if (hello) return toGreet(hello);
-  return people ? `No dates in the next ${COMING_DAYS} days` : "Nobody here yet";
+  return people ? `No birthdays or dates in the next ${COMING_DAYS} days` : "Nobody here yet";
 }
 const toGreet = (n: number): string => `${n === 1 ? "1 person" : `${n} people`} to say hello to`;
 

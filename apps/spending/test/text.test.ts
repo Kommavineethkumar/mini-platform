@@ -118,11 +118,24 @@ describe("the entry line", () => {
     expect(line("parking 40 until 3 dec 2026")).toBe("40|parking until 3 dec 2026|2026-12-24");
     expect(line("lunch 120 3 dec 25", INR)).toBe("120|lunch 3 dec 25|2026-12-24");
     expect(line("dinner 1200 feb 30", JPY)).toBe("1200|dinner feb 30|2026-12-24");
+    // "40" is no day, and "jan 2025" is a month: neither takes the amount before it.
+    expect([line("lunch 40 feb 29"), line("lunch 20 dec 30"), line("rent 900 30 dec"), line("pass 40 jan 2025"), line("pass 12 jan 2025")])
+      .toEqual(["40|lunch feb 29|2026-12-24", "20|lunch dec 30|2026-12-24", "900|rent 30 dec|2026-12-24", "40|pass jan 2025|2026-12-24", "12|pass jan 2025|2026-12-24"]);
     // With no other number, or with its currency beside it, it is the amount.
     expect([line("coffee dec 30"), line("2 coffees dec €30")]).toEqual(["30|coffee dec|2026-12-24", "30|2 coffees dec|2026-12-24"]);
   });
+  it("takes neither a time nor a day in front for the amount", () => {
+    expect(line("3 pm lunch 40")).toBe("40|3 pm lunch|2026-12-24");
+    expect(line("3 dec coffee 4")).toBe("Put the day at the end, like 12.50 lunch 3 dec.");
+    expect(line("5 may")).toBe("5|may|2026-12-24");
+    expect(line("€3 dec coffee 4")).toBe("3|dec coffee 4|2026-12-24");
+  });
+  it("asks instead of taking the first digits of an amount written with spaces", () => {
+    for (const t of ["1 234 rent", "₹1 234 rent", "₹ 1 234,50 rent", "rent ₹1 234", "12 500"]) expect(line(t, INR), t).toBe("Write the amount without spaces, like 1234.50.");
+    expect(line("bus 42 340", INR)).toBe("340|bus 42|2026-12-24");
+  });
   it("asks for the whole amount instead of taking 2 lakh for 2", () => {
-    for (const t of ["2 lakh car", "1.5 lakh deposit", "car 2 lakhs", "3 lac", "₹2 crore flat", "5 thousand sofa", "1.5k shoes", "shoes 2K", "₹3k"]) expect(line(t, INR), t).toBe("Write the whole amount in figures, like 150000.");
+    for (const t of ["2 lakh car", "1.5 lakh deposit", "car 2 lakhs", "3 lac", "₹2 crore flat", "5 thousand sofa", "1.5k shoes", "shoes 2K", "₹3k", "50 k rent"]) expect(line(t, INR), t).toBe("Write the whole amount in figures, like 150000.");
     expect(readMoney("2 lakh", INR)).toEqual({ help: "Write the whole amount in figures, like 150000." });
     expect(line("500 10k run", INR)).toBe("500|10k run|2026-12-24");
     expect(line("900 crocs", INR)).toBe("900|crocs|2026-12-24");
@@ -194,7 +207,7 @@ describe("an amount in a field of its own", () => {
   it("takes the amount and nothing else", () => {
     expect(readMoney("₹1,200", INR)).toEqual({ minor: 120000 });
     expect(readMoney(" 1200.50 ", INR)).toEqual({ minor: 120050 });
-    expect(readMoney("12 lunch", INR)).toEqual({ help: "Type the amount as a number, like 12.50." });
+    expect(readMoney("12 lunch", INR)).toEqual({ help: "Type the amount as a number, like 600." });
     expect(readMoney("", INR)).toHaveProperty("help");
     expect(readMoney("3 dec", INR)).toHaveProperty("help");
   });
