@@ -221,6 +221,8 @@ button.wv-foot:hover { color: var(--wv-ink); }
 /* In a small card with a time, a row and a button the row gives way first: a squeezed time cannot be read. */
 .wv-small > .wv-when { flex: none; }
 .wv-small:has(> .wv-when) > .wv-first { min-height: 0; }
+/* A time beside the title is read whole; the title gives way. */
+.wv-small .wv-first > .wv-badge { flex: none; margin-inline-start: auto; padding: 0; background: none; box-shadow: none; overflow: visible; }
 
 /* the glass summary pane */
 .wv-sum { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px; color: var(--wg-ink); }

@@ -114,6 +114,8 @@ export interface TeamInput {
   /** The index of discussions, and what this person has not read in one. A teammate's Mini wrote the entries (`parseEntry`). */
   entries: Iterable<DiscussionEntry>;
   unread(e: DiscussionEntry): number;
+  /** Is it one the person hears about (state/itemYours.ts)? Those come before the other discussions. */
+  yours?(e: DiscussionEntry): boolean;
   notes: readonly TeamNote[];
   layout: { name: string; rev: string } | null;
   look: Look | null;
@@ -130,7 +132,7 @@ export interface TeamInput {
 const newest = (a: Base, b: Base) => b.at - a.at || (a.key < b.key ? -1 : 1);
 
 /**
- * What teammates did, most useful first: who is at work, then the discussions (one handed to this person first), then the inbox,
+ * What teammates did, most useful first: who is at work, then the discussions (one handed to this person first, then their own), then the inbox,
  * then the layout. An item is one row: its discussion also says who is there now.
  */
 export function teamRows(i: TeamInput): TeamRow[] {
@@ -140,7 +142,7 @@ export function teamRows(i: TeamInput): TeamRow[] {
     const ref = itemRef(p.app.id, p.item.key);
     at.set(ref, [...(at.get(ref) ?? []), p]);
   }
-  const talks: (TeamRow & { kind: "talk"; handed: boolean })[] = [];
+  const talks: (TeamRow & { kind: "talk"; handed: boolean; yours: boolean })[] = [];
   for (const entry of i.entries) {
     const n = i.unread(entry);
     // A teammate's clock can be ahead; nothing here happened later than now.
@@ -153,9 +155,9 @@ export function teamRows(i: TeamInput): TeamRow[] {
     // Handing over writes one message, at that moment. Anything said since is the newer news.
     const w = entry.with, handed = !!w && w.to.id === i.me && w.by.id !== i.me && w.at === entry.lastAt;
     const what = handed ? `${w.by.name} handed this to you` : n === 1 ? `New comment from ${entry.last.name}` : `${n} new comments, the last from ${entry.last.name}`;
-    talks.push({ ...row, kind: "talk", entry, title: entry.title, there, handed, sub: `${what} · ${there.length ? `${namesOf(there)} ${there.length === 1 ? "is" : "are"} there now` : i.ago(when)}` });
+    talks.push({ ...row, kind: "talk", entry, title: entry.title, there, handed, yours: i.yours?.(entry) ?? false, sub: `${what} · ${there.length ? `${namesOf(there)} ${there.length === 1 ? "is" : "are"} there now` : i.ago(when)}` });
   }
-  talks.sort((a, b) => Number(b.handed) - Number(a.handed) || newest(a, b));
+  talks.sort((a, b) => Number(b.handed) - Number(a.handed) || Number(b.yours) - Number(a.yours) || newest(a, b));
   const here = [...at.values()].map((people): TeamRow => {
     const p = people[0] as Person, item = p.item as NonNullable<Person["item"]>, app = p.app as NonNullable<Person["app"]>;
     return {
@@ -173,7 +175,7 @@ export function teamRows(i: TeamInput): TeamRow[] {
   }).filter((r) => fresh(i.look, r, i.now) && !(r.thing && i.covered(r.thing))).sort(newest);
   const last = i.look?.seen[LAYOUT_KEY]?.[0];
   const layout: TeamRow[] = i.layout && last && last !== i.layout.rev ? [{ kind: "layout", key: LAYOUT_KEY, stamp: i.layout.rev, at: i.now, title: teamLine(i.layout.name, "Team layout") }] : [];
-  return [...here.slice(0, HERE_FIRST), ...talks.map(({ handed: _h, ...r }): TeamRow => r), ...notes, ...layout, ...here.slice(HERE_FIRST)];
+  return [...here.slice(0, HERE_FIRST), ...talks.map(({ handed: _h, yours: _y, ...r }): TeamRow => r), ...notes, ...layout, ...here.slice(HERE_FIRST)];
 }
 
 /** Things of the team shelf on the page at once; the sheet has the rest. */

@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext, linkContext, parseOpenLink, placeParams } from "../../ui/shell/src/state/openLink.ts"; export { encodeLink, linkIsHere, linkOfParams, placeOf } from "../../apps/canvas/src/links.ts"; export { inviteLink, invitePlaceOf, readInvite } from "../../apps/creative/src/invite.ts"; export { chatLink } from "../../apps/agent/src/core/chatLink.ts"; export { itemLine } from "./src/conversations.ts"; export { activityId, activityValue, changedItems, newsLine, nextEntry, parseSlot, thinned } from "../../ui/shell/src/state/teamActivityLogic.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { isOver, parseStatus, statusEntryId, statusValue, statusWords } from "../../ui/shell/src/state/teamStatusLogic.ts"; export { QUESTION_SUBJECT, answerWords, askId, askValue, askedElsewhere, decidedLine, namesOf, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, resultWords, tallyOf, tidyOps, waiting, winnerOf } from "../../ui/shell/src/state/itemQuestionLogic.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext, linkContext, parseOpenLink, placeParams } from "../../ui/shell/src/state/openLink.ts"; export { encodeLink, linkIsHere, linkOfParams, placeOf } from "../../apps/canvas/src/links.ts"; export { inviteLink, invitePlaceOf, readInvite } from "../../apps/creative/src/invite.ts"; export { chatLink } from "../../apps/agent/src/core/chatLink.ts"; export { itemLine } from "./src/conversations.ts"; export { activityId, activityValue, changedItems, newsLine, nextEntry, parseSlot, thinned } from "../../ui/shell/src/state/teamActivityLogic.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue, retitled } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts"; export { ASK_MS, answered, beatHere, extrasOf, parseAnswers, parseAsk } from "../../ui/shell/src/state/joinMeLogic.ts"; export { applyChange, entryValue, parseEntry } from "@mini/types/discussionIndex"; export { lineOf, taskNotes } from "../../ui/shell/src/state/itemThreadLogic.ts"; export { isAway, isOver, parseStatus, statusEntryId, statusValue, statusWords, tomorrow } from "../../ui/shell/src/state/teamStatusLogic.ts"; export { waitsOnYou, whyWaits } from "../../ui/shell/src/state/beforeYouGoLogic.ts"; export { cameNow, cameWords, covers, keptAfter } from "../../ui/shell/src/state/awayHandedLogic.ts"; export { HANDOVER_SUBJECT, handoverBody } from "./src/conversations.ts"; export { QUESTION_SUBJECT, answerWords, askId, askValue, askedElsewhere, decidedLine, namesOf, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, resultWords, tallyOf, tidyOps, waiting, winnerOf } from "../../ui/shell/src/state/itemQuestionLogic.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3791,6 +3791,10 @@ async function teamShelf() {
  * shell and no app, nobody can say it for somebody else (not under the other's id, not over what they said, not with the other's
  * name in the value), it ends by itself and its owner takes it away without touching a newer one, and a viewer reads it and cannot
  * write. Entries are written and read with the shell's own module (state/teamStatusLogic.ts).
+ *
+ * "Before you go" goes with it: what waits on the person who said they are away (from the index, their notifications and the room of
+ * questions, with state/beforeYouGoLogic.ts), handing one of it over, who covers for them, and what came of it when they are back
+ * (state/awayHandedLogic.ts). The step itself is not driven here.
  */
 async function teamStatus() {
   const m = {};
@@ -3840,6 +3844,49 @@ async function teamStatus() {
   must((await read(VW)).get(alice)?.text === "At a customer", "the viewer cannot read a status");
   const refused = await VW.call("POST", core(VW, "/ops"), { session: "e2e-status-v", ops: [{ ...say("Here"), id: sdk.statusEntryId(await userOf(VW)) }] }, { allow: ["*"] });
   must(refused.status === 403 && refused.json?.error?.detail?.code === "collab_forbidden", "a viewer could write a status", [refused.status, refused.json]);
+
+  // Before she goes: Bob has handed her one thing, named her in another, asked a question in a third, and talked to nobody in a fourth.
+  const org = (h, method, path, body) => h.call(method, `/api/v1/portal/${h.acct}/orgs/${enc(ORG)}/${path}`, body);
+  const inRoom = (h, room, tail = "") => core(h, tail).replace("/status", `/${room}`);
+  const names = { [alice]: "Alice", [bob]: "Bob" }, me = (h) => (h === A ? alice : bob), actor = (h) => ({ id: me(h), name: names[me(h)] });
+  const entries = async (h) => Object.entries((await h.call("GET", inRoom(h, "items"))).json.entries ?? {}).filter(([, e]) => !e.tomb).map(([k, e]) => sdk.parseEntry({ id: k, value: e.value, seq: e.seq })).filter(Boolean);
+  const entryOf = async (h, key) => (await entries(h)).find((e) => e.app === APP && e.key === `${run}/${key}`);
+  const send = async (h, key, body, change, subject) => {
+    const k = `${run}/${key}`, c = (await org(h, "POST", "conversations", { kind: "channel", title: sdk.discussionTitle(APP, k), open: true, scope: { kind: "workspace", id: WS } })).json.conversation;
+    const said = (await org(h, "POST", `conversations/${enc(c.id)}/messages`, { body, clientId: `go-${key}-${me(h)}-${change?.kind ?? "said"}-${run}`, ...(subject ? { subject } : {}) })).json.message;
+    const was = await entryOf(h, key), next = sdk.applyChange(was ?? null, { app: APP, key: k, title: key, conversation: c.id }, { kind: "said", seq: said.seq, at: said.at, by: actor(h), ...change });
+    const r = (await h.call("POST", inRoom(h, "items", "/ops"), { session: `e2e-go-${me(h)}`.slice(0, 60), ops: [{ op: "set", id: next.id, value: sdk.entryValue(next), ifSeq: was?.seq ?? 0 }] })).json;
+    must(r.applied?.length === 1, `the index did not take ${key}`, r);
+    return said;
+  };
+  await send(B, "Plan", sdk.handoverBody(alice, ""), { kind: "hand", to: actor(A) }, sdk.HANDOVER_SUBJECT);
+  const named = await send(B, "Map", `@{user:${alice}} is this the right one?`);
+  const asked = await send(B, "Colour", sdk.questionBody({ text: "Blue or green?", answers: ["Blue", "Green"], several: false }), {}, sdk.QUESTION_SUBJECT);
+  await send(B, "Notes", "For later");
+  await B.call("POST", inRoom(B, "picks", "/ops"), { session: "e2e-go-ask", ops: [{ op: "set", id: sdk.askId(asked.id), value: sdk.askValue(asked) }] });
+  await until("Alice's notification", async () => ((await org(A, "GET", "notifications")).json.notifications ?? []).find((n) => n.messageId === named.id), 10000, 200);
+  const waits = async (seen = () => true) => {
+    const all = (await entries(A)).filter((e) => e.key.startsWith(`${run}/`)), notes = (await org(A, "GET", "notifications")).json.notifications ?? [];
+    const slots = Object.entries((await A.call("GET", inRoom(A, "picks"))).json.entries ?? {}).filter(([, e]) => !e.tomb).map(([k, e]) => sdk.parsePickSlot({ id: k, value: e.value, seq: e.seq, by: e.by, at: e.at }));
+    return sdk.waitsOnYou({ me: alice, entries: all, notes: notes.flatMap((note) => { const e = all.find((x) => x.conversation === note.conversationId); return e ? [{ entry: e.id, note }] : []; }), slots, seen, nameOf: (x) => names[x], now: Date.now() }).map((w) => `${w.entry.title}: ${sdk.whyWaits(w)}`);
+  };
+  await write(A, [say("Out today", sdk.tomorrow(Date.now()))]);
+  const gone = (await read(B)).get(alice);
+  must(gone && sdk.isAway(gone), "B does not read that Alice is away", gone);
+  must((await waits()).join("; ") === "Plan: Bob handed it to you; Map: Bob named you in a comment; Colour: Bob asks a question here", "what waits on Alice is not what does", await waits());
+  must((await waits(() => false)).length === 2, "a question in a discussion Alice never opened waits on her", await waits(() => false));
+
+  // She hands one over with a note. Bob is told, everyone reads who covers for her, and the others stay with her.
+  const over = await send(A, "Map", sdk.handoverBody(bob, "You know this one"), { kind: "hand", to: actor(B) }, sdk.HANDOVER_SUBJECT);
+  await until("Bob's notification", async () => ((await org(B, "GET", "notifications")).json.notifications ?? []).find((n) => n.messageId === over.id), 10000, 200);
+  must((await waits()).length === 2, "what Alice handed over still waits on her", await waits());
+  must(sdk.covers(await entryOf(B, "Map"), alice, bob) === "You have Map." && sdk.covers(await entryOf(VW, "Map"), alice, "u_viewer") === "Bob has Map.", "nobody reads who covers for Alice", await entryOf(VW, "Map"));
+  const list = [{ app: APP, key: `${run}/Map`, title: "Map", to: actor(B), at: over.at }], came = async (l) => { const all = await entries(A); return sdk.cameWords(sdk.cameNow(l, (g) => all.find((e) => e.key === g.key), alice)); };
+  must((await came(list)) === "While you were away, Map is still with Bob.", "what Bob still has reads wrong", await came(list));
+  const all = await entries(A), kept = sdk.keptAfter(list, (g) => all.find((e) => e.key === g.key), alice);
+  must((await came(kept)) === "", "it is said a second time although nothing came of it", await came(kept));
+  await send(B, "Map", "Looks right", { kind: "resolve" });
+  must((await came(kept)) === "While you were away, Bob finished Map.", "Alice does not read what came of it", await came(kept));
 
   // Cleared: gone for everyone.
   await write(A, [{ op: "del", id }]);

@@ -1584,6 +1584,11 @@
   "minHost": "0.1.0",
   "intents": [
     {
+      "intent": "show.event",
+      "title": "Open the event",
+      "view": "main"
+    },
+    {
       "intent": "create.event",
       "title": "Add to Schedule",
       "view": "main"
