@@ -49,7 +49,7 @@ const run = async (o, line, ends = /Done|Failed|Stopped/) => {
   await until("the terminal has the keyboard", () => o.frame.evaluate(() => document.activeElement.classList.contains("xterm-helper-textarea")));
   await o.page.keyboard.type(line);
   await o.page.keyboard.press("Enter");
-  await until(`“${line}” began`, async () => { const sc = await screen(o.frame); return prompts(sc) > before || !sc.trimEnd().endsWith("$ " + line) || sc; });
+  await until(`“${line}” began`, async () => { const sc = await screen(o.frame); return prompts(sc) > before || !sc.trimEnd().endsWith(`$ ${line}`) || sc; });
   await until(`“${line}” ended`, async () => { const s = await pill(o.frame).textContent().catch(() => ""), sc = await screen(o.frame); return (ends.test(s) && sc.trimEnd().split("\n").at(-1).endsWith("$")) || `${s} ${sc}`; });
 };
 const opened = async (o) => { await pill(o.frame).click(); await card(o.frame).waitFor(); };

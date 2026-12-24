@@ -333,7 +333,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.41.0",
+    "version": "1.42.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -507,7 +507,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.37.0",
+    "version": "0.38.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
