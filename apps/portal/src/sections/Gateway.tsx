@@ -41,7 +41,7 @@ function GatewayScope({ account, org, operator }: { account: string; org: string
         )}
       </Async>
       <Fold id="gateway.requests" title="Past requests" sub="Recent AI requests and usage holds.">
-        <GatewayRequests org={org} />
+        <div class="portal-fold-stack"><GatewayRequests org={org} /></div>
       </Fold>
     </Page>
   );

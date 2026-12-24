@@ -104,7 +104,7 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @container (min-width: 760px) { .adm-queue-main .pt-queue-split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; } }
 
 /* Requests to join and blocked jobs come before the request; the box is only there when one of them is. */
-.adm-queue-notes { padding: var(--pt-page-y) var(--pt-page-x) 0; }
+.adm-queue-notes { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--pt-page-y) var(--pt-page-x) 0; }
 .adm-queue-notes:empty { display: none; }
 /* A long name takes a second line: a cut one ("Mini's resource u…") is the thing being decided on. */
 .adm-queue-main .pt-touch-name { white-space: normal; line-height: var(--lh-tight); }
