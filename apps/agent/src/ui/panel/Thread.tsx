@@ -33,6 +33,7 @@ import { runEnd } from "../run/summary";
 import { ReceiptCard } from "../ReceiptCard";
 import { reviewOf } from "../../core/receipt";
 import { SurfaceCard } from "../SurfaceCard";
+import { TogetherCard } from "../TogetherCard";
 import { PutBack } from "../PutBack";
 import { UnreadReply } from "../UnreadReply";
 import { AgentsUsed, ResultCards, runEnded } from "./Results";
@@ -375,7 +376,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
       <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} omit={omit} />
-      {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
+      {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : st.together ? <TogetherCard key={st.id} step={st} run={run} c={c} /> : null))}
       {tools.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
       <ResultCards c={c} run={run} />
       {writing && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}

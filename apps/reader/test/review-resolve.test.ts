@@ -54,6 +54,7 @@ describe("the marks on the page", () => {
   it("go with their last open comment, and the others keep their numbers", () => {
     expect(withResolved(index, new Set(), false)).toBe(index);
     expect(withResolved(index, new Set(["a"]), false).page(1)).toHaveLength(1); // one of two on that mark
+    for (const all of [false, true]) expect(withResolved(index, new Set(["a"]), all).page(1)[0]).toMatchObject({ n: 1, notes: [{ id: "b" }] }); // and it counts the open one
     const quiet = withResolved(index, new Set(["a", "b"]), false), shown = withResolved(index, new Set(["a", "b"]), true);
     expect(quiet.page(1)).toEqual([]);
     expect(quiet.page(2)[0]).toMatchObject({ n: 2 });

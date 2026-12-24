@@ -29,28 +29,28 @@ export function foldedTitle(text: string): string {
 /** One line of words for a title or a heading; the `#` marks it would get anyway may be there already. */
 function nameOf(v: unknown, what: "title" | "heading"): string | undefined {
   if (v === undefined || v === null) return undefined;
-  if (typeof v !== "string") throw new Error(`"${what}" must be a string`);
-  if (/[\r\n]/.test(v.trim())) throw new Error(`"${what}" must be one line`);
+  if (typeof v !== "string") throw Object.assign(new Error(`"${what}" must be a string`), { code: "invalid_input" });
+  if (/[\r\n]/.test(v.trim())) throw Object.assign(new Error(`"${what}" must be one line`), { code: "invalid_input" });
   const name = v.trim().replace(/^#{1,6}(?:\s+|$)/, "").replace(/\s+/g, " ");
-  if (!name) throw new Error(`"${what}" must have words in it`);
-  if (name.length > NAME_MAX) throw new Error(`"${what}" is too long (max ${NAME_MAX} characters)`);
+  if (!name) throw Object.assign(new Error(`"${what}" must have words in it`), { code: "invalid_input" });
+  if (name.length > NAME_MAX) throw Object.assign(new Error(`"${what}" is too long (max ${NAME_MAX} characters)`), { code: "invalid_input" });
   return name;
 }
 
 export function appendAsk(input: unknown): AppendAsk {
   const i = (input ?? {}) as Record<string, unknown>;
-  if (typeof i.text !== "string") throw new Error('"text" must be a string');
-  if (!i.text.trim()) throw new Error('"text" is empty, so there is nothing to add');
-  if (i.text.length > MAX_TEXT) throw new Error(`"text" is too long (max ${MAX_TEXT} characters)`);
-  if (i.at !== undefined && i.at !== null && i.at !== "end" && i.at !== "top") throw new Error('"at" must be end or top');
+  if (typeof i.text !== "string") throw Object.assign(new Error('"text" must be a string'), { code: "invalid_input" });
+  if (!i.text.trim()) throw Object.assign(new Error('"text" is empty, so there is nothing to add'), { code: "invalid_input" });
+  if (i.text.length > MAX_TEXT) throw Object.assign(new Error(`"text" is too long (max ${MAX_TEXT} characters)`), { code: "invalid_input" });
+  if (i.at !== undefined && i.at !== null && i.at !== "end" && i.at !== "top") throw Object.assign(new Error('"at" must be end or top'), { code: "invalid_input" });
   const title = nameOf(i.title, "title");
   const byId = i.id !== undefined && i.id !== null;
-  if (byId === (title !== undefined)) throw new Error('Say which note with "id" or "title", one of them');
+  if (byId === (title !== undefined)) throw Object.assign(new Error('Say which note with "id" or "title", one of them'), { code: "invalid_input" });
   const heading = nameOf(i.heading, "heading");
-  if (i.replace !== undefined && i.replace !== null && typeof i.replace !== "boolean") throw new Error('"replace" must be true or false');
-  if (i.replace === true && heading === undefined) throw new Error('"replace" needs a "heading": it takes the place of what is under it, never of a whole note');
-  if (i.once !== undefined && i.once !== null && typeof i.once !== "boolean") throw new Error('"once" must be true or false');
-  if (i.once === true && i.replace === true) throw new Error('"once" adds and "replace" does not, so give one of them');
+  if (i.replace !== undefined && i.replace !== null && typeof i.replace !== "boolean") throw Object.assign(new Error('"replace" must be true or false'), { code: "invalid_input" });
+  if (i.replace === true && heading === undefined) throw Object.assign(new Error('"replace" needs a "heading": it takes the place of what is under it, never of a whole note'), { code: "invalid_input" });
+  if (i.once !== undefined && i.once !== null && typeof i.once !== "boolean") throw Object.assign(new Error('"once" must be true or false'), { code: "invalid_input" });
+  if (i.once === true && i.replace === true) throw Object.assign(new Error('"once" adds and "replace" does not, so give one of them'), { code: "invalid_input" });
   return { ...(byId ? { id: i.id } : {}), ...(title !== undefined ? { title } : {}), text: i.text, ...(heading !== undefined ? { heading } : {}), at: i.at === "top" ? "top" : "end", ...(i.replace === true ? { replace: true as const } : {}), ...(i.once === true ? { once: true as const } : {}) };
 }
 
@@ -133,7 +133,7 @@ export function appendPut(markdown: string, ask: Pick<AppendAsk, "text" | "headi
     }
   }
   const text = out.join(nl);
-  if (text.length > MAX_TEXT) throw new Error(NOTE_FULL);
+  if (text.length > MAX_TEXT) throw Object.assign(new Error(NOTE_FULL), { code: "conflict" });
   return { text, ...(put ? { added: put } : {}) };
 }
 
