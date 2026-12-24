@@ -245,6 +245,22 @@ describe("finding", () => {
   });
 });
 
+describe("what is kept of a page that changed", () => {
+  it("stays as it was when the page was opened for a sentence it no longer says, and is renewed on the next visit", async () => {
+    await go(10_500);
+    const hit = (await W.findWords("river dawn", 5)).hits[0];
+    if (!hit) throw new Error("nothing found");
+    page.html = html("This page has moved, and everything that used to be here is now somewhere else, where we hope that you will find it again one day.");
+    page.signs = { scrolled: true };
+    passage.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 6000)); return "missing"; });
+    load(2); const going = W.goToWords("t1", hit, "river dawn"); await go(20_000); await going;
+    expect(await find("river dawn")).toEqual([URL1]);
+    load(3); await go(10_500);
+    expect(await find("river dawn")).toEqual([]);
+    expect(await find("moved somewhere")).toEqual([URL1]);
+  });
+});
+
 describe("who can read them", () => {
   it("no action, worker or widget of the Browser knows the kept words", async () => {
     const { readFileSync, readdirSync } = await import("node:fs"), { join } = await import("node:path");

@@ -25,7 +25,7 @@ function Inside({ copy }: { copy: KeptCopy }) {
   const at = useRef<HTMLParagraphElement>(null);
   const { lines, here, q } = useMemo(() => {
     const query = readQuery(copy.query);
-    return { lines: linesOf(copy.text), q: query, here: query ? passageFor(copy.text, query)?.at : undefined };
+    return { lines: linesOf(copy.text), q: query, here: query ? passageFor(copy.text, query, copy.title)?.at : undefined };
   }, [copy]);
   useLayoutEffect(() => { at.current?.scrollIntoView?.({ block: "center" }); }, []);
   const day = new Date(copy.seen).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });

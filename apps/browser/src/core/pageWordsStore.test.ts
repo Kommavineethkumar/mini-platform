@@ -32,7 +32,7 @@ describe("keeping words", () => {
     expect(await s.size()).toMatchObject({ pages: 2 });
     expect(await s.read("https://a.example/1#later")).toMatchObject({ text: "Now a stork.", seen: 2000 });
     expect(await s.read("https://a.example/1", "project-x")).toMatchObject({ text: "In the project." });
-    expect((await s.words()).map((w) => w.words)).toContain(" page 1 now a stork ");
+    expect((await s.words()).map((w) => w.words)).toContain(" 1 a now page stork ");
   });
   it("cuts a very long page, and says the space both copies take in bytes", async () => {
     const s = make({ chars: 100 });

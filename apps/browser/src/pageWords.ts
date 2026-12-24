@@ -81,6 +81,9 @@ const settle = (tabId: string, o: Outcome) => {
   wordsRound.value++;
 };
 
+/** Tabs whose page was opened at a sentence that has not been found yet. */
+const lookedFor = new Set<string>();
+
 /** One visit of a page: this tab, this load, this address. Null while it can't be read. */
 function visitOf(tab: Tab | undefined): string | null {
   const p = tab && pages.peek()[tab.id], url = tab && normalisePageUrl(tab.url);
@@ -95,6 +98,8 @@ export async function readFront(tabId: string, visit: string, last: boolean): Pr
   /** The switch, the tab, its page and its load are still the ones this began with. */
   const same = () => pageWordsOn.peek() && visitOf(tabOf(tabId)) === visit && outcomes.peek()[tabId]?.visit !== visit;
   const left = (why: LeftOut): Outcome => ({ visit, state: "left", why });
+  // Opened from a search and still being looked through for the sentence: what was kept may be all that is left of it.
+  if (lookedFor.has(tabId)) return "again";
   await loadNeverList();
   if (!same()) return null;
   const why = addressLeftOut(url, rules());
@@ -274,7 +279,7 @@ export async function findWords(typed: string, most: number, only: WordFilter = 
   while (at < until && (at === 0 || hits.length <= most)) {
     const part = found.slice(at, Math.min(until, at + Math.max(READ_AT_ONCE, most + 1))), texts = await words().texts(part.map((p) => p.k));
     for (const p of part) {
-      const page = texts.get(p.k), passage = page && passageFor(page.text, q);
+      const page = texts.get(p.k), passage = page && passageFor(page.text, q, p.title);
       if (passage) hits.push({ ...passage, k: p.k, url: p.url, title: p.title, seen: p.seen, ...(p.profile ? { profile: p.profile } : {}) });
     }
     at += part.length;
@@ -291,12 +296,19 @@ export async function showCopy(page: { url: string; profile?: string }, query: s
   keptCopy.value = { url: p.url, title: p.title, seen: p.seen, text: p.text, query, why, ...(tabId ? { tabId } : {}) };
   return true;
 }
-/** Bring the page that was just opened to the sentence. When it is not there any more, or the page is gone, Mini's own copy shows. */
+/**
+ * Bring the page that was just opened to the sentence. When it is not there any more, or the page is gone, Mini's own copy shows,
+ * and is not replaced by what the page says in this visit.
+ */
 export async function goToWords(tabId: string, hit: Pick<WordHit, "url" | "profile" | "quote">, query: string): Promise<void> {
-  const { showPassage } = await import("./passageOpen"), came = await showPassage(tabId, hit.quote, true);
-  if ((came === "missing" || came === "unread" || came === "unreadable") && visible.peek() && tabs.peek().activeId === tabId) {
-    await showCopy(hit, query, came === "missing" ? "missing" : "unread", tabId);
-  }
+  lookedFor.add(tabId);
+  try {
+    const { showPassage } = await import("./passageOpen"), came = await showPassage(tabId, hit.quote, true);
+    if (came !== "missing" && came !== "unread" && came !== "unreadable") return;
+    const visit = visitOf(tabOf(tabId));
+    if (visit) settle(tabId, { visit, state: "kept" });
+    if (visible.peek() && tabs.peek().activeId === tabId) await showCopy(hit, query, came === "missing" ? "missing" : "unread", tabId);
+  } finally { lookedFor.delete(tabId); }
 }
 
 // ---------------------------------------------------------------- on and off
@@ -345,6 +357,6 @@ export async function clearPageWords(): Promise<void> {
 
 /** Tests: another store, and nothing remembered. */
 export function resetPageWordsForTests(s: PageWordsStore | null = null): void {
-  store = s; listed = null; outcomes.value = {}; mine.value = []; tieLast = 0; keptCopy.value = null;
+  store = s; listed = null; outcomes.value = {}; mine.value = []; tieLast = 0; keptCopy.value = null; lookedFor.clear();
   clearTimeout(tieAgain); tieAgain = undefined;
 }

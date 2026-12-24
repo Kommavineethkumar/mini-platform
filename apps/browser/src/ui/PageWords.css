@@ -1,8 +1,9 @@
 /* Find pages by what they said (Labs): History's rows with the sentence under the title, on the same grid as the visits. */
 .pw { margin-top: var(--sp-2); }
-.pw-head { margin: var(--sp-15) 0; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.pw-head { margin: var(--sp-15) 0; font: inherit; letter-spacing: inherit; }
 .hist-row.pw-row { height: auto; align-items: flex-start; padding-block: var(--sp-15); }
-.pw-row > :is(.time, :nth-child(2)) { margin-top: var(--sp-05); }
+.pw-row > .time { line-height: 18px; /* style-ok: the title's own line */ }
+.pw-row > :nth-child(2) { margin-top: 1px; }
 .hist-row.pw-row .lnk { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); }
 .pw-top { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .pw-said { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }

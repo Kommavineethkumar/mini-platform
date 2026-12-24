@@ -34,7 +34,7 @@ const pairs = (run: string): string[] => {
   return c.length < 2 ? [run] : c.slice(1).map((x, i) => (c[i] ?? "") + x);
 };
 
-/** Every different word of a page (its title too), as one line with a space on both sides of each. What a search looks through. */
+/** Every different word of a page (its title too), sorted, as one line with a space on both sides of each. What a search looks through. */
 export function wordList(title: string, text: string): string {
   const seen = new Set<string>();
   for (const w of wordsIn(fold(`${title}\n${text}`))) {
@@ -43,7 +43,7 @@ export function wordList(title: string, text: string): string {
     // The last character begins no pair, so it is kept alone: one typed character finds it too.
     seen.add(Array.from(w).pop() ?? w);
   }
-  return ` ${[...seen].join(" ")} `;
+  return ` ${[...seen].sort().join(" ")} `;
 }
 
 // ---------------------------------------------------------------- what was typed
@@ -84,9 +84,20 @@ export function readQuery(typed: string): WordQuery | null {
   return { terms: kept, key: JSON.stringify(kept) };
 }
 
+/** The first word of a sorted list that is `w` or begins with it, or "". Halving the line finds it in a dozen looks. */
+function wordFrom(list: string, w: string): string {
+  let lo = 0, hi = list.length - 1; // both on a space: every word before `lo` sorts before `w`, every word from `hi` on does not
+  while (lo < hi) {
+    const at = list.lastIndexOf(" ", Math.max(lo, (lo + hi - 1) >> 1)), end = list.indexOf(" ", at + 1);
+    if (list.slice(at + 1, end) < w) lo = end; else hi = at;
+  }
+  const word = list.slice(lo + 1, list.indexOf(" ", lo + 1));
+  return word.startsWith(w) ? word : "";
+}
 const holds = (list: string, f: Form): boolean => {
-  if (!IS_DENSE.test(f.text)) return list.includes(f.whole ? ` ${f.text} ` : ` ${f.text}`);
-  return pairs(f.text).every((p) => list.includes(` ${p}`));
+  if (IS_DENSE.test(f.text)) return pairs(f.text).every((p) => wordFrom(list, p) !== "");
+  const word = wordFrom(list, f.text);
+  return f.whole ? word === f.text : word !== "";
 };
 /** Whether a page's word list can hold the query. For words in quotes only that each is there: their order is read from the text. */
 export function listHolds(list: string, q: WordQuery): boolean {
@@ -94,7 +105,7 @@ export function listHolds(list: string, q: WordQuery): boolean {
 }
 /** How many of the words stand there whole, not only as the start of a longer one: such pages come first. */
 function wholeWords(list: string, q: WordQuery): number {
-  return q.terms.reduce((n, t) => n + (t.phrase || t.forms.some((f) => list.includes(` ${f.text} `)) ? 1 : 0), 0);
+  return q.terms.reduce((n, t) => n + (t.phrase || t.forms.some((f) => wordFrom(list, f.text) === f.text) ? 1 : 0), 0);
 }
 
 export interface Listed { k: string; url: string; title: string; seen: number; words: string; profile?: string }
@@ -199,15 +210,28 @@ function cutAround(s: string, first: [number, number] | undefined, most: number)
   return { text: s.slice(a, b), from: a };
 }
 
-/** The best sentence of a kept text for a query, or null when a phrase in quotes is nowhere in it, or none of the words are. */
-export function passageFor(text: string, q: WordQuery): Passage | null {
+/**
+ * The best sentence of a kept text for a query, or null when a phrase in quotes is nowhere in it, or none of the words are. Among
+ * equals the one with words its title doesn't already say.
+ */
+export function passageFor(text: string, q: WordQuery, title = ""): Passage | null {
   const paras = linesOf(text), res = q.terms.map(termRe);
-  const count = (folded: string) => res.reduce((n, re) => { re.lastIndex = 0; return n + (re.test(folded) ? 1 : 0); }, 0);
+  // Most paragraphs hold none of it: a plain look says so long before the pattern would.
+  const plain = q.terms.map((t) => t.phrase?.slice(0, 1) ?? t.forms.map((f) => f.text));
+  const has = (i: number, folded: string) => {
+    const re = res[i];
+    if (!re || !plain[i]?.some((w) => folded.includes(w))) return false;
+    re.lastIndex = 0;
+    return re.test(folded);
+  };
+  const foldedTitle = fold(title), worth = res.map((_, i) => (has(i, foldedTitle) ? 1 : 1.01)), all = worth.reduce((a, b) => a + b, 0);
+  /** The whole part says how many of them stand there. */
+  const count = (folded: string) => worth.reduce((n, w, i) => n + (has(i, folded) ? w : 0), 0);
   const foldedAll = fold(text);
-  if (!q.terms.every((t, i) => { const re = res[i]; if (!t.phrase || !re) return true; re.lastIndex = 0; return re.test(foldedAll); })) return null;
+  if (!q.terms.every((t, i) => !t.phrase || has(i, foldedAll))) return null;
   const foldedParas = linesOf(foldedAll);
   let best = -1, near = 0;
-  for (let i = 0; i < paras.length && near < q.terms.length; i++) {
+  for (let i = 0; i < paras.length && near < all; i++) {
     const n = count(foldedParas[i] ?? "");
     if (n > near) { near = n; best = i; }
   }
@@ -225,7 +249,7 @@ export function passageFor(text: string, q: WordQuery): Passage | null {
   const lead = cut.from > 0 ? "…" : "", tail = cut.from + cut.text.length < shown.length ? "…" : "";
   const quoteOf = sentence.trim();
   return {
-    text: lead + cut.text + tail, at: best, here, near,
+    text: lead + cut.text + tail, at: best, here: Math.floor(here), near: Math.floor(near),
     marks: marks.filter(([a, b]) => b > cut.from && a < cut.from + cut.text.length)
       .map(([a, b]) => [Math.max(a, cut.from) - cut.from + lead.length, Math.min(b, cut.from + cut.text.length) - cut.from + lead.length]),
     quote: cutAround(quoteOf, marksIn(quoteOf, q)[0], QUOTE).text.trim(),

@@ -47,6 +47,12 @@ describe("what counts as the same word", () => {
     // A quote does not run from one paragraph into the next.
     expect(found(BREAD, '"needs patience after"')).toBe(false);
   });
+  it("the first and the last word of a page are found like any other, and nothing beside them", () => {
+    const list = wordList("", "zebra apple mango");
+    for (const w of ["apple", "app", "mango", "zebra", "zeb"]) expect(listHolds(list, q(w)), w).toBe(true);
+    for (const w of ["aardvark", "banana", "nectarine", "zebrafish", "zz"]) expect(listHolds(list, q(w)), w).toBe(false);
+    expect(listHolds(wordList("", ""), q("a1"))).toBe(false);
+  });
   it("has nothing to look for in signs, or in one letter just begun", () => {
     for (const s of ["", "  ", "?!", '""', "a"]) expect(readQuery(s)).toBeNull();
     expect(readQuery("cold r")?.terms).toHaveLength(1);
@@ -84,6 +90,11 @@ describe("the sentence shown", () => {
     const text = "The heron is a bird.\n\nA river runs by.\n\nThe heron stands in the river at dawn.";
     expect(passageFor(text, q("river heron"))).toMatchObject({ quote: "The heron stands in the river at dawn.", at: 2, here: 2 });
   });
+  it("among equals prefers what the title doesn't say already", () => {
+    const text = "The heron came back.\n\nNobody saw the miller.";
+    expect(passageFor(text, q("miller heron"))?.at).toBe(0);
+    expect(passageFor(text, q("miller heron"), "A heron in town")).toMatchObject({ at: 1, here: 1, near: 1 });
+  });
   it("does not end a sentence at a short name or an initial", () => {
     expect(sentencesOf("Dr. Rao met J. Smith at 5.30 today. They spoke, e.g. at noon. Then they left him. He sat.").map((s) => s.trim())).toEqual(["Dr. Rao met J. Smith at 5.30 today.", "They spoke, e.g. at noon.", "Then they left him.", "He sat."]);
   });
@@ -105,15 +116,15 @@ describe("5,000 pages", () => {
     pages.push({ k: String(i), url: `https://site${i % 300}.example/p${i}`, title: `Page ${i}`, seen: i, words: wordList(`Page ${i}`, text), text });
   }
   const run = (typed: string) => {
-    const at = performance.now(), query = q(typed);
+    // The time this takes of one processor: a busy machine makes everything slower, and says nothing about the search.
+    const at = process.cpuUsage().user, query = q(typed);
     const hits = pagesHolding(pages, query).slice(0, 60).flatMap((p) => { const x = passageFor(p.text, query); return x ? [p] : []; });
-    return { hits, ms: performance.now() - at };
+    return { hits, ms: (process.cpuUsage().user - at) / 1000 };
   };
   it("are searched in under 100 ms, the sentences of the first 60 included", () => {
     run("warm up");
     for (const s of ["harbour telescope", '"brass telescope"', "ba", vocab[3] ?? "", `${vocab[1]} ${vocab[2]} ${vocab[900]}`]) {
-      const best = Math.min(...Array.from({ length: 3 }, () => run(s).ms));
-      console.log(s, best.toFixed(1));
+      const best = Math.min(...Array.from({ length: 5 }, () => run(s).ms));
       expect(best, `${s}: ${best.toFixed(0)} ms`).toBeLessThan(100);
     }
     expect(run("telescop harbours").hits.map((p) => p.k)).toEqual(["4321"]);
