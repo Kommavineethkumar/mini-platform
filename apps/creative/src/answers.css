@@ -11,6 +11,8 @@
 /* Answer starts where the card's words do: its quiet button's own padding hangs out into the card's. */
 .creative-app .answer-row > .grow { display: none; }
 .creative-app .answer-row > [data-answer]:first-child, .creative-app .answer-row > .grow:first-child + [data-answer] { margin-inline-start: calc(-1 * var(--sp-2)); }
+/* It starts at the very edge of the lane, which would cut a ring outside it. */
+.creative-app .answer-row > [data-answer]:focus-visible { outline-offset: -2px; }
 .creative-app .answered-mark { display: inline-flex; align-items: center; gap: var(--sp-05); flex: none; color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .creative-app .answer-note { flex: 1 1 100%; display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .creative-app .answer-note > svg { flex: none; margin-top: var(--sp-05); }

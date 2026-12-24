@@ -43,7 +43,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app.session > .bar:has(.screen-peek-card) { align-items: flex-start; }
 /* The title, renamed in place by people who can write; a quiet word beside it only while a change saves or failed. */
 .creative-app .title-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
-.creative-app .title-line h1 { min-width: 0; }
+.creative-app .title-line h1 { min-width: 0; margin-inline: calc(-1 * var(--sp-1)); padding-inline: var(--sp-1); /* room for the title's ring, which it would clip */ }
 /* Its negative side margins make the h1 narrower than the button by two --sp-1, so its cap adds them back: a title that
    fits is never cut short. */
 .creative-app .title-button { max-width: calc(100% + 2 * var(--sp-1)); padding: 0 var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
@@ -104,6 +104,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-error-slot > .creative-notice { align-self: start; }
 /* A line in the place of the slim "not started" line, which is as tall: nothing opens (topLine.ts). */
 .creative-app.session > .creative-notice-slot.in-place { animation: none; }
+/* The bar of a live session is a surface of its own: a notice above it keeps its lower edge. */
+.creative-app.session > .creative-notice-slot + .live-bar { margin-top: var(--sp-2); }
 .creative-app.session > .creative-notice-slot > .catch-up { align-self: start; animation: none; }
 /* A notice put away (Undo, Dismiss, back online): a still picture of it (slide.ts closeNotice) fades and lifts a little
    as its slot closes, in the kit's exit time, so what is below eases up. It takes no presses. */
@@ -451,6 +453,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-link { border-radius: var(--r-xs); color: inherit; text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 2px; cursor: pointer; }
 .creative-app .card-link:hover { text-decoration-color: currentColor; }
 .creative-app .card-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Words cut after a few lines clip what reaches past them, so the ring of a link there lies on its edge. */
+.creative-app .card-text.clamped .card-link:focus-visible { outline-offset: -2px; }
 /* A long card shows its first six lines; "Show more" under them opens the rest in place (no height animation: the
    card just grows, and the cards below slide down with the lane's reorder motion). Words, not a colour, say it. */
 .creative-app .card-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
@@ -532,7 +536,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card.dragging.lifting > * { opacity: 1; transition: none; }
 @keyframes creative-back { from { opacity: .9; transform: scale(1.02); } to { opacity: 1; transform: none; } }
 .creative-app .card.back { animation: creative-card-in var(--dur-enter) var(--ease, ease-out) backwards, creative-back var(--dur-layout) var(--ease, ease-out); }
-.creative-app .lane > ul { position: relative; }
+.creative-app .lane > ul { position: relative; scroll-padding-block: var(--sp-2); /* a card reached with the keyboard shows its whole ring */ }
 .creative-app .drop-line { position: absolute; top: 0; inset-inline: 0; height: 2px; border-radius: var(--r-pill); background: var(--a-drop-edge); pointer-events: none; transition: transform var(--dur-fast) var(--ease); animation: creative-fade var(--dur-fast) var(--ease, ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .creative-app .card.dragging > *, .creative-app .drop-line, .creative-app .card.back { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .card.dragging > *, :root[data-motion="reduced"] .creative-app .drop-line, :root[data-motion="reduced"] .creative-app .card.back { transition: none; animation: none; }
