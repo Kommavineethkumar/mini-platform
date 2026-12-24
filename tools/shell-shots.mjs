@@ -113,6 +113,15 @@ try {
   page.on("close", () => gone("page closed"));
   browser.on("disconnected", () => gone("browser disconnected"));
   const snap = async (name) => { await sleep(500); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); console.log(`      shot ${name}.png`); };
+  // A gallery card with one place to go names it on its button; with more, Add opens a menu of them. The places it offers, with the menu
+  // left open, and one of them pressed.
+  const cardPlaces = async (key) => {
+    const card = page.locator(`.wg-card[data-widget="${key}"]`), menu = card.locator('button[aria-haspopup="menu"][aria-label^="Add "]');
+    if (!(await menu.count())) return card.getByRole("button", { name: /^(Add to |Keep on )/ });
+    await menu.click();
+    return page.getByRole("menuitem");
+  };
+  const addWidgetTo = async (key, place) => { await (await cardPlaces(key)).filter({ hasText: place }).click(); };
   const openCore = async (viewId, params) => { await api("POST", "/api/v1/views/open", { appId: "core", viewId, params }); await sleep(700); };
 
   // LOOK=liquid runs the same pass under Liquid Glass. A browser has no native glass layer, so the page is told
@@ -610,8 +619,8 @@ try {
     check((await page.locator('.wg-card iframe').count()) === 0, "the gallery opens no iframe");
     await snap("34-widget-gallery");
     // Add Recent notes and Running sessions to the sidebar.
-    await page.locator('.wg-card[data-widget="dev.mini.notes/recent"] button', { hasText: "Add to sidebar" }).click();
-    await page.locator('.wg-card[data-widget="dev.mini.terminal/sessions"] button', { hasText: "Add to sidebar" }).click();
+    await addWidgetTo("dev.mini.notes/recent", "Add to sidebar");
+    await addWidgetTo("dev.mini.terminal/sessions", "Add to sidebar");
     await page.waitForSelector('.sb-widgets .sw[data-widget="dev.mini.notes/recent"]', { timeout: 8000 }).catch(() => {});
     // A sidebar widget is one row until it is opened; its rows are inside.
     const notesRow = page.locator('.sb-widgets .sw[data-widget="dev.mini.notes/recent"] .sw-title');
@@ -628,7 +637,7 @@ try {
     // A widget goes onto the Dashboard from the gallery; a pinned action is a tile of its own.
     await openCore("widgets");
     await page.waitForSelector(".wg-card", { timeout: 8000 });
-    await page.locator('.wg-card[data-widget="dev.mini.terminal/sessions"] button', { hasText: "Add to Dashboard" }).click();
+    await addWidgetTo("dev.mini.terminal/sessions", "Add to Dashboard");
     const nl = (await api("POST", "/api/v1/actions/invoke", { action: "notes.list.v1", input: {} })).body?.output;
     const target = (nl?.notes ?? nl ?? [])[0];
     const pin = await api("POST", "/api/v1/actions/invoke", { action: "dashboard.tile.add.v1", input: { kind: "action", app: "dev.mini.notes", action: "notes.create.v1", label: "Quick note", input: { text: "Pinned from the Dashboard" } } });
@@ -668,9 +677,10 @@ try {
   {
     await openCore("widgets");
     await page.waitForSelector('.wg-card[data-widget="dev.mini.sysmon/summary"]', { timeout: 8000 }).catch(() => {});
-    const add = page.locator('.wg-card[data-widget="dev.mini.sysmon/summary"] button', { hasText: "Add to top bar" });
-    check((await add.count()) === 1, "the gallery offers Add to top bar for a widget that declares the top bar");
-    check((await page.locator('.wg-card[data-widget="dev.mini.notes/recent"] button', { hasText: "Add to top bar" }).count()) === 0, "and not for a widget that does not");
+    check((await (await cardPlaces("dev.mini.notes/recent")).filter({ hasText: "Add to top bar" }).count()) === 0, "the gallery does not offer Add to top bar for a widget that does not declare the top bar");
+    await page.keyboard.press("Escape");
+    const add = (await cardPlaces("dev.mini.sysmon/summary")).filter({ hasText: "Add to top bar" });
+    check((await add.count()) === 1, "and does for one that declares it");
     await add.click();
     const chip = page.locator('[data-testid="topbar-widgets"] button[data-tbwg]');
     await page.waitForFunction(() => /CPU \d/.test(document.querySelector('[data-testid="topbar-widgets"]')?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});

@@ -7,6 +7,7 @@ import { canGoAway, openAway } from "../state/coverStore";
 import { openHelp } from "../state/firstDayStore";
 import { openSteps } from "../state/firstStepsStore";
 import { openGoals, shownGoals } from "../state/goalsStore";
+import { openRules } from "../state/teamRulesOpen";
 import { canHand, openHand } from "../state/handWorkStore";
 import { canInvite, openInvite } from "../state/inviteStore";
 import { activeTeamScope } from "../state/itemDiscussions";
@@ -36,7 +37,7 @@ function seeFront(): void {
 }
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, teamApps: () => { paletteOpen.value = false; void addTeamApps(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, guestAccess: () => { paletteOpen.value = false; openGuests(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, teamApps: () => { paletteOpen.value = false; void addTeamApps(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, guestAccess: () => { paletteOpen.value = false; openGuests(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, teamRules: () => { paletteOpen.value = false; openRules(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
 STARTER_COMMANDS.invitePeople = () => { paletteOpen.value = false; openInvite(); };
 STARTER_COMMANDS.weekRecap = () => { paletteOpen.value = false; openWeek(); };
 STARTER_COMMANDS.canDo = () => { paletteOpen.value = false; openCanDo(); };
@@ -85,6 +86,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "goals", title: "Goals…", sub: "What this workspace or project is working toward, and how far each one is",
   keywords: ["goal", "goals", "objective", "target", "aim", "plan", "priority", "progress", "toward", "okr", "quarter"], icon: "flag", available: () => activeTeamScope.value?.self != null && (!alone.value || shownGoals.value !== null),
+}, {
+  name: "teamRules", title: "Team rules…", sub: "What Mini does by itself when a task is finished, added or handed on",
+  keywords: ["rule", "rules", "automation", "automate", "automatic", "automatically", "workflow", "trigger", "when", "then", "routine", "itself", "zap"], icon: "zap", available: () => activeTeamScope.value?.self != null && !alone.value,
 }, {
   name: "weekRecap", title: "How the week went…", sub: "What was finished, decided and is still open, to read or to share",
   keywords: ["week", "weekly", "recap", "summary", "review", "retro", "finished", "decided", "decisions", "open", "report", "digest", "last week"], icon: "cal", available: () => activeTeamScope.value?.self != null && (!alone.value || newRecap.value !== null),

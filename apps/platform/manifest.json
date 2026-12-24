@@ -1833,6 +1833,13 @@
             "maximum": 1440,
             "description": "Counted from now, such as 10 for a timer. In place of at."
           },
+          "timer": {
+            "type": "integer",
+            "title": "A timer of this many minutes",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "It is a timer: it stands with the timers, can be paused, and runs from now, or until at."
+          },
           "every": {
             "type": "string",
             "title": "Again and again, every",
@@ -2007,6 +2014,15 @@
                 "type": "string"
               }
             }
+          },
+          "movedFrom": {
+            "type": "number"
+          },
+          "timer": {
+            "type": "integer"
+          },
+          "leftMs": {
+            "type": "number"
           }
         },
         "required": [
@@ -2020,7 +2036,7 @@
     {
       "id": "platform.reminder.list.v1",
       "title": "List reminders",
-      "description": "The reminders set with platform.reminder.set.v1, with when each next shows.",
+      "description": "The reminders and timers that are set, with when each next shows; came: those that have shown and that nobody has marked as done yet; and the stopwatch.",
       "input": {
         "type": "object",
         "properties": {},
@@ -2092,12 +2108,85 @@
                       "type": "string"
                     }
                   }
+                },
+                "movedFrom": {
+                  "type": "number",
+                  "description": "This one time was moved: when it would have come."
+                },
+                "timer": {
+                  "type": "integer",
+                  "description": "A timer of this many minutes."
+                },
+                "leftMs": {
+                  "type": "number",
+                  "description": "What is left of a timer that is paused."
                 }
               },
               "required": [
                 "id",
                 "text"
               ]
+            }
+          },
+          "later": {
+            "type": "object",
+            "description": "Minutes of the day that this evening and tomorrow morning mean, when the person set their own.",
+            "properties": {
+              "evening": {
+                "type": "number"
+              },
+              "morning": {
+                "type": "number"
+              }
+            }
+          },
+          "came": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "timer": {
+                  "type": "number"
+                },
+                "about": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "stopwatch": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "boolean"
+              },
+              "from": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "kept": {
+                "type": "number"
+              },
+              "laps": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "set": {
+                "type": "number"
+              }
             }
           }
         },
@@ -2112,6 +2201,21 @@
       "id": "platform.widget.reminders.v1",
       "title": "Reminders widget",
       "description": "The person's next reminders and timers, as the Reminders widget shows them.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.widget.timers.v1",
+      "title": "Timers widget",
+      "description": "The person's timers and stopwatch that run now, as the Timers widget shows them.",
       "input": {
         "type": "object",
         "properties": {},
@@ -2275,9 +2379,12 @@
       "output": {
         "type": "object",
         "properties": {
+          "removed": {
+            "type": "boolean"
+          },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "description": "The action that takes it back.",
             "properties": {
               "action": {
                 "type": "string"
@@ -2288,15 +2395,7 @@
               "title": {
                 "type": "string"
               }
-            },
-            "required": [
-              "action",
-              "input",
-              "title"
-            ]
-          },
-          "removed": {
-            "type": "boolean"
+            }
           }
         },
         "required": [
@@ -2339,6 +2438,646 @@
         "required": [
           "shown"
         ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.reminder.add.v1",
+      "title": "Add a reminder from a typed line",
+      "description": "What the Reminders widget's box sends: the words, and the time that was read out of them. To set a reminder yourself use platform.reminder.set.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "when": {
+            "type": "object",
+            "description": "The first time (at, with its offset from UTC) and how it repeats: minutes for a timer, every, daily with days, or repeats with day.",
+            "properties": {
+              "at": {
+                "type": "string",
+                "maxLength": 35
+              },
+              "timeZone": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              "every": {
+                "type": "string",
+                "maxLength": 6
+              },
+              "daily": {
+                "type": "string",
+                "maxLength": 5
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                }
+              },
+              "repeats": {
+                "type": "string",
+                "enum": [
+                  "month",
+                  "year"
+                ]
+              },
+              "day": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 31
+              }
+            }
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          },
+          "nextAt": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "every": {
+            "type": "string"
+          },
+          "daily": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "repeats": {
+            "type": "string"
+          },
+          "day": {
+            "type": "integer"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "about": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              },
+              "url": {
+                "type": "string"
+              },
+              "workspace": {
+                "type": "string"
+              }
+            }
+          },
+          "movedFrom": {
+            "type": "number"
+          },
+          "timer": {
+            "type": "integer"
+          },
+          "leftMs": {
+            "type": "number"
+          },
+          "undo": {
+            "type": "object",
+            "description": "The action that takes it back.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.reminder.done.v1",
+      "title": "Finish a reminder",
+      "description": "Marks one as done. One that has shown stops waiting, a one-time reminder is taken off, and one that repeats goes on to its next time, which is answered.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "next": {
+            "type": "object",
+            "description": "When it comes next, unix ms.",
+            "properties": {
+              "at": {
+                "type": "number"
+              }
+            }
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The action that takes it back.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "done"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.reminder.move.v1",
+      "title": "Put a reminder off",
+      "description": "Moves only this one time of a reminder: an hour from now, this evening, tomorrow morning, or on to its next time when it repeats. The times after it stay as they are.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "evening",
+              "morning",
+              "next"
+            ],
+            "description": "hour: an hour from now; evening: this evening, 6 PM unless the person set another time; morning: tomorrow morning, 9 AM unless they set another time; next: skip this one."
+          }
+        },
+        "required": [
+          "id",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "next": {
+            "type": "object",
+            "description": "When it comes next, unix ms.",
+            "properties": {
+              "at": {
+                "type": "number"
+              }
+            }
+          },
+          "undo": {
+            "type": "object",
+            "description": "The action that takes it back.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "next"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.reminder.restore.v1",
+      "title": "Put a reminder back",
+      "description": "Undo for the reminder and timer actions: puts back what one of them answered in undo. Not for making a reminder.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "kept": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "came": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "restored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "restored"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.timer.start.v1",
+      "title": "Start a timer",
+      "description": "Starts a timer of so many minutes from now, with a name or without. Several can run at once. It counts down in the island and in the Timers widget, and says when its time is up.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "What it is for",
+            "maxLength": 80
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes",
+            "minimum": 1,
+            "maximum": 1440
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          },
+          "nextAt": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "every": {
+            "type": "string"
+          },
+          "daily": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "repeats": {
+            "type": "string"
+          },
+          "day": {
+            "type": "integer"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "about": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              },
+              "url": {
+                "type": "string"
+              },
+              "workspace": {
+                "type": "string"
+              }
+            }
+          },
+          "movedFrom": {
+            "type": "number"
+          },
+          "timer": {
+            "type": "integer"
+          },
+          "leftMs": {
+            "type": "number"
+          },
+          "undo": {
+            "type": "object",
+            "description": "The action that takes it back.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "stopwatch": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "boolean"
+              },
+              "from": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "kept": {
+                "type": "number"
+              },
+              "laps": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "set": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.timer.change.v1",
+      "title": "Pause a timer or give it more time",
+      "description": "Changes one timer that platform.reminder.list.v1 lists: pause, resume, add minutes, or start it again. platform.reminder.remove.v1 stops it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "do": {
+            "type": "string",
+            "enum": [
+              "pause",
+              "resume",
+              "add",
+              "again"
+            ]
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "With add. One minute without it."
+          }
+        },
+        "required": [
+          "id",
+          "do"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          },
+          "nextAt": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "every": {
+            "type": "string"
+          },
+          "daily": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "repeats": {
+            "type": "string"
+          },
+          "day": {
+            "type": "integer"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "about": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              },
+              "url": {
+                "type": "string"
+              },
+              "workspace": {
+                "type": "string"
+              }
+            }
+          },
+          "movedFrom": {
+            "type": "number"
+          },
+          "timer": {
+            "type": "integer"
+          },
+          "leftMs": {
+            "type": "number"
+          },
+          "undo": {
+            "type": "object",
+            "description": "The action that takes it back.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.stopwatch.set.v1",
+      "title": "Start, pause or stop the stopwatch",
+      "description": "There is one stopwatch, which counts up in the island. start also goes on after a pause; lap keeps the time so far; stop ends it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "do": {
+            "type": "string",
+            "enum": [
+              "start",
+              "pause",
+              "lap",
+              "stop"
+            ]
+          },
+          "state": {
+            "type": "object",
+            "description": "Mini's own window sends its copy of the stopwatch here. The newer one counts."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "kept": {
+            "type": "number"
+          },
+          "laps": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "set": {
+            "type": "number"
+          }
+        }
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -8869,6 +9608,22 @@
       }
     }
   ],
+  "settings": [
+    {
+      "key": "reminderEvening",
+      "type": "string",
+      "title": "This evening means",
+      "description": "When a reminder comes that you put off until this evening. On a 24-hour clock, from noon on, like 18:00.",
+      "default": "18:00"
+    },
+    {
+      "key": "reminderMorning",
+      "type": "string",
+      "title": "Tomorrow morning means",
+      "description": "When a reminder comes that you put off until tomorrow morning. On a 24-hour clock, before noon, like 09:00.",
+      "default": "09:00"
+    }
+  ],
   "capabilities": [
     {
       "id": "net.fetch",
@@ -8956,7 +9711,7 @@
     {
       "id": "reminders",
       "title": "Reminders",
-      "description": "Your next reminders and timers. Tick one off, or start a timer of 5, 15 or 25 minutes.",
+      "description": "What to remember next and how long until then. Tick it off, put it off, or type a new one with its time.",
       "action": "platform.widget.reminders.v1",
       "sizes": [
         "s",
@@ -8969,6 +9724,10 @@
         "type": "object",
         "properties": {}
       },
+      "needs": [
+        "schedule",
+        "storage.kv"
+      ],
       "placements": [
         "sidebar",
         "menubar",
@@ -8978,29 +9737,148 @@
       "preview": {
         "kind": "list",
         "title": "Reminders",
-        "value": 3,
+        "updatedAt": 1766570400000,
+        "value": 4,
         "subtitle": "reminders",
         "items": [
           {
             "id": "p1",
-            "title": "Tea",
-            "icon": "clock"
+            "title": "Take the bread out",
+            "icon": "bell",
+            "badge": "25 min",
+            "endsAt": 1766571900000,
+            "action": {
+              "id": "platform.reminder.done.v1",
+              "label": "Done",
+              "icon": "check",
+              "input": {
+                "id": "p1"
+              }
+            }
           },
           {
             "id": "p2",
             "title": "Call mum",
-            "icon": "clock"
+            "icon": "bell",
+            "badge": "3 h 10 min",
+            "endsAt": 1766581800000,
+            "action": {
+              "id": "platform.reminder.done.v1",
+              "label": "Done",
+              "icon": "check",
+              "input": {
+                "id": "p2"
+              }
+            }
           },
           {
             "id": "p3",
-            "title": "Drink water",
-            "subtitle": "Every 2 hours",
-            "icon": "refresh"
+            "title": "Water plants",
+            "subtitle": "Every Thursday",
+            "icon": "refresh",
+            "badge": "3 days",
+            "endsAt": 1766829600000,
+            "action": {
+              "id": "platform.reminder.done.v1",
+              "label": "Done",
+              "icon": "check",
+              "input": {
+                "id": "p3"
+              }
+            }
+          },
+          {
+            "id": "p4",
+            "title": "Pay rent",
+            "subtitle": "Every month",
+            "icon": "refresh",
+            "badge": "8 days",
+            "endsAt": 1767261600000,
+            "action": {
+              "id": "platform.reminder.done.v1",
+              "label": "Done",
+              "icon": "check",
+              "input": {
+                "id": "p4"
+              }
+            }
           }
         ],
         "glance": {
-          "text": "3 reminders",
+          "text": "Next in 25 min",
           "icon": "bell"
+        }
+      }
+    },
+    {
+      "id": "timers",
+      "title": "Timers",
+      "description": "The timers and the stopwatch that run now, the same as in the island. Pause one, add a minute, or start another.",
+      "action": "platform.widget.timers.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "needs": [
+        "schedule",
+        "storage.kv"
+      ],
+      "placements": [
+        "sidebar",
+        "menubar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "Timers",
+        "updatedAt": 1766570400000,
+        "value": 2,
+        "subtitle": "timers",
+        "items": [
+          {
+            "id": "p1",
+            "title": "Pasta",
+            "icon": "clock",
+            "badge": "4 min",
+            "endsAt": 1766570640000,
+            "action": {
+              "id": "platform.timer.change.v1",
+              "label": "Pause",
+              "icon": "pause",
+              "input": {
+                "id": "p1",
+                "do": "pause"
+              }
+            }
+          },
+          {
+            "id": "p2",
+            "title": "Tea",
+            "icon": "clock",
+            "badge": "2 min left",
+            "subtitle": "Paused",
+            "action": {
+              "id": "platform.timer.change.v1",
+              "label": "Resume",
+              "icon": "play",
+              "input": {
+                "id": "p2",
+                "do": "resume"
+              }
+            }
+          }
+        ],
+        "glance": {
+          "text": "4 min left",
+          "icon": "clock"
         }
       }
     },
