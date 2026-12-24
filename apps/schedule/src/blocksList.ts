@@ -42,7 +42,7 @@ function rangeOf(input: unknown, now: number): { first: number; last: number } {
 }
 
 /** Focus time as it was held. One the person renamed, or wrote notes on, is an event of their own by now. */
-const isHeld = (e: ScheduleEvent): boolean => e.title === FOCUS_TITLE && e.notes === FOCUS_NOTE;
+export const isHeld = (e: ScheduleEvent): boolean => e.title === FOCUS_TITLE && e.notes === FOCUS_NOTE;
 
 /** The blocks that start on those days (today when none are given), soonest first. `stored`: only `private` ones are looked at. */
 export function listBlocks(stored: Stored[], input: unknown, now: number, incomplete = false): BlockList {

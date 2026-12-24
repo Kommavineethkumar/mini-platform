@@ -857,6 +857,13 @@
       "default": false
     },
     {
+      "key": "labsPlansMove",
+      "type": "boolean",
+      "title": "Labs: Plans that move with the day",
+      "description": "When something else lands on time you set aside, one line above the Week and Day views says so and offers the next open time that day, or before the task is due. When a block has started and you are not on it, “Running late” (also in Day’s More menu) shows the rest of today moved down around your meetings, dashed, before anything changes. In the last working hour, blocks that did not happen can go to the next working day. One press moves them and one press undoes it. Only your own blocks for Board tasks and your held Focus time move: never a meeting or another event, never by themselves, and nobody is told. The Board and Focus are only read. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",

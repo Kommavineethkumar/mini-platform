@@ -4,7 +4,7 @@
 // with personal scope, which never leaves the device in any workspace. The views draw occurrences (a series expanded
 // into the days it falls on), with other apps' dates beside them.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
 import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
@@ -27,6 +27,10 @@ import { DayTogether } from "./DayTogether";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import type { Written } from "./fitWrites";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
+import { useBoardTasks } from "./useBoardTasks";
+import { isMoving, usePlansMove } from "./usePlansMove";
+import { PlansMoveLine, saysOf } from "./PlansMoveLine";
+import { pickLine } from "./dayLine";
 import { blockSaid } from "./taskBlocks";
 import { goesBy } from "./findTime";
 import { ShareFreeDialog } from "./ShareFreeDialog";
@@ -739,13 +743,18 @@ export function App() {
   const fitWeek = useMemo<Span>(() => { const w = weekDays(anchor, weekStart); return { start: w[0] ?? anchor, end: addDays(w[6] ?? anchor, 1) }; }, [anchor, weekStart]);
   const fitWhere = room ? planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: room.scope.kind, roomReadOnly: rs.readOnly }) : null;
   const fitWritten = useRef<(written: Written[], said: string) => void>(() => {});
+  // The Board is read once, for this and for "Plans that move with the day" below.
+  const planPlace = room && ownsOverlayRoom() ? room.scope.key : null;
+  const boardTasks = useBoardTasks(labs.fitTasks || labs.plansMove ? planPlace : null);
+  const planRoomNow = () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null);
+  const plansRead = rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading");
   const fit = useFitTasks({
-    on: labs.fitTasks, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12,
+    on: labs.fitTasks, place: planPlace, board: boardTasks, stored, allMine: room?.scope.kind === "personal", now, hour12,
     me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
-    ready: rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading"), canWrite: fitWhere !== null,
+    ready: plansRead, canWrite: fitWhere !== null,
     othersSeeBusy: fitWhere === "private" && busy.on && !busy.readOnly,
     week: fitWeek, drawn: { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) },
-    roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
+    roomNow: planRoomNow,
     onShowDay: (day, ask) => { setAnchor(day); if (ask) setView("day"); },
     onCannot: setNotice,
     onWritten: (written, said) => fitWritten.current(written, said),
@@ -753,6 +762,19 @@ export function App() {
   // Only where the week is drawn and a block can stay on this device.
   const fitShown = labs.fitTasks && fitWhere !== null && (view === "week" || view === "day");
   const fitNarrow = width <= PANEL_NARROW;
+  // "Plans that move with the day" (Labs, usePlansMove.ts): what became of the time set aside, written in the same room.
+  const notComing = useCallback((o: Occurrence) => replies.turnout(askedOf(o))?.mine?.answer === "no", [replies.turnout]);
+  const plans = usePlansMove({
+    on: labs.plansMove && fitWhere !== null, place: planPlace, ready: plansRead, board: boardTasks, client: overlayClient,
+    shown: view === "week" || view === "day", today: (view === "week" || view === "day") && days.includes(todayStart),
+    stored, allMine: room?.scope.kind === "personal", now, hour12, out: notComing,
+    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
+    writtenAt: (id, isPrivate) => (isPrivate ? ps : rs).entries.find((e) => e.id === id)?.at,
+    roomNow: planRoomNow, onShowDay: setAnchor, onWritten: (written, said) => fitWritten.current(written, said),
+  });
+  const ghosts = useMemo(() => [...(fitShown ? fit.ghosts : []), ...plans.ghosts], [fitShown, fit.ghosts, plans.ghosts]);
+  /** While blocks are being moved, each is only where it would go. */
+  const drawn = useMemo(() => (plans.hidden.size > 0 ? shown.filter((o) => !plans.hidden.has(o.eventId)) : shown), [shown, plans.hidden]);
   const closeFit = () => { fit.setOpen(false); requestAnimationFrame(() => (document.querySelector<HTMLElement>(".schedule-app .fit-line button") ?? moreWrap.current?.querySelector("button"))?.focus({ preventScroll: true })); };
 
   // "Join meeting" (joinAction.ts): cleared on every render and set again only once there is a room (below), so a render
@@ -1004,6 +1026,7 @@ export function App() {
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
   const change = (id: string, to: ScheduleEvent) => {
     if (isGhost(id)) { fit.move(ghostKey(id), to.start); return; }
+    if (isMoving(id)) { plans.ghostMove(id, to.start); return; }
     const gesture = ++gridGesture.current;
     setNotice(null); setInfo(null); setSpoken(""); setQueuedGridRoom(undefined); offerOnly(null);
     const occ = occurrences.find((o) => o.id === id);
@@ -1463,7 +1486,8 @@ export function App() {
       setInfo(!sharesBusy ? WHAT_OTHERS_SEE : away ? "You are offline. Others stop seeing when you are busy once you are back online." : "Others here no longer see when you are busy.");
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
-  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown;
+  const lateOffered = view === "day" && plans.canRunLate;
+  const hasMore = offersBusy || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown || lateOffered;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1505,16 +1529,21 @@ export function App() {
   // "How full each day is" (Labs, dayLoad.ts), whatever the search shows. The line of Hold focus time already speaks of the open
   // time of the week, so with both on there is still one line.
   const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
-  // One line above the grid at a time: what a search found, a question that waits for an answer, then tasks with no time, then time to hold. None beside the panel.
-  const someoneAsks = which.open.some((t) => t.asksMe);
-  const fitSays = fitShown && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
-  const lineTaken = someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || fitSays !== null;
-  const fitLine = fitSays && <FitLine fit={fit} says={fitSays} />;
+  // One line above the grid at a time, the one worth the most right now (dayLine.ts). None but a plan that is being moved beside the panel.
+  const fitSays = fitShown && !fit.open && eventsRead ? fitLineSays(fit, now, fitWeek) : null;
+  const panelOpen = fitShown && fit.open;
+  const line = pickLine({
+    search: elsewhereFound.length > 0, draft: plans.has.draft || (fitSays !== null && fit.proposals.length > 0), question: which.open.some((t) => t.asksMe),
+    covered: !panelOpen && plans.has.covered, late: !panelOpen && plans.has.late, missed: !panelOpen && plans.has.missed,
+    fit: fitSays !== null, hold: !panelOpen,
+  });
+  const dayLine = saysOf(line) && (line !== "draft" || plans.has.draft) ? <PlansMoveLine line={line} plans={plans} now={now} hour12={hour12} />
+    : fitSays && (line === "fit" || line === "draft") ? <FitLine fit={fit} says={fitSays} /> : null;
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
     const all = dayLoads(occurrences, days, mine, now);
-    return { days: all, said: holdShown || fitSays ? null : weekSaid(all, occurrences, mine, now) };
+    return { days: all, said: holdShown || dayLine ? null : weekSaid(all, occurrences, mine, now) };
   };
 
   /** "Take notes" on the event that is open: its own occurrence, from the event as it is stored. */
@@ -1622,9 +1651,10 @@ export function App() {
             {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
           </>}
-          {(offersBusy || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown) && <>
+          {(offersBusy || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown || lateOffered) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
+            {lateOffered && <MenuItem icon="clock" onClick={() => { moreRow(() => { fit.setOpen(false); plans.runLate(); }); }}>Running late</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
             {offersBusy && <MenuItem icon="clock" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
               sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
@@ -1775,14 +1805,14 @@ export function App() {
         </>
       ) : (
         <>
-          {stored.length === 0 && !fitSays && <p class="hint">{!canCreate ? "Nothing is planned here yet." : togetherShown ? "Nothing is planned here yet. Choose New event to add the first one." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
+          {stored.length === 0 && !dayLine && <p class="hint">{!canCreate ? "Nothing is planned here yet." : togetherShown ? "Nothing is planned here yet. Choose New event to add the first one." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && elsewhereFound.length === 0 && <p class="hint">No event matches “{query.trim()}”.</p>}
           {/* "Hold focus time" (Labs): written where the River's planned blocks go, so only where one can stay on this device. */}
           {holdShown && (
             <HoldFocusLine stored={stored} day={firstDay} oneDay={oneDay} weekStart={weekStart} me={me} allMine={scope.kind === "personal"}
-              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={lineTaken} instead={fitLine} />
+              othersSeeBusy={busyShown} now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} quiet={line !== "hold"} instead={dayLine} />
           )}
-          {!holdShown && fitLine}
+          {!holdShown && dayLine}
           <div class="grid-side">
           {togetherShown ? (
             <DayTogether day={firstDay} stored={stored} entries={occurrences} faint={(o) => !!q && !matches(o.value, q)} me={me} allMine={scope.kind === "personal"}
@@ -1794,7 +1824,7 @@ export function App() {
             rootRef={viewRoot}
             search={q}
             days={days}
-            entries={shown}
+            entries={drawn}
             overlays={overlays}
             marks={marks}
             onOpenMark={openQuestion}
@@ -1807,10 +1837,15 @@ export function App() {
             readOnly={!canCreate}
             solo={scope.kind === "personal"}
             draftAudience={defaultVisibility}
-            ghosts={fitShown ? fit.ghosts : undefined}
-            onLeaveOut={(id) => fit.leaveOut(ghostKey(id).replace(/#[12]$/, ""))}
-            taskSaid={labs.fitTasks ? (o) => (o.private || scope.kind === "personal" ? blockSaid(o.value, fit.tasks, now) : null) : undefined}
-            onOpen={(id) => { if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
+            ghosts={ghosts}
+            ghostSaid={(o) => (isMoving(o.id) ? { name: "New time", after: "not moved yet. Delete leaves it where it was" } : null)}
+            onLeaveOut={(id) => (isMoving(id) ? plans.ghostLeave(id) : fit.leaveOut(ghostKey(id).replace(/#[12]$/, "")))}
+            taskSaid={labs.fitTasks || labs.plansMove ? (o) => {
+              if (!o.private && scope.kind !== "personal") return null;
+              const lies = plans.mark(o);
+              return lies ? { done: false, words: lies, warn: true } : labs.fitTasks ? blockSaid(o.value, fit.tasks, now) : null;
+            } : undefined}
+            onOpen={(id) => { if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const at = isMoving(id) ? plans.ghosts.find((g) => g.id === id)?.eventId : undefined; const o = occurrences.find((x) => (at ? x.eventId === at : x.id === id)); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
             onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
             onChange={change}

@@ -5,27 +5,23 @@
 // nobody is told, no event that is there is touched, and the Board is only read.
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { GAP, LENGTHS_KEY, deadlineOf, fitRange, fitTasks, lengthOf, nextOpen, overWhat, parseLengths, readFitAsk, withLength, type AskedFit, type AskedTask, type FitTask, type Short, type Slot } from "./fitTasks";
+import { LENGTHS_KEY, deadlineOf, fitRange, fitTasks, lengthOf, nextOpen, otherTimes as othersFor, overWhat, parseLengths, readFitAsk, withLength, type AskedFit, type AskedTask, type FitTask, type Short, type Slot } from "./fitTasks";
 import { boardTaskOf } from "./about";
-import { write, type BlockRoom, type Change, type Written } from "./fitWrites";
-import { spacedTimes, takesTimeOf } from "./freeTime";
-import { MINUTE, dayKey, daysBetween, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
+import type { BlockRoom, Change, Written } from "./fitWrites";
+import { blocksWord, useBlockWrites } from "./useBlockWrites";
+import { takesTimeOf } from "./freeTime";
+import { dayKey, daysBetween, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { blocksOf, fitBlock, freeable, setAside, slippedBlocks, sortTasks, whenSaid, withoutTime, type BoardTask, type TaskBlock } from "./taskBlocks";
-import { useBoardTasks, type BoardState } from "./useBoardTasks";
+import type { BoardRead, BoardState } from "./useBoardTasks";
 
 /** A proposed block. `byHand`: the person chose this time, so finding others leaves it where it is. */
 export interface Proposal extends Slot { key: string; title: string; byHand?: true }
-/** How many other times one proposal offers. */
-const OTHER_TIMES = 6;
-/** How many days are looked through for them. */
-const OTHER_DAYS = 28;
 /** The ids of the dashed blocks in the grid. */
 const GHOST = "fit:";
 export const isGhost = (id: string): boolean => id.startsWith(GHOST);
 
 const propose = (slots: Slot[], titles: Map<string, string>, byHand = false): Proposal[] =>
   slots.map((s) => ({ ...s, key: `${s.taskId}#${s.part}`, title: titles.get(s.taskId) ?? "", ...(byHand ? { byHand: true as const } : {}) }));
-const blocksWord = (n: number) => `${n} ${n === 1 ? "block" : "blocks"}`;
 
 export interface FitArgs {
   on: boolean;
@@ -36,6 +32,8 @@ export interface FitArgs {
   canWrite: boolean;
   /** Others in this shared schedule see when this person is busy with their Only me events (busy.ts). */
   othersSeeBusy: boolean;
+  /** The Board's tasks, read once for all of Schedule (useBoardTasks.ts). */
+  board: BoardRead & { retry: () => void };
   stored: Stored[];
   allMine: boolean;
   me: Person;
@@ -103,7 +101,7 @@ export interface Fit {
 export function useFitTasks(a: FitArgs): Fit {
   const { on, now, stored, me, hour12 } = a;
   const place = on ? a.place : null;
-  const board = useBoardTasks(place);
+  const { board } = a;
   const [open, setOpen] = useState(false);
   const [revealed, setRevealed] = useState<{ key: string } | null>(null);
   const [ask, setAsk] = useState<{ fit: AskedFit; at: number } | null>(null);
@@ -112,11 +110,7 @@ export function useFitTasks(a: FitArgs): Fit {
   const [lengths, setLengths] = useState<Record<string, number>>({});
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [shorts, setShorts] = useState<ReadonlyMap<string, Short>>(new Map());
-  const [note, setNote] = useState<string | null>(null);
-  const [writing, setWriting] = useState(false);
-  const busyNow = useRef(false);
-  const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const { note, setNote, writing, run, changeOf } = useBlockWrites({ place, roomNow: a.roomNow, onWritten: a.onWritten });
 
   // Another schedule, or the switch off: nothing of the last one stays.
   const reset = () => { setOpen(false); setAsked(null); setChosen(new Map()); setProposals([]); setShorts(new Map()); setNote(null); };
@@ -248,10 +242,7 @@ export function useFitTasks(a: FitArgs): Fit {
     const p = proposals.find((x) => x.key === key);
     if (!p) return [];
     const at = Date.now();
-    const round = (s: Span): Span => ({ start: s.start - GAP * MINUTE, end: s.end + GAP * MINUTE });
-    // Its own time now counts as taken, so what is offered is another one.
-    const busy = [...taken().map((o) => o.value), ...blocks.map((b) => round(b.value)), ...proposals.map((x) => (x.key === key ? x : round(x)))];
-    return spacedTimes({ busy, length: p.end - p.start, from: Math.max(startOfDay(at), only ?? 0), now: at, days: OTHER_DAYS, most: OTHER_TIMES });
+    return othersFor({ at: p, busy: taken().map((o) => o.value), blocks: [...blocks.map((b) => b.value), ...proposals.filter((x) => x.key !== key)], from: only ?? 0, now: at });
   };
   const clashes = useMemo(() => {
     if (proposals.length === 0) return new Map<string, string>();
@@ -261,29 +252,6 @@ export function useFitTasks(a: FitArgs): Fit {
       return over ? [[p.key, over.title] as const] : [];
     }));
   }, [proposals, stored, a.week.start]);
-
-  /** One write at a time. What came of it is said, with an Undo for all of it. */
-  const run = async (changes: Change[], said: (n: number) => string, after?: (done: Written[]) => void) => {
-    const room = a.roomNow();
-    if (busyNow.current || changes.length === 0) return;
-    if (!room) { setNote("Your Only me events are not available right now, so nothing was changed."); return; }
-    busyNow.current = true;
-    setWriting(true); setNote(null);
-    const at = place;
-    const { written, error } = await write(room, changes);
-    busyNow.current = false;
-    if (!alive.current) return;
-    setWriting(false);
-    if (placeNow.current !== at) return;
-    after?.(written);
-    if (written.length > 0) a.onWritten(written, said(written.length));
-    if (written.length < changes.length) setNote(`${changes.length - written.length} of ${blocksWord(changes.length)} could not be saved${error instanceof Error ? `: ${error.message}` : "."}`);
-  };
-  /** The version each block was read at: a block that changed since is refused by the room, not written over. */
-  const changeOf = (b: TaskBlock, after: Change["after"]): Change[] => {
-    const entry = a.roomNow()?.get(b.id);
-    return entry ? [{ id: b.id, before: entry.value, after, ifSeq: entry.seq }] : [];
-  };
 
   const add = () => {
     const at = Date.now();

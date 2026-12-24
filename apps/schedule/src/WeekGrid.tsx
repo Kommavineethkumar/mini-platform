@@ -76,8 +76,10 @@ export interface WeekGridProps {
   ghosts?: Occurrence[] | undefined;
   /** Leaves a proposed block out. */
   onLeaveOut?: ((id: string) => void) | undefined;
-  /** "Fit my tasks" (Labs): what a task's block says of its task. */
-  taskSaid?: ((o: Occurrence) => { done: boolean; words: string } | null) | undefined;
+  /** What a dashed block is, and what Delete does to it, when it is not a new one ("Plans that move with the day", Labs). */
+  ghostSaid?: ((o: Occurrence) => { name: string; after: string } | null) | undefined;
+  /** What a block of set aside time says of itself: how its task stands ("Fit my tasks", Labs), or what lies on it (`warn`, "Plans that move with the day", Labs). */
+  taskSaid?: ((o: Occurrence) => { done: boolean; words: string; warn?: true } | null) | undefined;
 }
 
 const dayNameFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
@@ -100,7 +102,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, rootRef, search = "", ghosts, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, rootRef, search = "", ghosts, onLeaveOut, ghostSaid, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -330,6 +332,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
     const locked = occ.readOnly;
     const ghost = proposed.has(occ.id);
     const task = ghost ? null : taskSaid?.(occ) ?? null;
+    const moving = ghost ? ghostSaid?.(occ) ?? null : null;
     const status = statusOf(v, now);
     const height = Math.max(px(b.to - b.from), 22);
     const size = height < 40 ? "xs" : height < 72 ? "sm" : "md";
@@ -341,13 +344,13 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
     const cant = who?.mine?.answer === "no";
     const coming = who && who.coming !== null && hasOthers(who) ? `${who.coming} coming` : null;
     // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
-    const said = [repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null].filter(Boolean);
+    const said = [repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task ? `${task.words.charAt(0).toLowerCase()}${task.words.slice(1)}` : null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null].filter(Boolean);
     const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
     return (
       <div
         key={`${occ.id}@${day}`}
         data-flip-key={flipKey(occ.id)}
-        class={`ev ${v.kind} ${status} ${size}${ghost ? " proposed" : ""}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
+        class={`ev ${v.kind} ${status} ${size}${ghost ? " proposed" : ""}${task?.warn ? " covered" : ""}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, size !== "md" && !ghost && !task), "--lines-narrow": titleLines(height, false, true) }}
       >
         <button
@@ -355,7 +358,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
           class="ev-body"
           data-event={occ.eventId}
           {...stopProps(b.value, day)}
-          aria-label={ghost ? `Proposed time for ${v.title}, ${dayLabel(v.start)}, ${time}, not added yet. Delete leaves it out` : `${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
+          aria-label={ghost ? `${moving?.name ?? "Proposed time"} for ${v.title}, ${dayLabel(v.start)}, ${time}, ${moving?.after ?? "not added yet. Delete leaves it out"}` : `${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
           aria-keyshortcuts={locked ? undefined : ghost ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight Delete" : "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
@@ -374,13 +377,13 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
           }}
         >
           <span class="ev-title">
-            <Icon name={ghost ? "kanban" : KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span>
+            <Icon name={ghost && !(moving && !v.about) ? "kanban" : KIND_ICON[v.kind]} size={12} /><span class="t">{v.title}</span>
             {!ghost && (occ.repeating || occ.private || v.live || task || (asks && size !== "md")) && (
               <span class="marks" aria-hidden="true">
                 {occ.repeating && <Icon name="sync" size={11} />}
                 {occ.private && <Icon name="lock" size={11} />}
                 {v.live && <Icon name="play" size={11} />}
-                {task && <span class="task-mark" title={task.words}><Icon name={task.done ? "check" : "history"} size={11} /></span>}
+                {task && <span class="task-mark" title={task.words}><Icon name={task.warn ? "warn" : task.done ? "check" : "history"} size={11} /></span>}
                 {asks && who && size !== "md" && <span class="ask-mark" title={askWords(who)}><Icon name="mail" size={11} /></span>}
               </span>
             )}
@@ -388,7 +391,7 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
           <span class="ev-time">{time}{cant && size !== "md" ? " · Can’t come" : ""}</span>
           {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={11} /><span class="t">{askWords(who)}</span></span>}
           {ghost && size === "md" && <span class="ev-meta">Proposed</span>}
-          {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
+          {task && size === "md" && <span class={`ev-meta task-said${task.warn ? " warn" : ""}`}>{task.words}</span>}
           {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
         </button>
         {!locked && !ghost && !b.continuesAfter && (

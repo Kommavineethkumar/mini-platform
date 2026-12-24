@@ -697,6 +697,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .task-row-note:empty { display: none; }
 @media (forced-colors: active) { .schedule-app .ev.proposed .ev-body { border-color: Highlight; } }
 
+/* ---------------------------------------------------------------- plans that move with the day (Labs: labsPlansMove), above Week and Day */
+.schedule-app .shift-box { flex: none; min-width: 0; }
+.schedule-app .shift { display: flex; flex-direction: column; border-bottom: 1px solid var(--hair); outline: none; }
+.schedule-app .shift-line { border-bottom: 0; }
+.schedule-app .shift-note { color: var(--ink2); }
+.schedule-app .shift-list { max-height: min(40vh, 260px); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--sp-35) var(--sp-2); }
+.schedule-app .shift-list ul { max-width: 760px; margin: 0; padding: 0; list-style: none; }
+.schedule-app .shift-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-35); padding: var(--sp-15) 0; border-top: 1px solid var(--hair); }
+.schedule-app .shift-what { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.schedule-app .shift-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app .shift-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.schedule-app .shift-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.schedule-app .shift-foot { display: flex; flex-wrap: wrap; gap: var(--sp-15); max-width: 760px; padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+/* An event lies on this block: said in words, and with an edge that is not the colour of a kind. */
+.schedule-app .ev.covered :is(.task-mark, .task-said.warn) { color: var(--warn-ink); }
+
 /* ---------------------------------------------------------------- room for titles */
 /* A title takes the lines its event has room for (WeekGrid sets how many). In a narrow column it has them all: where the
    event stands says when it is, and its label says the rest. */
