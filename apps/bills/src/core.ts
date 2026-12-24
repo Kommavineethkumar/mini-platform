@@ -8,7 +8,7 @@ import { type Cash, fromDecimal, MAX_WHOLE, readMoney } from "@mini/sdk/money";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, dateText, dayOfMonth, daysBetween, fullDate, isDay, lastDayOf, monthOf, monthsBetween, monthsOn, type Unit } from "./days";
 import { guessKind, isKind, type Kind, KINDS } from "./kinds";
-import { answered, choose, chooseAgain, chooseNone, type Costs, fits, looked, type Look, pageAddress, type PricePage, readPage } from "./pricePage";
+import { answered, choose, chooseAgain, chooseNone, type Costs, fits, looked, type Look, pageAddress, type PricePage, readPage, webPage } from "./pricePage";
 
 export const BILLS_MAX = 300;
 const NAME_MAX = 60;
@@ -65,6 +65,8 @@ export interface Bill {
   kept?: string;
   /** The public page that says what it costs, and what was last seen there. It never changes the amount by itself. */
   page?: PricePage;
+  /** The web page it was added from, to open again. Nothing looks at it. */
+  from?: string;
   /** Goes up with every change by the person. A look at the page is none. */
   rev: number;
 }
@@ -98,11 +100,11 @@ export function readBill(v: unknown, cash: Cash): Bill | null {
     if (isDay(day) && isObj(e)) log[day] = { ...(isDay(e.paid) ? { paid: e.paid } : {}), ...(isAmount(e.amount) ? { amount: e.amount * grow } : {}) };
   }
   const day = (k: "ends" | "trial" | "manual" | "spend" | "kept") => (isDay(v[k]) ? { [k]: v[k] } : {});
-  const paidWith = text(v.paidWith), note = text(v.note), page = readPage(v.page);
+  const paidWith = text(v.paidWith), note = text(v.note), page = readPage(v.page), from = webPage(v.from);
   return {
     v: 1, id: v.id, name: v.name as string, kind: isKind(v.kind) ? v.kind : "Other", scale: cash.scale, terms, log, rev: isAmount(v.rev) ? v.rev : 0,
     ...(v.varies === true ? { varies: true } : {}), ...(paidWith ? { paidWith } : {}), ...(note ? { note } : {}),
-    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("spend"), ...day("kept"), ...(page ? { page } : {}),
+    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("spend"), ...day("kept"), ...(page ? { page } : {}), ...(from ? { from } : {}),
   };
 }
 
@@ -209,6 +211,7 @@ export interface BillInput {
   /** For a new bill whose first payment is on the last day of a shorter month: the day it is paid on in the others, like the 30th in February. */ dayOfMonth?: number;
   kind?: string; paidWith?: string; payMyself?: boolean; freeTrial?: boolean; cancelDaysBefore?: number | null; ends?: string | null; note?: string; /** Write each payment into Spending by itself. */ intoSpending?: boolean;
   /** The address of its public price page. */ pricePage?: string | null;
+  /** The address of the page it was added from. */ fromPage?: string | null;
 }
 export interface PriceInput { /** The first day of a new price. */ priceFrom?: string; /** The old amount was a mistake: no price change is kept. */ correction?: boolean }
 
@@ -313,6 +316,11 @@ function withWords(b: Bill, i: BillInput): Bill {
       // The same page again keeps the plan that was chosen on it.
       if (at.url !== b.page?.url) next.page = { url: at.url };
     }
+  }
+  if (i.fromPage !== undefined) {
+    const at = i.fromPage ? webPage(i.fromPage) : "";
+    if (at === null) throw problem("The page it is from must be a web address, like https://example.com/order.");
+    if (at) next.from = at; else delete next.from;
   }
   if (i.ends !== undefined) { if (i.ends) next.ends = givenDay(i.ends, "The day it ends"); else delete next.ends; }
   return next;
