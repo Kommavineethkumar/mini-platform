@@ -148,7 +148,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.17.0",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -334,7 +334,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.46.0",
+    "version": "1.47.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -583,7 +583,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.28.0",
+    "version": "1.29.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
