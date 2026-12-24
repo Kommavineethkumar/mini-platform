@@ -2374,9 +2374,15 @@ export function App() {
       void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });
     // open.file, and open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
+    let atLaunch = (launch as { intent?: unknown } | null | undefined)?.intent === "open.file";
     const offIntent = mini.on("intent", (i) => {
       if (i.intent === "open.url") void tabsBack.then(() => act.current.openFileUrl((i.data as { url?: unknown }).url));
-      else if (i.intent === "open.file") void tabsBack.then(() => act.current.openParams({ ...i, ...fileToOpen(i.data) })); // `i` itself says who sent it (Kin)
+      else if (i.intent === "open.file") {
+        // The one the view was opened with comes first, and again after a restart: then the person stays where they were (`launched`).
+        const first = atLaunch;
+        atLaunch = false;
+        void (first ? launched.current : tabsBack.then(() => true)).then((go) => { if (go) act.current.openParams({ ...i, ...fileToOpen(i.data) }); }); // `i` itself says who sent it (Kin)
+      }
       else if (i.intent === "show.changes") void tabsBack.then(() => act.current.showChanges(i.data));
       else if (i.intent === "open.places") void tabsBack.then(() => { const p = placesToOpen(i.data); if (p) act.current.readPlaces(p.text, "Terminal", p.cwd); });
       else if (i.intent === "find.text") void tabsBack.then(() => { const t = findAsked(i.data); if (t) act.current.openFind(t); });
