@@ -25011,14 +25011,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26920,9 +26920,9 @@
         {
           "key": "labsFind",
           "type": "boolean",
-          "title": "Labs: Find on the board",
-          "description": "Find text anywhere on the board: press Mod+F (or choose Find on the board in the command menu) and type. Every note, label and frame name that holds the words lights up, the rest of the board steps back, and Enter glides the view from one match to the next. Select all turns the matches into a selection. Off by default; also in Settings › Labs.",
-          "default": false
+          "title": "Find on the board",
+          "description": "Press Mod+F, or right-click the board and choose Find on the board, and type. Every note, label and frame name that holds the words lights up, the rest of the board steps back, and Enter goes from one to the next. Escape goes back to where you were.",
+          "default": true
         },
         {
           "key": "labsListNotes",
@@ -34973,14 +34973,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.34.0",
+    "version": "0.35.0",
     "sha256": "36f79c164819588aacaa9cd8012dd32732fe8ef28fb10b195854e7b687234306",
     "size": 840752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.34.0",
+      "version": "0.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -64717,14 +64717,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.24.0",
+    "version": "0.25.0",
     "sha256": "30f7e123ad6a31b02eea83b572affdad20f0447aad56e7c2b470190375969713",
     "size": 882971,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

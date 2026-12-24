@@ -76,7 +76,6 @@ export type LabId =
   | "focusframe"
   | "dotvote"
   | "tidyup"
-  | "boardfind"
   | "listnotes"
   | "outandback"
   | "speakernotes"
@@ -1128,13 +1127,6 @@ export const LABS: readonly Lab[] = [
     sentence: "After Tidy up, a small note offers colour columns or most votes first, or puts everything back.",
     where: "Canvas, Arrange",
     switch: { kind: "app", app: CANVAS_APP, key: "labsLineUp" },
-  },
-  {
-    id: "boardfind",
-    name: "Find on the board",
-    sentence: "Press Mod+F, type a word, and every note that holds it lights up while the view glides from one to the next.",
-    where: "Canvas, the board",
-    switch: { kind: "app", app: CANVAS_APP, key: "labsFind" },
   },
   {
     id: "listnotes",

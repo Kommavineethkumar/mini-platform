@@ -2,7 +2,7 @@
 // (AddPeople.tsx), change a role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets
 // the old replace-all `PUT` with the list as it stands.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, IconButton, Pill, Select } from "@mini/kit";
+import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource, useWidth } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
