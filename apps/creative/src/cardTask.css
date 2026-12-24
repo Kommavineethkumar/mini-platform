@@ -6,7 +6,9 @@
   color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 .creative-app .card-task > svg { flex: none; }
-/* The row it is in, with when the card is planned (PlanChips.tsx) beside it. */
+/* An app made from the card that cannot be opened here (AppChips.tsx) is words alone. */
+.creative-app span.card-task, .creative-app span.card-task:hover { color: var(--muted); background: transparent; cursor: default; }
+/* The row it is in, with when the card is planned (PlanChips.tsx) and the apps made from it beside it. */
 .creative-app .card-led { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
 .creative-app .card-led:empty { display: none; }
 .creative-app .card-task:hover { color: var(--ink); background: var(--hover); }

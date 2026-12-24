@@ -842,6 +842,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-weight: var(--fw-regular); }
 .creative-app .btn.on-tasks { min-width: 0; justify-content: flex-start; }
 .creative-app .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An app made from it that cannot be opened here (AppChips.tsx): the same words, not a button. */
+.creative-app span.on-tasks.plain { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .heading span.on-tasks.plain { margin-left: var(--sp-2); }
 /* Its first part is an icon, so on the baseline its words would sit above the ones beside it. */
 .creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); vertical-align: middle; }
 .creative-app .recap-foot .btn.on-tasks { flex: 0 1 auto; }

@@ -7,6 +7,7 @@
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { sourceMarkdown, type CardSource } from "./cardSource";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
+import { madeId, madeProblem, MADE_PREFIX, type MadeItem } from "./madeItems";
 import { planId, plannedProblem, PLAN_PREFIX, type PlanItem } from "./planItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
@@ -309,7 +310,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | MadeItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -382,6 +383,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "task") return cardTaskProblem(x);
   // An event on the Schedule that the session or a card led to (plans.ts).
   if (x.t === "planned") return plannedProblem(x);
+  // An app made in Builder from the session or a card (appsMade.ts).
+  if (x.t === "made") return madeProblem(x);
   // Idea maps (Labs): two different cards, maybe a few words on one line, nothing else.
   if (x.t === "link") {
     if (!isText(x.from, LIMITS.id) || !isText(x.to, LIMITS.id) || x.from === x.to || Object.keys(x).some((k) => !LINK_KEYS.has(k))) return "Choose two different cards to connect.";
@@ -567,6 +570,10 @@ export const validEntry = (id: string, value: unknown): string | null => {
   const planned = (value as { t?: unknown }).t === "planned";
   if (planned !== id.startsWith(PLAN_PREFIX)) return planned ? "A planned event has its own place in a session." : "This place holds a planned event.";
   if (planned && id !== planId((value as PlanItem).event)) return "A planned event has its own place in a session.";
+  // And an app, at the place of its project in Builder.
+  const made = (value as { t?: unknown }).t === "made";
+  if (made !== id.startsWith(MADE_PREFIX)) return made ? "An app that was made has its own place in a session." : "This place holds an app that was made.";
+  if (made && id !== madeId((value as MadeItem).project)) return "An app that was made has its own place in a session.";
   // Kudos live under ids of their own ("kd:…"), and those ids hold nothing else.
   if (((value as { t?: unknown }).t === "kudos") !== id.startsWith("kd:")) return id.startsWith("kd:") ? "This place holds kudos." : "Kudos have their own place in a session.";
   // Build-alongs: each kind has its own place, and those places hold nothing else.
@@ -738,9 +745,9 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
+/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, its planned event's, its app's, its drawings' and stickers', its place in a stack's and its stack's name's. */
 const goesWith = (v: Item): string | undefined =>
-  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" ? v.card : undefined;
+  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "made" || v.t === "ink" || v.t === "sticker" ? v.card : undefined;
 
 /** What goes with each card when it is deleted, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
@@ -998,7 +1005,7 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its answers, the link to its task, its planned event, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
+    // Its votes, its answers, the link to its task, its planned event, its app, its reactions, its place in a stack, its links and its stickers (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }

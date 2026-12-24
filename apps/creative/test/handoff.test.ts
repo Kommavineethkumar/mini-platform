@@ -2,6 +2,7 @@
 // board" and "Make an app from this" send, that hidden votes send no count and no order made from them, that no name or id
 // of a person leaves, and what Creative reads when another app asks it to start a session.
 import { describe, expect, it, vi } from "vitest";
+import { cardAsked } from "../src/landing";
 import { boardOf, veil, voteId, type Card, type Entry, type Item, type Vote } from "../src/model";
 import {
   APPS_PATH, cardPrefill, HANDOFF_MAX_AGE_MS, noteText, readSessionArrival, SEND_LIMITS, sendTo, sessionPrefill, TAKE_LIMITS, toBuilder, toCanvas, type SessionBack,
@@ -71,6 +72,14 @@ describe("Make an app from this, as Creative sends it", () => {
     expect(Object.keys(p.handoff)).toEqual(["v", "id", "at", "from", "title", "prefill", "back"]);
     expect(p.handoff.prefill).toBe('Make an app from the session "Offsite ideas".\n\nDecided:\n- Book the room\n\nIdeas:\n- Lunch out?\n- Walk and talk');
     expect(JSON.stringify(p)).not.toMatch(/Rico|Nova|u1|u2/);
+    expect(p.handoff.back).toEqual(S);
+  });
+
+  it("names the one card in the way back, as a link to a card does, and none that Builder would not take", () => {
+    const back = toBuilder(S, "Words", "abc12345def", T0, "c1").handoff.back;
+    expect(back).toEqual({ ...S, card: "c1" });
+    expect(cardAsked(back)).toBe("c1");
+    expect(toBuilder(S, "Words", "abc12345def", T0, "no card").handoff.back).toEqual(S);
   });
 
   it("puts what was decided first, and keeps the written order while votes are hidden", () => {

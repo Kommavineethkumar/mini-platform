@@ -2,6 +2,7 @@
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
 import { type AppMark, markOf, sameMark } from "./appIcon";
 import { revive } from "./edit";
+import { type MadeFrom, ORIGINS_KEY, withOrigin } from "./madeFrom";
 import { askTitle } from "./neverMade";
 import { uniqueId } from "./visual";
 import type { Draft } from "./types";
@@ -312,6 +313,16 @@ export class Store {
       if (raw && typeof raw === "object" && (raw as { id?: unknown }).id === appId) return id;
     }
     return null;
+  }
+  /** Notes what an app was made from (core/madeFrom.ts), beside the apps. One that cannot be kept is left out: the app is made either way. */
+  cameFrom(id: string, from: MadeFrom): Promise<void> {
+    return this.enqueue(async () => {
+      if (!this.kv) return;
+      try {
+        const here = new Set((await this.readProjects()).map((p) => p.id));
+        await this.kv.set(ORIGINS_KEY, withOrigin(await this.kv.get(ORIGINS_KEY), id, from, (p) => here.has(p)));
+      } catch { /* the app it came from will not say so */ }
+    });
   }
   /** The change an agent left for an app, once: read and taken away. */
   async takeChange(id: string): Promise<string | null> {

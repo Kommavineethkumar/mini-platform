@@ -138,6 +138,7 @@ describe("from a session", () => {
     expect(o?.app).toBe("dev.mini.builder");
     expect(Object.keys(o?.params.handoff ?? {})).toEqual(["v", "id", "at", "from", "title", "prefill", "back"]);
     expect(o?.params.handoff.prefill).toBe('Make an app for this idea (idea) from the session "Offsite ideas":\nHack week');
+    expect((o?.params.handoff.back as { card?: string } | undefined)?.card).toBe(more?.closest("[data-card]")?.getAttribute("data-card"));
   });
 
   it("offers both in the recap, and says so in plain words when the other app is not installed", async () => {

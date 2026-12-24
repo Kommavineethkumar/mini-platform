@@ -47,11 +47,13 @@ export function handoffId(random: () => number = Math.random): string {
 /** View params that open the source again, as each app takes them; anything else is left out. */
 export type Back =
   | { app: "canvas"; params: { go: string; board?: string } }
-  | { app: "creative"; params: { session: string; title: string; kind: string } };
+  | { app: "creative"; params: { session: string; title: string; kind: string; /** The one card it was. */ card?: string } };
 
 const GO = /^[a-z0-9]{1,16}:\d{1,9}(,[a-z0-9]{1,16}:\d{1,9}){0,23}$/;
 const BOARD = /^[A-Za-z0-9._-]{1,64}$/;
 const SESSION = /^[a-z0-9][a-z0-9._-]{0,60}$/;
+/** A card's id, as Creative reads one from a link (`CARD_ID` in its landing.ts). */
+const CARD = /^(?:l:)?[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const KINDS = ["meeting", "brainstorm", "build", "review"];
 
 export function readBack(from: AppKey, v: unknown): Back | undefined {
@@ -60,8 +62,8 @@ export function readBack(from: AppKey, v: unknown): Back | undefined {
   if (from === "canvas" && typeof b.go === "string" && GO.test(b.go) && (b.board === undefined || (typeof b.board === "string" && BOARD.test(b.board)))) {
     return { app: "canvas", params: { go: b.go, ...(typeof b.board === "string" ? { board: b.board } : {}) } };
   }
-  if (from === "creative" && typeof b.session === "string" && SESSION.test(b.session) && typeof b.title === "string" && typeof b.kind === "string" && KINDS.includes(b.kind)) {
-    return { app: "creative", params: { session: b.session, title: cut(line(b.title), TAKE_LIMITS.title) || "Session", kind: b.kind } };
+  if (from === "creative" && typeof b.session === "string" && SESSION.test(b.session) && typeof b.title === "string" && typeof b.kind === "string" && KINDS.includes(b.kind) && (b.card === undefined || (typeof b.card === "string" && CARD.test(b.card)))) {
+    return { app: "creative", params: { session: b.session, title: cut(line(b.title), TAKE_LIMITS.title) || "Session", kind: b.kind, ...(typeof b.card === "string" ? { card: b.card } : {}) } };
   }
   return undefined;
 }

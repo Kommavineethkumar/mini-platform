@@ -36,7 +36,7 @@ export interface AppRow {
   waitingChange?: string;
 }
 
-function rowOf(p: ProjectRow, raw: unknown, waiting: string): AppRow {
+export function rowOf(p: ProjectRow, raw: unknown, waiting: string): AppRow {
   const d = keptOf(raw);
   const turns = Array.isArray(d.app?.turns) ? d.app.turns : [];
   const head = typeof d.app?.head === "number" ? d.app.head : turns.length - 1;

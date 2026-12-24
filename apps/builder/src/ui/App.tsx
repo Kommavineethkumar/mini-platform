@@ -95,6 +95,7 @@ import { buildingIn } from "../core/sideRows";
 import {
   APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, handoffId, nameAppParam, nameProjectParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
+import { madeFrom, type MadeFrom } from "../core/madeFrom";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
@@ -576,6 +577,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => { if (trailLab) armTrailSendOff(); }, [trailLab]);
   const [trailBook, setTrailBook] = useState<TrailEntry[]>([]);
   const pendingTrail = useRef<TrailStop[] | null>(null);
+  /** What the next app is made from (core/madeFrom.ts), from the press on Make it until there is a project to keep it with. */
+  const pendingFrom = useRef<MadeFrom | null>(null);
   // Make an app from a sketch (Labs, Trail; core/arrivedSketch.ts): the sketch a prompt came with waits for Make it, then is kept.
   const sketches = useSketchBook(trailLab, host.feedback?.sketches);
   /** The team's ask that the app being started is for (core/teamAsks.ts), until the app has a project. */
@@ -1169,6 +1172,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         const id = fresh.projectId;
         setTrailBook((b) => { const next = keepTrail(b, { key: id, trail }); void host.trails?.set(next).catch(() => {}); return next; });
       }
+      const from = pendingFrom.current;
+      pendingFrom.current = null;
+      if (from && fresh.projectId) void host.store.cameFrom(fresh.projectId, from);
       // The team hears who makes what it asked for; the app is made either way.
       const asked = pendingAsked.current;
       pendingAsked.current = null;
@@ -2191,6 +2197,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             if (arrival) startTyped.current.delete(startKey);
             else startTyped.current.set(startKey, "");
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
+            pendingFrom.current = arrival?.back ? madeFrom(arrival.back) : null;
             pendingSketch.current = trailLab && arrival?.screen ? {
               at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}),
               // The review follows the sketch into the app (core/reviewFollows.ts): the review the sketch had in Creative.

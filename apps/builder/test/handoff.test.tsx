@@ -190,6 +190,24 @@ describe("Make an app from this, arriving in Builder", () => {
     expect(box()?.value).toContain("Trip planner");
   });
 
+  it("keeps which card the app was made from, with no switch, once Make it is pressed", async () => {
+    const kv = new Map<string, unknown>();
+    const store = new Store({ get: async (k) => kv.get(k) ?? null, set: async (k, v) => { kv.set(k, structuredClone(v)); } });
+    const f = fakeHost({ store });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: f.host }), root); });
+    await settle();
+    const back = { session: "s-1", title: "Offsite ideas", kind: "brainstorm", card: "c1" };
+    await f.params({ handoff: { ...sent({ from: "creative", title: "Offsite ideas", back }).handoff, at: Date.now() } });
+    await act(async () => { button("Open in Creative")?.click(); });
+    await settle();
+    expect(f.opened.at(-1)).toEqual({ app: "dev.mini.creative", view: "main", params: back });
+    expect(kv.get("builder:origins")).toBeUndefined();
+    await act(async () => { button("Make it")?.click(); });
+    await settle();
+    const [made] = (kv.get("builder:projects:v2") as { id: string }[]).slice(-1);
+    expect(kv.get("builder:origins")).toEqual([[made?.id, { app: "dev.mini.creative", params: { session: "s-1", card: "c1" } }]]);
+  });
+
   it("offers the same send once, even when the view params come back", async () => {
     const f = fakeHost();
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: f.host }), root); });

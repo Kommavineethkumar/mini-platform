@@ -35,6 +35,9 @@ export function CardPlanChip({ id }: { id: string }) {
   );
 }
 
+export const planRows = (plans: readonly Plan[], open: (p: Plan) => void, pick: (run: () => void) => () => void) =>
+  plans.map((x) => <MenuItem key={x.event} icon={PLAN_ICON} sub={x.title ?? "Only you can see it"} onClick={pick(() => open(x))}>{planTime(x.start)}</MenuItem>);
+
 /** The session's follow-up; `up`: its list opens above it, for the recap's foot. */
 export function FollowUpChip({ plans, open, up = false }: { plans: readonly Plan[]; open: (p: Plan) => void; up?: boolean }) {
   const [p] = plans;
@@ -43,7 +46,7 @@ export function FollowUpChip({ plans, open, up = false }: { plans: readonly Plan
   if (plans.length === 1) return <Button class="on-tasks follow-up" kind="ghost" size="sm" icon={PLAN_ICON} title={about(p)} label={`${words}. ${about(p)}`} onClick={() => open(p)}><span class="on-tasks-words">{words}</span></Button>;
   return (
     <ListChip class="follow-up" icon={PLAN_ICON} title="Follow-ups on the Schedule" words={`${words} and ${plans.length - 1} more`} up={up}
-      rows={(pick) => plans.map((x) => <MenuItem key={x.event} icon={PLAN_ICON} sub={x.title ?? "Only you can see it"} onClick={pick(() => open(x))}>{planTime(x.start)}</MenuItem>)} />
+      rows={(pick) => planRows(plans, open, pick)} />
   );
 }
 

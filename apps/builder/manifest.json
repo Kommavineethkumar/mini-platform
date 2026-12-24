@@ -200,6 +200,47 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "builder.origin.apps.v1",
+      "title": "Apps made from an app's own things",
+      "description": "The apps the person made in Builder from something an app sent there with Make an app from this, such as a session or one of its cards: what each is called, its version, whether it is published, and what it was made from. Answered only to that app itself and to the person. To find any app made in Builder, use builder.apps.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "description": "The id of the app that asks." },
+          "params": {
+            "type": "object",
+            "description": "What the way back of the thing holds, 1 to 4 short texts, such as a session's id. An app whose way back holds all of them is found.",
+            "additionalProperties": { "type": "string" }
+          }
+        },
+        "required": ["app", "params"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "description": "At most 20, the one made last first.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "description": "Its project in Builder." },
+                "name": { "type": "string" },
+                "version": { "type": "number", "description": "The version on screen in Builder." },
+                "published": { "type": "boolean" },
+                "appId": { "type": "string", "description": "Its id in Mini, once it is published." },
+                "params": { "type": "object", "description": "The ids of what it was made from.", "additionalProperties": { "type": "string" } }
+              },
+              "required": ["id", "name", "params"]
+            }
+          }
+        },
+        "required": ["apps"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [

@@ -129,12 +129,18 @@ The same words and icons name each destination in Canvas, Creative and Builder
 `Make an app from this` in Canvas (a frame or shapes) or Creative (a session or one card) opens Builder on Start with the box
 filled in: a sentence and an outline of what came. Above the box a small note says where it came from, `From Canvas: Trip
 planner` or `From Creative: Offsite ideas`, with that app's icon, `Open in Canvas` (or `Open in Creative`) to go back to the
-frame or session, and a Dismiss button that takes the note away and leaves the words. Nothing is made until the person
+frame or session (at the card, for one card), and a Dismiss button that takes the note away and leaves the words. Nothing is made until the person
 presses `Make it`; they can change the words first.
 
 A send Builder cannot read, or one sent more than 10 minutes ago, is said on Start (`That was sent a while ago, so Builder did
 not fill it in. Try again from Canvas.`) and the box stays as it was. The same send is filled in once: a reload that brings
 the view back does not fill it in again.
+
+Builder keeps, beside its apps and on this device only, which board, session or card each such app was made from: ids, no words
+(`src/core/madeFrom.ts`). It is not in the app, so a copy, a file and an app you share or hand over say nothing of it. The app it came
+from can ask which apps were made from its own things (`builder.origin.apps.v1`, `src/core/originApps.ts`): it hears their names, the
+version, and their ids in Mini once they are published. That is how a session in Creative says `App Tally`. No other app and no
+assistant is told, and an app you deleted, or that is not made yet, is not named.
 
 ### Leaving: Send to…
 

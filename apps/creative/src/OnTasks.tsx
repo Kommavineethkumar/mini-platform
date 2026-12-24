@@ -80,17 +80,20 @@ export function ListChip({ class: name = "", icon, title, words, label = title, 
   );
 }
 
+export const taskRows = ({ tasks, total }: OnBoard, pick: (run: () => void) => () => void): ComponentChildren => <>
+  {tasks.map((t) => <MenuItem key={t.id} icon={t.done ? "check" : TASK_ICON} sub={where(t)} onClick={pick(() => open({ task: t.id }))}>{t.title}</MenuItem>)}
+  {total > tasks.length && <MenuItem icon="right" onClick={pick(() => open({}))}>{`${total - tasks.length} more on the Board`}</MenuItem>}
+</>;
+
 /** `up`: its list opens above it, for the recap's foot. */
-export function OnTasksChip({ on: { tasks, total }, up = false }: { on: OnBoard; up?: boolean }) {
+export function OnTasksChip({ on, up = false }: { on: OnBoard; up?: boolean }) {
+  const { tasks, total } = on;
   const one = total === 1 ? tasks[0] : undefined;
   if (one) {
     const words = `On the Board: ${[one.title, where(one)].filter(Boolean).join(" · ")}`;
     return <Button class="on-tasks" kind="ghost" size="sm" icon={TASK_ICON} title={words} onClick={() => open({ task: one.id })}><span class="on-tasks-words">{words}</span></Button>;
   }
   return (
-    <ListChip icon={TASK_ICON} title="Tasks on the Board that this session is on" label="Tasks this session is on" words={`On ${total} tasks`} up={up} rows={(pick) => <>
-      {tasks.map((t) => <MenuItem key={t.id} icon={t.done ? "check" : TASK_ICON} sub={where(t)} onClick={pick(() => open({ task: t.id }))}>{t.title}</MenuItem>)}
-      {total > tasks.length && <MenuItem icon="right" onClick={pick(() => open({}))}>{`${total - tasks.length} more on the Board`}</MenuItem>}
-    </>} />
+    <ListChip icon={TASK_ICON} title="Tasks on the Board that this session is on" label="Tasks this session is on" words={`On ${total} tasks`} up={up} rows={(pick) => taskRows(on, pick)} />
   );
 }

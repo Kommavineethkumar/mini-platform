@@ -6,6 +6,7 @@
 //
 // Private state stays here: who voted for what, and people's names, are never sent. While the votes are hidden, no count and
 // no order made from them leaves Creative either: the cards go in the order they were written.
+import { CARD_ID } from "./landing";
 import { isKind, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, oneLine, tallyOf, voteCount, type Board, type CardView, type Kind } from "./model";
 
 export const HANDOFF_KEY = "handoff";
@@ -92,7 +93,7 @@ export const LEAD: Record<Kind, readonly string[]> = {
   meeting: ["actions", "agenda", "notes"],
 };
 
-export interface ToBuilder { handoff: { v: 1; id: string; at: number; from: "creative"; title: string; prefill: string; back: SessionBack } }
+export interface ToBuilder { handoff: { v: 1; id: string; at: number; from: "creative"; title: string; prefill: string; back: SessionBack & { card?: string } } }
 
 const cap = (text: string) => (text.length > SEND_LIMITS.prefill ? `${text.slice(0, SEND_LIMITS.prefill - 1).trimEnd()}…` : text);
 
@@ -123,8 +124,10 @@ export function cardPrefill(s: SessionBack, c: CardView): string {
   return cap(`Make an app for this idea${label} from the session "${oneLine(s.title, LIMITS.title)}":\n${c.card.text.trim()}`);
 }
 
-export function toBuilder(s: SessionBack, prefill: string, id: string, at: number): ToBuilder {
-  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", prefill, back: s } };
+/** `card`: the id of the one card it is, so that Builder can open it again and say which app came of it (appsMade.ts). */
+export function toBuilder(s: SessionBack, prefill: string, id: string, at: number, card?: string): ToBuilder {
+  const back = card !== undefined && CARD_ID.test(card) ? { ...s, card } : s;
+  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", prefill, back } };
 }
 
 // ------------------------------------------------------------------ a new session from another app (arriving)
