@@ -407,6 +407,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pdfpages: "Join PDFs, or take out, turn and move their pages, on this device.",
   filestory: "See where a file came from and what still uses it, before you move or delete it.",
   filestable: "Turns a folder of invoices, letters or orders into a table, and shows where each cell came from.",
+  smallpdf: "Make a small copy of a heavy PDF, under the size a form allows.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",

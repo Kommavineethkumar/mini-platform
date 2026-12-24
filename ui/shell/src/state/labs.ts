@@ -2983,6 +2983,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsFilesTable" },
   },
   {
+    id: "smallpdf",
+    name: "Make a PDF smaller",
+    sentence: "Makes a small copy of a heavy PDF on this device: for a screen, or under the size a form allows. It says what makes the file heavy, and you can compare each page with its copy.",
+    where: "Files: a PDF's More, \"Make it smaller…\", or with PDFs picked, their More: \"Make PDFs smaller…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsSmallPdf" },
+  },
+  {
     id: "grid",
     name: "Tables as a grid",
     sentence: "Opens .csv and .tsv files as a table: edit cells, add rows and columns, copy to and from a spreadsheet, and sort or filter without changing the file's order. Edit still shows the text.",
