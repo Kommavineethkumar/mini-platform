@@ -17,9 +17,11 @@ export interface SidebarCommandArgs {
   snooze: { id: string; until: number };
   move: { id: string; groupId?: string; order?: number };
   action: { id: string; action: string };
+  /** The plus on the app's own row, offered when its `shell.sidebar` capability has `create` ("New board"). */
+  create: Record<string, never>;
 }
 export type SidebarCommand = keyof SidebarCommandArgs;
-export const SIDEBAR_COMMANDS: readonly SidebarCommand[] = ["activate", "close", "snooze", "move", "action"];
+export const SIDEBAR_COMMANDS: readonly SidebarCommand[] = ["activate", "close", "snooze", "move", "action", "create"];
 
 export interface MiniSidebar {
   /** Replace all of this app's entries in the current workspace. */
@@ -31,7 +33,9 @@ export interface MiniSidebar {
   list(): Promise<SidebarEntry[]>;
   /**
    * Answer `sidebar.<command>`. Several listeners may listen to one command; the first that returns a value
-   * other than `undefined` supplies the `commandResult` output. Returns an unsubscribe function.
+   * other than `undefined` supplies the `commandResult` output. A view that is at work on something else answers `activate` or
+   * `create` with `{another: params}`: Mini opens another view of the app on those params and this one goes on hidden.
+   * Returns an unsubscribe function.
    */
   on<K extends SidebarCommand>(command: K, fn: (args: SidebarCommandArgs[K]) => unknown): () => void;
 }

@@ -19,6 +19,6 @@ describe("the menu bar's rows", () => {
   it("lists chats and sessions newest first, without busy, private, undated or held ones", () => {
     const r = recentFrom([chat("a", 1), chat("b", 3), chat("c1", 9), run("1"), chat("p", 8, { private: true }), chat("r", 8, { redacted: true }), chat("u", undefined), chat("held", 7),
       { appId: "dev.mini.terminal", id: "s", kind: "session", title: "build", openedAt: 2 }], name, "held");
-    expect(r.map((x) => x.title)).toEqual(["Chat b", "build", "Chat a"]);
+    expect(r.map((x) => [x.title, x.here])).toEqual([["Chat b", true], ["build", undefined], ["Chat a", true]]);
   });
 });
