@@ -5,7 +5,7 @@ import { AskAgent } from "./AskAgent";
 import { call, words } from "./api";
 import { AskCheck, AskedLine, SeeCheck, useAsked } from "./CheckView";
 import { isAsked } from "./checks";
-import { capital, counted } from "./days";
+import { capital, counted, dayOf } from "./days";
 import { at, type Card, type CardRow, type DeckRow, findCards, MORE_NEW } from "./decks";
 import { EditCard, ExportDeck, MoveCard, RenameDeck } from "./dialogs";
 import { Counted, useScrolledOn } from "./motion";
@@ -13,6 +13,7 @@ import { KnowByLine, SetDay } from "./KnowBy";
 import { NewsLine, useNews } from "./News";
 import { More, type MoreItem, Top, Words } from "./parts";
 import { CHOICES, LATE_MS } from "./round";
+import { OwnRounds, OwnUntil } from "./OwnRound";
 import { PlanRound, RoundPlans } from "./RoundPlans";
 import { moveRows, useRowStops } from "./rowStops";
 import { comesBack } from "./schedule";
@@ -21,7 +22,7 @@ import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
 import { LeaveWay } from "./WaysView";
 
-type Open = { kind: "edit" | "move" | "way" | "ask" | "check"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" } | null;
+type Open = { kind: "edit" | "move" | "way" | "ask" | "check"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" | "own" } | null;
 /** From this many cards on, a deck has a search box. */
 const SEARCH_FROM = 8;
 
@@ -29,13 +30,15 @@ const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined
 const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
 /** One deck: its cards, and what can be done with them. */
-export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onJoin, onAdd }: {
-  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onRound: (deck: DeckRow) => Promise<void>; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void;
+export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onOwn, onTake, onJoin, onAdd, onExport }: {
+  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onRound: (deck: DeckRow) => Promise<void>; /** Starts one that people take in their own time, until `day`. */ onOwn: (deck: DeckRow, day: number) => Promise<void>; onTake: (round: { id: string; name: string }) => void; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void; onExport: () => void;
 }) {
   const [data, setData] = useState<{ deck: DeckRow; cards: CardRow[] } | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open>(null);
+  /** For a screen reader only: a card saved here is seen in its row. */
+  const [saved, setSaved] = useState("");
   /** Only the cards that others added or changed, or that somebody asks about. */
   const [part, setPart] = useState<"news" | "asked" | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -99,7 +102,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
     ? (team.mayWrite && cards.length ? [{ label: `Share with ${team.place}`, icon: "users", onSelect: () => setOpen({ kind: "share" }) }] : [])
     : standing?.mine && team.mayWrite ? [{ label: "Stop sharing", icon: "users", onSelect: () => setOpen({ kind: "stop" }) }]
       : [{ label: "Keep my own copy", icon: "users", onSelect: leave }];
-  const mayStart = !!team?.mayWrite && deck.team?.place === team.key && !team.rounds.some((r) => r.id === deck.team?.id) && cards.length >= CHOICES;
+  const mayAsk = !!team?.mayWrite && deck.team?.place === team.key && cards.length >= CHOICES, mayStart = mayAsk && !team.rounds.some((r) => r.id === deck.team?.id);
+  const own = team?.ownRounds.find((r) => r.id === deck.team?.id && r.day >= dayOf(Date.now()));
   const plan = team?.plans.find((p) => p.id === deck.team?.id && p.at + LATE_MS > Date.now());
   const more = () => run(async () => { await call("flashcards.review.more.v1", { deck: id }); onReview(); });
 
@@ -110,9 +114,10 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         <More label="More" items={[
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
           ...(inUse ? [{ label: "Go through all cards", icon: "layers" as const, onSelect: onAll }] : []),
-          ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }] : []),
+          ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }, { label: "Export", icon: "download" as const, onSelect: onExport }] : []),
           { label: "Rename deck", icon: "edit", onSelect: () => setOpen({ kind: "rename" }) },
-          ...(mayStart ? [{ label: "Start a live round", icon: "play" as const, onSelect: () => run(() => onRound(deck)) }, ...(plan ? [] : [{ label: "Set a time for a live round", icon: "clock" as const, onSelect: () => setOpen({ kind: "plan" }) }])] : []),
+          ...(mayStart ? [{ label: "Start a live round", icon: "play" as const, apart: true, onSelect: () => run(() => onRound(deck)) }, ...(plan ? [] : [{ label: "Set a time for a live round", icon: "clock" as const, onSelect: () => setOpen({ kind: "plan" }) }])] : []),
+          ...(mayAsk && !own ? [{ label: "Start a round for any time", icon: "users" as const, apart: !mayStart, onSelect: () => setOpen({ kind: "own" }) }] : []),
           ...(team?.mayWrite && cards.length && deck.team?.place === team.key && !team.dayFor(deck.team.id) ? [{ label: "Set a day to know it by", icon: "cal" as const, onSelect: () => setOpen({ kind: "by" }) }] : []),
           ...sharing,
           { label: "Delete deck", icon: "trash", danger: true, onSelect: removeDeck },
@@ -121,6 +126,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
       <SharedNote deck={deck} team={team} />
       {team && deck.team?.place === team.key && <LiveRounds team={team} only={deck.team.id} onJoin={onJoin} />}
       {team && deck.team?.place === team.key && <RoundPlans team={team} only={deck.team.id} tell={tell} onStart={() => (mayStart ? () => run(() => onRound(deck)) : undefined)} />}
+      {team && deck.team?.place === team.key && <OwnRounds team={team} only={deck.team.id} tell={tell} onOpen={onTake} onChange={() => setOpen({ kind: "own" })} />}
       {cards.length === 0 ? (
         <EmptyPanel title="No cards in this deck yet" body="Add the first one, or paste a list." action={{ label: "Add cards", onClick: () => onAdd("one") }} secondary={{ label: "Paste a list", onClick: () => onAdd("list") }}><AskAgent deck={deck.name} tell={tell} /></EmptyPanel>
       ) : (
@@ -141,8 +147,11 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
             <h2><Counted text={query.trim() ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : counted(cards.length, "card")} /></h2>
             {cards.length >= SEARCH_FROM && <Field icon="search" type="search" ariaLabel="Search this deck" placeholder="Search this deck" value={query} onInput={setQuery} />}
           </div>
+          {/* Nothing found is said by the panel below. */}
+          <p class="sr-only" role="status">{query.trim() && found.length ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : saved}</p>
           {found.length === 0 && <EmptyPanel size="compact" announce title="No card has those words" secondary={{ label: "Clear search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
-          <ul class="rows cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul role="list" class="rows cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
             {found.slice(0, chunk.shown).map((c) => { const q = asked.of(c), open = isAsked(q); return (
               <li key={c.id} data-flip-key={c.id}>
                 <ListRow size="lg" data-col="open" title={<Words>{c.front}</Words>} sub={<Words>{c.back}</Words>} tip={`${c.front}\n${c.back}`} meta={only === "news" ? newsMeta(news?.of(c), standing?.who(c.shared?.id ?? "")) : open ? "To check" : c.paused ? "Paused" : capital(comesBack(c.plan, now))}
@@ -163,6 +172,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
       {open?.kind === "edit" && <EditCard card={open.card} sub={forAll ? editNote(where, open.card.shared && standing?.who(open.card.shared.id)) : undefined} onClose={() => setOpen(null)} onSave={async (sides) => {
         await call("flashcards.cards.update.v1", { deck: id, card: open.card.id, ...sides });
         setOpen(null);
+        setSaved(`Saved: ${sides.front}`);
         await refresh();
       }} />}
       {open?.kind === "way" && ways && open.card.shared && <LeaveWay card={open.card.shared.id} front={open.card.front} ways={ways} onClose={() => setOpen(null)} onLeft={(text, before) => {
@@ -185,6 +195,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         await refresh();
       }} />}
       {open?.kind === "plan" && team && deck.team && <PlanRound team={team} deck={{ id: deck.team.id, name: deck.name }} tell={tell} onClose={() => setOpen(null)} />}
+      {open?.kind === "own" && team && deck.team && <OwnUntil team={team} deck={{ id: deck.team.id, name: deck.name }} was={own?.day} tell={tell} onStart={(day) => onOwn(deck, day).then(() => setOpen(null))} onClose={() => setOpen(null)} />}
       {open?.kind === "by" && team && deck.team && <SetDay team={team} deck={{ id: deck.team.id, name: deck.name }} tell={tell} onClose={() => setOpen(null)} />}
       {open?.kind === "share" && team && <ShareDeck deck={deck} place={team.place} onClose={() => setOpen(null)} onShare={async () => {
         await team.share(deck);

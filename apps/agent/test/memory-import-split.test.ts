@@ -76,7 +76,7 @@ describe("importWords", () => {
     const words = importWords(
       summary({ added: 3, already: 2, leftOut: { credential: 1, sensitive: 2, injection: 1, declined: 1, tooLong: 1, other: 1 }, moreNotRead: 4 }),
     );
-    expect(words).toContain("Added 3 notes to Suggested");
+    expect(words).toContain("Added 3 notes under To check");
     expect(words).toContain("2 already in Memory");
     expect(words).toContain("1 looked like a password or key");
     expect(words).toContain("2 about a private topic");
@@ -90,7 +90,7 @@ describe("importWords", () => {
 
   it("says nothing about empty groups", () => {
     const words = importWords(summary({ added: 1 }));
-    expect(words).toBe("Added 1 note to Suggested. Check each one before Mini keeps it.");
+    expect(words).toBe("Added 1 note under To check. Look at each one before Mini keeps it.");
     expect(importWords(summary())).toBe("Nothing new was added.");
   });
 
