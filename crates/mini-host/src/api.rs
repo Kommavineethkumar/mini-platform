@@ -140,6 +140,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/fs/blob", get(crate::blob::get).head(crate::blob::get))
         .route("/actions", get(list_actions))
+        .route("/agent/apps/{id}", put(put_agent_use))
         .route("/actions/invoke", post(invoke).layer(axum::extract::DefaultBodyLimit::max(ACTION_BODY_LIMIT)))
         .route("/actions/ui-result", post(ui_result))
         .route("/grants", get(list_grants))
@@ -2097,9 +2098,25 @@ async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>)
 
 // ---------------------------------------------------------------- actions
 
-async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+async fn list_actions(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     let ctx = ctx_from_query(&s, &q)?;
-    ok(to_value(&env::list_actions(&s, &ctx)?))
+    let actions = env::list_actions(&s, &ctx)?;
+    if c.actor.is_agentic() {
+        return ok(to_value(&crate::app_limits::offered(&s, actions)?));
+    }
+    ok(crate::app_limits::marked(&s, &actions)?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentUseBody {
+    r#use: String,
+}
+
+/// What agents may do with one app: `{use: "all" | "read" | "off"}` (app_limits.rs). S only: no app and no agent widens it.
+async fn put_agent_use(State(s): State<S>, c: Caller, Path(app): Path<String>, JsonBody(b): JsonBody<AgentUseBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(json!({ "apps": crate::app_limits::set(&s, &app, &b.r#use)? }))).await?)
 }
 
 async fn invoke(State(s): State<S>, c: Caller, headers: HeaderMap, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
@@ -2110,6 +2127,7 @@ async fn invoke(State(s): State<S>, c: Caller, headers: HeaderMap, JsonBody(body
     // `mini call` from a command an agent runs has the person's token, and nobody was asked about this run (ask_every.rs).
     if c.kind == TokenKind::Cli && headers.contains_key("x-mini-run-by-agent") {
         crate::ask_every::refuse_command(&s, &req)?;
+        crate::app_limits::refuse_command(&s, &req)?;
     }
     let pinned = match view_authority(&c)? {
         Some(view) => {
@@ -2936,6 +2954,9 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
     // A channel's state names who is connected: written here it would be a pairing nobody approved.
     if obj.keys().any(|key| key.starts_with("channels.")) {
         return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
+    }
+    if obj.contains_key(crate::app_limits::SETTING) {
+        return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/agent/apps/{id} to choose what agents may do with an app."));
     }
     // Nobody changes the launcher between its check here and its write below.
     let launcher = obj.contains_key(crate::launcher::SETTING).then(crate::launcher::writing);

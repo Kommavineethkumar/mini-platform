@@ -133,3 +133,7 @@
 .bd-map-keeps > ul { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .bd-map-keep { min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .bd-map-keep:hover { box-shadow: var(--card-lift); }
+/* Windows contrast themes take fills and shadows away: the app's window, the box and the little pictures keep a drawn edge. */
+@media (forced-colors: active) {
+  .bd-working[data-room] .bd-stage-view:not(.phone, .tablet), .bd-working[data-room] .bd-stage-view:is(.phone, .tablet) .bd-stage-frame, .bd-docked > .bd-thread-card, .bd-shot, .bd-map-keep { border: 1px solid CanvasText; }
+}

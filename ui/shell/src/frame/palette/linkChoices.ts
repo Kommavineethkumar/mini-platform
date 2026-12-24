@@ -120,6 +120,7 @@ export function snoozeRows(url: string, actions: readonly ActionInfo[], now: num
 
 // ---------------------------------------------------------------- watching
 
+const capital = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
 export const EVERY = ["hour", "day", "week", "month"] as const;
 export type Every = (typeof EVERY)[number];
 const OFTEN = /(?:^|[\s,]+)(?:every\s+(hour|day|week|month)|(hourly|daily|weekly|monthly))$/i;
@@ -133,7 +134,8 @@ export function readWatch(rest: string): { ask: string; every: Every } {
 export function watchRow(url: string, w: { ask: string; every: Every }, action: ActionInfo): PaletteItem {
   const page = clip(shortAddress(url));
   return row("watch", w.ask ? `Watch this page: ${clip(w.ask, 48)}` : "Watch this page for changes", `Checked every ${w.every}, also with the Browser closed`, "eye", {
-    do: "watch", url, ...w, action, input: { url, ...(w.ask ? { ask: w.ask } : {}), every: w.every },
+    do: "watch", url, ...w, action, // Certain words are one moment the person waits for, so they hear right away, as in the Browser's own form.
+    input: { url, ...(w.ask ? { ask: w.ask, tell: "notice" } : {}), every: w.every },
     made: { made: `Watching ${page}, every ${w.every}.`, starts: `Looking at ${page} for the first time…`, kind: "watch", appId: action.appId },
   });
 }
@@ -145,8 +147,8 @@ export interface WatchPlan { means?: unknown; needsModel?: unknown; modelReady?:
 export function watchQuestion(r: WatchRow, plan: WatchPlan | null): { sentence: string; input: Record<string, unknown> } | string {
   let host = r.url;
   try { host = new URL(r.url).host; } catch { /* kept whole */ }
-  const looks = `Mini looks at this page on ${host} every ${r.every}, as a visitor who is not signed in, for 90 days or until you stop it.`;
-  if (!r.ask) return { sentence: `${looks} It tells you when something on it changes.`, input: r.input };
+  const looks = `Mini looks at this page on ${host} every ${r.every}, as a visitor who is not signed in, for 90 days or until you stop it in Watched pages.`;
+  if (!r.ask) return { sentence: `${looks} It tells you of anything new in the daily summary.`, input: r.input };
   const means = typeof plan?.means === "string" ? plan.means : "";
   if (!means) return "Mini could not read what to look for. Try other words.";
   if (plan?.needsModel !== true) return { sentence: `${looks} ${means}`, input: r.input };
@@ -156,7 +158,7 @@ export function watchQuestion(r: WatchRow, plan: WatchPlan | null): { sentence: 
 
 /** What to look for, in a form. */
 export const watchForm = (r: Pick<WatchRow, "ask" | "every">): { fields: Field[]; values: FormValues } => ({
-  fields: [{ key: "ask", label: "Tell me when", type: "string", required: false, description: "Such as: it says “Book now”. Leave it empty for any change." }, { key: "every", label: "How often", type: "enum", required: true, options: EVERY.map((e) => ({ value: e, label: `Every ${e}` })) }],
+  fields: [{ key: "ask", label: "What should Mini look for?", type: "string", required: false, description: "Such as: when it says “Book now”. Leave it empty for anything new." }, { key: "every", label: "Check every", type: "enum", required: true, options: EVERY.map((e) => ({ value: e, label: capital(e) })) }],
   values: { ask: r.ask, every: r.every },
 });
 export function watchFromForm(r: WatchRow, given: Record<string, unknown>): PaletteItem {

@@ -2273,6 +2273,13 @@ impl Native {
         }
     }
 
+    /// The system's folder dialog over window `win`. False when Mini shows no such window; `done` is then not called.
+    pub fn pick_folder(&self, win: &str, done: crate::picker::Done) -> bool {
+        let Some(w) = self.windows.get(win) else { return false };
+        crate::picker::pick_folder(&w.window, done);
+        true
+    }
+
     pub fn tile_active_window(&mut self, op: crate::window_state::TileOp, target: &EventLoopWindowTarget<UserEvent>) -> Option<String> {
         let win_id = self.primary().map(str::to_string).unwrap_or_else(|| MAIN_WINDOW.to_string());
         if win_id == MAIN_WINDOW && !self.main_visible() {

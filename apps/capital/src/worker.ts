@@ -7,7 +7,7 @@ import { CHANGED_SINCE, restorable, undoChanged, undoDeleted, undoMade } from ".
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1", Action>;
+type Actions = Record<"capital.hour.plan.v1" | "capital.hour.update.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1", Action>;
 type Collection = "hours" | "backlog" | "tasks";
 const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
 function guard(input: Input, ctx: WorkerCtx) {
@@ -156,12 +156,32 @@ async function restore(ctx: WorkerCtx, collection: "hours" | "backlog", input: I
 const withUndo = <T extends Input>(answer: T, undo: ReturnType<typeof undoMade>) => (undo ? { ...answer, undo } : answer);
 function day(input: Input): string { return typeof input.date === "string" ? input.date : dayOf(new Date()); }
 async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(await all(ctx, "hours"), day(input)); }
+function checkWhen(date: string, startTime: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw Object.assign(new Error("Invalid date or time"), { code: "invalid_input" });
+}
 export default defineWorker<Actions>({
   async "capital.hour.plan.v1"(i, c) {
     const date = required(i, "date"), startTime = required(i, "startTime");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw Object.assign(new Error("Invalid date or time"), { code: "invalid_input" });
+    checkWhen(date, startTime);
     const hour = await insert(c, "hours", i, {date, startTime, intention: required(i, "intention"), category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned"});
     return withUndo({hour}, undoMade("hour", hour, here(i, c)));
+  },
+  /** Rename a planned hour, or move it. What is left out stays. An hour that is done keeps what was recorded. */
+  async "capital.hour.update.v1"(i, c) {
+    guard(i, c);
+    const row = await get(c, "hours", required(i, "id"), i.expectedWorkspace);
+    if (!row) throw Object.assign(new Error("Record not found"), { code: "not_found" });
+    if (row.status === "completed") throw Object.assign(new Error("That hour is done, so it was left as it is."), { code: "conflict" });
+    const patch: Input = {};
+    if (i.intention !== undefined) patch.intention = required(i, "intention");
+    if (i.category !== undefined) patch.category = oneOf(i, "category", categories);
+    if (i.workMode !== undefined) patch.workMode = oneOf(i, "workMode", modes);
+    if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw Object.assign(new Error("Invalid expectedOutput"), { code: "invalid_input" }); patch.expectedOutput = i.expectedOutput; }
+    if (i.date !== undefined) { patch.date = required(i, "date"); checkWhen(String(patch.date), "00:00"); }
+    if (i.startTime !== undefined) { patch.startTime = required(i, "startTime"); checkWhen("2000-01-01", String(patch.startTime)); }
+    if (!Object.keys(patch).length) throw Object.assign(new Error("Say what to change about the hour."), { code: "invalid_input" });
+    const {before, next} = await change(c, "hours", i, patch);
+    return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
   },
   async "capital.hour.close.v1"(i, c) {
     for (const field of ["score", "focus"]) if (!Number.isInteger(i[field]) || Number(i[field]) < 1 || Number(i[field]) > 5) throw Object.assign(new Error(`Invalid ${field}`), { code: "invalid_input" });

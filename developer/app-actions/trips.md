@@ -8,7 +8,7 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | --- | --- | --- |
 | [List trips](#list-trips) | Lists the person's trips with their dates: the one that is on or comes next first, with what is next on its plan and how far the packing is. | Reads |
 | [Open a trip](#open-a-trip) | Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), its packing list, and what to do before it (“todo”); for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who does what before it, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. | Reads |
-| [Read the next trip](#read-the-next-trip) | Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. | Reads |
+| [Read the next trip](#read-the-next-trip) | Gives the trip that is on or comes next as text: what is still to do before it, its plan from today on, and what is still to pack. | Reads |
 | [List saved packing lists](#list-saved-packing-lists) | Lists the packing lists the person saved as their own, and earlier trips whose packing list can be used again. | Reads |
 | [Name trips for a link](#name-trips-for-a-link) | For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. | Reads |
 | [Export a trip](#export-a-trip) | Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. | Reads |
@@ -32,6 +32,7 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | [Take back a change in a trip](#take-back-a-change-in-a-trip) | Brings back what was changed or taken out of a trip a moment ago. | Changes |
 | [Import a calendar file](#import-a-calendar-file) | Adds the events of a calendar file (.ics) to a trip as bookings and plan items, or makes a new trip from them. | Changes |
 | [Take back an import](#take-back-an-import) | Removes what one import added, and the trip it made. | Changes |
+| [Turn the morning reminder for trips on or off](#turn-the-morning-reminder-for-trips-on-or-off) | Turns Trips' own morning reminder on or off, and sets its time. | Changes |
 | [Delete a trip](#delete-a-trip) | Deletes a trip with its plan, bookings and packing list. | Deletes |
 | [Delete a saved packing list](#delete-a-saved-packing-list) | Deletes a packing list the person saved. | Deletes |
 | [Take things out of a trip](#take-things-out-of-a-trip) | Takes plan items, bookings, things to pack or things to do before it out of a trip, by their ids from trips.get.v1. | Deletes |
@@ -282,7 +283,7 @@ const out = await ctx.invoke("trips.get.v1", {});
 
 `trips.next.v1`
 
-Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.
+Gives the trip that is on or comes next as text: what is still to do before it, its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -317,6 +318,7 @@ It takes nothing.
 | `trip.shared.unread` | boolean | Only its name and dates are known here yet. |
 | `daysLeft` | integer | Days from today to its last day. Left out when it has no dates. |
 | `text` | string | Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed. 1 thing to do before you go.”. |
+| `todo` | string | What is still to do before it, one box to tick on each line. |
 | `plan` | string | The plan day by day, then the ideas, as lists. |
 | `packing` | string | What is not packed yet, as a list with boxes. |
 | `toPack` | integer | How many things are not packed yet. |
@@ -1222,6 +1224,34 @@ const out = await ctx.invoke("trips.import.undo.v1", { id: "<its id>" });
 | `removed` | integer |  |
 | `deletedTrip` | string | The id of a trip that went away with it. |
 | `message` | string |  |
+
+## Turn the morning reminder for trips on or off
+
+`trips.reminder.set.v1`
+
+Turns Trips' own morning reminder on or off, and sets its time. It says when a trip starts tomorrow and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("trips.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | True turns the reminder on, false turns it off. |
+| `time` | string | When, on a 24-hour clock (HH:MM), like 09:00. Left out, it stays as it was; 09:00 at first. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | HH:MM, on a 24-hour clock. |
+| `message` | string |  |
+| `undo` | object | How to take this back: run this action with this input. |
 
 ## Delete a trip
 

@@ -145,6 +145,9 @@ body.compact-view { background: var(--side); }
 
 @media (forced-colors: active) {
   .sm .card, .sm .sm-disc, .sm .tile, .sm .tip, .sm.compact, .sm .tbl-wrap { border: 1px solid CanvasText; box-shadow: none; }
+  .sm .sm-disc > .card { border: 0; }
+  .sm .sm-disc > .card + .card { border-top: 1px solid CanvasText; }
+  .bar-about, .confirm { border: 1px solid CanvasText; }
   /* The bars are fills, which these themes take away; the bar is the reading, so it keeps a system colour. */
   .bar-track { border: 1px solid CanvasText; }
   .bar-fill { forced-color-adjust: none; background: Highlight; }
@@ -212,3 +215,7 @@ body.compact-view { background: var(--side); }
 .sm :is(.sm-answer, .c-answer)[data-busy] .sm-dot { background: var(--warn); }
 /* The same answer, in the small status. */
 .sm .c-answer { display: flex; align-items: baseline; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.bar-about, .confirm) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.bar-about, .confirm) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
