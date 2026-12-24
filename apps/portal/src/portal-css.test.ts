@@ -6,7 +6,7 @@ const css = readFileSync(new URL("./portal.css", import.meta.url), "utf8");
 it("sizes Portal buttons to the vision with named properties, not bare literals", () => {
   expect(css).toMatch(/--pt-btn-radius:\s*9px/);
   expect(css).toMatch(/--pt-btn-weight:\s*550/);
-  const rule = css.match(/\.portal-page \.btn:not\(\.sm\):not\(\.lg\)\s*\{([^}]*)\}/)?.[1] ?? "";
+  const rule = css.match(/\.portal-page \.btn:not\(\.sm, \.lg, \.mini-linkbtn\)\s*\{([^}]*)\}/)?.[1] ?? "";
   expect(rule).toContain("min-height: var(--hit-lg)");
   expect(rule).toContain("border: var(--bw) solid var(--hair2)");
   expect(rule).toContain("border-radius: var(--c-btn-r, var(--pt-btn-radius))");
