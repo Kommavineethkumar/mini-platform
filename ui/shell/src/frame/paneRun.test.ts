@@ -114,7 +114,7 @@ describe("runAction: the host decides, and the toast says what it decided", () =
     const a = act("notes.create.v1", "notes", { title: "Remember something" });
     expect(await runAction(a, { text: "hi" })).toBe("ok");
     expect(answer.invokes).toEqual([{ action: "notes.create.v1", input: { text: "hi" } }]);
-    expect(lastToast()?.text).toBe("Remember something done.");
+    expect(lastToast()?.text).toBe("Remember something: done.");
   });
   it("uses the action's own message when it gives one", async () => {
     answer.next = { status: "ok", invocation: "i", output: { message: "Saved to Inbox." } };

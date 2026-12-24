@@ -54,7 +54,7 @@ try {
 
 | App | What it is | Actions |
 | --- | --- | --- |
-| [Agent](app-actions/agent.md) | Mini's built-in agent. | 34 |
+| [Agent](app-actions/agent.md) | Mini's built-in agent. | 35 |
 | [Articles](app-actions/articles.md) | One calm place to read: new posts from the sites you follow, and pages you save to read later, with their pictures, also without a connection. | 2 |
 | [Belongings](app-actions/belongings.md) | Remembers what you own: where it is, its serial number and warranty, and who borrowed it. | 23 |
 | [Bills](app-actions/bills.md) | See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. | 26 |
@@ -80,7 +80,7 @@ try {
 | [Reader](app-actions/reader.md) | Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. | 19 |
 | [Recipes](app-actions/recipes.md) | Reusable tasks for Notes, Browser, Terminal, Editor and the Board. | 26 |
 | [Remote](app-actions/remote.md) | A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere. | 2 |
-| [Schedule](app-actions/schedule.md) | The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events and whose turn it is to lead them, live sessions in Mini, and what comes next. | 15 |
+| [Schedule](app-actions/schedule.md) | The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events and whose turn it is to lead them, live sessions in Mini, and what comes next. | 17 |
 | [Shared costs](app-actions/sharedcosts.md) | Write down who paid what in a group, and see who owes whom with the fewest payments. | 30 |
 | [Spending](app-actions/spending.md) | Write down what you spend in a few seconds, and see where the month's money goes. | 15 |
 | [System Monitor](app-actions/sysmon.md) | How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. | 5 |

@@ -7,10 +7,10 @@ import { api } from "../api/client";
 import { must } from "../testSupport";
 import { __resetPhoneMatesForTests, phoneMatesDigest, takeMatesFromPhone } from "./phoneMates";
 
-const h = vi.hoisted(() => ({ locked: { value: false }, scope: { value: null as unknown }, here: { value: [] as unknown[] }, away: { value: [] as unknown[] }, status: new Map<string, unknown>(), all: { people: [] as unknown[], whole: true }, join: null as unknown as Record<string, { value: unknown }> & { ask: ReturnType<typeof vi.fn> } }));
+const h = vi.hoisted(() => ({ go: vi.fn(() => true), locked: { value: false }, scope: { value: null as unknown }, here: { value: [] as unknown[] }, away: { value: [] as unknown[] }, status: new Map<string, unknown>(), all: { people: [] as unknown[], whole: true }, join: null as unknown as Record<string, { value: unknown }> & { ask: ReturnType<typeof vi.fn> } }));
 vi.mock("./audience", async (real) => { h.locked = signal(false); return { ...(await real<typeof import("./audience")>()), lockedNow: h.locked }; });
 vi.mock("./itemDiscussions", () => { h.scope = signal<unknown>(null); return { activeTeamScope: h.scope }; });
-vi.mock("./peopleHere", () => { h.here = signal<unknown[]>([]); return { peopleHere: h.here }; });
+vi.mock("./peopleHere", () => { h.here = signal<unknown[]>([]); return { peopleHere: h.here, goToPerson: h.go }; });
 vi.mock("./teamStatus", () => { h.away = signal<unknown[]>([]); return { awayWithStatus: h.away, statusClock: signal(1), statusOf: (id: string) => h.status.get(id) }; });
 vi.mock("./joinMe", () => {
   h.join = { joinItem: signal<unknown>(null), canAsk: signal<unknown[]>([]), askedPeople: signal<unknown>(new Map()), askShowsMore: signal(false), joinClock: signal(1), ask: vi.fn() } as unknown as typeof h.join;
@@ -40,7 +40,7 @@ it("lists who is here with what they say or show, then who left word, and nothin
   h.status.set("u_ben", status("In a meeting"));
   h.here.value = [...h.here.value];
   expect(now().people[0].line).toBe("In a meeting");
-  for (const no of ["u_ben", "u_me", "acct", "org_1", "w:a", "plan\""]) expect(JSON.stringify(now())).not.toContain(no);
+  for (const no of ["u_ben", "u_me", "acct", "org_1", "w:a", "\"plan\""]) expect(JSON.stringify(now())).not.toContain(no);
 });
 it("reads everybody only once the phone asks, without the person themselves", async () => {
   await press({ press: "look" });
@@ -117,4 +117,19 @@ it("asks once, only to what the phone was shown, and says when it did not go", a
   h.join.joinItem.value = { ...plan, key: "other", title: "Budget" };
   await press({ press: "ask", to, item });
   expect([h.join.ask.mock.calls.length, now().last]).toMatchObject([0, { ok: false, say: "Not asked. Something else is open on your computer now." }]);
+});
+it("opens on the computer what one of them has open, if it is still that", async () => {
+  const to = idOf("Ben"), at = must(now().people[0].at);
+  expect([at.title, now().people[1].at]).toEqual(["Launch plan", undefined]);
+  h.join.joinItem.value = { appId: "c", key: "plan", title: "Launch plan" };
+  expect(now().people[0].at).toBeUndefined();
+  h.join.joinItem.value = null;
+  await press({ press: "go", to, item: at.id });
+  expect([h.go.mock.calls, now().last]).toMatchObject([[[{ id: "u_ben" }]], { ok: true, say: "Launch plan is open on your computer." }]);
+  h.go.mockReturnValueOnce(false); await press({ press: "go", to, item: at.id });
+  expect(now().last).toMatchObject({ ok: false, say: "Launch plan could not be opened on your computer." });
+  h.go.mockClear();
+  h.here.value = [{ id: "u_ben", name: "Ben", app: { id: "c", name: "Canvas" }, item: { key: "other", title: "Budget" } }];
+  await press({ press: "go", to, item: at.id });
+  expect([h.go.mock.calls.length, now().last]).toMatchObject([0, { ok: false, say: "Not opened. Ben has something else open now." }]);
 });

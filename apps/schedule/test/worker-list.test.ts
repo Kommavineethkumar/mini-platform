@@ -274,4 +274,60 @@ describe("the list action in the worker", () => {
       expect(await run(harness({ context: teamContext, kv: events }))).not.toHaveProperty("othersBusy");
     });
   });
+
+  describe("who is away", () => {
+    const AWAY = `${teamPrefix()}-away`, sam: Person = { id: "u2", name: "Sam" }, kim: Person = { id: "u3", name: "Kim" };
+    const says = (key: string, by: string, from: string, to: string, o: Record<string, unknown> = {}, writer = by) => [`${AWAY}/e/${key}~${by}`, { value: { from, to, name: "Someone", words: "At the clinic", ...o }, by: writer, seq: 2 }] as const;
+    const events = { [`${teamPrefix()}/e/t1`]: saved({ attendees: [sam, kim] }) };
+    const with_ = (...entries: ReturnType<typeof says>[]) => ({ ...events, [`${AWAY}/meta`]: { seq: 2 }, ...Object.fromEntries(entries) });
+    const days = { from: "2024-02-05", to: "2024-02-08" };
+
+    it("names who is away in the days asked for and who covers, and never the words", async () => {
+      const kv = with_(says("k1", "u2", "2024-02-08", "2024-02-20", { cover: kim }), says("k2", "u3", "2024-02-09", "2024-02-09"), says("k3", "u3", "2024-02-01", "2024-02-05", { cover: { id: "name:max", name: "Max" } }));
+      const out = await run(harness({ context: teamContext, kv }), days);
+      // Whoever no event names has no name here, also as the one who covers.
+      expect(out.away).toEqual([{ person: "Kim", from: "2024-02-01", to: "2024-02-05" }, { person: "Sam", from: "2024-02-08", to: "2024-02-20" }]);
+      expect(JSON.stringify(out)).not.toMatch(/clinic|Max|Someone/);
+      expect((await run(harness({ context: teamContext, kv: with_(says("k1", "u2", "2024-02-08", "2024-02-08", { cover: kim })) }), days)).away).toEqual([{ person: "Sam", from: "2024-02-08", to: "2024-02-08", cover: "Kim" }]);
+    });
+
+    it("leaves out who no event names, what is under another person's id, what was deleted and what is malformed", async () => {
+      const kv = with_(says("k1", "u9", "2024-02-05", "2024-02-06"), says("k2", "u2", "2024-02-05", "2024-02-06", {}, "u3"), says("k3", "u2", "2024-02-06", "2024-02-05"), [`${AWAY}/e/k4~u2`, { tomb: true, by: "u2", seq: 3 }] as never);
+      expect(await run(harness({ context: teamContext, kv }), days)).not.toHaveProperty("away");
+      expect(await run(harness({ context: teamContext, kv: events }), days)).not.toHaveProperty("away");
+    });
+
+    it("tells it before anything was planned, by the name they gave with it, as no event can name them yet", async () => {
+      const { [`${teamPrefix()}/e/t1`]: _event, ...room } = with_(says("k1", "u2", "2024-02-06", "2024-02-07", { name: "Sam", cover: { id: "u3", name: "Kim" } }), says("k2", "u3", "2024-02-08", "2024-02-08", { name: "  " }), says("k3", "u4", "2024-02-08", "2024-02-08", { name: "Asha" }, "u2"));
+      const out = await run(harness({ context: teamContext, kv: room }), days);
+      // Who covers is a name somebody else wrote: that still waits for an event to name them.
+      expect(out).toMatchObject({ events: [], away: [{ person: "Sam", from: "2024-02-06", to: "2024-02-07" }] });
+      expect(out.away?.[0]).not.toHaveProperty("cover");
+      expect(out.untrusted).toBeTruthy();
+      expect(JSON.stringify(out)).not.toMatch(/clinic|Kim|Asha/);
+      // An empty copy of the schedule is the same, and so are Only me events, which name nobody here.
+      expect((await run(harness({ context: teamContext, kv: { ...room, [`${teamPrefix()}/meta`]: { seq: 0 }, [`${ONLY_ME}/e/p1`]: saved({}) } }), days)).away).toEqual(out.away);
+      expect(await run(harness({ context: { workspace: "local:home" }, kv: room }), days)).not.toHaveProperty("away");
+    });
+
+    it("says which are the person's own, and does not read another workspace", async () => {
+      const kv = { [ME_KEY]: ["u1"], ...with_(says("k1", "u1", "2024-02-06", "2024-02-06")), [`${teamPrefix("other")}-away/meta`]: {}, [`${teamPrefix("other")}-away/e/k1~u2`]: says("k1", "u2", "2024-02-05", "2024-02-06")[1] };
+      const h = harness({ context: teamContext, kv });
+      expect((await run(h, days)).away).toEqual([{ person: "Rico", from: "2024-02-06", to: "2024-02-06", yours: true }]);
+      expect(h.reads.some((k) => k.startsWith(teamPrefix("other")))).toBe(false);
+    });
+  });
+
+  it("says when the team keeps its time free of meetings, without the words, from the room of this workspace alone", async () => {
+    const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone, time = { id: "t", days: [2, 4], from: 540, to: 720, zone, words: "Deep work" };
+    const room = (prefix: string, value: unknown, o: object = {}) => ({ [`${prefix}-kept/meta`]: { seq: 2 }, [`${prefix}-kept/e/team`]: { value, by: "u2", seq: 2, ...o } });
+    const events = { [`${teamPrefix()}/e/t1`]: saved({}) }, days = { from: "2024-02-05", to: "2024-02-08" }, value = { times: [time], name: "Sam" };
+    const out = await run(harness({ context: teamContext, kv: { ...events, ...room(teamPrefix(), value) } }), days);
+    expect(out.keptFree).toEqual([{ start: "2024-02-06T09:00", end: "2024-02-06T12:00" }, { start: "2024-02-08T09:00", end: "2024-02-08T12:00" }]);
+    expect(JSON.stringify(out)).not.toContain("Deep work");
+    // Also while nothing was ever planned: this device then holds no copy of the schedule itself.
+    expect((await run(harness({ context: teamContext, kv: room(teamPrefix(), value) }), days)).keptFree).toHaveLength(2);
+    for (const kv of [events, { ...events, ...room(teamPrefix("other"), value) }, { ...events, ...room(teamPrefix(), { times: "x" }) }, { ...events, ...room(teamPrefix(), value, { tomb: true }) }])
+      expect(await run(harness({ context: teamContext, kv }), days)).not.toHaveProperty("keptFree");
+  });
 });
