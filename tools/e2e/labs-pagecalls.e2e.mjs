@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, setup } from "./lib.mjs";
+import { browserMenuRow, check, done, setup } from "./lib.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 const argOf = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -110,9 +110,9 @@ try {
   const press = async (path, pick) => { const p = await at(path, pick); await page.mouse.move(p.x, p.y); await page.mouse.click(p.x, p.y); await page.waitForTimeout(450); };
   const more = async (name) => {
     await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
-    const item = page.getByRole("menuitem", { name });
-    if (!(await item.count())) { await page.getByRole("menuitem", { name: "More…", exact: true }).click(); await page.waitForTimeout(400); }
-    await item.first().click({ timeout: 5000 });
+    const item = await browserMenuRow(page, name);
+    assert.ok(item, `the menu has no ${name}`);
+    await item.click({ timeout: 5000 });
   };
   /** Each part builds on the one before, so the first that fails ends the run. */
   const step = async (name, fn) => { let ok = false; await check(name, async () => { try { await fn(); ok = true; } catch (e) { await shot("failed-here"); throw e; } }); if (!ok) throw new Error("the parts after it were not run"); };
@@ -124,7 +124,7 @@ try {
   await step("off, nothing of it is there", async () => {
     await go(`${base}/`);
     await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
-    assert.equal(await page.getByRole("menuitem", { name: /calls/i }).count() + await frame.getByRole("menuitem", { name: /calls/i }).count(), 0);
+    assert.equal(await browserMenuRow(page, /calls/i), undefined);
     await page.keyboard.press("Escape");
   });
 
