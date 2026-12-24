@@ -11,7 +11,7 @@ import { dayOf, type Entry, fits, LOOKS_ROOM, managersOf, type Members, type Op,
 export class LooksError extends Error {}
 export const why = (e: unknown): string => (e instanceof LooksError ? e.message : "That did not go through. Try again.");
 const FULL = "This project keeps as many of these as it can hold. Ask whoever manages it to take old ones out, then try again.";
-const GONE = "Not connected right now. Try again once the connection is back.";
+const GONE = "You are offline. Try again when you are back online.";
 
 /** The scope of the project in front, when it is `project` and a team's; its key changes with the workspace, the project and the person. */
 export function useLooksScope(project: string | undefined): CollabScope | undefined {

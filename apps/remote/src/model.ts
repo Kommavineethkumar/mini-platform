@@ -22,6 +22,7 @@ import { takeStatusDigest } from "./mystatus";
 import { takeCheckinDigest } from "./checkinpad";
 import { takeMatesDigest } from "./mates";
 import { takeChangesDigest } from "./changes";
+import { takeShelfDigest } from "./teamshelf";
 import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
@@ -142,6 +143,14 @@ export function moments(now = Date.now()): { label: string; at: number }[] {
 /** A date field's own words for a moment, in the phone's zone. */
 export const fieldTime = (t: number): string => { const d = new Date(t), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 
+/** A timer or reminder whose time came while the phone was open, by the name it had while it ran. */
+export interface WentOffOne { key: string; title: string; at: number }
+/** What sets it again. Null for another app's timer, and for one the computer gave no name because someone else may be looking there. */
+export function againInput(w: WentOffOne, minutes: number, now = Date.now()): { text: string; at: string } | null {
+  if (!w.key.startsWith("core.timer/") || w.title === "Timer") return null;
+  return timerInput(minutes, /^\d+-(?:minute|hour) timer$/.test(w.title) ? "" : w.title, now);
+}
+
 /** What the phone's first screen lists as running: everything live on the computer, less the Agent's runs when each has its own card. */
 export function runningNow(s: RemoteSnapshot, runCards: boolean): RemoteLiveActivity[] {
   return s.shell.activities.filter((a) => !(runCards && a.appId === AGENT_APP_ID && a.kind === "agent"));
@@ -190,9 +199,10 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const mates = takeMatesDigest(mystatus.rest);
   const checkin = takeCheckinDigest(mates.rest);
   const changes = takeChangesDigest(checkin.rest);
-  const held = takeToPhone(changes.rest);
+  const shelf = takeShelfDigest(changes.rest);
+  const held = takeToPhone(shelf.rest);
   const day = takeTodayDigest(held.rest);
-  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest };
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest, shelf: shelf.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -231,7 +241,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     tophone: status.tophone,
     today: status.today,
     phonepad: status.phonepad,
-    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes,
+    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes, shelf: status.shelf,
   };
 }
 

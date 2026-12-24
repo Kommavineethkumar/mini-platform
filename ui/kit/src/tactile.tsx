@@ -290,7 +290,7 @@ export interface RewindScrubberProps {
   now?: number;
 }
 
-const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** A timeline of checkpoints with detent ticks: arrows/Home/End step, Restore brings one back. The newest is the current state. */
 export function RewindScrubber(p: RewindScrubberProps) {

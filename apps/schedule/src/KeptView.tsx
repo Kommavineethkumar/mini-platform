@@ -132,8 +132,8 @@ export function KeptRow({ kept, hour12, onOpen, onRetry }: { kept: Kept; hour12:
   const [one, ...more] = kept.times;
   if (kept.state === "failed") return <MenuItem icon="refresh" sub="It could not be loaded" onClick={onRetry}>Retry time without meetings</MenuItem>;
   if (kept.state !== "ready" || (!one && kept.readOnly)) return null;
-  return one ? <MenuItem icon="clock" sub={`${whenSaid(one, hour12)}${more.length > 0 ? ` and ${more.length} more` : ""}`} onClick={onOpen}>Time without meetings…</MenuItem>
-    : <MenuItem icon="clock" sub="For the whole team, every week" onClick={onOpen}>Keep a time free of meetings…</MenuItem>;
+  return one ? <MenuItem icon="lock" sub={`${whenSaid(one, hour12)}${more.length > 0 ? ` and ${more.length} more` : ""}`} onClick={onOpen}>Time without meetings…</MenuItem>
+    : <MenuItem icon="lock" sub="For the whole team, every week" onClick={onOpen}>Keep a time free of meetings…</MenuItem>;
 }
 
 /** In a column of Week and Day, behind the events: the time, with what it is. The column says it to a screen reader. */

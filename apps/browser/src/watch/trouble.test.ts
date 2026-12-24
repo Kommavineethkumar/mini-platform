@@ -96,11 +96,11 @@ describe("when it is worth a notice", () => {
     expect(worthNotice(w, first + 4 * HOUR)).toBe(true);
     expect(worthNotice(failing(["offline", "offline", "offline"], watch({ every: 10080 })), T0 + HOUR + DAY)).toBe(true); // a weekly one within a day
   });
-  it("never for a lost connection, a quiet watch or a paused one", () => {
+  it("never for a lost connection, a watch that tells nobody or a paused one", () => {
     const lost = failing(Array<ProblemCode>(20).fill("no_connection"));
     expect(lost.fails).toBe(0);
     expect(worthNotice(lost, T0 + 5 * DAY)).toBe(false);
-    for (const more of [{ tell: "quiet" }, { status: "paused" }] as Partial<Watch>[]) expect(worthNotice({ ...failing(["gone", "gone"]), ...more }, T0 + 5 * DAY)).toBe(false);
+    for (const more of [{ tell: "quiet" }, { tell: "off" }, { status: "paused" }] as Partial<Watch>[]) expect(worthNotice({ ...failing(["gone", "gone"]), ...more }, T0 + 5 * DAY)).toBe(false);
   });
   it("once, once more a week later, and then no more", () => {
     let w = failing(["gone", "gone"]);

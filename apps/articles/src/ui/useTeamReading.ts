@@ -2,7 +2,7 @@
 // personal workspace there is none, and nothing is opened. Nothing goes to the team but what the person sends with Share, and
 // their own "I've read this".
 import { type CollabScope, mini } from "@mini/sdk";
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { articleKey, lostMarks, mayTakeOff, READING_MAX, READING_ROOM, readingProblem, type ReadingOp, type ReadingValue, readKey, readReading, type ReadingEntry, type TeamArticle, toShare } from "../core/teamReading";
 import { placeName, roomWords, useTeam, useTeamRoom } from "./useTeamRoom";
 
@@ -69,4 +69,12 @@ export function useOnShow(item: { key: string; title: string } | null): void {
   const key = item?.key, title = item?.title;
   useEffect(() => { mini.shared?.show(key && title ? { key, title } : null); }, [key, title]);
   useEffect(() => () => { mini.shared?.show(null); }, []);
+}
+
+export interface Talk { count: number; open: () => void }
+/** The discussion Mini keeps for the item on screen. Undefined until Mini says there can be one. */
+export function useTalk(): Talk | undefined {
+  const [info, setInfo] = useState(() => mini.shared?.info?.());
+  useEffect(() => mini.shared?.onInfo?.(setInfo), []);
+  return info?.available ? { count: info.comments, open: () => mini.shared?.discuss() } : undefined;
 }

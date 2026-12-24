@@ -12,6 +12,7 @@ import { failToast, openCore } from "../../state/store";
 import { readReminders, setInput, type Reminder } from "../../pages/reminders/logic";
 import type { RowAction } from "../picker/Actions";
 import type { Place } from "../picker/Place";
+import { holdFloating } from "./floating";
 import type { PaletteGroup } from "./bar";
 import { quickForm, quickFromForm } from "./quickAdd";
 import { canJoinNow, findReminders, nextEventOf, placeReminders, readRemindersAsk, reminderOf, reminderRow, reminderVerbs, wentOf, wentVerbs, type ReminderJob, type ReminderVerb } from "./reminders";
@@ -59,7 +60,7 @@ function act(v: ReminderVerb, r: Reminder | null, d: ReminderDeps): void {
   };
   switch (x.do) {
     case "open": if (!r) return; d.close(); if (d.standalone) d.send({ kind: "route", route: `reminders/${r.id}` }); else openCore("reminders", r.id, { at: Date.now() }); return;
-    case "copy": void navigator.clipboard.writeText(x.text).then(() => d.said("Copied the reminder's text."), () => d.notice("Mini could not copy that.")); d.close(); return;
+    case "copy": void holdFloating(navigator.clipboard.writeText(x.text).then(() => d.said("Copied the reminder's text."), () => d.notice("Mini could not copy that."))); d.close(); return;
     case "change": {
       if (!r) return;
       const quick = asQuick(r), form = quickForm(quick);

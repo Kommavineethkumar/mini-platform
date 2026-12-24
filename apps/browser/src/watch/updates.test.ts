@@ -67,6 +67,13 @@ describe("telling of watched pages", () => {
     await h.until(at(3, "12:00"));
     expect(h.toasts).toEqual([{ text: "2 pages you watch changed: Page b and Page a.", action: "Open", deliver: true, view: { appId: "dev.mini.browser", viewId: "main", params: { updates: true } } }]);
   });
+  it("neither sums up nor wakes for a watch that tells nobody", async () => {
+    const h = host({}, ["a", { tell: "off" }]);
+    await h.tell();
+    await h.change("a", "New hall", "Old hall");
+    await h.until(at(3, "12:00"));
+    expect(h.toasts).toEqual([]);
+  });
   it("tells right away of a marked page, with its words and the place", async () => {
     const h = host({}, ["a"], ["c", { tell: "notice" }]);
     await h.change("c", "Tickets on sale", "Sold out");
