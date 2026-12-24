@@ -1,8 +1,9 @@
 // A team runbook: its rules, and several people on one in the room of a workspace.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CmdEntry } from "../src/cmdLog";
 import { COVERED } from "../src/commandShare";
 import { MY_BOOKS_MOST, type TeamRunbook } from "../src/runbookRoom";
-import { STEPS_MAX, bookId, bookProblem, coverBook, newStep, readMark, readRunbook, secretsInBook, startKey, tickKey } from "../src/runbook";
+import { STEPS_MAX, bookId, bookProblem, coverBook, draftOfCommands, likelySteps, newStep, readMark, readRunbook, secretsInBook, startKey, tickKey } from "../src/runbook";
 import { openShareRoom, type ShareRoom } from "../src/shareRoom";
 import { device, portal, teamScope } from "./teamNet";
 
@@ -22,6 +23,43 @@ const one = (r: ShareRoom): TeamRunbook => { const b = r.runbooks()[0]; if (!b) 
 const id = (r: ShareRoom, n: number) => one(r).steps[n]?.id ?? "";
 const who = (r: ShareRoom) => one(r).steps.map((s) => s.ticks.map((t) => t.by).join("+"));
 afterEach(() => { for (const r of opened.splice(0)) r.close(); });
+
+describe("made from what a terminal ran", () => {
+  const MIN = 60_000;
+  /** One a minute from minute 0, each done at once, unless told otherwise. */
+  const log = (...all: (string | Partial<CmdEntry>)[]): CmdEntry[] => all.map((x, i) => ({
+    n: i + 1, command: "make", untold: null, cwd: "/home/sam/secret-client", startedAt: i * MIN, endedAt: i * MIN, running: false, exit: 0, prompt: null, start: null, end: null, gap: 1, endCol: 0,
+    ...(typeof x === "string" ? { command: x } : x),
+  }));
+  const ticked = (all: CmdEntry[]) => { const on = likelySteps(all); return all.filter((e) => on.has(e.n)).map((e) => e.command); };
+
+  it("starts with what worked, without failures, looks around, repeats and what has no text", () => {
+    expect(ticked(log("git pull", { command: "make", exit: 2 }, "ls -la", "cd api", "pwd", "clear", "git status -s", "make", "vim Makefile", "make", { command: null, untold: "private" }, "git status && make test", "cd api && make install", "lsof -i", { command: "npm run dev", running: true, endedAt: null, exit: null })))
+      .toEqual(["git pull", "vim Makefile", "make", "git status && make test", "cd api && make install", "lsof -i", "npm run dev"]);
+    // The run that worked stays, also when a later one failed.
+    expect(ticked(log("make", { command: "make", exit: 1 }))).toEqual(["make"]);
+    // What cannot be a step as it is, is left to the person.
+    expect(ticked(log("one\ntwo", "x".repeat(1001), "three"))).toEqual(["three"]);
+    expect(ticked([])).toEqual([]);
+  });
+
+  it("starts with the latest stretch of work, and no more than a runbook holds", () => {
+    expect(ticked(log("old", { command: "a", startedAt: 40 * MIN, endedAt: 80 * MIN }, { command: "b", startedAt: 100 * MIN, endedAt: 100 * MIN }))).toEqual(["a", "b"]);
+    // A replayed screen says nothing of when: those belong together, and not to what ran since.
+    const unknown = { startedAt: null, endedAt: null };
+    expect(ticked(log({ command: "a", ...unknown }, { command: "b", ...unknown }))).toEqual(["a", "b"]);
+    expect(ticked(log({ command: "a", ...unknown }, "b"))).toEqual(["b"]);
+    const many = ticked(log(...Array.from({ length: 30 }, (_, i) => `c${i}`)));
+    expect(many).toHaveLength(STEPS_MAX);
+    expect(many.at(-1)).toBe("c29");
+  });
+
+  it("is a draft of the commands alone, as they would go, with no words yet", () => {
+    const d = draftOfCommands(["make\tx\u202e ", "deploy -p hunter2"]);
+    expect(d).toEqual({ title: "", steps: [{ id: expect.any(String), text: "", command: "make x" }, { id: expect.any(String), text: "", command: "deploy -p hunter2" }] });
+    expect(bookProblem({ ...d, title: "A" })).toBe("Say in a few words what step 1 does.");
+  });
+});
 
 describe("what may go", () => {
   it("needs a name, words for each step, and one line for a command", () => {
