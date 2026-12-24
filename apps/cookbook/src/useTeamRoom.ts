@@ -5,7 +5,8 @@ import { mini, type CollabRoom, type CollabScope } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 
 export const problem = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
-export const codeOf = (e: unknown): string | undefined => (e as { code?: string } | null)?.code;
+/** A room's own error says which it is in `collabCode`; any other error in `code`. */
+export const codeOf = (e: unknown): string | undefined => { const { collabCode, code } = (e ?? {}) as { collabCode?: string; code?: string }; return collabCode ?? code; };
 /** What went wrong with a shared `what`, for a person. The room's own errors speak of entries. */
 export const roomError = (e: unknown, what: string): Error => {
   const code = codeOf(e);

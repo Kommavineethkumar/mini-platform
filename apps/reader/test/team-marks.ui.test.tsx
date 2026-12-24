@@ -38,6 +38,8 @@ it("is nothing with the switch off, alone, or in a personal workspace: no row, n
 
 it("follows its switch, with one row in More", async () => {
   const mini = fakeMini(space, personScope("Asha"), {}), p = await open(mini);
+  // Complete once the PDF is known: only then can a page be bookmarked.
+  await vi.waitFor(async () => expect(await p.more()).toContain("Bookmark this page"), { timeout: 5000 });
   const before = await p.more();
   mini.settings.labsTeamMarks = true;
   await act(async () => { mini.emit("settings", { labsTeamMarks: true }); });

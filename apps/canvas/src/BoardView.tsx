@@ -268,7 +268,7 @@ export interface BoardViewProps {
   undoDelete?: () => void;
   dismissDeleted?: () => void;
   /** The notice after a hand-off landed (Put on a board, handoff.ts): where it came from, and the way back when there is one. */
-  landed?: { text: string; sub: string; icon: string; back?: string; trail?: ComponentChildren } | null;
+  landed?: { text: string; sub: string; icon: string; /** Nothing is on the board yet: the button that puts it there, in place of Undo. */ ask?: string; back?: string; trail?: ComponentChildren } | null;
   undoLanded?: () => void;
   dismissLanded?: () => void;
   openLandedBack?: () => void;
@@ -280,6 +280,8 @@ export interface BoardViewProps {
   sketchSince?: { frame: string; text: string; onShow: () => void; onDismiss: () => void } | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
   sendSelection?: (to: "builder" | "creative") => void;
+  /** Send to…: the selection's words, or its page, to an app the person picks. */
+  shareSelection?: () => void;
   /** The selection's words and where they came from, for a question to the Agent (boardWords.ts). */
   askAgent?: () => void;
   /** What Export has in scope as one note, with its sources (boardWords.ts). */
@@ -725,11 +727,15 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
   // With a selection, its words can go to another app (handoff.ts); the rows show only then, first, as they are about it.
-  if (selection.length > 0 && !nav.presenting && p.sendSelection) {
+  const sending = selection.length > 0 && !nav.presenting && !!p.sendSelection;
+  if (sending && p.sendSelection) {
     const send = p.sendSelection;
     moreDaily.push({ label: "Make an app from this", icon: "puzzle", run: () => send("builder") });
     moreDaily.push({ label: "Start a session about this", icon: "users", run: () => send("creative") });
     if (p.askAgent) moreDaily.push({ label: "Ask the Agent about this", icon: "agent", run: p.askAgent });
+    if (p.shareSelection) moreDaily.push({ label: "Send to…", icon: "send", run: p.shareSelection });
+    const end = moreDaily.at(-1);
+    if (end) end.last = true;
   }
   if (p.newBoard) moreDaily.push({ label: "New board", icon: "plus", run: p.newBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
@@ -1161,7 +1167,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
  * The notice after a hand-off landed: what came and from where, Undo, and the way back to the app it came from when the sender
  * said how. Drawn as the kit's toast is, with a second button.
  */
-function ArrivalNotice({ text, sub, icon, back, trail, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; back?: string; trail?: ComponentChildren; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
+function ArrivalNotice({ text, sub, icon, ask, back, trail, onUndo, onBack, onDismiss }: { text: string; sub: string; icon: string; ask?: string; back?: string; trail?: ComponentChildren; onUndo?: () => void; onBack?: () => void; onDismiss?: () => void }) {
   const sourceId = useId();
   return (
     <div role="status" class="mini-toast handoff-notice">
@@ -1169,7 +1175,7 @@ function ArrivalNotice({ text, sub, icon, back, trail, onUndo, onBack, onDismiss
       {/* Trail (Labs): the whole path the work took, in place of "From X: title"; its chips are the ways back. */}
       {trail ? <span class="tt handoff-trail"><span class="sr-only">{text}</span>{trail}<span class="ts">{sub}</span></span> : <span class="tt"><span id={sourceId}>{text}</span><span class="ts">{sub}</span></span>}
       <span class="ta">
-        <Button size="sm" onClick={onUndo}>Undo</Button>
+        <Button size="sm" kind={ask ? "primary" : undefined} describedBy={ask ? sourceId : undefined} onClick={onUndo}>{ask ?? "Undo"}</Button>
         {back && onBack && <Button size="sm" kind="ghost" describedBy={trail ? undefined : sourceId} onClick={onBack}>{back}</Button>}
       </span>
       {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}

@@ -6,7 +6,7 @@ import { Button, Dialog, ErrorNote, Field, Icon, TextArea } from "@mini/kit";
 import { WHY_MAX, teamPageName } from "../core/teamPages";
 import { useOcclusion } from "../tabActions";
 import { addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamPlace } from "../teamPages";
-import { addedWords } from "./TeamPages";
+import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
 export function TeamPageDialog() {
