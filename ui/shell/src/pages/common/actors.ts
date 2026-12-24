@@ -16,7 +16,7 @@ export function actorLabel(actor: Actor, apps: AppNames = {}): string {
   }
 }
 
-export function actorSub(actor: Actor, apps: AppNames = {}): string | undefined {
+export function actorSub(actor: Actor): string | undefined {
   switch (actor.kind) {
     case "user": return onMac ? "This Mac" : "This computer";
     case "agent": return "Acting for you";

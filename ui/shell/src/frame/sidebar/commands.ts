@@ -159,7 +159,7 @@ let hn = 0;
 export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<string, unknown> = {}, into?: string, refused?: (why: string) => void): Promise<unknown> {
   const no = (why: string, o: { private?: boolean } = {}): null => { if (refused) refused(why); else toast(why, { ...o, icon: "warn" }); return null; };
   const app = appById.value.get(e.appId);
-  if (!app || !app.enabled) return no("That app is not available in this workspace.");
+  if (!app?.enabled) return no("That app is not available in this workspace.");
   const mainView = app.manifest.views[0]?.id;
   const mine = cmd === "activate" ? newPress() : 0;
   // An open page that repeats is not gone when it is closed: it waits under Later until its next time, so its row is not hidden.

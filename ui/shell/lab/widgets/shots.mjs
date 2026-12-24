@@ -1,6 +1,6 @@
 // Screenshots of the shell widgets lab. node ui/shell/lab/widgets/shots.mjs ; env OUT, CHROME
 import { createRequire } from "node:module";
-const require = createRequire(import.meta.url + "/../../../../../");
+const require = createRequire(`${import.meta.url}/../../../../../`);
 const { chromium } = require("playwright-core");
 const OUT = process.env.OUT;
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
