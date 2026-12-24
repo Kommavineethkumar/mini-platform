@@ -45,7 +45,7 @@ import { useHoldPick } from "./holdPick";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
 import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placesAt, placeKey, placesOf, type Places } from "./places";
-import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickLane, pickRange, togglePick, type Picks } from "./picked";
+import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickLane, pickNext, pickRange, togglePick, tooFewVotes, type Picks } from "./picked";
 import { PickedBar } from "./PickedBar";
 import { unsentKey, type CardDraft } from "./unfinished";
 import { onDevice } from "./kept";
@@ -111,6 +111,8 @@ keepOffBoard(PLAY_KEY, SAY_KEY);
 export const START_FAILED = "Could not start the session. Try again.";
 const VOTE_FAILED = "Your vote was not counted";
 const UNVOTE_FAILED = "Your vote could not be taken back";
+const VOTES_FAILED = "Your votes were not counted";
+const UNVOTES_FAILED = "Your votes could not be taken back";
 const REACT_FAILED = "Your reaction did not go through";
 const STACK_FAILED = "The stack did not change";
 const NO_THEMES: readonly Theme[] = [];
@@ -226,6 +228,8 @@ interface CardActions {
   pick(c: CardView, range: boolean): void;
   /** Selects every card of the card's lane. */
   pickLane(c: CardView): void;
+  /** Takes the selection on from this card to the one the keyboard goes to, or begins it. */
+  pickNext(c: CardView, to: string): void;
   /** Whether any card is selected, so a plain press on another one selects it too. */
   picking(): boolean;
   /** The cards that go when this one is dragged: every selected card when it is one of them, else it alone. */
@@ -234,6 +238,8 @@ interface CardActions {
   moveMany(lane: string): void;
   labelMany(label: Label | null): void;
   removeMany(): void;
+  /** One vote on each selected card without one of this person's, if there are enough left; with a vote on all, takes them back. */
+  voteMany(): void;
   copyMany(): Promise<boolean>;
   /** What the card can do about its task now (CardTask.tsx): open it on the Board, or make one. Null for neither. */
   task(c: CardView): CardTaskStep | null;
@@ -630,13 +636,20 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      const to = cardStep(self, e.key);
+      act.pickNext(view, to?.dataset.card ?? view.id);
+      to?.focus();
+      return;
+    }
     const next = cardStep(self, e.key);
     if (next !== undefined) { e.preventDefault(); next?.focus(); return; }
     const k = e.key.toLowerCase();
     if (k === KEYS.pick && !e.repeat) { e.preventDefault(); act.pick(view, e.shiftKey); return; }
     if (k === KEYS.task && !e.repeat && !e.shiftKey) { const step = act.task(view); if (step) { e.preventDefault(); step.run(); } return; }
     if (readonly || e.repeat) return;
-    if (k === KEYS.vote) { e.preventDefault(); act.vote(view, true); }
+    if (k === KEYS.vote) { e.preventDefault(); if (picked && act.going(view).length > 1) act.voteMany(); else act.vote(view, true); }
     else if (k === KEYS.edit) { e.preventDefault(); startEdit(); }
     else if (k === KEYS.label) { e.preventDefault(); const next = nextLabel(card.label); if (picked) act.labelMany(next); else act.label(view, next); }
     else if (k === KEYS.answer) { if (startAnswer(self)) e.preventDefault(); }
@@ -705,7 +718,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     <li
       ref={el} style={hold !== null || reveal !== undefined || turn !== undefined ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}${picked ? " picked" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined}
       onAnimationEnd={onAnimationEnd}
-      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight ${ariaKeyShortcuts(COPY_KEYS) ?? ""} ${ariaKeyShortcuts(PICK_ALL_KEYS) ?? ""}${readonly ? " X T" : " X T V E L 1 2 3 Delete Alt+ArrowUp Alt+ArrowDown"}`}
+      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown ${ariaKeyShortcuts(COPY_KEYS) ?? ""} ${ariaKeyShortcuts(PICK_ALL_KEYS) ?? ""}${readonly ? " X T" : " X T V E L 1 2 3 Delete Alt+ArrowUp Alt+ArrowDown"}`}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
       onMouseDown={(e) => { if ((e.shiftKey || modPressed(e)) && picks(e)) e.preventDefault(); /* no words selected on the way */ }} onClick={onPress}
@@ -2846,6 +2859,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     copy: (c) => copyCardNow.current(c),
     pick(c, range) { setPicks((p) => (range ? pickRange(p, c.id, lanesOnScreen.current()) : togglePick(p, c.id))); },
     pickLane(c) { setPicks((p) => pickLane(p, c.id, lanesOnScreen.current())); },
+    pickNext(c, to) { setPicks((p) => pickNext(p, c.id, to, lanesOnScreen.current())); },
     picking: () => pickedNow.current.length > 0,
     going: (c) => (pickedNow.current.some((p) => p.id === c.id) ? pickedNow.current : [c]),
     copyMany: () => copyPickedNow.current(),
@@ -2867,6 +2881,39 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       changeMany(going, "label", label, {
         done: label ? `${of} labelled as ${LABEL_TEXT[label]}` : `Label taken off ${of}`, undone: `Labels put back on ${of}`, failure: LABEL_FAILED, undoFailure: LABEL_UNDO_FAILED,
       });
+    },
+    voteMany() {
+      const { room: r, entries, me: self, left: before } = ctxRef.current, chosen = pickedNow.current, first = chosen[0];
+      if (!r || r.readOnly || !first) return;
+      const without = chosen.filter((c) => !c.mine), giving = without.length > 0, going = giving ? without : chosen;
+      if (giving && before !== null && before < without.length) {
+        setSaid("");
+        setNotice({ text: tooFewVotes(before, without.length), tone: "ok" });
+        return;
+      }
+      const ids = new Set(going.map((c) => c.id)), at = Date.now();
+      const given = going.map((c) => ({ id: voteId(c.id, self.id), value: { t: "vote" as const, card: c.id, by: self, at } }));
+      const mine = () => (ctxRef.current.room === r ? ctxRef.current.entries : entries).filter((e) => e.value.t === "vote" && ids.has(e.value.card) && e.value.by.id === self.id);
+      const had = mine().map((e) => ({ id: e.id, value: e.value }));
+      if (before !== null) ctxRef.current.left = before + (giving ? -without.length : chosen.length);
+      setSaid("");
+      const of = cardsText(going.length), failure = giving ? VOTES_FAILED : UNVOTES_FAILED;
+      const offered = offerUndo(r, {
+        text: giving ? `Voted for ${of}` : `Votes taken back from ${of}`, items: [], said: true, failed: giving ? UNVOTES_FAILED : VOTES_FAILED,
+        restore: async () => {
+          // Only what is still as this step left it: a card deleted, or voted on again, since is left alone.
+          const ops = giving ? mine().map((e) => ({ op: "del" as const, id: e.id })) : had.filter((e) => r.get(e.id) === undefined && e.value.t === "vote" && r.get(e.value.card) !== undefined).map((e) => ({ op: "set" as const, id: e.id, value: e.value }));
+          if (ops.length === 0) return false;
+          setSaid("");
+          await r.batch(ops);
+          followFocus.current = { id: first.id, sure: true };
+          setSaid(giving ? `Votes taken back from ${of}` : `Voted for ${of} again`);
+          return true;
+        },
+      });
+      setNotice((n) => (n?.tone === "ok" || n?.what === failure ? null : n));
+      track(r.batch(giving ? given.map((e) => ({ op: "set" as const, ...e })) : had.map((e) => ({ op: "del" as const, id: e.id }))))
+        .then(() => setSaid(giving ? `Voted for ${of}` : `Votes taken back from ${of}`), (e: unknown) => { if (offered()) dropUndo(); failed(failure)(e); });
     },
     removeMany() {
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current, picked = pickedNow.current, first = picked[0];
@@ -4092,7 +4139,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             {signalRoom && live && playOn && <PlaySays live={live} room={signalRoom} me={me.id} host={lanesRef} />}
           </div>
           {picking && (
-            <PickedBar count={picked.length} lanes={lanesToGo} readonly={rs.readOnly} sessions={copyTo} onCopyTo={copyToSession} onMove={act.moveMany} onLabel={act.labelMany} onCopy={act.copyMany} onDelete={act.removeMany} onClear={unpick} />
+            <PickedBar count={picked.length} lanes={lanesToGo} readonly={rs.readOnly} sessions={copyTo} onCopyTo={copyToSession} onMove={act.moveMany} onLabel={act.labelMany} voted={picked.every((c) => c.mine)} left={left} onVote={act.voteMany} onCopy={act.copyMany} onDelete={act.removeMany} onClear={unpick} />
           )}
           {holdLab && writable && <HoldMoveSaid said={hold.said} />}
           {lifeLab && narrow && <span class="sr-only lane-life-said" role="status" aria-live="polite">{life.said}</span>}

@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { CopyTarget } from "./copyCards";
-import { KIND_ICON, lastDay, LABEL_ICON, LABEL_TEXT, LABELS, LANE_ICON, type Label } from "./model";
+import { KIND_ICON, lastDay, LABEL_ICON, LABEL_TEXT, LABELS, LANE_ICON, votesLeftText, type Label } from "./model";
 import { cardsText, pickedSaid } from "./picked";
 import "./picked.css";
 
@@ -10,7 +10,7 @@ const MENU_WIDTH = 200, SESSIONS_WIDTH = 280;
 export const COPY_TO = "Copy to another session";
 const COPIED_MS = 1500;
 
-export function PickedBar({ count, lanes, readonly, sessions = [], onMove, onCopyTo, onLabel, onCopy, onDelete, onClear }: {
+export function PickedBar({ count, lanes, readonly, sessions = [], voted, left, onMove, onCopyTo, onLabel, onVote, onCopy, onDelete, onClear }: {
   count: number;
   /** Where they can go: the lanes that not all of them are in already. */
   lanes: readonly { value: string; label: string }[];
@@ -20,6 +20,9 @@ export function PickedBar({ count, lanes, readonly, sessions = [], onMove, onCop
   onMove: (lane: string) => void;
   onCopyTo?: (to: CopyTarget) => void;
   onLabel: (label: Label | null) => void;
+  /** This person has voted for every selected card, so Vote takes the votes back; and how many votes they have left, null for no limit. */
+  voted: boolean; left: number | null;
+  onVote: () => void;
   /** Settles true once the words are on the clipboard. */
   onCopy: () => Promise<boolean>;
   onDelete: () => void;
@@ -53,6 +56,7 @@ export function PickedBar({ count, lanes, readonly, sessions = [], onMove, onCop
       <span class="picked-n">{pickedSaid(count)}</span>
       {!readonly && <Button size="sm" kind="ghost" icon="move" haspopup="menu" expanded={menu !== null && menu.of !== "label"} onClick={open("move")}>Move to</Button>}
       {!readonly && <Button size="sm" kind="ghost" icon="tag" haspopup="menu" expanded={menu?.of === "label"} onClick={open("label")}>Label</Button>}
+      {!readonly && <Button size="sm" kind="ghost" icon="up" pressed={voted} title={voted ? `Take back your votes from ${cardsText(count)}` : left === null ? `Vote for ${cardsText(count)}` : `Vote for the selected cards. ${votesLeftText(left)}`} onClick={onVote}>{voted ? "Voted" : "Vote"}</Button>}
       <Button size="sm" kind="ghost" icon={copied ? "check" : "copy"} onClick={copy}>{copied ? "Copied" : "Copy"}</Button>
       {!readonly && <Button size="sm" kind="ghost" icon="trash" title={`Delete ${cardsText(count)}`} onClick={onDelete}>Delete</Button>}
       <IconButton icon="x" size={14} label="Clear the selection" onClick={onClear} />

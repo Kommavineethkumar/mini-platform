@@ -6,8 +6,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOLD_PICK_MS } from "../src/holdPick";
-import { boardOf, voteId, type Item } from "../src/model";
-import { NO_PICKS, pickedCards, pickedStay, pickedText, pickRange, togglePick } from "../src/picked";
+import { boardOf, RULES_ID, voteId, type Item } from "../src/model";
+import { NO_PICKS, pickedCards, pickedStay, pickedText, pickNext, pickRange, togglePick, tooFewVotes } from "../src/picked";
 import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
@@ -93,6 +93,15 @@ describe("which cards are picked", () => {
     expect([...pickRange(a, "d", board.lanes).ids]).toEqual(["a", "d"]);
     expect(togglePick(a, "a")).toBe(NO_PICKS);
   });
+  it("grows and shrinks card by card with Shift and an arrow, on either side of where it began", () => {
+    const lanes = board.lanes, b = pickNext(NO_PICKS, "b", "c", lanes);
+    expect([...b.ids]).toEqual(["b", "c"]);
+    const back = pickNext(b, "c", "b", lanes);
+    expect([...back.ids]).toEqual(["b"]);
+    expect([...pickNext(back, "b", "a", lanes).ids]).toEqual(["a", "b"]);
+    // At the end of the lane it keeps what is there; what was selected in another lane stays.
+    expect([...pickNext(togglePick(NO_PICKS, "d"), "c", "c", lanes).ids]).toEqual(["d", "c"]);
+  });
   it("reads them in the order of the board, without the ones that are gone, as a list", () => {
     const p = { ids: new Set(["d", "gone", "b"]), from: null };
     expect(pickedText(pickedCards(p, board.lanes))).toBe("- Card b\n- Card d");
@@ -134,6 +143,51 @@ describe("several cards on the board", () => {
     const e = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
     await act(async () => { field.dispatchEvent(e); });
     expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("takes the selection on with Shift and an arrow, and the keyboard with it", async () => {
+    await open(rows(), true);
+    await key("a", "ArrowDown", { shiftKey: true });
+    await key("b", "ArrowDown", { shiftKey: true });
+    expect(picked()).toEqual(["a", "b", "c"]);
+    expect(document.activeElement).toBe(el("c"));
+    await key("c", "ArrowDown", { shiftKey: true });
+    expect(picked()).toEqual(["a", "b", "c"]);
+    await key("c", "ArrowUp", { shiftKey: true });
+    expect(picked()).toEqual(["a", "b"]);
+    // Without Shift the arrows only move.
+    await key("b", "ArrowDown");
+    expect(picked()).toEqual(["a", "b"]);
+  });
+
+  it("votes for them in one step within the votes left, says when there are too few, and Undo takes only those back", async () => {
+    const mine = { id: voteId("a", "me"), value: { t: "vote" as const, card: "a", by, at: 9 } };
+    const all: Row[] = [...rows(), mine, { id: voteId("b", "amy"), value: { t: "vote", card: "b", by: amy, at: 9 } }, { id: RULES_ID, value: { t: "rules", votes: 3, hidden: false, by, at: 1 } as Item }];
+    await open(all);
+    const count = () => ["a", "b", "c", "d"].map((id) => el(id).querySelector(".vote-n")?.textContent);
+    for (const id of ["a", "b", "c", "d"]) await key(id, "x");
+    // Two votes left, three cards without one: none is given.
+    await inBar("Vote");
+    expect(root.querySelector(".creative-notice")?.textContent).toContain(tooFewVotes(2, 3));
+    expect(count()).toEqual(["1", "1", "0", "0"]);
+    await key("d", "x");
+    await inBar("Vote");
+    expect(count()).toEqual(["1", "2", "1", "0"]);
+    expect(undoText()).toContain("Voted for 2 cards");
+    expect(named("Voted", bar() ?? undefined)?.getAttribute("aria-pressed")).toBe("true");
+    await undo();
+    expect(count()).toEqual(["1", "1", "0", "0"]);
+    // V on a selected card does the same, and again takes the votes back.
+    await key("a", "x");
+    await key("b", "v");
+    await flush();
+    expect(count()).toEqual(["1", "2", "1", "0"]);
+    await key("b", "v");
+    await flush();
+    expect(count()).toEqual(["1", "1", "0", "0"]);
+    expect(undoText()).toContain("Votes taken back from 2 cards");
+    await undo();
+    expect(count()).toEqual(["1", "2", "1", "0"]);
   });
 
   it("undoes with Ctrl+Z while the notice shows, never from a field", async () => {

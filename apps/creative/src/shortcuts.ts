@@ -79,6 +79,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ["Left", "Right"], what: "Nearest card in the next lane" },
       { keys: [COPY_KEYS], what: "Copy the words of the card" },
       { keys: [shown(KEYS.pick)], what: "Select or unselect the card; the keys below then act on every selected card" },
+      { keys: ["Shift+Up", "Shift+Down"], what: "Select from this card to the next ones, one at a time" },
       { keys: [PICK_ALL_KEYS], what: "Select every card in the lane" },
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
