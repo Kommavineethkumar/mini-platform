@@ -32,7 +32,7 @@ The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a
 
 ### Starting a board
 
-An empty board shows a card in the middle titled `Start your board`, with one main button and a row of starter layouts. `Add a sticky note` puts a sticky note in the middle of the view and opens it for typing. The four layout cards each add a ready-made arrangement made of ordinary shapes:
+An empty board shows a card in the middle titled `Start your board`, with one main button and a row of starter layouts. `Add a sticky note` puts a sticky note in the middle of the view and opens it for typing. When shapes were copied or cut on this Canvas, `Paste 3 shapes` (or however many) stands beside it and puts them in the middle of the view; pressing `Mod+V` when nothing comes of it brings up a plain `Paste`, which reads the clipboard or says why it cannot. The four layout cards each add a ready-made arrangement made of ordinary shapes:
 
 | Layout | What it adds |
 | --- | --- |

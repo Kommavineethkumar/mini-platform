@@ -76,7 +76,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .first-run p, .canvas-app .first-run h2 { margin: 0; }
 .canvas-app .first-run-title { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .canvas-app .first-run-step { color: var(--muted); font-size: var(--fs-sm); }
-.canvas-app .first-run-go { margin-top: var(--sp-1); }
+/* The one main button, and beside it a quiet Paste while there is something to paste; on a phone it wraps under. */
+.canvas-app .first-run-go { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-1); }
 .canvas-app .first-run p.first-run-keys { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-4); margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 /* Starter layouts (FirstRun.tsx): four cards, each a sketch in the chrome's greys and a name. */
 .canvas-app .starter-row, .canvas-starters .starter-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); width: 100%; margin: var(--sp-2) 0 0; padding: 0; list-style: none; }

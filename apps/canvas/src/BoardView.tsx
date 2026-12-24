@@ -1047,7 +1047,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={!!room && rs.status === "loading"} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
-          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} />}
+          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout}
+            copied={p.pressMenu?.clipboard.copied()} onPaste={p.pressMenu && (() => {
+              const c = p.pressMenu?.clipboard;
+              // The card is on its way out: the keyboard goes to the board, where what was pasted is selected.
+              canvasRef.current?.focus({ preventScroll: true });
+              if (c?.copied()) c.pasteCopied(); else c?.paste();
+            })} />}
           </>}
         </div>
         {layersPane.mounted && (
