@@ -296,6 +296,38 @@ boards it was put on (`boards`, `work.feedback.canvas` 1.7), so its "Where this 
 board" where the board lacks newer cards ("Where this session is" in [trail.md](trail.md)); Update on such a row opens the board with
 its own "Bring them in" offer ready ("Update from the session" in [trail.md](trail.md)). See [trail.md](trail.md).
 
+## Into a session
+
+Any app can put things into a Creative session, a new one or one already going, and each card opens the thing it came from
+([Creative](../apps/creative.md#into-a-session-from-any-app)). An app that has several things at once opens Creative with
+`sendToSession(mini, send)` from the SDK (`sdk/js/src/sessionCards.ts`, the builder and the strict reader in one file):
+
+```ts
+handoff: {
+  v: 1, id, at,      // as in every hand-off: offered once, refused in words after 10 minutes
+  from: "browser" | "reader" | "articles" | "notes" | "agent" | "board" | "files",
+  title: string,     // one line, 120 characters: the column, the note, the page they are from
+  kind?: "meeting" | "brainstorm" | "build" | "review",   // what a new session starts as
+  cards: { text: string, from?: SourceRef, back?: { view, params } }[],   // 1 to 40, 500 characters each
+  back?: { view, params }   // opens the thing they all came from
+}
+```
+
+`from` on a card is a place as [sources](sources.md) names it; `back` is the sender's own view params for that one thing, ids only.
+Everything else goes there with `Send to…`: Creative takes `share.text` and `share.url` as "Add to a Creative session". Creative
+shows what came on a sheet, and adds nothing before the person presses its button. A private tab is never sent: the sender refuses
+before it reads one.
+
+| Entry (file) | What is read (exact keys) | What it becomes | Private state left out | Tests |
+|---|---|---|---|---|
+| `apps/creative/src/arrivals.ts` `readCardsArrival`, `App.tsx` (`handoff` with one of the `from` above) | the keys above, through `readSessionCards`; every other is dropped | the cards as they came, each with its `from` or `back`, else the `back` of them all, as its source | a send that cannot be read, or is old, is said and offered nowhere | `sdk/js/test/sessionCards.test.ts`, `apps/creative/test/text-cards.test.ts`, `add-to-session.test.tsx` |
+| the same, intent `share.url` | `data.url`, `title?`, `excerpt?`, `back?`, and the host-told `from` | one card: the title, else the site, and up to 200 characters of the excerpt; its source is the page, through `sourceUrl` | an address loses its session and campaign fields; one that is not http(s) is refused | as above |
+| the same, intent `share.text` | `data.text`, `title?`, `back?`, and where the sender says them `url?`, `path?`, `page?`, `sourceTitle?`; the host-told `from` | a card an item of a list, else a card a paragraph (`textCards.ts`); a `Source:` line that names a page is the source of the words above it | the way back is opened only in the app the host named, never one the data claims | as above |
+| `apps/creative/src/cardSource.ts` `openCardSource`, `SourceChip.tsx` (the button on a card's foot; O on a card; `Open` on the sheet) | out: `sourceView(ref)`, else exactly the `{ view, params }` the sender gave, in the sender's app | the page, PDF, note, chat or task again | in a shared session only a page and a Board task are on the card (`teamSource`); a PDF's path, a note's or a chat's id and any other app's way back stay on this device and are never read from a teammate's card | `apps/creative/test/card-source.test.ts`, `add-to-session.test.tsx` |
+
+An intent carries no id and no time, so the shell lets go of it once Creative's frame has it and drops one found in a saved layout
+(`ui/shell/src/state/agentHandoff.ts`), as it does for People: a layout put back never asks again.
+
 ## A found thing, from the launcher
 
 Search in the launcher (⌘K) and press ⌘K again on what it found: the Actions menu does things with it without opening its app

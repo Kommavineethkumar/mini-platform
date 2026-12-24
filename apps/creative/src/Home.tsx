@@ -137,7 +137,7 @@ export function startedText(at: number, now: number): string {
   return `Started here ${dateText(at, DAY)}`;
 }
 
-function whenText(row: Listed, now: number): string {
+export function whenText(row: Listed, now: number): string {
   return row.starts === undefined || row.ends === undefined ? startedText(row.at, now) : plannedText(row.starts, row.ends, now);
 }
 

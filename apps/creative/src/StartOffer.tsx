@@ -33,17 +33,21 @@ export interface StartOfferProps {
   seeds?: readonly SeedCard[];
 }
 
-/** One list of starting cards, each ticked so the person can leave any out. */
-function Picks({ legend, cards, picked, onPick }: { legend: string; cards: readonly string[]; picked: readonly boolean[]; onPick: (i: number, v: boolean) => void }) {
+/** One list of starting cards, each ticked so the person can leave any out. `paper`: drawn as small paper cards, for cards on their
+ *  way to a board (AddToSession.tsx); `under`: a quiet line under a card's words. */
+export function Picks({ legend, cards, picked, onPick, paper = false, under, all }: {
+  legend: string; cards: readonly string[]; picked: readonly boolean[]; onPick: (i: number, v: boolean) => void;
+  paper?: boolean; under?: (i: number) => ComponentChildren; all?: ComponentChildren;
+}) {
   const n = picked.filter(Boolean).length;
   return (
-    <fieldset class="offer-cards">
+    <fieldset class={`offer-cards${paper ? " paper" : ""}`}>
       <legend class="offer-label">{legend}</legend>
-      <p class="muted offer-count" aria-live="polite">{n === cards.length ? `All ${cards.length} cards will be added.` : `${n} of ${cards.length} cards will be added.`}</p>
+      <p class="muted offer-count"><span aria-live="polite">{n === cards.length ? (n === 1 ? "The card will be added." : `All ${cards.length} cards will be added.`) : `${n} of ${cards.length} cards will be added.`}</span>{all}</p>
       <ul class="offer-list">
         {cards.map((c, i) => (
           <li key={`${i}-${c}`}>
-            <Checkbox label={c} checked={picked[i] === true} onChange={(v) => onPick(i, v)} />
+            <Checkbox label={paper ? <span class="paper-words">{c}</span> : c} sub={under?.(i)} checked={picked[i] === true} onChange={(v) => onPick(i, v)} />
           </li>
         ))}
       </ul>

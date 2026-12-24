@@ -5,6 +5,7 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
+import { sourceMarkdown, type CardSource } from "./cardSource";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
@@ -135,6 +136,8 @@ export interface Card {
   about?: CardAbout;
   /** Carry on from last time (lastTime.ts): brought in from an earlier session, and the day it was agreed there. */
   last?: { at: number };
+  /** Where it was made from, in another app (cardSource.ts, which reads it: one that cannot be read is no source, and the card stands). */
+  source?: CardSource;
   /** An action of an earlier session: the session it was brought into; null once that was taken back. */
   taken?: { session: string } | null;
 }
@@ -632,7 +635,7 @@ export function labelCounts(board: Board): Record<Label, number> {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.taken?.session ?? "", c.votes, c.mine ? 1 : 0, c.place ?? "", ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.source ? JSON.stringify(c.card.source) : "", c.card.taken?.session ?? "", c.votes, c.mine ? 1 : 0, c.place ?? "", ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -881,7 +884,7 @@ export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...ca
  *  says what the Action label would. */
 export function cardLine(c: CardView, task = false): string {
   const label = isLabel(c.card.label) && !(task && c.card.label === "action") ? `${LABEL_TEXT[c.card.label]}: ` : "";
-  return `- ${task ? "[ ] " : ""}${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
+  return `- ${task ? "[ ] " : ""}${label}${c.card.text.replace(/\s+/g, " ").trim()}${sourceMarkdown(c.card)}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
 }
 
 /** One lane alone, as it reads in the whole outline: a meeting's actions to paste into a message. Null when the lane is not

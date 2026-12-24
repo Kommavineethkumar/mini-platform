@@ -82,3 +82,18 @@ describe("someone's details sent to People are used once", () => {
     expect(restingParams("dev.mini.notes", text)).toBe(text);
   });
 });
+
+describe("words or a page sent to a Creative session are used once", () => {
+  const CREATIVE = "dev.mini.creative", text = { intent: "share.text", data: { text: "- Venue\n- Food" }, from: "dev.mini.notes" };
+  it("leaves the pane once its frame has them, so a layout put back does not ask again", () => {
+    expect(withoutHandoff(CREATIVE, text)).toBeUndefined();
+    expect(withoutHandoff(CREATIVE, { intent: "share.url", data: { url: "https://example.com" }, from: "dev.mini.browser" })).toBeUndefined();
+    const l = toLayout({ mode: 1, items: [{ id: "a", appId: CREATIVE, viewId: "main", slot: "pane", params: text }] });
+    expect(fromLayout(l).items[0]?.params).toBeUndefined();
+  });
+  it("does not touch which session was open", () => {
+    const session = { session: "s-1", title: "Planning", kind: "meeting" };
+    expect(withoutHandoff(CREATIVE, session)).toBe(session);
+    expect(restingParams(CREATIVE, session)).toBe(session);
+  });
+});

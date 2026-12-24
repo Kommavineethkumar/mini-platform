@@ -25,11 +25,13 @@ const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.change
  * signature would open the Add box again at every start, and the words would stay in the saved layout.
  */
 const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
+/** Words or a page sent to a Creative session: its sheet has them from there, and must not ask again when the layout comes back. */
+const CREATIVE = "dev.mini.creative", CREATIVE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
 const withoutIntent = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
-const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)));
+const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === CREATIVE && CREATIVE_ONCE.has(params.intent)));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 

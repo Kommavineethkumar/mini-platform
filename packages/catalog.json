@@ -26626,14 +26626,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "sha256": "8afb7becd69d192123b0c6a97966a1c8f4b34cd1312d096a8f6c1241f32f330b",
     "size": 401038,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26663,7 +26663,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Notes when you choose Make a note, with the recap for you to save, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from"
+          "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Notes when you choose Make a note, with the recap for you to save, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from, or the page, PDF, note or task a card came from"
         },
         {
           "id": "shell.sidebar",
@@ -26677,6 +26677,18 @@
             "schedule.live.upcoming.v1",
             "teamboard.work.tasks.v1"
           ]
+        }
+      ],
+      "intents": [
+        {
+          "intent": "share.text",
+          "title": "Add to a Creative session",
+          "view": "main"
+        },
+        {
+          "intent": "share.url",
+          "title": "Add to a Creative session",
+          "view": "main"
         }
       ],
       "settings": [

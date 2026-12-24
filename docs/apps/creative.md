@@ -49,6 +49,7 @@ Each kind has three lanes, and a card always starts in the first:
 - **The card menu.** Who voted (`Voted by Asha, Ben and 4 others`), then `Put on screen` or `Take off screen` (the host, while the session runs), `Edit`, `Copy` (its words) and `Select` (both left out while `Card stacks` is on, when the keys still do it), `Label`, `Move to <lane>` for each other lane, and `Delete`.
 - **Labels.** A card can carry one label: `Idea`, `Question`, `Risk` or `Action`. It shows at the top of the card as a small chip with its icon and word (colour is never the only signal). `Label` in the card menu opens the four labels and `No label` in place, with `Back`; L on a card steps to the next label and, after `Action`, back to none. `Labelled as Risk` then shows with `Undo` for 6 seconds in the same place as other undos; Undo gives the card the label it had before, also when L was pressed several times. The summary and the recap name each card's label. Cards written before labels existed have none.
 - **Answering a question.** A card in a review's Questions lane, or labelled `Question` in any session, has an `Answer` button for people who can write (A does the same). The answer stays on the card with its writer's name and time (`Ben: Yes, both sizes`), for everyone, as it is sent. Each person has one answer a card, which only they can change or remove (`Answer removed`, with `Undo`). A card shows three answers and yours, then `Show 2 more answers`. An answered card says `Answered`, and its lane says `2 still open` while some wait. If a send fails, the card says why and keeps the words; if someone deletes the card meanwhile, they come back as a draft to copy. An answer to a question Builder asked goes back to Builder, without a name.
+- **Where a card came from.** A card made from something in another app (see Into a session below) has a small button on its foot with that app's icon and a few words: the site of a page (`example.com`), `Board` for a task, `Notes`, the page of a PDF (`p. 3`), else the app's name. Pressing it, or O on the card, opens the thing again, at the passage where it can (`Open where this came from: Fix login, Board`); people who can only look have it too. When the app is not installed or is turned off, the session says so in its message line. It stays with the card when it is edited, moved, deleted and put back, or carried on from last time. In a shared session only a page's address and a task of the team's Board are on the card for everyone; where the other cards came from is kept on this device, for the person who added them.
 - **Keys.** With the keyboard on a card, 1, 2 or 3 moves it to that lane, Delete deletes it, and Ctrl+C (Command+C on a Mac) copies its words, for people who can only look too; the card says `Copied` (see [Keyboard](#keyboard)).
 - **Editing and Undo.** A saved edit shows `Card changed` with `Undo` for 6 seconds, which puts the earlier words back; if someone else has changed or deleted the card meanwhile, their change stays and the notice says so.
 - **Several cards at once.** Ctrl (Command on a Mac) and a press on a card, X on it, or `Select` in its menu selects it; Shift and a press selects every card between it and the last one pressed in its lane. While any card is selected, a plain press on another selects it too. A selected card says `Selected`, and a bar under the board says `3 cards selected`, with `Move to`, `Label`, `Copy` (a list, one line a card), `Delete` and an X that clears the selection, as Escape does. Dragging one of them, and the keys 1 to 3, L, Delete and Ctrl+C on one of them, act on all of them. Each step is one step with one `Undo`; a card someone has changed since stays as it is, and the notice says how many. Cards that a search hides are left alone. Someone who can only look can select and copy.
@@ -96,7 +97,7 @@ While it runs, the live bar shows `Live`, the title, the kind and the running cl
 
 ### Recap
 
-Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `Show N more`, which opens the rest in place, and `Show fewer`), and the total. The small copy button beside a lane's count (`Copy Actions`) copies that lane alone, as it reads in the summary, and says `Copied Actions`. `Copy summary` (the recap's main button) copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`; a card in a meeting's Actions, or labelled `Action`, is a task with an empty box, `- [ ] …`, which Notes can tick; what people answered stands on a line each under its card; a lane without cards is left out) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
+Once the board has cards, a folded `Recap` sits under it. Open, it shows `Most votes` (the three cards with the most votes, with their labels, lanes and counts), then `By lane`: each lane with its card count and its cards, most votes first, with labels and counts (five a lane, then `Show N more`, which opens the rest in place, and `Show fewer`), and the total. The small copy button beside a lane's count (`Copy Actions`) copies that lane alone, as it reads in the summary, and says `Copied Actions`. `Copy summary` (the recap's main button) copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first, each with its label as `Risk: …`; a card in a meeting's Actions, or labelled `Action`, is a task with an empty box, `- [ ] …`, which Notes can tick; a card made from a web page has the page after its words, as a link named for the site; what people answered stands on a line each under its card; a lane without cards is left out) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `Save as file` hands the same outline to the downloads as `<title>.md` (`Sent to your downloads`), or says `Could not save a file here. Copy the summary instead.` `Copy summary` in `More` copies the same outline. While votes are hidden, the recap and both outputs leave the counts out. When a session ends, the recap opens by itself once per session in each tab.
 
 ### Hand-offs to Canvas and Builder, and from them
 
@@ -135,6 +136,28 @@ One press hands a session's work to another app, with the same words and icons C
   Canvas added to Ideas.`), and the header says `From Canvas: <name>` with the way back for as long as Creative stays open.
   A send Creative cannot read, or one sent more than 10 minutes ago, is said on the list and offered nowhere; the same send is
   offered once.
+
+### Into a session, from any app
+
+Anything in Mini can put cards into a session, a new one or one already going. The apps that know Creative send them (Browser, Reader,
+Articles, Notes, Agent, Board and Files, with `sendToSession` in the SDK), and `Send to…` anywhere, also in Mini's search bar, offers
+`Add to a Creative session` for words and for a page. Creative then shows one sheet, `Add to a session`, over whatever is open:
+
+- **What came.** `From Board: In review`, with `Open` when the thing it came from can be opened again. Under it, the cards as small
+  paper cards, each ticked so any can be left out (`Leave all out` and `Take all` once there are more than four). Words sent with
+  `Send to…` become cards: a card for each item of a list, else one for each paragraph, without the marks of Markdown; a `Source:`
+  line that names a page says where the words came from. A page is one card: its title, else its site, and the start of its own words.
+  At most 40 cards come at a time, and the sheet says how many were left out or cut short.
+- **Where.** One list: the session open now (`Open now`), those on now, then the ones nearest in time, four in all, with the rest
+  behind `Show more`, and `New session`. The open session is chosen first, else one that is on, else a new one. For a session, choose
+  the lane (the first one unless you change it); for a new one, the title and the kind. A session that has ended still takes cards,
+  and the sheet says so; one you can only look at cannot be chosen to add to.
+- **The one button** says what happens: `Add 3 cards` or `Start session`. Nothing is added before it is pressed; `Cancel` changes
+  nothing. The cards land in the lane one after another as your own, with the notice `3 cards from Board added to Agenda.` and `Undo`
+  for the whole step. A card whose words and source are on the board already is not added again, and the notice says how many were.
+
+A send is offered once. One older than 10 minutes, or one Creative cannot read, is said on the list. While the list is view-only the
+sheet says so and adds nothing.
 
 ### Labs: Cards light up with votes
 
@@ -320,6 +343,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | Left, Right | On a card | Nearest card in the next lane that has cards (mirrored right to left) |
 | Ctrl+C (Command+C on a Mac) | On a card, with no words selected | Copy its words |
 | X | On a card | Select it, or let it go; with Shift, every card from the last one pressed in its lane |
+| O | On a card that says where it came from | Open the page, PDF, note or task it came from |
 | V | On a card | Vote, or take your vote back |
 | E | On a card | Edit |
 | L | On a card | Next label: Idea, Question, Risk, Action, none |
@@ -355,6 +379,7 @@ Creative's tests hold most of these; keep them when changing it.
 - **Tokens only.** Spacing uses the kit's `--sp-*` tokens (a 1px hairline aside); font sizes, weights, line heights, radii, shadows and colours use kit tokens too. `test/a11y-tokens.test.tsx` and `pnpm lint:style` check this.
 - **Touch.** Dragging starts only from a mouse or pen (`grabbable`), and no card is draggable when touch is the only pointer (`useTouchOnly`). Targets on a coarse pointer are at least 44 px.
 - **Kept on this device.** Creative's frame has no storage of its own: `localStorage` and `sessionStorage` throw there. Small choices (the kind last chosen, a session's card order, sounds, when you were last in a session, what you have read) go through `onDevice` in `src/kept.ts`, which keeps them in `mini.kv` for each person in each workspace.
+- **Where a card came from.** `Card.source` is read with `sourceOn` and nothing else, and a new card's source goes through `CardSources.keep`: in a shared session only what `teamSource` lets through is written on the card or shown from it. A PDF's path, a note's id and a chat's id never reach the room.
 - **Words.** Plain words, no codenames or ids as labels, no exclamation marks. Lines that tests read are exported constants in `src/Session.tsx` (for example `CARD_KEYS`, `EDIT_GONE`, `STAGE_LABEL`); change them there.
 
 ## Where this lives in the code
@@ -367,6 +392,8 @@ Creative's tests hold most of these; keep them when changing it.
 | Find a card | `apps/creative/src/FindCards.tsx`, `model.ts` (`findCards`), `Session.tsx` (`lanesFound`) |
 | Voting rules, labels | `apps/creative/src/model.ts` (`rulesOf`, `votesLeft`, `veil`, `LABELS`), `Session.tsx` (`VoteMeter`) |
 | Keyboard shortcuts sheet | `apps/creative/src/shortcuts.ts`, `KeyboardSheet.tsx` |
+| Into a session from any app | `apps/creative/src/arrivals.ts` (reading a send, which cards are new, words), `textCards.ts` (a text as cards), `sessionChoices.ts` (which sessions, a look into one), `AddToSession.tsx`, `addToSession.css`, `cardsSent.ts` (onto the board), `App.tsx`; the senders' side in `sdk/js/src/sessionCards.ts` |
+| Where a card came from | `apps/creative/src/cardSource.ts` (reading one, what a team may have, words, opening it, what is kept on this device), `SourceChip.tsx`, `sourceChip.css` |
 | Save as file | `apps/creative/src/saveFile.ts` |
 | Add and edit field | `apps/creative/src/CardField.tsx` |
 | Answers on a card | `apps/creative/src/answers.ts` (which cards ask, what is open, words), `answerItems.ts` (what the room holds), `CardAnswers.tsx`, `answers.css` |

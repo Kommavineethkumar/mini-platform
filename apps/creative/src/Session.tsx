@@ -93,6 +93,10 @@ import { SessionPins } from "./PinBoard";
 import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
 import { playHop, takeHop } from "./hop";
 import { isGuest } from "./door";
+import { openSourceOf, SourceChip, Sources, useCardSources } from "./SourceChip";
+import { useCardsSent, type CardsSent } from "./cardsSent";
+import type { NewCard } from "./arrivals";
+import type { CardSource } from "./cardSource";
 
 /** No moments: what Occasions adds while its lab is off. */
 const NO_OCCASION_MOMENTS: readonly Moment[] = [];
@@ -609,6 +613,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     if (next !== undefined) { e.preventDefault(); next?.focus(); return; }
     const k = e.key.toLowerCase();
     if (k === KEYS.pick && !e.repeat) { e.preventDefault(); act.pick(view, e.shiftKey); return; }
+    if (k === KEYS.source && !e.repeat) { if (openSourceOf(self)) e.preventDefault(); return; }
     if (readonly || e.repeat) return;
     if (k === KEYS.vote) { e.preventDefault(); act.vote(view, true); }
     else if (k === KEYS.edit) { e.preventDefault(); startEdit(); }
@@ -766,6 +771,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           : <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {/* Carry on from last time (lastTime.ts): the day this action was agreed, beside the name of who wrote it then. */}
         {card.last && <span class="from-last" title="Brought in from an earlier session"><Icon name="history" size={12} /><span class="ell">{cardOrigin(card)}</span></span>}
+        {/* Where it came from in another app, and the way back there (SourceChip.tsx). */}
+        <SourceChip id={view.id} card={card} />
         {picked && <span class="picked-mark"><Icon name="check" size={12} />Selected</span>}
         {stackOver && <span class="stack-here"><Icon name="layers" size={12} />Stack here</span>}
         {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
@@ -875,7 +882,7 @@ interface LaneProps {
   view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions;
   onAdd: (lane: string, text: string, about?: CardAbout) => void;
   /** A pasted list, as one step that Undo takes back; `undone` runs when it took back every card of it. */
-  onAddList: (lane: string, texts: readonly string[], about: CardAbout | undefined, undone: () => void) => void;
+  onAddList: (lane: string, texts: readonly string[], about: CardAbout | undefined, undone: () => void) => unknown;
   /** The words typed here and not added yet, kept while the person is away from the session (SessionProps.unsent). */
   unsent?: Map<string, string>;
   session: string;
@@ -2088,6 +2095,9 @@ interface SessionProps {
   unsaved?: Map<string, CardDraft>;
   /** The sessions listed here, to carry on from the last one of this kind (lastTime.ts). */
   sessions?: readonly { id: string; value: SessionInfo }[];
+  /** Cards another app sent, for the lane the person chose (cardsSent.ts), and what to do once they are taken in. */
+  sent?: CardsSent;
+  onSent?: () => void;
 }
 const NO_SESSIONS: NonNullable<SessionProps["sessions"]> = [];
 
@@ -2106,7 +2116,7 @@ function untouched(r: Room<Item>, made: readonly { id: string; card: Card }[], m
   return { ops, ids, kept };
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS, sent: cardsSent, onSent }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -2954,10 +2964,18 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => { for (const remove of off) remove?.(); retire(); };
   }, [room, opening.session, me.id]);
 
+  // Where cards came from (cardSource.ts), and the way back there.
+  const sources = useCardSources({
+    kv: () => { try { return mini.kv; } catch { return undefined; } }, scope: room?.scope.key ?? null, shared: room !== null && room.scope.kind !== "personal", person: me.id,
+    shell: { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]) },
+    failed: (text) => setNotice({ tone: "error", text }),
+  });
+  const sourcesNow = useRef(sources);
+  sourcesNow.current = sources;
   // Cards added in the same moment (a pasted list) keep the order they were given in: each is written a little later.
   const lastAdd = useRef(0);
   // `quiet`: one of a list, whose notice says it. Gives the card as written, and whether it got to the board.
-  const add = useCallback((lane: string, text: string, about?: CardAbout, quiet = false): { id: string; card: Card; done: Promise<boolean> } | undefined => {
+  const add = useCallback((lane: string, text: string, about?: CardAbout, quiet = false, from?: CardSource): { id: string; card: Card; done: Promise<boolean> } | undefined => {
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return undefined;
     const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
@@ -2966,7 +2984,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
     const at = Math.max(Date.now(), lastAdd.current + 1);
     lastAdd.current = at;
-    const card: Card = { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}) };
+    // Where it came from goes on the card, or is kept on this device (SourceChip.tsx).
+    const source = from && sourcesNow.current.keep(id, from);
+    const card: Card = { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}), ...(source ? { source } : {}) };
     // The field empties and keeps the focus, so nothing else tells a screen reader that the card is on the board.
     const done = track(r.update(id, card)).then(() => { if (!quiet && addEpoch.current === epoch && ctxRef.current.room === r) setSaid(`Added ${oneLine(text, 40)}`); return true; }, (e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
@@ -2986,20 +3006,22 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return { id, card, done };
   }, [track]);
   // A card written while another is being looked for always shows: if it does not match, the search lets go.
-  const addHere = useCallback((lane: string, text: string, about?: CardAbout) => {
+  const addHere = useCallback((lane: string, text: string, about?: CardAbout, from?: CardSource) => {
     setFind((f) => (finding(f) && !cardMatches({ text, by: ctxRef.current.me }, f) ? NO_FIND : f));
-    add(lane, text, about);
+    add(lane, text, about, false, from);
   }, [add]);
   // A pasted list is one step to take back. A card of it that was changed since, or that someone else voted on or answered, stays.
-  const addList = useCallback((lane: string, texts: readonly string[], about: CardAbout | undefined, undone: () => void) => {
+  // `says`: the notice of cards that came from another app (cardsSent.ts). Gives the ids of the new cards.
+  const addList = useCallback((lane: string, list: readonly (string | NewCard)[], about: CardAbout | undefined, undone: () => void, says?: string): string[] => {
     const r = ctxRef.current.room;
-    if (!r) return;
-    setFind((f) => (finding(f) && !texts.every((text) => cardMatches({ text, by: ctxRef.current.me }, f)) ? NO_FIND : f));
+    if (!r) return [];
+    const texts = list.map((c) => (typeof c === "string" ? { text: c, source: undefined } : c));
+    setFind((f) => (finding(f) && !texts.every(({ text }) => cardMatches({ text, by: ctxRef.current.me }, f)) ? NO_FIND : f));
     setSaid("");
-    const made = texts.flatMap((text) => add(lane, text, about, true) ?? []);
-    if (made.length === 0) return;
+    const made = texts.flatMap(({ text, source }) => add(lane, text, about, true, source) ?? []);
+    if (made.length === 0) return [];
     const offered = r.readOnly ? null : offerUndo(r, {
-      text: made.length === 1 ? "1 card added" : `${made.length} cards added`, items: [], failed: LIST_UNDO_FAILED,
+      text: says ?? (made.length === 1 ? "1 card added" : `${made.length} cards added`), items: [], failed: LIST_UNDO_FAILED,
       restore: async () => {
         const { ops, kept } = untouched(r, made, ctxRef.current.me.id);
         if (ops.length > 0) await r.batch(ops);
@@ -3010,6 +3032,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     });
     if (offered) setNotice((n) => (n?.tone === "ok" ? null : n));
     void Promise.all(made.map((m) => m.done)).then((ok) => { if (!ok.includes(true) && offered?.()) dropUndo(); });
+    return made.map((m) => m.id);
   }, [add, offerUndo, dropUndo]);
   // A card deleted by someone else while it was being edited here, or since it was left unfinished: what was written is kept
   // to copy, as a failed add is.
@@ -3265,6 +3288,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setEnterFrom(to > at ? "next" : "prev");
     setLaneAt(to);
   }, [at, laneCount]);
+  useCardsSent({
+    sent: cardsSent, ready: ready && (rs.status === "live" || rs.status === "offline"), readonly: rs.readOnly, kind, entries: rs.entries, sources, lanesRef,
+    show: (lane) => { const i = board.lanes.findIndex((l) => l.lane.id === lane); if (narrow && i >= 0) showLane(i); },
+    add: (lane, list, says) => addList(lane, list, undefined, () => {}, says),
+    tell: (text, ok) => { if (ok) dropUndo(); setNotice({ text, tone: ok ? "ok" : "error" }); }, done: () => onSent?.(),
+  });
   // Carry on from last time (lastTime.ts): on a session's empty board, one line offers the actions the last one of this kind left.
   const brought = useMemo(() => lastMarkOf(rs.entries), [rs.entries]);
   const last = useLastTime({
@@ -3291,6 +3320,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     })).then((late) => {
       if (late || ctxRef.current.room !== r) return;
       setNotice((n) => (n?.tone === "ok" || n?.what === LAST_FAILED ? null : n));
+      sources.copied(old);
       const marked = markTaken(mini.collab, scope, from.session, [...old.values()], into, true);
       offerUndo(r, {
         text: addedText(made.length), items: [], said: true, failed: LIST_UNDO_FAILED,
@@ -3706,6 +3736,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // Cards about a part show their chips in a build session with Build an app together on, whose stage starts them.
     <AboutLab.Provider value={togetherOn}>
     <AnswersProvider value={answers}>
+    <Sources.Provider value={sources}>
     <main ref={screen} class={`creative-app session ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
@@ -3870,7 +3901,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           {room && <ReconnectingM reconnecting={reconnecting} />}
           {pourOn && room && !loading && !rs.readOnly && (
-            <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={addHere}
+            <SessionPour lanes={board.lanes} peers={peers} lanesRef={lanesRef} showLane={showLane} add={(lane, text, from) => addHere(lane, text, undefined, from)}
               dragged={() => { const d = draggingRef.current; return d ? cards.get(d.id) ?? null : null; }} />
           )}
           {narrow && !loading && (
@@ -3940,6 +3971,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
+    </Sources.Provider>
     </AnswersProvider>
     </AboutLab.Provider>
   );
