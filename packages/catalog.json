@@ -18959,8 +18959,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.75.0",
-    "sha256": "5a67fc46698fa04a1911445cbb9f83bb1a261b913cc720d56a6e3bd9c10ae983",
-    "size": 1599678,
+    "sha256": "19c8ff780d2449cb4e892d4836b861bdf1bcc7896e71aaaa61b647db81fde1df",
+    "size": 1599779,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -90096,14 +90096,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.41.1",
+    "version": "1.42.0",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.41.1",
+      "version": "1.42.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

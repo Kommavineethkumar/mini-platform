@@ -191,17 +191,26 @@ pub fn safe_text(text: &str) -> String {
     }
 }
 
-/// The answers that go with a question: the ones teammates get to pick from, or the one that is picked. "" for any other words.
+/// When a question closes by itself, on this computer's clock. "" for anything that is not a moment.
+fn closes_at(input: &Value) -> String {
+    match input["closes"].as_str().and_then(|t| t.trim().parse::<jiff::Timestamp>().ok()) {
+        Some(t) => format!("\nCloses {}", t.to_zoned(jiff::tz::TimeZone::system()).strftime("%a, %b %-d, %Y at %H:%M")),
+        None => String::new(),
+    }
+}
+
+/// The answers that go with a question: the ones teammates get to pick from, or the one that is picked, and when it closes. "" for any
+/// other words.
 fn answers_of(input: &Value) -> String {
     let list = |k: &str| input[k].as_array().map(|l| l.iter().filter_map(text_of).collect::<Vec<_>>());
     if let Some(all) = list("answers") {
         let rows: String = all.iter().enumerate().map(|(i, a)| format!("\n{}. {a}", i + 1)).collect();
-        return if input["several"] == true { format!("{rows}\nEach person can pick several.") } else { rows };
+        return format!("{rows}{}{}", if input["several"] == true { "\nEach person can pick several." } else { "" }, closes_at(input));
     }
     match list("pick") {
         Some(p) if p.is_empty() => "\nTakes your answer back".into(),
         Some(p) => format!("\nYour answer: {}", p.join(", ")),
-        None => String::new(),
+        None => closes_at(input),
     }
 }
 
@@ -1902,6 +1911,12 @@ mod tests {
         let words = |input: Value| card_for(&team, &hand, input, Some("run_1"), None, &Own::default()).preview.map(|p| p.text);
         assert_eq!(words(json!({ "text": "Blue or green?", "answers": ["Blue", "Green"] })).as_deref(), Some("Blue or green?\n1. Blue\n2. Green"));
         assert_eq!(words(json!({ "text": "Which?", "answers": ["A", "B"], "several": true })).as_deref(), Some("Which?\n1. A\n2. B\nEach person can pick several."));
+        // When it closes by itself stands on this computer's clock, whatever zone it was given in.
+        let here = "2026-12-29T09:00:00+01:00".parse::<jiff::Timestamp>().unwrap().to_zoned(jiff::tz::TimeZone::system()).strftime("%a, %b %-d, %Y at %H:%M").to_string();
+        let by = json!({ "text": "Which?", "answers": ["A", "B"], "closes": "2026-12-29T09:00:00+01:00" });
+        assert_eq!(words(by), Some(format!("Which?\n1. A\n2. B\nCloses {here}")));
+        assert_eq!(words(json!({ "text": "Which?", "closes": "2026-12-29T08:00:00Z" })), Some(format!("Which?\nCloses {here}")));
+        assert_eq!(words(json!({ "text": "Which?", "closes": "soon" })).as_deref(), Some("Which?"));
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": ["Green"] })).as_deref(), Some("Blue or green?\nYour answer: Green"));
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
         assert_eq!(words(json!({ "text": "See you Thursday", "was": "See you Tursday" })).as_deref(), Some("Instead of “See you Tursday”:\nSee you Thursday"));
