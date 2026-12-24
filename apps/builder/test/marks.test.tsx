@@ -2,7 +2,7 @@
 // Start shows each app by its own icon and colour (core/pictures.ts `markOf`), and by its first letter when it has neither.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { styleElement } from "../src/core/app/look";
 import { markOf } from "../src/core/pictures";
 import { StartScreen } from "../src/ui/StartScreen";
@@ -38,5 +38,24 @@ describe("Start", () => {
     expect(first?.querySelector("svg")).toBeTruthy();
     expect(first?.style.getPropertyValue("--app-accent")).toBe("#0f766e");
     expect(second?.textContent).toBe("T");
+  });
+
+  it("says which apps this Mini has, and opens one from its menu", async () => {
+    const row = (id: string, name: string) => ({ id, name, updatedAt: 1, createdAt: Date.now() }) as never;
+    const onOpenInMini = vi.fn();
+    await act(async () => {
+      render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, onOpenApp: () => {}, onRenameApp: () => {}, onOpenInMini, inMini: new Set(["a"]), apps: [row("a", "Customer list"), row("b", "Tally")] }), root);
+    });
+    const metas = [...root.querySelectorAll(".bd-app-meta")].map((m) => m.textContent ?? "");
+    expect(metas[0]).toMatch(/^In your Mini /);
+    expect(metas[1]).toMatch(/^New /);
+    const menuOf = async (i: number) => {
+      await act(async () => { root.querySelectorAll<HTMLButtonElement>('.bd-app [aria-haspopup="menu"]')[i]?.click(); });
+      return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    };
+    const open = (await menuOf(0)).find((m) => m.textContent?.includes("Open the app"));
+    await act(async () => { open?.click(); });
+    expect(onOpenInMini).toHaveBeenCalledWith("a");
+    expect((await menuOf(1)).some((m) => m.textContent?.includes("Open the app"))).toBe(false);
   });
 });

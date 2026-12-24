@@ -22,13 +22,14 @@ const until = async (fn, what, ms = 20000) => {
 
 const errors = [];
 let main, menu, shown = true, latest = null, pausedUntil = null, locked = false;
-const said = [], sizes = [], sent = [];
+const said = [], sizes = [], sent = [], keys = [];
 const run = (page, hook, msg) => page.evaluate(([h, m]) => window.__MINI_SHELL__?.[h]?.(m), [hook, msg]);
 const push = () => run(menu, "menubarShown", { shown, snapshot: { locked, pausedUntil, services: 0, routines: 0, pendingApprovals: 0 } });
 /** What app.rs does with each message. */
 async function relay(from, raw) {
   const m = JSON.parse(raw);
   if (from === "main" && m.type === "glance") { latest = m.model; if (menu) await run(menu, "glance", latest); }
+  if (from === "main" && m.name === "menubar") { keys.push(m); if (m.type === "shortcut.register") await run(main, "shortcutResult", { name: "menubar", ok: !m.accelerator.includes("KeyY"), reason: "Another application already uses that shortcut." }); }
   if (from === "main" && m.type === "glance.result") await run(menu, "glanceResult", { id: m.id, ok: m.ok, message: m.message });
   if (from !== "menubar") return;
   sent.push(m);
@@ -206,6 +207,22 @@ try {
     await until(async () => (await box().count()) && (await box().inputValue()) === "Half a thought", "the words are back");
     assert.equal(await menu.getByRole("radio", { name: "Note" }).getAttribute("aria-checked"), "true");
     await box().fill("");
+  });
+
+  await check("key: the desktop is asked for the default, follows a changed key and lets go of a removed one", async () => {
+    // The shell reads the platform from the browser, so the keys are this computer's.
+    const mac = process.platform === "darwin";
+    const [first, moved, refused] = mac ? ["Control+Super+KeyM", "Shift+Super+KeyJ", "⇧⌘Y"] : ["Control+Alt+KeyJ", "Control+Shift+KeyJ", "Ctrl+Shift+Y"];
+    await until(() => keys.length, "a key is asked for");
+    assert.deepEqual(keys, [{ type: "shortcut.register", name: "menubar", accelerator: first }]);
+    const bind = (key) => call("PUT", "/settings", { shortcuts: { bindings: { openMenubar: { key } }, capsHyper: false } });
+    await bind("Mod+Shift+J");
+    await until(() => keys.at(-1).accelerator === moved, "the changed key");
+    await bind("Mod+Shift+Y");
+    await main.getByText(`${refused} opens the menu bar window only inside Mini.`).first().waitFor({ timeout: 10000 });
+    await until(() => keys.at(-1).type === "shortcut.unregister", "a refused key leaves none behind");
+    await call("PUT", "/settings", { shortcuts: null });
+    await until(() => keys.at(-1).accelerator === first, "the default again");
   });
 
   await check("size: the window asks to be as tall as each view", async () => {

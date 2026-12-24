@@ -4,7 +4,8 @@
 // the sandbox are). Pure: no DOM, no Preact. The only import is the kit's icon table.
 import { ICONS } from "@mini/kit/src/icons";
 import type { AppHeader } from "./format";
-import { jobScripts, readJobs } from "./jobs";
+import { pagelessScripts, readJobs } from "./jobs";
+import { readTools, toolUseProblems } from "./tools";
 import { fetchProblems } from "./reach";
 import { tableProblems } from "./records";
 import { BRIDGE_ATTR, scriptType } from "./sanitize";
@@ -16,6 +17,7 @@ export type CheckCode =
   | "html.fetch-url"
   | "html.mini-call"
   | "app.job"
+  | "app.tool"
   | "app.tables"
   | "html.inline-handler"
   | "html.storage"
@@ -146,7 +148,8 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
 
   // Scheduled jobs: what each block says about itself, then the same rules as the page's script for its code.
   for (const p of readJobs(html).problems) found.add("app.job", "error", p.at, p.message);
-  for (const { body, at } of [...scripts, ...jobScripts(html)]) {
+  for (const p of readTools(html).problems) found.add("app.tool", "error", p.at, p.message);
+  for (const { body, at } of [...scripts, ...pagelessScripts(html)]) {
     for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);
     for (const re of SCRIPT_MINI_RES) found.each(body, at, re, "html.mini-call", "error", MESSAGES.miniCall);
     for (const re of SCRIPT_NETWORK_RES) found.each(body, at, re, "html.network", "error", MESSAGES.network);
@@ -162,9 +165,12 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
     }
   }
 
-  for (const message of tableProblems(html, [...scripts, ...jobScripts(html)].map((s) => s.body).join("\n")).slice(0, MAX_PER_CODE)) {
+  for (const message of tableProblems(html, [...scripts, ...pagelessScripts(html)].map((s) => s.body).join("\n")).slice(0, MAX_PER_CODE)) {
     found.problems.push({ code: "app.tables", severity: "error", message });
   }
+
+  const toolUses = readTools(html).problems.length === 0 ? toolUseProblems(html, scripts.map((s) => s.body).join("\n")) : [];
+  for (const message of toolUses.slice(0, MAX_PER_CODE)) found.problems.push({ code: "app.tool", severity: "error", message });
 
   // Markup text only: tags keep their attributes (placeholder= and title= are seen), script and style bodies are blank.
   for (const m of markup.matchAll(EMOJI_RE)) found.add("html.emoji", "warn", m.index, emojiMessage(m[0]));
