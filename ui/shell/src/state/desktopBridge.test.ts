@@ -228,7 +228,7 @@ describe("MenuBarPopover lock UI", () => {
     act(() => render(h(MenuBarPopover, {}), root));
     expect(root.textContent).toContain("Mini is locked");
     expect(root.textContent).not.toContain("Approvals");
-    expect(root.textContent).toContain("Open & Unlock Mini");
+    expect(root.textContent).toContain("Unlock Mini");
 
     act(() => {
       receiveMenubarShown({
@@ -239,7 +239,7 @@ describe("MenuBarPopover lock UI", () => {
     expect(root.textContent).toContain("Approvals");
     expect(root.textContent).toContain("Services");
     expect(root.textContent).toContain("Routines");
-    expect(root.textContent).toContain("Command palette");
+    expect(root.textContent).toContain("Find anything in Mini");
 
     act(() => render(null, root));
     root.remove();

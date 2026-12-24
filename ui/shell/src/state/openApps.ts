@@ -1,0 +1,207 @@
+// The open apps, live (state/openAppsModel.ts has the pure part; docs/design/open-apps.md says why). One list per workspace, kept
+// on this device, so it is there again after a restart. An app joins when one of its views is shown in a pane or the dock and
+// leaves only when the person closes it. Switching goes through `openApp`, which brings the app's own running frame back.
+import { batch, computed, effect, signal } from "@preact/signals";
+import { CORE, columnSlots, type ViewItem } from "./layout";
+import { busyViews, closeParked, discarding, mountedFrames, parked, parkedTitle } from "./frames";
+import { openApp } from "./launcher";
+import { lastApp, parseOpen, stepApp, touched, withOpen, withoutOpen, type OpenApp } from "./openAppsModel";
+import { PREVIEW } from "./packPreview";
+import { sameContext } from "./contextSwitch";
+import { endedViews, sidebarEntries } from "./sidebar";
+import { activeContext, activeWorkspaceId, appById, badges, boot, closeView, closedTaps, focused, islands, isRuntimeWindow, layout, openView, titles, toast } from "./store";
+import { announce } from "./announce";
+
+const KEY = "mini.openApps.";
+const ls = typeof localStorage === "undefined" ? undefined : localStorage;
+function read(ws: string): readonly OpenApp[] {
+  if (isRuntimeWindow || !ws) return [];
+  try { return parseOpen(JSON.parse(ls?.getItem(KEY + ws) ?? "null")); } catch { return []; }
+}
+function write(ws: string, list: readonly OpenApp[]): void {
+  if (isRuntimeWindow || PREVIEW || !ws) return; // a detached window's apps are its own, and a gallery preview keeps nothing
+  try { ls?.setItem(KEY + ws, JSON.stringify(list)); } catch { /* private mode */ }
+}
+
+/** The apps open in this workspace, in the order they were opened. */
+export const openList = signal<readonly OpenApp[]>([]);
+let listWs = "";
+
+function keep(next: readonly OpenApp[]): void {
+  if (next === openList.peek()) return;
+  openList.value = next;
+  write(listWs, next);
+}
+
+/** A view that makes its app open: one in a pane or the dock. A side panel is part of the window, not a place to switch to. */
+const counts = (i: ViewItem): boolean => i.appId !== CORE && i.slot !== "sidebar-panel";
+
+export interface OpenRow {
+  appId: string;
+  name: string;
+  at: number;
+  /** What the app is showing, when it said so. */
+  title: string;
+  /** On screen now, in any pane or the dock. */
+  shown: boolean;
+  /** The app the person is in. */
+  front: boolean;
+  /** It waits for the person or has something new: never folded away. */
+  calls: boolean;
+  /** It is busy with something, shown or not. */
+  working: boolean;
+}
+
+/** The apps in a visible column or the dock. */
+const onScreen = computed<ReadonlySet<string>>(() => {
+  const l = layout.value;
+  const ids = new Set<string>();
+  for (const i of columnSlots(l, l.mode)) if (i && counts(i)) ids.add(i.appId);
+  for (const i of l.items) if (i.slot === "dock") ids.add(i.appId);
+  return ids;
+});
+
+/** The app of the focused view, or null on a page of Mini's own. */
+const frontId = (): string | null => { const f = focused.value; return f && counts(f) ? f.appId : null; };
+
+/** The views at work, by the rows they publish: a view of this window whose row says it is loading. A page loading in a tab is not work. */
+const atWork = computed<ReadonlyMap<string, string>>(() => {
+  const out = new Map<string, string>();
+  for (const e of sidebarEntries.value) if (e.kind !== "tab" && e.state?.loading && e.ownerInstance && mountedFrames.value.has(e.ownerInstance)) out.set(e.ownerInstance, e.appId);
+  return out;
+});
+
+/** The rows the sidebar draws. An app that is not installed or is turned off here is left out, and is back when the app is. */
+export const openRows = computed<OpenRow[]>(() => {
+  const front = frontId();
+  const shown = onScreen.value;
+  const working = new Set(atWork.value.values());
+  const out: OpenRow[] = [];
+  for (const o of openList.value) {
+    const app = appById.value.get(o.appId);
+    if (!app?.enabled) continue;
+    const items = layout.value.items.filter((i) => i.appId === o.appId && counts(i));
+    const item = items.find((i) => i.id === focused.value?.id) ?? items[0];
+    // Hidden, it is what it last said it was showing (its newest view, when it has several).
+    const waiting = item ? undefined : parked.value.filter((p) => p.item.appId === o.appId && (!p.context || sameContext(p.context, activeContext.value))).sort((a, b) => b.lastActive - a.lastActive)[0];
+    const said = item ? titles.value[item.id] : waiting && parkedTitle(waiting.item.id);
+    const name = app.manifest.name;
+    const title = [said?.title, said?.subtitle].find((t) => t && t !== name) ?? "";
+    const kind = islands.value[o.appId]?.kind;
+    out.push({ appId: o.appId, name, at: o.at, title, shown: shown.has(o.appId), front: o.appId === front, calls: kind === "needs" || !!badges.value[o.appId], working: kind === "working" || working.has(o.appId) });
+  }
+  return out;
+});
+
+/** Is there anywhere to switch to? One open app that is already in front needs no list. */
+export const canSwitch = computed(() => openRows.value.some((r) => !r.front) && openRows.value.length > 0);
+
+/** Show an open app: its running view comes back as it was left, in the focused pane. */
+export function showApp(appId: string): boolean {
+  const app = appById.peek().get(appId);
+  if (!app?.enabled) return false;
+  openApp(app);
+  return true;
+}
+
+/** Back to the app that was in front before this one; again, and you are back where you were. False with nowhere to go. */
+export function goToLastApp(): boolean {
+  const here = openRows.peek();
+  const id = lastApp(here, here.find((r) => r.front)?.appId);
+  return !!id && showApp(id);
+}
+/** The next or previous app in the sidebar's order. */
+export function stepOpenApp(step: 1 | -1): boolean {
+  const here = openRows.peek();
+  const id = stepApp(here, here.find((r) => r.front)?.appId, step);
+  return !!id && showApp(id);
+}
+
+const UNDO_MS = 10_000;
+/**
+ * Close an app from its row: every view of it here, shown or hidden. What the app is still doing in the background goes on (Close
+ * and stop, in the pane's menu, ends that). When it was in front the app before it comes back, so closing never leaves a blank
+ * pane. Undo opens it again where it was in the list.
+ */
+export function closeOpenApp(appId: string): void {
+  const before = openList.peek();
+  const row = openRows.peek().find((r) => r.appId === appId);
+  const items = layout.peek().items.filter((i) => i.appId === appId && counts(i));
+  const back = row?.front && layout.peek().mode === 1 ? lastApp(openRows.peek(), appId) : null;
+  batch(() => {
+    for (const i of items) closeView(i.id);
+    ended(closeParked(appId));
+    keep(withoutOpen(openList.peek(), [appId]));
+  });
+  if (back) showApp(back);
+  const name = row?.name ?? appId;
+  const said = `Closed ${name}.`;
+  announce(said);
+  const main = items[0];
+  toast(said, {
+    icon: "history", action: "Undo", undo: true, ttl: UNDO_MS,
+    onAction: () => {
+      const at = before.findIndex((o) => o.appId === appId);
+      openView({ appId, ...(main ? { viewId: main.viewId } : {}) });
+      // Back in its own place, not at the end.
+      const now = openList.peek();
+      const mine = now.find((o) => o.appId === appId);
+      if (!mine || at < 0) return;
+      const rest = now.filter((o) => o !== mine);
+      keep([...rest.slice(0, at), mine, ...rest.slice(at)]);
+    },
+  });
+}
+
+/** Only the ones closed last matter: a row is soon published again, or belongs to a view that is long gone. */
+const ENDED_MAX = 50;
+const ended = (ids: Iterable<string>): void => { endedViews.value = new Set([...endedViews.peek(), ...ids].slice(-ENDED_MAX)); };
+
+let stop: (() => void) | null = null;
+/** Follow what is open. Idempotent. */
+export function wireOpenApps(): void {
+  if (stop) return;
+  const offs = [
+    // A hidden view at work is not let go to save memory (frames.ts).
+    effect(() => {
+      const now = new Set(atWork.value.keys()), was = busyViews.peek();
+      if (now.size !== was.size || [...now].some((id) => !was.has(id))) busyViews.value = now;
+    }),
+    // Another workspace has its own list. Read before its layout is looked at below, so no app of the last one joins it.
+    effect(() => {
+      const ws = activeWorkspaceId.value;
+      if (ws === listWs) return;
+      listWs = ws;
+      openList.value = read(ws);
+    }),
+    effect(() => {
+      if (activeWorkspaceId.value !== listWs || boot.value.state === "error") return;
+      const ids = layout.value.items.filter(counts).map((i) => i.appId);
+      keep(withOpen(openList.peek(), ids, Date.now()));
+    }),
+    effect(() => {
+      const id = frontId();
+      if (id && activeWorkspaceId.value === listWs) keep(touched(openList.peek(), id, Date.now()));
+    }),
+  ];
+  // Closing one of an app's views leaves the app open while another is there, shown or hidden.
+  const closed = (items: readonly ViewItem[], stopped?: string) => {
+    const gone = new Set(items.map((i) => i.id));
+    ended(gone);
+    const ctx = activeContext.peek();
+    const left = (appId: string) => layout.peek().items.some((i) => i.appId === appId && counts(i) && !gone.has(i.id))
+      || parked.peek().some((p) => p.item.appId === appId && !gone.has(p.item.id) && !discarding.peek().has(p.item.id) && (!p.context || sameContext(p.context, ctx)));
+    const ids = [...new Set(items.filter(counts).map((i) => i.appId))].filter((id) => id !== stopped && !left(id));
+    if (stopped) ids.push(stopped);
+    keep(withoutOpen(openList.peek(), ids));
+  };
+  closedTaps.add(closed);
+  stop = () => { for (const off of offs) off(); closedTaps.delete(closed); stop = null; };
+}
+
+/** Test hook. */
+export function resetOpenAppsForTest(): void {
+  stop?.();
+  openList.value = [];
+  listWs = "";
+}

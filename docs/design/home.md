@@ -9,7 +9,7 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | --- | --- | --- | --- |
 | Greeting | "Good morning", with the account's name, and the date | This device's clock and the signed-in account | Never. Without an account there is no name |
 | The question | One line that asks the Agent, sent as the command bar sends it, in this pane | The Agent app | No Agent is installed |
-| Right now | Requests waiting for an answer, rows that wait on the person, then runs and sessions at work. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
+| Right now | Requests waiting for an answer, rows that wait on the person, chats and sessions that finished and were not looked at since, then runs and sessions at work. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
 | Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
 | Apps | The first eight apps and Library, opened in this pane | The installed apps | Never |
@@ -27,6 +27,12 @@ The cards other labs put on the start page (Seasons, Mise en place, The next thi
   keeps the greeting, the question and the apps only.
 * **The page measures its pane** (a container query), so a third of a split reads as well as a full window. The other empty panes
   of a split keep to "Open something here" and the apps.
+* **A wide pane shows both lists side by side** (880 px and up), so a busy day is in sight without scrolling. The page's width does
+  not follow the work, and with a list on it the page starts at one height, so a row that comes or goes never moves the question.
+* **The page does not repeat itself.** A request the page shows has no toast on top of it, as on the Requests page
+  (`state/homeShown.ts`); a screen reader hears "1 waiting on you" instead.
+* **The keyboard and the pointer get the same.** The arrow keys go between the question, the rows and the tiles by where they are.
+  A row's right-click or menu key opens the menu it has in the sidebar.
 * **Tokens only,** so every theme, material and contrast setting carries it. The one ornament, the light of the hour, is the lab's.
 
 ## Why it looks like this

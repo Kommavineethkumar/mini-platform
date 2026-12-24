@@ -1,0 +1,1036 @@
+// Records: the things a generated app keeps lists of, as real tables (docs/design/builder-app-records.md).
+//
+// The app declares its tables once, in a data block of its own page:
+//
+//   <script type="application/json" data-mini-tables>
+//   { "leads": { "one": "lead", "title": "company",
+//                "fields": { "company": "text!", "stage": "choice: New | Talking | Won", "value": "number", "contact": "link: contacts" } } }
+//   </script>
+//
+// and works with them through `mini.table("leads")`. From the same block the package gains, per table, four actions the
+// Agent and other apps can call (list, add, change, remove), so what the app keeps is not locked inside its page. No code the
+// model wrote runs in them: the worker reads the declaration and checks every value against it, as the page does.
+//
+// Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
+// `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
+// Pure: no DOM at module level, no Preact.
+
+/** The attribute that marks the declaration block. */
+export const TABLES_ATTR = "data-mini-tables";
+/** kv prefix of a record: `tb:<table>:<id>`. Outside `ls:`, so the app's localStorage never sees one. */
+export const RECORD_PREFIX = "tb:";
+/** localStorage key that says the person has records of their own, so examples are not shown again (smoke.ts `FRESH_SEED`). */
+export const SEEDED_KEY = "app:seeded";
+
+export const RECORD_LIMITS = {
+  tables: 8,
+  fields: 30,
+  options: 24,
+  /** Records one table may hold. */
+  rows: 5000,
+  /** Characters of one record as JSON. */
+  record: 64_000,
+  text: 500,
+  long: 20_000,
+  list: 100,
+  /** Records one list action answers with, unless the caller asks for fewer or more. */
+  page: 50,
+  pageMax: 200,
+  /** Characters of a long text in a list of several records. */
+  preview: 600,
+} as const;
+
+export const FIELD_TYPES = ["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+export interface TableField {
+  name: string;
+  type: FieldType;
+  required: boolean;
+  /** `choice`: the words it can be, in order. The first is what a new record gets when nothing is given. */
+  options?: string[];
+  /** `link`: the table its value is a record of. */
+  table?: string;
+}
+
+export interface TableSpec {
+  /** Lower case: the name in storage keys and action ids. */
+  name: string;
+  /** One of them, in words: "lead". */
+  one: string;
+  /** Many of them, in words: "leads". */
+  many: string;
+  /** The field that names a record. */
+  title: string;
+  fields: TableField[];
+  /** Who sees the records. Absent: this Mini only. Reserved for shared tables; nothing reads another value yet. */
+  share?: string;
+}
+
+/** A plain record: its fields, and three values Mini keeps. Times are ms. */
+export type AppRecord = Record<string, unknown> & { id: string; createdAt: number; updatedAt: number };
+
+// ---- reading the declaration ----------------------------------------------------------------------
+
+const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+const TYPE_RE = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i;
+/** Names Mini gives a record itself, and the ones the list action's own input uses. */
+const TAKEN = new Set(["id", "createdat", "updatedat", "demo", "find", "limit", "skip", "sort", "descending", "__proto__", "constructor", "prototype"]);
+
+export interface TablesRead {
+  tables: TableSpec[];
+  /** What is wrong with the declaration, in words the model can act on. A table with a problem is left out. */
+  problems: string[];
+  /** True when the page has a declaration block at all. */
+  declared: boolean;
+}
+
+const words = (name: string) => name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().trim();
+const plain = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The tables `html` declares, and what is wrong with the declaration. */
+export function readTables(html: string): TablesRead {
+  const blocks: string[] = [];
+  for (const m of html.matchAll(SCRIPT_RE)) if (/(?:^|\s)data-mini-tables(?=[\s=]|$)/i.test(m[1] ?? "")) blocks.push(m[2] ?? "");
+  if (blocks.length === 0) return { tables: [], problems: [], declared: false };
+  const problems: string[] = [];
+  if (blocks.length > 1) problems.push(`There are ${blocks.length} ${TABLES_ATTR} blocks. Keep one, with every table in it.`);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(blocks[0] ?? "");
+  } catch (err) {
+    return { tables: [], problems: [...problems, `The ${TABLES_ATTR} block is not valid JSON (${err instanceof Error ? err.message : String(err)}). Use double quotes, no comments and no trailing commas.`], declared: true };
+  }
+  if (!isObject(raw)) return { tables: [], problems: [...problems, `The ${TABLES_ATTR} block must be one JSON object: { "<table>": { "one", "title", "fields" } }.`], declared: true };
+
+  const tables: TableSpec[] = [];
+  for (const [given, def] of Object.entries(raw)) {
+    if (tables.length >= RECORD_LIMITS.tables) {
+      problems.push(`An app can have at most ${RECORD_LIMITS.tables} tables.`);
+      break;
+    }
+    const name = given.toLowerCase();
+    if (!NAME_RE.test(given)) {
+      problems.push(`"${plain(given, 40)}" cannot be a table name. Use one word of letters and digits, like "leads".`);
+      continue;
+    }
+    if (tables.some((t) => t.name === name)) {
+      problems.push(`The table "${given}" is declared twice.`);
+      continue;
+    }
+    if (!isObject(def) || !isObject(def.fields) || Object.keys(def.fields).length === 0) {
+      problems.push(`The table "${given}" needs "fields": { "<field>": "<type>" }.`);
+      continue;
+    }
+    const fields: TableField[] = [];
+    for (const [field, type] of Object.entries(def.fields).slice(0, RECORD_LIMITS.fields)) {
+      const read = readField(given, field, type);
+      if (typeof read === "string") problems.push(read);
+      else fields.push(read);
+    }
+    if (Object.keys(def.fields).length > RECORD_LIMITS.fields) problems.push(`The table "${given}" has too many fields: at most ${RECORD_LIMITS.fields}.`);
+    if (fields.length === 0) continue;
+    const wanted = typeof def.title === "string" ? def.title : "";
+    const title = fields.find((f) => f.name === wanted) ?? fields.find((f) => f.type === "text" && f.required) ?? fields.find((f) => f.type === "text") ?? fields[0];
+    if (wanted && title?.name !== wanted) problems.push(`"title" of the table "${given}" must be one of its fields.`);
+    const share = plain(def.share, 20);
+    tables.push({
+      name,
+      one: plain(def.one, 40) || words(given).replace(/ies$/, "y").replace(/s$/, "") || given,
+      many: plain(def.many, 40) || words(given),
+      title: title?.name ?? "",
+      fields,
+      ...(share ? { share } : {}),
+    });
+  }
+  for (const t of tables) {
+    t.fields = t.fields.filter((f) => {
+      if (f.type !== "link" || tables.some((o) => o.name === f.table)) return true;
+      problems.push(`"${t.name}.${f.name}" links to "${f.table}", which is not a table of this app.`);
+      return false;
+    });
+  }
+  return { tables, problems, declared: true };
+}
+
+function readField(table: string, name: string, type: unknown): TableField | string {
+  const at = `"${plain(table, 40)}.${plain(name, 40)}"`;
+  if (!NAME_RE.test(name)) return `${at} cannot be a field name. Use letters and digits, like "followUp".`;
+  if (TAKEN.has(name.toLowerCase())) return `${at} is a name Mini uses itself. Choose another.`;
+  const m = typeof type === "string" ? TYPE_RE.exec(type.trim()) : null;
+  const kind = m?.[1]?.toLowerCase();
+  if (!m || !(FIELD_TYPES as readonly string[]).includes(kind ?? "")) return `${at} has the type "${plain(String(type), 60)}". Use one of ${FIELD_TYPES.join(", ")}, with "!" when it is required.`;
+  const field: TableField = { name, type: kind as FieldType, required: m[2] === "!" || m[4] === "!" };
+  const more = (m[3] ?? "").trim();
+  if (kind === "choice") {
+    const options = [...new Set(more.split("|").map((o) => plain(o, 60)).filter(Boolean))].slice(0, RECORD_LIMITS.options);
+    if (options.length < 2) return `${at} is a choice, so list what it can be: "choice: New | Talking | Won".`;
+    field.options = options;
+  }
+  if (kind === "link") {
+    if (!NAME_RE.test(more)) return `${at} is a link, so name the table it links to: "link: contacts".`;
+    field.table = more.toLowerCase();
+  }
+  return field;
+}
+
+/** The tables of an app's page (without the ones that could not be read). */
+export const tablesOf = (html: string): TableSpec[] => readTables(html).tables;
+
+/** `mini.table` as a call or a test, never `somemini.table`. */
+export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
+
+/** The planner's line about tables (platform.ts `BUILT_IN`). */
+export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${FIELD_TYPES.join(", ")}; a choice lists its words in order, first one the default. Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. A web address is a url field; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables. Settings and single values stay in localStorage.`;
+
+/** How the builder writes tables (prompt.ts, the system prompt). */
+export const RECORDS_BUILD_TEXT = `RECORDS (everything the person keeps several of)
+Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES.join(", ")}; "!" means it must be given (a choice left out is its first word, so it never needs one):
+<script type="application/json" ${TABLES_ATTR}>
+{"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
+ "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
+</script>
+Then, in the script (nothing here is asynchronous, and Mini saves it):
+- const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: { id, createdAt, updatedAt } and all the fields. Empty text is "", an empty number, date or link is null, a list is []. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
+- leads.get(id); leads.add({ company: "Acme" }) -> the new record, with its id; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record, and leads.restore(record) puts it back with the same id (Undo). null or "" clears a field that is not required. Removing a record leaves links to it as they are, so clear or remove those too when the app needs it.
+- add and update throw an Error with a plain sentence when a value does not fit: catch it and show err.message by the form.
+- leads.onChange(render): called right after the current code finishes, for every change by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo(), and update() and remove() on one change it on screen only. Give examples of a linked table first, with ids to link to; one that a new record links to is kept by itself. The examples of every table go with the first record of the person's own.
+- Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Do not keep a second copy of the records in localStorage.`;
+
+/** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
+export function tableProblems(html: string, script: string): string[] {
+  const read = readTables(html);
+  const out = [...read.problems];
+  const known = new Set(read.tables.map((t) => t.name));
+  const uses = TABLE_USE.test(script);
+  if (uses && !read.declared) {
+    out.push(`The script uses mini.table(), but the page declares no tables. Add <script type="application/json" ${TABLES_ATTR}>{ "<table>": { "one": "...", "title": "...", "fields": { ... } } }</script> before the app's script.`);
+    return out;
+  }
+  if (read.problems.length === 0) {
+    for (const m of script.matchAll(/(?<![\w$.])mini\s*\.\s*table\s*\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`$\n]*)`)\s*\)/g)) {
+      const name = m[1] ?? m[2] ?? m[3] ?? "";
+      if (!known.has(name.toLowerCase())) out.push(`The script uses mini.table("${plain(name, 40)}"), which the ${TABLES_ATTR} block does not declare.`);
+    }
+  }
+  if (read.declared && read.tables.length > 0 && !uses) out.push("The page declares tables, but the script never calls mini.table(), so nothing is kept in them.");
+  return [...new Set(out)];
+}
+
+// ---- checking a value: shared by the page and the worker --------------------------------------------
+
+type Rows = (table: string) => Iterable<AppRecord>;
+
+/**
+ * What both sides do with a record, so the page and the Agent keep the same rules. Everything that does not fit is an
+ * Error whose message is a plain sentence for the person. Serialised into both.
+ */
+export function recordTools(limits: typeof RECORD_LIMITS) {
+  const say = (name: string) => name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+  const two = (n: number) => String(n).padStart(2, "0");
+  const or = (list: string[]) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}`);
+  const text = (v: unknown, max: number, lines: boolean): string => {
+    let out = "";
+    for (const ch of String(v)) {
+      const c = ch.codePointAt(0) ?? 0;
+      out += (c < 32 && !(lines && (c === 10 || c === 9))) || c === 127 ? " " : ch;
+    }
+    return (lines ? out : out.replace(/\s+/g, " ")).trim().slice(0, max);
+  };
+  const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
+  const empty = (f: TableField): unknown =>
+    f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" ? [] : f.type === "number" || f.type === "date" || f.type === "datetime" || f.type === "link" ? null : "";
+  const title = (t: TableSpec, r: Record<string, unknown>): string => {
+    const v = r[t.title];
+    return v === null || v === undefined ? "" : text(v, 120, false);
+  };
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+  /** The record `wanted` names: its id, or its title when only one record has it. */
+  const pick = (t: TableSpec, rows: Iterable<AppRecord>, wanted: unknown): AppRecord => {
+    const key = text(wanted ?? "", 200, false);
+    if (!key) throw new Error(`Say which ${t.one}.`);
+    const named: AppRecord[] = [];
+    for (const r of rows) {
+      if (r.id === key) return r;
+      if (same(title(t, r), key)) named.push(r);
+    }
+    if (named.length > 1) throw new Error(`There are ${named.length} ${t.many} called "${key}". Use the id of the right one.`);
+    const only = named[0];
+    if (!only) throw new Error(`There is no ${t.one} called "${key}".`);
+    return only;
+  };
+
+  const day = (v: unknown): string | null => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(String(v).trim());
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? `${m[1]}-${m[2]}-${m[3]}` : null;
+  };
+
+  const value = (tables: TableSpec[], f: TableField, v: unknown, rowsOf: Rows): unknown => {
+    const name = say(f.name);
+    if (f.type === "number") {
+      const n = typeof v === "number" ? v : Number(String(v).replace(/[\s,$€£₹]/g, ""));
+      if (!Number.isFinite(n)) throw new Error(`The ${name} must be a number.`);
+      return n;
+    }
+    if (f.type === "yesno") {
+      if (typeof v === "boolean") return v;
+      const s = String(v).trim().toLowerCase();
+      if (["yes", "true", "1", "on"].includes(s)) return true;
+      if (["no", "false", "0", "off"].includes(s)) return false;
+      throw new Error(`The ${name} must be yes or no.`);
+    }
+    if (f.type === "date") {
+      const d = v instanceof Date && !Number.isNaN(v.getTime()) ? `${v.getFullYear()}-${two(v.getMonth() + 1)}-${two(v.getDate())}` : day(v);
+      if (!d) throw new Error(`The ${name} must be a date like 2026-03-31.`);
+      return d;
+    }
+    if (f.type === "datetime") {
+      const s = v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString() : typeof v === "number" ? new Date(v).toISOString() : String(v).trim();
+      const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::[\d.]+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(s);
+      if (!m || !day(m[1])) throw new Error(`The ${name} must be a date and time like 2026-03-31T14:30.`);
+      if (!m[4]) return `${m[1]}T${m[2]}:${m[3]}`;
+      const d = new Date(s);
+      return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+    }
+    if (f.type === "choice") {
+      const found = (f.options ?? []).find((o) => same(o, String(v)));
+      if (!found) throw new Error(`"${text(v, 60, false)}" is not a ${name}. Use ${or(f.options ?? [])}.`);
+      return found;
+    }
+    if (f.type === "link") {
+      const t = tables.find((o) => o.name === f.table);
+      if (!t) throw new Error(`The ${name} cannot be set.`);
+      return pick(t, rowsOf(t.name), v && typeof v === "object" ? (v as { id?: unknown }).id : v).id;
+    }
+    if (f.type === "list") {
+      const items = (Array.isArray(v) ? v : String(v).split(/[,\n]/)).map((i) => text(i, limits.text, false)).filter(Boolean);
+      return items.slice(0, limits.list);
+    }
+    if (f.type === "email") {
+      const s = text(v, 254, false);
+      if (!/^[^\s@]+@[^\s@]+$/.test(s)) throw new Error(`The ${name} must be an email address.`);
+      return s;
+    }
+    if (typeof v === "object") throw new Error(`The ${name} must be text.`);
+    return text(v, f.type === "long" ? limits.long : limits.text, f.type === "long");
+  };
+
+  /** The fields of `input`, checked: over an empty record when `from` is null, over that record otherwise. */
+  const make = (tables: TableSpec[], t: TableSpec, input: unknown, from: AppRecord | null, rowsOf: Rows): Record<string, unknown> => {
+    const given = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const f of t.fields) {
+      const has = Object.prototype.hasOwnProperty.call(given, f.name) && given[f.name] !== undefined;
+      if (!has && from) {
+        out[f.name] = from[f.name] === undefined ? empty(f) : from[f.name];
+        continue;
+      }
+      if (!has || blank(given[f.name])) {
+        if (f.required && f.type !== "choice" && f.type !== "yesno") throw new Error(`Give the ${say(f.name)} of the ${t.one}.`);
+        out[f.name] = empty(f);
+        continue;
+      }
+      out[f.name] = value(tables, f, given[f.name], rowsOf);
+    }
+    if (JSON.stringify(out).length > limits.record) throw new Error(`This ${t.one} is too long to keep.`);
+    return out;
+  };
+
+  const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  /** Oldest first, so a list keeps its order. */
+  const order = (a: AppRecord, b: AppRecord) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  /** A stored value as a record of `t`, or null when it is not one. Fields added since it was saved get their empty value. */
+  const read = (t: TableSpec, saved: unknown): AppRecord | null => {
+    let v = saved;
+    if (typeof v === "string") {
+      try {
+        v = JSON.parse(v);
+      } catch {
+        return null;
+      }
+    }
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const r = v as Record<string, unknown>;
+    if (typeof r.id !== "string" || !r.id) return null;
+    const at = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+    const out: Record<string, unknown> = { ...r };
+    for (const f of t.fields) if (out[f.name] === undefined) out[f.name] = empty(f);
+    return { ...out, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord;
+  };
+
+  return { say, text, or, same, title, pick, value, make, id, order, read };
+}
+
+// ---- where records are kept --------------------------------------------------------------------------
+
+/**
+ * One place records live. The page works over this, so a table can be kept somewhere else later (a shared one) without the
+ * app's code changing. `put` and `drop` return at once and are saved together a moment later.
+ */
+export interface RecordStore {
+  load(table: string): Promise<unknown[]>;
+  put(table: string, record: AppRecord): void;
+  drop(table: string, id: string): void;
+  /** Saves what is waiting. Called when the page goes away. */
+  flush(): Promise<void>;
+  /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
+  watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
+}
+
+type CapHost = {
+  cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  /** Tells when keys of the app's own storage change, by whom ever; null: some changes may have been missed. */
+  watch?(fn: (keys: string[] | null) => void): void;
+} | null;
+
+/** Records in the app's own storage, one key each. Serialised into the page. */
+export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: string) => void): RecordStore {
+  const puts = new Map<string, unknown>();
+  const drops = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let failed = 0;
+  const call = async (op: string, args: Record<string, unknown>) => (host ? host.cap("storage.kv", op, args) : null);
+  const later = (ms: number) => {
+    if (!timer) timer = setTimeout(() => void flush(), ms);
+  };
+  const flush = async (): Promise<void> => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    const entries = Array.from(puts);
+    const keys = Array.from(drops);
+    puts.clear();
+    drops.clear();
+    try {
+      while (entries.length > 0) {
+        const part = entries.slice(0, 200);
+        await call("setMany", { entries: Object.fromEntries(part) });
+        entries.splice(0, part.length);
+      }
+      while (keys.length > 0) {
+        const part = keys.slice(0, 500);
+        await call("deleteMany", { keys: part });
+        keys.splice(0, part.length);
+      }
+      failed = 0;
+    } catch (err) {
+      // What was not saved waits for the next try, unless it was changed again meanwhile.
+      for (const [k, v] of entries) if (!puts.has(k) && !drops.has(k)) puts.set(k, v);
+      for (const k of keys) if (!puts.has(k)) drops.add(k);
+      failed += 1;
+      if (failed === 1) trouble(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
+      if (failed < 6) later(1000 * 2 ** failed);
+    }
+  };
+  return {
+    load: async (table) => {
+      const start = `${prefix}${table}:`;
+      const res = (await call("getPrefix", { prefix: start, limit: 2000 })) as { entries?: Array<{ key: string; value: unknown }> } | null;
+      const rows = (res?.entries ?? []).filter((r) => typeof r?.key === "string" && r.key.startsWith(start));
+      if (rows.length < 2000) return rows.map((r) => r.value);
+      const seen = new Set(rows.map((r) => r.key));
+      const all = ((await call("list", { prefix: start })) as { keys?: string[] } | null)?.keys ?? [];
+      const rest = all.filter((k) => !seen.has(k));
+      const out = rows.map((r) => r.value);
+      for (let i = 0; i < rest.length; i += 500) {
+        const more = (await call("getMany", { keys: rest.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null;
+        out.push(...Object.values(more?.values ?? {}));
+      }
+      return out;
+    },
+    put: (table, record) => {
+      const key = `${prefix}${table}:${record.id}`;
+      drops.delete(key);
+      puts.set(key, record);
+      later(40);
+    },
+    drop: (table, id) => {
+      const key = `${prefix}${table}:${id}`;
+      puts.delete(key);
+      drops.add(key);
+      later(40);
+    },
+    flush,
+    watch: (fn) => {
+      if (!host || typeof host.watch !== "function") return;
+      const waiting = new Set<string>();
+      let due: ReturnType<typeof setTimeout> | null = null;
+      const look = async () => {
+        due = null;
+        const keys = Array.from(waiting).slice(0, 500);
+        for (const k of keys) waiting.delete(k);
+        if (waiting.size > 0) due = setTimeout(() => void look(), 30);
+        try {
+          const res = (await call("getMany", { keys })) as { values?: Record<string, unknown> } | null;
+          for (const key of keys) {
+            // A change of our own that is still on its way is newer than what is stored.
+            if (puts.has(key) || drops.has(key)) continue;
+            const cut = key.indexOf(":", prefix.length);
+            fn(key.slice(prefix.length, cut), key.slice(cut + 1), res?.values?.[key] ?? null);
+          }
+        } catch {
+          // The next change, or the next look at everything, brings it.
+        }
+      };
+      host.watch((keys) => {
+        if (keys === null) return fn();
+        for (const k of keys) if (k.startsWith(prefix) && k.indexOf(":", prefix.length) > 0) waiting.add(k);
+        if (waiting.size > 0 && !due) due = setTimeout(() => void look(), 30);
+      });
+    },
+  };
+}
+
+// ---- the page side ----------------------------------------------------------------------------------
+
+interface RecordBootConfig {
+  tables: TableSpec[];
+  prefix: string;
+  seeded: string;
+  rows: number;
+}
+type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
+type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => Record<string, unknown>;
+
+/** The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it). */
+export function recordBootSource(tables: readonly TableSpec[]): string {
+  if (tables.length === 0) return "";
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows };
+  return `\n(${bootRecords.toString()})(window,${inScript(config)},(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}));`;
+}
+
+/** JSON inside a script: `<` is escaped so no text in it can close the element. */
+function inScript(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
+/** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore) {
+  const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>, save?: () => Promise<void> | undefined) => void } | undefined;
+  if (!mb || typeof mb.plug !== "function") return;
+  const rows = new Map<string, Map<string, AppRecord>>();
+  const examples = new Map<string, Map<string, AppRecord>>();
+  const listeners = new Map<string, Set<(records: AppRecord[]) => void>>();
+  for (const t of cfg.tables) {
+    rows.set(t.name, new Map());
+    examples.set(t.name, new Map());
+    listeners.set(t.name, new Set());
+  }
+  const trouble = (message: string) => {
+    try {
+      win.parent.postMessage({ type: "app-storage-error", message }, "*");
+    } catch {
+      // A detached frame has nowhere to report to.
+    }
+  };
+  let store: RecordStore | null = null;
+  let loaded = false;
+  const load = async () => {
+    for (const t of cfg.tables) {
+      const next = new Map<string, AppRecord>();
+      for (const saved of (await store?.load(t.name)) ?? []) {
+        const r = tools.read(t, saved);
+        if (r) next.set(r.id, r);
+      }
+      rows.set(t.name, next);
+    }
+    loaded = true;
+  };
+
+  mb.plug(
+    (_host, local, fail) => {
+      const any = () => Array.from(rows.values()).some((m) => m.size > 0);
+      let real = !loaded || any() || local.getItem(cfg.seeded) === "1";
+      const settle = () => {
+        real = true;
+        for (const m of examples.values()) m.clear();
+        try {
+          if (local.getItem(cfg.seeded) !== "1") local.setItem(cfg.seeded, "1");
+        } catch {
+          // Only a mark: without it the examples would show again on an app with nothing in it.
+        }
+      };
+      if (any()) settle();
+      const byName = (name: string) => cfg.tables.find((t) => t.name === String(name).toLowerCase());
+      const live = (name: string) => {
+        const own = rows.get(name) as Map<string, AppRecord>;
+        return real ? own : (examples.get(name) as Map<string, AppRecord>);
+      };
+      const copy = (r: AppRecord): AppRecord => JSON.parse(JSON.stringify(r)) as AppRecord;
+      const all = (name: string) => Array.from(live(name).values()).sort(tools.order).map(copy);
+      const rowsOf = (name: string): Iterable<AppRecord> => live(name).values();
+
+      // Listeners hear about every change once per turn, whoever made it, so an app draws from one place.
+      const changed = new Set<string>();
+      const tell = (name: string) => {
+        if (changed.size === 0)
+          queueMicrotask(() => {
+            const names = Array.from(changed);
+            changed.clear();
+            for (const n of names)
+              for (const fn of Array.from(listeners.get(n) ?? [])) {
+                try {
+                  fn(all(n));
+                } catch (err) {
+                  fail(err);
+                }
+              }
+          });
+        changed.add(name);
+      };
+      const tellAll = () => {
+        for (const t of cfg.tables) tell(t.name);
+      };
+
+      const save = (t: TableSpec, r: AppRecord) => {
+        if (!rows.get(t.name)?.has(r.id) && (rows.get(t.name)?.size ?? 0) >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}. Remove some first.`);
+        rows.get(t.name)?.set(r.id, r);
+        store?.put(t.name, r);
+        tell(t.name);
+      };
+      /** An example the person's own record points at becomes theirs, or the link would lead nowhere. */
+      const keepLinked = (t: TableSpec, fields: Record<string, unknown>) => {
+        for (const f of t.fields) {
+          const linked = f.type === "link" ? examples.get(f.table ?? "")?.get(String(fields[f.name])) : undefined;
+          const to = cfg.tables.find((o) => o.name === f.table);
+          if (!linked || !to || rows.get(to.name)?.has(linked.id)) continue;
+          const { demo: _demo, ...own } = linked;
+          keepLinked(to, own);
+          save(to, own as AppRecord);
+        }
+      };
+
+      const apis = new Map<string, unknown>();
+      const api = (t: TableSpec) =>
+        Object.freeze({
+          all: () => all(t.name),
+          get: (id: unknown) => {
+            const r = live(t.name).get(String(id));
+            return r ? copy(r) : null;
+          },
+          add: (input: unknown) => {
+            const fields = tools.make(cfg.tables, t, input, null, rowsOf);
+            if (!real) {
+              keepLinked(t, fields);
+              settle();
+              tellAll();
+            }
+            const now = Date.now();
+            const last = Array.from(rows.get(t.name)?.values() ?? []).reduce((n, r) => Math.max(n, r.createdAt), 0);
+            // Records made in the same moment keep the order they were made in.
+            const r = { ...fields, id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
+            save(t, r);
+            return copy(r);
+          },
+          update: (id: unknown, patch: unknown) => {
+            const from = live(t.name).get(String(id));
+            if (!from) throw new Error(`This ${t.one} is not there any more.`);
+            const r = { ...from, ...tools.make(cfg.tables, t, patch, from, rowsOf), updatedAt: Date.now() } as AppRecord;
+            // An example is tried out in place and stays an example: nothing about it is saved.
+            if (real) save(t, r);
+            else {
+              examples.get(t.name)?.set(r.id, r);
+              tell(t.name);
+            }
+            return copy(r);
+          },
+          remove: (id: unknown) => {
+            const r = live(t.name).get(String(id));
+            if (!r) return null;
+            live(t.name).delete(r.id);
+            if (real) store?.drop(t.name, r.id);
+            tell(t.name);
+            return copy(r);
+          },
+          /** Puts back what `remove` returned: the Undo of a removal. */
+          restore: (record: unknown) => {
+            const r = tools.read(t, record);
+            if (!r) throw new Error(`Give the ${t.one} that remove() returned.`);
+            // One of the person's own (a scheduled job made it, jobs.ts) ends the examples, as add() does.
+            if (!real && r.demo !== true) {
+              settle();
+              tellAll();
+            }
+            if (real) save(t, r);
+            else {
+              examples.get(t.name)?.set(r.id, r);
+              tell(t.name);
+            }
+            return copy(r);
+          },
+          onChange: (fn: unknown) => {
+            if (typeof fn !== "function") return () => undefined;
+            const set = listeners.get(t.name);
+            set?.add(fn as (records: AppRecord[]) => void);
+            return () => void set?.delete(fn as (records: AppRecord[]) => void);
+          },
+          /** Shows these until the person has a record of their own. Never saved, and never seen outside the page. */
+          examples: (list: unknown) => {
+            if (real || !Array.isArray(list)) return;
+            const into = examples.get(t.name) as Map<string, AppRecord>;
+            const now = Date.now();
+            list.slice(0, 50).forEach((given, i) => {
+              const fields = tools.make(cfg.tables, t, given, null, rowsOf);
+              const own = given && typeof given === "object" ? (given as { id?: unknown }).id : undefined;
+              const id = typeof own === "string" && own ? own : tools.id();
+              into.set(id, { ...fields, id, demo: true, createdAt: now - 60_000 + i, updatedAt: now } as AppRecord);
+            });
+            tell(t.name);
+          },
+        });
+
+      // Changes made elsewhere: the Agent, another app, or this app open in a second pane.
+      store?.watch((name, id, saved) => {
+        if (!name || !id) {
+          void load().then(() => {
+            if (any()) settle();
+            tellAll();
+          }, () => undefined);
+          return;
+        }
+        const t = byName(name);
+        const own = t && rows.get(t.name);
+        if (!t || !own) return;
+        const next = saved === null || saved === undefined ? null : tools.read(t, saved);
+        const now = own.get(id);
+        if (next ? now && JSON.stringify(now) === JSON.stringify(next) : !now) return;
+        if (next) own.set(id, next);
+        else own.delete(id);
+        if (next && !real) {
+          settle();
+          tellAll();
+        }
+        tell(t.name);
+      });
+
+      return {
+        table: (name: unknown) => {
+          const t = byName(String(name));
+          if (!t) throw new Error(`This app has no table called "${String(name)}".`);
+          if (!apis.has(t.name)) apis.set(t.name, api(t));
+          return apis.get(t.name);
+        },
+      };
+    },
+    async (host) => {
+      store = makeStore(host, cfg.prefix, trouble);
+      const leave = () => void store?.flush();
+      win.addEventListener("pagehide", leave);
+      win.document.addEventListener("visibilitychange", () => {
+        if (win.document.visibilityState === "hidden") leave();
+      });
+      try {
+        await load();
+      } catch (err) {
+        trouble(`Could not load saved data: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    async () => store?.flush(),
+  );
+}
+
+// ---- the manifest ------------------------------------------------------------------------------------
+
+const VERBS = ["list", "add", "update", "remove"] as const;
+/** The ids of one table's actions, under the app's own namespace (surfaces.ts `surfaceActionIds`). */
+export function recordActionIds(ns: string, table: string): Record<(typeof VERBS)[number], string> {
+  return { list: `${ns}.${table}.list.v1`, add: `${ns}.${table}.add.v1`, update: `${ns}.${table}.update.v1`, remove: `${ns}.${table}.remove.v1` };
+}
+
+const an = (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`);
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** One field as an input the Agent fills in. */
+function fieldSchema(tables: readonly TableSpec[], f: TableField): Record<string, unknown> {
+  const description = capital(words(f.name));
+  switch (f.type) {
+    case "number":
+      return { type: "number", description };
+    case "yesno":
+      return { type: "boolean", description };
+    case "choice":
+      return { type: "string", enum: [...(f.options ?? [])], description };
+    case "list":
+      return { type: "array", items: { type: "string", maxLength: RECORD_LIMITS.text }, maxItems: RECORD_LIMITS.list, description };
+    case "date":
+      return { type: "string", description: `${description}: a date, YYYY-MM-DD` };
+    case "datetime":
+      return { type: "string", description: `${description}: local date and time, YYYY-MM-DDTHH:MM` };
+    case "link": {
+      const to = tables.find((t) => t.name === f.table);
+      return { type: "string", maxLength: 200, description: `${description}: the id or the exact name of ${an(to?.one ?? "record")}` };
+    }
+    case "long":
+      return { type: "string", maxLength: RECORD_LIMITS.long, description };
+    default:
+      return { type: "string", maxLength: RECORD_LIMITS.text, description: f.type === "text" ? description : `${description}: ${f.type === "email" ? "an email address" : "a web address"}` };
+  }
+}
+
+/** One record as the actions answer with it. A link comes with the name of what it links to. */
+function recordSchema(t: TableSpec): Record<string, unknown> {
+  const properties: Record<string, unknown> = { id: { type: "string" } };
+  for (const f of t.fields) {
+    properties[f.name] = f.type === "number" ? { type: ["number", "null"] } : f.type === "yesno" ? { type: "boolean" } : f.type === "list" ? { type: "array", items: { type: "string" } } : f.type === "link" || f.type === "date" || f.type === "datetime" ? { type: ["string", "null"] } : { type: "string" };
+    if (f.type === "link") properties[`${f.name}Name`] = { type: "string" };
+  }
+  return { type: "object", properties };
+}
+
+/** The filters a list takes: words, then what each kind of field can be narrowed by. */
+function listInput(tables: readonly TableSpec[], t: TableSpec): Record<string, unknown> {
+  const properties: Record<string, unknown> = { find: { type: "string", maxLength: 200, description: `Words to look for in any field` } };
+  for (const f of t.fields) {
+    const name = capital(words(f.name));
+    if (f.type === "choice" || f.type === "yesno" || f.type === "link") properties[f.name] = fieldSchema(tables, f);
+    if (f.type === "date" || f.type === "datetime") {
+      properties[`${f.name}From`] = { type: "string", description: `${name}: only on or after this date, YYYY-MM-DD` };
+      properties[`${f.name}To`] = { type: "string", description: `${name}: only on or before this date, YYYY-MM-DD` };
+    }
+    if (f.type === "number") {
+      properties[`${f.name}Min`] = { type: "number", description: `${name}: at least this` };
+      properties[`${f.name}Max`] = { type: "number", description: `${name}: at most this` };
+    }
+  }
+  properties.id = { type: "string", maxLength: 200, description: `Only this ${t.one}, with its full text` };
+  properties.sort = { type: "string", enum: [...t.fields.filter((f) => f.type !== "list").map((f) => f.name), "createdAt", "updatedAt"], description: "What to sort by. Without it: oldest first" };
+  properties.descending = { type: "boolean", description: "Largest or latest first" };
+  properties.limit = { type: "integer", minimum: 1, maximum: RECORD_LIMITS.pageMax, description: `How many to return. Without it: ${RECORD_LIMITS.page}` };
+  properties.skip = { type: "integer", minimum: 0, description: "How many to pass over, to read the next page" };
+  return { type: "object", properties, additionalProperties: false };
+}
+
+/** The actions the tables of an app add to its manifest: `ActionDef` in crates/mini-contract/src/lib.rs. */
+export function recordManifestActions(ns: string, app: string, tables: readonly TableSpec[]): Record<string, unknown>[] {
+  return tables.flatMap((t) => {
+    const ids = recordActionIds(ns, t.name);
+    const fields = Object.fromEntries(t.fields.map((f) => [f.name, fieldSchema(tables, f)]));
+    const required = t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno").map((f) => f.name);
+    const which = { type: "string", minLength: 1, maxLength: 200, description: `The ${t.one}: its id from ${ids.list}, or its exact ${words(t.title)} when only one has it` };
+    const record = recordSchema(t);
+    return [
+      {
+        id: ids.list,
+        title: `List ${t.many} in ${app}`,
+        description: `The ${t.many} kept in ${app}, with ${t.fields.map((f) => words(f.name)).join(", ")}. Narrow them with the filters; "total" says how many match.`,
+        input: listInput(tables, t),
+        output: { type: "object", properties: { items: { type: "array", items: record }, total: { type: "integer" } } },
+        sideEffect: "none",
+        handler: "worker",
+      },
+      {
+        id: ids.add,
+        title: `Add ${an(t.one)} to ${app}`,
+        description: `Keeps a new ${t.one} in ${app}. It shows there at once.`,
+        input: { type: "object", properties: fields, ...(required.length ? { required } : {}), additionalProperties: false },
+        output: { type: "object", properties: { item: record } },
+        // It writes to the app's own storage: the person is not asked for their own call, an agent is (developer/actions-and-agents.md).
+        sideEffect: "local",
+        handler: "worker",
+      },
+      {
+        id: ids.update,
+        title: `Change ${an(t.one)} in ${app}`,
+        description: `Changes the fields given and leaves the rest of the ${t.one} as it is.`,
+        input: { type: "object", properties: { id: which, ...fields }, required: ["id"], additionalProperties: false },
+        output: { type: "object", properties: { item: record } },
+        sideEffect: "local",
+        handler: "worker",
+      },
+      {
+        id: ids.remove,
+        title: `Remove ${an(t.one)} from ${app}`,
+        description: `Deletes one ${t.one} from ${app}. The answer holds what was removed.`,
+        input: { type: "object", properties: { id: which }, required: ["id"], additionalProperties: false },
+        output: { type: "object", properties: { removed: record } },
+        sideEffect: "destructive",
+        handler: "worker",
+      },
+    ];
+  });
+}
+
+/** What the tables mean for the person, in one or two plain sentences (surfaces.ts `surfaceNotes`). */
+export function recordNotes(tables: readonly TableSpec[]): string[] {
+  if (tables.length === 0) return [];
+  const names = tables.map((t) => t.many);
+  const list = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return [`The Agent and your other apps can look up its ${list}. The Agent can also add, change and remove them, and asks you first.`];
+}
+
+// ---- the worker --------------------------------------------------------------------------------------
+
+export interface RecordWorkerConfig {
+  tables: TableSpec[];
+  ids: Record<string, Record<(typeof VERBS)[number], string>>;
+  prefix: string;
+  rows: number;
+  page: number;
+  pageMax: number;
+  preview: number;
+}
+
+export function recordWorkerConfig(ns: string, tables: readonly TableSpec[]): RecordWorkerConfig {
+  return {
+    tables: [...tables],
+    ids: Object.fromEntries(tables.map((t) => [t.name, recordActionIds(ns, t.name)])),
+    prefix: RECORD_PREFIX,
+    rows: RECORD_LIMITS.rows,
+    page: RECORD_LIMITS.page,
+    pageMax: RECORD_LIMITS.pageMax,
+    preview: RECORD_LIMITS.preview,
+  };
+}
+
+interface WorkerCtx {
+  cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
+}
+type Handler = (input: unknown, ctx: WorkerCtx) => Promise<unknown>;
+
+/** The worker's side of the tables: list, add, update and remove over the same keys the page uses. Serialised into worker.js. */
+export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore): Record<string, Handler> {
+  const table: Record<string, Handler> = {};
+  /** Every table's records, read once per call and only when needed. */
+  const reader = (ctx: WorkerCtx) => {
+    const store = makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, () => undefined);
+    const seen = new Map<string, AppRecord[]>();
+    return async (name: string): Promise<AppRecord[]> => {
+      const had = seen.get(name);
+      if (had) return had;
+      const t = cfg.tables.find((o) => o.name === name);
+      const out: AppRecord[] = [];
+      for (const saved of t ? await store.load(name) : []) {
+        const r = t ? tools.read(t, saved) : null;
+        if (r) out.push(r);
+      }
+      seen.set(name, out.sort(tools.order));
+      return out;
+    };
+  };
+  for (const t of cfg.tables) {
+    const ids = cfg.ids[t.name];
+    if (!ids) continue;
+    const linkedTo = Array.from(new Set(t.fields.filter((f) => f.type === "link").map((f) => String(f.table))));
+    const key = (id: string) => `${cfg.prefix}${t.name}:${id}`;
+    const given = (input: unknown) => (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+    /** The tables `t` links to, for names and for checking a link. */
+    const links = async (rows: (name: string) => Promise<AppRecord[]>) => {
+      const map = new Map<string, AppRecord[]>();
+      for (const name of linkedTo) map.set(name, await rows(name));
+      return map;
+    };
+    const show = (r: AppRecord, linked: Map<string, AppRecord[]>, whole: boolean) => {
+      const out: Record<string, unknown> = { id: r.id };
+      for (const f of t.fields) {
+        const v = r[f.name];
+        out[f.name] = !whole && f.type === "long" && typeof v === "string" && v.length > cfg.preview ? `${v.slice(0, cfg.preview)}…` : v;
+        if (f.type !== "link") continue;
+        const to = cfg.tables.find((o) => o.name === f.table);
+        const target = v ? linked.get(String(f.table))?.find((o) => o.id === v) : undefined;
+        out[`${f.name}Name`] = to && target ? tools.title(to, target) : "";
+      }
+      return out;
+    };
+
+    table[ids.list] = async (input, ctx) => {
+      const q = given(input);
+      const rows = reader(ctx);
+      const linked = await links(rows);
+      const own = await rows(t.name);
+      const rowsOf = (name: string) => linked.get(name) ?? [];
+      if (q.id !== undefined && q.id !== "") return { items: [show(tools.pick(t, own, q.id), linked, true)], total: 1 };
+      const find = tools.text(q.find ?? "", 200, false).toLowerCase().split(" ").filter(Boolean);
+      const tests: Array<(r: AppRecord) => boolean> = [];
+      for (const f of t.fields) {
+        const v = q[f.name];
+        if ((f.type === "choice" || f.type === "yesno" || f.type === "link") && v !== undefined && v !== null && v !== "") {
+          const want = tools.value(cfg.tables, f, v, rowsOf);
+          tests.push((r) => r[f.name] === want);
+        }
+        const from = q[`${f.name}From`];
+        const to = q[`${f.name}To`];
+        if (f.type === "date" || f.type === "datetime") {
+          const day = (d: unknown) => tools.value(cfg.tables, { name: f.name, type: "date", required: false }, d, rowsOf) as string;
+          if (from) { const d = day(from); tests.push((r) => typeof r[f.name] === "string" && (r[f.name] as string).slice(0, 10) >= d); }
+          if (to) { const d = day(to); tests.push((r) => typeof r[f.name] === "string" && (r[f.name] as string).slice(0, 10) <= d); }
+        }
+        const min = q[`${f.name}Min`];
+        const max = q[`${f.name}Max`];
+        if (f.type === "number") {
+          if (typeof min === "number") tests.push((r) => typeof r[f.name] === "number" && (r[f.name] as number) >= min);
+          if (typeof max === "number") tests.push((r) => typeof r[f.name] === "number" && (r[f.name] as number) <= max);
+        }
+      }
+      let out = own.filter((r) => tests.every((test) => test(r)));
+      if (find.length > 0)
+        out = out.filter((r) => {
+          const said = Object.values(show(r, linked, true)).map((v) => (Array.isArray(v) ? v.join(" ") : String(v ?? ""))).join(" ").toLowerCase();
+          return find.every((w) => said.includes(w));
+        });
+      const by = typeof q.sort === "string" && (q.sort === "createdAt" || q.sort === "updatedAt" || t.fields.some((f) => f.name === q.sort)) ? q.sort : "";
+      const field = t.fields.find((f) => f.name === by);
+      if (by)
+        out = out
+          .map((r) => ({ r, k: field?.type === "choice" ? (field.options ?? []).indexOf(String(r[by])) : field?.type === "link" ? String(show(r, linked, true)[`${by}Name`] ?? "").toLowerCase() : typeof r[by] === "string" ? (r[by] as string).toLowerCase() : r[by] }))
+          // Records without a value come last either way.
+          .sort((a, b) => {
+            const none = (k: unknown) => k === null || k === undefined || k === "";
+            if (none(a.k) || none(b.k)) return Number(none(a.k)) - Number(none(b.k));
+            const n = (a.k as number) < (b.k as number) ? -1 : (a.k as number) > (b.k as number) ? 1 : 0;
+            return q.descending === true ? -n : n;
+          })
+          .map((x) => x.r);
+      else if (q.descending === true) out = out.slice().reverse();
+      const count = (v: unknown, or: number, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), max) : or);
+      const skip = count(q.skip, 0, cfg.rows);
+      const limit = Math.max(1, count(q.limit, cfg.page, cfg.pageMax));
+      return { items: out.slice(skip, skip + limit).map((r) => show(r, linked, false)), total: out.length };
+    };
+
+    /** An input field this table does not have is said, not dropped: the caller may think it was kept. */
+    const known = (input: Record<string, unknown>, more: string[]) => {
+      const extra = Object.keys(input).filter((k) => !more.includes(k) && !t.fields.some((f) => f.name === k));
+      if (extra.length > 0) throw new Error(`There is no "${tools.text(extra[0], 40, false)}" on the ${t.many}. A field is one of ${tools.or(t.fields.map((f) => f.name))}.`);
+    };
+
+    table[ids.add] = async (input, ctx) => {
+      const q = given(input);
+      known(q, []);
+      const linked = await links(reader(ctx));
+      const fields = tools.make(cfg.tables, t, q, null, (name) => linked.get(name) ?? []);
+      const res = (await ctx.cap("storage.kv", "list", { prefix: key("") })) as { keys?: unknown } | null;
+      if (Array.isArray(res?.keys) && res.keys.length >= cfg.rows) throw new Error(`This app can keep ${cfg.rows} ${t.many}. Remove some first.`);
+      const now = Date.now();
+      const r = { ...fields, id: tools.id(), createdAt: now, updatedAt: now } as AppRecord;
+      await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
+      return { item: show(r, linked, true) };
+    };
+
+    table[ids.update] = async (input, ctx) => {
+      const q = given(input);
+      known(q, ["id"]);
+      if (Object.keys(q).filter((k) => k !== "id" && q[k] !== undefined).length === 0) throw new Error(`Say what to change on the ${t.one}.`);
+      const rows = reader(ctx);
+      const linked = await links(rows);
+      const from = tools.pick(t, await rows(t.name), q.id);
+      const { id: _id, ...patch } = q;
+      const r = { ...from, ...tools.make(cfg.tables, t, patch, from, (name) => linked.get(name) ?? []), updatedAt: Date.now() } as AppRecord;
+      await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
+      return { item: show(r, linked, true) };
+    };
+
+    table[ids.remove] = async (input, ctx) => {
+      const rows = reader(ctx);
+      const linked = await links(rows);
+      const r = tools.pick(t, await rows(t.name), given(input).id);
+      await ctx.cap("storage.kv", "delete", { key: key(r.id) });
+      return { removed: show(r, linked, true) };
+    };
+  }
+  return table;
+}
