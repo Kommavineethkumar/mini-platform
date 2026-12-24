@@ -174,7 +174,7 @@ async function readStored(): Promise<MenubarPrefs> {
 }
 const show = (next: MenubarPrefs): void => { if (JSON.stringify(next) !== JSON.stringify(menubarPrefs.peek())) menubarPrefs.value = next; };
 async function load(): Promise<void> {
-  if (pending) return; // the last save says when it is done, and this is asked again
+  if (pending) return; // what is being saved is newer than any answer
   const mine = ++generation;
   try {
     const next = await readStored();

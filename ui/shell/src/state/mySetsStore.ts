@@ -4,7 +4,7 @@
 import { effect, signal, untracked } from "@preact/signals";
 import { lockedNow, presenting } from "./audience";
 import {
-  follows, freeSetName, keepSet, keptAs, placeProject, putBackSet, removeSet, renameSet, setProject, setsFull, setWhen, showingSet, switchSet, turnWidgets, undoSwitch, updateSet, whenWords,
+  freeSetName, keepSet, keptAs, placeProject, putBackSet, removeSet, renameSet, setProject, setsFull, setWhen, showingSet, switchSet, turnWidgets, undoSwitch, updateSet, whenWords,
   MY_SET_MIN_WIDGETS, MY_SETS_MAX, type MySet, type MySets, type SetWhen, type Shown,
 } from "./mySets";
 import { placeName, placeNow } from "./projectsStore";

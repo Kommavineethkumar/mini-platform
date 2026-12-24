@@ -13,8 +13,6 @@ import { actsInPlace, searchScore, searchWords } from "./widgetsFind";
 export const SIDEBAR_WIDGETS_KEY = "sidebar.widgets";
 /** At most this many widgets in the sidebar: it is a small column. */
 export const SIDEBAR_WIDGETS_MAX = 6;
-/** The sidebar draws widgets at these sizes only: a compact one and a taller one. */
-export const SIDEBAR_SIZES: WidgetSize[] = ["s", "m"];
 
 export type Availability = "installed" | "disabled" | "catalog";
 

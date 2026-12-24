@@ -2,7 +2,7 @@
 // A card shows the widget's `preview` (static sample data, never fetched) and the places it can go. Adding a widget of an app that
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
 import type { ComponentChildren } from "preact";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Icon, MenuItem, Pill, Popover, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
@@ -11,9 +11,9 @@ import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromSidebar, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { canChoose, choiceAsk } from "../../state/widgetOptions";
-import { hasMenubarWidget, menubarChoices, menubarWidgetsFull } from "../../state/menubarPrefs";
+import { hasMenubarWidget, menubarChoices, menubarWidgetsFull, wireMenubarPrefs } from "../../state/menubarPrefs";
 import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
-import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
+import { galleryWidgets, prerequisite, targetsFor, widgetsOfApp, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
 import { inPlaceLine } from "../../state/widgetsFind";
 import { useContexts } from "../common/data";
 import { useLoad } from "../common/hooks";
@@ -33,6 +33,7 @@ async function riverOn(): Promise<boolean> {
 /** Everything the gallery can offer in this context: installed apps' widgets, switched-off apps' and the Library's. */
 export function useGallery() {
   const tree = useContexts();
+  useEffect(wireMenubarPrefs, []); // "Add to menu bar" knows what is there and adds to it, in a browser and on an app's own page too
   const data = useLoad(async () => {
     const [listed, catalog, river] = await Promise.all([api.widgets().catch(() => []), api.catalog().catch(() => [] as CatalogEntry[]), riverOn()]);
     return { listed, catalog, river };
@@ -210,7 +211,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty, quiet, leve
 /** The Widgets part of an app's Library page: its widgets with previews and the add buttons. Draws nothing when the app has none. */
 export function AppWidgets({ appId, tree }: { appId: string; tree: ContextsTree | undefined }) {
   const g = useGallery();
-  const mine = g.widgets.filter((w) => w.appId === appId);
+  const mine = widgetsOfApp(g.widgets, appId);
   if (!mine.length) return null;
   return <GalleryGrid quiet level="h4" widgets={mine} tree={tree} toast={shellToast} onPlaced={() => void g.reload()} />;
 }

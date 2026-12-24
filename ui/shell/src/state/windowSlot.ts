@@ -22,7 +22,6 @@ function take(locks: LockManager, n: number): Promise<string> {
 export function windowSlot(): string | Promise<string> {
   if (slot !== undefined) return slot;
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks as LockManager | undefined;
-  if (!locks) return (slot = "");
-  slot = take(locks, 1).catch(() => "").then((s) => (slot = s));
+  slot = locks ? take(locks, 1).catch(() => "").then((s) => { slot = s; return s; }) : "";
   return slot;
 }
