@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.15.2",
+  "version": "0.16.1",
   "publisher": {"id": "mini", "name": "Mini"},
   "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on, say in a line how it went or find a time to do it together.",
   "audience": "person",
@@ -15,7 +15,7 @@
     {"id": "storage.kv", "reason": "Keep your habits and what you ticked on this device"},
     {"id": "schedule", "reason": "Tell you in the evening when a habit is still left"},
     {"id": "notify", "reason": "Show the evening reminder"},
-    {"id": "actions.invoke", "reason": "See how much you reviewed in Flashcards and which blocks you finished in Focus, for a habit you let tick itself", "actions": ["flashcards.answered.v1", "focus.digest.list.v1"]}
+    {"id": "actions.invoke", "reason": "See how much you reviewed in Flashcards and which blocks you finished in Focus, for a habit you let tick itself. Add a time to do a habit together to your Schedule when you ask for it", "actions": ["flashcards.answered.v1", "focus.digest.list.v1", "schedule.event.create.v1"]}
   ],
   "actions": [
     {

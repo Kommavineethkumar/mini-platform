@@ -61,6 +61,8 @@ export const clipboardHeld = signal(0);
 /** The history the palette lists: only once the choice is read and on. */
 export const shownClipboard = computed<ClipboardEntry[]>(() => (clipboardKeep.value?.keep ? clipboardHistory.value : []));
 export const systemApps = signal<SystemApp[]>([]);
+/** The picture of each installed application by its path, as they arrive after the list; `null` for one that has none. */
+export const systemAppIcons = signal<Readonly<Record<string, string | null>>>({});
 export const paletteSession = signal<{ shown: boolean; locked: boolean; seq: number }>({
   shown: true,
   locked: false,
@@ -184,6 +186,16 @@ export function receiveSystemApps(raw: unknown): boolean {
   const list = parseSystemApps(raw);
   if (!list) return false;
   systemApps.value = list;
+  // The list shows at once; the pictures follow. Kept for as long as this window lives, so only a list with an app that is new here asks.
+  if (list.some((a) => !(a.path in systemAppIcons.peek()))) postDesktop({ type: "system.appIcons" });
+  return true;
+}
+
+/** Some of the pictures asked for: only ones that are in the message itself, never an address to load. */
+export function receiveSystemAppIcons(raw: unknown): boolean {
+  if (!isObj(raw)) return false;
+  const came = Object.entries(raw).map(([path, icon]) => [path, typeof icon === "string" && /^data:image\/(png|svg\+xml);base64,/.test(icon) ? icon : null] as const);
+  systemAppIcons.value = { ...systemAppIcons.peek(), ...Object.fromEntries(came) };
   return true;
 }
 

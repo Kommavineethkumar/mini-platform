@@ -30,6 +30,8 @@ A note keeps a source as readable Markdown and nothing else, so its text is all 
   beside it is the title of a file picked from the computer, which has no path, so it is not a source. A PDF that came from the web
   has its address before the file, `> — Source: Title · https://… · papers/a.pdf, page 3 · via Reader`: still one source, the file,
   and "Kept about this" for that page finds the note too;
+* `> — Source: march.pdf · Bills/march.pdf, page 2 · via Files`, for any file of the workspace: a PDF opens in the Reader, another file
+  in Files. The agent writes these when it sums up a folder ([folder-facts.md](folder-facts.md));
 * `> [Title · site](https://…)` as the last line of a quote, after an empty quoted line (a quote taken from the pane beside it);
 * `## Title` with the page's address under it, for the highlights the Browser gathers from several pages. Highlights carry their
   colour mark, which is taken off the words that are looked for.

@@ -1002,6 +1002,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-offer-rows > div { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); }
 .ag-offer-rows dt { flex: none; color: var(--muted); }
 .ag-offer-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ag-offer-steps { display: grid; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.ag-offer-steps li { overflow-wrap: anywhere; }
 .ag-offer-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 /* What is coming up (ComingUpCard.tsx): the days of a week as rows that open in their apps. */
 .ag-coming ul { list-style: none; margin: 0; padding: 0; }
