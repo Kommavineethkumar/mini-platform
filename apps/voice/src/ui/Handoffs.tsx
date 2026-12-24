@@ -253,7 +253,7 @@ function Question({ h, team, canWrite, answers, addLate, act, note, point, reads
       {editing ? (
         <form class="ho-form" onSubmit={(e) => e.preventDefault()} onKeyDown={keys}>
           <SpeakBox label={`Your answer to “${q.text}”`} focus={bySpeech ? "speak" : true} value={text} max={ANSWER_MOST} speech={speech} disabled={busy} onStart={onSpeak} onBusy={setSpeaking} onLeft={() => (letGo.current ? null : addLate(place, mine?.text ?? ""))} onText={write} />
-          <p class="sub">Everyone in {team.name} can read it. Only the words go, never a recording.</p>
+          <p class="sub">Everyone in {team.name} can read it. They get only the words, never a recording.</p>
           <div class="btns"><Button size="sm" kind={text.trim() ? "primary" : ""} disabled={!text.trim() || busy || speaking} busy={busy} onClick={() => void save()}>Share answer</Button><Button size="sm" kind="ghost" onClick={() => { letGo.current = true; answers.delete(place); onEdit(false); }}>Cancel</Button></div>
         </form>
       ) : canWrite && (!mine || h.mine) && (

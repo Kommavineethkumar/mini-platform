@@ -132,7 +132,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   theReader.current = reader;
   /** Something kept while listening led back to a text that is gone. */
   const [lost, setLost] = useState<Listen | null>(null);
-  const handoffs = useHandoffs(), messages = useSaid(v, host, reader, handoffs);
+  const handoffs = useHandoffs(), messages = useSaid(v, host, cfg, reader, handoffs);
   const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
