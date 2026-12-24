@@ -31,6 +31,7 @@ const loadLook = () => import("./LookDialog");
 const loadWrapUp = () => import("./WrapUpCard");
 const loadTeam = () => import("./TeamToday");
 const loadTeamLinks = () => import("./TeamLinksEditor");
+const loadSince = () => import("./Since");
 const loadNotices = () => import("./Notices");
 const loadNotice = () => import("./NoticeDialog");
 const loadQuestions = () => import("./Questions");
@@ -40,6 +41,7 @@ const loadDate = () => import("./DateDialog");
 const loadGoals = () => import("./Goals");
 const loadGoal = () => import("./GoalPanel");
 const loadGoalEdit = () => import("./GoalDialog");
+const loadDuty = () => import("./DutyDialog");
 const loadParts = () => import("./DayPartsLine");
 
 /** Beside the grid the catalog takes nothing from it. In a narrow pane it stands above it (styles.css, 700px) and would push the widgets a person came to change out of sight. */
@@ -158,6 +160,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
   const teamLinksMod = useLazy(loadTeamLinks, m?.t === "team-links");
   const noticesOn = noticesHere(store);
+  const sinceMod = useLazy(loadSince, noticesOn);
   const noticesMod = useLazy(loadNotices, noticesOn);
   const noticeMod = useLazy(loadNotice, m?.t === "notice" && noticesOn);
   const questionsMod = useLazy(loadQuestions, noticesOn);
@@ -165,6 +168,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const dateMod = useLazy(loadDate, m?.t === "date" && noticesOn);
   const goalMod = useLazy(loadGoal, m?.t === "goal" && noticesOn);
   const goalEditMod = useLazy(loadGoalEdit, m?.t === "goal-edit" && noticesOn);
+  const dutyMod = useLazy(loadDuty, m?.t === "duty" && noticesOn);
   // A teammate's key for one of the goals: it opens once this Dashboard is there.
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => { try { return mini.shared?.onOpen?.(setAsked); } catch { return undefined; } }, []);
@@ -221,6 +225,10 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const datesMod = useLazy(loadDates, datesShown);
   const goalsShown = noticesOn && store.goalsHidden.value === false && store.setup.value !== null && !teamWaits;
   const goalsMod = useLazy(loadGoals, goalsShown);
+  // Since you last looked tells of the parts that are on this Dashboard: false is one the person has off, undefined one that still waits.
+  const onIt = (off: boolean | null, shown: boolean) => (off === true ? false : shown || undefined);
+  const linksOn = !!doc?.items.some((i) => i.ref.t === "builtin" && i.ref.id === "team-links");
+  const here = { notices: true, questions: true, dates: onIt(store.datesHidden.value, datesShown), goals: onIt(store.goalsHidden.value, goalsShown), duties: onIt(store.fixed.value || store.teamHidden.value, teamShown && !teamWaits), links: linksOn || (store.dayParts.on ? undefined : false) };
   // A dashboard for each part of the day (Labs): the line under the tiles, and the clock behind it (so it stays while editing).
   const partsOn = Boolean(doc && store.dayParts.on);
   const partsMod = useLazy(loadParts, partsOn);
@@ -231,7 +239,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const embedded = inShell();
   const [scrolled, setScrolled] = useState(false);
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
-    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : store.editing.value ? "Editing" : "Overview";
+    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : m?.t === "goal" || m?.t === "goal-edit" ? "Team goals" : m?.t === "duty" ? "Duties" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
 
   return (
@@ -242,6 +250,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {showCatalog && catalogMod && <catalogMod.Catalog />}
         <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard" onScroll={(e) => setScrolled((e.currentTarget as HTMLElement).scrollTop > 2)}>
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
+          {noticesOn && sinceMod && <sinceMod.SinceTop store={store} here={here} />}
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
           {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}
           {doc && <PulseStrip store={store} />}
@@ -287,6 +296,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {m?.t === "date" && noticesOn && dateMod && <dateMod.DateDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "goal" && noticesOn && goalMod && <goalMod.GoalPanel key={m.key} id={m.key} />}
         {m?.t === "goal-edit" && noticesOn && goalEditMod && <goalEditMod.GoalDialog key={m.key ?? "new"} id={m.key} />}
+        {m?.t === "duty" && noticesOn && dutyMod && <dutyMod.DutyDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} add={m.add} />}
       </div>
     </StoreCtx.Provider>
