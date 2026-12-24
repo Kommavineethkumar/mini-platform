@@ -18,9 +18,9 @@ import { focusDimActive } from "./focusDimSignals";
 import { idleAway } from "./glanceSafeStore";
 import { labCairn, labDeskHour, labFocusDim, labGlance, labMise, labNextThing } from "./labs";
 import { columnSlots, columns, dockOf, type ViewItem } from "./layout";
-import { SCHEDULE_APP, type MiseEvent } from "./mise";
-import { miseEvents, miseTop } from "./miseStore";
-import { nextClock, nextEvents, theNextThing } from "./nextThingStore";
+import { SCHEDULE_APP, nameableEvents, type MiseEvent } from "./mise";
+import { miseEvents, miseTop, personalWorkspace } from "./miseStore";
+import { nextClock, nextEvents, shownNextThing } from "./nextThingStore";
 import { rimPanes } from "./rimStore";
 import { activeSeason } from "./seasonsStore";
 import { appById, focusView, layout, openCore, openView, toast } from "./store";
@@ -112,15 +112,17 @@ export const deskScene = computed<DeskScene | null>(() => {
   const phase = deskPhase(minute);
   const hidden = lockedNow.value || audienceContext.value.presenting;
   void appById.value; // app names on the lit pane
+  const offer = miseTop.value?.source;
   const objects = hidden ? [] : deskObjects({
     now,
     // When Mise en place has a desk to offer, its card stands alone, as The next thing's card does.
-    next: miseTop.value ? null : theNextThing.value,
-    events: nextEvents.value,
+    next: shownNextThing.value,
+    offered: offer?.kind === "event" ? offer.eventId : null,
+    events: nameableEvents(nextEvents.value, personalWorkspace.value),
     stones: deskStones(),
     season: activeSeason.value?.name ?? null,
     rims: litPanes(),
-    due: dueSource(),
+    due: nameableEvents(dueSource(), personalWorkspace.value),
     rest: deskBreak.value,
     time: clock,
   });
