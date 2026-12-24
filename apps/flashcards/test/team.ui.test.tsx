@@ -18,11 +18,12 @@ vi.mock("@mini/sdk", async (orig) => {
   return { ...(await orig<object>()), mini: {
     call: across, request: async () => h.apps, typed: () => ({ call }), on, settings: {}, get context() { return { workspace: h.workspace }; }, get collab() { return h.collab; },
     onViewParams: (fn: (params: object) => void) => { h.hand = fn; return () => {}; }, intents: { send: async (o: unknown) => { h.sent.push(o); return { ok: true, status: "opened" }; } }, updateSettings: async () => ({}), ui: { setTitle: () => {} },
-    shared: { show: (item: unknown) => { h.shown = item; }, onOpen: (fn: (key: string) => unknown) => { h.open = fn; return () => {}; }, onInfo: (fn: (info: { available: boolean }) => void) => { fn({ available: true }); return () => {}; }, discuss: () => { h.discussed += 1; }, did: (words: string, item: unknown) => { h.did.push({ words, item }); } },
+    shared: { show: (item: unknown) => { h.shown = item; }, onOpen: (fn: (key: string) => unknown) => { h.open = fn; return () => {}; }, onInfo: (fn: (info: { available: boolean }) => void) => { fn({ available: true }); return () => {}; }, discuss: () => { h.discussed += 1; }, did: (words: string, item: unknown) => { h.did.push({ words, item }); }, gone: (item: string) => { h.did.push({ words: "gone", item }); } },
   } };
 });
 import { App } from "../src/App";
 import { dayOf } from "../src/days";
+import { ownKey, roundKey } from "../src/round";
 import { saying } from "../src/team";
 import { team } from "./teamRoom";
 
@@ -110,11 +111,16 @@ describe("sharing a deck", () => {
   });
   it("can be stopped by who shared it: the list loses it first, and the cards stay the person's", async () => {
     await add("Spanish", ["uno"]); await open(); await press("Spanish"); await press("More"); await press("Share with Studio"); await inDialog("Share deck"); await heard();
-    const room = `deck-${mineIs()}`, before = team.state.writes.length;
+    const deck = mineIs(), room = `deck-${deck}`, round = `round-${deck}`;
+    // A round somebody closed Mini on.
+    await change(() => team.put(round, "q:0", { tag: "stopped01", card: "card00", front: "uno", choices: ["one", "two"], right: 0 }));
+    const before = team.state.writes.length;
     await press("More"); expect(has("Keep my own copy")).toBe(false); await press("Stop sharing");
-    expect(text()).toContain("Everyone who added it keeps the copy they have"); await inDialog("Stop sharing"); await heard();
+    expect(text()).toContain("Everyone who added it keeps the copy they have"); await inDialog("Stop sharing"); await heard(); await heard();
     expect(team.state.writes[before]).toEqual({ op: "del", id: "deck" });
-    expect(team.entries(room)).toEqual([]); expect(team.entries("decks")).toEqual([]);
+    expect(team.entries(room)).toEqual([]); expect(team.entries("decks")).toEqual([]); expect(team.entries(round)).toEqual([]);
+    // Nothing the team keeps of it holds its name: not the deck, nor its practice and its race.
+    expect(h.did.filter((d) => d.words === "gone").map((d) => d.item)).toEqual([deck, roundKey(deck), ownKey(deck)]);
     expect(await fronts("Spanish")).toEqual(["uno"]); expect(text()).not.toContain("Shared with"); expect(text()).toContain("Spanish is no longer shared."); expect(h.shown).toBeNull();
   });
   it("says so when the workspace refuses, and shares nothing", async () => {

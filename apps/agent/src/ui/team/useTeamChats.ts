@@ -128,6 +128,8 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     return () => clearInterval(timer);
   }, [doing.size > 0]);
   const me = scope?.self?.id ? { id: scope.self.id, name: (scope.self.name || "Someone").trim() || "Someone" } : undefined;
+  /** A chat is no longer shared: Mini lets go of its title in what it keeps for the team. */
+  const gone = (id: string) => c.mini.shared?.gone?.(id);
   const readOnly = !scope?.capabilities.canWrite || !me || (!!room && live.readOnly);
   const state: TeamState = failed ? "failed" : !room || live.status === "loading" ? "loading" : live.status === "access-removed" || live.status === "closed" ? "removed" : live.status === "offline" ? "offline" : "live";
   const open = useMemo(() => opener(mini), [mini]);
@@ -143,7 +145,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   useEffect(() => {
     if (!room || !device || !me || state !== "live" || readOnly) return;
     const mine = desk(visit.current.signal);
-    void endShares(mine).then(() => sweep(mine)).catch(() => {});
+    void endShares(mine, gone).then(() => sweep(mine)).catch(() => {});
   }, [room, device, state === "live", readOnly, ends]);
 
   useEffect(() => { void device?.forgetOld().catch(() => {}); }, [device]);
@@ -280,6 +282,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     drop: async (tip) => dropTip(desk(visit.current.signal), tipDesk(), tip),
     stop: async (chat) => {
       await stopSharing(desk(visit.current.signal), chat);
+      gone(chat.id);
       if (tipsReady) await clearTips(tipDesk(), chat.id);
       if (nowReady) await hush(nowRoom as unknown as ListRoom, [chat.id]).catch(() => {});
       if (topReady) await hush(topRoom as unknown as ListRoom, [chat.id]).catch(() => {});

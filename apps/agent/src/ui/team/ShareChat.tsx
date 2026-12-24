@@ -3,6 +3,7 @@
 import { ago, Banner, Button, Checkbox, Dialog, EmptyPanel, Field, Icon, LinkButton, Select, Spinner } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { redactSecrets } from "../../core/memory/safety";
+import { titleFrom } from "../../core/store";
 import type { Mine } from "../../core/team/device";
 import { shareWords, TOO_LONG } from "../../core/team/jobs";
 import { type Choices, type Choice, cleanLine, encodeCopy, MAX_COPY_BYTES, MAX_TURNS, messages, NAME_MAX, NOTE_MAX, type SharedChat, type SharedTurn, STANDS } from "../../core/team/shared";
@@ -60,13 +61,15 @@ export function ShareChat({ host, chatId, answer, onDone, onClose }: { host: Tea
       if (!next) { setFound("That chat is no longer there."); return; }
       if (!next.choices.ok) { setFound(next.choices.message); return; }
       const { choices, before, from } = next, kept = new Set(before?.mine.kept);
-      setTitle(before?.chat.title ?? (cleanLine(redactSecrets(next.title).text, NAME_MAX) || "Chat"));
       setNote(before?.chat.note ?? "");
       setTerm(before?.chat.until ? "as" : "open");
       const one = answer === undefined ? [] : withQuestion(choices.turns, answer), sent = new Set(before?.mine.sent);
       if (answer !== undefined && !one.length) { setFound("There is nothing in this answer that can be shared."); return; }
       const start = new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => one.length ? sent.has(id) || one.includes(id) : !kept.has(id)));
       setTicked(start);
+      // A chat is mostly named after its first message. Where that one stays, the name comes from what goes.
+      const opens = choices.turns[0], first = one.length && opens && !start.has(opens.id) ? choices.turns.find((t) => t.id === one[0]) : undefined;
+      setTitle(before?.chat.title ?? (cleanLine(first ? titleFrom(first.text) : redactSecrets(next.title).text, NAME_MAX) || "Chat"));
       if (one.length && (choices.turns.some((t) => !start.has(t.id)) || (choices.stands && !start.has(STANDS)))) setFew(start);
       setFound({ title: next.title, choices, ...(before ? { before } : {}), ...(from ? { from } : {}) });
     }, () => { if (live) setFound("This chat can't be opened right now. Try again in a moment."); });
