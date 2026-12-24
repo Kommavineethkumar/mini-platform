@@ -20,7 +20,7 @@ import { AGENT_APP } from "../../state/labs";
 import { labProjects } from "../../state/labSignals";
 import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project } from "../../state/projects";
 import {
-  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, passOver, projectCarry, projectPick, projects, projectsLocked,
+  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, passOver, projectCarry, projectPick, projects, projectsLocked, openContents, openKept,
   removeFromProject, renamingProject, sharedKeys,
 } from "../../state/projectsStore";
 import { activeLabel, appById, focused, sidebarSheet } from "../../state/store";
@@ -336,6 +336,7 @@ export function ProjectHead({ p }: { p: Project }) {
         {renamingProject.value === p.id
           ? <NameField key={p.id} p={p} onDone={() => requestAnimationFrame(() => { if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(".pj-name")?.focus({ preventScroll: true }); })} />
           : <button type="button" class="pj-name" title={p.team ? `${p.name}\nA project of your team` : "Rename"} disabled={!!p.team} onClick={() => { renamingProject.value = p.id; }} onContextMenu={(ev) => { ev.preventDefault(); setMenu({ id: p.id, x: ev.clientX, y: ev.clientY }); }}>{p.name}</button>}
+        <button type="button" class="sb-x" aria-label={`Contents of ${p.name}`} title="Contents" onClick={() => openContents(p.id)}><Icon name="book" size={13} /></button>
         <button type="button" class="sb-x" aria-label={`Add to ${p.name}`} title="Add…" aria-haspopup="dialog" aria-expanded={!!adding} onClick={(ev) => setAdding(under(ev.currentTarget, -230))}><Icon name="plus" size={14} stroke={1.7} /></button>
         <button type="button" class="sb-x" aria-label={`More for ${p.name}`} title="More" aria-haspopup="menu" aria-expanded={!!menu} onClick={(ev) => setMenu(under(ev.currentTarget, -200))}><Icon name="more" size={14} /></button>
       </div>
@@ -370,7 +371,7 @@ function KeptRow({ p, h }: { p: Project; h: Held }) {
 }
 
 /** The plus beside an app inside a project: what it makes goes in the project, and a chat or a terminal starts with its environment. */
-function makeHere(p: Project, appId: string) {
+export function makeHere(p: Project, appId: string) {
   if (appId === AGENT_APP && (p.env || p.about) && canAskAboutProject()) return startChat(p);
   if (appId === "dev.mini.terminal" && p.env && canStartTerminal(p.env)) return void startTerminal(p, p.env);
   expectMade(p.id, appId);

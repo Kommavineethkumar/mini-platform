@@ -22,19 +22,21 @@ const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: "n
 
 // ---------------------------------------------------------------- what the team has
 
+/** Open what someone shared: a page in the Browser, a note as words to read. */
+export async function openShared(s: TeamShare): Promise<void> {
+  try {
+    const b = await openBody(s);
+    if (b.kind === "page") openUrl(b.url, BROWSER); else readSheet.value = s;
+  } catch (e) { toast(shareProblem(e), { icon: "warn" }); void loadShares(); }
+}
+
 function Row({ p, s, body }: { p: Project; s: TeamShare; body?: ShareBody }) {
   const [busy, setBusy] = useState(false);
   const page = body?.kind === "page" ? body.url : undefined, site = page ? prettySite(domainOf(page)) : "", who = s.mine ? "You" : s.by.split(" ")[0];
-  const open = async () => {
-    try {
-      const b = await openBody(s);
-      if (b.kind === "page") openUrl(b.url, BROWSER); else readSheet.value = s;
-    } catch (e) { toast(shareProblem(e), { icon: "warn" }); void loadShares(); }
-  };
   const mineToo = page ? hasItem(p, { appId: BROWSER, id: page, kind: "tab", title: s.title, url: page, addedAt: 0 }) : true;
   return (
     <div class="sb-item pj-kept pj-team-row" data-rest-scope="" data-share={s.id}>
-      <button type="button" class="sb-r" title={[s.title, page, `Shared by ${s.mine ? "you" : s.by}, ${day(s.at)}`].filter(Boolean).join("\n")} aria-label={[s.title, site || "a note", `shared by ${s.mine ? "you" : s.by}`].join(", ")} onClick={() => void open()}>
+      <button type="button" class="sb-r" title={[s.title, page, `Shared by ${s.mine ? "you" : s.by}, ${day(s.at)}`].filter(Boolean).join("\n")} aria-label={[s.title, site || "a note", `shared by ${s.mine ? "you" : s.by}`].join(", ")} onClick={() => void openShared(s)}>
         {site ? <span class="pj-site" aria-hidden="true">{site[0]?.toUpperCase()}</span> : <Icon name="note" size={14} />}
         <span class="t">{s.title}</span>
         <span class="sb-sub">{who}</span>

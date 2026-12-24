@@ -21,7 +21,7 @@ import {
 } from "./projects";
 import { appName, entries } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
-import { activeContext, activeWorkspaceId, appById, contextFor, contexts, openView, switchContext, toast } from "./store";
+import { activeContext, activeWorkspaceId, appById, contextFor, contexts, openCore, openView, switchContext, toast } from "./store";
 
 export const PROJECTS_KEY = "mini.projects.v1";
 export const CURRENT_PROJECT_KEY = "mini.projects.cur";
@@ -365,6 +365,9 @@ export function deleteProjectWithUndo(id: string) {
     announce(`${name} is back`);
   } });
 }
+
+/** The page that lists everything in a project (pages/contents). The sidebar stays where it is. */
+export const openContents = (id: string) => { if (labProjects.peek() && find(id)) openCore("contents", id); };
 
 /** The team's own space for a project (Portal): the whole window goes there, as from the workspace menu. */
 export function openTeamSpace(p: Project) {
