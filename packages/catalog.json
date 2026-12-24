@@ -57193,14 +57193,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "sha256": "ecc31cae8e485e777fb6d3477be9e2f94909e224d85c9f64750ca3750f5a9cd3",
     "size": 898042,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58430,7 +58430,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Send a selection or an error to the Agent."
+          "reason": "Send a selection or an error to the Agent. Labs, off unless you turn it on: open Notes with the text of a session you chose and read, which Notes saves only when you press Save there"
         },
         {
           "id": "host.fs",
@@ -58668,6 +58668,13 @@
           "type": "boolean",
           "title": "Labs: Say what you want done",
           "description": "Say in your own words what you want done, and get a command at the prompt, with a sentence on what it does. Your own commands and snippets that fit show first, as you type. When a command fails, What went wrong? explains the common failures on this computer. For the rest, the model you chose in Settings › Models can be asked, only when you press: it gets your words, your operating system, shell and folder name, or the failed command and the end of what it printed, with values that look like secrets taken out. That is a help, not a guarantee. Nothing runs until you press Enter. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSessionNote",
+          "type": "boolean",
+          "title": "Labs: Save a session as a note",
+          "description": "Keep what you did in a terminal: open More, then Save this session as a note, and choose which commands to keep and whether to include what they printed. You see the exact text before it goes to Notes, and Notes saves nothing until you press Save there. Values that look like secrets are taken out of the text. This is a help, not a guarantee: it can miss a secret, so look the text over. Choosing commands needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
