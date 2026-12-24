@@ -1224,6 +1224,21 @@ describe("new conversations", () => {
     expect(world.calls).toContainEqual(["create", { kind: "channel", title: "launch-room", scope: { kind: "project", id: "p1" }, members: ["user:bea"] }]);
   });
 
+  it("starts a channel for the project whose page asked for one", async () => {
+    await mount(session({ channel: "p1", at: "1" }));
+    expect(dialog().querySelector("select")!.value).toBe("project:p1");
+    await type(document.activeElement as HTMLInputElement, "launch-room");
+    await act(async () => button(/^Create channel$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "channel", title: "launch-room", scope: { kind: "project", id: "p1" }, members: [] }]);
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("starts a channel where it would start one anyway when the project asked for is not there", async () => {
+    await mount(session({ channel: "gone" }));
+    expect(dialog().querySelector("select")!.value).toBe("workspace:ws1");
+  });
+
   it("does not create a channel in the previous workspace when changing its destination and clicking immediately", async () => {
     await mount();
     await newOne();
