@@ -96,7 +96,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
         <div>
           {head("Attempts")}
           <ol style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)" }}>
-            {run.attempts!.map((a) => <li>{a.model ?? "model"}{a.fallback ? " (fallback)" : ""}{a.compacted ? ", after a summary" : ""}{a.error ? `: ${a.error}` : ""}</li>)}
+            {run.attempts!.map((a) => <li>{a.model ?? "model"}{a.fallback ? " (backup)" : a.asked ? " (you chose it)" : ""}{a.compacted ? ", after a summary" : ""}{a.error ? `: ${a.error}` : ""}</li>)}
           </ol>
         </div>
       )}

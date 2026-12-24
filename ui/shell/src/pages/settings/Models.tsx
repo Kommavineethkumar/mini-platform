@@ -168,7 +168,7 @@ export function Models(props: PageProps) {
         <ErrorNote error={route.error ?? routing.error} />
       </SettingGroup>}
 
-      <RunCostsGroup />
+      <RunCostsGroup providers={providers.data} />
 
       {/* Simple first: which assistant runs the chats and the assistants on this computer are for people who use more than
           Mini's own. Open by itself once an assistant is registered or one is being set up. */}

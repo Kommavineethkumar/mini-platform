@@ -71,7 +71,7 @@ import { chatPageLinks } from "./core/page-links";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { localDay } from "./core/prompt";
 import { resolveRole, roleFromBot } from "./core/roles";
-import { easyOptions, MODES, readSettings } from "./core/settings";
+import { backupOptions, easyOptions, MODES, readSettings } from "./core/settings";
 import {
   INTERACTION_MODES,
   THINKING_LEVELS,
@@ -714,7 +714,11 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   );
   // A bot's own limits apply to its turns; a caller may ask for fewer steps, never more.
   const stepCap = bot?.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : 100;
-  const fallbackModel = look ? undefined : trimmed(input.fallbackModel, BOT_LIMITS.model) ?? (bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined) ?? (cfg.fallbackModel || undefined);
+  // Another app may name a backup, but not send the chat to a service the person did not choose for this: only one of the
+  // service the run uses, or the person's own backup.
+  const named = trimmed(input.fallbackModel, BOT_LIMITS.model), service = provider ?? used?.provider;
+  const mayName = !!named && (named === cfg.fallbackModel || (!!service && parseModelKey(named).provider === service));
+  const backup = look ? {} : mayName ? { fallbackModel: named } : backupOptions(bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined, cfg.fallbackModel);
   const interactionMode = input.interactionMode as InteractionMode | undefined;
   // A real bot turn keeps its claim for `executeAsk` to settle, returned or thrown.
   if (bot && !dryRun) progress.botId = bot.id;
@@ -777,7 +781,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       ...(o.payload ? { triggerPayload: o.payload } : {}),
       ...(o.trust ? { handoffTrust: o.trust } : {}),
       ...(bot && !dryRun && o.admission ? { admission: o.admission } : {}),
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backup,
       ...(handoffDepth ? { handoffDepth } : {}),
       ...(o.handoffChain?.length ? { handoffChain: [...o.handoffChain] } : {}),
     },
@@ -1836,7 +1840,6 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
   const { provider, model: modelId } = parseModelKey(model);
   const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
   const stepCap = bot.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
-  const fallbackModel = trimmed(bot.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
   const r = await runTurn(platform, {
     text: prompt,
     conversationId: chatId,
@@ -1865,7 +1868,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       autoCompact: cfg.autoCompact,
       origin: "worker",
       interactionMode: "act",
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backupOptions(trimmed(bot.botFallbackModel, BOT_LIMITS.model), cfg.fallbackModel),
       ...extra,
     },
   });
@@ -2618,7 +2621,6 @@ export default {
     const { provider, model: modelId } = parseModelKey(model);
     const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
     const stepCap = conv.botMaxSteps ? clampInt(conv.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
-    const fallbackModel = trimmed(conv.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
     const baseOpts: Partial<RunOptions> = {
       mode: effectiveMode(cfg.mode, undefined, conv),
       provider,
@@ -2638,7 +2640,7 @@ export default {
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       origin: "worker",
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backupOptions(trimmed(conv.botFallbackModel, BOT_LIMITS.model), cfg.fallbackModel),
     };
     // The action has two minutes; the test stops a little before so it can still report what it saw.
     const ac = new AbortController();

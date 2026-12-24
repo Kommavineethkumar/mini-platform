@@ -8,7 +8,8 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
-import { runFailureWords } from "../runFailure";
+import { OtherModel, WaitWords } from "../run/ModelDown";
+import { runFailure } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
 import { UseAnswer } from "../answerBack";
 import { AgentFaceStack } from "../agents/AgentFace";
@@ -381,7 +382,9 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
       <PutBack c={c} run={run} showSources />
       {needs}
-      {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailureWords(run.error)?.text ?? run.error}</div>}
+      {run.status === "running" && run.modelWait && <div class="pn-wait muted"><WaitWords wait={run.modelWait} c={c} /></div>}
+      {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailure(run)?.text ?? run.error}</div>}
+      <OtherModel run={run} c={c} />
     </div>
     </>
   );

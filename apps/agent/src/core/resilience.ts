@@ -4,8 +4,8 @@
 //   - rate limits are retried twice with a short backoff (or the provider's own retry-after), then fall back;
 //   - a run that has done work keeps trying for up to ten minutes a model that cannot be reached or is busy (`patientDelayMs`);
 //   - a context overflow is retried once after compacting the history (when there is history to compact);
-//   - transient upstream failures switch to the fallback model only when one is configured;
-//   - an account that is out of credit is not tried again, only the fallback model is;
+//   - transient upstream failures switch to the backup model only when the person chose one (backup-model.ts);
+//   - an account that is out of credit, or a model that is gone, is not tried again, only the backup model is;
 //   - invalid input, auth failures and anything unrecognised fail at once.
 // Attachment retry review only governs the manual failed-turn affordance, not the loop.
 // Pure, no I/O (the loop owns the sleeping and the model switch).
@@ -27,11 +27,24 @@ function factsOf(err: unknown): ErrorFacts {
   const inner = isRecord(o.error) ? o.error : undefined;
   const pick = (k: string): unknown => o[k] ?? inner?.[k];
   const message = [pick("message"), inner && typeof o.message === "string" ? o.message : undefined].filter((x): x is string => typeof x === "string").join(" ");
-  const code = [pick("code"), pick("type")].filter((x): x is string => typeof x === "string").join(" ");
-  const rawStatus = pick("status") ?? pick("statusCode") ?? (isRecord(pick("detail")) ? (pick("detail") as Record<string, unknown>).status : undefined);
+  const detail = isRecord(pick("detail")) ? (pick("detail") as Record<string, unknown>) : undefined;
+  // The service's own code (`detail.code`, from the host) says more than the host's ("upstream_error").
+  const code = [pick("code"), pick("type"), detail?.code].filter((x): x is string => typeof x === "string").join(" ");
+  const rawStatus = pick("status") ?? pick("statusCode") ?? detail?.status;
   const status = typeof rawStatus === "number" ? rawStatus : typeof rawStatus === "string" && /^\d{3}$/.test(rawStatus) ? Number(rawStatus) : undefined;
   return { message, code, status };
 }
+
+/** The HTTP status of a refusal, when it is known. */
+export const statusOf = (err: unknown): number | undefined => factsOf(err).status;
+const detailOf = (err: unknown): Record<string, unknown> | undefined => {
+  const d = isRecord(err) || err instanceof Error ? (err as { detail?: unknown }).detail : undefined;
+  return isRecord(d) ? d : undefined;
+};
+/** How often the host has already asked the service for this one call. */
+export const hostTries = (err: unknown): number => { const n = detailOf(err)?.attempts; return typeof n === "number" && n > 0 ? n : 1; };
+/** The service was never reached. */
+export const neverReached = (err: unknown): boolean => detailOf(err)?.unreachable === true;
 
 const RATE_LIMIT = /rate[_\s-]?limit|too many requests|quota exceeded|\b429\b/i;
 const CONTEXT_OVERFLOW = /context[_\s-]?length|context[_\s-]?window|maximum context|too[_\s-]?long|prompt is too long|input.{0,40}max_tokens|max_tokens.{0,40}(exceed|too large|input)|exceeds? the model'?s? (?:maximum|limit)/i;
@@ -50,6 +63,8 @@ export function classifyError(err: unknown): ErrorClass {
   if (CONTEXT_OVERFLOW.test(text)) return "context_overflow";
   if (status === 401 || status === 403 || AUTH.test(text)) return "auth";
   if (status === 400 || INVALID.test(text)) return "invalid";
+  // Any other refusal of the request itself (a model that is not there, say) comes back the same however often it is asked.
+  if (status !== undefined && status > 400 && status < 500 && ![408, 409, 425].includes(status)) return "invalid";
   if ((status !== undefined && status >= 500 && status < 600) || TRANSIENT.test(text)) return "transient";
   return "unknown";
 }
@@ -107,7 +122,7 @@ const PATIENT_MAX_MS = 30_000;
 /** A limit that waiting does not lift: the account's quota or its money. */
 const SPENT = /quota|billing|credit|insufficient|payment/i;
 /** The words of a service whose account has nothing left to spend. Some send it as a rate limit (429). */
-const OUT_OF_CREDIT = /insufficient[_\s-]?(?:quota|credits?|funds|balance)|exceeded your current quota|credit balance is too low|out of credits?|billing (?:hard )?limit|payment required/i;
+export const OUT_OF_CREDIT = /insufficient[_\s-]?(?:quota|credits?|funds|balance)|exceeded your current quota|credit balance is too low|out of credits?|credit_balance_exhausted|billing[_\s](?:error|hard[_\s]limit|limit)|payment[_\s]required|(?:enforced|organization|project|api_key)_(?:spend|usage)_limit_(?:reached|exceeded)|reached your (?:specified )?(?:workspace )?api usage limits/i;
 
 /**
  * Whether the account is out of credit, which no second try lifts: the person should hear it at once. A service that says
@@ -115,8 +130,20 @@ const OUT_OF_CREDIT = /insufficient[_\s-]?(?:quota|credits?|funds|balance)|excee
  */
 export function outOfCredit(err: unknown): boolean {
   const { message, code, status } = factsOf(err);
+  if (detailOf(err)?.outOfCredit === true) return true;
   if (retryAfterMs(err) !== undefined || /retry (?:in|after)\b/i.test(message)) return false;
   return status === 402 || OUT_OF_CREDIT.test(`${code} ${message}`);
+}
+
+/**
+ * A call that failed before it gave a word, in a way no service bills: it was refused, or never reached. A call that fell silent
+ * or timed out may still have been answered, so it is not one of these.
+ */
+export function costsNothing(err: unknown): boolean {
+  if (neverReached(err)) return true;
+  if (statusOf(err) !== undefined) return true;
+  const cls = classifyError(err), { code, message } = factsOf(err);
+  return outOfCredit(err) || cls === "rate_limit" || cls === "auth" || /overloaded/i.test(`${code} ${message}`);
 }
 
 /** Total attempts with the same model for a rate limit or transient failure: the first try and two retries. */
