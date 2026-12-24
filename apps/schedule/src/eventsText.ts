@@ -27,5 +27,5 @@ export function withText(list: EventList): EventList & { count: number; text: st
   const span = !from || !to ? "" : from === to ? ` on ${dayWords(from)}` : ` from ${dayWords(from)} to ${dayWords(to)}`;
   const text = list.problem ?? (days.length ? days.join("\n\n") : `Nothing on your schedule${span}.`);
   const more = list.truncated || list.incomplete ? "\n\nThere is more on your schedule than is listed here." : "";
-  return { ...list, count: list.events.length, text: `${text}${more}${list.unopened ? `\n\n${NOT_OPENED}` : ""}` };
+  return { ...list, count: list.events.length, text: `${text}${more}${list.unopened ? `\n\n${NOT_OPENED}` : list.asOf ? `\n\nWhat the team shares is from ${dayWords(list.asOf)}, when Schedule was last open on this computer.` : ""}` };
 }
