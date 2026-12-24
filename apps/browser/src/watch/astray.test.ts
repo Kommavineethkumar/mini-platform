@@ -71,6 +71,12 @@ describe("a page opened out of sight", () => {
   it.each([["site", "blocked"], ["ownNetwork", "not_public"], [undefined, "empty"]])("that was kept from an address (%s) and shows nothing says why: %s", async (why, problem) => {
     expect(await loadPage(heldBack(why), PAGE)).toMatchObject({ ok: false, problem });
   });
+  it("whose own connection was refused never answers, and is not waited for until its time is up", async () => {
+    const m = heldBack("ownNetwork"), cap = m.cap, from = Date.now();
+    const deaf = vi.fn(async (c: string, op: string, args: any) => (op === "eval" ? { result: null } : cap(c, op, args)));
+    expect(await loadPage({ cap: deaf }, PAGE)).toMatchObject({ ok: false, problem: "not_public" });
+    expect(Date.now() - from).toBeLessThan(4_000);
+  });
   it("is read as it stands when it has something to say all the same", async () => {
     expect(await loadPage(heldBack("ownNetwork", TEXT), PAGE)).toMatchObject({ ok: true, reading: { url: PAGE } });
   });

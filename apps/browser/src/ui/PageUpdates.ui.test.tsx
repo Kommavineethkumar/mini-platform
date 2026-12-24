@@ -4,7 +4,11 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { mini, ready as init } from "../mini";
 import { pageUpdates, updatePrefs, type PageUpdate } from "../pageUpdates";
+import { historyShown, WATCHED_URL } from "../watchPages";
 import { PageUpdatesPage, timesWords } from "./PageUpdates";
+
+const opened = vi.hoisted(() => ({ tool: [] as string[], fails: false }));
+vi.mock("../tabActions", async (real) => ({ ...(await real<object>()), openToolTab: async (url: string) => { if (opened.fails) throw new Error("no"); opened.tool.push(url); return "t"; } }));
 
 const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const need = <T,>(v: T | null | undefined, what = "it"): T => { if (v == null) throw new Error(`Expected ${what}.`); return v; };
@@ -46,6 +50,18 @@ describe("what is new", () => {
     expect(titles()).toEqual(["Page a", "Page b"]);
     expect(need(root.querySelector(".pu-row")).textContent).toContain("€22Before: €24");
     expect(root.textContent).toContain("changed 3 times");
+  });
+  it("leads to each change of a page that changed more than once, and leaves the news as it is", async () => {
+    await show();
+    expect([...root.querySelectorAll("button")].filter((b) => b.title === "See each change")).toHaveLength(1);
+    await press("See each change of Page b");
+    expect(historyShown.value).toBe("b");
+    expect(opened.tool).toEqual([WATCHED_URL]);
+    expect(titles()).toEqual(["Page a", "Page b"]);
+    opened.fails = true;
+    await press("See each change of Page b");
+    expect(historyShown.value).toBeNull();
+    opened.fails = false;
   });
   it("opens a page and has it looked at", async () => {
     await show();
