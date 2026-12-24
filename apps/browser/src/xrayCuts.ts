@@ -35,6 +35,8 @@ let started = false;
 const sent = new Map<string, string>();
 /** The latest URL a page's own events reported (the tab record catches up later). */
 const eventUrl = new Map<string, string>();
+/** Only the latest still-owned background count for a page may update its mark. */
+const pendingStopped = new Map<string, object>();
 
 const tabOfPage = (wvId: string) => {
   for (const [tabId, info] of Object.entries(pages.peek())) if (info.wvId === wvId) return tabs.peek().tabs.find((t) => t.id === tabId);
@@ -92,6 +94,7 @@ function tell(wvId: string) {
   const key = hosts.join(",");
   if ((sent.get(wvId) ?? "") === key) return;
   sent.set(wvId, key);
+  pendingStopped.delete(wvId);
   if (!key) forgetStopped(wvId);
   wv.setBlocked(wvId, hosts).then(
     () => {},
@@ -105,22 +108,47 @@ function tell(wvId: string) {
 const pageIds = () => [...new Set(Object.values(pages.peek()).map((p) => p.wvId).filter((id): id is string => !!id))];
 
 function onPageEvent(e: WebviewEvent) {
-  if (e.event === "closed") { forgetStopped(e.id); sent.delete(e.id); eventUrl.delete(e.id); return; }
+  if (e.event === "closed") { pendingStopped.delete(e.id); forgetStopped(e.id); sent.delete(e.id); eventUrl.delete(e.id); return; }
   if (e.event === "loaded" || (e.event === "loading" && e.loading === false)) { readStopped(e.id); return; }
   // A new load starts a new document, whose counts start again.
-  if (e.event === "loading" && e.loading === true) { forgetStopped(e.id); return; }
+  if (e.event === "loading" && e.loading !== false) { pendingStopped.delete(e.id); forgetStopped(e.id); return; }
+  if (e.event === "loadError" || e.event === "hibernated") { pendingStopped.delete(e.id); return; }
   if (e.event !== "navigated") return;
-  if (e.url) eventUrl.set(e.id, e.url);
+  if (e.url) {
+    if (e.url !== (eventUrl.get(e.id) ?? tabOfPage(e.id)?.url)) pendingStopped.delete(e.id);
+    eventUrl.set(e.id, e.url);
+  }
   if (!pageIds().includes(e.id)) return;
   tell(e.id);
 }
 
 /** A page with cuts finished loading: read its document's counts once, for the mark. Nothing for a page with none. */
 function readStopped(wvId: string) {
-  if (!(sent.get(wvId) ?? "") || !pageIds().includes(wvId)) return;
-  let read: Promise<OriginsResult>;
-  try { read = wv.origins(wvId); } catch { return; }
-  void read.then((r) => noteStopped(wvId, r), () => {});
+  const hosts = sent.get(wvId);
+  const tab = tabOfPage(wvId);
+  if (!hosts || !tab || settings.peek().labsXray !== true) return;
+  const url = eventUrl.get(wvId) ?? tab.url;
+  const receipt = {};
+  pendingStopped.set(wvId, receipt);
+  const current = () => {
+    const now = tabOfPage(wvId);
+    const info = pages.peek()[tab.id];
+    return pendingStopped.get(wvId) === receipt && settings.peek().labsXray === true &&
+      sent.get(wvId) === hosts && now?.id === tab.id && now.private === tab.private && now.profile === tab.profile &&
+      (eventUrl.get(wvId) ?? now.url) === url && info?.wvId === wvId && !info.loading && !info.failed;
+  };
+  const done = () => { if (pendingStopped.get(wvId) === receipt) pendingStopped.delete(wvId); };
+  // Let all listeners for this load event update PageInfo before capturing its local completion and reading counts.
+  queueMicrotask(() => {
+    if (!current()) { done(); return; }
+    const completion = pages.peek()[tab.id]?.loadCompletion;
+    let read: Promise<OriginsResult>;
+    try { read = wv.origins(wvId); } catch { done(); return; }
+    void read.then((r) => {
+      if (current() && pages.peek()[tab.id]?.loadCompletion === completion) noteStopped(wvId, r);
+      done();
+    }, done);
+  });
 }
 
 /** Keep, for the tab showing `wvId`, how many of its document's requests to the hosts it was told to block didn't go
@@ -326,7 +354,10 @@ export function startXrayCuts(): void {
     void privateLetThrough.value;
     const on = settings.value.labsXray === true;
     for (const id of pageIds()) tell(id);
-    if (!on && Object.keys(stopped.peek()).length) stopped.value = {};
+    if (!on) {
+      pendingStopped.clear();
+      if (Object.keys(stopped.peek()).length) stopped.value = {};
+    }
   });
 }
 
@@ -335,6 +366,7 @@ export function resetXrayCutsForTests(): void {
   started = false;
   sent.clear();
   eventUrl.clear();
+  pendingStopped.clear();
   cuts.value = {};
   privateCuts.value = {};
   paused.value = [];

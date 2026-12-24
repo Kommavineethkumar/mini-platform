@@ -23,11 +23,14 @@ type CutQuickProps = { tab: { id: string; url: string }; x: number; y: number; o
 export function CutQuick(props: CutQuickProps) {
   const { tab } = props;
   const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
-  // A WebView can navigate in place: request counts and the reload offer belong to the page just reviewed.
-  return <CutQuickPage key={JSON.stringify([tab.id, tab.url, wvId])} {...props} wvId={wvId} />;
+  const completion = useComputed(() => pages.value[tab.id]?.loadCompletion).value;
+  const loading = useComputed(() => pages.value[tab.id]?.loading === true).value;
+  // The same WebView and address can hold a new document. Retire its counts (and the old reload offer) on a load,
+  // even when the engine reports only the completion.
+  return <CutQuickPage key={JSON.stringify([tab.id, tab.url, wvId, completion, loading])} {...props} wvId={wvId} completion={completion} loading={loading} />;
 }
 
-function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wvId?: string }) {
+function CutQuickPage({ tab, x, y, onClose, onMore, wvId, completion, loading }: CutQuickProps & { wvId?: string; completion?: number; loading: boolean }) {
   const on = settings.value.labsXray === true;
   const [read, setRead] = useState<Read>(null);
   const [attempt, setAttempt] = useState(0);
@@ -44,22 +47,27 @@ function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wv
     live.current = false;
     next();
   };
+  const currentPage = () => {
+    const active = activeTab.peek(), info = pages.peek()[tab.id];
+    return live.current && settings.peek().labsXray === true && active?.id === tab.id &&
+      active.url === tab.url && info?.wvId === wvId && info?.loadCompletion === completion && !info?.loading;
+  };
   // The switch going off closes this, like the shield it hangs from.
   useEffect(() => { if (!on) leave(onClose); }, [on]);
   useEffect(() => {
-    if (!wvId || !on) return;
-    let live = true;
+    if (!wvId || !on || loading || !currentPage()) return;
+    let listening = true;
     setRead(null);
     wv.origins(wvId).then(
       (r) => {
-        if (!live) return;
+        if (!listening || !currentPage()) return;
         noteStopped(wvId, r);
         setRead({ stops: stoppedOf(r, blockedHostsFor(cutsForPage(wvId))) });
       },
-      (e: { code?: string }) => { if (live) setRead(e?.code === "unsupported" ? "unsupported" : "failed"); },
+      (e: { code?: string }) => { if (listening && currentPage()) setRead(e?.code === "unsupported" ? "unsupported" : "failed"); },
     );
-    return () => { live = false; };
-  }, [wvId, on, attempt]);
+    return () => { listening = false; };
+  }, [wvId, on, attempt, completion, loading]);
   if (!on) return null;
   // Follow the lists, so a pause made here or elsewhere shows at once.
   void cuts.value; void privateCuts.value; void paused.value; void privatePaused.value; void everywhere.value; void privateEverywhere.value; void letThrough.value; void privateLetThrough.value;
@@ -73,19 +81,14 @@ function CutQuickPage({ tab, x, y, onClose, onMore, wvId }: CutQuickProps & { wv
     setChange(want ? "on" : "off");
   };
   const reload = async () => {
-    const current = () => {
-      const active = activeTab.peek();
-      return live.current && settings.peek().labsXray === true && active?.id === tab.id &&
-        active.url === tab.url && pages.peek()[tab.id]?.wvId === wvId;
-    };
-    if (!wvId || reloadPending.current || !current()) return;
+    if (!wvId || reloadPending.current || !currentPage()) return;
     reloadPending.current = true;
     setReloadState("pending");
     try {
       await reloadPage(wvId);
-      if (current()) setReloadState(null);
+      if (currentPage()) setReloadState(null);
     } catch {
-      if (current()) setReloadState("failed");
+      if (currentPage()) setReloadState("failed");
     } finally { reloadPending.current = false; }
   };
   const kinds = read && typeof read === "object" && !cutsOff ? stoppedKinds(read.stops) : [];

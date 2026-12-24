@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { signal } from "@preact/signals";
 
-const h = vi.hoisted(() => ({ blocked: [] as [string, string[]][], saved: [] as unknown[], savedPaused: [] as unknown[], storedPaused: [] as unknown, savedEverywhere: [] as unknown[], storedEverywhere: [] as unknown, savedLet: [] as unknown[], storedLet: {} as unknown, reloaded: [] as string[], listeners: [] as ((e: unknown) => void)[], refuse: new Set<string>(), originsCalls: [] as string[], originsResult: null as unknown, originsFail: false }));
+const h = vi.hoisted(() => ({ blocked: [] as [string, string[]][], saved: [] as unknown[], savedPaused: [] as unknown[], storedPaused: [] as unknown, savedEverywhere: [] as unknown[], storedEverywhere: [] as unknown, savedLet: [] as unknown[], storedLet: {} as unknown, reloaded: [] as string[], listeners: [] as ((e: unknown) => void)[], refuse: new Set<string>(), originsCalls: [] as string[], originsResult: null as unknown, originsFail: false, originsDeferred: false, originReplies: [] as ((r: unknown) => void)[] }));
 vi.mock("./state", async () => {
   const { signal } = await import("@preact/signals");
   return {
@@ -34,12 +34,15 @@ vi.mock("./webview", () => ({
     origins: async (id: string) => {
       h.originsCalls.push(id);
       if (h.originsFail) throw { code: "unsupported" };
+      if (h.originsDeferred) return new Promise((resolve) => { h.originReplies.push(resolve); });
       return h.originsResult;
     },
   },
 }));
 
 const { startXrayCuts, setCutsOn, setLetThroughOn, liftEverywhere, setCut, setCuts, setPaused, setEverywhere, setEverywhereSites, setEverywhereFromHere, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests, stopped, noteStopped } = await import("./xrayCuts");
+const { tabs } = await import("./state");
+const { pages } = await import("./pages");
 const { settings } = (await import("./state")) as unknown as { settings: ReturnType<typeof signal<{ labsXray: boolean }>> };
 const emit = (e: unknown) => { for (const f of new Set(h.listeners)) f(e); };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -393,5 +396,123 @@ describe("X-ray cuts", () => {
     expect(stopped.value, "the switch off forgets every count").toEqual({});
     noteStopped("w1", h.originsResult as never);
     expect(stopped.value).toEqual({});
+  });
+});
+
+describe("X-ray background receipt ownership", () => {
+  const result = (n: number) => ({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [{ origin: "https://px.ads.test", count: n, failed: n, kinds: ["image"] }] });
+  const loaded = async () => { emit({ type: "webview.event", id: "w1", event: "loaded" }); await settle(); };
+  const begin = () => emit({ type: "webview.event", id: "w1", event: "loading", loading: true });
+  const finish = async (n: number, i = 0) => { h.originReplies[i](result(n)); await settle(); };
+  const ready = async () => {
+    settings.value = { labsXray: false };
+    resetXrayCutsForTests();
+    h.blocked.length = 0; h.refuse.clear(); h.originsCalls.length = 0; h.originsFail = false;
+    h.storedPaused = []; h.storedEverywhere = []; h.storedLet = {};
+    h.originReplies.length = 0; h.originsDeferred = true;
+    startXrayCuts();
+    await settle();
+    settings.value = { labsXray: true };
+    await settle();
+  };
+  const clean = () => {
+    settings.value = { labsXray: false };
+    h.originsDeferred = false;
+  };
+
+  it("does not bring the old document's count back while the same address reloads", async () => {
+    await ready();
+    try {
+      const saves = h.saved.length;
+      await loaded();
+      expect(h.originReplies).toHaveLength(1);
+      begin();
+      await finish(11);
+      expect(stopped.value).toEqual({});
+      await loaded();
+      await finish(2, 1);
+      expect(stopped.value).toEqual({ t1: { page: "news.test", total: 2 } });
+      expect(h.saved).toHaveLength(saves);
+    } finally { clean(); }
+  });
+
+  it("does not overwrite a newer completion with an older reply even at the same address", async () => {
+    await ready();
+    try {
+      await loaded();
+      begin();
+      await loaded();
+      expect(h.originReplies).toHaveLength(2);
+      await finish(2, 1);
+      await finish(11);
+      expect(stopped.value).toEqual({ t1: { page: "news.test", total: 2 } });
+    } finally { clean(); }
+  });
+
+  it("retires the pending count on Off then On rather than restoring it", async () => {
+    await ready();
+    try {
+      await loaded();
+      settings.value = { labsXray: false };
+      settings.value = { labsXray: true };
+      await finish(11);
+      expect(stopped.value).toEqual({});
+      await loaded();
+      await finish(2, 1);
+      expect(stopped.value).toEqual({ t1: { page: "news.test", total: 2 } });
+    } finally { clean(); }
+  });
+
+  it("rejects a count from a retired tab after a WebView is reassigned", async () => {
+    await ready();
+    const oldPages = pages.peek();
+    const oldTabs = tabs.peek();
+    try {
+      await loaded();
+      tabs.value = { ...oldTabs, tabs: oldTabs.tabs.map((t) => t.id === "t1" ? { ...t, id: "t4" } : t) };
+      const { t1, ...rest } = oldPages;
+      pages.value = { ...rest, t4: t1 };
+      await finish(11);
+      expect(stopped.value).toEqual({});
+      await loaded();
+      await finish(2, 1);
+      expect(stopped.value).toEqual({ t4: { page: "news.test", total: 2 } });
+    } finally {
+      clean();
+      tabs.value = oldTabs;
+      pages.value = oldPages;
+    }
+  });
+
+  it("captures the completion after this event's other listeners, not before them", async () => {
+    await ready();
+    const oldPages = pages.peek();
+    try {
+      emit({ type: "webview.event", id: "w1", event: "loaded" });
+      pages.value = { ...oldPages, t1: { ...oldPages.t1, loading: false, loadCompletion: 1 } };
+      await settle();
+      await finish(3);
+      expect(stopped.value).toEqual({ t1: { page: "news.test", total: 3 } });
+      await loaded();
+      // A local completion may be observed even if this listener missed the corresponding host event.
+      pages.value = { ...pages.peek(), t1: { ...pages.peek().t1, loadCompletion: 2 } };
+      await finish(11, 1);
+      expect(stopped.value).toEqual({ t1: { page: "news.test", total: 3 } });
+    } finally {
+      clean();
+      pages.value = oldPages;
+    }
+  });
+
+  it("keeps the ordinary completion and ignores unrelated page events", async () => {
+    await ready();
+    try {
+      await loaded();
+      emit({ type: "webview.event", id: "w2", event: "loading", loading: true });
+      emit({ type: "webview.event", id: "w1", event: "title", title: "Fictional title" });
+      await finish(3);
+      expect(stopped.value).toEqual({ t1: { page: "news.test", total: 3 } });
+      expect(h.originsCalls).toEqual(["w1"]);
+    } finally { clean(); }
   });
 });

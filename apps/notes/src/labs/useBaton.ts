@@ -25,8 +25,10 @@ export function useBatonState(announce: Announce) {
   const [holder, setHolder] = useState<Holder>("you");
   const [held, paintHeld] = useState<HeldEdit[]>([]);
   const heldRef = useRef(held);
-  /** The note whose kept list this pane has read back (or tried to): until then it writes none, so it cannot overwrite it. */
+  /** The note whose kept list this pane has read back successfully: before that, writing could discard waiting edits. */
   const batonLoaded = useRef<string | null>(null);
+  /** The exact waiting batch a keep has acknowledged, including all its edits. */
+  const batonConfirmed = useRef<readonly HeldEdit[] | null>(null);
   const batonKeeping = useRef<Promise<void>>(Promise.resolve());
   const [batonReview, setBatonReview] = useState(false);
   /** The last take, for one Undo while the note still reads as it left it. */
@@ -37,19 +39,24 @@ export function useBatonState(announce: Announce) {
   const batonTag = useRef(Date.now().toString(36));
   function batonClear() {
     // Edits that were waiting are not taken and not lost (History has the Agent's text), and the person hears so.
-    if (heldRef.current.length) { const said = setAsideWords(heldRef.current.length); mini.ui.toast(said); announce(said); }
-    heldRef.current = []; paintHeld([]); setBatonReview(false); setBatonUndo(null); batonLoaded.current = null;
+    if (heldRef.current.length) {
+      const said = batonConfirmed.current === heldRef.current
+        ? setAsideWords(heldRef.current.length)
+        : "The Agent's edits were not put in. Notes could not confirm that all waiting edits were kept. The Agent's text is still in History.";
+      mini.ui.toast(said); announce(said);
+    }
+    heldRef.current = []; paintHeld([]); setBatonReview(false); setBatonUndo(null); batonLoaded.current = null; batonConfirmed.current = null;
     baton.current.reset(); setHolder("you");
     window.clearTimeout(batonPause.current);
   }
   const batonActs = useRef({ check: async () => {}, load: async () => {} });
-  return { batonBase, batonSaved, batonOn, setBatonOn, batonOnRef, baton, holder, setHolder, held, paintHeld, heldRef, batonLoaded, batonKeeping, batonReview, setBatonReview, batonUndo, setBatonUndo, batonPause, batonIds, batonTag, batonClear, batonActs };
+  return { batonBase, batonSaved, batonOn, setBatonOn, batonOnRef, baton, holder, setHolder, held, paintHeld, heldRef, batonLoaded, batonConfirmed, batonKeeping, batonReview, setBatonReview, batonUndo, setBatonUndo, batonPause, batonIds, batonTag, batonClear, batonActs };
 }
 export type BatonState = ReturnType<typeof useBatonState>;
 
 /** The wiring: hold the Agent's writes to the open note, keep them beside it, and take, drop or undo them. */
 export function useBaton(
-  { batonBase, batonOn, setBatonOn, batonOnRef, baton, holder, setHolder, held, paintHeld, heldRef, batonLoaded, batonKeeping, batonReview, setBatonReview, batonUndo, setBatonUndo, batonPause, batonIds, batonTag, batonClear, batonActs }: BatonState,
+  { batonBase, batonOn, setBatonOn, batonOnRef, baton, holder, setHolder, held, paintHeld, heldRef, batonLoaded, batonConfirmed, batonKeeping, batonReview, setBatonReview, batonUndo, setBatonUndo, batonPause, batonIds, batonTag, batonClear, batonActs }: BatonState,
   { selRef, draftRef, workspace, store, readOnlyRef, conflictRef, deletingRef, pending, saving, timer }: NotesRefs,
   { sel, draft, team, readOnly, runSave, flush, onInput, upsert, setDraft, announce }: {
     sel: Sel; draft: string; team: boolean; readOnly: boolean;
@@ -73,17 +80,27 @@ export function useBaton(
   const batonKeep = (next: readonly HeldEdit[]) => {
     const id = batonBase.current?.id;
     if (!id || batonLoaded.current !== id || store.current !== api || team) return;
-    const ws = workspace.current;
+    const ws = workspace.current, account = mini.context?.account, visit = selRef.current;
     const kept = packHeld(next, batonBase.current?.agentLast ?? null);
+    batonConfirmed.current = null;
     batonKeeping.current = batonKeeping.current.then(async () => {
-      try { if (kept) await mini.kv.set(heldKey(id), kept, ws); else await mini.kv.delete(heldKey(id), ws); }
-      catch { /* not kept for a reload; the Agent's text is still in History */ }
+      try {
+        if (kept) await mini.kv.set(heldKey(id), kept, ws); else await mini.kv.delete(heldKey(id), ws);
+        // Packing may omit older edits. Never tell the person they all wait unless this exact batch was acknowledged.
+        if (kept?.edits.length === next.length && heldRef.current === next && selRef.current === visit &&
+            ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account) batonConfirmed.current = next;
+      } catch { /* not confirmed for a reload; the Agent's text is still in History */ }
     });
   };
   const setHeld = (next: HeldEdit[]) => { heldRef.current = next; paintHeld(next); batonKeep(next); };
   const batonHere = (): boolean => {
     const open = selRef.current;
     return batonOnRef.current && store.current === api && !team && open.kind === "note" && !readOnlyRef.current && !conflictRef.current && deletingRef.current?.id !== open.id;
+  };
+  const holdingVisit = (open: Sel) => {
+    const ws = workspace.current, account = mini.context?.account, epoch = handoffEpoch.current;
+    return () => epoch === handoffEpoch.current && batonLab.on && selRef.current === open &&
+      ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account && batonHere();
   };
   /** The person typed: they hold the pen, and the review folds back into the marker until they stop for a moment. */
   const batonTyped = () => {
@@ -102,14 +119,16 @@ export function useBaton(
   batonActs.current.load = async () => {
     const open = selRef.current;
     if (!batonHere() || open.kind !== "note" || batonLoaded.current === open.id) return;
-    const ws = workspace.current, id = open.id;
-    let v: unknown = null;
-    try { v = await mini.kv.get(heldKey(id), ws); } catch { v = null; }
-    const now = selRef.current;
-    if (ws !== workspace.current || now.kind !== "note" || now.id !== id || !batonHere() || batonLoaded.current === id) return;
+    const ws = workspace.current, id = open.id, current = holdingVisit(open);
+    if (!current()) return;
+    let v: unknown;
+    try { v = await mini.kv.get(heldKey(id), ws); } catch { return; }
+    if (!current() || batonLoaded.current === id) return;
+    const got = unpackHeld(v);
+    // An unreadable list is not empty. Keep any fresh items in memory and retry on the usual focus or change check.
+    if (v != null && !got) return;
     if (batonBase.current?.id !== id) batonBase.current = { id, saved: draftRef.current, agentLast: null };
     batonLoaded.current = id;
-    const got = unpackHeld(v);
     if (!got?.held.length) { if (heldRef.current.length) batonKeep(heldRef.current); return; }
     if (batonBase.current.agentLast === null) batonBase.current.agentLast = got.agentLast;
     // An Agent write held while this was being read joins the kept ones, newest last.
@@ -122,13 +141,14 @@ export function useBaton(
     if (!batonHere()) return;
     const open = selRef.current;
     if (open.kind !== "note") return;
-    // The kept list first (once per note), so an edit held now is written alongside it, never over it.
-    if (batonLoaded.current !== open.id) await batonActs.current.load();
-    const ws = workspace.current, id = open.id;
+    const ws = workspace.current, id = open.id, current = holdingVisit(open);
+    if (!current()) return;
+    // Try the kept list first, so a fresh edit can join it. If it could not be read, hold in memory without writing it.
+    if (batonLoaded.current !== id) await batonActs.current.load();
+    if (!current()) return;
     let n: Note | undefined;
     try { n = await mini.kv.get<Note>(KEY_PREFIX + id, ws); } catch { return; }
-    const now = selRef.current;
-    if (!n || typeof n.text !== "string" || n.trashedAt !== undefined || ws !== workspace.current || now.kind !== "note" || now.id !== id || !batonHere()) return;
+    if (!current() || !n || typeof n.text !== "string" || n.trashedAt !== undefined) return;
     if (batonBase.current?.id !== id) batonBase.current = { id, saved: draftRef.current, agentLast: null };
     const base = batonBase.current;
     const text = n.text;

@@ -287,10 +287,14 @@ const titleCase = (s: string) => s.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
 /**
  * What a listing says, from the read script's answer. The answer counts only when it is for the same listing as the tab's address
- * (a page that moved on is ignored); otherwise, or when the page could not be read, the name comes from the tab's title or the
- * address's slug and nothing else is known.
+ * (a page that moved on is ignored) and no longer loading. A still-loading reply after the retry limit is unread: only
+ * its address can supply a name, since both its own metadata and the tab's title may be provisional. Otherwise, when
+ * the page could not be read, the name comes from the tab's title or the address's slug and nothing else is known.
  */
 export function readListing(raw: unknown, link: ListingLink, tabTitle = ""): Listing {
+  if (stillLoading(raw)) {
+    return { store: link.store, name: titleCase(link.slug) || "This extension", description: "", categories: [], fromPage: false };
+  }
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
   const fallbackName = nameFromTitle(tabTitle) || titleCase(link.slug) || "This extension";
   if (!r || !sameListing(listingOf(typeof r.url === "string" ? r.url : null), link)) {

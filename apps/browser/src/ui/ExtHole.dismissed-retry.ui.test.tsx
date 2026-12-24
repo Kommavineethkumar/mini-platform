@@ -22,7 +22,7 @@ vi.mock("@mini/kit", () => ({
 }));
 
 const { HolePanel } = await import("./ExtHole");
-const { holeFor, READ_WAIT_MS, resetExtHoleForTests } = await import("../extHole");
+const { holeFor, READ_TRIES, READ_WAIT_MS, resetExtHoleForTests } = await import("../extHole");
 type Run = (opaque: string) => Promise<unknown>;
 const ready = (name: string) => ({ url, title: name, ogTitle: name, categories: [] });
 function deferred() {
@@ -129,4 +129,16 @@ it("reopens before an old held receipt resolves and keeps only the fresh result"
   expect(holeFor(tab)).toBe(confirmed);
   expect(root.textContent).toContain("Current synthetic listing");
   expect(root.textContent).not.toContain("Retired synthetic listing");
+});
+
+it("says the listing remains unread after exhausting nonempty loading replies", async () => {
+  const partial = vi.fn<Run>().mockResolvedValue({ url, ogTitle: "Fixture provisional password manager", ogDescription: "Password vault", categories: ["Privacy"], loading: true });
+  await show(partial);
+  await step(READ_TRIES * READ_WAIT_MS);
+  expect(partial).toHaveBeenCalledTimes(READ_TRIES);
+  expect(root.textContent).toContain("Fixture Only");
+  expect(root.textContent).not.toContain("Fixture provisional password manager");
+  expect(root.textContent).not.toContain("read from its");
+  expect(root.querySelector("[data-testid=ext-hole-offer]")).toBeNull();
+  expect(holeFor(tab)?.listing).toEqual({ store: "chrome", name: "Fixture Only", description: "", categories: [], fromPage: false });
 });

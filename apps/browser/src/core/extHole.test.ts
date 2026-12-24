@@ -79,6 +79,12 @@ describe("reading the listing", () => {
     expect(readListing("nonsense", link).fromPage).toBe(false);
   });
 
+  it("uses only the address when the last reply is still loading, even if it contains provisional metadata", () => {
+    const partial = { url, loading: true, title: "Provisional previous title", ogTitle: "Fixture password manager", ogDescription: "Password and login vault", categories: ["Privacy"] };
+    expect(readListing(partial, link, "Previous tab title")).toEqual({ store: "chrome", name: "Ublock Origin", description: "", categories: [], fromPage: false });
+    expect(readListing({ ...partial, loading: false }, link, "Previous tab title")).toMatchObject({ name: "Fixture password manager", description: "Password and login vault", categories: ["Privacy"], fromPage: true });
+  });
+
   it("a page that answered with nothing of its own is named from the address, not from a title left by the page before", () => {
     const blank = readListing({ url, title: "", ogTitle: "", ogDescription: "", categories: [] }, link, "Dark Reader – Get this Extension for Firefox");
     expect(blank).toMatchObject({ name: "Ublock Origin", description: "", categories: [], fromPage: false });

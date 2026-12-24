@@ -114,6 +114,22 @@ describe("reading the listing", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("does not retain provisional metadata or classify from it after the final loading reply", async () => {
+    vi.useFakeTimers();
+    try {
+      const url = "https://chromewebstore.google.com/detail/fixture-neutral/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+      tab = { ...tab, url, title: "Previous password manager" };
+      tabs.value = { tabs: [tab] };
+      const run = vi.fn(async () => ({ url, title: "Fixture provisional password manager", ogTitle: "Fixture provisional password manager", ogDescription: "Password vault", categories: ["Privacy"], loading: true }));
+      const p = readHole(tab, run);
+      await vi.advanceTimersByTimeAsync(READ_TRIES * READ_WAIT_MS);
+      expect((await p)?.listing).toEqual({ store: "chrome", name: "Fixture Neutral", description: "", categories: [], fromPage: false });
+      expect(holeFor(tab)?.match).toEqual({ kind: null, refused: false });
+      expect(run).toHaveBeenCalledTimes(READ_TRIES);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("stops asking once the switch goes off while it waits", async () => {
     vi.useFakeTimers();
     try {
