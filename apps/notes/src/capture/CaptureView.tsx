@@ -3,12 +3,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Button, Field, Icon, ListRow, Radio, Spinner, ago, formatShortcut } from "@mini/kit";
+import { Button, Field, Icon, ListRow, Radio, Select, Spinner, ago, formatShortcut } from "@mini/kit";
 import { explain } from "../api";
 import { NOTES_ROOM, scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note } from "../core";
 import { ROOM_OPTS, collabApi } from "../ui/collabApi";
 import { CAPTURE_SOURCE_APP, MAX_LINE, appLabel, captureModes, defaultMode, docWhere, hostOf, parseCapture, previewOf, sourceLine, type Capture, type CaptureMode } from "./capture";
+import { headingsToAddUnder } from "./add";
 import { teamStore, workerStore, type CaptureStore, type Saved, type Target } from "./store";
 import "./capture.css";
 
@@ -137,6 +138,10 @@ function Sheet({ capture, busy, handoff, setHeading }: {
   const [place, setPlace] = useState<Place>("mine");
   const [existing, setExisting] = useState(false);
   const [target, setTarget] = useState<Target | null>(null);
+  // The heading of the chosen note to add under, by its place in the list; null: at the end. It goes with the note it was chosen in.
+  const [under, setUnder] = useState<{ note: Target; index: number } | null>(null);
+  const headings = useMemo(() => (target ? headingsToAddUnder(target.text) : []), [target]);
+  const heading = under && under.note === target ? headings[under.index] : undefined;
   const [phase, setPhase] = useState<Phase>("form");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -212,7 +217,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
     if (busy.current || !canSave) return;
     busy.current = true; setPhase("saving"); setError(null); setNotice(null);
     try {
-      const result = existing && target ? await store.append(target, capture, mode, line) : await store.create(capture, mode, line);
+      const result = existing && target ? await store.append(target, capture, mode, line, heading?.at) : await store.create(capture, mode, line);
       handoff.finish();
       setSaved({ result, place }); setPhase("saved");
       requestAnimationFrame(() => openRef.current?.querySelector<HTMLElement>("button")?.focus());
@@ -331,8 +336,13 @@ function Sheet({ capture, busy, handoff, setHeading }: {
         <fieldset class="capture-group" disabled={saving}>
           <legend>Add to</legend>
           <Radio name="capture-add" checked={!existing} onChange={() => setExisting(false)} label="New note" />
-          <Radio name="capture-add" checked={existing} onChange={() => setExisting(true)} label="Existing note" sub="Added as a new block at the end" />
+          <Radio name="capture-add" checked={existing} onChange={() => setExisting(true)} label="Existing note" sub={heading ? `Added under “${heading.title}”` : "Added as a new block at the end"} />
           {existing && <NotePicker key={place} store={store} value={target} onPick={setTarget} disabled={saving} />}
+          {existing && target && headings.length > 0 && (
+            <Select label="Where in the note" value={heading && under ? String(under.index) : "end"} disabled={saving}
+              onChange={(v) => setUnder(v === "end" ? null : { note: target, index: Number(v) })}
+              options={[{ value: "end", label: "At the end" }, ...headings.map((h, i) => ({ value: String(i), label: `${"\u00a0\u00a0".repeat(h.depth)}Under ${h.title}` }))]} />
+          )}
         </fieldset>
       </details>
 

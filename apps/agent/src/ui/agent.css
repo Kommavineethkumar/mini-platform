@@ -814,8 +814,13 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-fold-head::-webkit-details-marker { display: none; }
 .ask-fold-head:hover, .ask-fold[open] > .ask-fold-head { color: var(--ink); }
 .ask-fold-line { padding-left: var(--sp-3); }
-/* The sources under a reply: a plain label, the pages as chips, and how many more there are. */
+/* The sources under a reply: a plain label, what was read as chips, and "+N more", which opens the whole list (AnswerSources.tsx). */
 .sources-label, .sources-more { align-self: center; font-size: var(--fs-meta); }
+.sources-all { font-size: var(--fs-sm); margin-top: var(--sp-15); }
+.sources-head { margin: var(--sp-2) 0 var(--sp-05); font-size: var(--fs-meta); }
+.sources-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
+.sources-row { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: start; color: var(--link); }
+.sources-row:hover { text-decoration: underline; }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
 .run-failed { display: flex; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); flex-wrap: wrap; }
