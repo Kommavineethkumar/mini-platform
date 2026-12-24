@@ -1,0 +1,6 @@
+/* The holder's answer to "How is it going?" (HowAnswer.tsx), in Board's task sheet and in Portal's Needs you. */
+.how { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.how-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.how-acts .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.how-told { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.how-notice { margin: 0; font-size: var(--fs-sm); color: var(--warn-ink); overflow-wrap: anywhere; }
