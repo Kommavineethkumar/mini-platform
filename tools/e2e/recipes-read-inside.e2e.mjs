@@ -147,13 +147,21 @@ try {
   await snap("4-recipe");
   await button(app, "More for this recipe").click();
   await app.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  await app.getByLabel("Step 2", { exact: true }).waitFor();
-  const choices = await app.getByLabel("Step 1", { exact: true }).locator("option").allTextContents().catch(() => []);
-  check(choices.length === 0 || (choices.includes("Read what a file says") && choices.includes("Find the date, amount and sender")), "the editor names the steps in plain words", choices);
-  await app.getByLabel("Step 2", { exact: true }).scrollIntoViewIfNeeded();
-  await snap("5-editor");
-  await app.getByLabel("Step 3", { exact: true }).scrollIntoViewIfNeeded();
-  await snap("6-editor-move");
+  // The steps are folded, one open at a time.
+  const heads = app.locator(".rc-step-h");
+  await heads.first().waitFor();
+  const names = await heads.allTextContents();
+  check(names.length === 4 && names[0].includes("Read") && names[1].includes("Find"), "the editor names the steps in plain words", names);
+  for (const [i, name] of [[1, "5-editor"], [2, "6-editor-move"]]) {
+    if (await heads.nth(i).getAttribute("aria-expanded") !== "true") await heads.nth(i).click();
+    await heads.nth(i).scrollIntoViewIfNeeded();
+    await snap(name);
+  }
+  await app.getByRole("button", { name: /^Add a step/ }).first().click();
+  const offers = app.getByText("Read what a file says", { exact: false });
+  await offers.last().waitFor();
+  await snap("7-add-step");
+  check(await offers.count() > 0, "a new step can read a document while the switch is on");
   check(errors.length === 0, "no page errors", errors);
 } catch (e) {
   failures++;
