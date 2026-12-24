@@ -256,7 +256,7 @@
       "key": "labsPdfPages",
       "type": "boolean",
       "title": "Labs: Join and split PDFs",
-      "description": "Adds “Arrange pages…” to a PDF. See its pages side by side, put them in order, turn or take out some, add the pages of another PDF or a picture, or save chosen pages as a new file. It is saved as a new PDF beside the first one, which stays as it is. Everything happens on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds “Arrange pages…” to a PDF. See its pages side by side, put them in order, turn or take out some, add the pages of another PDF or a picture, or save chosen pages as a new file. With several PDFs and pictures picked, “Join into one PDF…” puts them together. It is saved as a new PDF beside the first one, which stays as it is. Everything happens on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
