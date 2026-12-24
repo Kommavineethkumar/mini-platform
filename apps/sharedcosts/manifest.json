@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.5.0",
+ "version": "0.6.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -119,6 +119,8 @@
    "preview": {
     "kind": "list",
     "title": "Shared costs",
+    "value": 2,
+    "unit": "to settle",
     "glance": {
      "text": "2 to settle",
      "icon": "users"

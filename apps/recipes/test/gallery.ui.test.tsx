@@ -8,7 +8,7 @@ import { mini } from "@mini/sdk";
 import { type Recipe, type RunRecord, KEY } from "../src/core";
 import type { RoutineRow } from "../src/ui/api";
 import { App } from "../src/ui/App";
-import { START_KEY } from "../src/ui/Gallery";
+import { START_KEY, forgetOpened } from "../src/ui/Gallery";
 
 const NOTES = "dev.mini.notes", BROWSER = "dev.mini.browser", AGENT = "dev.mini.agent";
 const data = vi.hoisted(() => ({ recipes: [] as unknown[], routines: [] as unknown[], actions: [] as { appId: string }[] }));
@@ -35,7 +35,7 @@ const row = (o: Partial<RoutineRow> = {}): RoutineRow => ({ id: "rt_a", recipeId
 
 let root: HTMLElement, kv: Map<string, unknown>, oldUi: PropertyDescriptor;
 beforeEach(() => {
-  kv = new Map(); data.recipes = RECIPES; data.routines = []; data.actions = ACTIONS;
+  forgetOpened(); kv = new Map(); data.recipes = RECIPES; data.routines = []; data.actions = ACTIONS;
   vi.spyOn(mini, "on").mockImplementation((() => () => {}) as never);
   vi.spyOn(mini.kv, "get").mockImplementation((async (k: string) => kv.get(k) ?? null) as never);
   vi.spyOn(mini.kv, "set").mockImplementation((async (k: string, v: unknown) => { kv.set(k, v); }) as never);
@@ -69,6 +69,7 @@ describe("the recipes, by chore", () => {
     expect(under("Start here")).toHaveLength(3);
     // The ones that work without the Agent, and never one's own or one that lacks its app.
     for (const t of under("Start here")) expect(["Tidy a folder", "Daily log", "Open to-dos", "Old notes", "Weekly wrap-up"]).toContain(t);
+    await press(button("1 needs Browser"));
     expect([...root.querySelectorAll(".title")].map((t) => t.textContent).sort()).toEqual(RECIPES.map((r) => r.title).sort());
     expect(root.querySelector('[aria-label="Category"]')).toBeNull();
   });
@@ -78,6 +79,9 @@ describe("the recipes, by chore", () => {
     await open();
     expect(card("Review a file").textContent).toContain("Uses the Agent");
     expect(card("Daily log").textContent).not.toContain("Agent");
+    // One whose app is not here is a press away, and says which app.
+    expect(under("Reading and web")).toEqual([]);
+    await press(button("1 needs Browser"));
     expect(card("Pages I read").textContent).toContain("Needs Browser");
     expect(under("Reading and web").at(-1)).toBe("Pages I read");
     expect(card("Review a file").querySelector(".rc-tile.agent")).toBeNull();
@@ -97,7 +101,7 @@ describe("the recipes, by chore", () => {
     await open();
     await press(button("Hide Start here"));
     expect(heads()).not.toContain("Start here");
-    expect(root.querySelectorAll(".rc-card")).toHaveLength(RECIPES.length);
+    expect(root.querySelectorAll(".rc-card")).toHaveLength(RECIPES.length - 1); // and one that needs Browser, folded
     expect(under("Keep things tidy")).toEqual(["Tidy a folder", "Old notes"]);
     expect(kv.get(START_KEY)).toEqual({ hidden: true });
     await again();
@@ -126,13 +130,54 @@ describe("the recipes, by chore", () => {
     data.recipes = [...RECIPES.slice(0, 7), ...Array.from({ length: 12 }, (_, i) => make(`own-${i}`, `Own ${i}`, { builtin: false }))];
     await open();
     expect(under("Yours")).toHaveLength(6);
-    await press(button("Show all 12 of yours"));
+    await press(button("Show all 12 in Yours"));
     expect(under("Yours")).toHaveLength(12);
+  });
+
+  it("shows the first few of a long chore; Show all goes on in the next card, is kept while the view is open, and is put away again", async () => {
+    data.recipes = Array.from({ length: 9 }, (_, i) => make(`tidy-${i}`, `Tidy ${i}`, { category: "other" }));
+    kv.set(START_KEY, { hidden: true });
+    await open();
+    expect(under("Keep things tidy")).toHaveLength(4);
+    const all = button("Show all 9 in Keep things tidy");
+    expect([all.getAttribute("aria-expanded"), all.textContent]).toEqual(["false", "Show all 9"]);
+    await press(all);
+    expect(under("Keep things tidy")).toHaveLength(9);
+    expect(document.activeElement).toBe(card("Tidy 4"));
+    await again();
+    expect(under("Keep things tidy")).toHaveLength(9);
+    await press(button("Show fewer in Keep things tidy"));
+    expect(under("Keep things tidy")).toHaveLength(4);
+    expect(document.activeElement?.textContent).toBe("Show all 9");
+  });
+
+  it("has what the person runs most near the top, under their own, in place of Start here, and each recipe still once", async () => {
+    kv.set(KEY.recent, [{ recipeId: "old-notes", status: "ok" }, { recipeId: "daily-log", status: "ok" }, { recipeId: "daily-log", status: "ok" }]);
+    await open();
+    expect(heads().slice(0, 3)).toEqual(["Yours", "You run these most", "Keep things tidy"]);
+    expect(under("You run these most")).toEqual(["Daily log"]);
+    expect([...root.querySelectorAll(".title")].filter((t) => t.textContent === "Daily log")).toHaveLength(1);
+  });
+
+  it("Groups goes to a group from a menu, and is there only with many recipes and no search", async () => {
+    await open();
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Groups")).toBe(false);
+    data.recipes = [...RECIPES, ...Array.from({ length: 9 }, (_, i) => make(`tidy-${i}`, `Tidy ${i}`, { category: "other" }))];
+    await again();
+    await press(button("Groups"));
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows.map((r) => r.textContent)).toContain("Reading and web, 1");
+    await press(need(rows.find((r) => r.textContent?.startsWith("Reading and web")), "row"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+    expect(document.activeElement?.textContent).toBe("1 needs Browser");
+    await search("tidy");
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Groups")).toBe(false);
   });
 
   it("is one Tab stop: the arrow keys go through all groups, and Enter opens", async () => {
     await open();
     const cards = [...root.querySelectorAll<HTMLElement>(".rc-card")];
+    expect([...root.querySelectorAll<HTMLElement>(".rc-gal [data-grid-focus]")].filter((c) => c.tabIndex === 0)).toHaveLength(1);
     // Every section starts a line of its own, two cards wide.
     let y = 0;
     for (const s of root.querySelectorAll("section")) {
@@ -162,6 +207,27 @@ describe("search", () => {
     expect([...root.querySelectorAll(".rc-card .title")].map((t) => t.textContent)).toEqual(["Pages I read"]);
     await act(async () => { root.querySelector(".rc-bar input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(document.querySelector('[role="dialog"][aria-label="Recipe Pages I read"]')).toBeTruthy();
+  });
+});
+
+describe("a search that finds nothing", () => {
+  it("shows what comes close, and a new recipe that starts with the words", async () => {
+    await open();
+    await search("weekly wrap-up for the garden");
+    expect(heads()).toEqual(["No matches, but these come close"]);
+    expect([...root.querySelectorAll(".rc-card .title")][0]?.textContent).toBe("Weekly wrap-up");
+    await press(button("New recipe"));
+    expect([...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].map((i) => i.value)).toContain("Weekly wrap-up for the garden");
+  });
+
+  it("with nothing close, says so with the same ways on, and still searches what is folded away", async () => {
+    await open();
+    await search("zebra");
+    expect(root.querySelector(".rc-card")).toBeNull();
+    expect(root.textContent).toContain("No recipe mentions “zebra”.");
+    button("New recipe");
+    await search("pages i read");
+    expect([...root.querySelectorAll(".rc-card .title")].map((t) => t.textContent)).toEqual(["Pages I read"]);
   });
 });
 
