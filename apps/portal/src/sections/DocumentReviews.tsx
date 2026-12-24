@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { mini } from "@mini/sdk";
 import { Button, LinkButton, Section, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, toast, useResource } from "../kitx";
+import { Async, Failed, toast, useResource } from "../kitx";
 import { fallbackFor, handOffReview, type ReviewDetail, type ReviewListing, type ReviewNote, type ReviewRef } from "../docReview";
 import { lateOf, mayRemind, outcomeOf } from "../docFinish";
 import { answeredBy, askedWords, asksIn, managersOf, nextStep, nextWords, noteState, standingOf, standingWords, type Next, type Room, type Standing } from "../docRound";
@@ -284,7 +284,7 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen, team, st, room, 
           {(opening || notice) && <p role="status" class="muted">
             {opening === "reader" ? "Checking Reader…" : opening === "page" ? "Reading page text…" : notice}
           </p>}
-          {error && <div role="alert" class="muted">{error}</div>}
+          <Failed error={error} />
           {failedPage && <button key="retry-page" type="button" class="btn sm" aria-disabled={opening ? "true" : undefined}
             aria-busy={opening ? "true" : undefined} onClick={event => {
               // Keep the retry focusable while reading, but never allow a second exact request.

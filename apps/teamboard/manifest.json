@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.48.0",
+  "version": "1.49.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1738,7 +1738,7 @@
       "key": "labsWhoHasRoom",
       "type": "boolean",
       "title": "Labs: Who has room",
-      "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in the next 7 days, overdue and blocked, and a bar to compare. Press a number to see those tasks. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
+      "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in 7 days, overdue and blocked. Beside each name stand the next two weeks: days away, hours busy and tasks due, as people share them in Schedule, and never what an event is about. Press a number or a day to see more. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

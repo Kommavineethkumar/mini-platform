@@ -244,6 +244,9 @@ It takes nothing.
 | `reminders[].movedFrom` | number | This one time was moved: when it would have come. |
 | `reminders[].timer` | integer | A timer of this many minutes. |
 | `reminders[].leftMs` | number | What is left of a timer that is paused. |
+| `later` | object | Minutes of the day that this evening and tomorrow morning mean, when the person set their own. |
+| `later.evening` | number |  |
+| `later.morning` | number |  |
 | `came` | list of objects |  |
 | `came[].id` | string |  |
 | `came[].text` | string |  |

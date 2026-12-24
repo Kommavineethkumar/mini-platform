@@ -1,7 +1,7 @@
 // Bringing in a group from Splitwise or from this app's own file: the shared import window with who is who and where it goes.
 import { ImportWindow } from "@mini/bring/importWindow";
 import type { BroughtFile } from "@mini/bring/drop";
-import { readText } from "@mini/bring/text";
+import { readTableText, TABLE_ACCEPT } from "@mini/bring/sheet";
 import { Select } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { dayInWords, dayOf } from "./days";
@@ -22,8 +22,8 @@ export function ImportCosts({ group, brought, onDone, onFail, onClose }: { /** F
   }
   return (
     <ImportWindow brought={brought} title="Import costs" sub="The CSV file of a group in Splitwise, or one that Shared costs saved. You see what it would add before anything changes."
-      hint="In Splitwise, open the group on the website, then choose Export as spreadsheet." label="File with shared costs" accept=".csv,text/csv,text/plain" explain={messageOf} onClose={onClose} first={(group ? { target: group } : {}) as Choices}
-      read={async ([f]) => ({ name: f?.file.name ?? "", text: f ? await readText(f.file, BYTES_MAX) : "" })}
+      hint="In Splitwise, open the group on the website, then choose Export as spreadsheet." label="File with shared costs" accept={TABLE_ACCEPT} explain={messageOf} onClose={onClose} first={(group ? { target: group } : {}) as Choices}
+      read={async ([f]) => ({ name: f?.file.name ?? "", text: f ? await readTableText(f.file, BYTES_MAX) : "" })}
       look={(file, choices) => costs.call("sharedcosts.import.preview.v1", { ...file, ...choices })}
       choose={(found, choices, set) => <>
         {/* Asked of our own file too: its “Me” is whoever saved it, and that can be somebody else. */}

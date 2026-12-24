@@ -149,7 +149,15 @@ export function App() {
     const { done, words } = await back();
     if (done) setSaid(words); else setError(words);
   }
+  /** The changes on their way. The same one again before it is answered is a second press of one button: it is not made twice. */
+  const underWay = useRef(new Set<string>());
   async function run(steps: Parameters<ActAll>[0], words: (saved: number) => { note?: string; said?: string }): Promise<number> {
+    const what = JSON.stringify(steps);
+    if (underWay.current.has(what)) return 0;
+    underWay.current.add(what);
+    try { return await make(steps, words); } finally { underWay.current.delete(what); }
+  }
+  async function make(steps: Parameters<ActAll>[0], words: (saved: number) => { note?: string; said?: string }): Promise<number> {
     setSaid(""); setUndoable(null);
     const undos: Undo[] = [];
     let saved = 0, failed: unknown;
