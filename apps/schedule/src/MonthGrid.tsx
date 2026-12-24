@@ -13,6 +13,7 @@ import { AwayMonthRow, ClashMark, type OpenAway } from "./AwayEvents";
 import { awayOnDay, type AwayItem } from "./otherPlaces";
 import { CANT, askSaid, askWords, type Turnout } from "./replies";
 import { YOU_LEAD } from "./turns";
+import { isWholeDays, wholeSaid } from "./wholeDays";
 
 /** How many things a day shows before "N more". */
 export const MONTH_ROWS = 3;
@@ -83,7 +84,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
             {week.map((day) => {
               const next = addDays(day, 1);
               const events = entries.filter((o) => o.value.start < next && o.value.end > day)
-                .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+                .sort((a, b) => Number(isWholeDays(b.value)) - Number(isWholeDays(a.value)) || a.value.start - b.value.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
               const on = overlaysOnDay(overlays, day);
               const others = [...folded(on.allDay), ...on.timed];
               const asked = marks.filter((m) => m.start < next && m.end > day).sort((a, b) => a.start - b.start);
@@ -126,14 +127,14 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                         );
                       }
                       const o = row.o, v = o.value;
-                      const time = v.start >= day ? clock(v.start, hour12) : "";
+                      const whole = isWholeDays(v), time = v.start >= day && !whole ? clock(v.start, hour12) : "";
                       const who = turnout?.(o);
                       const cant = who?.mine?.answer === "no";
                       const asks = !!who?.asks && v.end > now, clashes = clash?.get(o.id);
                       const leading = v.end > now && !!leads?.(o);
                       return (
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
-                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time ? `${time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}${clashes ? ` · ${clashes}` : ""}`} onClick={() => onOpen(o)}>
+                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time || whole ? `${whole ? wholeSaid(v) : time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}${clashes ? ` · ${clashes}` : ""}`} onClick={() => onOpen(o)}>
                             {/* Most events are meetings: only the other kinds spend some of the title's room on their icon. */}
                             {v.kind !== "meeting" && <Icon name={KIND_ICON[v.kind]} size={12} />}<span class="sr-only">{KIND_LABEL[v.kind]}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>

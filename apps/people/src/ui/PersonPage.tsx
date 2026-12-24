@@ -6,10 +6,10 @@ import { Button, Chip, ChipGroup, ErrorNote, formatShortcut, Icon, IconButton, L
 import { cleanDraft } from "../core/clean";
 import { coming, dayWords } from "../core/days";
 import { explain, isConflict } from "../client";
-import { LIMITS, type Contact, type Draft } from "../types";
+import { type Contact, type Detail, type Draft, LIMITS } from "../types";
 import { IsThisYou } from "./CardCode";
 import { type At, Connected, type ConnectedProps } from "./Connected";
-import { copyText, mailLink, safeLink } from "./device";
+import { copyText, dialled, mailLink, safeLink } from "./device";
 import { howSoon } from "./days";
 import { dayProblem, type Form, formOf, PersonFields, tidyForm } from "./PersonFields";
 import { KeepInTouchSection, type KeepInTouchProps } from "./KeepInTouchSection";
@@ -133,10 +133,10 @@ function Details({ contact: c, today, onAdd }: { contact: Contact; today: string
       {rows > 0 && (
         <section class="pp-card" aria-label="How to reach them">
           <ul class="pp-facts">
-            {c.phones.map((d, i) => <CopyRow key={`p${i}`} label="Phone" sub={d.label} value={d.value} num />)}
-            {c.emails.map((d, i) => <CopyRow key={`e${i}`} label="Email" sub={d.label} value={d.value} href={mailLink(d.value)} open="Write to" />)}
+            {c.phones.map((d, i) => <CopyRow key={`p${i}`} label="Phone" sub={d.label} value={d.value} num links={phoneLinks(d)} />)}
+            {c.emails.map((d, i) => <CopyRow key={`e${i}`} label="Email" sub={d.label} value={d.value} links={[{ icon: "mail", does: "Write to", href: mailLink(d.value) }]} />)}
             {c.addresses.map((d, i) => <CopyRow key={`a${i}`} label="Address" sub={d.label} value={d.value} />)}
-            {c.links.map((d, i) => <CopyRow key={`l${i}`} label="Link" sub={d.label} value={d.value} href={safeLink(d.value)} open="Open" />)}
+            {c.links.map((d, i) => <CopyRow key={`l${i}`} label="Link" sub={d.label} value={d.value} links={[{ icon: "popout", does: "Open", href: safeLink(d.value) }]} />)}
           </ul>
         </section>
       )}
@@ -152,8 +152,16 @@ function Details({ contact: c, today, onAdd }: { contact: Contact; today: string
   );
 }
 
-/** One way to reach them. The whole row copies it and says so in its own place; a link beside it opens it. */
-function CopyRow({ label, sub, value, href, open, num }: { label: string; sub?: string; value: string; href?: string | null; open?: string; num?: boolean }) {
+interface RowLink { icon: "mail" | "phone" | "chat" | "popout"; /** "Call", before the value. */ does: string; href: string | null }
+
+/** Call and text, handed to the device's own phone and messages apps, which ask before they do anything. A fax takes neither. */
+function phoneLinks(d: Detail): RowLink[] {
+  const to = /\bfax\b/i.test(d.label ?? "") ? null : dialled(d.value);
+  return to ? [{ icon: "chat", does: "Text", href: `sms:${to}` }, { icon: "phone", does: "Call", href: `tel:${to}` }] : [];
+}
+
+/** One way to reach them. The whole row copies it and says so in its own place; the links beside it open it. */
+function CopyRow({ label, sub, value, links = [], num }: { label: string; sub?: string; value: string; links?: RowLink[]; num?: boolean }) {
   const [said, setSaid] = useState<"" | "Copied" | "Not copied">("");
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -170,7 +178,7 @@ function CopyRow({ label, sub, value, href, open, num }: { label: string; sub?: 
         <bdi class={`pp-value${num ? " num" : ""}`}>{value}</bdi>
         <span class="pp-copy" data-said={said ? "" : undefined} aria-hidden="true">{said ? <>{said === "Copied" && <Icon name="check" size={14} />}{said}</> : <Icon name="copy" size={14} />}</span>
       </button>
-      {href && <a class="ib mini-ib" href={href} target="_blank" rel="noopener noreferrer" aria-label={`${open} ${value}`} title={`${open} ${value}`}><Icon name={open === "Write to" ? "mail" : "popout"} size={16} /></a>}
+      {links.map((l) => l.href && <a key={l.does} class="ib mini-ib" href={l.href} target="_blank" rel="noopener noreferrer" aria-label={`${l.does} ${value}`} title={`${l.does} ${value}`}><Icon name={l.icon} size={16} /></a>)}
       <span class="sr-only" role="status">{said}</span>
     </li>
   );

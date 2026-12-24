@@ -1,5 +1,6 @@
 // The app's one screen: the header, three ways to look at the bills, what the team pays for, and one of them beside or over the list. App holds what is on
 // screen; every change goes through the worker's actions, and what the worker answers is what is shown.
+import { saveCsv, saveIcs } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, markActed, Popover, Sheet, Skeleton, type StackToast, Tabs, ToastStack } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -10,6 +11,7 @@ import { BillPage, type MenuAt } from "./BillPage";
 import { copyText } from "./copyText";
 import { CostsView } from "./CostsView";
 import { CurrencyDialog } from "./CurrencyDialog";
+import { ImportBills } from "./ImportBills";
 import { MonthsView } from "./MonthsView";
 import { localDay } from "./days";
 import { Figures, useBeside, useShown } from "./motion";
@@ -34,7 +36,7 @@ const TITLE = "Bills";
 const TOAST_MS = 8000;
 
 type Tab = "list" | "months" | "costs" | "team";
-type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "remind" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "wish"; row: WishRow; start?: boolean };
+type Open = { kind: "add"; starter?: Starter } | { kind: "edit"; bill: BillOut } | { kind: "payment"; bill: BillOut; payment: PastPayment; paying?: boolean } | { kind: "currency" } | { kind: "import" } | { kind: "remind" } | { kind: "tell"; bill?: BillOut } | { kind: "retell"; row: Row } | { kind: "wish"; row: WishRow; start?: boolean };
 /** `of`: the bill it is about. `holds`: that bill keeps its place in the list while the message shows. */
 type Message = StackToast & { of?: string; holds?: boolean };
 
@@ -100,11 +102,16 @@ export function App() {
   function say(text: string, about: { sub?: string; undo?: Undo; of?: string; holds?: boolean; also?: { label: string; run: () => Promise<void> } } = {}) {
     const { sub, undo, of, holds, also } = about, id = ++toastId.current;
     const back = undo && (async () => {
-      let left: string | undefined;
-      try { left = (await mini.call<{ spending?: string } | undefined>(undo.action, undo.input))?.spending; } catch (e) { failed(e); }
+      let said: string | undefined, left: string | undefined;
+      try {
+        const r = await mini.call<{ message?: string; spending?: string } | undefined>(undo.action, undo.input);
+        // Taking an import back says what stayed, because the person had changed it.
+        if (undo.action === "bills.import.undo.v1") said = r?.message; else left = r?.spending;
+      } catch (e) { failed(e); }
       setToasts((all) => all.filter((t) => t.id !== id));
       if (left) say("Undone", { sub: left });
       await reload();
+      if (said) say(said);
       // Let go once the list is as it was, or the row would go to its next date and come back.
       if (of) hold(of);
     });
@@ -173,6 +180,13 @@ export function App() {
     if (!list) return;
     if (!(await copyText(asText(list, inWords)))) throw new Error("The list could not be copied from this window.");
     say("Copied as text");
+  });
+
+  const exportAs = (format: "csv" | "ics") => attempt(async () => {
+    const f = await bills.call("bills.export.v1", { format });
+    if (format === "ics" && !f.count) throw new Error("No bill has a payment to come, so there is nothing for a calendar.");
+    if (!(format === "csv" ? saveCsv(f.name, f.text) : saveIcs(f.name, f.text))) throw new Error("The file could not be saved from this window.");
+    say(`Exported ${f.name}`, format === "ics" ? { sub: "Open it with your calendar to add the payments." } : {});
   });
 
   // Each of these closes its dialog once the change is kept; a problem stays in the dialog, beside what was typed.
@@ -287,6 +301,7 @@ export function App() {
               <div class="bi-first">
                 <ChipGroup label="Start with one of these" class="bi-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => add(s)}>{s.name}</Chip>)}</ChipGroup>
                 <p class="muted">{`Amounts are in ${list.currency.name}. `}<LinkButton size="inline" onClick={() => setDialog({ kind: "currency" })}>Change currency</LinkButton></p>
+                <p class="muted">{"Do you have a list already? "}<LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import it</LinkButton></p>
               </div>
             </EmptyPanel>
           </> : <>
@@ -325,11 +340,16 @@ export function App() {
         {running && <MenuItem icon="copy" onClick={pick(copy)}>Copy as text</MenuItem>}
         <MenuItem icon="bell" sub={reminder.on ? clock(reminder.at) : undefined} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>
         <MenuItem icon="globe" sub={list.currency.code} onClick={pick(() => setDialog({ kind: "currency" }))}>Currency</MenuItem>
+        <MenuSep />
+        <MenuItem icon="upload" onClick={pick(() => setDialog({ kind: "import" }))}>Import bills</MenuItem>
+        <MenuItem icon="download" onClick={pick(() => exportAs("csv"))}>Export as CSV</MenuItem>
+        {running && <MenuItem icon="cal" onClick={pick(() => exportAs("ics"))}>Export to a calendar</MenuItem>}
       </Popover>}
       {dialog?.kind === "add" && <BillForm starter={dialog.starter} spending={spending} onSave={(v) => saveBill(v)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "edit" && <BillForm bill={dialog.bill} spending={spending} onSave={(v) => saveBill(v, dialog.bill)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "payment" && <PaymentDialog bill={dialog.bill} payment={dialog.payment} paying={dialog.paying} today={list?.today ?? ""} spending={spending} onSave={(v) => savePayment(dialog.bill, v, dialog.paying)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "currency" && list && <CurrencyDialog code={list.currency.code} hasBills={all.length > 0} onSave={saveCurrency} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "import" && <ImportBills onDone={async (message, undo) => { await reload(); say(message, undo ? { undo } : {}); }} onFail={failed} onClose={() => setDialog(null)} />}
       {dialog?.kind === "remind" && <RemindDialog was={reminder} onClose={() => setDialog(null)} onSave={async (r) => { await setReminder(r); setDialog(null); say(r.on ? `Reminder on, at ${clock(r.at)}` : "Reminder off"); }} />}
       {dialog?.kind === "tell" && list && team && <TeamDialog team={team} bill={dialog.bill} currency={list.currency.code} today={today} onSave={(t, asks) => (asks ? askFor(t) : shareSub(t, dialog.bill))} onClose={() => setDialog(null)} />}
       {dialog?.kind === "wish" && list && team && <TeamDialog team={team} wish={dialog.row.wish} start={dialog.start} currency={list.currency.code} today={today} onSave={(t) => saveWish(t, dialog.row, dialog.start)} onClose={() => setDialog(null)} />}

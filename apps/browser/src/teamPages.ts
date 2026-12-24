@@ -5,19 +5,22 @@
 // Nothing goes to the team but by a press of Add in the dialog, where the person reads exactly what is sent. Which pages they have
 // open is not told: whether the page in front is on the list is worked out here, and the page is named to Mini as a shared item
 // (which shows who has it open) only from when they press Discuss, or open it from a teammate's link, until they leave it. No agent
-// action reads or writes the list, and no other app is told of it.
+// action writes the list. What is on it can be asked for (`browser.team.pages.v1`, from the copy teamCopy.ts reads): it is what
+// people chose to put in front of the whole team, and never which pages anybody has open.
 import { effect, signal, type Signal } from "@preact/signals";
 import type { CollabRoom } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
 import { laterKey } from "./core/readLater";
-import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedReads, teamOffer, teamPageName, teamPagesProblem, teamRows, type Offer, type Person, type Refusal, type TeamEntry, type TeamPage, type TeamReads, type TeamRow } from "./core/teamPages";
-import { teamGroupProblem, teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } from "./core/teamGroups";
-import { teamPassageProblem, teamPassageRows, type TeamPassage, type TeamPassages } from "./core/teamPassages";
-import { teamSiteProblem, teamSiteRows, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
-import { teamLinkProblem, teamLinkRows, type TeamLink, type TeamLinkRow } from "./core/teamLinks";
-import { teamPickProblem, teamPickRows, type TeamChoice, type TeamPicked, type TeamPicks } from "./core/teamPicks";
+import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedReads, teamOffer, teamPageName, teamRows, type Offer, type Person, type Refusal, type TeamEntry, type TeamPage, type TeamReads, type TeamRow } from "./core/teamPages";
+import { teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } from "./core/teamGroups";
+import { teamPassageRows, type TeamPassage, type TeamPassages } from "./core/teamPassages";
+import { teamSiteRows, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
+import { teamLinkRows, type TeamLink, type TeamLinkRow } from "./core/teamLinks";
+import { teamRoomProblem } from "./core/teamRoom";
+import { teamPickRows, type TeamChoice, type TeamPicked, type TeamPicks } from "./core/teamPicks";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
+import { keepMe } from "./teamCopy";
 import { activeTab, tabs, uid } from "./state";
 import { activate, openTab } from "./tabActions";
 
@@ -51,10 +54,6 @@ const discussed = signal<{ key: string; tab: string; url: string } | null>(null)
 
 type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamLink;
 type Room = CollabRoom<Held, never>;
-const problemOf = (id: string, value: unknown): string | null => {
-  for (const wrong of [teamGroupProblem, teamPassageProblem, teamPickProblem, teamSiteProblem, teamLinkProblem]) { const p = wrong(id, value); if (p !== undefined) return p; }
-  return teamPagesProblem(id, value);
-};
 const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
 let room: Room | null = null;
 let opening = 0;
@@ -123,9 +122,12 @@ export async function openTeamPages(): Promise<void> {
   teamPagesStatus.value = "loading";
   try {
     // No presence: that somebody looks at the list, or is in the Browser at all, is nobody else's to know.
-    const next = await c.room<Held, never>(TEAM_PAGES_ROOM, { scope: "team", validate: problemOf, presenceMs: 0, notifySetConfirmation: true });
+    const next = await c.room<Held, never>(TEAM_PAGES_ROOM, { scope: "team", validate: teamRoomProblem, presenceMs: 0, notifySetConfirmation: true });
     if (turn !== opening) { next.close(); return; }
     room = next;
+    // For what is asked of the list while it is not open. Not kept: then Mini's search says nothing about this team.
+    const { self, key, label } = next.scope;
+    if (self) keepMe(mini.cap, key, self.id, label.project ?? label.workspace).catch(() => {});
     for (const ev of ["change", "status", "access", "replaced"] as const) next.subscribe(ev, () => { if (room === next) look(); });
     look();
   } catch {

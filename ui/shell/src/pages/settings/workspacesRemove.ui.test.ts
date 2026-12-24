@@ -251,7 +251,7 @@ describe("Removed, kept on this computer", () => {
     seedKept();
     const r = await readReceipt();
     const line = must(r.lines.find((l) => l.id === "removed-workspaces"), "the receipt line");
-    expect(line).toMatchObject({ label: "Removed workspaces kept to add back", count: 1, keepsFor: "until you add them back or forget them" });
+    expect(line).toMatchObject({ label: "Removed workspaces kept to add back", count: 1, keepsFor: "until you add them back or delete them" });
     await line.forget?.();
     expect(keptWorkspaces.value).toEqual([]);
     expect((await readReceipt()).lines.find((l) => l.id === "removed-workspaces")).toBeUndefined();

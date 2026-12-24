@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.20.1",
+  "version": "1.24.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -403,6 +403,21 @@
           "linked": {
             "type": "boolean",
             "description": "Only when work was given: whether the task keeps the link. The task is made either way."
+          },
+          "undo": {
+            "type": "object",
+            "description": "On a personal board: how to take the task away again, one of Board's own actions and its input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
@@ -630,6 +645,11 @@
           "id": {
             "type": "string",
             "description": "Task id from the list action"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Leave the task alone if it changed after this time (an undo's guard)"
           }
         },
         "required": [
@@ -1467,6 +1487,13 @@
       "default": false
     },
     {
+      "key": "labsEverywhere",
+      "type": "boolean",
+      "title": "Labs: My tasks everywhere",
+      "description": "My tasks in the sidebar can show your open tasks from every workspace you have in one list: what is assigned to you in each organisation, on every account, and what is open on your personal boards. Here shows this workspace and Everywhere shows them all, by day, each with a dot and the name of its workspace. Press a workspace's name to see only its tasks, once three or more have some. A task in another workspace opens there, and this window moves to that workspace. An organisation that cannot be read says so and holds up nothing else. An organisation's tasks are never stored. For personal boards, Board keeps a short list of the open tasks (title, column, date) on this device where only Board can read it, up to 200 for each board; a board joins once you have opened it with this on, and with this off the lists are removed when a personal board next opens. While Mini is locked or you are presenting, only the workspace you are in shows. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsHereAlready",
       "type": "boolean",
       "title": "Labs: Is it here already?",
@@ -1583,7 +1610,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
+      "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, add an event to your Schedule from a message when you ask, find open times on your Schedule and add the ones you ask for, list your next meetings and put a task on the list of the one you pick, look in Notes, Canvas, Browser, Files, Agent, Builder and Schedule for something to link to a task while you search there, make a note for a task when you press New note, say which of your own notes a decision is from, and, with its Labs switch on, read when your Schedule is busy to say what fits today, list dated to-dos from your notes to pick for today and tick one in its note when you do, and see whether Focus is here and how long you focused on an open task"
     },
     {
       "id": "portal.api",
@@ -1598,6 +1625,10 @@
     {
       "id": "storage.kv",
       "reason": "Keep your personal board tasks on this device when working outside an organisation, and what you pick for today"
+    },
+    {
+      "id": "storage.person",
+      "reason": "With its Labs switch on, list your workspaces and keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
     },
     {
       "id": "shell.views",

@@ -15,6 +15,7 @@ import type { Controller, UiState } from "../controller";
 import { Confirm } from "./Confirm";
 import { PackExport } from "./Fleet";
 import { CallButton } from "../voiceCall";
+import { LookButton } from "./Looks";
 import { BotWho, botName } from "./Thread";
 import { duplicateBot, errText } from "./actions";
 
@@ -25,7 +26,7 @@ const MENU_WIDTH = 220;
  * its own; the chat's copy and this one settle between them which one shows (`BotStudioModal`). The chat says no with
  * `studio`: a Studio drawn in here is only as wide as the chat's column, beside the list and the details panel.
  */
-export function BotHeader({ c, s, conv, onEdit, studio = true }: { c: Controller; s: UiState; conv: Conversation; onEdit: () => void; studio?: boolean }) {
+export function BotHeader({ c, s, conv, onEdit, onLooks, studio = true }: { c: Controller; s: UiState; conv: Conversation; onEdit: () => void; onLooks?: () => void; studio?: boolean }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [ask, setAsk] = useState<"fresh" | "export" | "delete" | null>(null);
   const [copying, setCopying] = useState(false);
@@ -61,6 +62,7 @@ export function BotHeader({ c, s, conv, onEdit, studio = true }: { c: Controller
           <span class="bot-presence-state">{botStateLine(botStanding(s, conv))}</span>
         </span>
       </BotWho>
+      {onLooks && <LookButton s={s} conv={conv} onOpen={onLooks} />}
       <CallButton c={c} who={{ id: conv.id, title: botName(conv), kind: "bot" }} />
       <IconButton icon="more" label={`More for ${name}`} haspopup="menu" expanded={!!menu}
         onClick={(e) => {

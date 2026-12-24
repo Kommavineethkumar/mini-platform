@@ -1,4 +1,5 @@
 import { Icon, Pill } from "@mini/kit";
+import { HowLine } from "./AskProgress";
 import { dueInfo } from "./core";
 import type { Task } from "./core";
 import { isDecision } from "./decisions";
@@ -21,6 +22,7 @@ export function LabCard({ task, columnName, today, finished = false, plain = fal
         {task.work && <WorkPill work={task.work} />}
         {task.commentCount > 0 && <span class="lab-cc"><Icon name="chat" size={12} /> {task.commentCount} {task.commentCount === 1 ? "comment" : "comments"}</span>}
       </span>
+      {!finished && <HowLine taskId={task.id} />}
     </button>
   );
 }

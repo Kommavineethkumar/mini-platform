@@ -1,6 +1,7 @@
 // A team runbook: a short ordered list of steps, each in plain words and with one command at most, and the ticks people put on it in a
 // run-through. Pure, like commandShare.ts, whose rules for text and secrets it uses. What goes out is what the dialog shows
 // (RunbookDialog.tsx); what comes in was written by a teammate, so it is checked, bounded and cleaned before it is shown.
+import { failed, type CmdEntry } from "./cmdLog";
 import { NAME_MAX, NOTE_MAX, coverSnippet, coverText, isRec, newId, plainName, plainText, plainWords, readAt, secretsIn, secretsInSnippet, stored, wroteKey } from "./commandShare";
 
 export const STEPS_MAX = 20;
@@ -62,6 +63,36 @@ export function coverBook<T extends Pick<BookDraft, "title" | "steps">>(d: T): T
 export function renewSteps(steps: readonly Step[], was: readonly Step[]): Step[] {
   return steps.map((s) => (was.some((w) => w.id === s.id && w.text === s.text && w.command === s.command) ? s : { ...s, id: newId() }));
 }
+
+// ---- from the commands a terminal ran (RunbookPick.tsx). Only their text is taken: never a folder, a time or what they printed.
+
+/** Commands this long apart are not one piece of work. */
+const REST = 30 * 60_000;
+/** Looks around and changes nothing that the next step needs. With anything chained to it, it is work. */
+const LOOKS = /^(?:ls|ll|la|dir|cd|pwd|clear|cls|history|exit|git\s+(?:status|log|diff))(?:\s[^;&|<>`\n]*)?$/;
+/** Of two that a replayed screen brought back nobody knows when they ran; one with a time came after it. */
+const oneStretch = (a: CmdEntry, b: CmdEntry): boolean => {
+  const end = a.endedAt ?? a.startedAt;
+  return end === null || b.startedAt === null ? end === b.startedAt : b.startedAt - end < REST;
+};
+
+/** Which of them start ticked: the latest stretch of work, without what failed, what only looked around, and the earlier runs of one that ran again. */
+export function likelySteps(entries: readonly CmdEntry[]): Set<number> {
+  const on = new Set<number>(), had = new Set<string>();
+  let after: CmdEntry | undefined;
+  for (const e of [...entries].reverse()) {
+    if (on.size === STEPS_MAX || (after && !oneStretch(e, after))) break;
+    after = e;
+    const c = command(e.command ?? "");
+    if (!c || failed(e) || LOOKS.test(c) || had.has(c) || commandProblem(c)) continue;
+    on.add(e.n);
+    had.add(c);
+  }
+  return on;
+}
+
+/** A draft with these as its steps, and the words left to write. */
+export const draftOfCommands = (commands: readonly string[]): BookDraft => ({ title: "", steps: commands.map((c) => ({ ...newStep(), command: command(c) })) });
 
 // ---- coming in
 

@@ -7,17 +7,19 @@ import { openSteps } from "../state/firstStepsStore";
 import { canHand, openHand } from "../state/handWorkStore";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { paletteOpen } from "../state/store";
+import { explained } from "../state/teamWords";
+import { openWords, teamWords, wordsScope } from "../state/teamWordsStore";
 import { topicWords } from "../state/whoToAsk";
 import { askAbout, asks, openAsk } from "../state/whoToAskStore";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
 import { canWrap, openWrap } from "../state/wrapUpStore";
 
 export const STARTER_PREFIX = "starter.";
-const TAKE_OUT = "starter.takeOut", ASK = "starter.ask:";
+const TAKE_OUT = "starter.takeOut", ASK = "starter.ask:", WORD = "starter.word:";
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, teamWords: () => { paletteOpen.value = false; openWords(); } };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
@@ -37,6 +39,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "whoToAsk", title: "Who to ask…", sub: "Who in your team looks after what here, and a message to them",
   keywords: ["who", "ask", "help", "expert", "contact", "owner", "responsible", "question", "team", "looks after", "person"], icon: "users", available: () => activeTeamScope.value?.self != null,
 }, {
+  name: "teamWords", title: "Words we use…", sub: "What the short names and abbreviations of your team mean, and a way to ask",
+  keywords: ["words", "glossary", "dictionary", "abbreviation", "acronym", "jargon", "term", "meaning", "mean", "means", "what", "define", "stands for", "new"], icon: "book", available: () => wordsScope.value?.self != null,
+}, {
   name: "handWork", title: "Hand over your work…", sub: "Give your tasks, discussions and topics here to a teammate, with a note",
   keywords: ["hand", "over", "handover", "leave", "leaving", "holiday", "away", "give", "reassign", "pass", "tasks", "cover", "offboard"], icon: "users", available: () => canHand.value,
 }, {
@@ -54,12 +59,15 @@ export function starterPaletteCommands(): Row[] {
   if (!scope) return [];
   // Each thing somebody else can be asked about is a row of its own, found by its words.
   return [...asks.value.filter((t) => t.who.id !== scope.self?.id).map((t): Row => ({ name: `${ASK}${t.id}`, title: `Ask ${t.who.name} about ${t.topic}`, sub: t.note ?? `Who to ask in ${placeName(scope)}`, keywords: ["ask", "who", "help", ...topicWords(t)], icon: "users", available: () => true })),
+    // Each word the team has explained: what it means is read in the row itself.
+    ...explained(teamWords.value ?? []).map((w): Row => ({ name: `${WORD}${w.id}`, title: w.word, sub: (w.means ?? "").replace(/\s+/g, " "), keywords: [], icon: "book", available: () => true })),
     ...(undoable.value ? [{ name: TAKE_OUT, title: "Take out the first items", sub: `What you added to the ${placeWord(scope)} ${placeName(scope)}, except what someone has worked on`, keywords: ["undo", "remove", "starter", "set", "take out"], icon: "undo", available: () => !!undoable.value }] : [])];
 }
 /** Run a `starter.` row. True when it did something. */
 export function runStarterCommand(name: string): boolean {
   const made = undoable.peek(), scope = activeTeamScope.peek();
   if (name.startsWith(ASK) && scope) { paletteOpen.value = false; void askAbout(name.slice(ASK.length)); return true; }
+  if (name.startsWith(WORD)) { const w = teamWords.peek()?.find((x) => x.id === name.slice(WORD.length)); paletteOpen.value = false; openWords(undefined, { find: w?.word ?? "" }); return true; }
   if (name !== TAKE_OUT || !made || !scope) return false;
   paletteOpen.value = false;
   void undoStarter(scope, made);

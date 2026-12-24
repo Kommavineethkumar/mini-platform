@@ -12,13 +12,15 @@ import "./team.css";
 
 /** Past this a message is cut on screen, with a button that shows the rest: what goes can always be read in full. */
 const LONG = 420;
-type Ready = { title: string; choices: Extract<Choices, { ok: true }>; before?: { chat: SharedChat; mine: Mine } };
+type Ready = { title: string; choices: Extract<Choices, { ok: true }>; before?: { chat: SharedChat; mine: Mine }; from?: SharedChat };
 
-export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; chatId: string; onDone: (chat: SharedChat, updated: boolean) => void; onClose: () => void }) {
+export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; chatId: string; onDone: (chat: SharedChat, updated: boolean, /** What did not go along, for the person. */ missed?: string) => void; onClose: () => void }) {
   const [found, setFound] = useState<Ready | string>();
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  /** Undefined until the person changes it. */
+  const [carries, setCarries] = useState<boolean>();
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const job = useRef<AbortController>();
@@ -32,11 +34,11 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
       if (!live) return;
       if (!next) { setFound("That chat is no longer there."); return; }
       if (!next.choices.ok) { setFound(next.choices.message); return; }
-      const { choices, before } = next, kept = new Set(before?.mine.kept);
+      const { choices, before, from } = next, kept = new Set(before?.mine.kept);
       setTitle(before?.chat.title ?? (cleanLine(next.title, NAME_MAX) || "Chat"));
       setNote(before?.chat.note ?? "");
       setTicked(new Set([...choices.turns.map((t) => t.id), STANDS].filter((id) => !kept.has(id))));
-      setFound({ title: next.title, choices, ...(before ? { before } : {}) });
+      setFound({ title: next.title, choices, ...(before ? { before } : {}), ...(from ? { from } : {}) });
     }, () => { if (live) setFound("This chat can't be opened right now. Try again in a moment."); });
     return () => { live = false; };
   }, [settled, chatId]);
@@ -49,6 +51,7 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
   const hidden = going.reduce((n, t) => n + t.hidden, along?.hidden ?? 0);
   const tooLong = size > MAX_COPY_BYTES || going.length > MAX_TURNS;
   const before = ready?.before, name = cleanLine(title, NAME_MAX);
+  const from = ready?.from, carry = carries ?? (before ? !!host.from(before.chat) : true);
   const known = useMemo(() => before && new Set([...before.mine.sent, ...before.mine.kept]), [before]);
   const wait = host.readOnly ? `You can read what is shared in ${host.team}, but not share there.`
     : host.state === "live" ? undefined : host.state === "loading" ? `Connecting to ${host.team}…` : host.state === "removed" ? `You no longer have access to ${host.team}.`
@@ -65,7 +68,9 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
       const ids = going.map((t) => t.id);
       const done = await host.send({ title: name, note: cleanLine(note, NOTE_MAX), turns: plain, ...(along ? { stands: along.items } : {}), mine: { chat: chatId, sent: along ? [...ids, STANDS] : ids, kept: [...turns.map((t) => t.id), STANDS].filter((id) => !ticked.has(id)) } }, before?.chat, mine.signal);
       const chat = done ?? before?.chat;
-      if (chat && !mine.signal.aborted) onDone(chat, !!before && !!done);
+      // The chat is shared by now. That it goes on from another one is worth saying, and no reason to call the rest a failure.
+      const missed = chat && from ? await host.follow(chat, carry ? from : undefined).then(() => undefined, () => `“${from.title}” couldn't be linked. Update the shared chat to try again.`) : undefined;
+      if (chat && !mine.signal.aborted) onDone(chat, !!before && !!done, missed);
     } catch (e) {
       if (!mine.signal.aborted) setError(shareWords(e));
     } finally { if (!mine.signal.aborted) setSending(false); }
@@ -82,6 +87,10 @@ export function ShareChat({ host, chatId, onDone, onClose }: { host: TeamHost; c
           <Field label="Name" value={title} onInput={(text) => setTitle(text.slice(0, NAME_MAX))} disabled={sending} />
           <Field label="Note (optional)" value={note} onInput={(text) => setNote(text.slice(0, NOTE_MAX))} placeholder="What to look at first" disabled={sending} />
           <p class="tc-says">Everyone in {host.team} can read what is ticked below, with your name, this name and your note. Steps, files, pictures and attachments stay with you.</p>
+          {from && <section class={carry ? "tc-choice" : "tc-choice out"} aria-label="What it continues">
+            <Checkbox checked={carry} disabled={sending} onChange={setCarries} label={<span class="tc-who"><strong>Continues “{from.title}”</strong><small>Shared by {from.by.name}</small></span>} />
+            <div class="tc-words"><p class="tc-plain">People who read either chat can open the other.</p></div>
+          </section>}
           {stands && <section class={along ? "tc-choice" : "tc-choice out"} aria-label="Where it stands">
             <Checkbox checked={!!along} disabled={sending} onChange={(v) => tick(STANDS, v)} label={<span class="tc-who"><strong>Where it stands</strong><small>The checklist in this chat</small></span>} />
             <div class="tc-words"><Stands items={stands.items} /></div>
