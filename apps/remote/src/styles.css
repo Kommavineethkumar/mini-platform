@@ -180,6 +180,10 @@ textarea { resize: vertical; min-height: 64px; }
 .row-btns { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 /* Beside the big send button, a small button grows to its height and the send button takes the rest of the row, so the pair reads as one control. */
 .row-btns:has(> .big-btn) > .tb-btn { height: auto; min-height: 48px; }
+/* What Send answers, under its buttons; no room is kept while there is nothing to say. */
+.deck-sec > p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.deck-sec > p:empty { margin-top: calc(-1 * var(--sp-25)); }
+.deck-sec pre { margin: 0; }
 .row-btns > .big-btn { flex: 1 1 auto; padding: 0 var(--sp-4); }
 .term-key { min-width: var(--touch); justify-content: center; font-family: var(--mono); }
 
