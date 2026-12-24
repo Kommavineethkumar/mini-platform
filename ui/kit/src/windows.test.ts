@@ -171,7 +171,7 @@ describe("scrollbars on Windows", () => {
       }
     }
     expect(sheets.length).toBeGreaterThan(50);
-    expect(weak).toEqual([]);
+    expect(weak, "add these to the list of strips in windows.css").toEqual([]);
   });
 });
 
