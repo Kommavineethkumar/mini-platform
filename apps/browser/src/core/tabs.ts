@@ -369,7 +369,8 @@ export const sameSnooze = (tab: Tab | undefined, expected: SnoozeReview): boolea
   tab.url === expected.url && tab.profile === expected.profile && tab.openedAt === expected.openedAt;
 
 export type TabAction =
-  | { type: "open"; peek?: true; top?: true; id: string; url: string; title?: string; name?: string; engine?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
+  /** `before` puts a reopened tab back in its place: the ids that stood before it, nearest first (core/closed.ts `tabsBefore`). */
+  | { type: "open"; peek?: true; top?: true; id: string; url: string; title?: string; name?: string; engine?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; muted?: true; home?: Tab["home"]; activate?: boolean; now: number; after?: string; before?: readonly string[]; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
   | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
@@ -681,6 +682,21 @@ export function groupTail(s: TabsState, group: string): Tab | undefined {
   return last && !last.private ? last : undefined;
 }
 
+/**
+ * Where a reopened tab goes: right after the nearest tab of `before` that is still open, or first when all of them are gone. It
+ * stays among the pinned tabs or under them, even when that neighbour was pinned or unpinned since.
+ */
+function placeBackAt(tabs: readonly Tab[], before: readonly string[], pinned: boolean): number {
+  let at = 0;
+  for (const id of before) {
+    const i = findTabIndex(tabs, id);
+    if (i >= 0) { at = i + 1; break; }
+  }
+  const firstUnpinned = tabs.findIndex((t) => !t.pinned);
+  const edge = firstUnpinned < 0 ? tabs.length : firstUnpinned;
+  return pinned ? Math.min(at, edge) : Math.max(at, edge);
+}
+
 function reduce(s: TabsState, a: TabAction): TabsState {
   switch (a.type) {
     case "replace":
@@ -760,10 +776,16 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       let placed: number;
       // "New tabs at the top": under the pinned tabs, and only for an ordinary tab opened with no place named.
       const first = at < 0 && a.top && !tab.pinned && !tab.private && !tab.agent && !tab.peek ? tabs.findIndex((t) => !t.pinned) : -1;
+      // A reopened tab goes back where it was. It keeps its own group, whatever its neighbour is in.
+      const back = at < 0 && a.before && !tab.private && !tab.peek ? placeBackAt(src, a.before, isPinned) : -1;
       if (at >= 0) {
-        tab.group = tab.group ?? nth(tabs, at).group ?? null;
+        // A tab opened beside another joins its group, unless the open names one; `group: null` names none.
+        if (a.group === undefined) tab.group = nth(tabs, at).group ?? null;
         tabs.splice(at + 1, 0, tab);
         placed = at + 1;
+      } else if (back >= 0) {
+        tabs.splice(back, 0, tab);
+        placed = back;
       } else if (first >= 0) {
         // A middle insert shifts every later index, so the id index is left to rebuild lazily (as for `after`).
         tabs.splice(first, 0, tab);

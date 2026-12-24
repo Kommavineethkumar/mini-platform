@@ -66,3 +66,6 @@ export function packStatus(p: SpeechPack): string {
 }
 
 export const anyInstalling = (c: SpeechPacks) => c.items.some((p) => p.state === "installing");
+
+/** At least one model here can be downloaded to this computer (or is on its way, or here). */
+export const installable = (c: SpeechPacks) => c.items.some((p) => p.state !== "unsupported");

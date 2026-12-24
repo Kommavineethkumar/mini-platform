@@ -118,7 +118,7 @@ describe("the Export button and its menu", () => {
     world();
     mount(board(), []);
     await click(button());
-    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG", "Copy as text"]);
+    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG", "Download slides, PowerPoint, 1 slide", "Copy as text"]);
     expect(document.querySelectorAll('[role="separator"]')).toHaveLength(1);
     expect(item("Download PNG").disabled).toBe(false);
   });
@@ -133,7 +133,7 @@ describe("the Export button and its menu", () => {
     expect(item("Selection").disabled).toBe(true);
     expect(item("Download PNG").disabled).toBe(true);
     await click(item("Whole board"));
-    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG", "Copy as text"]);   // the whole board is implied again
+    expect(items().map((b) => b.textContent?.replace(/New$/, ""))).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG", "Download slides, PowerPoint, 1 slide", "Copy as text"]);   // the whole board is implied again
     expect(item("Download PNG").disabled).toBe(false);
   });
 
@@ -169,6 +169,21 @@ describe("the Export button and its menu", () => {
 });
 
 describe("downloading", () => {
+  it("Download slides hands over the board's frames as a PowerPoint file, and is only offered when there is one", async () => {
+    const w = world();
+    const { say } = mount(board(), [id(4)]);
+    await click(button());
+    expect(items().some((b) => b.textContent?.startsWith("Download slides"))).toBe(false);   // a rect is no slide
+    await click(item("Whole board"));
+    await click(item("Download slides"));
+    expect(items()).toHaveLength(0);
+    expect(w.downloads.map((d) => d.name)).toEqual(["canvas-board.pptx"]);
+    const bytes = await w.file();
+    expect(bytes).toContain("<a:t>Plan</a:t>");
+    expect(bytes).toContain("&lt;b&gt;hi&lt;/b&gt;");
+    expect(say).toHaveBeenCalledWith("Saved as canvas-board.pptx", true);
+  });
+
   it("Download SVG hands over the selection as an SVG file, the teammate's text escaped, and closes the menu", async () => {
     const w = world();
     const { say } = mount(board(), [id(3)]);

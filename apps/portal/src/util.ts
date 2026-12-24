@@ -162,7 +162,7 @@ export function whenOptions(now: number = Date.now()): WhenOption[] {
   return out;
 }
 
-const MAX_LOGO = 20_000;
+export const MAX_LOGO = 20_000;
 
 /** Returns a message when the SVG is unusable or unsafe to show, otherwise "". Empty input is fine (no logo). */
 export function logoProblem(svg: string): string {
