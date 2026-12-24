@@ -89,6 +89,7 @@ export function NotebookPage({ page, pages, services, inspect, markdown, onMarkd
         <MenuButton icon="more" label="More" iconOnly>
           {(close) => (
             <>
+              <MenuItem icon="pin" onClick={() => { close(); onChange({ ...page, pinned: !page.pinned }); }}>{page.pinned ? "Unpin page" : "Pin to the top"}</MenuItem>
               <MenuItem icon="layers" onClick={() => { close(); duplicatePage(); }}>Duplicate page</MenuItem>
               <MenuItem icon="copy" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
               {services.keepInNotes && <MenuItem icon="note" onClick={() => { close(); void keepInNotes(); }}>Keep in Notes</MenuItem>}
