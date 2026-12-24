@@ -107,7 +107,7 @@ try {
     await row(frame, "blob.bin").click();
     await frame.getByText("Binary file", { exact: false }).first().waitFor();
     await row(frame, "picture.png").click();
-    await frame.getByText("metadata only", { exact: false }).waitFor();
+    await frame.locator(".pv-stage img, .pv .mini-empty-panel").first().waitFor();
     await row(frame, "big.txt").click();
     await frame.getByText("Preview limited to", { exact: false }).waitFor();
     await row(frame, "doc.pdf").click();
