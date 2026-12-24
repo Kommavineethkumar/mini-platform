@@ -3,7 +3,7 @@ import type { Mini } from "@mini/sdk";
 import { BOT_PICTURE_ACTION, botLookOf, readBotPictures } from "@mini/types";
 import type { Platform } from "../controller";
 import type { BotTarget, RunInfo } from "../core/handoff";
-import { speakers, speechProviders, type ModelEntry, type ProviderRow, type Speaker, type SpeechProvider } from "../core/providers";
+import { ON_DEVICE, speakers, speechProviders, type ModelEntry, type ProviderRow, type Speaker, type SpeechProvider } from "../core/providers";
 import type { VoiceSettings } from "../core/types";
 import { canRecord, startMeterOnly, startRecording } from "./mic";
 import { createPlayer, createRoutedTts } from "./servertts";
@@ -35,9 +35,19 @@ export interface SpeechCatalog {
   speakers: Speaker[];
 }
 
+/** Why an ask was refused, from the error's detail (`chat_busy`: its chat still has a run going). */
+const askReason = (r: unknown): string => {
+  const d = (r as { error?: { detail?: { reason?: unknown } } } | null)?.error?.detail?.reason;
+  return typeof d === "string" ? d : "";
+};
+/** Installed models stay in the system's memory a while: reading them again this soon would do nothing. */
+const WARM_EVERY_MS = 60_000;
+
 export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
   let agent: boolean | null = null;
   let known: Speaker[] = [];
+  let warmedAt = -Infinity;
+  let warming: Promise<void> = Promise.resolve();
   const browserTts = createTts();
 
   // Asked of the host directly: the SDK's `model.models()` keeps the model rows only, and the declared speech models
@@ -120,7 +130,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       void mini.kv.set("voice.lastConversation", conversationId).catch(() => {});
       return mini.invoke("agent.ask.v1", { prompt, conversationId, ...(mustExist ? { mustExist: true } : {}) }, { waitMs: 0 }).then((r) => {
         if (r.status === "pending") return { status: "waiting" };
-        if (r.status !== "ok") throw new Error("The Agent could not take that request.");
+        if (r.status !== "ok") throw Object.assign(new Error("The Agent could not take that request."), { reason: askReason(r), code: (r as { error?: { code?: unknown } }).error?.code });
         return r.output as { status?: string; text?: string };
       });
     },
@@ -141,6 +151,18 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, ...(launch.instance ? { instance: launch.instance } : {}), params: launch.params });
     },
     remember(entry) { void inTurn(() => (getSettings().keepRecent ? rememberTranscript(mini.kv, entry) : Promise.resolve())); },
+    async warm() {
+      // Only speech on this computer has anything to read, and an older host does not know how: both are nothing to say.
+      const now = Date.now();
+      if (now - warmedAt < WARM_EVERY_MS) return warming;
+      warmedAt = now;
+      warming = (async () => {
+        const c = await speech();
+        const roles = [...(c.listeners.some((x) => x.kind === ON_DEVICE) ? ["transcribe"] : []), ...(c.speakers.some((x) => x.kind === ON_DEVICE) ? ["speak"] : [])];
+        if (roles.length) await mini.cap("speech", "warm", roles.length === 1 ? { role: roles[0] } : {});
+      })().catch(() => undefined);
+      return warming;
+    },
     notify: (text) => mini.ui.toast(text),
     allowMic: () => mini.ui.openView({ app: "core", view: "library", params: { appId: "dev.mini.voice", section: "granted" } }),
     tts: createRoutedTts({
