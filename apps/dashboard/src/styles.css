@@ -698,7 +698,10 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .wu-head { display: flex; align-items: center; gap: var(--sp-2); }
 .wu-names { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
 .wu-title { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
-.wu-date { font-size: var(--fs-sm); color: var(--muted); }
+.wu-date, .wu-sum { font-size: var(--fs-sm); color: var(--muted); }
+.wu-title:focus { outline: none; }
+.wu-sum { flex-basis: 100%; }
+.wu-do { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; }
 .wu-busy { display: inline-flex; color: var(--muted); }
 .wu-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--sp-5) var(--sp-8); }
 .wu-part { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }

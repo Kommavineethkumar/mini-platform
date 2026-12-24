@@ -173,6 +173,7 @@ export class WrapUp {
       this.input.value = {
         requests: got.requests !== undefined ? got.requests : had?.requests ?? null, runs: src("runs"), focus: src("focus"), notes: src("notes"), board: src("board"), schedule: src("schedule"),
         picks: "picks" in got ? got.picks : had?.picks, passed: got.passed ?? had?.passed ?? [], canPick: got.canPick ?? had?.canPick ?? false, fixed: got.fixed ?? had?.fixed ?? false,
+        ...(got.written ?? had?.written ? { written: got.written ?? had?.written } : {}),
         ...(got.next ?? had?.next ? { next: got.next ?? had?.next } : {}),
       };
     };
@@ -188,7 +189,7 @@ export class WrapUp {
     };
     const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
     const schedule = async (): Promise<void> => {
-      const day = { from: tomorrow, to: tomorrow };
+      const day = { from: dayOf(now), to: tomorrow, limit: 100 }; // today for what was held, tomorrow for what comes first
       let titled = false;
       const s = await ask(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget, async () => { const out = await store.readDay(day); titled = out !== null; return out ?? store.readOther("schedule.events.list.v1", day); });
       const widget = this.decl(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget);
@@ -202,6 +203,7 @@ export class WrapUp {
       // Two days back, then only today's are used: today can be longer than 24 hours.
       ask(FOCUS_APP, BRIEFING_SOURCES.focus.widget, () => store.readOther("focus.digest.list.v1", { sinceDays: 2, limit: 200 })).then(keep("focus")),
       ask(NOTES_APP, "todos", () => store.readOther("notes.todos.ticked.v1", { since: midnight.getTime() })).then(keep("notes")),
+      (async () => { const d = this.decl(NOTES_APP, "recent"); if (d) got.written = await store.readApp(d, undefined).catch(() => undefined); })(),
       Promise.all([this.plan(), ask(TEAMBOARD_APP, BRIEFING_SOURCES.due.widget, () => this.tasks())]).then(([p, b]) => { Object.assign(got, p); keep("board")(b); }),
       schedule(),
     ]);

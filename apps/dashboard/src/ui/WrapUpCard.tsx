@@ -5,14 +5,15 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useListMotion } from "@mini/kit";
 import { planAgain, writeCheckin } from "../core/closeDay";
-import { finishedText, type FinishedLine } from "../core/finished";
+import { dayNote, finishedText, type FinishedLine } from "../core/finished";
 import { carryDays, choiceOf, dayIn, hintWords, morningOf, pressWords, settledWords, stepsOf, undoable, type CarryDay, type Choice, type SettleItem, type Step } from "../core/settle";
 import { HOURS, NOTE_MAX, buildWrap, dayAfter, dayOf, hourWord, notesDue, phaseOf, type Wrap, type WrapInput, type WrapLine, type WrapNote, type WrapSource } from "../core/wrapup";
 import type { OpenTarget } from "../core/types";
 import type { Store } from "../store";
 import { WrapUp } from "../wrapUpState";
 import { audience, redact } from "./Redacted";
-import { wrapOpen } from "./ctx";
+import { readAnswer } from "./Capture";
+import { wrapAskable, wrapAsked, wrapOpen } from "./ctx";
 
 const MENU_WIDTH = 220, PICK_WIDTH = 230;
 /** Rows shown before "Show more": what got done, and what is still open. */
@@ -28,18 +29,23 @@ function veiled(i: WrapInput): WrapInput {
 
 export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean }) {
   const wrap = useMemo(() => new WrapUp(store), [store]);
+  const back = useRef<HTMLDivElement>(null);
   useEffect(() => () => wrap.dispose(), [wrap]);
   const [anyway, setAnyway] = useState(false); // opened by hand while the setup checklist shows
   void audience.value; // subscribe: `redact` reads the current audience
   const now = store.minute.value, scope = store.boardScope();
   const record = wrap.record.value;
   const seen = full("private");
-  const phase = record ? phaseOf(record, now) : "not-yet";
+  // Asked for early ("Wrap up the day" in the greeting): it stands until it is folded, and its hour takes over from there.
+  const asked = wrapAsked.value === dayOf(now), due = record ? phaseOf(record, now) : "not-yet", phase = due === "not-yet" && asked ? "open" : due;
   const waits = setupOn && !anyway;
   const open = seen && phase === "open" && !waits;
   // The morning's line gives way to the evening's card: what is still open by then stands there again.
   const morning = record && seen && phase === "not-yet" && !setupOn ? morningOf(wrap.carried.value, wrap.morningBoard.value, now) : null;
   const carried = morning?.ids.length ? morning : null;
+  const can = !!record && seen && due === "not-yet" && record.doneOn !== dayOf(now) && !asked && !setupOn && new Date(now).getHours() >= 12;
+  useEffect(() => { wrapAskable.value = can; return () => { wrapAskable.value = false; }; }, [can]);
+  useEffect(() => { if (asked && open) { const h = back.current?.querySelector<HTMLElement>(".wu-title"); h?.focus({ preventScroll: true }); h?.scrollIntoView?.({ block: "nearest" }); } }, [asked, open]);
   const holds = open || !!carried;
   useEffect(() => { wrapOpen.value = holds; return () => { wrapOpen.value = false; }; }, [holds]);
   useEffect(() => { wrap.rescope(); }, [scope, wrap]);
@@ -48,11 +54,10 @@ export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean 
   useEffect(() => { if (open && !away) void wrap.read(); }, [open, now, scope, wrap, away]);
   useEffect(() => { if (carried) { void wrap.readMorning(); wrap.showedMorning(carried.days); } }, [!!carried, now, wrap]);
   // Done and Open again replace the button that was pressed: the keyboard stays at the one that took its place.
-  const back = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   useEffect(() => { if (pressed.current) { pressed.current = false; back.current?.querySelector<HTMLElement>(".wu-again button")?.focus(); } }, [phase]);
   if (!record || !seen) return null;
-  const fold = (on: boolean) => { pressed.current = true; wrap.done(on); if (on) store.say("Folded until tomorrow."); };
+  const fold = (on: boolean) => { pressed.current = true; if (on) wrapAsked.value = ""; wrap.done(on); if (on) store.say("Folded until tomorrow."); };
   return (
     <div ref={back} class="wu" data-mini-region="wrapup" data-mini-region-label="Wrap up the day">
       <Morning store={store} wrap={wrap} now={now} carried={carried} />
@@ -125,8 +130,9 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
     <section class="wu-card" aria-labelledby="wu-title" data-testid="wrapup" data-rest={w && !w.settle.length ? "" : undefined}>
       <div class="wu-head">
         <div class="wu-names">
-          <h2 class="wu-title" id="wu-title">Wrap up the day</h2>
+          <h2 class="wu-title" id="wu-title" tabIndex={-1}>Wrap up the day</h2>
           <span class="wu-date">{new Date(now).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span>
+          {w?.sum && <span class="wu-sum">{w.sum}</span>}
         </div>
         {wrap.busy.value && input && <span class="wu-busy" role="status"><Spinner size={10} /><span class="sr">Checking again</span></span>}
         <IconButton icon="more" label="More for Wrap up the day" haspopup="menu" expanded={!!menu} onClick={(e) => setMenu(menu ? null : under(e, MENU_WIDTH))} />
@@ -140,7 +146,10 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
       </div>
       {w && input ? (
         <div class="wu-parts">
-          <Finished store={store} w={w} now={now} go={go} />
+          <Finished store={store} w={w} now={now} go={go} keep={() => {
+            const moved = undoable(dayIn(carried, today)).flatMap((m) => (m.kind === "done" ? [] : [m.title]));
+            return dayNote({ finished: w.finished, left: [...new Set([...w.settle.map((i) => i.title), ...moved])], next: (w.tomorrow?.lines ?? []).map((l) => l.text), one: words }, now);
+          }} />
           <StillOpen store={store} go={go} wrap={wrap} w={w} team={!!wrap.whole(input).team} today={today} days={days} steps={steps} chosen={chosen} setChosen={setChosen} />
         </div>
       ) : <p class="wu-none" role="status">Reading your day…</p>}
@@ -184,8 +193,23 @@ function Lines({ lines, go, by }: { lines: WrapLine[]; go: Go; by: string }) {
 }
 
 /** What got done, each line opening its app, and the whole list as text. */
-function Finished({ store, w, now, go }: { store: Store; w: Wrap; now: number; go: Go }) {
+function Finished({ store, w, now, go, keep }: { store: Store; w: Wrap; now: number; go: Go; keep: () => { title: string; text: string } }) {
   const [all, setAll] = useState(false);
+  // What was kept last: the button says so until the day says something else, so a second press makes no second note of the same.
+  const [kept, setKept] = useState(""), [busy, setBusy] = useState(false);
+  const said = kept !== "" && kept === keep().text;
+  const toNote = async () => {
+    if (busy || said) return;
+    const note = keep();
+    setBusy(true);
+    try {
+      const r = (await store.host.sendIntent?.("create.note", note)) ?? { ok: false, status: "none" }, a = readAnswer("note", r);
+      if (r.ok) setKept(note.text);
+      else if (r.status === "none") store.say("No app here takes notes. Copy is still there.", "warn");
+      else if (r.status === "pending") store.say("Waiting for your yes in Requests.");
+      else if (a.said) store.say("Couldn't keep it as a note. Copy is still there.", "warn");
+    } catch { store.say("Couldn't keep it as a note. Copy is still there.", "warn"); } finally { setBusy(false); }
+  };
   const lines: FinishedLine[] = all || w.finished.length <= DONE_ROWS + 1 ? w.finished : w.finished.slice(0, DONE_ROWS);
   const list = useRef<HTMLUListElement>(null);
   useListMotion(list, lines.map((l) => l.id), { layout: String(all) });
@@ -196,7 +220,10 @@ function Finished({ store, w, now, go }: { store: Store; w: Wrap; now: number; g
   return (
     <div class="wu-part">
       <div class="wu-part-head"><h3 class="wu-h" id="wu-h-done">Finished today</h3>
-        {w.finished.length > 0 && <Button size="sm" kind="ghost" icon="copy" label="Copy what you finished today" onClick={() => void copy()}>Copy</Button>}</div>
+        {w.finished.length > 0 && <span class="wu-do">
+          <Button size="sm" kind="ghost" icon="copy" label="Copy what you finished today" onClick={() => void copy()}>Copy</Button>
+          {store.host.sendIntent && <Button size="sm" kind="ghost" icon={said ? "check" : "note"} title={said ? "It is in Notes as it stands here" : "Makes a note of the day: what got done, what goes on and what comes first tomorrow"} onClick={() => void toNote()}>{said ? "Kept as a note" : "Keep as a note"}</Button>}
+        </span>}</div>
       {w.finished.length ? (
         <ul ref={list} class="wu-lines" aria-labelledby="wu-h-done">
           {lines.map((l) => (

@@ -76,7 +76,7 @@ it("on: says what is finished, open and first tomorrow, and every line opens its
   expect(card()?.textContent).toContain("Send the invoice");
   expect(card()?.textContent).toContain("1 agent run waiting for you");
   expect(card()?.textContent).toContain("Standup");
-  expect(h.reads.find((r) => r.action === "schedule.events.list.v1")?.input).toEqual({ from: "2026-01-15", to: "2026-01-15" });
+  expect(h.reads.find((r) => r.action === "schedule.events.list.v1")?.input).toEqual({ from: "2026-01-14", to: "2026-01-15", limit: 100 });
   expect(h.reads.find((r) => r.action === "teamboard.tasks.list.v1")?.input).toEqual({ limit: 500 });
   expect(h.reads.find((r) => r.action === "notes.todos.ticked.v1")?.input).toEqual({ since: at(0).getTime() });
   await press(/Send the invoice/);
@@ -94,7 +94,7 @@ it("names tomorrow's first event from the day Schedule gives the Dashboard, with
   const m = await mountLab(root, { host: h, settings: ON });
   store = m.store;
   expect(card()?.textContent).toContain("Dentist");
-  expect(asked).toEqual([{ from: "2026-01-15", to: "2026-01-15" }]);
+  expect(asked).toEqual([{ from: "2026-01-14", to: "2026-01-15", limit: 100 }]);
   expect(h.reads.some((r) => r.action.startsWith("schedule."))).toBe(false);
   expect(widget).toBe(0);
   // What is on the card is kept nowhere.
@@ -542,4 +542,43 @@ it("copies what got done", async () => {
   store = (await mountLab(root, { host: host(), settings: ON })).store;
   await press("Copy what you finished today");
   expect(write.mock.calls[0]?.[0]).toBe("Finished today, Wednesday, January 14\n- Buy stamps (to-do in Home)\n- Launch plan (50 min of focus)");
+});
+
+it("keeps the day as a note in one press, and makes no second one of the same day", async () => {
+  const h = host(), sent: [string, Record<string, unknown>][] = [];
+  h.sendIntent = async (intent, data) => { sent.push([intent, data]); return { ok: true, status: "ok", handler: "dev.mini.notes/x" }; };
+  store = (await mountLab(root, { host: h, settings: ON })).store;
+  await press("Keep as a note");
+  await settle();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject(["create.note", { title: "Wednesday, January 14", text: expect.stringContaining("## Goes on\n- Send the invoice") }]);
+  await press("Kept as a note");
+  expect(sent).toHaveLength(1);
+  await type("Call Dana");
+  expect(button("Keep as a note")).toBeTruthy();
+});
+
+it("says so when the note could not be made, and Copy is still there", async () => {
+  const h = host();
+  h.sendIntent = async () => ({ ok: false, status: "none" });
+  store = (await mountLab(root, { host: h, settings: ON })).store;
+  await press("Keep as a note");
+  await settle();
+  expect(store.toastText.value).toBe("No app here takes notes. Copy is still there.");
+  expect(button("Keep as a note")).toBeTruthy();
+});
+
+it("can be asked for before its hour, folds, and is not offered again that day", async () => {
+  vi.setSystemTime(at(13));
+  const greeting = [{ id: "g", ref: { t: "builtin" as const, id: "greeting" }, size: "xl" as const }];
+  store = (await mountLab(root, { host: host(), settings: ON, items: greeting })).store;
+  await tick(at(13, 1));
+  expect(card()).toBeNull();
+  await press("Wrap up the day");
+  await settle();
+  expect(card()?.textContent).toContain("Launch plan");
+  await press("Done for today");
+  await settle();
+  expect(card()).toBeNull();
+  expect(button("Wrap up the day")).toBeUndefined();
 });

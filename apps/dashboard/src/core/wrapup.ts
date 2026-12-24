@@ -14,7 +14,7 @@ import type { RequestsResult } from "../client";
 import type { OpenTarget, WidgetData } from "./types";
 import type { Planned } from "./closeDay";
 import { dayAfter, dayOf } from "./days";
-import { finishedLines, focusTimes, tickedOf, type FinishedLine } from "./finished";
+import { dayWords, finishedLines, focusTimes, heldOf, tickedOf, writtenOf, type FinishedLine } from "./finished";
 import { BOARD_APP, boardOf, dayIn, picksOf, settleItems, type Board, type Carried, type SettleItem } from "./settle";
 
 export { dayAfter, dayOf };
@@ -44,6 +44,8 @@ export interface WrapInput {
   notes: WrapSource;
   board: WrapSource;
   schedule: WrapSource;
+  /** Notes' "Recent notes" widget, for the notes written in today. */
+  written?: unknown;
   /** `teamboard.today.list.v1`: what was picked for today. Nothing when it could not be told. */
   picks?: unknown;
   /** Times set aside today that are over. */
@@ -65,6 +67,8 @@ export interface WrapInput {
 export interface WrapLine { id: string; icon: string; text: string; note?: string; open: OpenTarget }
 export interface Wrap {
   finished: FinishedLine[]; finishedEmpty: string;
+  /** The day in one line, for the card's head. */
+  sum: string;
   /** The person's tasks that were for today: each stands with a choice. */
   settle: SettleItem[];
   /** Times set aside today that are over. */
@@ -134,7 +138,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   };
 
   const board = from("board", boardOf), ticked = from("notes", tickedOf), focus = from("focus", (o) => focusTimes(o, today)), runs = from("runs", runsOf);
-  const picks = board ? picksOf(input.picks, today) : [];
+  const picks = board ? picksOf(input.picks, today) : [], events = from("schedule", (o) => o ?? null, problemOf);
 
   if (input.requests?.ok && input.requests.requests.length) waits.push({ id: "requests", icon: "bell", text: `${plural(input.requests.requests.length, "request")} waiting for your decision`, open: { app: "core", view: "requests", ...oneOf(input.requests.requests, (r) => ({ request: r.id })) } });
   else if (input.requests && !input.requests.ok && input.requests.reason === "error") fail(input.requests.message, "Requests");
@@ -145,6 +149,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     now, board, wasOpen: new Set([...picks, ...(input.seenOpen ?? [])]), focus: focus ?? [], ticked: ticked ?? [],
     // The list holds only the latest runs: when all of them started today there may be more.
     runs: { count: (runs ?? []).filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length, least: !!runs && runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today) },
+    events: heldOf(events, now), written: input.notes.hidden ? [] : writtenOf(input.written, now),
   });
   const passed = input.schedule.hidden ? [] : input.passed ?? [];
   const settle = board ? settleItems({ board: input.fixed ? { ...board, readOnly: true } : board, picks, passed, today, canPick: input.canPick === true, carried }) : [];
@@ -153,7 +158,6 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   const then = (board?.tasks ?? []).filter((t) => !t.done && !t.bot && t.due === tomorrow);
   if (then.length) next.push({ id: "due-tomorrow", icon: "kanban", text: `${cut ? "At least " : ""}${plural(then.length, "task")} due tomorrow`, open: { app: BOARD_APP, view: "main", ...oneOf(then, (t) => ({ task: t.id })) } });
 
-  const events = from("schedule", (o) => o ?? null, problemOf);
   // Schedule says when it holds more events than it read: then one may be missing, and none found is not none there.
   const scheduleCut = isObj(events) && events.incomplete === true, f = firstTomorrow(events, now);
   if (f) {
@@ -169,7 +173,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   if (scheduleCut) notes.push("Schedule holds more events than could be read, so one may be missing here.");
   if (hidden.length) notes.push(`Hidden while someone else may be looking: ${listWords(hidden)}.`);
   return {
-    finished, settle, passed, waits, board, notes,
+    finished, settle, passed, waits, board, notes, sum: dayWords(finished, focus ?? []),
     finishedEmpty: unknown("board", "notes", "focus", "runs") ? "Nothing to list yet. Not every app could be read." : "Nothing is recorded as finished today. A lot of good work leaves no record here.",
     openEmpty: unknown("board", "runs") || (input.requests && !input.requests.ok && input.requests.reason === "error") ? "Nothing to list. Not every app could be read." : told ? "Nothing else is open for today. Enjoy the rest of your day." : "Nothing was left open for today.",
     // With no Schedule and nothing due there is nothing to say about tomorrow, so the part is left out.

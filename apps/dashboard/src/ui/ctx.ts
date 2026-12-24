@@ -40,6 +40,9 @@ export const gridRef: { current: import("./gridctl").GridCtl | null } = { curren
 
 /** The wrap-up card (Labs, `labsWrapup`) is open: the suggestion shelves wait behind one button meanwhile. */
 export const wrapOpen = signal(false);
+/** The day the person asked for the wrap-up card before its hour ("" when they did not), and whether it can be asked for now. */
+export const wrapAsked = signal("");
+export const wrapAskable = signal(false);
 
 /** Only what changed (Labs, `labsCalmboard`): tiles that say the same as the last look today, and those that do not. Empty while it is off. */
 export const calmMarks = signal<ReadonlyMap<string, "same" | "changed">>(new Map());

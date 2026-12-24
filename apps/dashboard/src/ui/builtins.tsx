@@ -7,10 +7,11 @@ import { AppIcon, Button, Chip, EmptyPanel, HiddenBody, Icon, LinkButton, Pill, 
 import type { RequestsResult, AppSummary } from "../client";
 import type { Recent } from "../core/recent";
 import type { QuickLink } from "../core/builtins";
+import { dayOf } from "../core/days";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
 import type { Store, WState } from "../store";
-import { modal, useStore } from "./ctx";
+import { modal, useStore, wrapAskable, wrapAsked } from "./ctx";
 import { TeamLinksView } from "./TeamLinks";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact, showsAll } from "./Redacted";
@@ -113,6 +114,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
                 {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
               </div>
             } />
+            {wrapAskable.value && !preview && <Chip onClick={() => { wrapAsked.value = dayOf(store.minute.value); }}>Wrap up the day</Chip>}
             <span class="c-spacer" />
             <button type="submit" class="c-send" aria-label="Send to the Agent" disabled><Icon name="send" size={14} /></button>
           </>

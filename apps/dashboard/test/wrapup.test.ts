@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finishedText, focusTimes, lengthWords, tickedOf } from "../src/core/finished";
+import { dayNote, finishedText, focusTimes, heldOf, lengthWords, tickedOf } from "../src/core/finished";
 import { TASKS_ASKED, buildWrap, dayAfter, dayOf, emptyRecord, firstTomorrow, notesDue, parseRecord, phaseOf, withNote, type WrapInput } from "../src/core/wrapup";
 
 const at = (h: number, m = 0, day = 14) => new Date(2026, 0, day, h, m).getTime();
@@ -50,6 +50,37 @@ describe("what got done", () => {
     const b = board([task("a", { columnId: "ok", title: "# Send [the] invoice" }), task("b", { columnId: "ok", title: "- [ ] Tidy up" })], "ok");
     const text = finishedText(buildWrap(input({ board: b, seenOpen: new Set(["a"]) }), NOW).finished, NOW);
     expect(text).toBe("Finished today, Wednesday, January 14\n- Send [the] invoice\n- Tidy up (in Shipped, changed today)");
+  });
+});
+
+describe("the whole day", () => {
+  const day = { events: [
+    { title: "Stand-up", start: "2026-01-14T09:30", end: "2026-01-14T09:45", day: "2026-01-14" },
+    { title: "Doctor", start: "2026-01-14T12:00", end: "2026-01-14T12:30", day: "2026-01-14", private: true },
+    { title: "Busy", start: "2026-01-14T13:00", end: "2026-01-14T14:00", day: "2026-01-14", busy: true },
+    { title: "Somebody else's", start: "2026-01-14T13:00", end: "2026-01-14T14:00", day: "2026-01-14", mine: false },
+    { title: "Later", start: "2026-01-14T18:00", end: "2026-01-14T19:00", day: "2026-01-14" },
+    { title: "Review", start: "2026-01-15T10:00", end: "2026-01-15T11:00", day: "2026-01-15" },
+  ], now: "2026-01-14T17:00", truncated: false };
+  const all = input({
+    board: board([task("a", { columnId: "ok" }), task("t1", { due: "2026-01-14", title: "Order proofs" })], "ok"), seenOpen: new Set(["a"]), schedule: { installed: true, out: day }, focus: focus(block("Poster", 25)),
+    notes: { installed: true, out: { todos: [{ noteId: "n1", note: "Groceries", text: "Buy stamps" }] } }, written: { items: [{ id: "n1", title: "Groceries", time: at(11) }, { id: "n2", title: "Autumn fair", time: at(12) }, { id: "n3", title: "Old", time: at(12, 0, 13) }] },
+  });
+  it("has the events that are over and the notes written in, each once, and counts them in one line", () => {
+    const w = buildWrap(all, NOW);
+    expect(w.finished.map((l) => l.text)).toEqual(["Task a", "Buy stamps", "Stand-up", "Doctor", "Poster", "Autumn fair"]);
+    expect(w.sum).toBe("2 tasks, 2 events, 25 min of focus and 1 note");
+    expect(buildWrap(input(), NOW).sum).toBe("");
+    expect(heldOf({ events: [{ title: "Whole day", start: "2026-01-14T00:00", end: "2026-01-15T00:00" }, 4, null] }, at(23))).toEqual([]);
+  });
+  it("leaves an Only me event out of what is copied or kept", () => {
+    const w = buildWrap(all, NOW);
+    expect(finishedText(w.finished, NOW)).not.toContain("Doctor");
+    const n = dayNote({ finished: w.finished, left: w.settle.map((i) => i.title), next: ["10:00 AM: Review"], one: "Call Dana" }, NOW);
+    expect(n.title).toBe("Wednesday, January 14");
+    expect(n.text).not.toContain("Doctor");
+    expect(n.text).toMatch(/^# Wednesday, January 14\n\n## Done\n- Task a\n- Buy stamps \(to-do in Groceries\)\n- Stand-up \(.*15 min\)\n[\s\S]*\n\n## Goes on\n- Order proofs\n\n## Tomorrow\n- \[ \] Call Dana\n- 10:00 AM: Review$/);
+    expect(dayNote({ finished: [], left: [], next: [], one: " " }, NOW).text).toBe("# Wednesday, January 14");
   });
 });
 
