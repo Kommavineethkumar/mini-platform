@@ -8,6 +8,7 @@ import { FLOW_HUSH } from "./flow";
 import { isSourceLine } from "./fromLine";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
+import { isLocked } from "./layerFlags";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
 import { TALLY_BAR, TALLY_GAP, TALLY_SIZE, type ShownTally } from "./tallies";
@@ -25,7 +26,7 @@ import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placed
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import type { Handle, Viewport } from "./tools";
-import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
+import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
@@ -879,6 +880,18 @@ function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: numbe
   }
 }
 
+/** On a selected shape that is locked, in the place of its handles: a small lock on its outline, the same size at any zoom. */
+function lockMark(g: CanvasRenderingContext2D, at: Pt, pal: Palette, zoom: number) {
+  const k = 1 / zoom;
+  g.save();
+  g.beginPath(); g.arc(at.x, at.y, 9 * k, 0, Math.PI * 2);
+  g.fillStyle = pal.ground; g.fill();
+  g.lineWidth = 1.5 * k; g.strokeStyle = pal.accent; g.stroke();
+  g.fillStyle = pal.accent; g.fillRect(at.x - 4 * k, at.y - 0.5 * k, 8 * k, 5 * k);
+  g.beginPath(); g.arc(at.x, at.y - 1.5 * k, 2.5 * k, Math.PI, 0); g.stroke();
+  g.restore();
+}
+
 function grip(g: CanvasRenderingContext2D, p: Pt, pal: Palette, zoom: number) {
   g.beginPath(); g.arc(p.x, p.y, 5 / zoom, 0, Math.PI * 2);
   g.fillStyle = pal.ground; g.fill();
@@ -1359,6 +1372,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const alpha = fading?.get(id);
     if (alpha !== undefined) { g.save(); g.globalAlpha = alpha; }
     drawSelected(id, b, line, alpha ?? 1);
+    const own = moved.get(id)?.shape ?? doc.get(id), at = moved.get(id)?.m ?? layout.transform(id), sized = boxed(own);
+    // Not on a shape so small on the screen that the lock would hide it.
+    if (isLocked(own) && Math.max(b.w, b.h) * zoom >= 24) lockMark(g, line ? line.from.p : sized && at ? apply(at, { x: sized.w, y: 0 }) : { x: b.x + b.w, y: b.y }, pal, zoom);
     if (alpha !== undefined) g.restore();
   }
   // Several shapes selected: one dashed box around them all, so they read as one selection.

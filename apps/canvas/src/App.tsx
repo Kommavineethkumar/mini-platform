@@ -126,7 +126,7 @@ import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEA
 import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
 import { alike, moreAlike, type Alike } from "./alike";
-import { frameAroundOps, unframeOps } from "./framing";
+import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
 import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } from "./reshape";
 import { useBoardClipboard } from "./useBoardClipboard";
 import { pasteOps, pastePoint, type CopiedShapes } from "./boardClipboard";
@@ -995,7 +995,9 @@ export function App() {
   const wearLook = (look: Look | null) => {
     if (!borrowRef.current || readOnly || !look || !selRef.current.length) return false;
     const ops = borrowOps(store.current.doc, selRef.current, look);
-    if (!ops.length) { setToast("The selection already looks like that."); return true; }
+    // Locked shapes keep the look they have, and one line says so.
+    const free = freeNow();
+    if (!ops.length) { if (free.length) setToast("The selection already looks like that."); return true; }
     commit(ops);
     return true;
   };
@@ -1172,6 +1174,7 @@ export function App() {
   const reshape = (kind: ReshapeKind) => {
     if (readOnly || mode.current.kind !== "idle") return;
     const { doc } = store.current, ids = selRef.current.filter((id) => reshapable(doc.get(id)) && doc.get(id)?.kind !== kind), names = namesNow(ids);
+    if (ids.length) freeNow();
     if (commit(reshapeOps(doc, ids, kind))) sayEdit(`${names.length === 1 ? names[0] : `${names.length} shapes`} changed to ${KIND_NAME[kind].toLowerCase()}.`);
   };
   const reshapeAct = useRef(reshape);
@@ -1189,6 +1192,7 @@ export function App() {
     const { doc } = store.current, ids = sizableIn(doc, selRef.current).filter((id) => { const s = doc.get(id); return isBox(s) && sizeOf(s) !== size; });
     const nodes = mind.textSize(ids, size === "normal" ? undefined : size), done = new Set(nodes.map((op) => op.id));
     const font = fontOf(canvasRef.current), names = namesNow(ids);
+    if (ids.length) freeNow();
     if (commit([...nodes, ...textSizeOps(doc, ids.filter((id) => !done.has(id)), size, (px) => measureFor(font, px))])) sayEdit(sizeWords(names, size));
   };
   const sizeAct = useRef(setTextSize);
@@ -1208,11 +1212,12 @@ export function App() {
     return free;
   };
   const removeSelection = () => {
-    const { doc, tree } = store.current, free = freeOf(store.current, selRef.current), ids = topLevel(tree, free.free);
+    const { tree } = store.current, free = freeOf(store.current, selRef.current), ids = topLevel(tree, free.free);
     if (!ids.length) { freeNow(); return; }
-    const names = namesNow(ids), ops = removeOps(doc, tree, ids), gone = new Set(ops.map((op) => op.id));
+    const names = namesNow(ids), { ops, kept } = removeUnlockedOps(store.current, ids), gone = new Set(ops.flatMap((op) => (op.op === "delete" ? [op.id] : [])));
     // A locked line goes with the shape it is joined to, as there is nothing left for it to join.
-    const stay = free.stay.filter((id) => !gone.has(id));
+    // So does what a frame held, but for the locked shapes in it.
+    const stay = [...free.stay.filter((id) => !gone.has(id) && !kept.includes(id)), ...kept];
     if (!commit(ops)) return;
     sayEdit(`${deletedWords(names)}${stay.length ? ` ${stayedWords(stay.length)}` : ""}`);
     // What stayed is still selected, so it is plain which ones they are.
