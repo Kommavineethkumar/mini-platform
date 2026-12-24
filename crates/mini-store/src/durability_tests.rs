@@ -84,17 +84,123 @@ fn an_empty_database_file_beside_a_journal_with_saves_is_refused_and_the_journal
     }
 }
 
+/// A profile the host used: a key file, and a database whose saves are still in the journal, as after a kill.
+fn killed(saves: usize) -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let made = tempfile::tempdir().unwrap();
+    let from = made.path().join("mini.db");
+    let s = Store::open(&from).unwrap();
+    for n in 0..saves {
+        s.kv_set(NS, &format!("n{n:03}"), &json!("x".repeat(9000))).unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (path, wal) = (dir.path().join("mini.db"), dir.path().join("mini.db-wal"));
+    std::fs::copy(&from, &path).unwrap();
+    std::fs::copy(made.path().join("mini.db-wal"), &wal).unwrap();
+    let os = mini_seal::osstore::MemoryKeyStore::new();
+    mini_seal::keyring::Keyring::create(&dir.path().join("keys"), &mini_seal::keyring::CreateOptions::new(&["kv"]), &os).unwrap();
+    (dir, path, wal)
+}
+
+fn copies(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains(".damaged-")).collect();
+    v.sort();
+    v
+}
+
+/// What a kv table holds, by a plain connection: the sealed columns are locked in a store without keys.
+fn saves(path: &Path) -> i64 {
+    Connection::open(path).unwrap().query_row("SELECT COUNT(*) FROM kv", [], |r| r.get(0)).unwrap()
+}
+
 /// The key file is made only after the database, so one without the other means that the database was lost.
 #[test]
 fn a_profile_that_was_in_use_does_not_start_empty_when_its_database_is_gone() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mini.db");
-    let os = mini_seal::osstore::MemoryKeyStore::new();
-    mini_seal::keyring::Keyring::create(&dir.path().join("keys"), &mini_seal::keyring::CreateOptions::new(&["kv"]), &os).unwrap();
-    std::fs::write(&path, b"").unwrap();
-    let e = Store::open_protected(&path).err().expect("it does not start empty");
-    assert_eq!(e.detail.unwrap()["reason"], "database_missing");
-    assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+    type Damage = fn(&Path, &Path);
+    let damages: [(&str, Damage); 5] = [
+        ("an empty database", |db, wal| {
+            std::fs::write(db, b"").unwrap();
+            std::fs::remove_file(wal).unwrap();
+        }),
+        ("no database", |db, wal| {
+            std::fs::remove_file(db).unwrap();
+            std::fs::remove_file(wal).unwrap();
+        }),
+        ("no journal", |_, wal| std::fs::remove_file(wal).unwrap()),
+        ("an empty journal", |_, wal| std::fs::write(wal, b"").unwrap()),
+        ("a journal whose start is damaged", |_, wal| {
+            let mut b = std::fs::read(wal).unwrap();
+            b[..32].fill(7);
+            std::fs::write(wal, b).unwrap();
+        }),
+    ];
+    for (what, damage) in damages {
+        let (dir, path, wal) = killed(20);
+        damage(&path, &wal);
+        let before = (std::fs::read(&path).ok(), std::fs::read(&wal).ok());
+        let e = Store::open_protected(&path).err().unwrap_or_else(|| panic!("{what}: it does not start empty"));
+        assert_eq!(e.detail.unwrap()["reason"], "database_missing", "{what}");
+        assert_eq!((std::fs::read(&path).ok(), std::fs::read(&wal).ok()), before, "{what}: nothing was changed");
+        assert!(copies(dir.path()).is_empty());
+    }
+}
+
+/// SQLite reads a journal up to the first damaged page and writes over the rest.
+#[test]
+fn a_journal_damaged_in_the_middle_is_kept_before_it_is_written_over() {
+    let (dir, path, wal) = killed(60);
+    let mut bytes = std::fs::read(&wal).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle..middle + 64].fill(0xa5);
+    std::fs::write(&wal, &bytes).unwrap();
+    {
+        let s = Store::open_protected(&path).unwrap();
+        let kept = s.kept_copy().expect("it says so").to_path_buf();
+        assert!(kept.starts_with(dir.path()));
+        let left = saves(&path);
+        assert!((10..60).contains(&left), "the saves before the damage are here: {left}");
+        assert_eq!(copies(dir.path()).len(), 2);
+        let mut journal = kept.into_os_string();
+        journal.push("-wal");
+        assert_eq!(std::fs::read(journal).unwrap(), bytes, "every byte of it");
+        s.setting_set("later", &json!(1)).unwrap();
+    }
+    let s = Store::open_protected(&path).unwrap();
+    assert!(s.kept_copy().is_none(), "found once");
+    assert_eq!(copies(dir.path()).len(), 2);
+}
+
+/// What a stop at any moment leaves is no damage: a page written in part, older pages after the last save, and pages of a
+/// change that was never finished.
+#[test]
+fn a_journal_cut_off_by_a_stop_is_no_damage() {
+    let (_dir, _, wal) = killed(3);
+    let whole = std::fs::read(wal).unwrap();
+    for cut in [33, 40, 60, 2000, 4120, 4152 + 100, 3 * 4120 + 32 + 24] {
+        let (dir, path, wal) = killed(3);
+        // The rest of an older journal was there before: other salts.
+        let mut bytes = whole.clone();
+        let end = bytes.len() - cut;
+        bytes[end..].fill(0x11);
+        std::fs::write(&wal, &bytes).unwrap();
+        let s = Store::open_protected(&path).unwrap();
+        assert!(s.kept_copy().is_none(), "cut {cut} bytes before the end");
+        assert!(copies(dir.path()).is_empty());
+    }
+    // A change larger than the page cache goes to the journal before it is finished, and is taken back.
+    let (dir, path, _) = killed(3);
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "cache_size", 5).unwrap();
+        conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+        conn.execute_batch("BEGIN").unwrap();
+        for n in 0..200 {
+            conn.execute("INSERT INTO kv VALUES ('app:big:x', ?1, ?2, 1)", params![n.to_string(), "z".repeat(9000)]).unwrap();
+        }
+        conn.execute_batch("ROLLBACK; INSERT INTO settings VALUES ('small', '1');").unwrap();
+        let wal = std::fs::read(dir.path().join("mini.db-wal")).unwrap();
+        assert!(wal.len() > 1_000_000, "the change did reach the journal: {}", wal.len());
+        assert_eq!(crate::damage::before_opening(&path).unwrap(), None);
+    }
 }
 
 /// A first start that was cut off right after the file was made is only that: there is nothing to lose.

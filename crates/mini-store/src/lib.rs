@@ -5,6 +5,7 @@
 
 pub use mini_contract;
 
+mod damage;
 mod docs_index;
 #[cfg(test)]
 mod durability_tests;
@@ -146,29 +147,6 @@ const CAS_ATTEMPTS: usize = 4;
 pub const KV_BATCH_MAX_KEYS: usize = 2048;
 /// Most combined key + JSON bytes of the upserts of one [`Store::kv_compare_exchange_many`].
 pub const KV_BATCH_MAX_BYTES: usize = 16 << 20;
-
-/// Refuse a database file that is empty or gone while what was saved with it is still beside it: a journal with saves
-/// (SQLite deletes it when the file it belongs to is empty) or the key file of a profile that was in use. Going on would
-/// show a person an empty Mini and take away what could still be brought back.
-fn never_start_over(path: &Path) -> MiniResult<()> {
-    let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
-    if size(path) > 0 {
-        return Ok(());
-    }
-    const WAL_HEADER: u64 = 32;
-    let mut wal = path.as_os_str().to_owned();
-    wal.push("-wal");
-    let keys = path.parent().map(|dir| dir.join("keys"));
-    if size(Path::new(&wal)) <= WAL_HEADER && !keys.is_some_and(|k| mini_seal::keyring::Keyring::exists(&k)) {
-        return Ok(());
-    }
-    let (name, dir) = (path.file_name().unwrap_or_default().to_string_lossy(), path.parent().unwrap_or(Path::new(".")).display());
-    Err(MiniError::new(
-        ErrorCode::Conflict,
-        format!("Mini's data file ({name}) is missing or empty, but this folder was in use before: {dir}. Mini did not start over and changed nothing. Put back a copy of {name}, or move the folder somewhere safe to start with an empty Mini."),
-    )
-    .with_detail(serde_json::json!({ "reason": "database_missing" })))
-}
 
 const MIGRATIONS: &[&str] = &[
     // v1
@@ -746,6 +724,7 @@ pub struct Store {
     conn: Mutex<Connection>,
     readers: Option<ReaderPool>,
     path: Option<PathBuf>,
+    kept_copy: Option<PathBuf>,
     wal_shm: Option<wal_shm::WalShmProbe>,
     protection: Protection,
     /// Bumped after every token deletion or external agent status change; see [`Store::token_revision`].
@@ -781,7 +760,7 @@ impl Store {
             std::fs::create_dir_all(parent)
                 .map_err(|e| MiniError::internal(format!("cannot create {parent:?}: {e}")))?;
         }
-        never_start_over(path)?;
+        damage::journal_without_database(path)?;
         let conn = Connection::open(path).map_err(db_err)?;
         // Set busy_timeout first so concurrent multi-process opens wait cleanly on WAL/migration locks.
         conn.busy_timeout(std::time::Duration::from_secs(5))
@@ -816,6 +795,7 @@ impl Store {
             conn: Mutex::new(conn),
             readers: None,
             path,
+            kept_copy: None,
             wal_shm: None,
             protection: Protection::off(),
             token_revision: AtomicU64::new(0),
@@ -840,9 +820,21 @@ impl Store {
     /// Open for the host: sealed columns are locked until a keyring is installed with
     /// `protection().install(..)`; nothing personal is ever written as plaintext in between.
     pub fn open_protected(path: &Path) -> MiniResult<Store> {
-        let store = Store::open_inner(path, true)?;
+        let kept = damage::before_opening(path)?;
+        let mut store = Store::open_inner(path, true)?;
+        if kept.is_some() {
+            // Start the journal again, so that what is left of the damaged one is not found once more.
+            let _ = store.checkpoint();
+        }
+        store.kept_copy = kept;
         store.protection.set_locked("starting");
         Ok(store)
+    }
+
+    /// Where a copy of the database is, as it was before this open, because its journal was damaged: what was saved last may
+    /// be missing here, and only that copy still has it.
+    pub fn kept_copy(&self) -> Option<&Path> {
+        self.kept_copy.as_deref()
     }
 
     pub fn protection(&self) -> &Protection {
@@ -1047,6 +1039,9 @@ impl Store {
             .with_detail(serde_json::json!({ "reason": "profile_too_new", "found": version })));
         }
         if version < MIGRATIONS.len() as i64 {
+            // On disk before the key file is made: a power cut never leaves a key file beside a database without tables
+            // (`damage::before_opening`).
+            conn.pragma_update(None, "synchronous", "FULL").map_err(db_err)?;
             // All steps or none. A Mini that comes back after an update that did not start opens only its own version, so
             // a move that stops halfway (a full disk) must leave the database as that Mini knows it.
             let tx = conn
@@ -1062,6 +1057,7 @@ impl Store {
             tx.pragma_update(None, "user_version", version.max(MIGRATIONS.len() as i64))
                 .map_err(db_err)?;
             tx.commit().map_err(db_err)?;
+            conn.pragma_update(None, "synchronous", "NORMAL").map_err(db_err)?;
         }
         let places = sealed::has_history_places(&conn)?;
         self.history_places.store(places, Ordering::SeqCst);
