@@ -150,7 +150,7 @@ const APP_LINES: Record<string, string> = {
   editor: "Code and text files", terminal: "Command line, kept open", files: "Your folders", sysmon: "What Mini is using", recipes: "Tasks to run again",
   teamboard: "Tasks, yours or shared", vault: "Passwords and keys", builder: "Make your own app", platform: "Lets the Agent use Mini",
   canvas: "Sketch together", capital: "Plan your hours", checkin: "Project check-ins", creative: "Brainstorm and vote", focus: "A quiet timer",
-  island: "What is running, up top", moldable: "Look inside a system", portal: "Your organisations", reader: "Read PDFs", remote: "Controls for the app you use",
+  island: "What is running, up top", people: "Your own contacts, on this device", moldable: "Look inside a system", portal: "Your organisations", reader: "Read PDFs", remote: "Controls for the app you use",
   schedule: "Your team's week", "theme-dusk": "A plum theme", voice: "Talk to Mini",
   habits: "Tick what you do regularly", chores: "When you last did a job, and what is due", spending: "Where the month's money goes", flashcards: "Learn words, names and facts",
   bills: "What is due, and what it costs a year", cookbook: "Dishes, the week and one shopping list", keepintouch: "Birthdays, and who to say hello to", belongings: "Warranties, serial numbers, who has it",
