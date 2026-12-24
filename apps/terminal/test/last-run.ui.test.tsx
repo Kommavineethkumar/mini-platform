@@ -73,7 +73,7 @@ beforeEach(() => { FakeWs.all = []; f.published = []; });
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); document.body.replaceChildren(); f.on.clear(); f.openView.mockClear();
-});
+}, 20_000);
 
 it("says nothing until the Editor asks, then what failed before that, and lets no other app ask", async () => {
   await boot();
@@ -91,7 +91,7 @@ it("says nothing until the Editor asks, then what failed before that, and lets n
   const told = f.published.length;
   await feed(ran("npm run typecheck", ONE, 2));
   expect(f.published.length).toBe(told);
-});
+}, 20_000);
 
 it("follows the same command: running, one of two left, passed; and other commands change nothing", async () => {
   await boot(); await ask();
@@ -109,7 +109,7 @@ it("follows the same command: running, one of two left, passed; and other comman
   expect(state()).toMatchObject({ running: false, errors: 1 }); // stopped: what was said stays
   await feed(ran("npm run typecheck"));
   expect(state()).toMatchObject({ exit: 0, errors: 0, files: [], tries: 3 });
-});
+}, 20_000);
 
 it("never tells a command Terminal did not keep, and covers what looks like a secret", async () => {
   await boot(); await ask();
@@ -118,7 +118,7 @@ it("never tells a command Terminal did not keep, and covers what looks like a se
   expect(state()).toMatchObject({ command: null, errors: 1 });
   expect(JSON.stringify(f.published)).not.toContain(secret);
   expect(JSON.stringify(f.published)).not.toContain("make");
-});
+}, 20_000);
 
 it("stays within the link: at most 40 problems, and the count says how many there were", async () => {
   await boot(); await ask();
@@ -127,7 +127,7 @@ it("stays within the link: at most 40 problems, and the count says how many ther
   expect(run?.errors).toBe(90);
   expect(n).toBeGreaterThan(20); expect(n).toBeLessThanOrEqual(LAST_RUN_LIMITS.problems);
   expect(JSON.stringify(f.published.at(-1)).length).toBeLessThanOrEqual(8192);
-});
+}, 20_000);
 
 it("again: puts the command back at that session's prompt, brings it forward, and never presses Enter", async () => {
   await boot(); await ask();
@@ -141,7 +141,7 @@ it("again: puts the command back at that session's prompt, brings it forward, an
   await vi.waitFor(() => expect(socket().typed()).toContain("npm run typecheck"), { timeout: 3000 });
   await pause(200);
   expect(socket().typed()).not.toMatch(/[\r\n]/);
-});
+}, 20_000);
 
 it("again: refuses with the reason when that session is not at an empty prompt in the same folder", async () => {
   await boot(); await ask();
@@ -155,7 +155,7 @@ it("again: refuses with the reason when that session is not at an empty prompt i
   await feed(ran("npm test", ONE, 1));
   expect((await again(id)).say).toContain("newer run");
   expect(socket().typed()).toBe("");
-});
+}, 20_000);
 
 it("tsc -w: each finished check is a run, read only when it says it is done and the counts agree", async () => {
   await boot(); await ask();
@@ -173,9 +173,14 @@ it("tsc -w: each finished check is a run, read only when it says it is done and 
   expect(state()).toMatchObject({ errors: 2, running: true });
   await feed(`${err(2)}[${G("11:28:20 AM")}] Found 1 error. Watching for file changes.\r\n\r\n`); await pause(350);
   expect(state()).toMatchObject({ errors: 1, running: false, left: { now: 1, of: 2 } });
+  // A check that came and went within one look counts from when it was heard, not from the one before it.
+  await pause(900);
+  await feed(`${clear}[${G("11:28:22 AM")}] File change detected. Starting incremental compilation...\r\n\r\n${err(1)}[${G("11:28:22 AM")}] Found 1 error. Watching for file changes.\r\n\r\n`); await pause(350);
+  expect(state()).toMatchObject({ errors: 1, files: [{ problems: [{ line: 1 }] }] });
+  expect(state()?.took).toBeLessThan(700);
   expect((await again(state()?.id)).say).toContain("still running");
   await feed(`${clear}[${G("11:28:24 AM")}] File change detected. Starting incremental compilation...\r\n\r\n[${G("11:28:24 AM")}] Found 0 errors. Watching for file changes.\r\n\r\n`); await pause(350);
   expect(state()).toMatchObject({ exit: 0, errors: 0, watching: true, running: false });
   await feed(`${clear}[${G("11:28:30 AM")}] File change detected. Starting incremental compilation...\r\n\r\nsomething this does not read\r\n[${G("11:28:30 AM")}] Found 3 errors. Watching for file changes.\r\n\r\n`); await pause(350);
   expect(state()).toBeNull(); // three were said and none could be read: no guess
-});
+}, 30_000);

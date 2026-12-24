@@ -58,8 +58,8 @@ export class LastRuns {
   private readonly runs: Runs = new Map();
   private readonly seen = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** The watch cycle read last in a session, and when the one now running began. */
-  private readonly cycles = new Map<string, { mark: string; since: number }>();
+  /** The watch cycle read last in a session, and when the one now running began (null once it is done). */
+  private readonly cycles = new Map<string, { mark: string; since: number | null }>();
   private count = 0;
   private readonly born = Math.random().toString(36).slice(2, 8);
   private readonly now: () => number;
@@ -137,10 +137,12 @@ export class LastRuns {
 
   private watch(id: string): void {
     if (!this.session(id)?.last.entry?.running) return;
-    this.timers.set(id, setTimeout(() => { this.timers.delete(id); this.lookAtWatch(id); }, WATCH_MS));
+    const heard = this.now();
+    this.timers.set(id, setTimeout(() => { this.timers.delete(id); this.lookAtWatch(id, heard); }, WATCH_MS));
   }
 
-  private lookAtWatch(id: string): void {
+  /** `heard`: when what is looked at began to come in. */
+  private lookAtWatch(id: string, heard: number): void {
     const s = this.session(id), e = s?.last.entry;
     if (!s || !e?.running) return;
     const end = s.last.tail(6).filter((l) => l.trim()).at(-1)?.trim() ?? "";
@@ -150,9 +152,9 @@ export class LastRuns {
     // It counted errors this could not read: the ones of the check before may be gone, so nothing is said at all.
     if (!cycle) { if (mine) { this.current = null; this.tell(); } return; }
     if (was?.mark === cycle.mark) return;
-    this.cycles.set(id, { mark: cycle.mark, since: cycle.busy ? now : was?.since ?? now });
+    this.cycles.set(id, { mark: cycle.mark, since: cycle.busy ? heard : null });
     if (cycle.busy) { if (mine) this.patch({ running: true }); return; }
-    const since = was?.since ?? now;
+    const since = was?.since ?? heard; // the Editor compares it with when a file was written, so never earlier than it was
     this.take(id, e, { exit: cycle.found?.errors ? 1 : 0, found: cycle.found, endedAt: now, took: now - since, tell: true, watching: true });
     if (mine && this.current?.run.running) this.patch({ running: false });
   }
