@@ -534,7 +534,7 @@ const out = await ctx.invoke("browser.watch.plan.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
+| `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
 
 **What comes back**
 
@@ -595,7 +595,7 @@ It takes nothing.
 
 `browser.watch.results.v1`
 
-The last checks of one watched page, newest first: what each found and which lines were new or gone. The last 40 are kept.
+The last checks of one watched page, newest first: what each found and which lines were new or gone. The last 40 are kept. For a watched price also how it has moved.
 
 **Changes nothing. Nobody is asked.**
 
@@ -615,6 +615,7 @@ const out = await ctx.invoke("browser.watch.results.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `watch` | object | The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted. |
+| `prices` | list of objects | For a watched price or stock, oldest first: at, n, u (the currency) and per from that moment on, and out when it could not be bought then. |
 | `checks` | list of objects |  |
 
 ## List what watched pages had to say
@@ -1259,7 +1260,8 @@ const out = await ctx.invoke("browser.watch.create.v1", { url: "https://example.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `url` (needed) | string | The page's address, on the public web. |
-| `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
+| `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
+| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. |
 | `title` | string | What to call the page. Default: its own title. At most 120 characters. |
 | `every` | string | How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour. |
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |
@@ -1300,7 +1302,8 @@ const out = await ctx.invoke("browser.watch.edit.v1", { id: "<its id>" });
 | --- | --- | --- |
 | `id` (needed) | string | The watch's id, from the list of watched pages. |
 | `url` | string | The page's address, on the public web. |
-| `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. At most 300 characters. |
+| `ask` | string | What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either. At most 300 characters. |
+| `shop` | any | For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back. |
 | `title` | string | What to call the page. Default: its own title. At most 120 characters. |
 | `every` | string | How often to look: hour, day, week, month, or a time such as 30m, 6h or 2d. At least 15 minutes. Default hour. |
 | `at` | string | Time of day of the checks, such as 08:00, when every is a day or more. |

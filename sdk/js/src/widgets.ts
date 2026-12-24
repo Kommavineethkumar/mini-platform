@@ -27,14 +27,48 @@ const WIDGET_CLOCK = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/;
 export const WIDGET_ROW_MORE_MAX = 4;
 /** Longest `hint` of such an entry, in characters. */
 export const WIDGET_HINT_MAX = 24;
+/** The same limits as `mini-contract/src/widgets.rs`: a value past one of them is refused by the host, so it is refused here too. */
+export const WIDGET_TEXT_MAX = 300;
+/** The last moment a `Date` can hold, in milliseconds either side of 1970. */
+const WIDGET_TIME_MAX = 8_640_000_000_000_000;
+const chars = (s: string) => Array.from(s).length;
+const shortStr = (o: Record<string, unknown>, k: string) => optStr(o, k) && !(typeof o[k] === "string" && (o[k] as string).length > WIDGET_TEXT_MAX && chars(o[k] as string) > WIDGET_TEXT_MAX);
+const isTime = (v: unknown) => isNum(v) && Math.abs(v as number) <= WIDGET_TIME_MAX;
+/** Why a row's `avatar` is refused, or null. `seed` 1 to 64 characters, a whole `hue` from 0 to 359, a `glyph` of at most 16, an `icon` name of at most 24. */
+function avatarProblem(v: unknown): string | null {
+  if (!isObj(v)) return "avatar must be an object";
+  if (typeof v.seed !== "string" || !v.seed || chars(v.seed) > 64) return "avatar.seed must be 1 to 64 characters";
+  if (v.hue !== undefined && v.hue !== null && !(Number.isInteger(v.hue) && (v.hue as number) >= 0 && (v.hue as number) < 360)) return "avatar.hue must be a whole number from 0 to 359";
+  if (v.glyph !== undefined && v.glyph !== null && !(typeof v.glyph === "string" && chars(v.glyph) <= 16)) return "avatar.glyph must be at most 16 characters";
+  if (v.icon !== undefined && v.icon !== null && !(typeof v.icon === "string" && new TextEncoder().encode(v.icon).length <= 24)) return "avatar.icon must be a name of at most 24 characters";
+  return null;
+}
 const goodHint = (v: unknown) => v === undefined || v === null || (typeof v === "string" && Array.from(v).length <= WIDGET_HINT_MAX);
 
-/** Why `v` is not valid `WidgetData`, or null when it is. Mirrors `mini-host/src/widgets.rs`. */
+/** Most marks and bars of a strip of days (`days`), and the longest sentence about it. */
+export const WIDGET_DAY_MARKS_MAX = 14, WIDGET_DAY_BARS_MAX = 31, WIDGET_DAYS_TEXT_MAX = 120;
+export const WIDGET_DAY_MARKS = ["done", "partly", "missed", "off", "today"] as const;
+/** What is wrong with a strip of days, or null. The twin of `check_days` in `mini-contract/src/widgets.rs`; both run `contract/widget-days.cases.json`. */
+export function checkWidgetDays(v: unknown, at = "days"): string | null {
+  if (v === undefined || v === null) return null;
+  if (!isObj(v)) return `${at} must be an object`;
+  if (typeof v.text !== "string" || !v.text.trim() || Array.from(v.text).length > WIDGET_DAYS_TEXT_MAX) return `${at}.text must be a sentence of at most ${WIDGET_DAYS_TEXT_MAX} characters`;
+  if (typeof v.from !== "string" || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v.from)) return `${at}.from must be a day such as 2026-12-24`;
+  const marks = v.marks ?? undefined, bars = v.bars ?? undefined;
+  if ((marks === undefined) === (bars === undefined)) return `${at} needs marks or bars, and not both`;
+  if (marks !== undefined && !(Array.isArray(marks) && marks.length >= 2 && marks.length <= WIDGET_DAY_MARKS_MAX && marks.every((m) => (WIDGET_DAY_MARKS as readonly unknown[]).includes(m)))) return `${at}.marks must be 2 to ${WIDGET_DAY_MARKS_MAX} of ${WIDGET_DAY_MARKS.join(", ")}`;
+  if (bars !== undefined && !(Array.isArray(bars) && bars.length >= 2 && bars.length <= WIDGET_DAY_BARS_MAX && bars.every((n) => isNum(n) && n >= 0))) return `${at}.bars must be 2 to ${WIDGET_DAY_BARS_MAX} numbers from 0`;
+  const count = ((marks ?? bars) as unknown[]).length;
+  if (v.today !== undefined && v.today !== null && !(Number.isInteger(v.today) && (v.today as number) >= 0 && (v.today as number) < count)) return `${at}.today must be the place of one of its days, from 0`;
+  return null;
+}
+
+/** Why `v` is not valid `WidgetData`, or null when it is. Mirrors `validate_data` in `mini-contract/src/widgets.rs`; both run `sdk/js/contract/widget-data.cases.json`. */
 export function checkWidgetData(v: unknown): string | null {
   if (!isObj(v)) return "WidgetData must be an object";
   if (!WIDGET_KINDS.includes(v.kind as WidgetData["kind"])) return `kind must be one of ${WIDGET_KINDS.join(", ")}`;
-  for (const k of ["title", "subtitle", "caption", "unit"]) if (!optStr(v, k)) return `${k} must be a string`;
-  if (v.updatedAt !== undefined && v.updatedAt !== null && !(isNum(v.updatedAt) && (v.updatedAt as number) >= 0)) return "updatedAt must be a time in milliseconds";
+  for (const k of ["title", "subtitle", "caption", "unit"]) if (!shortStr(v, k)) return `${k} must be a string of at most ${WIDGET_TEXT_MAX} characters`;
+  if (v.updatedAt !== undefined && v.updatedAt !== null && !(isTime(v.updatedAt) && (v.updatedAt as number) >= 0)) return "updatedAt must be a time in milliseconds";
   if (v.endsAt !== undefined && v.endsAt !== null && !(Number.isInteger(v.endsAt) && (v.endsAt as number) > 0 && (v.endsAt as number) <= WIDGET_ENDS_AT_MAX)) return "endsAt must be a time in milliseconds";
   const items = v.items;
   if (items !== undefined && items !== null) {
@@ -42,12 +76,16 @@ export function checkWidgetData(v: unknown): string | null {
     for (const [i, it] of items.entries()) {
       if (!isObj(it)) return `items[${i}] must be an object`;
       if (typeof it.title !== "string" || !it.title) return `items[${i}].title is required`;
-      for (const k of ["subtitle", "icon", "badge", "id"]) if (!optStr(it, k)) return `items[${i}].${k} must be a string`;
+      for (const k of ["subtitle", "icon", "badge", "id"]) if (!shortStr(it, k)) return `items[${i}].${k} must be a string of at most ${WIDGET_TEXT_MAX} characters`;
       if (it.tint !== undefined && it.tint !== null && !(WIDGET_TINTS as readonly unknown[]).includes(it.tint)) return `items[${i}].tint must be one of ${WIDGET_TINTS.join(", ")}`;
-      if (it.time !== undefined && it.time !== null && !isNum(it.time)) return `items[${i}].time must be a time in milliseconds`;
+      if (it.time !== undefined && it.time !== null && !isTime(it.time)) return `items[${i}].time must be a time in milliseconds`;
       if (it.clock !== undefined && it.clock !== null && !(typeof it.clock === "string" && it.clock.length <= 64 && WIDGET_CLOCK.test(it.clock))) return `items[${i}].clock must be a time zone such as Asia/Tokyo`;
       if (!goodOpen(it.open)) return `items[${i}].open needs app`;
       if (!goodAction(it.action)) return `items[${i}].action needs id and label`;
+      const face = it.avatar === undefined || it.avatar === null ? null : avatarProblem(it.avatar);
+      if (face) return `items[${i}].${face}`;
+      const days = checkWidgetDays(it.days, `items[${i}].days`);
+      if (days) return days;
       if (it.more !== undefined && it.more !== null) {
         if (!Array.isArray(it.more) || it.more.length > WIDGET_ROW_MORE_MAX) return `items[${i}].more must be a list of at most ${WIDGET_ROW_MORE_MAX}`;
         for (const [j, a] of it.more.entries()) {
@@ -77,9 +115,12 @@ export function checkWidgetData(v: unknown): string | null {
     case "progress": if (!isObj(v.progress) || !isNum(v.progress.value) || !isNum(v.progress.max)) return "progress needs value and max"; break;
     case "empty":
       if (!isObj(v.empty) || typeof v.empty.text !== "string") return "an empty widget needs empty.text";
+      if (!optStr(v.empty, "icon")) return "empty.icon must be the name of an icon";
       if (!goodAction(v.empty.action)) return "empty.action needs id and label";
       break;
   }
+  const days = checkWidgetDays(v.days);
+  if (days) return days;
   if (v.actions !== undefined && v.actions !== null) {
     if (!Array.isArray(v.actions) || v.actions.length > WIDGET_ACTIONS_MAX) return `actions must be a list of at most ${WIDGET_ACTIONS_MAX}`;
     for (const [i, a] of v.actions.entries()) if (!isObj(a) || !goodAction(a)) return `actions[${i}] needs id and label`;

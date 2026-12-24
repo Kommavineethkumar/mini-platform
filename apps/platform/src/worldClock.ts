@@ -22,13 +22,17 @@ export function cityOf(typed: string): City {
   return { zone, label: z.label };
 }
 
-/** The list with one more city at its end, or at its start. One that is there already stays once, under the name it had. */
-export function withCity(all: readonly City[], city: City, first = false): City[] {
-  const had = all.find((c) => c.zone === city.zone && (first || c.label.toLowerCase() === city.label.toLowerCase()));
-  const rest = all.filter((c) => c !== had);
-  if (had && !first) return [...all];
+/**
+ * The list with one more city: at its end, or at `place` (0 is the top). One that is there already stays once, under the name it had. When
+ * two share a time zone it is the one of that name; `named` says that the name was given, so another one in the zone is not meant.
+ */
+export function withCity(all: readonly City[], city: City, place?: number, named = false): City[] {
+  const here = all.filter((c) => c.zone === city.zone), had = here.find((c) => c.label.toLowerCase() === city.label.toLowerCase()) ?? (place === undefined || named ? undefined : here[0]);
+  if (had && place === undefined) return [...all];
   if (!had && all.length >= MAX_CITIES) throw coded("invalid_input", `The World clock holds ${MAX_CITIES} cities. Take one off first.`);
-  return first ? [had ?? city, ...rest] : [...rest, city];
+  const out = all.filter((c) => c !== had);
+  out.splice(place ?? out.length, 0, had ?? city);
+  return out;
 }
 
 export const withoutCity = (all: readonly City[], zone: string, label?: string): City[] => all.filter((c) => !(c.zone === zone && (label === undefined || c.label === label)));
@@ -53,8 +57,8 @@ export function worldClock(all: readonly City[], now = Date.now()) {
     items: all.map((c, i) => ({
       id: `${c.zone} ${c.label}`, title: c.label, badge: timeIn(c.zone, now), clock: c.zone,
       more: [
-        ...(i ? [{ id: ADD, label: "Put first", icon: "up", input: { city: c.zone, first: true } }] : []),
-        { id: REMOVE, label: "Take off", icon: "x", input: { zone: c.zone, label: c.label }, done: `${c.label} is off the World clock`, undo: { id: ADD, input: { city: c.zone, label: c.label } } },
+        ...(i ? [{ id: ADD, label: "Put first", icon: "up", input: { city: c.zone, label: c.label, first: true } }] : []),
+        { id: REMOVE, label: "Take off", icon: "x", input: { zone: c.zone, label: c.label }, done: "Taken off the World clock", undo: { id: ADD, input: { city: c.zone, label: c.label, at: i } } },
       ],
     })),
     glance: { text: `${[...first.label].slice(0, 14).join("")} ${at}`, icon: "globe" },
