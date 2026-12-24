@@ -60,11 +60,15 @@ export function linkFor(text: string, rows: readonly TeamLinkRow[]): TeamLinkRow
   const name = typedName(text);
   return name ? rows.find((r) => r.name === linkName(name)) : undefined;
 }
-/** What the address bar offers for "go/…": the name itself, then those that start with it, then those that hold it. */
+/**
+ * What the address bar offers for "go/…": the name itself, then those that start with it, then those that hold it. Enter takes the first
+ * (`link`) when it is or starts with what was typed.
+ */
 export function linkSuggestions(text: string, rows: readonly TeamLinkRow[]): Suggestion[] {
   const typed = rows.length ? typedName(text) : null;
   if (typed === null) return [];
   const rank = (r: TeamLinkRow) => (r.name === typed ? 0 : r.name.startsWith(typed) ? 1 : r.name.includes(typed) ? 2 : 3), exact = linkFor(text, rows);
+  const takes = (r: TeamLinkRow, i: number) => r === exact || (i === 0 && !!typed && r.name.startsWith(typed));
   return [...rows].filter((r) => r === exact || rank(r) < 3).sort((a, b) => Number(b === exact) - Number(a === exact) || rank(a) - rank(b) || a.name.localeCompare(b.name)).slice(0, LINKS_SHOWN)
-    .map((r) => ({ kind: "team", title: linkWords(r.name), url: r.url, label: "From the team", sub: `${teamPageName(r)} · ${unicodeHost(hostOf(r.url))}`, score: 0, ...(r === exact ? { link: true as const } : {}) }));
+    .map((r, i) => ({ kind: "team", title: linkWords(r.name), url: r.url, label: "From the team", sub: `${teamPageName(r)} · ${unicodeHost(hostOf(r.url))}`, score: 0, ...(takes(r, i) ? { link: true as const } : {}) }));
 }

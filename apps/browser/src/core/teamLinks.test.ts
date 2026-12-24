@@ -47,12 +47,15 @@ describe("go/… in the address bar", () => {
     for (const text of ["go/handbook", "GO/Handbook/", " http://go/handbook "]) expect(opens(text)).toEqual({ kind: "open", url: "https://books.example/handbook", beside: false });
     expect(opens("go/handbook", {}, { alt: true })).toMatchObject({ url: "https://books.example/handbook", beside: true });
   });
-  it("offers the names that fit what is typed so far, and Enter still searches until one is whole", () => {
+  it("offers the names that fit what is typed so far, and Enter takes the highlighted first row", () => {
     expect(titles("go/")).toEqual(["go/book-room", "go/handbook", "go/holidays", "go/old-handbook"]);
     expect(titles("go/h")).toEqual(["go/handbook", "go/holidays", "go/old-handbook"]);
     expect(titles("go/handbook")).toEqual(["go/handbook", "go/old-handbook"]);
-    expect(opens("go/hand")).toMatchObject({ url: "https://duckduckgo.com/?q=go%2Fhand" });
+    expect(opens("go/hand")).toMatchObject({ url: "https://books.example/handbook" });
     expect(ask("go/hand").at(-1)?.kind).toBe("search");
+    // Nothing typed yet, or only the middle of a name: the search leads and is what Enter does.
+    for (const text of ["go/", "go/room"]) { expect(ask(text)[0]?.kind).toBe("search"); expect(opens(text)).toMatchObject({ url: `https://duckduckgo.com/?q=${encodeURIComponent(text)}` }); }
+    expect(titles("go/room")).toEqual(["go/book-room"]);
   });
   it("leaves everything else as it was: other words, real addresses, paths, a name nobody gave, a forced search", () => {
     for (const text of ["handbook", "go handbook", "go/handbook/leave", "go/handbook leave", "go/nothing", "go.example/handbook", "gopher/handbook", "https://go.example/handbook", "@go/handbook"]) expect(ask(text)).toEqual(ask(text, {}, { links: [] }));

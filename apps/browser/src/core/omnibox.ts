@@ -50,7 +50,9 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
     const rows = suggest(text, { ...source, team: tab?.private || tab?.agent ? undefined : source.team, tabs: tabs.filter(t => t.url && t.url !== "mini://newtab"), currentTab: tab?.id });
     // "go/…" asks for one of the team's names, so those lead. A tab an agent works in has none.
     const links = tab?.agent || !source.links ? [] : linkSuggestions(text, source.links);
-    if (links.length) return [...links, ...rows.filter((r) => r.kind === "search")];
+    const search = rows.filter((r) => r.kind === "search");
+    // The row that Enter takes leads, since that one is highlighted.
+    if (links.length) return links[0]?.link ? [...links, ...search] : [...search, ...links];
     return source.sites?.length ? [...rows, ...siteRows(text, source.sites, completion(text, rows[0]) !== null)] : rows;
   }
   if (tab?.agent) return [];
