@@ -139,7 +139,7 @@
 .portal-parts { font-size: var(--fs-meta); max-width: 100%; overflow-wrap: anywhere; }
 .portal-parts > span { display: inline-block; white-space: pre-wrap; }
 /* A row you must decide on keeps Approve and Deny in view; the kit shows row actions only on hover. */
-.portal-list .decide-row .mini-lr-actions, .pt-queue-list .decide-row .mini-lr-actions { opacity: 1; }
+.pt-queue-list .decide-row .mini-lr-actions, .portal-list .decide-row .mini-lr-actions { opacity: 1; }
 
 /* A card that is a button: one real <button>, no nested controls. */
 .portal-cardbtn {
