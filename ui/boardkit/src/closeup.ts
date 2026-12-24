@@ -12,7 +12,7 @@ export type Closeup =
   | { is: "lanes"; count: number; label?: string; safe?: number; into?: string }
   | { is: "batches"; total: number; size: number; unit?: string }
   | { is: "sample"; take: number; oneIn: number; unit?: string }
-  | { is: "bars"; items: [name: string, amount: number][]; unit?: string; pick?: string };
+  | { is: "bars"; items: [name: string, amount: number][]; unit?: string; pick?: string; /** A line that none, or all, should pass. */ limit?: { name: string; at: number } };
 export type CloseupKind = Closeup["is"];
 
 /** What the guide says of each kind: when to use it, and an example an agent can copy. */
@@ -21,7 +21,7 @@ export const CLOSEUPS: Readonly<Record<CloseupKind, { for: string; example: stri
   lanes: { for: "work shared by several at once, up to 24, and how many are safe", example: '{"is": "lanes", "count": 8, "safe": 10, "label": "Readers", "into": "Loader"}' },
   batches: { for: "many small things carried in groups; Mini works out the number of trips", example: '{"is": "batches", "total": 2300000, "size": 50000, "unit": "rows"}' },
   sample: { for: "checking a few of many; Mini works out how often the check would notice a mistake", example: '{"is": "sample", "take": 3000, "oneIn": 1000, "unit": "orders"}' },
-  bars: { for: "two to six numbers side by side", example: '{"is": "bars", "items": {"Today": 41, "After": 2}, "unit": "seconds", "pick": "After"}' },
+  bars: { for: "two to six numbers side by side, with a limit if there is one. unit may be a sign like $", example: '{"is": "bars", "items": {"Buffet": 6840, "Plated": 9360}, "unit": "$", "limit": {"name": "Budget", "at": 9000}, "pick": "Buffet"}' },
 };
 export const CLOSEUP_KINDS = Object.keys(CLOSEUPS) as CloseupKind[];
 
@@ -70,7 +70,8 @@ export function readCloseup(v: unknown): Closeup | string {
     const raw: [unknown, unknown][] = isObj(v.items) ? Object.entries(v.items) : (Array.isArray(v.items) ? v.items : []).map((x): [unknown, unknown] => (Array.isArray(x) ? [x[0], x[1]] : isObj(x) ? [x.name ?? x.label ?? x.title, x.value ?? x.amount ?? x.count] : [undefined, undefined]));
     const items = raw.map(([k, n]): [string, number] => [clip(k, 22), count(n)]).filter(([k, n]) => k && n >= 0 && Number.isFinite(n)).slice(0, 6), pick = clip(v.pick, 22);
     if (items.length < 2) return wants("bars", "items, two names with a number each at least");
-    return { is, items, ...(clip(v.unit, 16) ? { unit: clip(v.unit, 16) } : {}), ...(items.some(([k]) => k === pick) ? { pick } : {}) };
+    const line = isObj(v.limit) ? { name: clip(v.limit.name ?? v.limit.label, 22) || "Limit", at: count(v.limit.at ?? v.limit.value) } : { name: "Limit", at: count(v.limit) };
+    return { is, items, ...(clip(v.unit, 44) ? { unit: clip(v.unit, 44) } : {}), ...(items.some(([k]) => k === pick) ? { pick } : {}), ...(line.at > 0 && Number.isFinite(line.at) ? { limit: line } : {}) };
   }
   return `closeup has the kind "${said.slice(0, 30)}". Use one of: ${CLOSEUP_KINDS.join(", ")}.`;
 }
@@ -155,15 +156,26 @@ export function drawCloseup(c: Closeup, look: CloseupLook, measure: Measure): Dr
     h = top + 5 * 26 + PAD;
     words = `A check of ${say(c.take)}${unit} would notice a mistake in 1 of ${say(c.oneIn)} about ${k} times in 100.`;
   } else {
-    const most = Math.max(...c.items.map(([, n]) => n), 1e-9), unit = c.unit ? ` ${c.unit}` : "", rh = 58;
+    const most = Math.max(...c.items.map(([, n]) => n), c.limit?.at ?? 0, 1e-9), rh = 58, long = (c.unit?.length ?? 0) > 14, wide = W - 2 * PAD;
+    const amountOf = (n: number): string => (!c.unit || long ? say(n) : /^\p{Sc}$/u.test(c.unit) ? `${c.unit}${say(n)}` : `${say(n)} ${c.unit}`);
+    let y = PAD;
+    if (long) { text(PAD, y + 12, fitted(`In ${c.unit}`, wide, 15, 400, measure), 15, 400, p.quiet); y += 30; }
+    const top = y, x = c.limit ? PAD + wide * (c.limit.at / most) : 0;
     c.items.forEach(([name, n], i) => {
-      const y = PAD + i * rh, w = Math.max(6, (W - 2 * PAD) * num(n / most, 0, 0, 1));
+      const over = c.limit !== undefined && n > c.limit.at;
       text(PAD, y + 14, fitted(name, 340, 16, 600, measure), 16, 600);
-      text(W - PAD, y + 14, `${say(n)}${unit}`, 16, 700, p.text, "end");
-      out.push(turn(i * 140, box(PAD, y + 22, w, 20, 6, c.pick === name ? C.leaf : C.blue)));
+      text(W - PAD, y + 14, amountOf(n), 16, 700, p.text, "end");
+      out.push(turn(i * 140, box(PAD, y + 22, Math.max(6, wide * num(n / most, 0, 0, 1)), 20, 6, over ? C.tom : c.pick === name ? C.leaf : C.blue)));
+      y += rh;
     });
-    h = PAD + c.items.length * rh - 14 + PAD;
-    words = `${c.items.map(([k, n]) => `${k}: ${say(n)}${unit}`).join(". ")}.`;
+    if (c.limit) {
+      const label = `${c.limit.name}: ${amountOf(c.limit.at)}`, end = x > W / 2;
+      for (let i = 0; i < c.items.length; i++) out.push(`<path d="M${x.toFixed(1)} ${top + i * rh + 20}v24" stroke="${p.text}" stroke-width="3" stroke-linecap="round"/>`);
+      text(x, y + 10, label, 15, 600, p.text, end ? "end" : "");
+      y += 26;
+    }
+    h = y - 14 + PAD;
+    words = `${c.items.map(([k, n]) => `${k}: ${amountOf(n)}`).join(". ")}.${c.limit ? ` ${c.limit.name}: ${amountOf(c.limit.at)}.` : ""}`;
   }
   h = Math.round(h);
   const move = look.still ? "" : "<style>.in{animation:i .5s cubic-bezier(.22,1,.36,1) both}@keyframes i{from{opacity:0;transform:translateY(10px)}}.go{animation:g 1s linear infinite}@keyframes g{to{stroke-dashoffset:-22}}@media(prefers-reduced-motion:reduce){.in,.go{animation:none}}</style>";

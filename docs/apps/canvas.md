@@ -609,6 +609,17 @@ A chat's own board is kept on this device and nobody else sees it, also in a tea
 
 The drawing is made of cards: the goal, the parts of the work (stores, limits, services, people and so on), the checks that must hold, the steps, and what the Agent is thinking. Cables between the cards say what leads to what. The Agent describes the cards and Canvas places them, so a card keeps its place when others come and go. The look is the board kit's (`ui/boardkit`). A copy of Canvas from before cards shows the same words in plain boxes.
 
+### It explains itself
+
+When the Agent opens the board on its own, it comes in with a light from the right edge, and starts to explain the work like a short film: the view moves to one part after another, a thought bubble says what it is and why, and where seeing helps there is a drawing. You can leave it running beside the chat, or take the board at any time: a press or a scroll on it stops the film where it is.
+
+- The bar at the foot plays, pauses and goes to any part. `Read` turns the same parts into an article, and `Watch` goes back.
+- `Simpler` tells it in everyday words, and `Go deeper` tells how it works underneath. You can also type them. The board remembers which you like.
+- Type in the box to ask something or say what should change. On a chat's own board it goes to the Agent, which answers at its next step, on the board. Select a card first to talk about that card. Once the task has ended, the answer comes from a new turn in the same chat.
+- The Agent writes the words, and Mini does the drawing: tables, work shared by several, trips, how much a check would notice, bars, code, and small Mermaid flowcharts and mind maps. What the Agent says nothing about is explained from the cards themselves, so there is something to watch with any model.
+- With reduced motion on, nothing starts by itself: press `Play`, or read it. On a shared board you can watch and read, and change cards, but the box is not there.
+- The cross puts it away, and the face in the corner brings it back.
+
 ### Changing a card
 
 Double-click a card, or select it and press Enter, to open its fields beside it. A card whose picture shows a number, such as plugs in use or a dial's limit, has a slider, and the same number in its words follows. **Keep** or a press anywhere else keeps the change, **Cancel** or Escape drops it. Only the fields you changed are written, so what the Agent changes on the card at the same time stays.
@@ -1115,6 +1126,15 @@ Board timer is a Labs feature and is off by default. Turn it on in Settings › 
 - Your own timer has `+1` (add a minute) and `Stop` beside it, and the command menu has `Add a minute to the timer` and `Stop the timer`. A timer runs an hour at most.
 - When the time is up the clock says so for a few seconds, then goes. Nothing is kept on the board: the timer travels with your presence, so it also goes if you leave the board. Each person's clock counts by their own computer's time, so two clocks can differ by a second or two.
 - A screen reader hears when a timer starts, when under a minute is left and when the time is up.
+
+## Talk to the board
+
+Talk to the board is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Talk to the board`; the Canvas also lists it under its own settings as `Labs: Talk to the board`.
+
+- A thought bubble and a small box stand at the foot of the board. Ask about your notes, or say what to do with them, such as `group these`, `make a plan` or `add three ideas`.
+- What you type goes to the model you chose in Settings › Models, with the words of the notes you selected, or of up to 120 notes on the board when nothing is selected.
+- It can sort notes into columns under headings, reword a note, add notes, and draw a flowchart or mind map. It never deletes a note, and it does not take one out of its frame. `Undo` in the box, or the usual Undo, takes a change back.
+- A board the Agent explains (see Session boards) has its own box, which goes to the Agent instead.
 
 ## Measure spacing
 

@@ -45,7 +45,7 @@ export function shorten(t: string, most: number): string {
   const space = cut.lastIndexOf(" ");
   return `${(space > most * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
-const cardsOf = (b: Board): (Omit<CardBase, "id"> & { id: string })[] => [...(b.decision ? [{ ...b.decision, id: "decision" }] : []), ...b.picture.parts, ...(b.checks?.items ?? []), ...(b.thinking ?? [])];
+const cardsOf = (b: Board): (Omit<CardBase, "id"> & { id: string })[] => [{ id: "goal", title: b.goal }, ...(b.decision ? [{ ...b.decision, id: "decision" }] : []), ...b.picture.parts, ...(b.checks?.items ?? []), ...(b.thinking ?? [])];
 const url = (v: unknown): string | undefined => { const u = words(v); return /^https:\/\/[^\s"'<>]+$/.test(u) && u.length <= FILM_MAX.url ? u : undefined; };
 
 /** Other names that models give these fields. */
@@ -172,7 +172,7 @@ export function compose(b: Board, written: readonly Scene[]): Scene[] {
   const covered = new Set(written.flatMap((s) => s.show ?? [])), rank = new Map(auto.map((s, i) => [s.show?.[0] ?? "", i]));
   const at = (s: Scene): number => (s.show?.length ? Math.min(...s.show.map((id) => rank.get(id) ?? auto.length)) : -1);
   const out: Scene[] = [...written];
-  const opens = written.some((s) => !s.show?.length);
+  const opens = written.some((s) => !s.show?.length || s.show.includes("goal"));
   for (const s of auto) {
     if (s.show?.length ? s.show.some((id) => covered.has(id)) : opens) continue;
     const mine = at(s), i = out.findIndex((x) => at(x) > mine);
@@ -221,18 +221,19 @@ Send a list of scenes. Only "say" is needed:
 [{"show": "reader", "say": "Eight readers share the work. More would be faster, but the shop would slow down."}]
 
 - say: one or two plain sentences, as you would tell a friend. Say why, not only what. At most ${FILM_MAX.say} characters.
-- show: the id of the card it is about, or a few ids. Leave it out to show the whole board.
+- show: the id of the card it is about, or a few ids: any part, check or thought, or "goal" or "decision". Leave it out to show the whole board.
 - title: two to five words.
+- id: a short name you choose for the scene. Send the same id again later to change that scene.
 - simple: the same in everyday words, for someone new to the subject.
 - more: one level deeper, for someone who wants to know how it works underneath.
 - weighed: what else you considered, and why you didn't choose it.
 - source: {"name": "ClickHouse docs", "url": "https://..."}. Only a page you opened in this task.
-- code: the real query, command or formula, up to 6 lines.
+- code: the real query, command or sum, up to 6 lines.
 - closeup: Mini draws one of these from your numbers. Use real numbers from the work.
 ${Object.entries(CLOSEUPS).map(([k, c]) => `  - ${k}: ${c.for}. ${c.example}`).join("\n")}
 - diagram: Mermaid text, for an order of steps or a decision that no close-up fits: "flowchart LR\\n a[Order] --> b[Queue]".
 
-Write 4 to 8 scenes, in the order that makes the work easy to follow: the problem, each choice and why, the check. Use closeup, code or diagram in the scenes where seeing helps, one in a scene. Send a scene again with the same "id" to change it. Cards you say nothing about are explained from their own words.`;
+Write 4 to 8 scenes, in the order that makes the work easy to follow: the problem, each choice and why, the check. Use closeup, code or diagram in the scenes where seeing helps, one in a scene. Cards you say nothing about are explained from their own words.`;
 
 /** For a tool's schema. Flat on purpose. */
 export const sceneSchema = (): Obj => {

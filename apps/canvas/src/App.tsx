@@ -18,6 +18,7 @@ import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
+import { useBoardAsk } from "./useBoardAsk";
 import { useFilm } from "./useFilm";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
@@ -61,6 +62,8 @@ import { sproutLab } from "./sprout";
 import { turnLab, wrap, type Corner } from "./turn";
 import { borrowLab, borrowOps, lookOf, type Look } from "./borrow";
 import { measureLab } from "./measure";
+import { recallStickyColour } from "./stickyColour";
+import { boardTalkLab } from "./boardAsk";
 import { focusLab, focusTarget, peopleIn, type FocusLook, FOCUS_PAD, FOCUS_ZOOM_MAX } from "./focus";
 import { FocusPill } from "./FocusPill";
 import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
@@ -366,6 +369,9 @@ export function App() {
   const [focusOn, setFocusOn] = useState(() => { try { return focusLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const focusOnRef = useRef(focusOn);
   focusOnRef.current = focusOn;
+  // Talk to the board (Labs, boardAsk.ts): the thought bubble and the box, on any board.
+  const [boardTalkOn, setBoardTalkOn] = useState(() => { try { return boardTalkLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setBoardTalkOn(boardTalkLab(s))), []);
   const [focused, setFocused] = useState<{ id: ShapeId; back: Viewport } | null>(null);
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
@@ -2336,6 +2342,12 @@ export function App() {
     picked: pickedCard, unpick: () => setSelection([]), title: (id) => { const s = store.current.doc.get(id); return cardOf(s)?.title ?? (textOf(s)?.split("\n")[0] || undefined); },
     call: (action, input) => mini.call(action, input), kv, newId: () => `board.${nextId().replace(/[^A-Za-z0-9._:-]/g, "_")}`,
   });
+  const boardTalk = useBoardAsk({
+    on: boardTalkOn && !filmView.node && !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !nav.presenting && !past.open && !cardOpen,
+    board: diagramBoard(), layout: () => store.current, selection, setSelection, nextId, commit: (ops) => commit(ops), undo: () => travel("undo"), place: mermaid.place, kv,
+    view: () => { const v = vpRef.current, s = stageRef.current; return { x: v.x, y: v.y, w: (s?.clientWidth ?? 800) / v.zoom, h: (s?.clientHeight ?? 600) / v.zoom }; },
+    fill: () => recallStickyColour() ?? "progress", complete: (req, opts) => mini.model.complete(req, opts), onSize: () => {},
+  });
   return (<>
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
@@ -2399,7 +2411,7 @@ export function App() {
           here={{ app: "Canvas", icon: TRAIL_APP_ICON.canvas, title: landed.title ?? landed.text }} />,
       }}
       undoLanded={undoArrival} dismissLanded={() => setLanded(null)} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
-      boardDock={filmView.node}
+      boardDock={filmView.node ?? boardTalk}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
         onClose={() => { setCardEdit(null); canvasRef.current?.focus(); }} /> : null}
       madeMarks={<>

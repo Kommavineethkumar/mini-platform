@@ -33,4 +33,6 @@ The Agent provides `kept.items` 1.1.0 (`list`, `about`, `item`) so Notes can sho
 
 With **Live board** on in Settings › Labs (off by default), a task is drawn on a Canvas board as the Agent works. The strip above the message box says which board, why it was started and where it stands, and holds **Open board**, **Close board** and **Continue from this board**. Before a task starts, the same strip offers the board to use: this chat's own, which only you see, or a workspace's or project's shared board. What is on the board and how to change it: [Session boards](canvas.md#session-boards).
 
+The board also explains the work while it goes on, as a film to watch or an article to read, and has a box to ask or steer from: [It explains itself](canvas.md#it-explains-itself).
+
 What you change on the board reaches the Agent as a suggestion about the work, never as an order. It answers every change, and it does not take a step that cannot be undone while one is unanswered.

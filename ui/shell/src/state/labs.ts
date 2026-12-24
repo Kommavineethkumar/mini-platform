@@ -366,6 +366,15 @@ export const LABS: readonly Lab[] = [
     where: "Canvas, the toolbar or the command menu",
     switch: { kind: "app", app: CANVAS_APP, key: "labsDiagram" },
   },
+  // The live board's thought bubble and box (board film), on any board: the person's own model answers and does small jobs with the
+  // notes (apps/canvas/src/boardAsk.ts). Off: no box, and nothing on a board is sent to a model by it.
+  {
+    id: "boardtalk",
+    name: "Talk to the board",
+    sentence: "A small box and a thought bubble at the foot of the board: ask about your notes, or say what to do with them, and the model you chose in Settings › Models answers and does it. It never deletes, and each change is one Undo.",
+    where: "Canvas, the board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsBoardTalk" },
+  },
   // A diagram you can follow: select a shape and its arrows carry it forward, step by step (marked.dev, a triage graph).
   {
     id: "flow",
