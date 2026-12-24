@@ -7,6 +7,7 @@ import {
   bringsOf, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Trip, type TripFields, type TripRow,
 } from "./core";
 import { addDays, dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
+import { datesOut, type DatesOut } from "./dates";
 import { keptTrips } from "./kept";
 import { nextTrip, type NextOut } from "./nextTrip";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
@@ -32,7 +33,7 @@ type Covered = Omit<BookingOut, "code" | "place" | "phone" | "note">;
 /** On a shared trip: whether the code and phone number of a booking stay with the person, and who booked it (an id or a name; "" for
  *  nobody yet). */
 interface OnShared { onlyMe?: boolean; bookedBy?: string }
-export interface TripOut extends Layout { today: string; trip: TripRow; bookings: BookingOut[]; packing: Progress & { groups: PackGroup[] }; /** On a shared trip. */ people?: Someone[]; bring?: BringOut[] }
+export interface TripOut extends Layout { today: string; trip: TripRow; bookings: BookingOut[]; packing: Progress & { groups: PackGroup[] }; /** On a shared trip. */ people?: Someone[]; bring?: BringOut[]; /** On a shared trip that has none yet: the ones that were suggested. */ dates?: DatesOut[] }
 export interface TripList { today: string; trips: TripRow[]; next?: { id: string; plan: Entry[]; packing: Progress }; deleted: { id: string; name: string; when: string }[] }
 export interface Lists { lists: { id: string; name: string; count: number }[]; trips: { id: string; name: string; dates?: string; count: number }[] }
 export type StartFrom = { from: "questions"; nights?: number; weather?: Answers["weather"]; plane?: boolean; extras?: string[] } | { from: "trip" | "list"; source: string };
@@ -182,7 +183,7 @@ export default defineWorker<Actions>({
       today: day, trip: row, days: l.days.map((d) => ({ ...d, entries: d.entries.map(show) })), outside: l.outside.map(show), ideas: l.ideas,
       bookings: [...c.bookings].sort(byStart).map((b) => outOf(b, day, self)).map((b) => (open ? b : covered(b))),
       packing: { ...progressOf(c.packing), groups: groupsOf(c.packing) },
-      ...(trip.team ? { people: peopleOf(trip, c), bring: c.bring.map(({ by: _by, who, ...b }): BringOut => ({ ...b, ...(who ? { who: who.id } : {}) })) } : {}),
+      ...(trip.team ? { people: peopleOf(trip, c), bring: c.bring.map(({ by: _by, who, ...b }): BringOut => ({ ...b, ...(who ? { who: who.id } : {}) })), ...(!trip.from && c.dates.length ? { dates: datesOut(c.dates, trip.team.self.id, day) } : {}) } : {}),
     };
   },
 

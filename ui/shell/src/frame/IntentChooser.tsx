@@ -13,6 +13,7 @@
 // opened with `params: {intent, data}`. After an action the notice offers Open when the handler's manifest says which of its views
 // shows what it made (`result`). The sender only learns the chosen handler's id, never `open`. An app that cannot take anything
 // yet (Remote with no phone paired) is not offered (`usable`).
+import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phones";
 import type { IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
@@ -59,7 +60,7 @@ const FACTS_WAIT_MS = 1200;
 /** `handlers` without those that would only say "not yet". The host is asked only when one of them depends on it. */
 async function ready(handlers: IntentHandler[]): Promise<IntentHandler[]> {
   if (!needsFacts(handlers)) return handlers;
-  const asked = hostFetch<{ devices?: unknown[] }>("GET", "/api/v1/remote/pairing").then((r) => !!r.devices?.length, () => false);
+  const asked = hostFetch<PairedPhones>("GET", "/api/v1/remote/pairing").then((r) => !!livePhones(r, Date.now()).devices?.length, () => false);
   return usable(handlers, { phonePaired: await Promise.race([asked, new Promise<boolean>((done) => setTimeout(() => done(false), FACTS_WAIT_MS))]) });
 }
 
@@ -217,7 +218,10 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
     noteHandler(defaultKey(intent, data), h.id);
     return { ok: true, handler: h.id, status: "opened" };
   };
-  return picked.length > 1 ? toSeveral(picked, async (h) => open(h)) : open(one);
+  if (picked.length > 1) return toSeveral(picked, async (h) => open(h));
+  const done = open(one);
+  if (done.ok) focusAppView(one.appId);
+  return done;
 }
 
 /** Handle `intent.send` from a frame. */
