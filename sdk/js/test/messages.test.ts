@@ -287,6 +287,21 @@ describe("mini.messages offline queue", () => {
     expect(a.queued()).toEqual([]);
   });
 
+  it("keeps both messages when two windows queue one at the same moment, also after both are closed", async () => {
+    const kv = fakeKv();
+    // Every call takes a moment on its way to the host, as in the app.
+    const slow = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => { await tick(); const r = await f(...a); await tick(); return r; };
+    kv.get = slow(kv.get.bind(kv)); kv.set = slow(kv.set.bind(kv)); kv.compareExchange = slow(kv.compareExchange!.bind(kv));
+    const portal = fakePortal();
+    portal.add("cnv_1");
+    portal.up = false;
+    const a = setup({ kv, portal, ids: "a" }), b = setup({ kv, portal, ids: "b" });
+    const [fromA, fromB] = await Promise.all([a.messages.open("cnv_1").send({ body: "see you at six" }), b.messages.open("cnv_1").send({ body: "bring the keys" })]);
+    expect([fromA.pending, fromB.pending]).toEqual([true, true]);
+    // Both said "waiting to send". Mini is closed; the next start finds both.
+    expect(a.queued().map((i) => i.body).sort()).toEqual(["bring the keys", "see you at six"]);
+  });
+
   it("drops a send the portal refuses for good and reports it; the sends behind it still go", async () => {
     const t = setup();
     t.portal.add("cnv_1");
@@ -345,14 +360,14 @@ describe("mini.messages when this computer cannot keep the queue", () => {
     const { kv, portal, messages, queued } = setup();
     portal.add("cnv_1");
     portal.up = false;
-    const set = kv.set;
-    kv.set = async () => { throw new MiniApiError("internal", "database or disk is full"); };
+    const { set, compareExchange } = kv;
+    kv.set = kv.compareExchange = async () => { throw new MiniApiError("internal", "database or disk is full"); };
     const h = messages.open("cnv_1");
     await expect(h.send({ body: "the only copy" })).rejects.toThrow(/storage/);
     expect(queued()).toEqual([]);
     expect(await messages.pending()).toEqual([]);
     // Room again: the next one waits as usual, and the one given back is not sent behind the person's back.
-    kv.set = set;
+    Object.assign(kv, { set, compareExchange });
     expect(bodies([await h.send({ body: "second" })])).toEqual(["second…"]);
     expect(queued().map((i) => i.body)).toEqual(["second"]);
     portal.up = true;
