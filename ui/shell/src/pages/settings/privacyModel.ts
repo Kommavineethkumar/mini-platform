@@ -114,6 +114,25 @@ export const keepOptions = (days: number): number[] =>
   KEEP_CHOICES.includes(days) ? [...KEEP_CHOICES] : [...KEEP_CHOICES, days].sort((a, b) => (a || Infinity) - (b || Infinity));
 export const keepLabel = (days: number): string => (days === 0 ? "Until I delete it" : days === 365 ? "1 year" : days === 1 ? "1 day" : `${days} days`);
 
+interface KeepClass { days: number; personDays: number; orgMax?: number | null; orgMin?: number | null }
+/** The days that would be in force for a choice: the organisation's most and least count here as they do in the host (retention.rs). */
+function daysInForce(pick: number, c: KeepClass): number {
+  const capped = c.orgMax && (pick === 0 || pick > c.orgMax) ? c.orgMax : pick;
+  return c.orgMin && capped !== 0 && capped < c.orgMin ? c.orgMin : capped;
+}
+/**
+ * What saving would delete, said before Save: each kind whose time in force gets shorter. Empty when nothing does (a longer time, or
+ * one the organisation's own rule makes the same as now). `kept`: the person once chose to keep their older conversations.
+ */
+export function shorterLine(rows: readonly { id: string; what: string; pick: number; now: KeepClass }[], kept = false): string {
+  const long = (d: number) => d || Infinity;
+  const cut = rows.map((r) => ({ ...r, days: daysInForce(r.pick, r.now) })).filter((r) => r.pick !== r.now.personDays && long(r.days) < long(r.now.days));
+  if (!cut.length) return "";
+  const names = cut.map((r) => `${r.what} older than ${keepLabel(r.days)}`);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return `Once you save, ${list} ${cut.length > 1 || cut[0]?.id !== "history" ? "are" : "is"} deleted for good within a day.${kept && cut.some((r) => r.id === "transcripts") ? " The older conversations you chose to keep stay." : ""}`;
+}
+
 // ---------------------------------------------------------------- backup (DP8)
 
 export const BACKUP_EXT = ".minibackup";

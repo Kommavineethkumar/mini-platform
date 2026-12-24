@@ -272,6 +272,17 @@ It is kept in Portal's own `storage.kv` (`apps/portal/src/unsent.ts`), one entry
 organisation and person, in the workspace it was written in. Nothing is sent to the portal and nobody else sees it. The hundred
 newest are kept, for thirty days.
 
+### A project's conversations
+
+A project's Home lists the channels and mail of that project that the person is in, the newest first, each with its last words, when
+that was and how much is unread. Three show, the rest behind "Show all". A press opens the conversation in Messages. "New channel"
+opens Messages' own form with the project already picked; nothing is made until the person names it and creates it. Somebody who may
+only read sees no such button, and no section while they are in no conversation there. Talk about one thing in an app is not listed
+twice: it stays with that thing under "What we are working from".
+
+It is read when the section is nearly on screen, again when somebody writes, and when the window is looked at after a minute away
+(`apps/portal/src/sections/ProjectTalk.tsx`).
+
 ### Correcting a message
 
 Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
@@ -326,7 +337,7 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **What was said around it** is above the box while a reply is written: up to three lines before the words answered and two after, or a task's last three comments. It is what was read to say who hears the answer, so nothing more is asked of the Portal. Lines from the Portal itself are left out.
 - **I have this** shows for a task given to the reader and for a task or an item handed over to them. It says so in the task's comments or the item's discussion, to whoever gave it. The task is read first: one that has moved on to somebody else says who has it, and nothing is sent.
 - **Give back** and **I still have this** show when a teammate wants a task back. Giving back assigns the task to them and leaves "Giving this back." on it, so Team Board says the same; the Portal refuses when the task went to somebody else in the meantime. "I still have this" is the same answer as on the board, and settles the row.
-- **Looks good** shows when a teammate asked for a look ("Ready for review."). It leaves "Looks good." under what they asked, once, tells them, and settles the row. It is a word between teammates and no approval: the task stays in its column, and an approval the Portal asks for is still given there. **Reply** says what should change.
+- **Looks good** shows when a teammate asked for a look ("Ready for review."). It leaves "Looks good." under what they asked, once, tells them, and settles the row. It is a word between teammates and no approval: the task stays in its column, and an approval the Portal asks for is still given there. Team Board offers the same on the task while it is in Review, under what they asked, with who has said so (`apps/teamboard/src/ReadyNote.tsx`). **Reply** says what should change.
 - **Got it**, or **Thanks** when a teammate finished what the reader handed over or said that it looks good, answers a task's comment or a message without writing: it leaves a thumbs up on it (see Answering with one press) and notifies nobody. It is not offered for a question, where the row asks for something else (a look, the task back), or where the writer would not see the mark yet: an item's discussion, a Canvas room's chat, and a message about a place in an item.
 - **A question with answers** (see that section) that names the reader has its answers as buttons, with who will see the pick written under them. One press picks, as in the discussion, and the row says "You picked Green"; where several may be picked they are chosen first and sent together. The question, the room and its closing are read before a pick is written: a closed one shows its result, and one that no longer says what the row says is opened instead. The Portal marks such a row `question` only while the notification holds the whole body, so an older Portal, a very long question, and whoever may only read get the text. To change a pick, open the item.
 - **Nothing is sent twice.** A message keeps one `clientId` for the same words. A task's comment has none, so after a lost answer the task is read for it before it is sent again.
@@ -512,6 +523,7 @@ mini.shared.did(tasks.length === 1 ? "added a task" : `added ${tasks.length} tas
 - **After being away**, the sheet starts with what came of the items this person handed over ("Before you go").
 - **Their own first.** Items the person hears about stand first among what is new ("What is yours", above).
 - **Where.** One line at the end of "With your team" on the home page ([home.md](home.md)), and "What changed" in the command bar. Portal shows a project's own on the project's Home, together with what the portal knows of its tasks; it reads the room with `@mini/types/teamActivity`, as the shell does.
+- **On the phone** a phone paired with this Mini has "What your team did" on its Controls while there is something to tell: the same list without what the person did themselves, the first 20. A press opens the thing on the computer, and closing the list moves the mark there, forwards only. Nothing is there while Mini is locked, and a phone that may only read opens nothing and moves no mark. `ui/shell/src/state/phoneChanges.ts`, `apps/remote/src/changes.ts`.
 - **Known limits.** A change is lost when the window closes in the seconds, or the minute, before it is written. What an agent does through Platform tools is not told. Turning the setting off stops new entries and does not take out old ones. Portal's shared projects, Trips, Shared costs, Chores, Cookbook, Builder, Notes, Creative, Canvas, Belongings, Bills, Recipes, Terminal, Voice and Moldable call `did`; for other apps only Mini's own three show.
 
 ### Names follow the item
