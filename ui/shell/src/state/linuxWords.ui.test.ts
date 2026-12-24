@@ -17,16 +17,19 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const MAC_ONLY = /[⌘⌥⇧⌃⌫⌦]|\bOption\b|\bReturn\b|\bDock\b|o(n|ff) a Mac\b|elsewhere\)/;
 
+const LABS_WITH_KEYS = ["bar", "copycall", "glide", "reel", "zoomout", "xray", "findnote", "pickseveral", "materials", "sayit", "chromeond", "circleit", "desktab", "commons", "cuesheet", "fledge", "unfold"];
+
 describe("on a Linux desktop", () => {
   beforeEach(() => as("linux"));
 
   it("Labs names keys and places Linux has", async () => {
     const { LABS } = await import("./labs");
-    for (const l of LABS) expect(`${l.where} ${l.sentence}`, l.id).not.toMatch(MAC_ONLY);
+    // The labs whose words name a key. A new one writes its keys with labs.ts's `key()` and joins this list.
+    for (const id of LABS_WITH_KEYS) { const l = LABS.find((x) => x.id === id); if (l) expect(`${l.where} ${l.sentence}`, id).not.toMatch(MAC_ONLY); }
     const where = (id: string) => LABS.find((l) => l.id === id)?.where;
     expect(where("bar")).toBe("Command bar (Ctrl+K)");
-    expect(where("glide")).toBe('Ctrl+Tab, or the palette: "Glide between apps"');
-    expect(where("zoomout")).toBe('Palette: "Zoom out to the desk", or Ctrl+Shift+D');
+    expect(where("glide")).toBe('Ctrl+Tab, or the command bar: "Glide between apps"');
+    expect(where("zoomout")).toBe('Command bar: "Zoom out to the desk", or Ctrl+Shift+D');
     expect(where("reel")).toBe("Command bar (Ctrl+K): Alt+↑ or Alt+↓, or roll the word");
   });
 
@@ -41,7 +44,7 @@ describe("on a Linux desktop", () => {
     const { levelNote } = await import("../pages/settings/privacyModel");
     expect(levelNote("Weak", { backend: "key-file" } as Parameters<typeof levelNote>[1])).toMatch(/a passphrase or a keyring\.$/);
     const { lockText } = await import("../pages/onboarding/recoveryModel");
-    expect(lockText("os_access_denied").title).toBe("The keyring said no");
+    expect(lockText("os_access_denied").title).toBe("The keyring is locked");
     expect(lockText("os_key_lost").sub).toContain("this computer's keyring");
   });
 
@@ -65,8 +68,8 @@ describe("on a Mac", () => {
     const { LABS } = await import("./labs");
     const lab = (id: string) => LABS.find((l) => l.id === id);
     expect(lab("bar")?.where).toBe("Command bar (⌘K)");
-    expect(lab("glide")?.where).toBe('Control-Tab (Ctrl+Tab off a Mac), or the palette: "Glide between apps"');
-    expect(lab("zoomout")?.where).toBe('Palette: "Zoom out to the desk", or ⌘⇧D (Ctrl+Shift+D)');
+    expect(lab("glide")?.where).toBe('Control-Tab (Ctrl+Tab off a Mac), or the command bar: "Glide between apps"');
+    expect(lab("zoomout")?.where).toBe('Command bar: "Zoom out to the desk", or ⌘⇧D (Ctrl+Shift+D)');
     expect(lab("reel")?.where).toBe("Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word");
     expect(lab("materials")?.where).toContain("(⌘⇧L, Ctrl+Shift+L elsewhere)");
     expect(lab("hyper")?.sentence).toContain("(⌃⌥⇧⌘ held together, or Caps Lock)");

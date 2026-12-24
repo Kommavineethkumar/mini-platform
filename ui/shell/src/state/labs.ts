@@ -1370,8 +1370,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "findnote",
     name: "Find and replace in a note",
-    sentence: "Press ⌘F or Ctrl+F in an open note for a bar that marks and counts every match. Enter goes to the next one, and Replace changes one or all of them, each with one Undo.",
-    where: "Open note: ⌘F, or More, \"Find in this note\"",
+    sentence: `Press ${key("⌘F or Ctrl+F", "Mod+F")} in an open note for a bar that marks and counts every match. Enter goes to the next one, and Replace changes one or all of them, each with one Undo.`,
+    where: `Open note: ${key("⌘F", "Mod+F")}, or More, "Find in this note"`,
     switch: { kind: "app", app: NOTES_APP, key: "labsFindInNote" },
   },
   {
@@ -1413,7 +1413,7 @@ export const LABS: readonly Lab[] = [
     id: "pickseveral",
     name: "Pick several files",
     sentence: "Pick several files and folders at once, then move, copy, rename or move them all to Trash. It shows how far it is, can be stopped, and one Undo takes the whole job back.",
-    where: "Files list: the tick box on a row, or ⌘ click (Ctrl click)",
+    where: `Files list: the tick box on a row, or ${MAC ? "⌘ click (Ctrl click)" : "Ctrl click"}`,
     switch: { kind: "app", app: FILES_APP, key: "labsPick" },
   },
   {
