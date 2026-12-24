@@ -42,7 +42,7 @@ const open = async (...files: string[]) => {
   await flush();
   for (const f of files) {
     await push(root.querySelector<HTMLElement>(`.trow[title="${f}"]`));
-    await vi.waitFor(() => expect(root.querySelector(`.tab[data-tab="${f}"]`)).toBeTruthy());
+    await vi.waitFor(() => expect(root.querySelector(`.tabs .name[title="${f}"]`)).toBeTruthy());
   }
 };
 
