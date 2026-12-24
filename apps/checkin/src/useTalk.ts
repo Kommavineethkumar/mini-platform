@@ -31,6 +31,8 @@ export interface Talk {
   setDraft(on: string, text: string): void;
   /** Null once it is on its way, else why it is not. The words go back to the draft then. */
   send(on: string, text: string): Promise<string | null>;
+  /** A reply with set words, from a button. What is half written under that check-in stays as it is. */
+  say(on: string, text: string): Promise<string | null>;
   remove(id: string): Promise<{ undo: ReplyValue } | { why: string }>;
   putBack(id: string, value: ReplyValue): Promise<string | null>;
   makeTask(u: Update, blocker: Blocker): Promise<Outcome>;
@@ -164,6 +166,8 @@ export function useTalk({ on, ctx, client, feed }: { on: boolean; ctx: Context; 
       if (failed) giveBack(from, text);
       return failed;
     },
+    say: (checkin, text) => entries.length >= COLLAB_LIMITS.roomEntries ? Promise.resolve(FULL)
+      : write(newReplyKey(), { kind: "reply", on: checkin, text, name: nameToKeep(self?.name) }, "Your answer was not sent."),
     remove: async id => {
       const entry = room?.get(id);
       if (!room || entry?.value.kind !== "reply" || entry.by !== me) return { why: "This reply is no longer here." };

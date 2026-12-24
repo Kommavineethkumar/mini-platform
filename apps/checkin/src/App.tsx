@@ -22,6 +22,11 @@ import { BlockerLines } from "./BlockerLines";
 import { lastOwn } from "./leftOff";
 import { EntryTalk } from "./Talk";
 import { useTalk } from "./useTalk";
+import { useAround } from "./useAround";
+import { WaitingCard } from "./WaitingCard";
+import { lineCount, putMoved, withoutSaid, type MovedLine } from "./moved";
+import { MovedOffer } from "./MovedOffer";
+import { useMoved } from "./useMoved";
 import { HoldingList } from "./HoldingList";
 import { OwnChecklist, SignoffList } from "./SignoffList";
 import { canShareSignoffs, useSignoffs } from "./useSignoffs";
@@ -458,6 +463,9 @@ export function App() {
   const talk = useTalk({ on: sharedFeed, ctx, client, feed });
   const [onScreen, setOnScreen] = useState(true);
   useEffect(() => mini.on("visibility", setOnScreen), []);
+  const around = useAround({ on: mode === "checkins" && sharedFeed, ctx, client, feed, talk, me, own: ownLast?.id, seen: onScreen });
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const movedOffer = useMoved({ on: mode === "checkins" && sharedFeed, ctx, client, feed, me });
   const marked = useMarkedEntry(labs.blockersStay, ctx, view);
   const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), inWeek = weeks.within(feed);
   // The health chips count what the week holds; a kind that is no longer there is not kept as a filter.
@@ -482,6 +490,15 @@ export function App() {
     setHealth(after.health);
     setStep({ kind, before: first, after, said });
   };
+  /** Lines from "Between you and others". Right after a draft from tasks they are part of it, so one Undo takes both back. */
+  const addMoved = (lines: MovedLine[]) => {
+    if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
+    const before = wordsOf(currentForm.current), { words, added } = putMoved(before, lines);
+    const start = step?.kind === "tasks" && sameText(before, step.after) ? step.before : null;
+    movedOffer.close();
+    applyStep("tasks", { ...words, health: currentHealth.current }, addedLines(start ? lineCount(words) - lineCount(start) : added, "your tasks"));
+    firstBox();
+  };
   const undoStep = () => {
     if (!step || activeContext.current !== ctx || composingDraft.current.size > 0 || !sameText(currentForm.current, step.after)) return;
     draftRevision.current++;
@@ -489,6 +506,7 @@ export function App() {
     setHealth(step.before.health);
     healthTouched.current ||= step.kind === "cleared";
     setStep(null);
+    movedOffer.close();
     setNotice(step.kind === "cleared" ? "Your words are back." : "Taken back.");
     firstBox();
   };
@@ -520,7 +538,8 @@ export function App() {
       });
       if (!draft || scope !== contextRevision.current) return;
       if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }
-      const { words, added } = addLines(taskBase(currentForm.current, step), draft);
+      movedOffer.look();
+      const base = taskBase(currentForm.current, step), { words, added } = addLines(base, withoutSaid(base, draft));
       if (sameText(words, currentForm.current)) { setNotice(blank(draft) ? "You have no tasks on the Board to add." : "Your tasks are already in this check-in."); return; }
       applyStep("tasks", { ...words, health: healthTouched.current ? currentHealth.current : draft.suggestedHealth }, addedLines(added, "your tasks"));
     });
@@ -581,6 +600,7 @@ export function App() {
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {leftOff.view && <LeftOffCard key={leftOff.view.key} view={leftOff.view} />}
+      <WaitingCard waiting={around.waiting} me={me ?? ""} board={around.board} talk={talk} onNotice={setNotice} onReply={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); setReplyTo(id); }} />
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form" onKeyDown={e => {
         // Ctrl/Cmd+Enter in a box posts, the same as pressing Post check-in.
         if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing || !(e.target instanceof HTMLTextAreaElement)) return;
@@ -626,6 +646,7 @@ export function App() {
         firstBox();
       }}>Start over</LinkButton></p>}
       {step && <p class="muted kept-draft"><span role="status">{step.said}</span> <LinkButton onClick={undoStep}>Undo</LinkButton></p>}
+      <MovedOffer moved={movedOffer} form={form} busy={busy} onAdd={addMoved} />
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
       {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
@@ -751,7 +772,7 @@ export function App() {
         void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
       }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
-        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} />}</article>)}
+        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} asked={replyTo === u.id} onAsked={() => setReplyTo(null)} />}</article>)}
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
         <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />
