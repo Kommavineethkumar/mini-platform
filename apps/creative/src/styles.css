@@ -41,9 +41,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The title, renamed in place by people who can write; a quiet word beside it only while a change saves or failed. */
 .creative-app .title-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .creative-app .title-line h1 { min-width: 0; }
-/* Its negative side margins make the h1 narrower than the button by two --sp-05, so its cap adds them back: a title that
+/* Its negative side margins make the h1 narrower than the button by two --sp-1, so its cap adds them back: a title that
    fits is never cut short. */
-.creative-app .title-button { max-width: calc(100% + 2 * var(--sp-05)); padding: 0 var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .title-button { max-width: calc(100% + 2 * var(--sp-1)); padding: 0 var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .title-button:hover { background: var(--sel); }
 /* Only to be read: a press opens a long title out over as many lines as it takes, and another cuts it short again. */
 .creative-app .title-button.title-read { cursor: pointer; }
@@ -344,6 +344,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    board makes room for it above the lane tabs instead, below), and it takes no presses. It fades with opacity only; the words say the state, so colour is never the only signal. */
 .creative-app .creative-reconnect { position: absolute; top: var(--sp-1); inset-inline: 0; z-index: 2; /* style-ok: local stacking, the pill sits over the top of the board */ width: fit-content; margin-inline: auto; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
 .creative-app .creative-reconnect[data-shown="true"] { opacity: 1; }
+/* The lane tabs, or the lanes' names and counts, sit at the very top of the board, so "Reconnecting" or "Back online" would cover them:
+   while the pill shows, the board opens a band above them for it (easing, and closing only once the pill has faded). */
+.creative-app .work { transition: padding-top var(--dur-enter) var(--ease) var(--dur-base); }
+.creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2); transition-delay: 0s; }
 @media (prefers-reduced-motion: reduce) { .creative-app .creative-reconnect { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .creative-reconnect { transition: none; animation: none; }
 /* Beside the board on a wide window, the people column opens from nothing when it is shown (a session starts, or Show
@@ -351,7 +355,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    track at zero width for it; the list takes its full width from the first frame (no squeezed names) and is clipped to
    the opening track as it fades in from the side. Under reduced motion it is simply there. */
 @media not all and (max-width: 760px) {
-  .creative-app .work { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0; overflow-x: clip; transition: grid-template-columns var(--dur-slow) var(--ease); }
+  .creative-app .work { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0; overflow-x: clip; transition: grid-template-columns var(--dur-slow) var(--ease), padding-top var(--dur-enter) var(--ease) var(--dur-base); }
   .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(288px + var(--sp-3)); }
   .creative-app .work > .people { box-sizing: border-box; width: 288px; justify-self: start; margin-inline-start: var(--sp-3); }
 }
@@ -628,10 +632,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .live-bar > :is(.live-timer, .live-hands, .live-bursts) { order: 1; }
   .creative-app .live-bar > .live-bar-note { order: 2; }
   .creative-app .live-bar > .live-bursts { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
-  /* The lane tabs sit at the very top of the board here, so "Reconnecting" or "Back online" would cover them: while the
-     pill shows, the board opens a band above them for it (easing, and closing only once the pill has faded). */
-  .creative-app .work { transition: padding-top var(--dur-enter) var(--ease) var(--dur-base); }
-  .creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2); transition-delay: 0s; }
 }
 /* On a phone the title gives way further, so the back button, the faces and the two buttons stay on its one row. */
 @media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 72px; padding-inline-end: var(--sp-1); }
