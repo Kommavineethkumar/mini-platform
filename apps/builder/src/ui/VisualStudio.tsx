@@ -101,7 +101,7 @@ export function VisualStudio({
     const from = next.findIndex((b) => b.id === id);
     if (from < 0) return;
     const [item] = next.splice(from, 1);
-    next.splice(Math.max(0, to), 0, item!);
+    next.splice(Math.max(0, to), 0, item);
     moved.current = document.activeElement;
     change({ blocks: next });
     setSaid(`${item!.kind} is now ${next.indexOf(item!) + 1} of ${next.length}`);
@@ -248,7 +248,7 @@ export function VisualStudio({
                     block(i === 0 ? "Metric" : i === 1 ? "List" : "Card"),
                     block("Button"),
                   ];
-                  blocks[0]!.text = title;
+                  blocks[0].text = title;
                   change({ blocks });
                   setSaid(`${title} is on the canvas, ${blocks.length} blocks`);
                 }}

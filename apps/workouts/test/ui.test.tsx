@@ -72,6 +72,23 @@ describe("first run", () => {
     expect(page()).toContain("First time");
     expect(shell.title).toEqual(["Workouts", "Under way"]);
   });
+  it("shows a first workout in the units it was typed in, whatever the computer's place", async () => {
+    host.kv.delete("setup");
+    await open();
+    await press("More"); const guess = page().includes("lb, mi") || document.body.textContent?.includes("lb, mi") ? "lb" : "kg"; await key("Escape");
+    const typed = guess === "lb" ? "bench press 60 kg 3x8" : "bench press 135 lb 3x8";
+    await add(typed);
+    expect(page()).toContain(guess === "lb" ? "60 kg × 8, 8, 8" : "135 lb × 8, 8, 8");
+  });
+  it("keeps no workout that was started and left with nothing in it", async () => {
+    await open();
+    await press("Start a workout");
+    expect(shell.title).toEqual(["Workouts", "Under way"]);
+    await press("Back to all workouts");
+    expect(shell.title).toEqual(["Workouts", undefined]);
+    expect(told()).toBe("");
+    expect(all("button").map(nameOf)).toContain("Start a workout");
+  });
   it("has the line ready when Mini asks for the first step", async () => {
     await open({ startWith: "first" });
     expect(at()).toBe("What you did");

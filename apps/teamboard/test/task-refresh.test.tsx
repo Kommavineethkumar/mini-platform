@@ -1085,7 +1085,7 @@ it.skipIf(!process.env.MINI_P187_PORTAL)("keeps one reply on a real Portal when 
     return result;
   });
   sdk.mini.context.org = `acct/${org}`;
-  const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org, workspace: initial.workspaceId! });
+  const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org, workspace: initial.workspaceId });
   const commented = vi.fn();
   const open = () => act(async () => {
     render(<TaskSheet task={initial} data={{ ...data(), tasks: [initial] }} meId={initial.createdBy.id} api={api}

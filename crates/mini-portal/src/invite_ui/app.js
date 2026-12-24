@@ -11,6 +11,8 @@ if (colour && /^#[0-9a-f]{6}$/i.test(colour)) {
 }
 if (byId("form")) {
   const token = decodeURIComponent(location.pathname.split("/").pop());
+  // The same invite, opened in Mini on this computer. Mini shows it and joins only when the person says so.
+  for (const link of document.querySelectorAll("[data-open-mini]")) link.href = `mini://join?portal=${encodeURIComponent(location.origin)}&token=${encodeURIComponent(token)}`;
   const password = byId("password");
   const switchButton = byId("switch");
   let signingIn = !switchButton;

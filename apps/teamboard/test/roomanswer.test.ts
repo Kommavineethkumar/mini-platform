@@ -42,6 +42,10 @@ it("says what could not be read instead of taking it for nothing", async () => {
   const out = await room({}, withMore(p.ctxFor(), {}));
   expect(out.missing).toEqual(["Schedule could not be read, so days away and busy time are not known.", "Tasks on other boards could not be counted."]);
   expect(out.people[0]).not.toHaveProperty("elsewhere");
+  const never = await room({}, withMore(p.ctxFor(), { schedule: async () => ({ events: [], unopened: true }) }));
+  expect(never.missing[0]).toBe("This team's schedule has not been opened on this computer yet, so days away and busy time are not known.");
+  const old = await room({}, withMore(p.ctxFor(), { schedule: async () => ({ events: [], asOf: "2026-12-18T17:05" }) }));
+  expect(old.missing[0]).toBe("Days away and busy time are from 2026-12-18, when Schedule was last open on this computer.");
 });
 
 it("is refused in words on a personal board", async () => {

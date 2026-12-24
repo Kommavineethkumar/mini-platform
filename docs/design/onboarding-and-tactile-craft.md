@@ -40,6 +40,10 @@ Welcome is a three-card bento radio group (`For me` is the large lead card). Whe
 
 The same goals are in two more places. The **command bar** finds them by words ("plan week", "read pdf", "sketch"): at most two rows, under "Get something done", never in the empty bar and always below an app or a command named by the same words (`frame/goalCommands.ts`; the matching rule is `searchGoals`). After **Skip for now**, they stand in for the blank first page until something is open (`FirstRunChoice.tsx`). Both add a missing app from the apps that come with Mini first, and say so (`state/startGoals.ts`).
 
+**What it can lead to.** After the first real thing in an app (a trip with days, a project set up, a third bill, three to-dos in a note, three planned dinners, a first habit) Mini may offer the one step that follows in another place: the trip's days or the dinners in Schedule, an hour for the project, the bills on the Dashboard, the to-dos on the Board, the habit in the sidebar. The app says what was finished once the person has paused (`@mini/sdk/firstDone`); `ui/shell/src/frame/nextSteps.ts` looks whether it would be new to them and does it, with an Undo; the tips decide whether it shows (`state/momentsModel.ts`: once ever, one a day, never in the way). A button that adds an app says so.
+
+The Dashboard's first card moves on too: after the first goal, wherever it was started, it shows the one goal that goes well with it (`nextGoal`, `apps/dashboard/src/core/firstCard.ts`), with the rest behind "More to do"; after the second it is one line.
+
 The recovery key is **no longer a wall**. It is "Save recovery key", with the other things that can wait, on `done` (shown while `needsRecovery(status)`), opening the same `RecoveryBody` in a dialog. Settings, Privacy and data keeps the full flow.
 
 ### 1.3 Resume safety

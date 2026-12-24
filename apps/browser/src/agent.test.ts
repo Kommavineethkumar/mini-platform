@@ -323,7 +323,7 @@ describe("Chromium screenshots and guards", () => {
     await call("browser.navigate.v1", { url: "https://a.example/" });
     const tab = agentTab()!;
     P.mode.value = "iframe";
-    P.pages.value = { ...P.pages.value, [tab.id]: { ...P.pages.value[tab.id]!, adapter: "offscreen" } };
+    P.pages.value = { ...P.pages.value, [tab.id]: { ...P.pages.value[tab.id], adapter: "offscreen" } };
     wv.capture.mockResolvedValueOnce({ dataUrl: "data:image/png;base64,Q0hST01JVU0=" });
     expect(await call("browser.screenshot.v1", { tabId: tab.id })).toMatchObject({ mime: "image/png", data: "Q0hST01JVU0=" });
   });

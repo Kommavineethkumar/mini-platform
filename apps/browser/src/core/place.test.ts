@@ -129,7 +129,7 @@ describe("the sidebar says when a pinned tab is away", () => {
   const away = () => apply(open(emptyTabs(), "a"), { type: "pin", id: "a", pinned: true }, go("a", "https://forum.example/t/1", "A thread"));
 
   it("publishes Away from … and offers Back to … first, and Pin this page instead", () => {
-    const e = buildEntries(away(), { now: 9000, activeId: "a" })[0]!;
+    const e = buildEntries(away(), { now: 9000, activeId: "a" })[0];
     expect(e).toMatchObject({ pinned: true, title: "A thread", subtitle: "Away from Guide a" });
     expect(e.actions![0]).toEqual({ id: "home", label: "Back to Guide a" });
     expect(e.actions!.map((a) => a.id)).toContain("rehome");
@@ -137,7 +137,7 @@ describe("the sidebar says when a pinned tab is away", () => {
 
   it("a pinned tab at its place offers neither and says nothing more", () => {
     const s = apply(open(emptyTabs(), "a"), { type: "pin", id: "a", pinned: true });
-    const e = buildEntries(s, { now: 9000 })[0]!;
+    const e = buildEntries(s, { now: 9000 })[0];
     expect(e.subtitle).toBeUndefined();
     expect(e.actions!.map((a) => a.id)).not.toContain("home");
     expect(e.actions!.map((a) => a.id)).not.toContain("rehome");
@@ -146,7 +146,7 @@ describe("the sidebar says when a pinned tab is away", () => {
 
   it("keeps a sleeping tab's note after the place", () => {
     const s = r({ ...away(), activeId: null }, { type: "sleep", id: "a" });
-    const e = buildEntries(s, { now: 9000 })[0]!;
+    const e = buildEntries(s, { now: 9000 })[0];
     expect(e.subtitle).toBe("Away from Guide a · Sleeping");
   });
 
@@ -171,7 +171,7 @@ describe("the sidebar says when a pinned tab is away", () => {
     for (let i = 0; i < 6; i++) s = r(s, { type: "createGroup", id: `g${i}`, name: `G${i}` });
     const engines = ["chromium", "firefox", "webkit"].map((id) => ({ id, family: id, label: id, builtIn: false, installed: true, downloaded: true, available: true }));
     const acts = tabActions(tab(s, "a"), { ...s, activeId: null }, { current: "system", engines, rules: { "forum.example": "chromium" }, effective: () => "system" } as never, true, { muted: true, state: "failed" });
-    expect(acts[0]!.id).toBe("home");
+    expect(acts[0].id).toBe("home");
     expect(acts.length).toBeLessThanOrEqual(32);
   });
 });

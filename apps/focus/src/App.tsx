@@ -492,8 +492,9 @@ export function App() {
       if (event.appId !== "dev.mini.focus" || event.workspace !== workspace.current || typeof event.key !== "string") return;
       // The host sends events to a parked frame too. Nothing is read for one nobody sees: showing the app asks for everything again (the visibility handlers below).
       if (mini.visible === false) return;
-      if (event.key === "focus.session" || event.key === "focus.break" || event.key === "focus.from" || event.key.startsWith("focus.count.")) request({ status: true });
-      else if (event.key === "focus.digests") request({ digests: true });
+      if (event.key === "focus.session" || event.key === "focus.break" || event.key === "focus.from") request({ status: true });
+      // Today's number is counted from the same record.
+      else if (event.key === "focus.digests") request({ status: true, digests: true });
       else if (event.key === "focus.presets") request({ presets: true });
     });
     const offHello = mini.on("hello", () => request());
@@ -942,7 +943,7 @@ export function App() {
   // The bars say the week's total themselves, so the line above them leaves it out.
   // The opened goal draws the week itself.
   const showWeek = !active && !hoursLab && !(goalLab && goal.open) && weekBars(week).length > 0;
-  const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history";
+  const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history" || (!active && !!fixEnd.last && fixEnd.at === "list");
   // Notes from others wait until no block of the person's own runs, here or on another computer. Until the timer is read, that is unknown.
   const notesDue = !!state && !active && !!inFocus && !inFocus.elsewhere, notesShown = notesDue ? notes?.got.length ?? 0 : 0;
   const promisesShown = !!state && showsPromises(promises, active);
@@ -1095,7 +1096,7 @@ export function App() {
           <span class="recent-b"><strong>{d.title || "Focus block"}</strong><span class="recent-m">{d.focusedMin ? minutesShort(d.focusedMin) : "Under a minute"}{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></span>{/* Said over the list while it is the block that just ended. */}{!(completed && d.id === state.session?.startedAt) && <RecentFrom from={d.from} onProblem={setError} />}</span>
           {!active && <FixEndButton d={d} open={fixing === d.id} onOpen={() => setFixing(fixing === d.id ? "" : d.id)} />}
           {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}
-          {!active && fixing === d.id && <FixEndForm d={d} list={recent} fix={fixEnd} say={minutesShort} timeOf={timeOfDay} onClose={() => { setFixing(""); requestAnimationFrame(() => blocks.current?.querySelector<HTMLElement>(`[data-flip-key="${d.id}"] .mini-ib`)?.focus()); }} />}</li>)}
+          {!active && fixing === d.id && <FixEndForm d={d} list={recent} fix={fixEnd} say={minutesShort} timeOf={timeOfDay} onClose={() => { setFixing(""); requestAnimationFrame(() => (blocks.current?.querySelector<HTMLElement>(`[data-flip-key="${d.id}"] .mini-ib`) ?? document.querySelector<HTMLElement>(".recent .fixed-end button"))?.focus()); }} />}</li>)}
       </ul>}
       {recent.length > 0 && <TimeByTask workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}
     </section>}
