@@ -70,7 +70,7 @@ it("puts a goal's apps first and opens them side by side before the rest are in"
   await finishInstall("reader");
   expect(onboarded.value).toBe(false);
   await finishInstall("notes");
-  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", null]]);
+  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
   expect(onboarded.value).toBe(true);
   expect(firstRunFocusAgent.value).toBe(true);
   expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();

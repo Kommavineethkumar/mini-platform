@@ -21,6 +21,8 @@ export interface StartGoal {
 }
 
 const main = (app: string, startWith?: string): StartGoalOpen => ({ app: `dev.mini.${app}`, view: "main", ...(startWith ? { params: { startWith } } : {}) });
+/** Notes beside something else, with a new note already named for what it is for. */
+const notesFor = (title: string): StartGoalOpen => ({ app: "dev.mini.notes", view: "main", params: { startWith: "note", title } });
 
 /** The goals, most common first. A screen shows the first few (`GOALS_IN_SIGHT`) and keeps the rest behind "More". */
 export const START_GOALS: readonly StartGoal[] = [
@@ -31,9 +33,9 @@ export const START_GOALS: readonly StartGoal[] = [
   { id: "project", title: "Keep track of a project", sub: "A board for what is next, under way and done.", icon: "kanban",
     words: ["project", "track", "tracking", "task", "todo", "board", "kanban"], open: [main("teamboard", "project")] },
   { id: "read", title: "Read a PDF and keep notes", sub: "A document to try, with your notes beside it.", icon: "reader",
-    words: ["read", "reading", "pdf", "document", "paper", "highlight"], open: [main("reader", "sample"), main("notes")] },
+    words: ["read", "reading", "pdf", "document", "paper", "highlight"], open: [main("reader", "sample"), notesFor("Notes from my reading")] },
   { id: "research", title: "Look something up and keep what matters", sub: "The web, with your notes beside it.", icon: "globe",
-    words: ["research", "compare", "study"], open: [main("browser"), main("notes")] },
+    words: ["research", "compare", "study"], open: [main("browser"), notesFor("Notes from the web")] },
   { id: "focus", title: "Get an hour of quiet work", sub: "A timer set for one hour, ready to start.", icon: "clock",
     words: ["focus", "quiet", "hour", "timer", "concentrate", "deep"], open: [main("focus", "hour")] },
   { id: "idea", title: "Sketch out an idea", sub: "A blank canvas, ready for your first thoughts.", icon: "edit",
