@@ -230,6 +230,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
       {asking && theirs && ways && <AskCheck card={theirs} ways={ways} onClose={() => setAsking(false)} onAsked={(undo) => { setAsking(false); tell("Asked. Others see it with the answer.", undo); }} />}
       {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides) => {
         const r = await call("flashcards.cards.update.v1", { deck: item.deck, card: card.id, ...sides });
+        team?.did(library?.decks.find((d) => d.id === item.deck)?.team?.id, "changed a card");
         setSitting(change(sitting, r.card));
         setEditing(false);
         setSaved(`Saved: ${sides.front}`);

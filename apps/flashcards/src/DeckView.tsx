@@ -92,7 +92,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   });
   const remove = (card: Card) => run(async () => {
     const { removed } = await call("flashcards.cards.delete.v1", { deck: id, cards: [card.id] });
-    tell(forAll ? `Card deleted for everyone in ${where}.` : "Card deleted.", () => call("flashcards.cards.restore.v1", { deck: id, cards: removed }));
+    team?.did(deck.team?.id, "took a card out");
+    tell(forAll ? `Card deleted for everyone in ${where}.` : "Card deleted.", async () => { await call("flashcards.cards.restore.v1", { deck: id, cards: removed }); team?.did(deck.team?.id, "put a card back"); });
   });
   const removeDeck = () => run(async () => {
     await call("flashcards.deck.delete.v1", { deck: id });
@@ -189,6 +190,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
       )}
       {open?.kind === "edit" && <EditCard card={open.card} sub={forAll ? editNote(where, open.card.shared && standing?.who(open.card.shared.id)) : undefined} below={(use) => <Before former={earlier.of(open.card)} me={team?.me ?? ""} onUse={use} />} onClose={() => setOpen(null)} onSave={async (sides) => {
         await call("flashcards.cards.update.v1", { deck: id, card: open.card.id, ...sides });
+        team?.did(deck.team?.id, "changed a card");
         setOpen(null);
         setSaved(`Saved: ${sides.front}`);
         await refresh();
