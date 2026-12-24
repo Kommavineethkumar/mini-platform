@@ -37,7 +37,10 @@ const cellValue = (s: string): unknown => (NUMBER.test(s) && Math.abs(Number(s))
 /** Records named by the first line. A column without a name is "Column 3", and a name used twice gets a number. */
 export function parseCsv(source: string): Record<string, unknown>[] {
   const text = source.replace(/^\uFEFF/, "");
-  const [head = [], ...lines] = csvFields(text, separatorOf(text));
+  return records(csvFields(text, separatorOf(text)));
+}
+
+function records([head = [], ...lines]: string[][]): Record<string, unknown>[] {
   const names: string[] = [];
   for (let i = 0; i < Math.max(head.length, ...lines.slice(0, 50).map((l) => l.length)); i++) {
     const base = head[i]?.trim() || `Column ${i + 1}`;
@@ -46,6 +49,22 @@ export function parseCsv(source: string): Record<string, unknown>[] {
     names.push(name);
   }
   return lines.map((l) => Object.fromEntries(names.map((name, i) => [name, cellValue(l[i]?.trim() ?? "")])));
+}
+
+/** How a line of a script starts, or ends before a remark: one lined up with tabs is still a script. */
+const CODE = /[;{}(,]\s*$|=>|^\s*\/\//;
+
+/**
+ * Cells copied from a spreadsheet, as records, or null when the text is anything else. A sheet puts a tab between cells and gives
+ * every row the same number of them. A first row that is no heading (a number in it, or a gap) is data, under "Column 1", "Column 2".
+ */
+export function pastedTable(text: string): Record<string, unknown>[] | null {
+  if (!text.includes("\t") || text.length > DATA_MAX_BYTES) return null;
+  const rows = csvFields(text, "\t"), width = rows[0]?.length ?? 0;
+  if (rows.length < 2 || width < 2) return null;
+  if (rows.some((r) => r.length !== width || CODE.test(r[0]!)) || rows.every((r) => !r[0]!.trim())) return null;
+  const named = rows[0]!.every((c) => c.trim() && typeof cellValue(c.trim()) === "string");
+  return records(named ? rows : [[], ...rows]);
 }
 
 /** What the file holds. Throws in plain words when it can't be read as what its name says it is. */

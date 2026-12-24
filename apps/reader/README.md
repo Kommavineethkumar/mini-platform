@@ -25,14 +25,16 @@ src/session.ts       one open document: bytes -> pdf.js -> reading model, positi
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
 src/reading/extract.ts pdf.js pages -> model input, outline resolution, metadata
 src/reading/queries.ts outline / text slice / search / citation over a model (UI and agent share them)
+src/refs/            the PDF's own reference list, and what to do next with each entry
 src/cite/            the PDF as a reference: details found in it, the person's own, the style (docs/design/sources.md, "Citations")
 src/findall/         find in all PDFs from the start screen, and the text kept for it
 src/bookmarks.ts     the person's own bookmarks (pure); useBookmarks.tsx keeps them and lists them over the Contents
+src/ownView.ts       the size and view each PDF was left in (pure); useOwnView.ts shows and keeps them
 src/openPdfs.ts      which PDFs have a row in Mini's sidebar (pure); useOpenPdfs.ts says them and answers a press, a close and the plus
 src/sample/          the sample document (written by sample/make.mjs) and the workspace folder's PDFs on the start screen
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
-src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages)
+src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages, keep.ts keeps them past the 30 recents, marks.ts is the flags and words for what Study has marked)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/aloud/           read aloud (Labs): what is said, the voice, the bar and the mark on the words
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
@@ -292,6 +294,24 @@ light goes with the next press on the page, or Escape. A pane that has the PDF o
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
 both pages (`selectionPages.ts`). The citation says "pp. 3–4"; the source kept with the words names the first.
 
+## References
+
+*More › References* is there when the PDF has a reference section (`src/refs/`). It is no lab: it adds one row to a menu, and only
+for a PDF that has a list.
+
+* **Finding it.** `heading.ts` looks for "References" (or its name in a few other languages) on a line of its own in text the Reader
+  has read already. Only then is the rest fetched: `read.ts` lays those pages out as lines again, `entries.ts` cuts them into entries
+  (by number, by the hanging line, by the gap, or by what a line says), and `cited.ts` finds the first place each is cited. A section
+  whose entries do not look like references gives no list. A book with a list for each chapter has them one after another.
+* **Reading an entry.** `parse.ts` takes the authors, title and year only where they are marked off for sure. Otherwise the row shows
+  the entry as printed. The web addresses the PDF itself links on an entry count before the printed ones, which a line's end may cut.
+* **A press** goes to where the PDF cites the entry first, or to its place in the list when no citation is sure (raised figures are
+  not read as citations, nor are two works by one name in one year). The row opens with what applies (`next.ts`): *Open* for a PDF
+  the Reader knows (`mini.reader.cite.v1:`, the kept texts of Find in all PDFs, or where on the web a PDF came from), *Get this PDF*
+  for an arXiv id, *Open its web page* for a DOI or an address, else *Search the web for it*. Nothing goes to the web before that.
+* **Ticking** some gives *Save to Notes*: a note with a to-do box for each, in the citation style chosen.
+* With *See what a reference points to* on (Labs), the card over "[12]" has the same next step.
+
 ## Find in all PDFs
 
 The start screen has one search field. It lists the PDFs whose name has the words, and the PDFs that have them inside, each with up
@@ -354,7 +374,7 @@ stamps the tag; the stamp stays on that PDF and opens the thing in its app. *Not
 ## Study (Labs: `labsStudy`)
 
 Excerpts of a PDF as cards beside its pages: [Study](../../docs/design/reader-study.md). They go to Notes, the Agent and the
-clipboard (`study/share.ts`), are listed across every PDF of the workspace (`study/library.ts`), and show in Notes
+clipboard (`study/share.ts`), are listed across every PDF of the workspace (`study/library.ts`), or of the project the person is in, and show in Notes
 (`keptExcerpts.ts`).
 
 ## Agent and cross-app surface
@@ -383,7 +403,7 @@ open and on what page, and *Follow* keeps you on a person's page until you scrol
 the project the review was shared in). See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
-(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Where you used this PDF** (under More › More…).
+(`ask.agent` with the text attached, and for a workspace PDF where it is from: path, page and the words) , **Take notes beside this** (`src/notebook/`: Notes opens beside the PDF, and words selected on its pages go into that note with "Add to “…”", in More and on Mini's selection card; not for a PDF picked from the computer) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Where you used this PDF** (under More › More…).
 
 ## Several PDFs at once
 

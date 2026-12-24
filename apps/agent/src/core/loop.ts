@@ -50,6 +50,8 @@ import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { askedByPerson, sayAttended } from "./asked";
 import { DOCUMENT_TOOLS, DOCUMENT_WRITE, NOTE_GET, NOTE_UPDATE, prepareDocument, type Reader, readRecord, refreshed, refreshedWords, saveRecord, writtenWords } from "./document";
+import { aboutSearch, askedApps, canSearchApps, searchApps, searchSources, searchSummary, searchTitle, thingsText, type Answer, type Search } from "./search-apps";
+import { searchCallStopped, wallSearchOutput } from "./customs-search";
 import { forOneQuestion, markOneQuestion, withoutMarks, withoutOneQuestion } from "./one-question";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
@@ -75,6 +77,7 @@ import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWa
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
+import { askedSet, askRules } from "./askSet";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
 import { addSources, attachmentSources, extractSources } from "./sources";
 import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speaksOfTable, tablePath, tableQuestion, tableSeen, UNANSWERED } from "./tableAsks";
@@ -87,6 +90,7 @@ import { promptSkills, skillsBlock, usable } from "./skills";
 import { SharedWork } from "./shared-work";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
+import { RECEIPT_REVIEW, receiptInputSafe } from "./receipt";
 import { takeFileNotes } from "./rewind-files";
 import { SNAPSHOT_SINKS, SnapshotRecorder, boundSnapshots, contentOf, fileTextOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { THRESHOLDS } from "./run-health";
@@ -102,9 +106,12 @@ import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
 import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, progressiveCatalog, refreshTools, residentActions, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
+import { briefHeader, briefResult } from "./brief-result";
+import { RESULT_INLINE_CHARS } from "./prompt";
+import { changedLines, linesChanged, nearlySameNote } from "./same-result";
 import { closeChecked, closeUnchecked, doubtNote, doubts, checkWords, parsePlanCheck, planOpenNote } from "./plan-check";
 import { PLAN_OWED, PLAN_SENT_BACK, PLAN_WAITS, PlanGate, changeKey, mayStart, planFromList, planHeldNote, waitingPlanNote } from "./plan-first";
 import { carryOnNote, changesMade, doneItems, lastWordsNote, nextLimit, openItemsNote, openWorkNote, outcomeUnknown, promiseNote, stepsLeftNote, stillRunningNote, promisesAction, STOP_APPROVED_NOT_RUN, STOP_APPROVED_UNKNOWN, STOP_WAITING, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
@@ -117,6 +124,7 @@ import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
 import { extractToolImages, imageAttachment, ordersInAttachments, userContent } from "./vision";
 import { chatKinOfRun } from "./kinFound";
 import { workSteps } from "./work-step";
+import { CARD_NOTE, COMING_UP, comingUpOf } from "./coming-up";
 import {
   ACTIVATE_TOOLS,
   FIND_TOOLS,
@@ -148,6 +156,7 @@ import {
   SUBMIT_TASK_GRAPH,
   TASK_ASSIGN_TOOL,
   TEAM_CHATS,
+  SEARCH_APPS,
   TODO_TOOL,
   VIRTUAL_TOOLS,
   TODO_UPDATE_TOOL,
@@ -329,6 +338,7 @@ const WAIT_PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "request_e
 const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "expired"]);
 /** Approval requests one bot claim may name at once (`BotClaim.unresolvedRequests`): past this, a run does not wait on another. */
 const MAX_CLAIM_REQUESTS = 50;
+const RECEIPT_TOOL = sanitizeToolName(RECEIPT_REVIEW);
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
@@ -365,6 +375,10 @@ const MAX_OPEN_REMINDERS = 5;
 const TOOL_LIST_WAITS_MS = [300, 1_200];
 /** The wait before a read that failed for a passing reason is tried once more. */
 const READ_RETRY_MS = 500;
+/** How long one app has to answer a search over many (core/search-apps.ts): a slow one is named, and the others are not held up. */
+const SEARCH_ANSWER_MS = 6000;
+/** What the host says of a read that this run or the person's settings do not allow. */
+const CLOSED_ERRORS: ReadonlySet<string> = new Set(["forbidden", "denied_by_rule", "request_denied", "capability_not_granted", "capability_not_declared", "unauthenticated"]);
 /** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
 const STAMP_BUDGET_MS = 2_000;
 /** The most `runTurn` waits to learn who may call `report_issue`: a read budget, not a rule threshold. */
@@ -1252,17 +1266,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
     const source = a.url ? { url: a.url, ...(a.excerpt ? { excerpt: a.excerpt.slice(0, MAX_PROVENANCE_EXCERPT) } : {}) } : {};
-    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}) };
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}), ...(a.askedIn ? { askedIn: a.askedIn } : {}), ...(a.part ? { part: a.part } : {}) };
   }) });
+  // Sources gathered in a note or on a board: this answer, and the ones that follow it, rest on them alone (askSet.ts).
+  const set = !input.resume && !isSub ? askedSet(conv.items) : null;
+  if (set) run.askedIn = set.askedIn;
   if (!input.resume) {
-    addSources(run.sources, attachmentSources(attachments));
+    addSources(run.sources, set ? set.sources : attachmentSources(attachments));
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
     // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
     const fileNote = isSub ? undefined : takeFileNotes(conv);
     // Customs (labs): the person's message (and what they attached) is kept with the Room the run is in, like its results.
     const said = userContent(fileNote ? `${fileNote}\n\n${input.text}` : input.text, attachments);
-    appendUser(conv.history, tagMessage(run.comparing ? withRules(said, compareRules(run.comparing)) : said, roomOfContext(run.context)));
+    appendUser(conv.history, tagMessage(run.comparing ? withRules(said, compareRules(run.comparing)) : set ? withRules(said, askRules(attachments, set.here)) : said, roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   /** What this run answers, for compaction: Mini's own notes to the run must not pass for it. A resumed run looks for it. */
@@ -1467,7 +1484,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Earlier chats are the person's own: an unattended bot or mail chat does not get to read them, and neither does a run with memory off.
   // What is in a table is told only to a run of the person's own message ("Yes, when I ask", core/tableAsks.ts).
   const tablesAsked = personAsked(opts, run, conv, !!input.resume);
-  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions, tables: tablesAsked };
+  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, comingUp: !roomOfContext(run.context), cards: !isSub && !conv.bot && !workRun && !opts.triggerSource && !roomOfContext(run.context), allowedActions, tables: tablesAsked };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
@@ -1725,7 +1742,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, projects: !!lookNames, teamChats: !!teamChats, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, projects: !!lookNames, teamChats: !!teamChats, searchApps: !workRun && !dryRun && canSearchApps(offered), report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -1735,6 +1752,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const spilledCalls = new Map<string, string>(opts.spilledCalls instanceof Map ? opts.spilledCalls : []);
   /** Those made by the run that started this one: this run has not seen their text itself. */
   const inheritedSpills = new Set(spilledCalls.keys());
+  /** Long results of the calls the model made side by side, to the tool that gave them: they are not in the history yet. */
+  let besideThis: { at: number; results: Map<string, string> } = { at: -1, results: new Map() };
   // Labs (Wake me later, off by default): a bot's own run may set its next one (core/bot-wakes.ts).
   const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
   const wakeConversationId = conv.id;
@@ -2749,6 +2768,69 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await saveRun();
       return res(content, failed);
     }
+    if (tu.name === SEARCH_APPS) {
+      if (!virtualBase.searchApps) return res("There is nothing to search across apps in this run. Use an app's own search.", true);
+      const asked = askedApps(tu.input);
+      if (!asked) return res("question is required: a few words about what to find.", true);
+      const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(SEARCH_APPS), toolUseId: tu.id, risk: "read", title: searchTitle(asked), input: storable(tu.input, 4000), status: "running", startedAt: now() };
+      run.steps.push(step);
+      run.segments.push({ type: "step", stepId: step.id });
+      textSeg = undefined;
+      thinkSeg = undefined;
+      await saveRun();
+      /** The searches that answer with other people's words (a page's title, a teammate, an invite) or an earlier chat's, and whose. */
+      const whose = new Map<string, string>();
+      let kept = 0;
+      const answers: Search = await searchApps(asked, {
+        offered, installed: actions, now: now(),
+        ask: async (a, input) => {
+          const r = await askQuietly(a, input);
+          if (r.is !== "ok") return r;
+          const web = inspectResult(a.id, r.output);
+          if (web.web) whose.set(a.id, a.id.startsWith("browser.") ? "a saved web page" : web.source);
+          if (!filesHere) return r;
+          const wall = await wallSearchOutput(p.store, a, r.output, filesHere);
+          kept += wall.kept;
+          return { is: "ok", output: wall.output };
+        },
+      });
+      if (signal?.aborted) {
+        step.status = "stopped";
+        step.endedAt = now();
+        return res("Stopped by the person before this finished.", true);
+      }
+      const said = thingsText(answers, (id) => allTools.nameOf.get(id));
+      const told = guidesFor([...activeActionIds]);
+      // The tools that read the best results in full, so opening one takes one step and not a look for its tool first.
+      const readers = progressive ? [...new Set(answers.things.slice(0, 3).flatMap((t) => t.readWith ?? []))].flatMap((id) => offered.find((a) => a.id === id) ?? []) : [];
+      const loaded = activateActions(readers, allTools, tools, activeActionIds);
+      if (loaded.length) {
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+      }
+      const src = searchSources(answers);
+      if (src.length) {
+        step.sources = src;
+        addSources(run.sources, src);
+      }
+      const { things, ...rest } = answers;
+      step.output = storable({ ...rest, things: things.map(({ source: _s, score: _n, ...t }) => t) }, 16_000);
+      step.summary = searchSummary(answers);
+      step.status = "ok";
+      step.endedAt = now();
+      let content = said;
+      if (said) {
+        // Other people's words are held to a web page's rules; the person's own are data too, and a warning when they hold orders.
+        const found = scanText(said);
+        const from = [...new Set(answers.things.flatMap((t) => whose.get(t.action) ?? []))].join(", ");
+        carry?.markIn(said);
+        if (from) guard.recordStain(from, said);
+        if (from || found.flagged) content = wrapUntrusted(SEARCH_APPS, { web: true, source: from || "the person's apps", ...found, notice: "", envelope: false }, said);
+        if (found.flagged) content += flagOrders({ source: from || "the person's apps", reasons: found.reasons });
+      }
+      await saveRun();
+      return loadedWith([content, aboutSearch(answers), kept ? `Left out: ${kept} kept in another room.` : ""].filter(Boolean).join("\n\n"), loaded, told);
+    }
     if (tu.name === SUBMIT_PLAN) {
       if (!virtualBase.plan && !(planGate && !executingPlan)) return res("submit_plan is only available in plan mode.", true);
       const parsed = parsePlan(tu.input, { now: now(), newId, short: !!planGate });
@@ -3494,6 +3576,36 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    * `retried`: the person chose Retry for this call after an interruption left its outcome unknown.
    */
   // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
+  /**
+   * One read of an app for a search over many (core/search-apps.ts), held to what a call by the model is: the run's rules, hooks and
+   * Rooms, the host's own word, and what the app tells an agent. It never asks the person: a read that would is left out instead.
+   */
+  const askQuietly = async (action: ActionInfo, input: Record<string, unknown>): Promise<Answer> => {
+    try {
+      const gated = await prepareToolCall({ action: action.id, info: action, schema: action.input, input, mode: guard.mode, rules: permissionRules, host: guard.current, hooks: opts.hooks, run, signal });
+      if (gated.kind === "denied" || gated.call.requiresApproval || action.sideEffect !== "none" || action.asks) return { is: "closed" };
+      if (filesHere && await searchCallStopped(p.store, action, gated.call.input, filesHere)) return { is: "closed" };
+      let scoped = guard.scope(action, gated.call.input, runId, run.title, chatKinOfRun(run));
+      if (takes(action, "unattended") && isPlain(scoped)) scoped = sayAttended(scoped, run, askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }));
+      const late = new AbortController();
+      const timer = setTimeout(() => late.abort(), SEARCH_ANSWER_MS);
+      const both = anySignal(signal, late.signal);
+      try {
+        const r = await untilStopped(p.invoke(action.id, scoped, runId, gated.call.mode, runContext, undefined, both.signal), both.signal);
+        if (r.status === "ok") return { is: "ok", output: r.output };
+        // Nobody is asked for a look around: the question the host put up is taken back.
+        if (r.status === "pending") await p.cancelRequest?.(r.request).catch(() => undefined);
+        return { is: "closed" };
+      } finally {
+        clearTimeout(timer);
+        both.dispose();
+      }
+    } catch (e) {
+      const code = errorCode(e) ?? "";
+      // An app with no such place here (the team, in a personal workspace) refuses the call as a wrong one: it has nothing to say.
+      return { is: code === "invalid_input" ? "absent" : CLOSED_ERRORS.has(code) ? "closed" : "failed" };
+    }
+  };
   const invokeKeys = new Map<string, string>();
   /** Calls the loop makes inside one of the model's own (a document reads its facts): any tool of the run, loaded or not. */
   const within = new Set<string>();
@@ -4145,7 +4257,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const read = skillFromReadOutput(cleanOutput.output, skills);
         if (read) noteSkill(run, read, "read");
       }
-      let content = resultForModel(extracted.output, { json: web.web });
+      // An app's list is made short for the model, never for whoever else calls the app. What was cut is kept to be read back:
+      // where it could not be kept, nothing is cut. A page's result stays as it is (core/stain.ts reads it).
+      let brief = web.web || action.sideEffect !== "none" || extracted.images.length ? undefined : briefResult(action.id, input, extracted.output);
+      if (brief && !brief.cut && brief.text.length > RESULT_INLINE_CHARS) brief = undefined;
+      // Too long to show in full: the whole output is kept out of band and the model can read it back.
+      const hint = brief && !brief.cut ? undefined : await spillOutput(p.store, runId, step, extracted.output, { ...(web.web || planted ? { untrusted: { source: (planted ?? web).source, flagged: (planted ?? web).flagged } } : {}), ...(brief?.cut ? { inlineBudget: 0 } : {}) });
+      if (brief?.cut && !hint) brief = undefined;
+      const shown = brief?.text ?? resultForModel(extracted.output, { json: web.web });
+      let content = shown;
       if (swappedByPerson) content += `\n[Mini: before allowing it, the person swapped an address in this call for one of their own, so it ran with this input instead: ${JSON.stringify(scoped).slice(0, 2000)}]`;
       // Customs (labs): a read that reached for a note kept in another Room says so, and the step carries the stop.
       const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
@@ -4183,23 +4303,44 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       } else if (planted) {
         content = wrapUntrusted(action.id, planted, content) + flagOrders(planted);
       }
-      // Too long to show in full: the whole output is kept out of band and the model can read it back.
-      const hint = await spillOutput(p.store, runId, step, extracted.output, web.web || planted ? { untrusted: { source: (planted ?? web).source, flagged: (planted ?? web).flagged } } : {});
+      if (action.id === COMING_UP && isPlain(scoped) && scoped.unattended === false && comingUpOf(step.output)) content += `\n${CARD_NOTE}`;
       if (hint && step.outputRef) {
         const full = serializeForModel(extracted.output, { json: web.web });
-        const shown = resultForModel(extracted.output, { json: web.web });
-        if (!simulated && spilledCalls.get(callKey) === full && content.startsWith(shown)) {
-          content = (inheritedSpills.has(callKey) ? inheritedSpillNote(step.outputRef, full.length) : repeatedSpillNote(step.outputRef, full.length)) + content.slice(shown.length);
+        const ref = step.outputRef;
+        // A helper has not seen the short form of what the run that started it read: it gets that, not only where to look.
+        const unseen = !!brief && inheritedSpills.delete(callKey);
+        if (!simulated && !unseen && spilledCalls.get(callKey) === full && content.startsWith(shown)) {
+          content = (inheritedSpills.has(callKey) ? inheritedSpillNote(ref, full.length) : repeatedSpillNote(ref, full.length)) + content.slice(shown.length);
         } else {
           if (!simulated) spilledCalls.set(callKey, full);
-          content = `${spillHeader(step.outputRef, full.length)}\n${content}\n${hint}`;
+          content = brief?.cut ? `${briefHeader(ref, full.length, brief.cut)}\n${content}` : `${spillHeader(ref, full.length)}\n${content}\n${hint}`;
+          // Read in an earlier message of the chat: the same words count only when the parts left out are the same too.
+          const earlier = simulated || action.sideEffect !== "none" ? undefined : earlierSameResult(walled(conv!.history), content);
+          if (earlier?.ref) {
+            const [was, is] = await Promise.all([earlier.ref, ref].map((r) => p.store.get<SpilledOutput>(r).catch(() => undefined)));
+            if (is && was?.text === is.text && was.chars === is.chars && !is.truncated) content = sameResultNote(earlier.name, earlier.input, content.length);
+          }
         }
-        knownOutputRefs.add(step.outputRef);
+        knownOutputRefs.add(ref);
       }
       // The same long text a second time (a file read again that nobody changed) costs as much as the first and says nothing new.
       if (!hint && !simulated && action.sideEffect === "none" && !extracted.images.length && content.length >= SAME_RESULT_CHARS) {
-        const earlier = earlierSameResult(walled(conv!.history), content);
-        if (earlier) content = sameResultNote(earlier.name, earlier.input, content.length);
+        const history = walled(conv!.history), whole = content;
+        if (besideThis.at !== conv!.history.length) besideThis = { at: conv!.history.length, results: new Map() };
+        const earlier = earlierSameResult(history, whole), beside = besideThis.results.get(whole);
+        if (earlier) content = sameResultNote(earlier.name, earlier.input, whole.length);
+        else if (beside) content = `Word for word the same as the result of your other call ${beside} in this step, so it is not shown twice. Use that one.`;
+        else {
+          besideThis.results.set(whole, tu.name);
+          // A page with a clock on it, a list with one new row: only what changed. Never for a page that talks to the agent.
+          const from = web.web ? web : planted;
+          const was = from?.flagged ? undefined : earlierResultOf(history, tu.name, tu.input);
+          const changed = was === undefined ? undefined : linesChanged(was, whole);
+          if (changed && ![...changed.now, ...changed.before].some((l) => /^<\/?untrusted\b/.test(l))) {
+            const said = changedLines(changed);
+            content = `${nearlySameNote(tu.name, tu.input, changed)}\n${from ? wrapUntrusted(action.id, from, said) : said}`;
+          }
+        }
       }
       await afterResult(action.id, input, res, step);
       await saveRun();
@@ -5136,6 +5277,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const blocks: ContentBlock[] = steered ? [] : [...turn.thinkingBlocks];
       if (turn.text) blocks.push({ type: "text", text: turn.text });
       uses = signal?.aborted || steered || lastWords ? [] : turn.toolUses;
+      // A receipt can show part of a card's number: it is taken out before the call is kept anywhere (core/receipt.ts).
+      for (const u of uses) if (u.name === RECEIPT_TOOL) u.input = receiptInputSafe(u.input);
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
       // Customs (labs): the turn's words and reasoning are kept with the Room the run is in, like its tool results.
       if (turn.text || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });
@@ -5684,19 +5827,47 @@ function structuredCopy<T>(v: T): T {
 /** From how long a result is worth pointing back to, against the words that say so. */
 const SAME_RESULT_CHARS = 1_200;
 
-/** The call in a history whose result is exactly `content`, newest first; undefined when none is (or it was shortened since). */
-function earlierSameResult(history: readonly ModelMessage[], content: string): { name: string; input: unknown } | undefined {
+/** A shortened result without the reference in it, which is new each time a result is kept; any other text as it is. */
+const withoutRef = (s: string) => (s.startsWith("[Shortened: ") ? s.replace(OUTPUT_REF, "out:") : s);
+
+/**
+ * The call in a history whose result is exactly `content`, newest first; undefined when none is (or it was shortened
+ * since). A shortened result comes with the reference of the whole one: only that says whether the rest is the same too.
+ */
+function earlierSameResult(history: readonly ModelMessage[], content: string): { name: string; input: unknown; ref?: string } | undefined {
+  const same = withoutRef(content);
   for (let i = history.length - 1; i >= 0; i--) {
     const m = history[i];
     if (m?.role !== "user" || typeof m.content === "string") continue;
-    const same = m.content.find((b) => b.type === "tool_result" && !b.isError && b.content === content);
-    if (same?.type !== "tool_result") continue;
-    for (let j = i - 1; j >= 0; j--) {
-      const c = history[j]?.content;
-      const call = Array.isArray(c) ? c.find((b) => b.type === "tool_use" && b.id === same.toolUseId) : undefined;
-      if (call?.type === "tool_use") return { name: call.name, input: call.input };
+    const b = m.content.find((x) => x.type === "tool_result" && !x.isError && typeof x.content === "string" && x.content.length >= same.length && withoutRef(x.content) === same);
+    if (b?.type !== "tool_result") continue;
+    const call = callOf(history, i, b.toolUseId);
+    const ref = String(b.content).startsWith("[Shortened: ") ? String(b.content).match(OUTPUT_REF)?.[0] : undefined;
+    return call && { name: call.name, input: call.input, ...(ref ? { ref } : {}) };
+  }
+  return undefined;
+}
+
+function callOf(history: readonly ModelMessage[], before: number, id: string) {
+  for (let j = before - 1; j >= 0; j--) {
+    const c = history[j]?.content;
+    const call = Array.isArray(c) ? c.find((b) => b.type === "tool_use" && b.id === id) : undefined;
+    if (call?.type === "tool_use") return call;
+  }
+  return undefined;
+}
+
+/** What the same call answered the last time its answer stood in the history whole. */
+function earlierResultOf(history: readonly ModelMessage[], name: string, input: unknown): string | undefined {
+  const args = JSON.stringify(input ?? {});
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i];
+    if (m?.role !== "user" || typeof m.content === "string") continue;
+    for (const b of m.content) {
+      if (b.type !== "tool_result" || b.isError || typeof b.content !== "string" || /^(?:Nearly the same|Nothing has changed|Word for word|Same output as|The run that gave|\[Shortened: )/.test(b.content)) continue;
+      const call = callOf(history, i, b.toolUseId);
+      if (call?.name === name && JSON.stringify(call.input ?? {}) === args) return b.content;
     }
-    return undefined;
   }
   return undefined;
 }

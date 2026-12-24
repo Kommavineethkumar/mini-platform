@@ -22,16 +22,19 @@ export const FLOWS: Record<Start, Step[]> = {
 /** Quick start (personal only): Welcome, then straight to `done` with the full starter pack. */
 export const EXPRESS: Step[] = ["welcome"];
 
-/** The steps of a run. Express only applies to the personal path. */
-export const flowOf = (start: Start, express = false): Step[] => (express && start === "me" ? EXPRESS : FLOWS[start]);
+/** The steps of a run. Express only applies to the personal path. `without` leaves out a step that would ask nothing here. */
+export const flowOf = (start: Start, express = false, without?: Step): Step[] => {
+  const flow = express && start === "me" ? EXPRESS : FLOWS[start];
+  return without ? flow.filter((s) => s !== without) : flow;
+};
 
-export const stepInfo = (start: Start, step: Step, express = false) => {
-  const f = flowOf(start, express);
+export const stepInfo = (start: Start, step: Step, express = false, without?: Step) => {
+  const f = flowOf(start, express, without);
   return { index: step === "done" ? f.length : f.indexOf(step) + 1, total: f.length };
 };
-export const nextStep = (start: Start, step: Step, express = false): Step => { const f = flowOf(start, express); return f[f.indexOf(step) + 1] ?? "done"; };
-export const prevStep = (start: Start, step: Step, express = false): Step | undefined => {
-  const f = flowOf(start, express);
+export const nextStep = (start: Start, step: Step, express = false, without?: Step): Step => { const f = flowOf(start, express, without); return f[f.indexOf(step) + 1] ?? "done"; };
+export const prevStep = (start: Start, step: Step, express = false, without?: Step): Step | undefined => {
+  const f = flowOf(start, express, without);
   return step === "done" ? f[f.length - 1] : f[f.indexOf(step) - 1];
 };
 
@@ -327,8 +330,8 @@ export function groupSummary(g: AgentGroup): string {
 /** The model step's line when tools are installed but none can be used yet, so it never says "nothing found" above their rows. */
 export function notReadySummary(agents: Pick<DetectedAgent, "id" | "name" | "state">[]): string {
   const signIn = [...new Set(agents.filter((a) => a.state === "needsSignIn").map((a) => a.name))];
-  return signIn.length && signIn.length < 3 ? `Sign in to ${agentSummary(signIn.map((name) => ({ name })))}, add a key below, or skip for now.`
-    : "None of these is ready yet. Add a key below, or skip for now.";
+  return signIn.length && signIn.length < 3 ? `Sign in to ${agentSummary(signIn.map((name) => ({ name })))}, add a key below, or do it later.`
+    : "None of these is ready yet. Add a key below, or do it later.";
 }
 
 export function foundSummary(names: string[]): string {

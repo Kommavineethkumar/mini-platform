@@ -228,6 +228,7 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `bookings[].open` | boolean | Whether it is still to book: nobody booked it yet. |
 | `bookings[].taker` | string | On a shared trip, who will book it while nobody did: an id from “people”. |
 | `bookings[].for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
+| `bookings[].freeSeats` | integer | On a shared trip, for a car whose driver offers seats: how many are left. |
 | `packing` | object |  |
 | `packing.packed` | integer |  |
 | `packing.total` | integer |  |
@@ -270,6 +271,9 @@ const out = await ctx.invoke("trips.get.v1", {});
 | `coming.ways[].type` | "flight", "train", "bus", "car", "stay", "ticket", "other" |  |
 | `coming.ways[].text` | string | Like “Arrives Fri 14 May, 12:40”, local to the place. |
 | `coming.ways[].who` | list of strings | Ids from “people”. |
+| `coming.ways[].free` | integer | For a car: how many seats are free for others. |
+| `coming.ways[].driver` | string | With free seats: whose car it is, an id from “people”. |
+| `coming.ways[].fits` | list of strings | With free seats: who has nothing booked, and would have a way with a seat in it. Ids from “people”. The person takes one with “forMe” on that booking. |
 | `coming.none` | list of strings | Who has nothing booked for it yet: ids from “people”. |
 | `coming.all` | string | When the last of them arrives, once everyone’s time is known. |
 
@@ -720,6 +724,7 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 | `bookedBy` | string | Empty when it is still to book. On a shared trip also who booked it, by their name, or “me”. At most 120 characters. |
 | `willBook` | string | On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody. At most 120 characters. |
 | `for` | list of strings | On a shared trip: whom it is for, by their names, or “me”. Left out or empty for everyone who goes. At most 50. |
+| `freeSeats` | integer | On a shared trip, for a car: how many seats are free for others, beside those named in “for”. 0 for none. Only as many as the person says. 0 to 20. |
 
 **What comes back**
 
@@ -744,6 +749,7 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 | `booking.open` | boolean | Whether it is still to book: nobody booked it yet. |
 | `booking.taker` | string | On a shared trip, who will book it while nobody did: an id from “people”. |
 | `booking.for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
+| `booking.freeSeats` | integer | On a shared trip, for a car whose driver offers seats: how many are left. |
 | `undo` | object | How to take this back: run this action with this input. |
 
 ## Change a booking
@@ -779,7 +785,8 @@ const out = await ctx.invoke("trips.booking.update.v1", { item: "…" });
 | `willBook` | string | On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody. At most 120 characters. |
 | `instead` | boolean | With willBook: also when somebody else said that they will book it. Only when the person asks for that. |
 | `for` | list of strings | On a shared trip: whom it is for, by their names, or “me”. Empty for everyone who goes. At most 50. |
-| `forMe` | boolean | On a shared trip: true adds the person to those it is for, false takes them off. |
+| `freeSeats` | integer | On a shared trip, for a car: how many seats are free for others, beside those named in “for”. 0 for none. Only as many as the person says. 0 to 20. |
+| `forMe` | boolean | On a shared trip: true adds the person to those it is for, or gives them a free seat in a car; false takes them off. |
 
 **What comes back**
 
@@ -804,6 +811,7 @@ const out = await ctx.invoke("trips.booking.update.v1", { item: "…" });
 | `booking.open` | boolean | Whether it is still to book: nobody booked it yet. |
 | `booking.taker` | string | On a shared trip, who will book it while nobody did: an id from “people”. |
 | `booking.for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
+| `booking.freeSeats` | integer | On a shared trip, for a car whose driver offers seats: how many are left. |
 | `undo` | object | How to take this back: run this action with this input. |
 
 ## Add something to do before a trip
@@ -981,7 +989,7 @@ const out = await ctx.invoke("trips.packing.tick.v1", {});
 | `progress` | object |  |
 | `progress.packed` | integer |  |
 | `progress.total` | integer |  |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Start a packing list
 

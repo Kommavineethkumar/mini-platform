@@ -254,6 +254,33 @@ describe("changed by two at once", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull(); expect(now()).toMatchObject({ notes: "Blue bags", place: "Yard", color: "red" });
   });
 });
+describe("a paused chore", () => {
+  const value = () => team.all("chores").find((e) => e.id === factsId("bins1"))?.value;
+  it("is due for nobody until someone turns it on again, and says who paused it", async () => {
+    await put("asha", factsId("bins1"), bins({ parts: ["Paper"] })); await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 }); await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await mount();
+    expect(row("bins1")).toContain("Your turn");
+    await press("More for Take out the bins"); await press("Pause for everyone");
+    expect(document.body.textContent).toContain("Paused for everyone: Take out the bins");
+    expect(value()).toMatchObject({ paused: true, pausedBy: { id: "me1", name: "Ben", day: "2026-12-24" }, parts: ["Paper"] });
+    expect(root.textContent).toContain("Paused (1)"); expect(root.textContent).not.toContain("your turn");
+    await press("Undo"); expect(value()).toEqual(bins({ parts: ["Paper"] }));
+  });
+  it("offers on its page to turn it on again, and nothing that only a chore that is due needs", async () => {
+    await put("asha", factsId("bins1"), bins({ paused: true, pausedBy: { id: "asha", name: "Asha", day: "2026-12-22" }, parts: ["Paper"] })); await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 }); await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await mount(); await press("Paused (1)"); await press("Take out the bins");
+    expect(document.body.textContent).toContain("Paused by Asha, 2 days ago");
+    expect(document.body.textContent).not.toContain("is away just now");
+    for (const name of ["Not now", "I’m on it", "Ask for a hand", "Set aside time"]) expect(has(name), name).toBe(false);
+    expect(document.querySelector<HTMLInputElement>(".ch-parts input")?.disabled).toBe(true);
+    // Changing what it is leaves it paused.
+    await press("More for Take out the bins"); await press("Edit"); await type("Notes", "Blue bags"); await press("Save changes");
+    expect(value()).toMatchObject({ notes: "Blue bags", paused: true, pausedBy: { name: "Asha" } });
+    await press("Turn on again");
+    expect(value()).not.toHaveProperty("paused"); expect(value()).not.toHaveProperty("pausedBy");
+    expect(document.body.textContent).toContain("I’m on it");
+  });
+});
 describe("a chore with parts", () => {
   const kitchen = (more = {}) => bins({ name: "Clean the kitchen", parts: ["Counters", "Floor"], ...more });
   const box = (label: string) => { const b = [...document.querySelectorAll<HTMLInputElement>(".ch-parts input")].find((i) => i.closest("label")?.textContent?.startsWith(label)); if (!b) throw new Error(`No part “${label}”`); return b; };
@@ -632,6 +659,24 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("Thanks from you");
     expect(has("Say thanks to Asha")).toBe(false);
     expect(ids()).toContain(thanksId("bins1", "2026-12-23", "me1"));
+  });
+  it("tells what got done lately, without sums, and lets a person say thanks there", async () => {
+    await put("asha", factsId("bins1"), bins()); await put("asha", doneId("bins1", "2026-12-23", "asha"), { name: "Asha", note: "New bags" });
+    await put("asha", factsId("sink1"), { ...bins(), name: "Clear the sink" }); await put("me1", doneId("sink1", TODAY, "me1"), { name: "Ben" }); await put("cara", thanksId("sink1", TODAY, "cara"), { name: "Cara" });
+    await mount();
+    await press("More"); await press("What got done");
+    expect(dialog()).toContain("The last two weeks in Flat 4."); expect(dialog()).toContain("TodayClear the sinkYou · Thanks from Cara"); expect(dialog()).toContain("YesterdayTake out the binsAsha · New bags");
+    team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" }); await press("Say thanks to Asha for Take out the bins");
+    expect(dialog()).not.toContain("Thanks from you"); expect(has("Say thanks to Asha for Take out the bins")).toBe(true);
+    team.state.refuse = undefined; await press("Say thanks to Asha for Take out the bins");
+    expect(dialog()).toContain("Asha · New bags · Thanks from you"); expect(has("Say thanks to Asha for Take out the bins")).toBe(false); expect(ids()).toContain(thanksId("bins1", "2026-12-23", "me1"));
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+    await press("Take out the bins: Asha, New bags, Thanks from you"); expect(dialog()).toContain("Taking turns"); expect(dialog()).not.toContain("The last two weeks");
+  });
+  it("says so when nothing got done yet, and lets a viewer only read it", async () => {
+    await put("asha", factsId("bins1"), bins()); team.say(team.scope({ role: "viewer" })); await mount();
+    await press("More"); await press("What got done"); expect(dialog()).toContain("Nothing yet. What anyone marks done shows here.");
+    await put("asha", doneId("bins1", TODAY, "asha"), { name: "Asha" }); expect(dialog()).toContain("TodayTake out the binsAsha"); expect(has("Say thanks to Asha for Take out the bins")).toBe(false);
   });
   it("lets a person change only the days they did it themselves", async () => {
     await put("asha", factsId("bins1"), bins());

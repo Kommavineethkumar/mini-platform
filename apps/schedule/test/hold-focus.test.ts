@@ -46,6 +46,20 @@ describe("open stretches for focus", () => {
     expect(stretches(events, on(7, 7), null)).toEqual([]);
   });
 
+  it("goes first to time kept free of meetings, and only where enough of it is open", () => {
+    const at = (kept: { start: number; end: number }[], events: Stored[] = []) =>
+      focusStretches(expandEvents(events, { start: week[0] ?? 0, end: addDays(week[6] ?? 0, 1) }), week, me, on(7, 7), undefined, kept);
+    const friday = { start: on(9, 13), end: on(9, 17) };
+    const all = at([friday]);
+    expect(all.map((s) => [s.hold.start, !!s.kept])).toEqual([[on(7, 8), false], [on(8, 8), false], [on(9, 13), true]]);
+    expect(all[2]).toEqual({ open: { start: on(9, 8), end: on(9, 18) }, hold: { start: on(9, 13), end: on(9, 15) }, kept: true });
+    expect(bestStretch(all, null)?.hold.start).toBe(on(9, 13));
+    // The day in view still comes first.
+    expect(bestStretch(all, on(8, 0))?.hold.start).toBe(on(8, 8));
+    // An hour of it is left: the stretch is held as any other.
+    expect(at([friday], [stored("a", { start: on(9, 14), end: on(9, 16) })]).some((s) => s.kept)).toBe(false);
+  });
+
   it("counts a repeating event on each of its days, and nothing at the end of the week", () => {
     const daily = stored("lunch", { start: on(1, 12), end: on(1, 13), repeat: "daily" });
     expect(stretches([daily], on(9, 7)).map((s) => s.open)).toEqual([{ start: on(9, 8), end: on(9, 12) }, { start: on(9, 13), end: on(9, 18) }]);

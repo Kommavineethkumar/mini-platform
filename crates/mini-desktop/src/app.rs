@@ -1345,7 +1345,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                         ShellIpc::MenubarUnfolding if win == MENUBAR_WINDOW => native.unveil_menubar(),
                         ShellIpc::MenubarUnfolded if win == MENUBAR_WINDOW => native.menubar_unfolded(),
-                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarHold { .. } | ShellIpc::MenubarAsking { .. } | ShellIpc::MenubarMicSettings | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
+                        ShellIpc::MenubarFolding if win == MENUBAR_WINDOW => native.menubar_folding(),
+                        ShellIpc::MenubarFolded if win == MENUBAR_WINDOW => native.menubar_folded(),
+                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarHold { .. } | ShellIpc::MenubarAsking { .. } | ShellIpc::MenubarMicSettings | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded | ShellIpc::MenubarFolding | ShellIpc::MenubarFolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
                         ShellIpc::MenubarToggle => {
                             if native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
                                 bgrt.icon_opened();
@@ -1444,6 +1446,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 dirty = true;
                             }
                         }
+                        ShellIpc::SystemAppIcons => native.send_system_app_icons(&win),
                         ShellIpc::LaunchSystemApp { path } => {
                             native.hide_palette();
                             // The person picked this app by its name, so the failure names it the same way; with
@@ -1861,6 +1864,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, true);
                     native.push_window_key(&id, true);
+                    native.window_fronted(&id);
                     if id == MENUBAR_WINDOW {
                         native.menubar_focused();
                     }

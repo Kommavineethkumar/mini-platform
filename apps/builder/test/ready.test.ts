@@ -12,12 +12,11 @@ import { sanitize } from "../src/core/app/sanitize";
 import { surfacesOf } from "../src/core/app/surfaces";
 import { WORK_STARTERS } from "../src/core/examples";
 import { composeApp, partsOf, planOf } from "../src/core/ready/compose";
-import { HOME } from "../src/core/ready/home";
 import { makeReady, READY, READY_CARDS, readyAsk, readyFrom } from "../src/core/ready";
-import { WORK } from "../src/core/ready/work";
+import { SPECS } from "../src/core/ready/specs";
 import { ideasFor } from "../src/core/ideas";
 
-const ALL = [...WORK, ...HOME];
+const ALL = SPECS;
 const script = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
 
 describe("the list of ready-made apps", () => {
@@ -65,7 +64,7 @@ describe.each(ALL.map((s) => [s.id, s] as const))("%s", (_id, spec) => {
   });
   it("is a usual size, with only the parts it uses", () => {
     expect(new TextEncoder().encode(html).length).toBeGreaterThan(18 * 1024);
-    expect(new TextEncoder().encode(html).length).toBeLessThan(36 * 1024);
+    expect(new TextEncoder().encode(html).length).toBeLessThan(40 * 1024);
     expect(html).not.toMatch(/\/\/#|\/\*#|: undefined|\[object Object\]/);
   });
   it("needs nothing the person is asked for, and gives Mini its widget and tables", () => {

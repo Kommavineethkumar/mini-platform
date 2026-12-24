@@ -10,6 +10,10 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   name, an optional note, and every message exactly as it would go, each with its own tick. **Share chat** puts the copy there.
 - **Shared chats** in the More menu lists what the team shared, newest first, with who shared it and why. "New" and "Updated" mark what
   arrived since the last visit, and go once the chat is read.
+- **New from \<workspace\>** is on the page a new chat starts on, under the suggestions. It has the questions teammates put to the team that
+  this person can answer and hasn't, then the chats that a teammate shared or updated in the last 14 days and this person hasn't seen under
+  Shared chats. It names three, each a press away, and says how many there are. **Put these away** hides them there, an updated chat comes
+  back, and under Shared chats they keep their "New". Nobody is told what was seen or put away.
 - With four or more on the list there is a **search**. Names, people and notes answer as you type. Chats that hold the words only in their
   messages follow under **In messages**, with the line they are in, and open at that message, marked "Found here". Nothing is read before
   something is typed, a chat found this way keeps its "New", and nobody is told what was looked for. It reads the 60 newest chats, and says
@@ -20,6 +24,8 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   terminal. **Discuss** opens Mini's own discussion of it, and Mini shows who else is reading.
 - **Continue in my own chat** starts a new chat of the reader's own with the shared one attached. Their agent reads it with their own model,
   mode and permissions. Nothing is sent until they write, and nothing goes back to the sharer.
+- **Under each answer** in a shared chat are Copy and **Ask about this**. That starts a chat of the reader's own with the shared one attached and
+  the answer, up to 600 characters of it, as a quote in the message box to write under. Nothing is sent until they send it.
 - **New since you read it** is a line in an updated chat, over the first message that came after the reader's last look. "Show what's new" at the
   top goes to it. The device keeps how many messages were read and a mark of the last one, never its words, and nobody is told. The line is
   left out when that last message is no longer there, since what is new can't be told then.
@@ -139,11 +145,11 @@ Mini doesn't know is left out, so an older one shows the messages without the ch
   opens there. If the answer to the last step is lost, the app says that it can't tell, and the list settles it.
 - **Opening:** size, piece count and SHA-256 must match, or the chat is not shown. The device's own cache of it is removed afterwards.
 
-The device keeps, per workspace or project: which versions were seen, which of the person's own chats is behind each share with the
+The device keeps, per workspace or project: which versions were seen or put away, which of the person's own chats is behind each share with the
 messages that went and those left out, and which rooms still need clearing. The guidelines a person turned on are kept beside it, as they read them. The chat's id on the device is never sent.
 
 The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. The room
-of what is being worked on also opens while a chat the person chose to show is working. In a new chat, the list opens once a few words of the first message are typed. Any other chat opens no
+of what is being worked on also opens while a chat the person chose to show is working. On the page a new chat starts on, the list and the questions open once the page has stood for a moment, and the list once a few words of the first message are typed. Any other chat opens no
 room. The prompts' room opens with their page and when `/` is typed in a team workspace. The room of the guidelines opens with their dialog, and while someone who turned them on has the Agent open. An agent that looks in shared chats opens the list and the copies it reads, and closes them. The room of questions opens with Shared chats and with a chat that asked one. An open question goes after 7 days, a closed one after a day.
 What a chat continues goes when either of the two is no longer shared. So does a place at the top. Suggestions go when their chat is no longer shared, and 14 days after they were used.
 

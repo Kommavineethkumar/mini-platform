@@ -2,7 +2,7 @@
 
 /** Why a PDF cannot be used, in words for a person. `kind` is for the program. */
 export class PdfProblem extends Error {
-  constructor(readonly kind: "locked" | "damaged" | "large" | "none", message: string) { super(message); }
+  constructor(readonly kind: "locked" | "damaged" | "large" | "none" | "slow", message: string) { super(message); }
 }
 
 export class Name { constructor(/** One character for each byte. */ readonly text: string) {} }
