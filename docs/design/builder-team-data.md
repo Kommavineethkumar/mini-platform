@@ -35,7 +35,13 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
 - **Comment** in the line (**4 comments** once there are some) opens the records, the ones people talked about first, with a box to find one by
   name. A press on one shows what was said about it, oldest first, and a box to answer. So the talk about a task stays with the task, in the
   app, whatever the app looks like. A change in the list above has **Comment** beside it too.
+- The app's own page can lead there: `mini.comments("deals", deal.id)` is `null` where nobody can comment, else `{ count, open() }`. `open()`
+  opens Mini's comments at that record, and closing them goes back to what was pressed. The app learns how many there are and no word of
+  them, and it can't write one. Ready-made apps have the button on a record's page, and so has the window Mini draws for a record.
 - A comment is new like a change is: **1 new comment, with your name** when it has `@Kim` or Kim's whole name in it. A press on it opens the talk.
+- **`@` in the box** offers the names of the people who use the shared records; one more letter leaves fewer. The arrow keys and Enter or Tab
+  pick one, a press does too, and Escape closes the list alone. Where two people share a first name the whole name is written, and then it is
+  new "with your name" only for that one of them.
 - **Take back** removes one's own comment and puts its words back in the box, to be changed or let go. What was begun and not sent is still
   there when the comments are opened again, until the app is closed. Guests and viewers read.
 - Someone who removes a record takes its comments out of sight. They come back with it.

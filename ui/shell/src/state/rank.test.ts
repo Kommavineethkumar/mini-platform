@@ -193,6 +193,17 @@ describe("palette ranking", () => {
     it("keeps every match and only moves the page up", () => {
       expect([...flat("Settings")].sort()).toEqual(groupByKind(rankItems(items, "Settings")).flatMap((g) => g.items).map((i) => i.id).sort());
     });
+    it("a page of Settings leads by its own name, whatever else lists the word, but not before the command that ends with it", () => {
+      const labs: PaletteItem[] = [
+        { id: "command:lens", kind: "view", title: "Change it by pointing", keywords: ["labs"] }, { id: "command:keeps", kind: "view", title: "See what Mini keeps", keywords: ["labs"] },
+        { id: "page:settings/labs", kind: "setting", title: "Settings · Advanced › Labs", keywords: ["experiments"] },
+      ];
+      const first = (rows: PaletteItem[], q: string) => pinCommandTitleMatch(groupByKind(rankItems(rows, q)), q).flatMap((g) => g.items)[0]?.id;
+      expect(first(labs, "labs")).toBe("page:settings/labs");
+      expect(first(labs, "Labs")).toBe("page:settings/labs");
+      expect(first(labs, "keeps")).toBe("command:keeps");
+      expect(first([...labs, { id: "command:openLabs", kind: "view", title: "Open labs" }], "labs")).toBe("command:openLabs");
+    });
     it("does not pin on a short beginning", () => {
       const plain = groupByKind(rankItems(items, "set"));
       expect(pinCommandTitleMatch(plain, "set")).toBe(plain);

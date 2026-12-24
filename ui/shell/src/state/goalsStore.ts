@@ -12,6 +12,7 @@ import { CORE } from "./layout";
 import { randomWord } from "./starterValues";
 import { placePath } from "./starters";
 import { connection, toast } from "./store";
+import { recapsOf, type Recap } from "./weekRecap";
 
 const session = `goals-${randomWord(12)}`;
 
@@ -27,7 +28,7 @@ export async function readGoals(scope: CollabScope, now = Date.now()): Promise<G
 
 const placeOf = (scope: CollabScope | null): string | null => (scope?.self && scope.account ? JSON.stringify([scope.account, scope.self.id, scope.key]) : null);
 /** What was read last, for the place it was read in. */
-export const goalsRead = signal<(Goals & { place: string }) | null>(null);
+export const goalsRead = signal<(Goals & { place: string; /** The recaps of its weeks, which share the room (weekRecapStore.ts). */ recaps: Recap[] }) | null>(null);
 const asked = new Map<string, number>();
 const AGAIN_MS = 5 * 60_000;
 export async function lookGoals(again = false): Promise<void> {
@@ -37,9 +38,9 @@ export async function lookGoals(again = false): Promise<void> {
   asked.set(place, turn);
   try {
     // A place without goals costs one small read.
-    const room = goalsOf((await readCoreRoom(scope, "goals"))?.entries ?? [], turn), none = !room.open.length;
+    const entries = (await readCoreRoom(scope, "goals"))?.entries ?? [], room = goalsOf(entries, turn), none = !room.open.length;
     const got = none ? { ...room, work: workOf(null, null) } : await readGoals(scope);
-    if (placeOf(activeTeamScope.peek()) === place) goalsRead.value = { ...got, place };
+    if (placeOf(activeTeamScope.peek()) === place) goalsRead.value = { ...got, place, recaps: recapsOf(entries) };
   } catch { asked.delete(place); }
 }
 let later: ReturnType<typeof setTimeout> | undefined;

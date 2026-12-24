@@ -131,7 +131,7 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
         <p dir="auto">{mark(r.text)}</p>
       </li>)}</ol>}
       {undo && talk.canWrite && <p class="talk-undo muted" role="status">Reply deleted. <LinkButton onClick={() => void putBack()}>Undo</LinkButton></p>}
-      {!talk.canWrite && <p class="muted">You can read replies here. Your access to this project is view only, so you cannot add one.</p>}
+      {!talk.canWrite && <p class="muted">You can read replies here. Your access to this project is view only, so you cannot add one. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
       {box && (talk.full && !draft.trim() ? <p class="muted">{FULL}</p>
         // biome-ignore lint/a11y/noStaticElementInteractions: watches Escape and Ctrl/Cmd+Enter from the box and button inside, which stay the keyboard path
         : <div class="talk-box" onKeyDown={e => {

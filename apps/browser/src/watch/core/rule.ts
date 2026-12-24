@@ -49,11 +49,12 @@ const VAGUE = /\b(?:is|are|was|were|be|been|will|has|have|had|that|which|who|or|
 const plainWords = (s: string): boolean => s.length <= 60 && s.split(/\s+/).length <= 4 && !VAGUE.test(s);
 
 /** What Mini will do, in a sentence, so the person can put it right before the first check. */
-export function ruleWords(rule: Rule, ask = ""): string {
-  if (rule.kind === "change") return "Tells you when something on the page changes. Dates and counters do not count.";
-  if (rule.kind === "says") return rule.not ? `Tells you when the page no longer says “${rule.words}”.` : `Tells you when the page says “${rule.words}”.`;
+export function ruleWords(rule: Rule, ask = "", part = false): string {
+  const page = part ? "the part you picked" : "the page";
+  if (rule.kind === "change") return part ? "Tells you when the part you picked changes. The rest of the page does not count." : "Tells you when something on the page changes. Dates and counters do not count.";
+  if (rule.kind === "says") return rule.not ? `Tells you when ${page} no longer says “${rule.words}”.` : `Tells you when ${page} says “${rule.words}”.`;
   if (rule.kind === "price" || rule.kind === "stock") return shopRuleWords(rule);
-  return `Reads the page for “${cut(clean(ask), 120)}”, with your AI service.`;
+  return `Reads ${page} for “${cut(clean(ask), 120)}”, with your AI service.`;
 }
 
 export function readRule(raw: unknown): Rule | null {
@@ -157,7 +158,7 @@ export interface Verdict {
 export function judge(rule: Exclude<Rule, { kind: "meaning" }>, now: Reading, diff: Diff | undefined): Verdict {
   if (rule.kind === "change") return diff?.worth ? { met: true, fresh: true, ...(diff.quote ? { quote: diff.quote } : {}) } : { met: false };
   if (rule.kind !== "says") { const shop = shopNow(now, rule); return shop.problem ? { met: null } : judgeShop(rule, shop); }
-  const line = lineWith([...now.lines, ...now.extra], rule.words) ?? (now.title && lineWith([now.title], rule.words));
+  const line = lineWith([...now.lines, ...now.extra], rule.words) ?? (!now.part && now.title && lineWith([now.title], rule.words));
   if (rule.not) return line ? { met: false } : { met: true };
   return line ? { met: true, quote: line } : { met: false };
 }
