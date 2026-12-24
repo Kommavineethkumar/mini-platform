@@ -141,7 +141,8 @@ export function PageView({ path, text, size, openFile, bar }: { path: string; te
     <div class="text-preview pv-split">
       {!bar && page.outline.length > 0 && <nav aria-label="Markdown outline" class="outline pv-outline">{page.outline.map((e) =>
         <button type="button" key={e.id} title={e.text} style={{ paddingInlineStart: `calc(var(--sp-2) + ${Math.min(e.level - top, 4)} * var(--sp-25))` }} onClick={() => go(e.id)}>{e.text}</button>)}</nav>}
-      <div class="pv-scroll">{body}</div>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      <section class="pv-scroll" aria-label="File text" tabIndex={0}>{body}</section>
     </div>
   </div>;
 }

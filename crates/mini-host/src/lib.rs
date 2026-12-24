@@ -49,6 +49,7 @@ pub mod hygiene;
 mod packet_presence;
 mod housekeeping; // request expiry, portal refresh, token purge: event-driven, no polling
 pub mod intents;
+pub mod linux_desktop; // which Linux desktop this is, its words and folders, and starting other programs from it
 pub mod links; // `mini://` links clicked outside Mini, held for the shell
 pub mod listing;
 pub mod logfile;

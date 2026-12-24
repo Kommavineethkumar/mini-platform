@@ -9,6 +9,7 @@
 // with a known reverse can be taken back from the bar's Done line, the command bar ("Undo what I said") or by saying "undo that".
 // Only the person's own press or words run it, once; each reverse is checked again just before it runs.
 import { computed, effect, signal, untracked } from "@preact/signals";
+import { enterWord } from "@mini/kit";
 import { parseVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
 import { SAYIT_COMMAND } from "@mini/types/sayIt";
 import { labSayIt } from "./labSignals";
@@ -282,7 +283,7 @@ function takeFinal(heard: string): void {
   sayPlan.value = plan ?? (answer ? sayPlan.peek() : null);
   sayFinal.value = !!plan;
   sayNote.value = plan ? null : answer === "confirm" ? "There is nothing to do yet. Say a command first." : "Mini did not find a command for that. Try “open Notes” or “start a 25-minute focus block”.";
-  if (plan) deps.announce(`Mini understood: ${sentence(plan)}. Say “do it” or press Return.`);
+  if (plan) deps.announce(`Mini understood: ${sentence(plan)}. Say “do it” or press ${enterWord()}.`);
   // Listen on for "do it", "cancel" or a better command; Voice's own idle stop ends a session nobody talks to.
   if (sayOpen.peek()) listen();
 }
