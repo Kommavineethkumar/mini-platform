@@ -20,7 +20,7 @@ const on = (os: "windows" | "mac") => vi.stubGlobal("navigator", os === "mac"
   ? { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 }
   : { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 });
 let root: HTMLElement;
-const show = async (node: VNode) => { await act(async () => { render(node, root); }); for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const show = async <P,>(node: VNode<P>) => { await act(async () => { render(node as VNode, root); }); for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const keys = (sel: string) => [...document.querySelectorAll(`${sel} .kbd`)].map((k) => k.textContent);
 
 beforeEach(() => {
