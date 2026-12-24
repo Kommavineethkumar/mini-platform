@@ -577,7 +577,9 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 :root[data-contrast="more"] :is(.fc-goal, .lk:not(.lk-add)) { box-shadow: inset 0 0 0 1px var(--hair); }
 @media (forced-colors: active) {
   .grid.editing .w.bare > .wg { background: Canvas; }
-  .w, .composer, .sg-card, .lk, .modal, .cat-card { border: 1px solid CanvasText; }
+  .w, .composer, .sg-card, .lk, .modal, .cat-card, .cat-side, .wc, .acts, .pp { border: 1px solid CanvasText; }
+  .sz[aria-pressed="true"], .ga[aria-current="true"], :is(.gc, .acts button, .pp button, .io-tabs button)[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .drop-slot { outline: 2px dashed Highlight; outline-offset: -2px; }
   .inbox-selected { outline: 2px solid Highlight; outline-offset: -2px; }
   .c-send { background: Highlight; color: HighlightText; }
 }
