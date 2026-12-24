@@ -87,7 +87,7 @@ export function localMoney(url: string, lang?: string): string | undefined {
 
 // ------------------------------------------------------------------ the part of the page that is about the thing
 
-const BESIDE = /^(?:shop )?(?:similar|related|recommended|suggested|sponsored|recently viewed|frequently bought|often bought|customers? (?:who|also)|others? also|people (?:who|also)|you (?:may|might)|we think you|more (?:from|like|to love|items)|complete (?:the|your)|goes (?:well|great) with|pairs? well|wear it with|style (?:it )?with|also (?:bought|viewed|available from)|compare (?:with|to|similar)|best ?sellers|top picks|trending|inspired by|explore more|shop (?:the look|similar)|products related|items? you|because you|ähnliche|kunden|andere kunden|das könnte|zuletzt angesehen|passend dazu|dazu passt|empfohlen|wird oft|produits? (?:similaires|associés|recommandés)|vous aimerez|vus récemment|les clients|souvent achetés|productos? (?:similares|relacionados|recomendados)|también te|los clientes|vistos recientemente|prodotti (?:simili|correlati|consigliati)|potrebbe|visti di recente|vergelijkbare|gerelateerde|anderen (?:kochten|bekeken)|recent bekeken|combineer|produtos (?:similares|relacionados)|você também)/iu;
+const BESIDE = /^(?:shop |this is what )?(?:similar|related|recommended|suggested|sponsored|recently viewed|frequently bought|often bought|customers? (?:who|also)|others? also|people (?:who|also)|you (?:may|might)|we think you|more (?:from|like|to love|items)|complete (?:the|your)|goes (?:well|great) with|pairs? well|wear it with|style (?:it )?with|also (?:bought|viewed|available from)|compare (?:with|to|similar)|best ?sellers|top picks|trending|inspired by|explore more|shop (?:the look|similar)|products related|items? you|because you|ähnliche|kunden|andere kunden|das könnte|zuletzt angesehen|passend dazu|dazu passt|empfohlen|wird oft|produits? (?:similaires|associés|recommandés)|vous aimerez|vus récemment|les clients|souvent achetés|productos? (?:similares|relacionados|recomendados)|también te|los clientes|vistos recientemente|prodotti (?:simili|correlati|consigliati)|potrebbe|visti di recente|vergelijkbare|gerelateerde|anderen (?:kochten|bekeken)|recent bekeken|combineer|produtos (?:similares|relacionados)|você também)/iu;
 const REVIEWS = /^(?:customer |product |verified )?(?:ratings? (?:and|&) reviews?|reviews? (?:and|&) ratings?|customer reviews|reviews(?: \(\d[\d,.]*\))?|questions (?:and|&) answers|q ?& ?a|kundenbewertungen|bewertungen(?: \(\d+\))?|avis (?:clients?)?|opiniones(?: de clientes)?|recensioni(?: clienti)?|klantbeoordelingen)$/iu;
 
 interface Zone { from: number; to: number; found: boolean }
@@ -117,7 +117,11 @@ function zoneOf(page: ShopPage, name: string): Zone {
 
 // ------------------------------------------------------------------ the prices people see
 
-export interface Seen extends Money { line: number }
+export interface Seen extends Money {
+  line: number;
+  /** Other words stand on its line that say nothing of a price: it may be of another thing ("Kettle Mini ₹979"). */
+  named?: true;
+}
 const flat = (s: string): string => s.replace(/\s+/g, "");
 const PERCENT = /(?<![\d.,])(\d{1,2})(?:[.,]\d)?\s?%/g;
 const BARE = /^\d{1,3}(?:[.,]\d{2,3})+(?:[.,]\d{1,2})?$|^\d{2,7}$/;
@@ -138,14 +142,42 @@ function joined(lines: readonly string[], from: number, to: number): { text: str
   return out;
 }
 
+/**
+ * "₹46975% Off" is ₹469 and 75% off, written without a space between two elements. It is taken apart only when the old price beside it, or
+ * the shop's own data, says how; otherwise the line's amount can't be read, and the page has a price Mini does not know.
+ */
+const TORN = /(?<sign>[₹$€£]|Rs\.?)\s?(?<digits>\d[\d.,]*\d)\s?%/gu;
+function untear(rows: readonly { text: string; line: number }[], words: PageWords, stated: readonly number[]): { rows: { text: string; line: number }[]; torn: boolean } {
+  let torn = false;
+  const out = rows.map((r, i) => {
+    if (!r.text.includes("%")) return r;
+    const text = r.text.replace(TORN, (all, sign: string, digits: string, at: number) => {
+      const near = rows.slice(Math.max(0, i - 3), i + 4).flatMap((x) => amounts(x === r ? r.text.slice(at + all.length) : x.text, words).map((m) => m.n)), fits: string[] = [];
+      for (const cut of [2, 1]) {
+        const head = digits.slice(0, -cut), off = Number(digits.slice(-cut)), n = /^\d{1,3}(?:[.,]\d{2,3})*(?:[.,]\d{2})?$|^\d+$/.test(head) ? amounts(`${sign}${head}`, words)[0]?.n : undefined;
+        if (n !== undefined && off > 0 && (stated.includes(n) || near.some((high) => high > n && Math.abs((1 - n / high) * 100 - off) <= 1))) fits.push(`${sign}${head} ${off}%`);
+      }
+      if (fits.length === 1) return fits[0] ?? all;
+      torn = true;
+      return "%";
+    });
+    return text === r.text ? r : { ...r, text };
+  });
+  return { rows: out, torn };
+}
+
 /** An amount in the middle of a sentence is somebody writing about money, not the price: "£1,200 assumed credit limit" in small print. */
 const PROSE = 10;
 const sentence = (line: string): boolean => (line.match(/\p{L}[\p{L}'’]*/gu)?.length ?? 0) >= PROSE;
 
-/** Every price on these lines and what each one is. */
-export function pricesOn(page: ShopPage, words: PageWords, from = 0, to = page.lines.length): Seen[] {
-  const rows = joined(page.lines, from, to), struck = new Set((page.struck ?? []).slice(0, 200).map(flat));
-  const out: Seen[] = rows.flatMap((r, i) => (/\d/.test(r.text) ? pricesIn(r.text, words, rows[i - 1]?.text ?? "").map((m): Seen => ({ ...m, ...(struck.has(flat(m.text)) && m.kind !== "save" ? { kind: "was" as const, soft: undefined } : {}), line: r.line })).filter((m) => (m.kind !== "plain" && m.kind !== "now") || !sentence(r.text)) : []));
+const PRICE_WORDS = /\b(?:incl?|inclusive|excl?|of|all|tax(?:es)?|vat|gst|mwst|btw|tva|ttc|iva|inkl|usd|gbp|eur|inr|aud|cad|each|current|price|per|month|year|off|the|a|and|und|et|y|en|de|in|to|cart|add|bag)\b\.?/giu;
+const namesThing = (line: string): boolean => (line.replace(/\d[\d.,]*/g, " ").replace(PRICE_WORDS, " ").match(/\p{L}{3,}/gu)?.length ?? 0) >= 2;
+
+export interface Row { text: string; line: number }
+/** Every price on these lines and what each one is, and the lines as they were read. `torn`: there is an amount that can't be read. */
+export function pricesOn(page: ShopPage, words: PageWords, from = 0, to = page.lines.length, stated: readonly number[] = []): { seen: Seen[]; rows: Row[]; torn: boolean } {
+  const { rows, torn } = untear(joined(page.lines, from, to), words, stated), struck = new Set((page.struck ?? []).slice(0, 200).map(flat));
+  const out: Seen[] = rows.flatMap((r, i) => (/\d/.test(r.text) ? pricesIn(r.text, words, rows[i - 1]?.text ?? "").map((m): Seen => ({ ...m, ...(struck.has(flat(m.text)) && m.kind !== "save" ? { kind: "was" as const, soft: undefined } : {}), ...(m.kind === "plain" && namesThing(r.text) ? { named: true as const } : {}), line: r.line })).filter((m) => (m.kind !== "plain" && m.kind !== "now") || !sentence(r.text)) : []));
   // "35% off" or "you save ₹700" beside two amounts says which of them is the old one, also when it has no sign ("6% · 1,000 · ₹943").
   for (const low of out) {
     if (low.kind !== "plain" && low.kind !== "now") continue;
@@ -159,7 +191,7 @@ export function pricesOn(page: ShopPage, words: PageWords, from = 0, to = page.l
       if (n !== undefined && old(n)) out.push({ n, u: low.u, kind: "was", text: r.text, from: 0, to: r.text.length, line: r.line });
     }
   }
-  return out;
+  return { seen: out, rows, torn };
 }
 
 const key = (m: { n: number; u: string; per?: string }): string => `${m.n} ${m.u} ${m.per ?? ""}`;
@@ -167,7 +199,9 @@ const distinct = <T extends { n: number; u: string; per?: string }>(all: readonl
 
 /** The one price the page shows, or what it could be. */
 function shown(seen: readonly Seen[]): { one: Seen | null; could: Seen[] } {
-  const now = distinct(seen.filter((m) => m.kind === "now")), plainOnes = distinct(seen.filter((m) => m.kind === "plain")), both = distinct([...now, ...plainOnes]);
+  const now = distinct(seen.filter((m) => m.kind === "now")), all = seen.filter((m) => m.kind === "plain"), bare = all.filter((m) => !m.named);
+  // A price on its own, or called the price, comes before one that stands beside the name of something.
+  const plainOnes = distinct(bare.length || now.length ? bare : all), both = distinct([...now, ...plainOnes]);
   if (both.length === 1) return { one: both[0] ?? null, could: both };
   if (both.length > 1) {
     const only = now.length === 1 ? now[0] : undefined;
@@ -211,15 +245,15 @@ export function findPicked(page: ShopPage, seen: readonly Seen[], pick: Pick): S
 
 const cut = (s: string, max = 160): string => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
 
-/** The words and the data of a page, ready to be read. Bills reads plans from `seen`; everyone else asks `readShop`. */
-export interface ShopParts { page: ShopPage; words: PageWords; data: ShopData | null; name: string; zone: Zone; seen: Seen[] }
-export function shopParts(page: ShopPage): ShopParts {
+/** The words and the data of a page, ready to be read. `readShop` and `plansOn` (plans.ts) both start here. */
+export interface ShopParts { page: ShopPage; words: PageWords; data: ShopData | null; name: string; zone: Zone; seen: Seen[]; rows: Row[]; torn: boolean }
+export function shopParts(page: ShopPage, whole = false): ShopParts {
   const site = (() => { try { return new URL(page.url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
   const thing = mainThing(thingsIn(page.data ?? []), page.url, `${page.heading ?? ""} ${page.title ?? ""}`), data = thing ? shopData(thing) : null;
   const stated = data?.offers.find((o) => o.u)?.u ?? data?.range?.u ?? (/^[A-Z]{3}$/.test(page.meta?.currency ?? "") ? page.meta?.currency : undefined);
   const currency = stated ?? localMoney(page.url, page.lang), words: PageWords = { site, ...(page.lang ? { lang: page.lang } : {}), ...(currency ? { currency } : {}) };
-  const name = data?.name || page.heading || (page.title ?? "").split(/\s[|–—]\s/)[0] || site, zone = zoneOf(page, data?.name ?? "");
-  return { page, words, data, name: cut(name), zone, seen: pricesOn(page, words, zone.from, zone.to) };
+  const name = data?.name || page.heading || (page.title ?? "").split(/\s[|–—]\s/)[0] || site, zone = whole ? { from: 0, to: page.lines.length, found: true } : zoneOf(page, data?.name ?? "");
+  return { page, words, data, name: cut(name), zone, ...pricesOn(page, words, zone.from, zone.to, data?.offers.flatMap((o) => (o.n !== undefined ? [o.n] : []))) };
 }
 
 /** The offer of the very size or colour in the page's address ("?variant=123"). */
@@ -266,7 +300,9 @@ export function readShop(page: ShopPage, pick?: Pick): ShopReading {
   // Only the sizes say it: sold out in all of them is sold out.
   if (stock.state === "unknown" && !stated && sizes.length) { const some = sizes.some((s) => buyable(s.stock)); if (some || sizes.every((s) => s.stock === "out")) stock = { state: some ? "in" : "out" }; }
 
-  const view = shown(seen), quoteOf = (m: Seen) => cut(page.lines[m.line] ?? "");
+  const view = shown(seen);
+  if (parts.torn) view.one = null;
+  const quoteOf = (m: Seen) => cut(page.lines[m.line] ?? "");
   const asPrice = (m: Seen, source: Price["source"], kind: PriceKind = m.kind === "plain" ? "now" : m.kind): Price => ({ n: m.n, u: m.u, ...(m.per ? { per: m.per } : {}), kind, source, quote: quoteOf(m) });
   const fromData = (o: { n?: number; u?: string; per?: string }): Price => ({ n: o.n as number, u: o.u as string, ...(o.per ? { per: o.per } : {}), kind: "now", source: "data" });
   const metaN = page.meta?.price && words.currency ? amounts(`${words.currency} ${page.meta.price}`, { ...words, lang: "en" })[0] : undefined;

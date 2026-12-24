@@ -37,7 +37,7 @@ const PREORDER = /^(?:pre-?order(?: now)?|vorbestellen|précommander|reservar|pr
 /** Not about whether the thing itself can be bought. */
 const ELSE = /pick-?up|collect|cash on delivery|\bcod\b|\bemi\b|exchange|pin ?code|postcode|in[- ]store|this store|nearby|showroom|filiale|abhol|magasin|tienda|gift ?wrap|express|same[- ]day|coupon|offer|variant sold out|review|size guide|notify me of|new posts/iu;
 /** "XS - Sold out", "Size 9 (out of stock)": about one size. */
-const ONE = /^(?:size|größe|taille|talla|taglia|maat|uk|us|eu)?\s*:?\s*([\p{L}\p{N}][\p{L}\p{N}.,/ "”]{0,18}?)\s*(?:[-–—:|(,]|\bis\b)\s*([^()]{3,40}?)\)?$/iu;
+const ONE = /^(?:size|größe|taille|talla|taglia|maat|uk|us|eu)?\s*:?\s*([\p{L}\p{N}][\p{L}\p{N}.,/ "”]{0,18}?)\s*(?:[-–—:|(,]|\bis\b|(?<=\s)(?=sold|out of|in stock|only|unavailable|not |notify|ausverkauft|nicht|épuisé|agotad|esaurit|uitverkocht))\s*([^()]{3,40}?)\)?$/iu;
 
 export interface SeenStock {
   /** What the page says in so many words. */
@@ -76,7 +76,7 @@ export function seenStock(lines: readonly string[]): SeenStock {
     if (ASK.test(line)) { ask = true; continue; }
     if (ELSE.test(line)) continue;
     const one = ONE.exec(line), name = one?.[1]?.trim() ?? "";
-    if (one && SIZE_NAME.test(name)) { const s = stateOf(one[2] ?? "") ?? (ASK.test((one[2] ?? "").trim()) ? { state: "out" as const } : null); if (s) { sizes.set(name.toLowerCase(), { name, state: s.state, ...(s.left ? { left: s.left } : {}) }); continue; } }
+    if (one && SIZE_NAME.test(name) && !/^(?:one|free) size$/iu.test(name)) { const s = stateOf(one[2] ?? "") ?? (ASK.test((one[2] ?? "").trim()) ? { state: "out" as const } : null); if (s) { sizes.set(name.toLowerCase(), { name, state: s.state, ...(s.left ? { left: s.left } : {}) }); continue; } }
     const s = stateOf(line);
     if (s) said.push({ ...s, quote: line });
   }

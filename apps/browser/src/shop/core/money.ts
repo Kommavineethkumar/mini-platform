@@ -84,7 +84,7 @@ export function amounts(line: string, page: PageWords = {}): Found[] {
     const word = MANY.exec(line.slice(to));
     if (word) { by = /^c/i.test(word[1] ?? "") ? 1e7 : 1e5; to += word[0].length; many = true; }
     // "499/-", "49.–", "30,–": the marks that say "and no more".
-    to += /^(?:\/-|[.,]?[-–—]{1,2}(?=\s|$|[)*.,;]))/.exec(line.slice(to))?.[0].length ?? 0;
+    to += /^(?:\/-|[.,]?[-–—]{1,2}(?=\s|$|[)*.,;$€£¥₹]))/.exec(line.slice(to))?.[0].length ?? 0;
     // "₹2,999 M" or "$5 million" is not a price anybody pays in a shop.
     if (/^\s?(?:million|billion|mio|bn|mrd)\b/i.test(line.slice(to))) continue;
     out.push({ n: Math.round(n * by * 100) / 100, u, from: Math.min(at, pick.from), to, ...(many ? { many } : {}) });
