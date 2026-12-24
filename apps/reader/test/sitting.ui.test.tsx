@@ -174,7 +174,7 @@ describe("off", () => {
     keep();
     await set(ON);
     await open();
-    expect(host.querySelector(".sit-stop")).toBeTruthy();
+    await vi.waitFor(() => expect(host.querySelector(".sit-stop")).toBeTruthy());
     await set({});
     expect(host.querySelector(".sit, .sit-stop")).toBeNull();
     expect(stored()).toHaveLength(1);
