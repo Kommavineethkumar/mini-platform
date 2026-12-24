@@ -141,7 +141,7 @@ function TeamFolderDialog({ ws, onClose, onSaved }: { ws: TeamFolderRow; onClose
   return (
     <Dialog title={`Choose a folder for ${ws.name}`} width={480} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
-      <Field label="Folder" value={folder} onInput={setFolder} mono error={err} autoFocus placeholder="~/projects/mini" onEnter={save}
+      <Field label="Folder" value={folder} onInput={(v) => setFolder(typedPath(v))} mono error={err} autoFocus placeholder={pathExample("~/projects/mini")} onEnter={save}
         hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Only on this computer. Your team doesn't see where it is, and Mini doesn't copy the files to them."} />
       <ErrorNote error={act.error} />
     </Dialog>
