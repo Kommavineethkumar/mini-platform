@@ -19,7 +19,7 @@ export type ButtonPress = { status: "done"; undo?: NonNullable<WidgetAction["und
  * What takes a press back: the button's own `undo`, else what the action answered (`undo: {action, input}`, docs/CONTRACT.md "Undo
  * from the bar"). An answer is held to the same app: only an action it declares, and never one that sends something out of Mini.
  */
-function undoFor(appId: string, action: Pick<WidgetAction, "undo">, output: unknown): WidgetAction["undo"] {
+export function undoFor(appId: string, action: Pick<WidgetAction, "undo">, output: unknown): WidgetAction["undo"] {
   if (action.undo) return action.undo;
   const u = undoOf(output);
   const def = u && appById.peek().get(appId)?.manifest.actions?.find((a) => a.id === u.action);
@@ -41,6 +41,12 @@ export async function pressWidgetButton(appId: string, action: Pick<WidgetAction
 /** Says what a button did, with what takes it back when the button names that. */
 export type SayDone = (text: string, undo?: () => void) => void;
 export const sayInNotice: SayDone = (text, undo) => { toast(text, { icon: "check", private: true, ...(undo ? { undo: true, action: "Undo", onAction: undo } : {}) }); };
+
+/** A button of a live entry ran (CONTRACT § 3.11): say it, with Undo, when its action answered with what takes it back. */
+export function offerUndo(appId: string, text: string, output: unknown): void {
+  const back = undoFor(appId, {}, output);
+  if (back) sayInNotice(text, () => { void runWidgetButton(appId, { ...back, label: "Undo" }, () => {}); });
+}
 
 /**
  * Press a button in the main window. Answers whether it ran. A button that says what it did (`done`) says it once it worked, with

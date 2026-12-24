@@ -2,8 +2,9 @@
 //!
 //! `activity` (CONTRACT § 3.11): Live-Activity-style entries for the top band, `{op: "start" | "update" | "end", id, …}`.
 //! The host is a validating router: it checks every field, normalises the shape and emits
-//! `island.activity {v, appId, op, id, activity | patch | final, dismissAfterMs?}`. It keeps no state; the shell owns the registry
-//! (ordering, limits, expiry), so a restart of any one app, the Island or the host cannot leave two copies that disagree.
+//! `island.activity {v, appId, op, id, activity | patch | final, dismissAfterMs?}`. This keeps no state: the shell owns the registry
+//! the person sees (ordering, limits, expiry), and the host keeps what is up (`notify_live`) only to give it to a shell that starts
+//! or comes back.
 //! The same cases are checked here and in `sdk/js/src/activities.ts` against `sdk/js/contract/island-activities.cases.json`.
 //! `status` (CONTRACT § 5, "Top-bar status items"): one small item per app in the top band's right side,
 //! `{icon, text?, tooltip?, progress?, tint?, menu?}` or `{clear: true}`. Emits `status {appId, item}`

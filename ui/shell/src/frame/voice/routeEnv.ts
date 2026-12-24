@@ -1,11 +1,15 @@
 // What the person's actions on an activity do in the real shell (state/islandActivities.ts `routeAct` takes this as a parameter).
-import type { RouteEnv } from "../../state/islandActivities";
+import { activityState, type RouteEnv } from "../../state/islandActivities";
 import { applyIsland } from "../../state/island";
 import { appById, focusView, islands, layout, navigate, openView, reviewRequestId, livePending, failToast, toast } from "../../state/store";
+import { offerUndo, undoFor } from "../../state/widgetButton";
 import { buttonAllowed } from "../../state/widgetsModel";
 import { getPages } from "../../state/pages";
 import { appCommand } from "../appCommand";
 import { api } from "../../api/client";
+
+/** How long an entry gets to show what a press on it changed. */
+const SETTLE_MS = 250;
 
 export const routeEnv: RouteEnv = {
   command: (appId, name, args, opts) => appCommand(appId, name, args, opts),
@@ -27,8 +31,21 @@ export const routeEnv: RouteEnv = {
       const r = await api.invoke({ action, input });
       if (r.status === "pending") toast("This needs your approval. Open Requests to decide.", { icon: "warn" });
       else if (r.status === "denied") toast(r.error.message || "That was not allowed.", { icon: "warn" });
+      else return r.output;
     } catch (e) {
       failToast(e);
     }
+    return undefined;
+  },
+  // The Undo a widget's button has (state/widgetButton.ts). A press that turned the button into its opposite (Pause, now Resume) needs
+  // no notice: the way back stands in its place. The entry's own change comes with the events, so it is given a moment.
+  ran: (entry, button, answer) => {
+    const back = undoFor(entry.appId, {}, answer);
+    if (!back) return;
+    setTimeout(() => {
+      const now = activityState.peek().items[entry.key]?.actions;
+      if (back.id !== button.action && now?.some((x) => x.action === back.id)) return;
+      offerUndo(entry.appId, `${button.label}: done`, answer);
+    }, SETTLE_MS);
   },
 };

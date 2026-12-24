@@ -9,7 +9,7 @@ import type { PresentedActivity } from "@mini/sdk/island";
 import type { ApprovalRequest } from "@mini/types";
 import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
-import { activityNow, activityState, routeAct } from "../state/islandActivities";
+import { activityNow, activityState, givenBack, routeAct } from "../state/islandActivities";
 import { nameOf, presented } from "../state/islandPresented";
 import { audienceContext } from "../state/audience";
 import { glanceRequest, shields } from "../state/glanceSafe";
@@ -357,7 +357,7 @@ export function IslandView() {
           </button>
         )}
       </div>
-      <div class="sr-only" role="status" aria-live="polite">{mic ? `Microphone in use by ${micWho}` : e ? text : ""}</div>
+      <div class="sr-only" role="status" aria-live="polite">{mic ? `Microphone in use by ${micWho}` : e && !givenBack.value.has(e.key) ? text : ""}</div>
     </>
   );
 }
