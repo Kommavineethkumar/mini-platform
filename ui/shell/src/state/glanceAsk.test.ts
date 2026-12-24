@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InvokeRequest, InvokeResponse } from "@mini/types";
-import { ASK_WORDS, createAsker, RUN_CANCEL, RUN_GET } from "./glanceAsk";
+import { ASK_WORDS, createAsker, RUN_CANCEL, RUN_STEER, RUN_GET } from "./glanceAsk";
 import type { GlanceChat, GlanceMade } from "./glanceChat";
 
 const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -66,6 +66,30 @@ describe("chatting with Mini from the menu bar", () => {
     expect(t.chat.value?.turns[1]?.line).toBe(ASK_WORDS.stopping);
     ask.yes(ok({ text: "", status: "stopped" })); await settle();
     expect(t.chat.value?.turns[1]).toMatchObject({ state: "stopped", text: ASK_WORDS.stopped });
+  });
+
+  it("hands words to the run that is going, and says when it is too late for that", async () => {
+    const t = rig();
+    await expect(t.asker.steer("x")).rejects.toThrow();
+    t.asker.ask("agent", "long"); const ask = t.last();
+    const task = (ask.r.input as { runId: string }).runId;
+    const sent = t.asker.steer("Shorter, please");
+    expect(t.last().r).toMatchObject({ action: RUN_STEER, input: { task, text: "Shorter, please" } });
+    t.last().yes(ok({ steered: true })); await sent;
+    expect(t.chat.value?.turns.map((x) => [x.who, x.text])).toEqual([["you", "long"], ["you", "Shorter, please"], ["mini", ""]]);
+    const late = t.asker.steer("Too late");
+    t.last().yes(ok({ steered: false })); await expect(late).rejects.toThrow("This goes next");
+    expect(t.chat.value?.turns.length).toBe(3);
+    // What was written before stays above the words, and is not shown again under them.
+    const going = (soFar: string) => ok({ card: { title: "x", from: "none", steps: [], current: -1, done: 0, total: 0, waiting: false }, soFar });
+    await t.poll(); t.last().yes(going("A long")); await settle();
+    const again = t.asker.steer("Really short"); t.last().yes(ok({ steered: true })); await again;
+    await t.poll(); t.last().yes(going("A long story")); await settle();
+    expect(t.chat.value?.turns.slice(2).map((x) => [x.who, x.text, x.state])).toEqual([["mini", "A long", "done"], ["you", "Really short", undefined], ["mini", "", "working"]]);
+    await t.poll(); t.last().yes(going("Sho")); await settle();
+    expect(t.chat.value?.turns[4]?.text).toBe("Sho");
+    ask.yes(ok({ text: "Short.", status: "done", conversationId: "c" })); await settle();
+    expect(t.chat.value?.turns[4]).toMatchObject({ text: "Short.", state: "done" });
   });
 
   it("says a failure, a refusal, a wait for approval and an empty answer in words", async () => {

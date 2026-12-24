@@ -141,10 +141,10 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     const one = await appDraft();
     const app = await commit(one.app, { html: page.replace("<main>", "<main><p>Two</p>"), header, ask: "Add two", status: "done", reply: "@@SAY done", at: 2 });
     const first = app.turns[0]?.id ?? "";
-    const d: Draft = { ...withApp(one, app), id: "com.acme.tally-a1b2c3", version: "1.0.1", sent: { version: "1.0.1", turn: first } };
+    const d: Draft = { ...withApp(one, app), id: "com.acme.tally-a1b2c3", version: "1.0.1", sent: [{ version: "1.0.2", turn: "not accepted" }, { version: "1.0.1", turn: first }] };
     expect(installedTurn(d, { id: d.id, version: "1.0.1" })).toEqual({ n: 1, same: false });
     expect(installedTurn(d, { id: d.id, version: "1.0.0" })).toBeNull();
-    expect(installedTurn({ ...d, sent: { version: "1.0.1", turn: "gone" } }, { id: d.id, version: "1.0.1" })).toBeNull();
+    expect(installedTurn({ ...d, sent: [{ version: "1.0.1", turn: "gone" }] }, { id: d.id, version: "1.0.1" })).toBeNull();
     await mount({ openView: vi.fn(), installed: async () => [{ id: d.id, version: "1.0.1" }] }, d);
     await act(async () => { publishButton()?.click(); });
     await settle();
@@ -154,9 +154,12 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
   });
 
   it("keeps what was sent with the draft, and drops a broken record of it", () => {
-    const d = { ...draftOf("focus"), sent: { version: "1.0.1", turn: "t1" } };
-    expect(revive(JSON.parse(JSON.stringify(d)), "focus").sent).toEqual(d.sent);
-    expect(revive({ ...d, sent: { version: 3 } }, "focus").sent).toBeUndefined();
+    const one = { version: "1.0.1", turn: "t1" };
+    const d = { ...draftOf("focus"), sent: [one] };
+    expect(revive(JSON.parse(JSON.stringify(d)), "focus").sent).toEqual([one]);
+    // The first Builder that kept this kept one, not a list.
+    expect(revive({ ...d, sent: one }, "focus").sent).toEqual([one]);
+    expect(revive({ ...d, sent: [{ version: 3 }] }, "focus").sent).toBeUndefined();
   });
 
   it("does not take another app in this Mini for it", async () => {

@@ -10,13 +10,13 @@ export interface TilingPreset {
 }
 
 export const TILING_PRESETS: readonly TilingPreset[] = [
-  { op: "left", title: "Tile Window Left Half", sub: "Snap active window to the left half", keywords: ["tile", "snap", "window", "left", "half", "split"], icon: "split" },
-  { op: "right", title: "Tile Window Right Half", sub: "Snap active window to the right half", keywords: ["tile", "snap", "window", "right", "half", "split"], icon: "split" },
-  { op: "top", title: "Tile Window Top Half", sub: "Snap active window to the top half", keywords: ["tile", "snap", "window", "top", "half"], icon: "dock" },
-  { op: "bottom", title: "Tile Window Bottom Half", sub: "Snap active window to the bottom half", keywords: ["tile", "snap", "window", "bottom", "half"], icon: "dock" },
-  { op: "maximize", title: "Maximize Window", sub: "Fill the current display work area", keywords: ["tile", "maximize", "zoom", "fill", "screen", "window"], icon: "window" },
-  { op: "center", title: "Center Window", sub: "Center the active window on its display", keywords: ["tile", "center", "middle", "window"], icon: "window" },
-  { op: "nextScreen", title: "Move Window to Next Display", sub: "Move active window to the next monitor", keywords: ["tile", "monitor", "screen", "display", "next", "move", "window"], icon: "move" },
+  { op: "left", title: "Move window to the left half", sub: "Fills the left half of the screen", keywords: ["tile", "snap", "window", "left", "half", "split"], icon: "split" },
+  { op: "right", title: "Move window to the right half", sub: "Fills the right half of the screen", keywords: ["tile", "snap", "window", "right", "half", "split"], icon: "split" },
+  { op: "top", title: "Move window to the top half", sub: "Fills the top half of the screen", keywords: ["tile", "snap", "window", "top", "half"], icon: "dock" },
+  { op: "bottom", title: "Move window to the bottom half", sub: "Fills the bottom half of the screen", keywords: ["tile", "snap", "window", "bottom", "half"], icon: "dock" },
+  { op: "maximize", title: "Maximize window", sub: "Fills the whole screen", keywords: ["tile", "maximize", "zoom", "fill", "screen", "window"], icon: "window" },
+  { op: "center", title: "Center window", sub: "Puts it in the middle of the screen", keywords: ["tile", "center", "middle", "window"], icon: "window" },
+  { op: "nextScreen", title: "Move window to the next screen", sub: "For when you have more than one screen", keywords: ["tile", "monitor", "screen", "display", "next", "move", "window"], icon: "move" },
 ];
 
 export type SystemCommandId = "lockMini" | "clipboardClear" | "toggleTheme" | "quitMini";
@@ -30,10 +30,10 @@ export interface SystemCommand {
 }
 
 export const SYSTEM_COMMANDS: readonly SystemCommand[] = [
-  { id: "lockMini", title: "Lock Mini", sub: "Lock Mini and clear sensitive session state", keywords: ["system", "lock", "screen", "privacy", "seal"], icon: "lock" },
-  { id: "clipboardClear", title: "Clear Clipboard History", sub: "Wipe clipboard history and clear the pasteboard", keywords: ["system", "clear", "clipboard", "history", "pasteboard", "wipe"], icon: "trash" },
-  { id: "toggleTheme", title: "Toggle Light / Dark Appearance", sub: "Switch between Light and Dark theme", keywords: ["system", "theme", "dark", "light", "appearance"], icon: "wand" },
-  { id: "quitMini", title: "Quit Mini", sub: "Quit the Mini desktop application", keywords: ["system", "quit", "exit", "close", "app"], icon: "logout" },
+  { id: "lockMini", title: "Lock Mini", sub: "Hides everything until you unlock it", keywords: ["system", "lock", "screen", "privacy", "seal"], icon: "lock" },
+  { id: "clipboardClear", title: "Clear clipboard history", sub: "Forgets everything you copied, the last copy too", keywords: ["system", "clear", "clipboard", "history", "pasteboard", "wipe"], icon: "trash" },
+  { id: "toggleTheme", title: "Toggle light or dark theme", sub: "Switches how Mini looks now", keywords: ["system", "theme", "dark", "light", "appearance"], icon: "wand" },
+  { id: "quitMini", title: "Quit Mini", sub: "Closes Mini on this computer", keywords: ["system", "quit", "exit", "close", "app"], icon: "logout" },
 ];
 
 export function formatRelativeTime(epochMs: number, nowMs = Date.now()): string {

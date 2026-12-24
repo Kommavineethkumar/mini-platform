@@ -56,9 +56,9 @@ describe("the engine popup at rest", () => {
 
   it("shows only the switch rows and More…, with a check on the current engine", async () => {
     await act(() => render(h(EngineItems, { tab, onDone: () => {} }), root));
-    expect(rows().map(b => b.textContent?.trim())).toEqual(["Switch to Built-in", "Switch to Chromium", "More…"]);
-    expect(rowNamed("Switch to Built-in").getAttribute("aria-current")).toBe("true");
-    expect(rowNamed("Switch to Built-in").disabled).toBe(false);
+    expect(rows().map(b => b.textContent?.trim())).toEqual(["Built-in", "Switch to Chromium", "More…"]);
+    expect(rowNamed("Built-in").getAttribute("aria-current")).toBe("true");
+    expect(rowNamed("Built-in").disabled).toBe(false);
   });
 
   it("reveals the site rule and new-tab default families behind More…, and moves focus to the first of them", async () => {
@@ -79,7 +79,7 @@ describe("the engine popup at rest", () => {
     await act(() => render(h(EngineItems, { tab:reviewed, onDone: () => {} }), root));
     const blocked = rowNamed("Chromium, Not for this profile.");
     expect(blocked.disabled).toBe(true);
-    expect(rowNamed("Switch to Built-in").getAttribute("aria-current")).toBe("true");
+    expect(rowNamed("Built-in").getAttribute("aria-current")).toBe("true");
     await act(() => { blocked.dispatchEvent(new MouseEvent("click", {bubbles:true})); });
     expect(switches.requestEngine).not.toHaveBeenCalled();
     await act(() => rowNamed("More…").click());

@@ -9,6 +9,10 @@
 // Editor's page in the Library, where the person can allow it again with their own press. Open buffers and their unsaved
 // text are never touched by any of it.
 
+import { cameBack, libraryTargetFor, nextTakenFor, type AccessWord } from "@mini/sdk/access-taken";
+
+export { cameBack, type AccessWord };
+
 /** The Editor's reach into the workspace folder (manifest: "Open and save files in your workspace folder"). */
 export const FOLDER_CAP = "host.fs";
 /** The Editor's own storage: open tabs, recovery copies of unsaved text, pins and the bar's Undo copy (manifest `storage.kv`). */
@@ -17,19 +21,8 @@ export const STORAGE_CAP = "storage.kv";
 /** The capabilities the Editor says something about. Any other id in a change is not the Editor's to explain and is left out. */
 const KNOWN: readonly string[] = [FOLDER_CAP, STORAGE_CAP];
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
 /** What the Editor can no longer reach after `change`, given what it could not reach before. Order is stable: folder, then storage. */
-export function nextTaken(prev: readonly string[], change: AccessWord): string[] {
-  const now = new Set(prev.filter((c) => KNOWN.includes(c)));
-  for (const c of change.lost) if (KNOWN.includes(c)) now.add(c);
-  for (const c of change.back) now.delete(c);
-  return KNOWN.filter((c) => now.has(c));
-}
-
-/** True when `change` gives back `cap` that `prev` had lost: the Editor then picks up where it stopped. */
-export const cameBack = (prev: readonly string[], change: AccessWord, cap: string): boolean =>
-  prev.includes(cap) && change.back.includes(cap) && !change.lost.includes(cap);
+export const nextTaken = (prev: readonly string[], change: AccessWord): string[] => nextTakenFor(KNOWN, prev, change);
 
 /** What the Editor holds back while its folder is taken: a Save, opening a file that is not open yet, or a Copy of the file in front. */
 export type Held = { kind: "save" | "open" | "copy"; name: string };
@@ -84,10 +77,7 @@ export function storageTakenLine(taken: readonly string[]): string | undefined {
 }
 
 /** Where "Open in Library" goes: the Editor's own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.editor", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.editor", now);
 
 /** Normalised line breaks, as the Editor keeps its saved copy. */
 const plain = (text: string): string => text.replace(/\r\n?/g, "\n");

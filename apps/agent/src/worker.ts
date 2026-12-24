@@ -258,6 +258,12 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
  * (`agent`, `external`). Undefined for the owner: the person, Mini itself, and the Agent's own view and worker (a model's run
  * reaches the host as `agent`).
  */
+/** What a run said since the person last wrote to it. A reader that shows their words between its answers needs the last one alone. */
+function saidSince(run: Pick<Run, "segments">): string {
+  const at = run.segments.map((s) => s.type).lastIndexOf("steer");
+  return run.segments.slice(at + 1).flatMap((s) => (s.type === "text" ? [s.text] : [])).join("\n\n").trim();
+}
+
 function notOwner(ctx: WorkerCtx): string | undefined {
   const a = ctx.actor as { kind?: string; appId?: string } | undefined;
   if (a?.kind === "user" || a?.kind === "system" || (a?.kind === "app" && a.appId === AGENT_APP_ID)) return undefined;
@@ -2719,7 +2725,7 @@ export default {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
     return {
-      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: r.text }),
+      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: (input.live === true && !notOwner(ctx) && saidSince(r.run)) || r.text }),
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,
@@ -2911,7 +2917,7 @@ export default {
       ...(held ? { resultsHeld: true as const } : {}),
       ...(over && !held && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       // The person's own window shows an answer as it is written. No app, agent or phone card gets words before the end.
-      ...(!over && text && input?.live === true && ctx.actor?.kind === "user" ? { soFar: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
+      ...(!over && input?.live === true && ctx.actor?.kind === "user" && saidSince(run) ? { soFar: saidSince(run).slice(0, 8000) } : {}),
       ...(run.error ? { error: run.error } : {}),
       steps: workSteps(run),
       // What it wrote, once it has finished: with its text, not before (D63).

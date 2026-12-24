@@ -9,7 +9,7 @@
 // their apps, newest first, after the files, and the run stops at the first one that is refused or waits for an OK in
 // Requests. Undo puts them back through each app's own way back, in the reverse order, then writes the files again.
 import { Button, Checkbox } from "@mini/kit";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ReapplyResult } from "../core/replay";
 import type { RewindToStep } from "../core/replay-to-step";
 import { LEASH_BEFORE } from "../core/replay-leash";
@@ -18,6 +18,7 @@ import type { WorldStep } from "../core/replay-world";
 import type { Conversation, RewindFilesResult, RewindPlanStep } from "../core/types";
 import { inverseLine } from "./ReplayInverse";
 import { shownMasked } from "./numbersShown";
+import { errText, focusIn, plural, REPLAY_STYLES, ReplayAlert, ReplayRefused, useReplayPanel } from "./replayPanel";
 
 /** What the panel needs from the controller. */
 export interface ToStepSource {
@@ -38,8 +39,6 @@ type Phase =
   | { at: "undoing"; scope: RewindToStep; result: RewindFilesResult; apps?: AppTakeBackRun }
   | { at: "undone"; undo: ReapplyResult; files: boolean; apps?: AppUndoRun };
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The restore speaks of "the run"; here the cut is a step and "now" is how the chat left each file. */
 export const toStepWords = (t: string) =>
   t.replace(/(after|since) the run/g, "$1 the chat left it").replace(/before the run/g, "right after this step").replace(/the run left/g, "the chat left").replace(/the rewind/g, "the rewind to this step");
@@ -71,12 +70,11 @@ export function stopLine(s: AppStop, what: "take-back" | "undo"): string {
  * its app can take back is listed there instead, and one whose way back the check refused says why.
  */
 function Stays({ scope, apps }: { scope: RewindToStep; apps?: AppTakeBackCheck | undefined }) {
-  const list = { margin: 0, paddingLeft: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" } as const;
   const uncopied = apps ? scope.uncopied.filter((s) => !s.inverse) : scope.uncopied;
   const refused = apps?.refused ?? [];
   if (!scope.outside.length && !uncopied.length && !refused.length) return null;
   return (
-    <ul aria-label="What stays as it is" style={list}>
+    <ul aria-label="What stays as it is" style={REPLAY_STYLES.list}>
       {scope.outside.map((s, i) => (
         <li key={`o${i}`} style={{ color: "var(--warn-ink)" }}>“{shownMasked(s.title)}” in turn {s.turn} stays done: it left Mini, so no rewind can take it back.</li>
       ))}
@@ -104,14 +102,7 @@ export function appsUndoneLine(apps: AppUndoRun): string {
 }
 
 export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Conversation; step: WorldStep }) {
-  const [phase, showPhase] = useState<Phase>({ at: "idle" });
-  const current = useRef<Phase>();
-  useLayoutEffect(() => {
-    current.current = phase;
-    return () => { current.current = undefined; };
-  }, []);
-  const setPhase = (next: Phase) => { current.current = next; showPhase(next); };
-  const [error, setError] = useState("");
+  const { phase, current, setPhase, error, setError, opener, panel, close } = useReplayPanel<Phase>({ at: "idle" }, "Rewind files to here");
   /** Later steps to take back through their apps: all ticked after the check; untick one to leave it. */
   const [picked, showPicked] = useState<ReadonlySet<string>>(() => new Set());
   const selected = useRef(picked);
@@ -121,12 +112,6 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
     const next = new Set(selected.current);
     if (on) next.add(id); else next.delete(id);
     setPicked(next);
-  };
-  const opener = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLFieldSetElement>(null);
-  const focusIn = (box: HTMLElement | null, text: string) => {
-    const b = [...(box?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((x) => x.textContent?.trim().startsWith(text) && !x.disabled);
-    b?.focus();
   };
   const previewFocus = useRef<{ from: HTMLButtonElement; owned: boolean }>();
   // A preview can take a while. Only hand off focus that still belonged to its opener.
@@ -145,13 +130,6 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
     else if (phase.at === "refused" || phase.at === "undone") focusIn(panel.current, "Done");
   }, [phase.at]);
 
-  const close = () => {
-    if (current.current !== phase || phase.at === "doing" || phase.at === "undoing") return;
-    setPhase({ at: "idle" });
-    setError("");
-    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
-    raf(() => focusIn(opener.current, "Rewind files to here"));
-  };
   const check = async (from: EventTarget | null) => {
     if (current.current !== phase || phase.at !== "idle" || !(from instanceof HTMLButtonElement)) return;
     const doc = from.ownerDocument;
@@ -213,13 +191,11 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
     }
   };
 
-  const box = { display: "flex", flexDirection: "column", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--wash)", minWidth: 0, margin: 0, border: 0 } as const;
-  const row = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" } as const;
-  const list = { margin: 0, paddingLeft: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" } as const;
+  const { box, row, list } = REPLAY_STYLES;
 
   if (phase.at === "idle" || phase.at === "checking") {
     return (
-      <div ref={opener} class="ag-replay-tostep" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+      <div ref={opener} class="ag-replay-tostep" style={REPLAY_STYLES.opener}>
         <div style={row}>
           <Button size="sm" kind="ghost" icon="history" busy={phase.at === "checking"} onClick={event => void check(event.currentTarget)}
             title="See what putting the files back to right after this step would change. Nothing changes until you confirm.">
@@ -227,7 +203,7 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
           </Button>
           <span class="muted">Every file a later step changed goes back to right after this step; the chat stays.</span>
         </div>
-        {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
+        <ReplayAlert text={error} />
       </div>
     );
   }
@@ -236,12 +212,7 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
     <fieldset ref={panel} class="ag-replay-tostep" aria-labelledby="ag-replay-tostep-h" style={box}>
       {/* Round two hundred and thirty: titles, files, lines and errors show a card or routing number masked; the rewind and its Undo use the real paths. */}
       <b id="ag-replay-tostep-h">Rewind files to right after “{shownMasked(step.title)}”</b>
-      {phase.at === "refused" && (
-        <>
-          <span>{shownMasked(phase.reason)}</span>
-          <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
-        </>
-      )}
+      {phase.at === "refused" && <ReplayRefused reason={phase.reason} onClose={close} />}
       {(phase.at === "checked" || phase.at === "doing") && (
         <>
           <span>
@@ -304,7 +275,7 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
               {phase.result.plan.filter((p) => p.op === "skip").map((p) => <li key={p.path}>{shownMasked(toStepLine(p))}</li>)}
             </ul>
           )}
-          {phase.result.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(phase.result.errors.map(toStepWords).join(" "))}</div>}
+          <ReplayAlert text={phase.result.errors.map(toStepWords).join(" ")} />
           <div style={row}>
             {canUndo(phase.result, phase.apps) && (
               <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "undoing"} onClick={() => void undo()}
@@ -333,11 +304,11 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
               {phase.undo.skipped.map((s) => <li key={s.path}>{shownMasked(s.path)}: {shownMasked(toStepWords(s.reason))}</li>)}
             </ul>
           )}
-          {phase.undo.errors.length > 0 && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(phase.undo.errors.join(" "))}</div>}
+          <ReplayAlert text={phase.undo.errors.join(" ")} />
           <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
         </>
       )}
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
+      <ReplayAlert text={error} />
     </fieldset>
   );
 }

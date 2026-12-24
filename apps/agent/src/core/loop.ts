@@ -1188,6 +1188,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (!opts.saveWords || now() - lastWordsSave < WORDS_SAVE_INTERVAL_MS) return;
     lastWordsSave = now();
     saveRunSoon();
+    // Whoever reads along may also have written something for this run: it is looked for while it writes, not only between steps.
+    void opts.control?.poll?.();
   };
   const saveRunThrottled = () => {
     p.emit({ type: "run", run: structuredCopy(run) });
@@ -4080,7 +4082,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           else await saveRun();
           continue;
         }
-        if (ownsSteers && control?.hasSteers()) continue; // a message arrived as the reply ended
+        // A message that arrived as the reply ended. One sent from another call is in storage, so it is looked for there first.
+        if (ownsSteers && opts.saveWords) await control?.poll?.();
+        if (ownsSteers && control?.hasSteers()) continue;
         // `verify: "require"`: a run that changed something and never checked it gets one nudge to verify first.
         if (verify === "require" && unverified.length && !verifyNudged && (turn.stopReason ?? "end_turn") === "end_turn") {
           verifyNudged = true;

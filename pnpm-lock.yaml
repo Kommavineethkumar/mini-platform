@@ -32,6 +32,9 @@ importers:
       '@mini/boardkit':
         specifier: workspace:*
         version: link:../../ui/boardkit
+      '@mini/deck':
+        specifier: workspace:*
+        version: link:../../ui/deck
       '@mini/genui':
         specifier: workspace:*
         version: link:../../ui/genui
@@ -496,6 +499,9 @@ importers:
 
   apps/notes:
     dependencies:
+      '@mini/deck':
+        specifier: workspace:*
+        version: link:../../ui/deck
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -929,6 +935,9 @@ importers:
 
   ui/genui:
     dependencies:
+      '@mini/deck':
+        specifier: workspace:*
+        version: link:../deck
       '@mini/kit':
         specifier: workspace:*
         version: link:../kit
