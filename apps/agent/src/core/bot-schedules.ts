@@ -50,7 +50,7 @@ export function zoneOffsetMinutes(timeZone: string, at = Date.now(), fallback = 
  */
 export function scheduleTriggerOf(s: Pick<ChatSchedule, "id" | "expression" | "prompt" | "enabled" | "timeZone">): BotTrigger {
   const every = /^every\s+(\d+)\s*([mhd])$/i.exec(s.expression.trim());
-  const minutes = every ? Number(every[1]) * ({ m: 1, h: 60, d: 1440 }[every[2]!.toLowerCase() as "m" | "h" | "d"]) : undefined;
+  const minutes = every ? Number(every[1]) * ({ m: 1, h: 60, d: 1440 }[every[2].toLowerCase() as "m" | "h" | "d"]) : undefined;
   const hint = minutes !== undefined ? `every ${minutes} minute${minutes === 1 ? "" : "s"}` : s.expression.trim();
   return { id: s.id, kind: "schedule", label: `/schedule ${s.expression.trim()}`.slice(0, 120), enabled: s.enabled, scheduleHint: hint, prompt: s.prompt, ...(s.timeZone ? { timeZone: s.timeZone } : {}) };
 }

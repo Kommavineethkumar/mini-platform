@@ -51,9 +51,9 @@ function Pane({ enabled = true, seq, page, missing }: PaneProps) {
 
 const show = (props: PaneProps) => act(() => { render(<Pane {...props} />, host); });
 /** Where a section (by page number) or a block (by id) sits below the top of the pane. */
-const offsetOf = (key: string) => at[key]! - scroller.scrollTop;
+const offsetOf = (key: string) => at[key] - scroller.scrollTop;
 /** Moves everything by `dy`, as sections shrinking or growing above all of them would. */
-const shift = (dy: number) => { for (const k of Object.keys(at)) at[k]! += dy; };
+const shift = (dy: number) => { for (const k of Object.keys(at)) at[k] += dy; };
 
 beforeEach(() => {
   observers = [];
@@ -287,12 +287,12 @@ describe("reflowPageAt after a placement", () => {
         expect(reflowPageAt(scroller)).toBe(151);
       });
       it(`names a placed block's page when the block's top is 10 px above its section's end (pane ${height} px, ${nudge} px off)`, () => {
-        at.b150 = at[151]! - 10;
+        at.b150 = at[151] - 10;
         place("b150", height, nudge);
         expect(reflowPageAt(scroller)).toBe(150);
       });
       it(`names a placed block's page when the block's top is 2 px above its section's end (pane ${height} px, ${nudge} px off)`, () => {
-        at.b150 = at[151]! - 2;
+        at.b150 = at[151] - 2;
         place("b150", height, nudge);
         expect(reflowPageAt(scroller)).toBe(150);
       });
@@ -301,7 +301,7 @@ describe("reflowPageAt after a placement", () => {
 
   it("names the page of a block the hold placed near the end of its section", () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 760);
-    at.b150 = at[151]! - 10;
+    at.b150 = at[151] - 10;
     blockRef.current = "b150";
     show({ seq: 1, page: 150 });
     expect(reflowPageAt(scroller)).toBe(150);

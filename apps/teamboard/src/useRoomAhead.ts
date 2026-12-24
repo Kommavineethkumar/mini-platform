@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Person } from "./core";
 import { callInstalled } from "./installed";
 import { onBack } from "./onBack";
-import { EVENTS, daysAsked, readAhead } from "./roomAhead";
+import { EVENTS, daysAsked, neverOpened, readAhead } from "./roomAhead";
 import type { Ahead } from "./roomAhead";
 
-/** `ahead`: null until it is known, and when it cannot be. */
-export function useRoomAhead(people: readonly Person[], meId: string, today: string): { ahead: Ahead | null; asking: boolean } {
+/** `ahead`: null until it is known, and when it cannot be. `unopened`: this team's schedule was never opened on this computer. */
+export function useRoomAhead(people: readonly Person[], meId: string, today: string): { ahead: Ahead | null; asking: boolean; unopened: boolean } {
   const [answer, setAnswer] = useState<{ day: string; said: unknown } | null>(null);
   useEffect(() => {
     let live = true, turn = 0;
@@ -24,5 +24,5 @@ export function useRoomAhead(people: readonly Person[], meId: string, today: str
   }, [today]);
   const said = answer?.day === today ? answer.said : null;
   const ahead = useMemo(() => (said === null ? null : readAhead(said, people, meId, today)), [said, people, meId, today]);
-  return { ahead, asking: answer?.day !== today };
+  return { ahead, asking: answer?.day !== today, unopened: neverOpened(said) };
 }

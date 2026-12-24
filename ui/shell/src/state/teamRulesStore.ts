@@ -38,7 +38,8 @@ async function write(scope: CollabScope, id: string, op: CoreOp, was: unknown): 
     return { id, seq: op.op === "set" ? mine.seq : 0, was };
   } catch (e) { throw whyNotKept(e, scope); }
 }
-const same = (a: RuleWords, b: RuleWords): boolean => JSON.stringify([a.when, a.does]) === JSON.stringify([b.when, b.does]);
+/** They do the same, whoever added them. */
+export const sameRule = (a: RuleWords, b: RuleWords): boolean => JSON.stringify([a.when, a.does]) === JSON.stringify([b.when, b.does]);
 /** Keep a rule, switched on: a new one, or `was` with other words. Throws `NotKept` with the reason. */
 export async function keepRule(scope: CollabScope, words: RuleWords, was: Rule | null): Promise<Kept> {
   const clean = cleanRule(words);
@@ -47,7 +48,7 @@ export async function keepRule(scope: CollabScope, words: RuleWords, was: Rule |
   try {
     // Teammates may have added some since this was opened.
     const rules = rulesOf((await readCoreRoom(scope, "rules"))?.entries ?? []);
-    if (rules.some((r) => same(r, clean))) throw new NotKept("Your team has this rule already.");
+    if (rules.some((r) => sameRule(r, clean))) throw new NotKept("Your team has this rule already.");
     if (rules.length >= RULES_MAX) throw new NotKept(`${RULES_MAX} rules are the most in one place. Take one out first.`);
     const id = randomWord(12), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
     return await write(scope, id, { op: "set", id: ruleId(id), value: ruleValue({ ...clean, on: true, by, pos: Math.max(0, ...rules.map((r) => r.pos)) + 1 }), ifSeq: 0 }, null);

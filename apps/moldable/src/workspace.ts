@@ -32,7 +32,7 @@ function checkBranch(options: string[], positionals: string[]): void {
   let listing = false;
   for (const o of options) {
     if (o.startsWith("--")) {
-      const name = o.split("=", 1)[0]!;
+      const name = o.split("=", 1)[0];
       if (!BRANCH_LONG.has(name)) deny(`branch ${o}`);
       listing ||= name === "--list";
     } else {
@@ -55,7 +55,7 @@ export function checkGit(args: string[]): void {
   const isOption = (a: string) => a.startsWith("-") && a !== "-";
   const options = before.filter(isOption);
   for (const o of options) {
-    const name = o.split("=", 1)[0]!;
+    const name = o.split("=", 1)[0];
     if (o.startsWith("--") && !GIT_SAFE_EXACT.has(name) && GIT_UNSAFE_LONG.some((u) => u.startsWith(name))) deny(o);
     if (o.includes("%G")) deny(`${o} (signature placeholders run gpg)`);
     if (cmd === "branch" && o.includes("%(signature")) deny(`branch ${o}`);

@@ -60,7 +60,7 @@ const find = (selector: string, at: string[] = []) => {
 const one = (d: Map<string, string[]>, name: string) => d.get(name)?.at(-1);
 
 const TARGETS = ["--hit", "--hit-sm", "--hit-lg", "--icon-hit", "--row", "--field-h", "--menu-row", "--seg-h"];
-const fine = all.filter((r) => r.selector === ":root" && !r.at.length && r.decls.has("--hit"))[0]!.decls;
+const fine = all.filter((r) => r.selector === ":root" && !r.at.length && r.decls.has("--hit"))[0].decls;
 const coarseMedia = find(':root:not([data-pointer="fine"])', ["@media (pointer: coarse)"]);
 const coarseAttr = find(':root[data-pointer="coarse"]');
 

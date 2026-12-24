@@ -2,7 +2,7 @@
 // others by writing its own `pos` and nothing else. A key is a base-62 fraction in (0, 1) that never ends in "0".
 
 const DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const MID = DIGITS[31]!;
+const MID = DIGITS[31];
 const at = (c: string | undefined): number => (c === undefined ? 0 : DIGITS.indexOf(c));
 
 export const validPos = (s: unknown): s is string => typeof s === "string" && /^[0-9A-Za-z]{1,512}$/.test(s) && !s.endsWith("0");
@@ -15,9 +15,9 @@ function midpoint(a: string, b: string | null): string {
     if (n > 0) return b.slice(0, n) + midpoint(a.slice(n), b.slice(n));
   }
   const lo = at(a[0]), hi = b === null ? DIGITS.length : at(b[0]);
-  if (hi - lo > 1) return DIGITS[Math.round((lo + hi) / 2)]!;
+  if (hi - lo > 1) return DIGITS[Math.round((lo + hi) / 2)];
   if (b !== null && b.length > 1) return b.slice(0, 1);
-  return DIGITS[lo]! + midpoint(a.slice(1), null);
+  return DIGITS[lo] + midpoint(a.slice(1), null);
 }
 
 /** Bringing to front repeats this: bump the last digit, so keys grow one character per 30 appends. */

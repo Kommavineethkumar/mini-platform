@@ -60,7 +60,7 @@ function attrs(raw: string): Record<string, string> {
   const out: Record<string, string> = {};
   const re = /([a-z_:][a-z0-9_:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(raw))) out[m[1]!.toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
+  while ((m = re.exec(raw))) out[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
   return out;
 }
 
@@ -120,7 +120,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
   const folderFor = (): string | null => {
     const path = stack.filter((f): f is NonNullable<Frame> => !!f);
     let i = 0;
-    while (i < path.length && path[i]!.container) i++;
+    while (i < path.length && path[i].container) i++;
     return path[i]?.name || null;
   };
 
@@ -129,7 +129,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
   let m: RegExpExecArray | null;
   while ((m = TAG.exec(src))) {
     const close = m[1] === "/";
-    const tag = m[2]!.toLowerCase();
+    const tag = m[2].toLowerCase();
     if (tag === "dl") {
       if (close) stack.pop();
       else { stack.push(pending ?? null); pending = undefined; }
