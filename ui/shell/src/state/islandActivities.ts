@@ -102,6 +102,9 @@ export function withoutShellActivities(st: ActivityState, keep: readonly string[
 export function routeAct(env: RouteEnv, op: string, key: string, action?: string, st = activityState.value, legacy: readonly IslandEntry[] = [], ctx: AudienceContext = CALM): "ok" | "ignored" {
   const a = st.items[key];
   if (!a) {
+    // Something a shell-owned kind can start (`core.timer/@new`): its owner decides what the press means.
+    const start = /^(.+)\/@new$/.exec(key), starter = start?.[1] ? shellActivities.get(start[1]) : undefined;
+    if (starter) { if (op !== "open" && op !== "action") return "ignored"; starter(op, action, "@new"); return "ok"; }
     // an old-style entry: its key is `appId/@island` (apps) or `core.requests/@island`
     const m = /^(.+)\/@island$/.exec(key);
     const e = m && legacy.find((x) => x.appId === m[1]);

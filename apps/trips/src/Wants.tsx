@@ -4,7 +4,7 @@ import { useRef } from "preact/hooks";
 import type { Entry } from "./plan";
 import { useTicks, type Ticks } from "./parts";
 import { want, type Desk } from "./shared";
-import { names } from "./Together";
+import { names } from "./people";
 import type { TripOut } from "./worker";
 
 const FACES = 3;

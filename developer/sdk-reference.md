@@ -634,7 +634,7 @@ export default defineWorker<Actions>({
 <!-- sdk:end -->
 
 - `ctx.cap` passes the capability's result through unchanged: `storage.kv/get` resolves to `{value}`, not the bare value. A streaming op such as `model/complete` resolves to an **array of chunks**. A host error rejects with an `Error` that has `code` and `detail`.
-- `ctx.invoke` resolves to the called action's **output** and rejects with the error `code` if the call is denied; if a person has not decided within the remaining time it rejects with `code: "timeout"` and `detail.request`. The declared type says `Promise<InvokeResponse>`, which is wrong for the current host; cast it (see [the FAQ](faq.md#why-does-ctxinvoke-not-return-the-status)).
+- `ctx.invoke` resolves to the called action's **output** and rejects with the error `code` if the call is denied; if a person has not decided within the remaining time it rejects with `code: "timeout"` and `detail.request`. Pass the output as the type argument: `ctx.invoke<{ id: string }>("notes.create.v1", { text })` (see [the FAQ](faq.md#why-does-ctxinvoke-not-return-the-status)).
 - Limits: 30 seconds per call (up to 10 minutes with `timeoutMs`), 64 MB heap, no DOM, no `fetch`, no Node, no direct filesystem. The worker must be one module with no imports; the Vite preset bundles it and fails the build otherwise.
 - Throw an `Error` with a message that makes sense to a person: it reaches them as written.
 

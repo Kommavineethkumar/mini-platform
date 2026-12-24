@@ -62,7 +62,7 @@ it("turns on what is off, says so once, and one Undo leaves the ones that were o
   await mount();
   await press("Turn on all");
   expect(keysOn()).toEqual(allKeys);
-  expect(head().textContent).toContain("9 of 10 on.");
+  expect(head().textContent).toContain("10 of 10 on.");
   expect(button("Turn on all")).toBeUndefined();
   expect(props.toast).toHaveBeenCalledTimes(1);
   const [text, action] = must(props.toast.mock.lastCall, "a notice") as [string, { label: string; run: () => void }];
