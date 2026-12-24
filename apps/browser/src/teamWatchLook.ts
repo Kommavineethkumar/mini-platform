@@ -63,5 +63,5 @@ export async function firstLook(ctx: RunCtx, url: string, ask: string): Promise<
   if (!page.ok || problem) return { ok: false, ...(problem ? { problem } : {}), means };
   const { lines, extra, title } = page.reading, rule = ruleOf(ask), there = rule.kind === "says" ? lineWith([...lines, ...extra], rule.words) : null;
   const so = rule.kind === "says" && !!there === !rule.not;
-  return { ok: true, means, title, says: there ?? cut(lines.slice(0, 4).join(" "), 200), ...(so ? { already: true } : {}) };
+  return { ok: true, means, title, says: there ?? cut(lines.slice(0, 4).join(" · "), 160), ...(so ? { already: true } : {}) };
 }
