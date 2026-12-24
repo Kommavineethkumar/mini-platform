@@ -2264,10 +2264,13 @@ export function handleEvent(ev: MiniEvent) {
       // the main window. A view in another workspace is always the main window's.
       if (context ? isRuntimeWindow : !isPrimary(isRuntimeWindow ? selfWindowId() : "main")) break;
       if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow(); // a hidden main shows itself first
+      const wanted = s(ev.viewId) ?? s(ev.view), views = appById.value.get(appId)?.manifest.views;
+      // The host names the view's own default where nobody asked for a place, so a full page here is no wish to give up a split.
+      const own = s(ev.slot) === "full-page" && (wanted ? views?.find((v) => v.id === wanted) : views?.[0])?.default === "full-page";
       const req: OpenRequest = {
         appId,
-        viewId: s(ev.viewId) ?? s(ev.view),
-        slot: s(ev.slot) as Slot | undefined,
+        viewId: wanted,
+        slot: own ? undefined : s(ev.slot) as Slot | undefined,
         ...(s(ev.instance) ? { instance: s(ev.instance) } : {}),
         ...(ev.newInstance === true ? { newInstance: true } : {}),
         params: ev.params ?? undefined,
