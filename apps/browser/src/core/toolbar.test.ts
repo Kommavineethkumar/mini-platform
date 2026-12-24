@@ -153,7 +153,7 @@ describe("toolbarItems", () => {
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
     expect(byId(base).zoom?.live).toBe(false);
-    expect(byId({ ...base, zoom: 1.25 }).zoom).toMatchObject({ live: true, text: "125%" });
+    expect(byId({ ...base, zoom: 1.25 }).zoom).toMatchObject({ live: true, text: "Zoom 125%" });
     expect(byId(base).readerSettings?.live).toBe(false);
     expect(byId({ ...base, reader: "ready" }).readerSettings?.live).toBe(true);
     expect(byId({ ...base, reader: "loading" }).reader?.active).toBe(true);

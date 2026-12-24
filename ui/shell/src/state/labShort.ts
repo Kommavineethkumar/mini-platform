@@ -100,6 +100,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   otherways: "Copies of an app sit under the app they came from.",
   versions: "See every version of your app as a picture, and go back to any of them.",
   askabout: "Ask a question about your app without changing it.",
+  appsends: "Apps you make can add a task or a note to your other apps. Mini asks you each time.",
   allsizes: "See your app on a phone, a tablet and a wide screen at once.",
   lineup: "Type your next changes while one is being made. They run in order.",
   wherechanged: "Points out each part of your app that just changed.",
@@ -342,6 +343,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   noteconnections: "See which notes link to each other and why, and fix links that lead nowhere.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
+  tableask: "Sort a table in a note, see what it adds up to, and ask it something.",
   asknotes: "Answers a question from your own notes, with the line each part came from.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
   notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
@@ -349,6 +351,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidytags: "Rename or join tags across all your notes, and find ones that are nearly the same.",
   noteparts: "Put a long note in order by its headings, or make one part its own note.",
   noteformat: "Make words bold, a link, a list or a heading without typing marks.",
+  notecomments: "Comment on words in a shared note, and see what your team said about them.",
+  notereads: "Ask teammates to read a shared note, and see who has.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
@@ -384,7 +388,13 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
+  appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
+  // Tests
+  testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
+  testcompare: "Send the same requests to two servers and read what differs in their answers.",
+  testwatch: "Runs a set of tests every so often, and tells you only when it starts failing or works again.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
