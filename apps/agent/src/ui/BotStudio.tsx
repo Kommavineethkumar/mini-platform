@@ -26,6 +26,7 @@ import { Advanced } from "./bots/Advanced";
 import { BotCreate } from "./bots/Create";
 import { errText } from "./bots/actions";
 import { Confirm } from "./bots/Confirm";
+import { useKeepFocus } from "./keyFocus";
 import { LoadFailed } from "./bots/LoadFailed";
 import { BLANK_TEMPLATE } from "./bots/draft";
 import { FleetHome } from "./bots/Fleet";
@@ -654,6 +655,7 @@ function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Convers
 type AutomationEdit = { triggers?: ListEdit<BotTrigger>; handoffs?: ListEdit<BotHandoffRule> };
 const NO_AUTOMATION: AutomationEdit = {};
 
+const AUTOMATION_ROW = ".bs-trigger-card, .bs-handoff-row";
 function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiState; conv: Conversation; onChanged: () => void; onDirty: (unsaved: boolean) => void }) {
   const open = s.conv?.id === conv.id;
   // Adding, removing or switching a trigger, a schedule or a handoff changes a draft; one Save writes the lists that
@@ -680,8 +682,16 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
   };
   const triggers = shownList(draft.triggers, nowTriggers);
   const handoffs = shownList(draft.handoffs, nowHandoffs);
+  // A trigger, schedule or handoff that is deleted hands the keyboard to the next one, or to the button that adds one.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, ({ gone, at }) => {
+    const rows = [...root.current?.querySelectorAll<HTMLElement>(AUTOMATION_ROW) ?? []];
+    const next = rows[Math.min(at, rows.length - 1)]?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled)");
+    const adds = gone.closest(".bs-handoff-row") ? "Add handoff" : "Add trigger";
+    return next ?? [...root.current?.querySelectorAll<HTMLElement>("button") ?? []].find((b) => b.textContent?.trim() === adds);
+  }, { rows: AUTOMATION_ROW, only: AUTOMATION_ROW });
   return (
-    <div class="bot-studio">
+    <div ref={root} class="bot-studio">
       <div class="bs-grid">
         <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
         <SchedulesCard c={c} conv={conv} list={triggers} busy={busy} edit={editTriggers} />

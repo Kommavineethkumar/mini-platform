@@ -2,6 +2,7 @@
 import { amount } from "./amounts";
 import { CATALOG, isObject } from "./catalog";
 import { isObj } from "./check";
+import { nameOf, tidyMades } from "./made";
 import { CHECK_WORDS, STEP_WORDS } from "./words";
 
 type Obj = Record<string, unknown>;
@@ -39,7 +40,11 @@ export function tidy(raw: unknown): { board: unknown; fixed: string[] } {
     if (!isObj(o)) return;
     for (const was of ["type", "kind", "name"]) rename(o, was, "is");
     if (typeof o.is === "string" && !isObject(o.is) && isObject(slug(o.is))) o.is = slug(o.is);
-    if (!isObject(o.is)) return;
+    if (!isObject(o.is)) { // perhaps one that was made for this board
+      if (typeof o.is === "string") o.is = nameOf(o.is);
+      if (typeof o.value === "string" && /^\d+(\.\d+)?\s*%?$/.test(o.value)) { fixed.add(`"${o.value}" was read as a number`); o.value = amount(o.value); }
+      return;
+    }
     for (const [name, spec] of Object.entries(CATALOG[o.is].values)) {
       const v = o[name];
       if (spec.type === "text" && typeof v === "number") o[name] = String(v);
@@ -67,6 +72,7 @@ export function tidy(raw: unknown): { board: unknown; fixed: string[] } {
   };
 
   rename(board, "diagram", "picture");
+  if (board.objects != null) board.objects = tidyMades(board.objects, (s) => { fixed.add(s); });
   if (Array.isArray(board.checks)) { board.checks = { items: board.checks }; fixed.add('the checks were put in "items"'); }
   const base = ["title", "note", "when", "why"], picture = board.picture;
   if (isObj(picture)) {

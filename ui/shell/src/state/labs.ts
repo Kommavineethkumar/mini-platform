@@ -11,7 +11,7 @@ import type { LabGuestApp, LabPart } from "./labPlaces";
 import { hyperKeys, osOf } from "./shortcutsModel";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "practicerun" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "findnote" | "relatednotes" | "followup" | "notetables" | "comparefiles" | "foldernote" | "tidyfolder" | "filetree" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "sharefree" | "everyonesday";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "practicerun" | "routineweek" | "rundetail" | "recipefile" | "stepfails" | "recipeideas" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "cmdlist" | "openerrors" | "stickycmd" | "localsite" | "outputfilter" | "coversecrets" | "termsetups" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "outsideboards" | "boardkits" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "pdfchanges" | "keyfacts" | "termsexplained" | "pagebeside" | "copytable" | "pdfreferences" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard" | "sinceyou" | "tasksfromlist" | "columnroom" | "severaltasks" | "dueahead" | "findnote" | "relatednotes" | "followup" | "notetables" | "comparefiles" | "foldernote" | "tidyfolder" | "filetree" | "twofiles" | "fileproblems" | "replacefiles" | "filelines" | "sharefree" | "everyonesday";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -33,6 +33,11 @@ export interface Lab {
   place?: LabPlace;
   /** On until the person turns it off. */
   defaultOn?: boolean;
+  /**
+   * Another lab of the same app that brings this one: it follows that one until the person moves this switch, and keeps their
+   * choice from then on. The app reads it the same way, and its manifest gives the setting no default.
+   */
+  comesWith?: LabId;
   /** Another lab this one builds on, in Mini or in another app: it does nothing until that one is on too, and Labs says so and offers to turn it on. */
   alsoNeeds?: LabId;
   /** Another lab that does as well as `alsoNeeds`: with either one on, this lab works. */
@@ -807,6 +812,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Look over the cells of a table in a PDF, then copy them into a spreadsheet or save them as a CSV file. It says so when it had to guess the columns.",
     where: "Reader, point at a table, and More › Tables in this PDF",
     switch: { kind: "app", app: READER_APP, key: "labsCopyTable" },
+  },
+  {
+    id: "pdfreferences",
+    name: "See what a reference points to",
+    sentence: "Rest on a reference in a PDF, such as Table 3, Section 4.2 or [12], to see what it points to, then go there and come back.",
+    where: "Reader, point at a reference, or press an underlined one in the reading view",
+    switch: { kind: "app", app: READER_APP, key: "labsReferences" },
   },
   // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
   {
@@ -1693,6 +1705,13 @@ export const LABS: readonly Lab[] = [
     where: "Recipes, edit a recipe: under each step",
     switch: { kind: "app", app: RECIPES_APP, key: "labsStepRetry" },
   },
+  {
+    id: "recipeideas",
+    name: "Ideas from what you repeat",
+    sentence: "Recipes notices the actions you do again and again, and offers them as a recipe to look over. It reads only which actions you used, on this device, and nothing is saved until you press Save.",
+    where: "Recipes, a fold above the recipes when something repeats",
+    switch: { kind: "app", app: RECIPES_APP, key: "labsRecipeIdeas" },
+  },
   // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
   {
     id: "sentenceapp",
@@ -2083,6 +2102,13 @@ export const LABS: readonly Lab[] = [
     where: "The terminal itself, and More › Secrets covered",
     switch: { kind: "app", app: TERMINAL_APP, key: "labsCoverSecrets" },
   },
+  {
+    id: "termsetups",
+    name: "Project set-ups",
+    sentence: "Save the tabs, splits and folders you have open under a name, and open them all again in one press. A saved command is put at the prompt and never run.",
+    where: "Terminal, More › Save these tabs as a set-up… and Open a set-up…",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsSetups" },
+  },
   // Portal flow LIB-23: App blocked by an admin or yanked (portal.html, FLOWS.md LIB-23). Core, not the Portal's own setting,
   // because the card it changes is the shell's Library (pages/library). Words only: who blocked or yanked it and when, and a
   // plain line in place of Get saying what that means for an installed copy (pages/library/blockLine.ts). Off by default: only
@@ -2145,6 +2171,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, point at a part of your app's preview (a button, a list, a heading) and ask for a change to just that part; Shift adds more, each comes with a few one-press changes, and the parts you pointed at glow once the new version shows.",
     where: "Builder: \"Point\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsPointAt" },
+    comesWith: "nocode",
   },
   // Before and now (docs/design/builder-compare.md): a Compare button over Builder's preview lays the version before the last
   // change over the app, split by a line you drag. Off: no button and no second frame (apps/builder/src/core/compare.ts).
@@ -2154,6 +2181,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, see what your last change did: the version before it lies over your app, split by a line you drag, before on the left and now on the right.",
     where: "Builder: \"Compare\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsCompare" },
+    comesWith: "nocode",
   },
   // Edit text in place (docs/design/builder-words.md): click any text in your Builder app and type over it; the page changes
   // with no AI run, saved as its own step. Off: no Edit text button and no editor in the preview (apps/builder/src/core/words.ts).
@@ -2163,6 +2191,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, click any text in your app and type over it. It changes at once, with no wait for the AI, and Undo still works.",
     where: "Builder: \"Edit text\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsWords" },
+    comesWith: "nocode",
   },
   // Quick style (docs/design/builder-look.md): try another accent colour or typeface on your Builder app, shown live, kept as one
   // step with no AI run. Off: no Style button and nothing in the preview to show a style with (apps/builder/src/core/look.ts).
@@ -2172,6 +2201,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, try another accent colour or typeface on your app and see it at once. Keep it, and it is saved as a step you can undo.",
     where: "Builder: \"Style\"",
     switch: { kind: "app", app: BUILDER_APP, key: "labsLook" },
+    comesWith: "nocode",
   },
   // Ideas from your app (docs/design/builder-ideas.md): the asks offered under a finished Builder turn are read from the app
   // itself, each with why it was offered. Off: the fixed list of follow-ups (apps/builder/src/core/ideas.ts).
@@ -2181,6 +2211,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, the ideas offered after each change come from what your app has and lacks, like a list with no search box, and each says why.",
     where: "Builder: under the latest change",
     switch: { kind: "app", app: BUILDER_APP, key: "labsIdeas" },
+    comesWith: "nocode",
   },
   // Try another way (docs/design/builder-another.md): copy a Builder app from its current version, or any earlier one still kept,
   // into a new app with a direction to try, and the original stays as it was. Off: no such button (apps/builder/src/core/another.ts).
@@ -2235,6 +2266,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, press Ask instead of Send to ask about your app, like \"why is the total wrong?\". You get a short answer and nothing in the app changes; a change that would help is one press from the box.",
     where: "Builder: beside Send in the chat",
     switch: { kind: "app", app: BUILDER_APP, key: "labsAskAbout" },
+    comesWith: "nocode",
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).
@@ -2254,6 +2286,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, keep typing while a change is being made: press Enter and the next change waits under it, then starts by itself. Each one is its own step you can undo. If one does not work, the rest wait until you say Go on.",
     where: "Builder: the chat, while a change is being made",
     switch: { kind: "app", app: BUILDER_APP, key: "labsLineUp" },
+    comesWith: "nocode",
   },
   // Show where it changed (docs/design/builder-where.md): when a change is kept, Builder's own pointer walks the new version
   // through each new or changed part and rings it, then fades; moving the pointer in the app ends it. A quiet line under the
@@ -2349,6 +2382,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Agents you connected to Mini, like Claude Code, Codex or Cursor, can draw their work on a board of their own in Canvas and hear what you change there. Only you see that board, and on a team's shared board they draw only when it is open.",
     where: "Canvas, when a connected agent draws",
     switch: { kind: "app", app: CANVAS_APP, key: "labsOutsideBoards" },
+  },
+  // Making the objects, colours, words and starting boards those boards are drawn with. A switch of Builder's own
+  // (docs/superpowers/specs/2026-12-24-board-kits-design.md).
+  {
+    id: "boardkits",
+    name: "Board kits",
+    sentence: "Make a kit for the boards the Agent draws: your own colours, words and small objects, and scenes, which are starting boards for a kind of work you do often. Describe an object or a scene and your model draws it, then use the kit on your boards, save it as a file, or share it with your workspace or project.",
+    where: "Builder, New, Board kit",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsBoardKits" },
   },
   // Flows TAB-33 and TAB-11: today's closed tabs in the sidebar (SHELL-IDEAS-BUILT.md "Closed tabs in Earlier today"). Core,
   // because the switch is the shell's and the Browser cannot read it: the shell tells Browser frames whether it is on
@@ -2538,6 +2580,15 @@ export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undef
 /** A switch value as stored: a boolean is what the person chose; anything else reads as the lab's default. */
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
+/** An app lab's switch from its app's settings: the person's own choice, or else what the lab it comes with gives it. */
+export function appLabOn(lab: Lab, settings: Record<string, unknown>): boolean {
+  const base = lab.comesWith && labById(lab.comesWith);
+  return labOn(settings[lab.switch.key], base ? appLabOn(base, settings) : lab.defaultOn === true);
+}
+
+/** On when Mini came: a lab another one brings is on when that one is. */
+export const labCameOn = (lab: Lab): boolean => (lab.comesWith ? labById(lab.comesWith) : lab)?.defaultOn === true;
+
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
 export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields, labMolt, labUnfold, labTilt, labFledge, labTabCards };
 
@@ -2616,19 +2667,20 @@ export async function readLab(lab: Lab): Promise<boolean> {
   // during boot, a refresh or a failed refresh, keep asking the host for the actual Stain setting.
   if (lab.id === "stain" && !isAuxiliaryWindow && boot.peek().state === "ready" &&
       !appInventoryRefresh.peek() && !appById.peek().has(AGENT_APP)) return false;
-  return labOn((await api.settings(lab.switch.app))[lab.switch.key], dflt);
+  return appLabOn(lab, await api.settings(lab.switch.app));
 }
 
-/** Turn a lab on or off. Core labs also update their signal at once. */
-export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, value: unknown) => Promise<void>): Promise<void> {
+/** Turn a lab on or off, or (null) let one that comes with another lab follow it again. Core labs also update their signal at once. */
+export async function setLab(lab: Lab, to: boolean | null, saveCore: (key: string, value: unknown) => Promise<void>): Promise<void> {
   if (lab.switch.kind === "core") {
+    const on = to ?? lab.defaultOn === true;
     await saveCore(lab.switch.key, on);
     savedDuringRead?.add(lab.id);
     const sig = CORE_SIGNALS[lab.id];
     if (sig) sig.value = on;
     return;
   }
-  await api.saveSettings(lab.switch.app, { [lab.switch.key]: on });
+  await api.saveSettings(lab.switch.app, { [lab.switch.key]: to });
 }
 
 /** Test hook: forget wiring and turn every shell lab off. */

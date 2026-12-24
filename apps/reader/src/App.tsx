@@ -784,7 +784,7 @@ export function App() {
     }
   }
   const overPage = (b: PageBox) => session.doc && <PageTables key={`tables-${b.page}`} api={labs} doc={session.doc} box={b} rotation={s.rotation} label={pageLabels?.[b.page - 1] || String(b.page)} />;
-  const termIndex = labs.terms && typeof labs.terms === "object" ? labs.terms.index : null;
+  const termIndex = labs.cards;
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;

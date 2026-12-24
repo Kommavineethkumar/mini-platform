@@ -933,7 +933,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   const time = (t: number) => HIST_TIME_FMT.format(t);
   return (
     <div class="int"><div class="int-in">
-      <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status ? undefined : `${allHistory.value.length.toLocaleString()} ${allHistory.value.length === 1 ? "page" : "pages"}`}
+      <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status || !allHistory.value.length ? undefined : `${allHistory.value.length.toLocaleString()} ${allHistory.value.length === 1 ? "page" : "pages"}`}
         right={<>
           <div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>
           {/* PAR10: cookies, cached files and site data, by time and site; a private or Agent tab offers none of it. */}

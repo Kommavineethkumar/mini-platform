@@ -31,6 +31,7 @@ import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, t
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
+import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
@@ -438,6 +439,8 @@ export function App() {
 
   /** Labs: Commands in this session, Errors you can open, Open what just started and the others that read a command (commandLabs.tsx). */
   const commandLabs = useRef<CommandLabs | null>(null);
+  /** Labs: Project set-ups (setupsLab.tsx). */
+  const setups = useRef<Setups | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
 
@@ -615,7 +618,7 @@ export function App() {
   const plus = useRef({ ready: false, asked: false });
 
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
-  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string; setup?: PaneStart } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     if (ptyTaken()) { setHeld("start"); return null; }
     const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
@@ -625,7 +628,7 @@ export function App() {
     opening.current.add(s);
     try {
       // Fit immediately while visible. A parked frame may never run an animation callback.
-      if (lookingRef.current) {
+      if (lookingRef.current && !opts.setup?.behind) {
         s.show();
         s.safeFit();
       }
@@ -633,7 +636,12 @@ export function App() {
       // A remembered folder may be gone or no longer allowed, and the host then refuses it: open in the default
       // folder instead, so "New session" on an ended pane always gives a shell.
       const remembered = opts.into !== undefined && !!opts.cwd && opts.cwd === places.current[opts.into]?.cwd;
-      const created = await spawn(opts.cwd).catch((e: unknown) => { if (remembered) return spawn(); throw e; });
+      const created = await spawn(opts.cwd).catch(async (e: unknown) => {
+        if (!remembered && !(opts.setup && opts.cwd)) throw e;
+        const again = await spawn();
+        opts.setup?.folderGone();
+        return again;
+      });
       const id = String(created.id);
       if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
@@ -648,7 +656,10 @@ export function App() {
       const followSplit = !cur || (cur.key === splitFrom?.key && cur.focus === splitFrom.focus);
       const into = opts.into;
       const home = into ? tabOf(next, into) : undefined;
-      if (into && home) {
+      if (opts.setup) {
+        const put = opts.setup.place(next, id, active);
+        next = put.tabs; active = put.active;
+      } else if (into && home) {
         next = next.map((t) => (t.key === home.key ? { ...t, layout: replace(t.layout, into, id), focus: id } : t));
         active = home.key;
         forgetEnded(into);
@@ -1255,6 +1266,7 @@ export function App() {
       setReading(next.screenReader);
       live.current.forEach((s) => { s.apply(next); });
       commandLabs.current?.refresh();
+      setups.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
@@ -1516,6 +1528,11 @@ export function App() {
     showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
   });
   commandLabs.current = lists;
+  const setupsLab = useSetups({
+    settings: () => settingsRef.current, tabs: () => tabsRef.current, sessions: () => sessionsRef.current, places: () => places.current, live: (id) => live.current.get(id),
+    start: (setup) => newSession({ cwd: setup.cwd, name: setup.name, setup }), focus: () => activeLive()?.focus(),
+  });
+  setups.current = setupsLab;
   const actions = (
     <>
       {pill && (
@@ -1756,6 +1773,8 @@ export function App() {
             <p role="status">{patternsState === "loading" ? "Loading saved agent commands…" : "Mini couldn’t read your saved agent commands. Nothing was changed."}</p>
           </Dialog>)}
 
+      {setupsLab.dialog}
+
       {newMenu && (
         <ProfileMenu x={newMenu.x} y={newMenu.y} profiles={profiles} onClose={() => setNewMenu(null)}
           open={(profile, split) => { setNewMenu(null); void newSession({ profile, split }); }}
@@ -1777,6 +1796,7 @@ export function App() {
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
           </>}
           {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
+          {setupsLab.rows(() => setMoreMenu(null), noStart)}
           {(activeId || broadcastable) && <MenuSep />}
           <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>

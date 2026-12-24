@@ -176,8 +176,25 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
       if (saving) void saving.then(letGo, letGo); else letGo();
     }, 0);
   };
-  // The schedule scrolls sideways; the edge that hides more days fades (CSS), as the board's columns do.
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Alt with Left or Right moves the focused task's due date by a day, as a drag does.
+  const moved = useRef<string | null>(null);
+  const onKey = (e: KeyboardEvent, t: Task) => {
+    const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!by || !e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || !onReschedule || !t.due || !isDay(t.due)) return;
+    e.preventDefault();
+    if (e.repeat || liveDrag.current) return;
+    moved.current = t.id;
+    onReschedule(t, addDays(t.due, by));
+  };
+  useLayoutEffect(() => {
+    // The bar may be drawn in another place among the others, which takes the keyboard off it.
+    const id = moved.current, box = scrollRef.current, at = box?.ownerDocument.activeElement;
+    if (!id || !box) return;
+    moved.current = null;
+    if (!at || at === box.ownerDocument.body) box.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"]`)?.focus();
+  }, [tl]);
+  // The schedule scrolls sideways; the edge that hides more days fades (CSS), as the board's columns do.
   useLayoutEffect(() => {
     // A refreshed board can detach the captured pill (for example, by making it Unscheduled).
     const held = liveDrag.current;
@@ -255,7 +272,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                       class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}${onReschedule ? " can-move" : ""}${dragged?.moved ? " dragging" : ""}`}
                       style={{ left: `calc(${it.offset + (dragged?.days ?? 0)} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
                       title={dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : `${it.task.title}${due ? `. ${due.label}` : ""}${also ? `. ${also}` : ""}`}
-                      aria-label={said}
+                      aria-label={said} aria-keyshortcuts={onReschedule ? "Alt+ArrowLeft Alt+ArrowRight" : undefined} onKeyDown={(e) => onKey(e, it.task)}
                       onPointerDown={(e) => down(e, it.task)} onPointerMove={(e) => move(e, it.task)} onPointerUp={(e) => finish(e, it.task, true)} onPointerCancel={(e) => finish(e, it.task, false)}
                       onLostPointerCapture={(e) => finish(e, it.task, false)}
                       onClick={() => {

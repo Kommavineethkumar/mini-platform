@@ -1,7 +1,7 @@
 // Lasso: turn it on, choose where answers show, and manage the shortcuts that appear on a selection. Saved through state/lasso.ts.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../../api/client";
-import { Button, Checkbox, Dialog, Empty, Field, Icon, IconButton, Pill, Segmented, Select, TextArea, Toggle, type IconName } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, Field, Icon, IconButton, Pill, Segmented, Select, TextArea, Toggle, useRovingGrid, type IconName } from "@mini/kit";
 import { apps } from "../../state/store";
 import { lassoPrefs, saveLassoPrefs } from "../../state/lasso";
 import { BUILTIN_ACTIONS, LASSO_ICONS, moveAction, newAction, restoreBuiltins, validateAction, type LassoAction, type LassoPrefs, type LassoRun } from "../../state/lassoActions";
@@ -73,6 +73,21 @@ export function LassoSettings(_props: PageProps) {
 const sub = { fontSize: "var(--fs-sm)", color: "var(--muted)" } as const;
 const block = { display: "flex", flexDirection: "column", gap: 6, margin: "14px 0 0" } as const;
 
+/** The icons are one Tab stop, the one in use until focus moves, and the arrows step over them as they are laid out. */
+function IconGrid({ icon, onPick }: { icon: string; onPick: (icon: IconName) => void }) {
+  const grid = useRovingGrid(LASSO_ICONS.length, { cell: "button", target: "button" });
+  const entered = useRef(false);
+  useLayoutEffect(() => {
+    const stop = entered.current ? grid.active : Math.max(0, LASSO_ICONS.indexOf(icon as IconName));
+    grid.props.ref.current?.querySelectorAll("button").forEach((b, i) => { b.tabIndex = i === stop ? 0 : -1; });
+  });
+  return (
+    <div {...grid.props} onFocusIn={(e) => { entered.current = true; grid.props.onFocusIn(e); }} style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
+      {LASSO_ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} pressed={icon === n} active={icon === n} onClick={() => onPick(n)} />)}
+    </div>
+  );
+}
+
 type ScopeMode = "all" | "apps" | "urls" | "both";
 const scopeMode = (a: LassoAction): ScopeMode => (a.scope?.apps?.length ? (a.scope.urls?.length ? "both" : "apps") : a.scope?.urls?.length ? "urls" : "all");
 
@@ -107,9 +122,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
 
       <fieldset style={{ ...block, border: 0, padding: 0, minWidth: 0 }}>
         <legend style={{ fontWeight: "var(--fw-medium)", padding: 0 }}>Icon</legend>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
-          {LASSO_ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} pressed={d.icon === n} active={d.icon === n} onClick={() => setD({ ...d, icon: n })} />)}
-        </div>
+        <IconGrid icon={d.icon} onPick={(icon) => setD({ ...d, icon })} />
       </fieldset>
 
       <div style={block}>

@@ -14,6 +14,8 @@ export type Block =
   | ({ t: "quote"; text: string } & Refs)
   | { t: "code"; text: string }
   | ({ t: "li"; text: string; ordered: boolean; listStart?: true } & Refs)
+  /** Reader (`tables`): a small table of facts. `text` is the same rows as tab-separated lines, so what is shared keeps them. */
+  | ({ t: "table"; text: string; rows: string[][]; head: boolean } & Refs)
   /**
    * Typeset Reader only: a picture the article keeps. `text` is its caption (may be empty), `img` the picture's place among the
    * page's images, `from` the src attribute it had there (only to check it is still the same picture; never loaded), `w`/`h`
@@ -208,16 +210,39 @@ function figureOf(img: Element, caption: string): Block {
   };
 }
 
-function blocksOf(container: Element, title: string, typeset = false): Block[] {
+/** The most of a table Reader draws, and the longest cell: past these it is a page layout or a data dump, not a table to read. */
+const TABLE_LIMITS = { rows: 200, cells: 12, cell: 400 };
+
+/** A table of facts as a block; null for a table that only lays the page out, or one too big to read here. */
+function tableOf(el: Element): Block | null {
+  if (/^(presentation|none)$/i.test(el.getAttribute("role") ?? "") || el.querySelector("table,h1,h2,h3,h4,h5,h6,pre,blockquote,figure")) return null;
+  const trs = Array.from(el.querySelectorAll("tr"));
+  if (trs.length < 2 || trs.length > TABLE_LIMITS.rows) return null;
+  const rows = trs.map((tr) => Array.from(tr.querySelectorAll("th,td")).map((c) => norm(c.textContent)));
+  const wide = Math.max(...rows.map((r) => r.length));
+  if (wide < 2 || wide > TABLE_LIMITS.cells || rows.some((r) => r.some((c) => c.length > TABLE_LIMITS.cell)) || rows.flat().filter(Boolean).length < 4) return null;
+  const first = trs[0];
+  const head = !!first && (!!first.closest("thead") || (!first.querySelector("td") && !!first.querySelector("th")));
+  return { t: "table", text: rows.map((r) => r.join("\t")).join("\n"), rows, head };
+}
+
+function blocksOf(container: Element, title: string, typeset = false, tables = false): Block[] {
   const out: Block[] = [];
   const seen = new Set<string>();
   const pictures = new Set<string>();
-  const sel = typeset ? `${BLOCK_SEL},figure,img` : BLOCK_SEL;
+  const sel = `${BLOCK_SEL}${typeset ? ",figure,img" : ""}${tables ? ",table" : ""}`;
+  const taken = new Set<Element>();
   const nodes = container.matches(sel) ? [container] : Array.from(container.querySelectorAll(sel));
   let figureCount = 0;
   let lastList: Element | null = null;
   for (const el of nodes) {
     const tag = el.tagName.toLowerCase();
+    if (tag === "table") {
+      const table = tableOf(el);
+      if (table) { out.push(table); taken.add(el); }
+      continue;
+    }
+    if (taken.size) { const t = el.closest("table"); if (t && taken.has(t)) continue; } // its cells are already in the table
     if (typeset) {
       // A figure with a picture is one block (picture and caption); what is inside it is not read again.
       const fig = el.closest("figure");
@@ -278,6 +303,8 @@ function blocksOf(container: Element, title: string, typeset = false): Block[] {
 export interface ExtractOptions {
   /** Typeset Reader (Labs): move footnotes and sidenotes out of the text into notes, keep figures, read the page's language. */
   typeset?: boolean;
+  /** Reader: keep small tables as tables. Off for the readers that compare a page with an earlier copy (Look again). */
+  tables?: boolean;
 }
 
 export function extractReadable(doc: Document, opts: ExtractOptions = {}): Article {
@@ -288,7 +315,7 @@ export function extractReadable(doc: Document, opts: ExtractOptions = {}): Artic
   const found = opts.typeset ? takeNotes(doc) : null;
   prune(doc);
   const container = pickContainer(doc);
-  let blocks = blocksOf(container, title, !!opts.typeset);
+  let blocks = blocksOf(container, title, !!opts.typeset, !!opts.tables);
   let notes: ArticleNote[] | undefined;
   if (found) ({ blocks, notes } = placeNotes(blocks, found));
   // The article's text keeps its notes (after the body, numbered as on the page), so what is shared or handed over is complete.

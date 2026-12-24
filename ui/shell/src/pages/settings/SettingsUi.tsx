@@ -110,7 +110,7 @@ export function choiceStep(key: string): 1 | -1 | "first" | "last" | 0 {
  * for choices that apply at once with a cost (a save, a question): the arrows then only move focus, and Space or Return
  * chooses, as in the kit's SubNav.
  */
-export function ChoiceGroup({ label, selectOnMove = true, style, children }: { label: string; selectOnMove?: boolean; style?: JSX.CSSProperties; children?: ComponentChildren }) {
+export function ChoiceGroup({ label, labelledBy, class: cls, selectOnMove = true, style, children }: { label?: string; /** The id of a visible label, in place of `label`. */ labelledBy?: string; class?: string; selectOnMove?: boolean; style?: JSX.CSSProperties; children?: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   // The roving Tab stop follows the cards after every draw: which card is chosen, and which can be pressed, are the
   // cards' own props, so the group reads them from the cards rather than keeping a second copy.
@@ -142,7 +142,7 @@ export function ChoiceGroup({ label, selectOnMove = true, style, children }: { l
     if (selectOnMove && !checked(next)) next.click();
     next.focus();
   };
-  return <div ref={ref} role="radiogroup" aria-label={label} style={style} onKeyDown={onKeyDown}>{children}</div>;
+  return <div ref={ref} role="radiogroup" class={cls} aria-label={label} aria-labelledby={labelledBy} style={style} onKeyDown={onKeyDown}>{children}</div>;
 }
 
 // ---------------------------------------------------------------- groups and rows (the settings revamp)

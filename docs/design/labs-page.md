@@ -29,6 +29,8 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * Its name, then one short line that says what the person gets, then where to look. The switch itself says on or off; words say it only when that
   is news: on by default, or off when Mini comes with it on. The full sentence is behind
   the "?" beside the name.
+* A lab that another one brings (`comesWith`, the seven tools of No-code view) shows what the app really does: it follows that
+  lab until the person moves its own switch, and the row says "On with No-code view."
 * The name says what the thing is in plain words, about 40 characters or fewer, no codenames (docs/dev/SIMPLE_FIRST.md). The
   design hub's own name for it ("Cairn", "Tide") stays a search word in `ui/shell/src/pages/settings/search.ts`.
 * The short line is in `ui/shell/src/state/labShort.ts`, by lab id: everyday words, 100 characters or fewer, no codenames. A lab
@@ -45,8 +47,9 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   Every word has to match. Closer matches come first. Escape clears it.
 * **Turned on** keeps only the switches that are on. One turned off while the filter is pressed stays in sight.
 * While **Turned on** is pressed, one button puts every switch a person moved back to how Mini came, with one Undo for all.
+  A lab that comes with another counts as moved only once its own switch was moved, and putting it back lets it follow again.
 * A person who has not moved a switch yet is offered three labs to try first (`TRY_FIRST` in `labsGroups.ts`): easy to see at
-  work, nothing to set up, easy to turn off. The card goes away on the next visit after the first switch is moved.
+  work, nothing to set up, easy to turn off, and not on already. The card goes away on the next visit after the first switch is moved.
 * An app's own page in the Library links to its group here.
 * Settings search finds a group by name ("Canvas experiments") and opens it (`LAB_GROUP_WORDS` in `state/labPlaces.ts`).
 * The command bar finds a lab by name and opens its switch here (`frame/labsPalette.ts`): three rows at most, from three letters on.

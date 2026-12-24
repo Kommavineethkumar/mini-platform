@@ -154,6 +154,8 @@ export interface LiveBoardOptions {
 }
 
 export const APPLY_ACTION = "canvas.liveboard.apply.v1";
+/** The board kit in use on this device: `{ inUse: true }` answers with that one alone. */
+export const KITS_ACTION = "canvas.kit.list.v1";
 export const READ_ACTION = "canvas.liveboard.read.v1";
 export const FORGET_ACTION = "canvas.board.forget.v1";
 export const BOARD_ACTION = "agent.run.board.v1";

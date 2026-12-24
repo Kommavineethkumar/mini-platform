@@ -3,7 +3,7 @@
 // bots and recent chats without opening the full Agent.
 import { Button, Empty, EmptyPanel, Icon, IconButton, MenuItem, Pill, Popover, ago } from "@mini/kit";
 import { Fragment } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { agentsLaunchParams } from "../core/launch";
 import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -89,6 +89,12 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
+  }, [open]);
+  // A row that was picked goes with the menu: the keyboard is back on the button.
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open && (!document.activeElement || document.activeElement === document.body)) trigger.current?.focus();
+    wasOpen.current = open;
   }, [open]);
   const pick = (id: string) => {
     setOpen(false);

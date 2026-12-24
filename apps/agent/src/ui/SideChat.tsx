@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { PasteCrossing } from "../core/customs-paste";
 import type { SideAnswer } from "../core/side-chat";
 import { useCustomsPaste } from "./CustomsPaste";
+import { messageBox } from "./keyFocus";
 import { Markdown } from "./markdown";
 import { answerSaid } from "./runSaid";
 
@@ -44,7 +45,10 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
       box.current.focus();
     }
   }, "aside");
+  // What had the keyboard before: Escape gives it back.
+  const opener = useRef<Element | null>(null);
   useEffect(() => {
+    opener.current = document.activeElement;
     box.current?.focus();
     return () => {
       const pending = stop.current;
@@ -107,6 +111,9 @@ export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) 
       // Let the input method cancel its candidate; only a separate Escape dismisses the draft.
       if (e.isComposing || e.keyCode === 229 || composingNow.current || e.repeat) return;
       onClose();
+      const back = opener.current;
+      if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true });
+      else messageBox()?.focus({ preventScroll: true });
     }}>
       <div class="ag-look-title">Ask about this chat. The question and its answer are not added to it.</div>
       {held && <div class="muted ag-aside-held">{held}</div>}
