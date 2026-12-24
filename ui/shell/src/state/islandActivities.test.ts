@@ -56,6 +56,13 @@ describe("island.activity events", () => {
     expect(sweepNow(4001)).toBe(true);
     expect(buildPresented(activityState.value, [], names, 4001)).toHaveLength(0);
   });
+  it("marks a run that failed or was stopped as what it is, not with the tick of one that got to its end", () => {
+    const run = (text: string) => buildPresented(activityState.value, [{ appId: "a.agent", kind: "done", text, at: 1000 }], names, 1500)[0];
+    expect(run("Tidy the notes · failed")).toMatchObject({ icon: "warn", tint: "danger" });
+    expect(run("Tidy the notes · stopped")).toMatchObject({ icon: "stop", tint: "accent" });
+    expect(run("Tidy the notes · done")).toMatchObject({ tint: "ok" });
+    expect(run("Tidy the notes · done")!.icon).toBeUndefined();
+  });
   it("marks an out-of-date one as stale and shows old notify/island states as basic activities after the real ones", () => {
     receiveActivity(start("t1", { staleAt: 5000 }), 1000);
     const legacy = [{ appId: "a.two", kind: "working" as const, text: "Indexing", progress: 0.4, at: 900 }, { appId: "core.requests", kind: "needs" as const, text: "Allow?", at: 1, requestId: "r1" }];
