@@ -10,6 +10,8 @@ import {
 import type { BundleEnv } from "./savedLayouts";
 import type { SbEntry } from "./sidebarModel";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
+
 const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
 const e = (appId: string, id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId, id, kind: "tab", title: `${appId} ${id}`, ...extra });
 const T0 = new Date(2026, 11, 8, 9, 0).getTime();
@@ -140,7 +142,7 @@ describe("the tab each pane was on", () => {
   it("lists a tab for every pane that still shows the room's app", () => {
     expect(tabsToRestore(room(), split).map((t) => [t.key, t.viewId, t.ref.id])).toEqual([["c0", "b", "t1"], ["c1", "ed", "f1"]]);
     // Another app sits in the second column now, and the first pane had no tab open.
-    const r = room({ tabs: { c0: { active: null, recent: [] }, c1: room().tabs.c1! } });
+    const r = room({ tabs: { c0: { active: null, recent: [] }, c1: must(room().tabs.c1) } });
     expect(tabsToRestore(r, { mode: 2, items: [v("b", "browser"), v("n", "notes")] })).toEqual([]);
   });
 

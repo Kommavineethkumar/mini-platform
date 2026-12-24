@@ -11,6 +11,8 @@ import { sidebarEntries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import { apps, focusedId, hooks, layout, layoutHistory, toasts, undoLayout, winW } from "./store";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
+
 const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
 const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
 const key = roomsKey("");
@@ -42,7 +44,7 @@ describe("the rooms store", () => {
   it("enters a room in one undo step and parks the views it replaces instead of closing them", () => {
     const closed = vi.spyOn(hooks, "framesClosed");
     layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
-    const first = saveAsRoom({ name: "Write" })!;
+    const first = must(saveAsRoom({ name: "Write" }));
     leaveRoom();
     layout.value = { mode: 1, items: [v("t", "term")] };
     const second = saveAsRoom({ name: "Run" })!;
@@ -176,7 +178,7 @@ describe("the rooms store", () => {
     it("comes back with the room, and is not forgotten while its app is asked", async () => {
       layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
       show("one");
-      const first = saveAsRoom({ name: "Write" })!;
+      const first = must(saveAsRoom({ name: "Write" }));
       expect(first.tabs.c0?.active?.id).toBe("one");
       leaveRoom();
       // The same Agent pane goes on with another chat, beside something else.
@@ -202,7 +204,7 @@ describe("the rooms store", () => {
     it("asks nothing when the pane still shows it", async () => {
       layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
       show("one");
-      const first = saveAsRoom({ name: "Write" })!;
+      const first = must(saveAsRoom({ name: "Write" }));
       leaveRoom();
       layout.value = { mode: 1, items: [v("t", "term")] };
       vi.advanceTimersByTime(SAVE_DELAY + 100);

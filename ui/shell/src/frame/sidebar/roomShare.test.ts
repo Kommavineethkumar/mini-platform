@@ -8,6 +8,8 @@ import { sidebarEntries } from "../../state/sidebar";
 import { apps, contexts, layout, winW } from "../../state/store";
 import { canMakeTeamRoom, canShareRoom, shareRoom } from "./roomShare";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
+
 const v = (id: string, appId: string, params?: unknown): ViewItem => ({ id, appId, viewId: "main", slot: "pane", ...(params ? { params } : {}) });
 const app = (id: string) => ({ id, enabled: true, manifest: { name: id, views: [{ id: "main", title: id, slots: ["pane"] }] } }) as never;
 const portal = { active: { account: "acc", org: "org", workspace: "ws" }, accounts: [{ id: "acc", user: { id: "me", name: "Asha", email: "a@example.com" }, orgs: [{ id: "org", name: "Org", workspaces: [] }] }], local: [] } as never;
@@ -26,11 +28,11 @@ afterEach(() => { __resetRoomsForTests(""); sidebarEntries.value = []; apps.valu
 
 it("opens Share… with the room's panes and its own name, and none of its content", () => {
   contexts.value = portal;
-  const r = saveAsRoom({ name: "Research" })!;
+  const r = must(saveAsRoom({ name: "Research" }));
   leaveRoom();
   renameRoomTo(r.id, "Reading");
   expect(shareRoom(r.id)).toBe(true);
-  const d = shareDialog.value!;
+  const d = must(shareDialog.value);
   expect(d.mode).toBe("person");
   expect(d.bundle.name).toBe("Reading");
   expect(d.bundle.parts.arrangement?.panes?.map((p) => p.appId)).toEqual(["browser", "agent"]);
@@ -38,7 +40,7 @@ it("opens Share… with the room's panes and its own name, and none of its conte
 });
 
 it("is not offered with no Portal, and only a manager may publish", () => {
-  const r = saveAsRoom({ name: "Research" })!;
+  const r = must(saveAsRoom({ name: "Research" }));
   expect(canShareRoom()).toBe(false);
   expect(shareRoom(r.id)).toBe(false);
   expect(shareDialog.value).toBeNull();
