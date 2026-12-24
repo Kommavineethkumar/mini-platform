@@ -21,6 +21,15 @@ const KINDS: readonly CopyKind[] = ["note", "table", "picture", "slides"];
 /** One line both sides had when they were last the same: the shape on the board, the frame it stood in, and its words. */
 export interface CopyLine { shape: ShapeId; frame: ShapeId | null; words: string }
 
+/** The columns of a table that are the board's (copyTable.ts), each by its heading as it stood in the file when both were last the same. */
+export interface CopyColumns {
+  /** The words, and the frame's name; null when the table never had one. */
+  words: string; group: string | null;
+  /** "Owner: Ann" under a sticky's words is a column of its own: the name the sticky writes, and the heading. */
+  parts: { name: string; head: string }[];
+}
+export const COLUMN_LIMITS = { parts: 12, name: 40, head: 200 } as const;
+
 export interface BoardCopy {
   /** This record's own id. */
   id: string;
@@ -41,6 +50,8 @@ export interface BoardCopy {
   stamp: string;
   /** A note or a table: the words then. Empty for a picture or slides. */
   lines: CopyLine[];
+  /** A table: which of its columns are the board's. */
+  table?: CopyColumns;
   /** A fingerprint of what the board showed then (a picture, slides). */
   drawn?: string;
 }
@@ -55,6 +66,14 @@ function readLine(v: unknown): CopyLine | null {
   return { shape: l.shape, frame: l.frame, words: l.words };
 }
 
+function readColumns(v: unknown): CopyColumns | null {
+  const t = v as Partial<Record<keyof CopyColumns, unknown>> | null, { parts: most, name, head } = COLUMN_LIMITS;
+  if (!t || typeof t !== "object" || !text(t.words, head) || !(t.group === null || text(t.group, head)) || !Array.isArray(t.parts) || t.parts.length > most) return null;
+  const parts = (t.parts as unknown[]).map((p) => { const o = p as { name?: unknown; head?: unknown } | null; return o && typeof o === "object" && text(o.name, name) && text(o.head, head) ? { name: o.name, head: o.head } : null; });
+  if (!parts.every((p) => p !== null) || new Set(parts.map((p) => p.name)).size < parts.length) return null;
+  return { words: t.words, group: t.group, parts };
+}
+
 function readCopy(v: unknown): BoardCopy | null {
   const c = v as Partial<Record<keyof BoardCopy, unknown>> | null;
   if (!c || typeof c !== "object" || !text(c.id, 64) || !text(c.board, 400) || !text(c.workspace, 400) || !(c.frame === null || shape(c.frame))) return null;
@@ -63,8 +82,12 @@ function readCopy(v: unknown): BoardCopy | null {
   const lines = c.lines.map(readLine);
   // A line that cannot be read would look like one the person deleted, so the whole record goes instead.
   if (!lines.every((l) => l !== null)) return null;
+  // The same for a table whose columns cannot be told: every one of its lines would look changed.
+  const table = c.kind === "table" && c.table !== undefined ? readColumns(c.table) : undefined;
+  if (table === null) return null;
   return {
     id: c.id, board: c.board, workspace: c.workspace, frame: c.frame, kind: c.kind as CopyKind, ref: c.ref, title: c.title, at: c.at, stamp: c.stamp, lines,
+    ...(table ? { table } : {}),
     ...(text(c.drawn, 200) ? { drawn: c.drawn } : {}),
   };
 }

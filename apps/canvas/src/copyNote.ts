@@ -40,11 +40,12 @@ export const sameInNote = (words: string): string => rowsOf(words).map(rowKey).f
 
 /**
  * `next` as it goes over `was`: a row that says the same keeps the characters `was` has, and the empty rows between them stay. So a
- * note's edit to one row of a sticky does not cost the others their marks, and the other way round.
+ * note's edit to one row of a sticky does not cost the others their marks, and the other way round. A note's rows are Markdown; where
+ * words are only words (a table) `how` says so.
  */
-export function overWords(was: string, next: string): string {
-  const old = was.split(/\r\n?|\n/), rows = rowsOf(next).map((r) => unset(r.replace(ROW_TICK, "$1")));
-  const full = old.map((r, i) => ({ r, i })).filter((x) => x.r.trim()), pairs = new Map(inOrder(rows, full, (a, b) => rowKey(a) === rowKey(b.r)).map(([a, b]) => [a, full[b]?.i ?? 0]));
+export function overWords(was: string, next: string, how: { key(row: string): string; plain(row: string): string } = { key: rowKey, plain: (r) => unset(r.replace(ROW_TICK, "$1")) }): string {
+  const old = was.split(/\r\n?|\n/), rows = rowsOf(next).map(how.plain);
+  const full = old.map((r, i) => ({ r, i })).filter((x) => x.r.trim()), pairs = new Map(inOrder(rows, full, (a, b) => how.key(a) === how.key(b.r)).map(([a, b]) => [a, full[b]?.i ?? 0]));
   const out: string[] = [];
   rows.forEach((row, k) => {
     const i = pairs.get(k);

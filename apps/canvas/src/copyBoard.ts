@@ -88,6 +88,8 @@ export interface BoardOpsInput {
   scope: ShapeId | null;
   edits: readonly BoardEdit[];
   nextId(): ShapeId;
+  /** How new words go over a shape's own; as a note's do without it (copyNote.ts `overWords`). */
+  over?: (was: string, next: string) => string;
   /** How wide the board's words are; near enough without it. */
   measure?: (text: string) => number;
 }
@@ -109,9 +111,9 @@ const TOP = GAP + 8;
 const OUTSIDE_COLS = 4;
 
 /** The words a shape is given: its rows that say the same stay as they are, and a last line that names where it came from stays the last. */
-function newText(s: BoxShape, words: string, source: ReturnType<WordsBoard["sourceOf"]>): string {
+function newText(s: BoxShape, words: string, source: ReturnType<WordsBoard["sourceOf"]>, over = overWords): string {
   const text = s.text ?? "", own = ownWords(text, source), rows = text.trim().split(/\r\n?|\n/);
-  const plain = overWords(own === text.replace(/\r\n?/g, "\n").trim() ? text : own, words);
+  const plain = over(own === text.replace(/\r\n?/g, "\n").trim() ? text : own, words);
   if (!source || own === rows.join("\n")) return plain.slice(0, MAX_TEXT);
   const tail = own ? rows.slice(-1) : rows.slice(1), whole = [plain, ...tail].join("\n");
   return whole.length <= MAX_TEXT && ownWords(whole, source) === plain ? whole : plain.slice(0, MAX_TEXT);
@@ -128,7 +130,7 @@ export function boardOps(input: BoardOpsInput): BoardOps {
     const s = e.do === "words" ? box(e.shape) : undefined;
     if (e.do !== "words" || !s) continue;
     if (cardOf(s)) { ops.push({ op: "update", id: e.shape, patch: editCard(s, { title: line(e.words) }) }); continue; }
-    const text = newText(s, e.words, input.sourceOf(e.shape)), h = heightFor(s.kind, text, s.w, s.h, measure);
+    const text = newText(s, e.words, input.sourceOf(e.shape), input.over), h = heightFor(s.kind, text, s.w, s.h, measure);
     ops.push({ op: "update", id: e.shape, patch: { text, ...(h > s.h ? { h } : {}) } });
   }
 
