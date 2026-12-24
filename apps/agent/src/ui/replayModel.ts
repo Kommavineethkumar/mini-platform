@@ -239,7 +239,7 @@ export async function rewindToMessage(h: ReplayHost, itemId: string, choice: Rew
     } catch (e) {
       return { ok: false, error: `Mini could not check the steps their apps take back: ${errText(e)}` };
     }
-    if (h.state.conv?.id !== before.id || replayLocked(h.state)) return { ok: false, error: REASONS.busy! };
+    if (h.state.conv?.id !== before.id || replayLocked(h.state)) return { ok: false, error: REASONS.busy ?? "" };
   }
   const text = (before.items.find((i) => i.id === itemId) as { text?: string } | undefined)?.text ?? "";
   let made: { branchId: string; parentBranchId: string; hadBranches: boolean } | undefined;

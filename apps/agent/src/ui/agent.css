@@ -1689,7 +1689,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-cp-mark { padding-left: var(--sp-2); color: var(--agent-ink); }
 /* The window that asks before going back (GoBack.tsx): short sections, one line per thing. */
 /* The note after going back stands over the end of the chat, not over the message box the words went back to. */
-.ag-above-box { position: relative; height: 0; z-index: 5; }
+.ag-above-box { position: relative; height: 0; }
 .ag-above-box .mini-toasts { position: absolute; bottom: 8px; }
 .ag-back .db { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-body); }
 .ag-back p { margin: 0; }

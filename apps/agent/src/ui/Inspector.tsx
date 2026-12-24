@@ -345,7 +345,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
       const r = await c.restoreCheckpointFiles(cp.id, { paths: [path], ...(reviewed ? { reviewed: [reviewed] } : {}) });
       const conflict = reviewed ? undefined : r.reviewedFiles?.find(file => file.path === path);
       const outcome = r.errors.length ? r.errors.join(" ") : r.restored ? "Reverted to how it was before the run." : r.steps?.find((x) => x.op === "skip")?.reason ?? "Nothing needed reverting.";
-      note = conflict ? { text: "This file was changed after the run. Reverting it overwrites that change.", conflict }
+      note = conflict ? { text: "This file was changed later. Reverting it replaces that change.", conflict }
         : { text: [outcome, r.recordWarning].filter(Boolean).join(" ") };
     } catch (e) {
       note = { text: errText(e) };

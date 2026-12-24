@@ -259,7 +259,7 @@ export async function restoreSnapshots(
         if (step.op === "delete") result.deleted++;
         else result.restored++;
         result.changed.push(path);
-        if (mine) (result.mine ??= []).push(mine);
+        if (mine) result.mine = [...(result.mine ?? []), mine];
       } else if (res.status === "pending") result.errors.push(`${path}: waiting for your OK in Requests.`);
       else result.errors.push(`${path}: ${res.error?.message ?? "not allowed"}`);
     } catch (e) {

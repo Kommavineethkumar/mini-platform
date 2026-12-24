@@ -845,14 +845,14 @@ describe("loop: diffs and checkpoints", () => {
     const p = new FakePlatform({ actions: editor(), invoke, script: Array.from({ length: 24 }, (_, i) => (talks(i) ? [[text("ok"), done()]] : [[tool(`w${i}`, "editor__write__v1", { path: `/w/${i}.md`, content: `v${i}` }), done("tool_use")], [text("ok"), done()]])).flat() });
     await store(p).saveConversation({ id: "c1", title: "t", createdAt: 1, updatedAt: 1, items: [], history: [] });
     for (let i = 0; i < 22; i++) await runTurn(p, { conversationId: "c1", text: `edit ${i}`, options: opts() });
-    const at22 = (await store(p).getConversation("c1"))!.checkpoints!;
+    const at22 = (await store(p).getConversation("c1"))?.checkpoints ?? [];
     expect(at22).toHaveLength(20);
     // The first file change can still be undone: replies that changed nothing gave way.
-    expect(at22[0]!.files[0]!.path).toBe("/w/0.md");
+    expect(at22[0]?.files[0]?.path).toBe("/w/0.md");
     for (let i = 22; i < 24; i++) await runTurn(p, { conversationId: "c1", text: `edit ${i}`, options: opts() });
-    const conv = (await store(p).getConversation("c1"))!;
-    expect(conv.checkpoints).toHaveLength(20);
-    expect(conv.checkpoints!.at(-1)!.files[0]!.path).toBe("/w/23.md");
+    const conv = await store(p).getConversation("c1");
+    expect(conv?.checkpoints).toHaveLength(20);
+    expect(conv?.checkpoints?.at(-1)?.files[0]?.path).toBe("/w/23.md");
   });
 });
 

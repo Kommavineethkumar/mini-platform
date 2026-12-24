@@ -470,7 +470,7 @@ describe("Replay: the scrubber", () => {
     expect(files.get("src/a.ts")).toBe("v1");
     expect(userIds(c)).toEqual(["m1", "i1"]);
     expect(slider()).toBeNull();
-    expect(document.querySelector(".mini-toasts .mini-toast")!.textContent).toContain("Went back to before “Rewrite it”");
+    expect(document.querySelector(".mini-toasts .mini-toast")?.textContent).toContain("Went back to before “Rewrite it”");
   });
 
   it("is disabled while a run is in progress, and closes when one starts", async () => {

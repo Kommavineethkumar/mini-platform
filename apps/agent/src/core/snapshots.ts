@@ -146,11 +146,12 @@ export function boundSnapshots(list: readonly FileSnapshot[], max: number, lost:
       over--;
     }
     // Oldest first: the order of each file's last change in the list.
-    const byLast = [...groups.values()].sort((a, b) => list.indexOf(a[a.length - 1]!) - list.indexOf(b[b.length - 1]!));
+    const lastAt = (g: readonly FileSnapshot[]) => list.lastIndexOf(g[g.length - 1] as FileSnapshot);
+    const byLast = [...groups.values()].sort((a, b) => lastAt(a) - lastAt(b));
     for (const g of byLast) {
       if (over <= 0) break;
       for (const f of g) if (!out.has(f)) { out.add(f); over--; }
-      gone.add(snapshotName(g[0]!));
+      for (const f of g.slice(0, 1)) gone.add(snapshotName(f));
     }
   }
   return { files: list.filter((f) => !out.has(f)), dropped: list.filter((f) => out.has(f)), lost: [...gone] };
