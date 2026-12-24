@@ -6,6 +6,8 @@
 }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
+/* What the keyboard goes to stops short of the window's edge, so its ring is whole. */
+html { scroll-padding-block: var(--sp-4); }
 body {
   margin: 0;
   background: var(--ground);

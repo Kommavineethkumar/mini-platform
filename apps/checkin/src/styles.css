@@ -1,3 +1,5 @@
+/* What the keyboard goes to stops short of the window's edge, so its ring is whole. */
+html { scroll-padding-block: var(--sp-4); }
 body { margin: 0; background-color: var(--ground); background-image: none; font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; }
 /* The same edges as People and Keep in touch, at every width. */
 .page { box-sizing: border-box; padding: var(--sp-4) var(--sp-4) 28px; max-width: 720px; margin: 0 auto; min-width: 0; overflow-wrap: anywhere; }
