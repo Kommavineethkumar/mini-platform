@@ -40,34 +40,25 @@ export function pageOf(url: string): string {
 }
 
 const stampOf = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return `${h ? `${h}h` : ""}${h || m ? `${m}m` : ""}${s % 60}s`; };
-/** An address that opens the video at that moment: the site's own way where it is known, else a mark only Mini reads and the site never sees. */
+/**
+ * An address that opens the video at that moment. Every one ends in a mark that Mini reads and the site never sees (engines keep what
+ * follows ":~:" to themselves), so Notes knows to open it here; where the site has a way of its own that is in it too, for anyone else.
+ */
 export function timeLink(url: string, at: number): string {
   const page = pageOf(url), s = Math.max(0, Math.floor(at));
   let u: URL;
   try { u = new URL(page); } catch { return page; }
   const host = u.hostname.replace(/^www\./, "");
-  if (host === "youtube.com" && videoIdOf(page)) { u.searchParams.set("t", `${s}s`); return u.href; }
-  if (host === "vimeo.com" && /^\/(?:[^/]+\/)*\d{5,}(\/[0-9a-f]+)?\/?$/.test(u.pathname)) { u.hash = `t=${s}s`; return u.href; }
-  if (host === "twitch.tv" && /^\/videos\/\d+/.test(u.pathname)) { u.searchParams.set("t", stampOf(s)); return u.href; }
-  if (host === "dailymotion.com" && /^\/video\/\w+/.test(u.pathname)) { u.searchParams.set("start", String(s)); return u.href; }
-  return `${page}${u.hash ? "" : "#"}${MARK}${s}`;
+  if (host === "youtube.com" && videoIdOf(page)) u.searchParams.set("t", `${s}s`);
+  else if (host === "vimeo.com" && /^\/(?:[^/]+\/)*\d{5,}(\/[0-9a-f]+)?\/?$/.test(u.pathname)) u.hash = `t=${s}s`;
+  else if (host === "twitch.tv" && /^\/videos\/\d+/.test(u.pathname)) u.searchParams.set("t", stampOf(s));
+  else if (host === "dailymotion.com" && /^\/video\/\w+/.test(u.pathname)) u.searchParams.set("start", String(s));
+  return `${u.href}${u.hash ? "" : "#"}${MARK}${s}`;
 }
-/** The moment in an address Mini wrote for a site that has no way of its own. */
+/** The moment in an address Mini wrote. */
 export function markedTime(url: string): number | null {
   const m = /:~:mini-t=(\d{1,6})$/.exec(url);
   return m ? Number(m[1]) : null;
-}
-
-/** The moment any address of this page asks for, as `timeLink` writes them. */
-export function linkTime(url: string): number | null {
-  const marked = markedTime(url);
-  if (marked !== null) return marked;
-  let u: URL;
-  try { u = new URL(url); } catch { return null; }
-  const host = u.hostname.replace(/^www\./, "");
-  const raw = host === "vimeo.com" ? /^#t=(.+)$/.exec(u.hash)?.[1] : host === "youtube.com" || host === "youtu.be" || host === "twitch.tv" ? u.searchParams.get("t") : host === "dailymotion.com" ? u.searchParams.get("start") : null;
-  const m = raw ? /^(?:(\d{1,3})h)?(?:(\d{1,4})m)?(?:(\d{1,6})s?)?$/.exec(raw) : null;
-  return m && raw ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : null;
 }
 
 /** The page of its own for a video that plays in a frame, where the site has one. */
@@ -211,7 +202,7 @@ export function linesFor(url: string, notes: readonly VideoNote[]): string {
     // The person's words go as they wrote them, on one line, so what follows stays with this moment. A page's words are only words.
     const own = n.text.replace(/\s*\n\s*/g, " ");
     const said = n.quote ? `\u201c${plainInNote(n.quote)}\u201d` : "";
-    const picture = n.path ? `\n\n${pictureLine(`Picture at ${clock(n.at)}`, n.path)}` : "";
+    const picture = n.path ? `\n\n${pictureLine("Picture from the video", n.path)}` : "";
     return `${time} ${[own, said].filter(Boolean).join(" ") || (picture ? "" : "\u2026")}`.trimEnd() + picture;
   }).join("\n\n");
 }

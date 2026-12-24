@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyPage, fileOf, isVideoFrame, keyOf, linesFor, linkTime, markedTime, mayHaveVideo, noteAt, noteFor, notesFor, ownPage, pageOf, plainNotes, readIndex, readPage, sentenceAt, timeLink, withRow, withSpeed, NOTHING, type VideoNote } from "./videoNotes";
+import { emptyPage, fileOf, isVideoFrame, keyOf, linesFor, markedTime, mayHaveVideo, noteAt, noteFor, notesFor, ownPage, pageOf, plainNotes, readIndex, readPage, sentenceAt, timeLink, withRow, withSpeed, NOTHING, type VideoNote } from "./videoNotes";
 
 const note = (id: string, at: number, x: Partial<VideoNote> = {}): VideoNote => ({ id, at, text: id, len: 420, ...x });
 
@@ -24,22 +24,22 @@ describe("the address a video goes by", () => {
 describe("a link to a moment", () => {
   it("is the site's own where Mini knows it, and reads back as the same moment of the same page", () => {
     const cases: [string, string][] = [
-      ["https://youtu.be/aqz-KE-bpKQ", "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=3725s"],
-      ["https://vimeo.com/76979871", "https://vimeo.com/76979871#t=3725s"],
-      ["https://www.twitch.tv/videos/12345", "https://www.twitch.tv/videos/12345?t=1h2m5s"],
-      ["https://www.dailymotion.com/video/x8abc", "https://www.dailymotion.com/video/x8abc?start=3725"],
+      ["https://youtu.be/aqz-KE-bpKQ", "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=3725s#:~:mini-t=3725"],
+      ["https://vimeo.com/76979871", "https://vimeo.com/76979871#t=3725s:~:mini-t=3725"],
+      ["https://www.twitch.tv/videos/12345", "https://www.twitch.tv/videos/12345?t=1h2m5s#:~:mini-t=3725"],
+      ["https://www.dailymotion.com/video/x8abc", "https://www.dailymotion.com/video/x8abc?start=3725#:~:mini-t=3725"],
       ["https://school.example/lesson?id=7", "https://school.example/lesson?id=7#:~:mini-t=3725"],
       ["https://school.example/app#/lesson/4", "https://school.example/app#/lesson/4:~:mini-t=3725"],
     ];
     for (const [url, link] of cases) {
       expect(timeLink(url, 3725.8)).toBe(link);
-      expect(linkTime(link)).toBe(3725);
+      expect(markedTime(link)).toBe(3725);
       expect(pageOf(link)).toBe(pageOf(url));
     }
   });
   it("is not read out of any other address", () => {
-    expect(linkTime("https://forum.example/view?t=123")).toBeNull();
-    expect(linkTime("https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=soon")).toBeNull();
+    expect(markedTime("https://forum.example/view?t=123")).toBeNull();
+    expect(markedTime("https://a.example/#:~:mini-t=soon")).toBeNull();
     expect(markedTime("https://a.example/#:~:text=mini-t=4")).toBeNull();
   });
   it("leads from a known player's frame to the video's own page, and from no other", () => {
@@ -100,7 +100,7 @@ describe("the note in Notes", () => {
     const n = noteFor(p);
     expect(n.text.split("\n\n")).toEqual([
       "# Coffee [\u2060and]\u2060(javascript:x) *\u2060tea*\u2060", "[Watch the video](https://a.example/v%5F1)",
-      "[0:05](https://a.example/v%5F1#:%7E:mini-t=5)".replace("%7E", "~"), "![Picture at 0:05](/w/Pictures/A%20%281%29.jpg)",
+      "[0:05](https://a.example/v%5F1#:~:mini-t=5)", "![Picture from the video](/w/Pictures/A%20%281%29.jpg)",
       "[1:05](https://a.example/v%5F1#:~:mini-t=65) two lines \u201cThey are *\u2060picked*\u2060.\u201d",
     ]);
     expect(n).toMatchObject({ url: "https://a.example/v_1", app: "Browser", kind: "note" });

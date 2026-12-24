@@ -141,7 +141,7 @@ describe("a note", () => {
     page.did = { no: "protected" }; await look(); await V.readSaid("t"); expect(view().said).toBe(true);
     await V.addPicture("t"); expect(toasts.at(-1)?.text).toBe("This video is protected, so Mini takes no picture of it."); expect(V.videoDrafts.value.t).toBeUndefined();
     page.did = { src: `data:image/jpeg;base64,${"A".repeat(60)}` }; await V.addPicture("t"); await V.addQuote("t"); await V.keepDraft("t");
-    expect(notes()).toMatchObject([{ at: 97, text: "", quote: "The cherries ripen slowly there.", picture: true }]);
+    expect(notes()).toMatchObject([{ at: 100, text: "", quote: "The cherries ripen slowly there.", picture: true }]);
     expect(store.get(`browser.videoNotes.picture.${notes()[0].id}`)).toBe((page.did as { src: string }).src);
   });
 });
@@ -190,9 +190,9 @@ describe("Put in Notes", () => {
   const picture = () => { page.did = { src: `data:image/jpeg;base64,${"A".repeat(60)}` }; };
   it("makes one note, then adds only what is new, and opens it when nothing is", async () => {
     await look(); picture(); await V.addPicture("t"); await write("one"); await V.putInNotes(view().k);
-    expect(keep.mock.calls[0][0]).toMatchObject({ name: "A lesson 1.37.jpg", mediaType: "image/jpeg", data: "A".repeat(60) });
+    expect(keep.mock.calls[0][0]).toMatchObject({ name: "A lesson 1.40.jpg", mediaType: "image/jpeg", data: "A".repeat(60) });
     const [action, input] = invoke.mock.calls[0] as [string, { text: string }];
-    expect(action).toBe("notes.create.v1"); expect(input.text).toContain("# A lesson"); expect(input.text).toContain("[1:37](https://school.example/lesson#:~:mini-t=97) one"); expect(input.text).toContain("(/w/Pictures/A%20lesson%201.37.jpg)");
+    expect(action).toBe("notes.create.v1"); expect(input.text).toContain("# A lesson"); expect(input.text).toContain("[1:40](https://school.example/lesson#:~:mini-t=100) one"); expect(input.text).toContain("(/w/Pictures/A%20lesson%201.40.jpg)");
     page.list[0].at = 203; await write("two"); await V.putInNotes(view().k);
     expect(invoke.mock.calls[1]).toEqual(["notes.append.v1", { id: "n_1", text: "[3:20](https://school.example/lesson#:~:mini-t=200) two" }]); expect(keep).toHaveBeenCalledOnce();
     await V.putInNotes(view().k); expect(invoke).toHaveBeenCalledTimes(2); expect(openView).toHaveBeenCalledWith(expect.objectContaining({ params: { noteId: "n_1", mode: "preview" } }));

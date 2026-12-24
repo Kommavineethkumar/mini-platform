@@ -5,7 +5,7 @@
 // that lists them. No agent action, widget or message reads those keys. A private tab's notes are only in memory and go with the tab.
 import { effect, signal } from "@preact/signals";
 import {
-  BEFORE_S, MIN_PART_S, NOTES_MAX, NOTHING, byTime, emptyPage, fileOf, isVideoFrame, keyOf, linesFor, linkTime, markedTime, mayHaveVideo, noteFor, noteTitle, pageOf, plainNotes, readIndex, readPage, sameVideo, sentenceAt, tidyText, withRow, withSpeed,
+  BEFORE_S, MIN_PART_S, NOTES_MAX, NOTHING, byTime, emptyPage, fileOf, isVideoFrame, keyOf, linesFor, markedTime, mayHaveVideo, noteFor, noteTitle, pageOf, plainNotes, readIndex, readPage, sameVideo, sentenceAt, tidyText, withRow, withSpeed,
   type VideoIndex, type VideoNote, type VideoPage,
 } from "./core/videoNotes";
 import { isPicture, readFrame, readSeen, readTracks, videoScript, PICTURE_MOST, PICTURE_WIDE, type PicturePlace, type Seen, type SeenVideo, type VideoDo, type Which } from "./core/videoNotesPage";
@@ -28,7 +28,7 @@ import { wv } from "./webview";
 
 export const ASK_MS = 2500, OPEN_MS = 1000, SOON_MS = 2500, LATER_MS = 8000, SOON_FOR_MS = 25_000, BEAT_MS = 20_000;
 export const videoTuning = { settleMs: 450 };
-const LINK_FOR_MS = 120_000, PICTURES_HELD = 60;
+const LINK_FOR_MS = 120_000, NEAR_S = 8, PICTURES_HELD = 60;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The name of the repeated part inside a page, new each time Mini starts. */
 const LOOP = newKey();
@@ -216,7 +216,11 @@ async function begin(tabId: string, load: string, k: string, v: SeenVideo): Prom
   if (go) {
     go.since ??= Date.now();
     if (go.page !== videoViews.peek()[tabId]?.url || Date.now() - go.since > LINK_FOR_MS) wanted.delete(tabId);
-    else if (go.at < v.len) { wanted.delete(tabId); await look(tabId, { do: "seek", to: go.at }, { n: v.n, len: v.len, stay: true }); }
+    else if (go.at < v.len) {
+      wanted.delete(tabId);
+      // The site's own link may have brought it there already.
+      if (Math.abs(v.at - go.at) > NEAR_S) await look(tabId, { do: "seek", to: go.at }, { n: v.n, len: v.len, stay: true });
+    }
   }
   if (speeded.has(once)) return;
   speeded.add(once);
@@ -399,7 +403,8 @@ export async function addPicture(tabId: string): Promise<void> {
   const src = "src" in got ? got.src : got.place ? await cutOut(tabId, got.place) : null;
   if (!src) { quietToast(NO_PICTURE["no" in got ? got.no : "wait"]); return; }
   if (view(tabId)?.k !== v.k) return;
-  await ensureDraft(tabId);
+  // With nothing written yet, the note is about this very picture, so its time is the picture's.
+  if (!videoDrafts.peek()[tabId] && seen.now) setDraft(tabId, { text: "", at: Math.floor(seen.now.at), ...place(v, seen.now) });
   patchDraft(tabId, { picture: src });
 }
 export const dropPicture = (tabId: string) => { patchDraft(tabId, { picture: undefined }); if (!videoDrafts.peek()[tabId]?.text) writeDraft(tabId, ""); };
@@ -505,7 +510,7 @@ export async function copyNotes(k: string): Promise<void> {
 
 /** Go to the moment in a tab that has the video open already. False: open the link as any other. */
 export async function goToMoment(url: string): Promise<boolean> {
-  const at = linkTime(url), page = pageOf(url);
+  const at = markedTime(url), page = pageOf(url);
   if (at === null) return false;
   const front = activeTab.peek()?.id;
   const open = tabs.peek().tabs.filter((t) => mayNote(t) && !t.private && !t.sleeping && !t.profile && pageOf(videoViews.peek()[t.id]?.url ?? t.url) === page && pageRef(t.id));

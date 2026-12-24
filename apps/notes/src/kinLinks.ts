@@ -25,6 +25,9 @@ export const kinLab = createLabSwitch(KIN_COMMAND);
 /** Follow the shell's `labs.kin` command; returns a function that stops it. Safe to call before the handshake. */
 export const watchKin = (m: LabCommandSource = mini): (() => void) => kinLab.watch(m);
 
+/** A link to a moment of a video, as the Browser writes it (its Notes on a video, Labs): only Mini reads that mark, so it opens in Mini's Browser. */
+export const isMoment = (url: string): boolean => isWebLink(url) && /:~:mini-t=\d{1,6}$/.test(url);
+
 /** A web address a tab can open: http or https only (mail links keep opening as they did). */
 export const isWebLink = (url: string): boolean => /^https?:\/\//i.test(url.trim());
 
