@@ -76,7 +76,7 @@ export function PageLine({ b, page: p, shared, desk, pages, onEdit }: { b: Booki
       </div>
     </section>
   );
-  if (p.state === "ended") return <p class="muted tr-small tr-shared"><Icon name="eye" size={13} /><span>{`${p.site} is not watched any more`}</span>{pages.can && !b.over && <Button size="sm" kind="ghost" onClick={() => void attempt(desk, () => pages.link(b, p.url))}>Watch it again</Button>}</p>;
+  if (p.state === "ended") return <p class="muted tr-small tr-shared"><Icon name="eye" size={13} /><span>{`${p.site} is not watched any more`}</span>{pages.can && !b.over && <Button size="sm" kind="ghost" label={`Watch it again: ${b.title}`} onClick={() => void attempt(desk, () => pages.link(b, p.url))}>Watch it again</Button>}</p>;
   if (!p.every) return null;
   return <p class="muted tr-small tr-shared"><Icon name={p.state === "signin" || p.state === "failed" ? "warn" : "eye"} size={13} /><span>{dots(stateText(p), p.state !== "signin" && everyText(p.every), p.state !== "signin" && !!p.anyHour && "can sound at night", !!p.checked && `checked ${sinceText(p.checked, now)}`)}</span></p>;
 }

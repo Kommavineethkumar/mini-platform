@@ -6,9 +6,7 @@
 // code. On a shared page all of this was written by someone else's device, so a question that does not hold together says what is wrong
 // and gives scripts nothing. Pure.
 import type { Snippet } from "./notebook";
-import type { Expr, Pattern, Stmt } from "./lang/ast";
-import { BLOCKED } from "./lang/interp";
-import { parse } from "./lang/parse";
+import { BLOCKED, parse, type Expr, type Pattern, type Stmt } from "@mini/moldscript";
 import { cleanLine, secretLine } from "./teamPages";
 import { sourceMark } from "./teamViews";
 
