@@ -21,6 +21,7 @@ import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, 
 import { startGoalFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
+import { openFolderSetup } from "../state/workspaceFolder";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
@@ -802,6 +803,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             else if (msg.view === "settings" && !msg.context && !msg.slot && !msg.newInstance && !msg.instance && openLedgerLinkInPane(params)) break;
             // An app with no model to use (`settings {section: "models", connect}`): the sheet over it, not a trip to Settings.
             else if (msg.view === "settings" && !msg.context && openConnectModel(params)) break;
+            // An app in a workspace with no folder (`settings {section: "workspaces", edit, focus: "folder"}`): asked over it too.
+            else if (msg.view === "settings" && !msg.context && openFolderSetup(params)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.

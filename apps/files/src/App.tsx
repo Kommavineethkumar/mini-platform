@@ -2176,7 +2176,7 @@ export function App() {
     return <main class={`files no-folder${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
       <EmptyPanel fill level={2} announce focusAction icon="folder" title={noFolder.title} body={noFolder.body}
         attrs={{ role: "region", "data-no-folder": noFolder.kind, "data-mini-region": "no-folder", "data-mini-region-label": "No folder" }}
-        action={noFolder.canChoose && workspace ? { label: "Choose folder", icon: "folder", onClick: () => {
+        action={noFolder.canChoose && workspace ? { label: noFolder.verb, icon: "folder", onClick: () => {
           if (mounted.current && mini.context?.workspace === workspace && noFolderRef.current === noFolder) mini.ui.openView(chooseFolderTarget(workspace));
         } } : undefined}
         secondary={shelf.folderRows.map((r) => ({ label: r.sub ? `${r.label} (${r.sub})` : r.label, icon: r.icon, onClick: r.onSelect }))[0]} />

@@ -81,7 +81,7 @@ An empty state is a failure of setup, not a design opportunity. Each app must op
 | Dashboard | a blank canvas | "What do you want to do first?": four goals that open the right apps, with the setup steps under them, plus one widget from each installed app that declares a default widget (System Monitor, Team Board, Recipes) |
 | Agent | a bare prompt box | 3 starter prompts that use installed apps ("Summarise my open tabs", "Make a note from this page", "Plan my week on the board"); with no model, the ways to one (this computer, a key, the free local app) over a box that already takes the message and sends it once a model is connected |
 | Notes | "No notes" | a "Welcome to Notes" note with markdown, a checklist and a link to the agent |
-| Files | an empty tree | the workspace folder (or Home) with recent files; when there is no folder, one "Choose a folder" action |
+| Files | an empty tree | the workspace folder (or Home) with recent files; when there is no folder, one "Set up a folder" action, whose sheet says where the folder goes and makes it with one press (`ui/shell/src/frame/FolderSetup.tsx`) |
 | Recipes | an empty list | 3 built-in recipes (Morning brief, Clean up downloads, Page to note) marked "Sample" |
 | Team Board | an empty board | with `seedDemo`: the sample board; personal: a "My week" board with To do / Doing / Done and two example cards |
 | Vault | "No items" | an explanation of what is stored, "Import from browser" and "Add API key", and any keys the person added themselves |

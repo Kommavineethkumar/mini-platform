@@ -13,6 +13,7 @@ import { launcher, launcherOpen } from "../state/launcher";
 import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
 import { workspaceEdit } from "../state/workspaceEdit";
+import { folderSetup } from "../state/workspaceFolder";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { helpSheet } from "../state/firstDayStore";
@@ -87,6 +88,7 @@ const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMou
 // What joining an organisation did, once per workspace, and its suggested apps (flows ACC-03, ACC-06).
 const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
 // The sidebar's workspace menu: rename or remove the open workspace, with the dialogs Settings › Workspaces has.
+const FolderSetup = lazyComponent(() => import("./FolderSetup").then((m) => m.FolderSetup));
 const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Workspaces").then((m) => m.WorkspaceEditDialog));
 // Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
 const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
@@ -190,6 +192,7 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {workspaceEdit.value && <WorkspaceEditDialog />}
+      {folderSetup.value && <FolderSetup />}
       {connectModelAsk.value && <ConnectModelMount />}
       <MakeStackMount />
       <ProjectPickMount />

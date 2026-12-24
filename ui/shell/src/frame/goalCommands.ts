@@ -10,7 +10,7 @@ import { OTHER_WORDS } from "../state/otherWords";
 import type { PaletteItem } from "../state/rank";
 import type { PaletteGroup } from "./palette/bar";
 import { focusFrontView } from "./focusReturn";
-import { goalAdds, goalsNow, startGoalWithToast } from "../state/startGoals";
+import { goalAdds, goalMakesFolder, goalSub, goalsNow, startGoalWithToast } from "../state/startGoals";
 
 export const GOAL_PREFIX = "goal.";
 export const GOALS_GROUP_KEY = "goals";
@@ -26,7 +26,7 @@ export function goalPaletteItems(query: string): PaletteItem[] {
   if (!query.trim()) return [];
   return searchGoals(query, goalsNow()).map((g) => {
     const adds = goalAdds(g);
-    return { id: `${GOAL_PREFIX}${g.id}`, kind: "view", title: g.title, sub: adds ? `Adds ${adds} first, then opens` : g.sub, icon: g.icon, data: { command: `${GOAL_PREFIX}${g.id}` } };
+    return { id: `${GOAL_PREFIX}${g.id}`, kind: "view", title: g.title, sub: adds ? `Adds ${adds}${goalMakesFolder(g) ? " and a folder for your files" : ""} first, then opens` : goalSub(g), icon: g.icon, data: { command: `${GOAL_PREFIX}${g.id}` } };
   });
 }
 
@@ -48,7 +48,7 @@ export function startGoalFor(from: string, view: string, params: unknown): boole
   if (!g || !goalMissing(g, launchable.peek().map((a) => a.id)).length) return false;
   void loadBundledApps().then(async () => {
     if (!goalsNow().includes(g)) openView({ appId: "core", viewId: view, params });
-    else if (await startGoalWithToast(g)) focusFrontView();
+    else if (await startGoalWithToast(g, false)) focusFrontView();
   });
   return true;
 }

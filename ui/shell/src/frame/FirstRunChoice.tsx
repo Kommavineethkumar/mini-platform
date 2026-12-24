@@ -7,7 +7,7 @@ import { GOALS_IN_SIGHT, goalGroups, type StartGoal } from "@mini/types";
 import { Button, ErrorNote, Icon, Kbd, Spinner, formatShortcut } from "@mini/kit";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { finishFirstRunChoice, firstRunGoals, firstRunOffer, firstRunShown, layout, openView, ownViewOpen } from "../state/store";
-import { goalAdds, startGoalNow } from "../state/startGoals";
+import { goalAdds, goalSub, startGoalNow } from "../state/startGoals";
 import { focusFrontView } from "./focusReturn";
 
 export function FirstRunChoice() {
@@ -70,7 +70,7 @@ export function FirstRunChoice() {
       <li key={g.id}>
         <button type="button" class="first-run-btn" ref={n === 1 ? first : undefined} data-goal={g.id} aria-busy={busy || undefined} aria-keyshortcuts={n ? String(n) : undefined} onClick={() => void start(g)}>
           <span class="first-run-icon" aria-hidden="true">{busy ? <Spinner size={16} /> : <Icon name={g.icon} size={18} />}</span>
-          <span class="first-run-name"><b>{g.title}</b><small>{busy && starting?.adds ? `Adding ${starting.adds}…` : g.sub}</small></span>
+          <span class="first-run-name"><b>{g.title}</b><small>{busy && starting?.adds ? `Adding ${starting.adds}…` : goalSub(g)}</small></span>
           {n && <Kbd>{n}</Kbd>}
         </button>
       </li>
