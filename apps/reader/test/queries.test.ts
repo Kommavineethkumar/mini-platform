@@ -133,9 +133,10 @@ describe("citation", () => {
 
 describe("small helpers", () => {
   it("reading time is at least a minute", () => { expect(readingMinutes(10)).toBe(1); expect(readingMinutes(300_000)).toBeGreaterThan(200); });
-  it("guesses a title from a first-page level-1 heading", () => {
-    const m = book(2);
-    expect(guessTitle(m, "file")).toBe("Chapter 1 Café");
+  it("guesses a title from a first-page level-1 heading, but not from one that names a part", () => {
+    const titled = (heading: string) => guessTitle(buildModel([{ pageNumber: 1, width: 612, height: 792, items: [run(heading, 72, 680, 24), run("Body text about soil and rain that goes on for a line.", 72, 600)] }]), "file");
+    for (const whole of ["Structured Reflow", "12 Rules for Rain", "Abstract Algebra", "Part-time work", "1984: a study"]) expect(titled(whole)).toBe(whole);
+    for (const part of ["Chapter 1. How soil begins", "Chapter IV", "Part Two", "1. Introduction", "1 Introduction", "2.1 Method", "Contents", "Table of Contents", "ABSTRACT", "Appendix A"]) expect(titled(part)).toBe("file");
     expect(guessTitle(null, "file")).toBe("file");
   });
 });
