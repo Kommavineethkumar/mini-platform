@@ -429,7 +429,8 @@ export function App() {
       if (problem) next.set(path, problem); else next.delete(path);
       return next;
     });
-  }), []);
+  }, (cb) => mini.onResync?.(cb)), []);
+  useEffect(() => () => store.stop(), [store]);
   const saver = useMemo(() => new DraftSaver(store), [store]);
   const flights = useMemo(() => new Flights(), []);
   const openTabs = useMemo(() => new SessionStore(mini.kv, browserStorage()), []);
