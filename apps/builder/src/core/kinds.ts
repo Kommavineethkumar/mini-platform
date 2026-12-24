@@ -7,7 +7,7 @@ import { applyPlan, nsFromName, widgetTitlesFor, type Plan } from "./scaffold";
 import { slugify } from "./generate";
 import type { Draft, SurfaceId } from "./types";
 
-export type MakeKind = "app" | "addon" | "theme" | "widget";
+export type MakeKind = "app" | "addon" | "theme" | "widget" | "boardkit";
 
 export interface KindInfo {
   id: MakeKind;
@@ -25,7 +25,10 @@ export const KINDS: readonly KindInfo[] = [
   { id: "widget", title: "Widget", sub: "A tile for the Dashboard", made: "builder" },
 ];
 
-export const kindInfo = (k: MakeKind): KindInfo => KINDS.find((x) => x.id === k) ?? { id: k, title: k, sub: "", made: "builder" };
+/** Labs (`labsBoardKits`): the look, objects and scenes of the boards that agents draw. It makes a kit, not a project. */
+export const BOARD_KIT: KindInfo = { id: "boardkit", title: "Board kit", sub: "Objects and scenes for boards", made: "settings" };
+
+export const kindInfo = (k: MakeKind): KindInfo => [...KINDS, BOARD_KIT].find((x) => x.id === k) ?? { id: k, title: k, sub: "", made: "builder" };
 export const MAX_NAME = 40;
 
 /** The name as it will be used, or a reason it cannot be. */

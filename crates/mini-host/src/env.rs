@@ -62,6 +62,11 @@ impl HostEnv for HostEnvImpl {
         ws.folder.map(PathBuf::from)
     }
 
+    fn personal_workspace_unbound(&self, context: &Context) -> bool {
+        mini_contract::is_personal_workspace_id(&context.workspace)
+            && matches!(self.state.store.workspace_get(&context.workspace), Ok(Some(ws)) if ws.folder.is_none())
+    }
+
     fn emit(&self, event: Event) {
         // A terminal ended: the sessions list changed (CR F4).
         let ended = event.kind == "pty.exit";

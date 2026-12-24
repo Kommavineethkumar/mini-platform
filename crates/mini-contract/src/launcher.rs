@@ -97,10 +97,24 @@ fn argument_name_ok(s: &str) -> bool {
     s.len() <= 40 && c.next().is_some_and(|f| f.is_ascii_alphabetic()) && c.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// One line of 1 to `max` UTF-16 units, without control characters.
-fn line_ok(s: &str, max: usize) -> bool {
-    !s.trim().is_empty() && s.encode_utf16().count() <= max && !s.chars().any(char::is_control)
+/// A character that draws nothing, breaks the line or turns the text around: zero-width spaces, line separators, bidi overrides.
+pub fn launcher_hidden(c: char) -> bool {
+    matches!(c, '\u{200b}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
+
+/// Something other than spaces, joiners, marks and fillers. The same list as `DRAWS` in `sdk/types/launcher.ts`.
+fn draws(c: char) -> bool {
+    !(c.is_whitespace()
+        || launcher_hidden(c)
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200c}'..='\u{200f}')
+        || matches!(c, '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{e0000}'..='\u{e01ef}'))
+}
+
+/// One line of 1 to `max` UTF-16 units that a person can see, without control or hidden characters.
+pub fn launcher_line_ok(s: &str, max: usize) -> bool {
+    s.chars().any(draws) && s.encode_utf16().count() <= max && !s.chars().any(|c| c.is_control() || launcher_hidden(c))
+}
+use launcher_line_ok as line_ok;
 
 impl Manifest {
     /// Ids, words, modes, own actions and views, arguments. Errors name the path (`launcher.commands[1].action`).
@@ -119,10 +133,10 @@ impl Manifest {
                 return Err(MiniError::invalid(format!("{at}.id: `{}` is declared twice", c.id)));
             }
             if !line_ok(&c.title, LAUNCHER_TITLE_MAX) {
-                return Err(MiniError::invalid(format!("{at}.title must be one line of 1 to {LAUNCHER_TITLE_MAX} characters")));
+                return Err(MiniError::invalid(format!("{at}.title must be one line of 1 to {LAUNCHER_TITLE_MAX} visible characters")));
             }
             if c.subtitle.as_deref().is_some_and(|s| !line_ok(s, LAUNCHER_SUBTITLE_MAX)) {
-                return Err(MiniError::invalid(format!("{at}.subtitle must be one line of 1 to {LAUNCHER_SUBTITLE_MAX} characters")));
+                return Err(MiniError::invalid(format!("{at}.subtitle must be one line of 1 to {LAUNCHER_SUBTITLE_MAX} visible characters")));
             }
             if c.icon.as_deref().is_some_and(|s| !crate::topbar::icon_name_ok(s)) {
                 return Err(MiniError::invalid(format!("{at}.icon must be a kit icon name such as plus or search (a-z, 0-9, -)")));
@@ -178,7 +192,7 @@ impl Manifest {
                 return Err(MiniError::invalid(format!("{here}.name: `{}` is declared twice", a.name)));
             }
             if !line_ok(&a.title, LAUNCHER_KEYWORD_MAX) {
-                return Err(MiniError::invalid(format!("{here}.title must be one line of 1 to {LAUNCHER_KEYWORD_MAX} characters")));
+                return Err(MiniError::invalid(format!("{here}.title must be one line of 1 to {LAUNCHER_KEYWORD_MAX} visible characters")));
             }
             let mut values = std::collections::HashSet::new();
             if a.options.len() > LAUNCHER_OPTIONS_MAX || a.options.iter().any(|o| !line_ok(&o.value, LAUNCHER_SUBTITLE_MAX) || !line_ok(&o.title, LAUNCHER_TITLE_MAX) || !values.insert(o.value.as_str())) {

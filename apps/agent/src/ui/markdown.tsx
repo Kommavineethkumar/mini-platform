@@ -5,7 +5,7 @@ import { Icon, IconSwapButton } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
-import { useMemo } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { AnswerLink } from "./AnswerLink";
 import { copyText } from "./copy";
 import { CodeCallOpen } from "./copyCall";
@@ -370,6 +370,28 @@ function copyTable(e: MouseEvent): Promise<boolean> | false {
   return table ? copyText(tableTsv(table)) : false;
 }
 
+/**
+ * A code block's text. Wider than its column it scrolls sideways: it then takes a Tab stop, so the arrow keys can scroll it
+ * (WebKit gives a scroller none by itself). Code that fits takes none.
+ */
+function CodeText({ lang, code }: { lang?: string | undefined; code: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const wide = el.scrollWidth > el.clientWidth;
+      for (const [name, value] of [["tabindex", "0"], ["role", "region"], ["aria-label", lang ? `${lang} code` : "Code"]] as const) if (wide) el.setAttribute(name, value); else el.removeAttribute(name);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [code, lang]);
+  return <pre ref={ref} class="md-pre" data-lang={lang}><code>{code}</code></pre>;
+}
+
 function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   const blocks: ComponentChildren[] = [];
   let i = 0;
@@ -386,7 +408,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const code = body.join("\n");
       blocks.push(
         <div key={k++} class="md-pre-wrap">
-          <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
+          <CodeText lang={lang || undefined} code={code} />
           <div class="md-pre-tools">
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
             <CodeCallOpen code={code} />

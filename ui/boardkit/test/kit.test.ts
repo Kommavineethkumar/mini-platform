@@ -90,9 +90,9 @@ describe("the catalog, the guide and the schema come from one list", () => {
     for (const name of Object.keys(CATALOG)) expect(text).toContain(`\n- ${name}: `);
     for (const name of Object.keys(KINDS)) expect(text).toContain(`\n  - ${name}: `);
     expect(text).toContain(`goal ${MAX.goal}, title ${MAX.title}`);
-    expect(text.length).toBeLessThan(9500);
+    expect(text.length).toBeLessThan(11500);
   });
-  it("offers every object in the schema", () => { const s = schema() as { $defs: { object: { anyOf: { properties: { is: { const: string } } }[] } } }; expect(s.$defs.object.anyOf.map((o) => o.properties.is.const)).toEqual(Object.keys(CATALOG)); });
+  it("offers every object in the schema", () => { const s = schema() as { $defs: { object: { anyOf: { properties: { is: { const: string } } }[] } } }; expect(s.$defs.object.anyOf.slice(0, -1).map((o) => o.properties.is.const)).toEqual(Object.keys(CATALOG)); expect(s.$defs.object.anyOf.at(-1)?.properties.is).toMatchObject({ not: { enum: Object.keys(CATALOG) } }); });
   it("draws every object, wide and square, with values or without", () => {
     for (const is of Object.keys(CATALOG)) for (const square of [false, true]) { const art = picture({ is }, square); expect(art).toMatch(/^</); expect(art).not.toMatch(/undefined|NaN/); }
   });

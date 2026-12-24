@@ -66,7 +66,7 @@ export function Examples(p: SurfaceProps) {
           <Icon name="search" size={13} />
           <input ref={search} type="search" value={query} placeholder="Find examples" aria-label="Find examples"
             onInput={(e) => setQuery(e.currentTarget.value)}
-            onKeyDown={(e) => { if (e.key === "Escape") { setQuery(""); e.currentTarget.blur(); } }} />
+            onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }} />
           {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={11} /></button>
             : <kbd aria-hidden="true">/</kbd>}
         </label>

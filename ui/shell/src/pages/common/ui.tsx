@@ -12,12 +12,15 @@ import { clock } from "./format";
 import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { denialTarget, readDenial } from "./denial";
 import { DenialCard } from "./DenialCard";
+import { useKeepPlace } from "./keepPlace";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 import "./pages.css";
 
-/** Root of a page: fills the pane, positions sheets. */
-export function Page({ children }: { children?: ComponentChildren }) {
-  return <div style={{ position: "relative", height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--ground)" }}>{children}</div>;
+/** Root of a page: fills the pane, positions sheets, and keeps the keyboard's place when the control that had it goes (keepPlace.ts). */
+export function Page({ children, ownFocus }: { children?: ComponentChildren; /** The page moves focus itself on every change. */ ownFocus?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useKeepPlace(ref, !ownFocus);
+  return <div ref={ref} style={{ position: "relative", height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--ground)" }}>{children}</div>;
 }
 
 /** Scrolling content column. */

@@ -10,7 +10,7 @@ import { PIN_KEY, isPinnable } from "../palette/pins";
 import type { RowAction } from "./Actions";
 import { aliasPlace, commandPlace } from "./customize";
 import type { Place, PlaceHost } from "./Place";
-import { argumentFields, fillInput, launchOf, ownHasInput, ownSentence, unasked, type LaunchData } from "./rows";
+import { argumentFields, fillInput, launchOf, ownHasInput, ownSentence, plain, unasked, type LaunchData } from "./rows";
 
 export interface LaunchDeps {
   host: PlaceHost;
@@ -79,7 +79,7 @@ export function launcher(d: LaunchDeps) {
   const launchOwn = async (o: LauncherOwnCommand, rest: string): Promise<void> => {
     if (o.madeBy) {
       const { madeBy, ...mine } = o;
-      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.kind === "agent" ? "An agent" : "An app"} named “${madeBy.name}” made this command. ${ownSentence(o, d.actions)} Mini asks this once.`, submit: "Run it",
+      push({ kind: "ask", title: o.title, icon: o.icon, sentence: `${madeBy.kind === "agent" ? "An agent" : "An app"} named “${plain(madeBy.name)}” made this command. ${ownSentence(o, d.actions)} Mini asks this once.`, submit: "Run it",
         done: () => { void d.change({ do: "command", command: mine }).then((no) => { if (!d.live()) return; pop(); if (no) d.notice(no); else void launchOwn(mine, rest); }); } });
       return;
     }

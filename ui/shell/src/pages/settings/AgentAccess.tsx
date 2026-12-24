@@ -13,7 +13,7 @@ import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
 import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
-import { Choice, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { TrustLedger } from "./TrustLedger";
 import "./settingsPages.css";
 import { ledgerAreasFrom } from "./trustLogic";
@@ -42,11 +42,12 @@ export function AgentAccess(props: PageProps) {
     <>
       <SectionHead title="Agent and access" sub="How the agent acts, where, and what it needs to ask first" />
       <SettingGroup id="agent-mode" title="Default mode" sub="The most any chat may do. A chat can be stricter, never looser.">
-        <div role="radiogroup" aria-label="Default agent mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
+        {/* A mode is saved as soon as it is chosen, so the arrows only move between the cards; Space or Return chooses. */}
+        <ChoiceGroup label="Default agent mode" selectOnMove={false} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           {AGENT_MODES.map((m) => (
             <Choice name={m.value} selected={mode === m.value} title={m.title} sub={m.sub} onClick={() => void modeAct.run(() => cs.save("agent.mode", m.value as AgentMode))} />
           ))}
-        </div>
+        </ChoiceGroup>
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
 

@@ -83,6 +83,7 @@ import { openCore, openView, rulesTick } from "../../state";
 import { AGENT_APP } from "./harnessLogic";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { keepHeld } from "../common/keepHeld";
+import { focusIsLost } from "../common/keepPlace";
 import { humanError } from "../common/errors";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
@@ -101,7 +102,7 @@ import {
 import { joinOwnPresses, ownPressHere } from "./trustOwnPresses";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
 import type { LeashLevel } from "../../state/leash";
-import { RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
+import { ChoiceGroup, RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
 import { APP_EMPTY_SUB, MODE_BUTTON, MODE_PARAMS, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
@@ -343,8 +344,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       const card = failBox.current;
       if (!card?.isConnected) return;
       setSaid(STILL_FAILING);
-      const a = document.activeElement;
-      if (!a || a === document.body || !a.isConnected) card.querySelector<HTMLElement>("button")?.focus();
+      if (focusIsLost()) card.querySelector<HTMLElement>("button")?.focus();
     }, 0);
   };
   // Only a host with the read model can make lines; one without the lines endpoint (404) never shows the button.
@@ -1353,11 +1353,11 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       </div>
       <div>
         <div class="lbl" id="tl-add-end">Ends</div>
-        <div class="tl-add-chips" role="radiogroup" aria-labelledby="tl-add-end">
+        <ChoiceGroup class="tl-add-chips" labelledBy="tl-add-end">
           {ends.choices.map((c) => (
             <button key={String(c)} type="button" role="radio" aria-checked={c === end} class={`tl-pick${c === end ? " on" : ""}`} onClick={() => set({ end: c })}>{endLabel(c)}</button>
           ))}
-        </div>
+        </ChoiceGroup>
       </div>
       <div class="tl-add-sentence" aria-live="polite">
         {current ? <>{current.sentence}{endsOn ? <span class="muted"> Ends {endsOn}.</span> : current.expiresAt === null ? <span class="muted"> It has no end.</span> : null}</>
