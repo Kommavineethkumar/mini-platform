@@ -94,6 +94,9 @@ export class Tally {
   }
 }
 
+/** What a column that is not there yet holds. */
+export const EMPTY_TALLY = new Tally();
+
 /** 1 to 15 digits that do not start with a 0, or a lone 0: nearly every number of a real file, and read without a pattern. */
 export function plainDigits(s: string): boolean {
   const n = s.length;

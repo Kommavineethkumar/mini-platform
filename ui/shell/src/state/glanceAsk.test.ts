@@ -9,13 +9,14 @@ const ok = (output: unknown) => ({ status: "ok", output }) as InvokeResponse;
 function rig() {
   const chat: { value: GlanceChat | null } = { value: null }, made: { value: GlanceMade | null } = { value: null };
   const calls: { r: InvokeRequest; yes: (v: InvokeResponse) => void; no: (e: unknown) => void }[] = [];
+  const away: { id: string; title: string; at: number }[] = [];
   let tick: (() => void) | null = null, n = 0;
   const asker = createAsker({
     invoke: (r) => new Promise((yes, no) => { calls.push({ r, yes, no }); }), now: () => 1000, newId: () => `abcdefabcdef${n++}`,
-    every: (_ms, fn) => { tick = fn; return () => { tick = null; }; }, appOfAction: (a) => (a.startsWith("notes.") ? "Notes" : undefined), explain: (e) => (e as Error).message, chat, made,
+    every: (_ms, fn) => { tick = fn; return () => { tick = null; }; }, appOfAction: (a) => (a.startsWith("notes.") ? "Notes" : undefined), explain: (e) => (e as Error).message, chat, made, putAway: (c) => { away.push(c); },
   });
   const last = () => { const c = calls.at(-1); if (!c) throw new Error("no call"); return c; };
-  return { asker, chat, made, calls, last, poll: async () => { tick?.(); await settle(); }, polling: () => tick !== null };
+  return { asker, chat, made, away, calls, last, poll: async () => { tick?.(); await settle(); }, polling: () => tick !== null };
 }
 const card = (over: Record<string, unknown> = {}) => ok({ conversationId: "c1", card: { title: "x", steps: [{ title: "Read the notes", state: "now" }], current: 0, done: 0, total: 2, waiting: false, ...over } });
 
@@ -200,5 +201,26 @@ describe("making things from the menu bar", () => {
     t.asker.ask("notes", "x"); t.last().no(new Error("Notes is off")); await settle();
     expect(t.made.value).toEqual({ to: "notes", title: "x", line: "Notes is off", error: true });
     expect(t.asker.madePlace()).toBeNull();
+  });
+});
+
+describe("a chat put away in the menu bar", () => {
+  const answered = async (t: ReturnType<typeof rig>, words: string, bot?: { id: string }) => {
+    t.asker.ask("agent", words, bot as never);
+    t.last().yes(ok({ text: "Hello.", conversationId: "c1", status: "done" })); await settle();
+  };
+  it("is named by the words it began with, for the recent chats", async () => {
+    const t = rig();
+    await answered(t, "Plan the open day\nwith Sam"); await answered(t, "And the food?");
+    t.asker.clearChat();
+    expect(t.away).toEqual([{ id: "c1", title: "Plan the open day", at: 1000 }]);
+    t.asker.clearChat();
+    expect(t.away).toHaveLength(1);
+  });
+  it("is not said of a bot's chat, nor when Mini is locked", async () => {
+    const t = rig();
+    await answered(t, "Anything overdue?", { id: "b1" }); t.asker.clearChat();
+    await answered(t, "Something private"); t.asker.forget();
+    expect(t.away).toEqual([]);
   });
 });

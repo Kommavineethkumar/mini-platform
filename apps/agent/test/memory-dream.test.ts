@@ -247,7 +247,7 @@ describe("applying a pass", () => {
     expect((await e.dreamApply(plan({ op: "generalise", from: [a.id, b.id], text: "Likes Italian pasta dishes", type: "preference" }), ctx, { run: "d2" })).dropped[0].why).toMatch(/already a note/);
 
     const f = make();
-    const x = await f.add("Uses the Atlas billing portal", agent({ web: ["evil.example"] }));
+    const x = await f.add("Uses the Atlas billing portal", agent({ web: ["evil.example"], said: ["We use the Atlas billing portal"] }));
     const y = await f.add("Pays invoices through Atlas each month");
     // (a flagged run only ever proposes, so the source here is one the person accepted)
     const fl = must((await f.e.save({ text: "Checks Atlas for late payments", scope: "workspace" }, f.ctx, agent({ flagged: true, web: ["evil.example"] }))).item, "item");

@@ -275,7 +275,8 @@
               "channels.send",
               "host.desktop",
               "skills.write",
-              "shell.launcher"
+              "shell.launcher",
+              "web.pdf"
             ]
           },
           "reason": {
@@ -331,7 +332,7 @@
       "type": "object"
     },
     "dataVersion": {
-      "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused.",
+      "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused. An app with its own confined server changes its data itself; the number tells Mini to give the earlier version the copy from before the update when the person goes back.",
       "minimum": 0,
       "type": "integer"
     },
@@ -941,7 +942,8 @@
           "channels.send",
           "host.desktop",
           "skills.write",
-          "shell.launcher"
+          "shell.launcher",
+          "web.pdf"
         ]
       },
       "type": "array",

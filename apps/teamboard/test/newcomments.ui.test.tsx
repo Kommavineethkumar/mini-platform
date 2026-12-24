@@ -64,6 +64,7 @@ beforeEach(() => {
     return { milestones: [], notifications: [], members: [], decisions: [], references: [], bots: [], tasks: [] };
   });
   h.fresh.mockImplementation(async (method: string, path: string) => {
+    if (path === "/api/v1/apps?context=current") return []; // asked once, for "Talk about these in a session"
     if (path.endsWith("/board")) return h.request("acct", method, path);
     const id = decodeURIComponent(/tasks\/([^/]+)/.exec(path)?.[1] ?? "");
     reads.push(id);

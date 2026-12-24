@@ -358,7 +358,7 @@ async function addToTeam(r: PlaceRequest): Promise<void> {
 }
 
 /**
- * Place a widget. The caller has already made the app available (the "Install X to use" flow). Returns the sentence to toast.
+ * Place a widget. The caller has already made the app available (installed or turned on first). Returns the sentence to toast.
  * A widget cannot go where it lists no placement: that is refused here as well as in the gallery's buttons.
  */
 export async function placeWidget(r: PlaceRequest): Promise<string> {

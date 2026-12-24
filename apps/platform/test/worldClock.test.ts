@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { checkWidgetData } from "@mini/sdk";
+import manifest from "../manifest.json";
+import { MAX_CITIES, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "../src/worldClock";
+
+const T0 = Date.UTC(2026, 2, 1, 12, 0);
+const TOKYO: City = { zone: "Asia/Tokyo", label: "Tokyo" }, PARIS: City = { zone: "Europe/Paris", label: "Paris" }, DELHI: City = { zone: "Asia/Kolkata", label: "Delhi" };
+
+describe("world clock", () => {
+  it("reads a city as people type it", () => {
+    expect(cityOf(" tokyo ")).toEqual(TOKYO);
+    expect(cityOf("Paris, France")).toEqual(PARIS);
+    expect(cityOf("time in new york")).toEqual({ zone: "America/New_York", label: "New York" });
+    expect(cityOf("Africa/Nairobi")).toEqual({ zone: "Africa/Nairobi", label: "Nairobi" });
+    expect(() => cityOf("Atlantis")).toThrow("Mini does not know the time in “Atlantis”. Try a bigger city nearby");
+  });
+
+  it("finds a city by region where the zones cannot be listed, as in a worker", async () => {
+    const intl = Intl as unknown as { supportedValuesOf?: unknown }, had = intl.supportedValuesOf;
+    intl.supportedValuesOf = undefined;
+    try {
+      const { vi } = await import("vitest");
+      vi.resetModules();
+      const { resolveZone } = await import("@mini/types/zones");
+      expect(resolveZone("nairobi")).toEqual({ zone: "Africa/Nairobi", label: "Nairobi" });
+      expect(resolveZone("buenos aires")?.zone).toMatch(/Buenos_Aires$/);
+      expect(resolveZone("atlantis")).toBeNull();
+    } finally { intl.supportedValuesOf = had; }
+  });
+
+  it("adds once, moves to the top and takes off, also two names in one zone", () => {
+    const two = withCity(withCity([], TOKYO), PARIS);
+    expect(withCity(two, TOKYO)).toEqual([TOKYO, PARIS]);
+    expect(withCity(two, { zone: "Europe/Paris", label: "Paris" }, true)).toEqual([PARIS, TOKYO]);
+    const both = withCity([DELHI], { zone: "Asia/Kolkata", label: "Mumbai" });
+    expect(both.map((c) => c.label)).toEqual(["Delhi", "Mumbai"]);
+    expect(withoutCity(both, "Asia/Kolkata", "Delhi").map((c) => c.label)).toEqual(["Mumbai"]);
+    const full = Array.from({ length: MAX_CITIES }, (_, i) => ({ zone: "UTC", label: `C${i}` }));
+    expect(() => withCity(full, TOKYO)).toThrow("Take one off first");
+    expect(readCities([TOKYO, null, { zone: 1 }, "x"])).toEqual([TOKYO]);
+  });
+
+  it("makes data Mini can draw, empty or not, as its preview is", () => {
+    const d = worldClock([TOKYO, PARIS], T0);
+    expect(checkWidgetData(d)).toBeNull();
+    expect(d).toMatchObject({ kind: "list", value: "9:00 PM", unit: "Tokyo", glance: { text: "Tokyo 9:00 PM" } });
+    expect("items" in d && d.items.map((i) => [i.title, i.badge, i.clock, i.more.map((m) => m.label)])).toEqual([["Tokyo", "9:00 PM", "Asia/Tokyo", ["Take off"]], ["Paris", "1:00 PM", "Europe/Paris", ["Put first", "Take off"]]]);
+    expect(checkWidgetData(worldClock([], T0))).toBeNull();
+    expect(checkWidgetData(manifest.widgets.find((w) => w.id === "clock")?.preview)).toBeNull();
+  });
+});
