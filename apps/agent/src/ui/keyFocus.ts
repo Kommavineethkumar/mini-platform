@@ -11,6 +11,8 @@ export interface KeepFocusOptions {
   rows?: string;
   /** Only controls inside these are looked after; the others in `root` look after themselves. */
   only?: string;
+  /** The control can go while the keyboard is in the shell (its review dialog, over this view): focus is then placed once it is back here. */
+  whenBack?: boolean;
 }
 
 /**
@@ -24,13 +26,14 @@ export function keepFocus(root: HTMLElement, next: (left: LeftRow) => HTMLElemen
   let at = -1;
   const into = (e: FocusEvent) => {
     const t = e.target as HTMLElement;
-    last = !o.only || t.closest(o.only) ? t : undefined;
+    last = !o.only || t === root || t.closest(o.only) ? t : undefined;
     const rows = o.rows ? [...root.querySelectorAll<HTMLElement>(o.rows)] : [];
     at = rows.findIndex((r) => r.contains(t));
     row = rows[at];
   };
-  // Focus that left a control still on the page was moved by the person. (An engine may also say so while it takes the control out.)
-  const out = (e: FocusEvent) => queueMicrotask(() => { if (last === e.target && last?.isConnected && doc.activeElement !== last) last = undefined; });
+  // Focus that left a control still on the page was moved by the person. (An engine may also say so while it takes the control out,
+  // and WebKit does when the control turns itself off, as an answer being sent does: that one is still looked after.)
+  const out = (e: FocusEvent) => queueMicrotask(() => { if (last === e.target && last?.isConnected && doc.activeElement !== last && !last.matches(":disabled")) last = undefined; });
   // A press on the page moves on too: a control that had turned itself off never says that focus left it.
   const press = (e: Event) => { if (last && !last.contains(e.target as Node)) last = undefined; };
   const check = () => {
@@ -38,8 +41,10 @@ export function keepFocus(root: HTMLElement, next: (left: LeftRow) => HTMLElemen
     const gone = last;
     last = undefined;
     // Never from another part of Mini either: focus() in a frame takes the keyboard from the shell around it.
-    if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
-    next({ gone, row: row?.isConnected ? row : undefined, at })?.focus({ preventScroll: false });
+    if (doc.activeElement && doc.activeElement !== doc.body) return;
+    const place = () => next({ gone, row: row?.isConnected ? row : undefined, at })?.focus({ preventScroll: false });
+    if (doc.hasFocus()) place();
+    else if (o.whenBack) doc.defaultView?.addEventListener("focus", () => { if (!doc.activeElement || doc.activeElement === doc.body) place(); }, { once: true });
   };
   const seen = new MutationObserver(check);
   seen.observe(root, { childList: true, subtree: true });
