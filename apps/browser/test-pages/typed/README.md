@@ -6,7 +6,7 @@ Made-up pages, used by `src/core/typedPage.test.ts`, and to look at in a running
 python3 -m http.server 8084 --bind 127.0.0.1 --directory apps/browser/test-pages/typed
 ```
 
-Turn on Keep what you type in Settings › Labs, open `http://127.0.0.1:8084/comment.html` in the Browser, type a few lines and reload.
+Turn on Keep what you type in Settings › Advanced › Labs, open `http://127.0.0.1:8084/comment.html` in the Browser, type a few lines and reload.
 
 | Page | What it is for |
 |---|---|

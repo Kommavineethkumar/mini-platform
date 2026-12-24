@@ -76,7 +76,7 @@ export class ControllerMail {
     // Another workspace has other bots, and their addresses are on another portal (a team's, or Mini's own in a personal one).
     const moved = () => { this.h.port.recheck(); void this.sync(); if (this.h.state.mail) void this.load(); };
     on("context", moved);
-    // A grant the person allowed (or took back) in Settings › Apps.
+    // A grant the person allowed (or took back) in Library › Installed.
     on("apps.changed", moved);
     try { this.offs.push(this.h.mini.collab.onScope(moved)); } catch { /* no collab scope here */ }
     void this.sync();

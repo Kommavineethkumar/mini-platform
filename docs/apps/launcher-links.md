@@ -1,6 +1,6 @@
-# A web link in the launcher
+# A web link in the command bar
 
-Paste a link in the launcher, anywhere in Mini, and choose what to do with the page. The Browser does not have to be open, and it is not opened for you. Nothing starts from the paste: every row waits for Return.
+Paste a link in the command bar, anywhere in Mini, and choose what to do with the page. The Browser does not have to be open, and it is not opened for you. Nothing starts from the paste: every row waits for Return.
 
 ## What you see
 
@@ -22,7 +22,7 @@ A time is read as in "remind me …" (`ui/shell/src/state/quickAdd.ts`). Every d
 
 `browser.page.snooze.v1 {url, until, repeat?}` adds an ordinary snoozed tab that was never loaded, in the profile new tabs open in, and comes back by the same schedule as any other. A page that waits already takes the new time. `repeat` is the rule of any repeating snooze (`sdk/types/snoozeRepeat.ts`), `until` its first time; without it, a page that has a rule keeps it. `browser.page.snooze.undo.v1` takes it back, an earlier time and rule included, while it still waits for the time it was given, and only for the person.
 
-Watching is the Browser's page watcher ([page-watch.md](../design/page-watch.md)): `browser.watch.create.v1`. The launcher asks once before it starts, and says what Mini will do. Words of the person's own go to `browser.watch.plan.v1` first, which sets nothing up; when they need the AI service, the question says that the page's text goes there.
+Watching is the Browser's page watcher ([page-watch.md](../design/page-watch.md)): `browser.watch.create.v1`. The command bar asks once before it starts, and says what Mini will do. Words of the person's own go to `browser.watch.plan.v1` first, which sets nothing up; when they need the AI service, the question says that the page's text goes there.
 
 Getting one thing from a page is the Browser's too ([page-answers.md](../design/page-answers.md)): `browser.page.answer.v1`. The page is read once, out of sight and signed in nowhere, after one question or the form's own press. The answer is a notice with the page's own words in quotes and a way to open the page; it stays for a minute and is kept nowhere. When Mini cannot find it by itself, the notice offers the AI service, and only that press sends the page's text there.
 

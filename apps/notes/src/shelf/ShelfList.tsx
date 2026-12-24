@@ -14,7 +14,7 @@ type Kept = Extract<RailEntry, { kind: "kept" }>;
  * (D19); for any other app Notes repeats the app's word as the app's, since an app can call itself anything. */
 export function privateWords(appId: string, app: string): string {
   return appId === "dev.mini.agent"
-    ? `Kept in ${app}. Only you can read this; organization admins cannot.`
+    ? `Kept in ${app}. Only you can read this; organisation admins cannot.`
     : `Kept in ${app}, which says only you can see this.`;
 }
 

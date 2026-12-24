@@ -221,7 +221,7 @@ describe("asking", () => {
   it.each([
     [coded("not_found", "no model provider is set up yet"), "No model is set up yet, so nothing was sent.", false],
     [coded("capability_not_granted"), "Notes is not allowed to use your model, so nothing was sent.", false],
-    [coded("denied_by_rule", "Your organization doesn't allow openai models here."), "Your organization doesn't allow openai models here. Nothing was sent.", false],
+    [coded("denied_by_rule", "Your organisation doesn't allow openai models here."), "Your organisation doesn't allow openai models here. Nothing was sent.", false],
     [coded("upstream_error", "could not reach the openai provider `x`"), "Your model could not be reached.", false],
     [coded("upstream_error", "HTTP 500: {\"trace\":\"abc\"}"), "Your model could not answer.", true],
     [[{ type: "text", text: '{"found":"yes","parts":[{"te' }, { type: "done", stopReason: "max_tokens" }], "cut off before it was finished", true],

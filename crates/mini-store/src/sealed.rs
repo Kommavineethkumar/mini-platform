@@ -341,6 +341,17 @@ impl Store {
 
     /// Every sealed kv row of the app namespaces, unsealed: `(namespace, key, value, updated_at)`. For export.
     pub fn kv_dump(&self) -> MiniResult<Vec<(String, String, Value, i64)>> {
+        let mut out = Vec::new();
+        self.kv_dump_each(|ns, k, v, at| {
+            out.push((ns.to_string(), k.to_string(), v, at));
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// The same, one row at a time, so that what is made of a row can take the place of the row itself: a backup reads everything
+    /// once, and holding all of it as values beside the file would need several times its size.
+    pub fn kv_dump_each(&self, mut row: impl FnMut(&str, &str, Value, i64) -> MiniResult<()>) -> MiniResult<()> {
         let raw: Vec<(String, String, String, i64)> = {
             let conn = self.reader();
             let mut st = conn
@@ -351,14 +362,12 @@ impl Store {
                 .map_err(db_err)?;
             rows.collect::<Result<_, _>>().map_err(db_err)?
         };
-        let mut out = Vec::new();
         for (ns, k, v, at) in raw {
-            if !protect::kv_sealed(&ns) {
-                continue;
+            if protect::kv_sealed(&ns) {
+                row(&ns, &k, self.kv_value(&ns, &k, &v)?, at)?;
             }
-            out.push((ns.clone(), k.clone(), self.kv_value(&ns, &k, &v)?, at));
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Namespaces of apps whose name starts with `app:<app_id>:` that hold `key`.

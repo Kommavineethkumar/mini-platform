@@ -267,7 +267,7 @@ export interface RecipeReview {
   spare: ReviewUse[];
 }
 
-const MODE_WORD: Record<Mode, string> = { read: "Read", ask: "Ask", full: "Full" };
+const MODE_WORD: Record<Mode, string> = { read: "Look only", ask: "Make changes in Mini", full: "Run every step" };
 const tally = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 
 /** The fields of a step that were left out because they were the sender's own or a secret, so the person fills in theirs. */
@@ -298,7 +298,7 @@ export function reviewRecipe(recipe: Recipe, actions: readonly ReviewAction[]): 
     const side = sides.get(s.action);
     const notes: string[] = [];
     if (s.ask) notes.push("Asks you first, every run");
-    if (side && !mayRun(recipe.mode, side === "unknown" ? undefined : side)) notes.push(`A run skips it in ${MODE_WORD[recipe.mode]} mode`);
+    if (side && !mayRun(recipe.mode, side === "unknown" ? undefined : side)) notes.push(`A run skips it with “${MODE_WORD[recipe.mode]}”`);
     if (s.onFail) notes.push(s.onFail === "retry" ? (d === "none" ? "Set to try again if it fails" : "Set to try again if it fails, which only steps that just read can do") : "Set to carry on without it if it fails");
     if (s.each) notes.push(`Runs ${eachLong(s.each)}`);
     if (s.when) notes.push(`Runs ${whenWords(s.when, recipe.inputs)}`);

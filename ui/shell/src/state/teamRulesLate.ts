@@ -1,14 +1,17 @@
 // Rules for a task that is late, due soon or standing still (docs/design/team-rules.md). Nobody does anything when a day passes, so the Mini of whoever has the task
 // sees to it: as them, with their rights, soon after it opens and each hour. A task nobody has is left alone. One due day of one task is
 // seen to once by each rule, whoever has it by then, and so is one time it stands still.
+// A task nobody takes is the team's: the first Mini that is open then, of anybody who may change things there, sees to it, as for a day that comes.
 import type { AccountNode, CollabScope, OrgNode } from "@mini/types";
-import { dayTasks, daySince, labelFits, lastTouched, runId, runsOf, stillFrom, stillNow, stillTasks, type Day, type DueDay, type LateTask, type Rule, type StillTask, type TaskAt } from "@mini/types/teamRules";
+import { dayTasks, daySince, freeTasks, labelFits, lastTouched, runId, runsOf, stillFrom, stillNow, stillTasks, type Day, type DueDay, type LateTask, type Rule, type Standing, type StillTask, type TaskAt } from "@mini/types/teamRules";
 import { api } from "../api/client";
 import { readCoreRoom } from "./coreRooms";
 import { bare, TEAMBOARD_APP } from "./inboxLogic";
 import { teamOfRow } from "./itemDiscussions";
+import { placePath } from "./starters";
 import { contexts } from "./store";
 import { readTask, rulesFor, runRule } from "./teamRulesRun";
+import { places } from "./teamRulesTime";
 
 /** Whoever comes back to many late tasks has them seen to over a few hours. */
 const AT_ONCE = 10;
@@ -27,11 +30,23 @@ export async function lookForLate(): Promise<void> {
   } finally { looking = false; }
 }
 
+/** See to the tasks nobody takes, in every place this person may change things in. */
+export async function lookForFree(): Promise<void> {
+  const more = { left: AT_ONCE };
+  for (const s of places()) if (more.left > 0) await freeIn(s, more).catch(() => undefined);
+}
+
 async function inOrg(a: AccountNode, o: OrgNode, more: { left: number }): Promise<void> {
   const raw = await api.portal<unknown>(a.id, "GET", `orgs/${encodeURIComponent(bare(o.id))}/tasks?assignee=${encodeURIComponent(`user:${a.user.id}`)}`);
   // What is late comes first.
   for (const day of ["late", "soon"] as const) await eachPlace(day, dayTasks(day, raw, Date.now()), a, o, more, (scope, rules, tasks) => inPlace(day, scope, rules, tasks, a.user.id, more));
-  await eachPlace("still", stillTasks(raw, Date.now()), a, o, more, (scope, rules, tasks) => standing(scope, rules, tasks, a.user.id, more));
+  await eachPlace("still", stillTasks(raw, Date.now()), a, o, more, (scope, rules, tasks) => standing("still", scope, rules, tasks, a.user.id, more));
+}
+async function freeIn(scope: CollabScope, more: { left: number }): Promise<void> {
+  const rules = (await rulesFor(scope)).filter((r) => r.when.on === "free");
+  if (!rules.length || !scope.workspaceId) return;
+  const tasks = freeTasks(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`), { workspace: scope.workspaceId, project: scope.projectId ?? null }, Date.now());
+  if (tasks.length) await standing("free", scope, rules, tasks, null, more);
 }
 async function eachPlace<T extends TaskAt>(day: Day, all: T[], a: AccountNode, o: OrgNode, more: { left: number }, see: (scope: CollabScope, rules: Rule[], tasks: T[]) => Promise<void>): Promise<void> {
   const places = new Map<string, T[]>();
@@ -60,20 +75,23 @@ async function inPlace(day: DueDay, scope: CollabScope, rules: Rule[], tasks: La
 const words = new Map<string, number>();
 /** Whoever has many old tasks has them read over a few hours. */
 const READ_AT_ONCE = 30;
-async function standing(scope: CollabScope, rules: Rule[], tasks: StillTask[], me: string, more: { left: number }): Promise<void> {
+/** `me`: who has them, or null for tasks nobody has. */
+async function standing(on: Standing, scope: CollabScope, rules: Rule[], tasks: StillTask[], me: string | null, more: { left: number }): Promise<void> {
   const runs = runsOf((await readCoreRoom(scope, "ruleruns"))?.entries ?? []), seen = new Set(runs.map((r) => r.id)), t0 = Date.now();
   let reads = 0;
+  const waits = (r: Rule, column: string): number | null => (r.when.on === on && "days" in r.when && r.when.column.id === column ? r.when.days : null);
   for (const t of tasks) {
-    const changed = lastTouched(t.at, runs, t.id), key = `${t.id} ${t.at} ${t.comments}`, what = (last: number) => `still\u0000${t.id}\u0000${last}`;
+    const changed = lastTouched(t.at, runs, t.id), key = `${t.id} ${t.at} ${t.comments}`, what = (last: number) => `${on}\u0000${t.id}\u0000${last}`;
     // Which rules it is time for, when this is the last that happened to it. A rule is for what comes to stand still after it was set, or switched on.
-    const due = (last: number) => rules.flatMap((r) => (r.when.on === "still" && r.when.column.id === t.column && stillNow(last, r.when.days, t0) && r.at <= stillFrom(last, r.when.days) && !seen.has(runId(r.id, what(last))) ? [r] : []));
+    const due = (last: number) => rules.filter((r) => { const days = waits(r, t.column); return days !== null && stillNow(last, days, t0) && r.at <= stillFrom(last, days) && !seen.has(runId(r.id, what(last))); });
     const known = t.comments ? words.get(key) : 0;
-    if (more.left <= 0 || (known !== undefined ? !due(Math.max(changed, known)).length : reads >= READ_AT_ONCE || !rules.some((r) => r.when.on === "still" && r.when.column.id === t.column && stillFrom(changed, r.when.days) <= t0))) continue;
+    if (more.left <= 0 || (known !== undefined ? !due(Math.max(changed, known)).length : reads >= READ_AT_ONCE || !rules.some((r) => { const days = waits(r, t.column); return days !== null && stillFrom(changed, days) <= t0; }))) continue;
     reads++;
     const now = await readTask(scope.account ?? "", t.id);
-    if (!now || now.done || now.updatedAt !== t.at || now.column !== t.column || now.assignee !== me) continue;
-    words.set(key, now.said);
-    const last = Math.max(changed, now.said), about = { item: { app: TEAMBOARD_APP, key: now.id, title: now.title }, words: now.title, now, day: "still" as const, since: last };
-    for (const r of due(last)) if (more.left > 0 && now.column === t.column && labelFits(r.when, now.labels) && (await runRule(scope, r, what(last), about, true))) more.left--;
+    if (!now || now.done || now.updatedAt !== t.at || now.column !== t.column || now.assignee !== me || now.bot || now.words) continue;
+    // "Who can take this?" does not take it, so for a task nobody has, words do not count.
+    if (me) words.set(key, now.said);
+    const last = Math.max(changed, me ? now.said : 0), about = { item: { app: TEAMBOARD_APP, key: now.id, title: now.title }, words: now.title, now, day: on, since: last };
+    for (const r of due(last)) if (more.left > 0 && now.column === t.column && now.assignee === me && labelFits(r.when, now.labels) && (await runRule(scope, r, what(last), about, true))) more.left--;
   }
 }

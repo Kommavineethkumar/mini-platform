@@ -691,7 +691,7 @@ export function App() {
     reviewComments: async (ask: { from?: unknown; limit?: unknown; open?: unknown }) => {
       const { commentsForAgent, nothingForAgent } = await import("./tasks/model");
       const at = agentReview.current?.();
-      return at ? commentsForAgent(at.view, at.revision, at.me, at.known, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Labs. Reader lists the comments of a review the person has open.");
+      return at ? commentsForAgent(at.view, at.revision, at.me, at.known, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Advanced › Labs. Reader lists the comments of a review the person has open.");
     },
   });
   /** What an agent may read of the review in front: only what the panel shows (tasks/). Null when that is nothing. */

@@ -79,7 +79,7 @@ function parts(url: string): { scheme: string; host: string } | null {
 export function blockedBy(url: string, who: { agent?: boolean }, p: BrowserPolicy): Blocked | null {
   const u = parts(url);
   if (!u || (u.scheme !== "http" && u.scheme !== "https")) return null;
-  const org = "Your organization";
+  const org = "Your organisation";
   if (p.blockedDomains.length && listed(p.blockedDomains, u.host, true)) {
     return { why: "blocked_domain", host: u.host, url, title: `${u.host} is blocked`, text: `${org} doesn't allow this site in the Browser.` };
   }

@@ -493,7 +493,7 @@ pub fn evaluate_call(
         MiniError::new(
             ErrorCode::DeniedByRule,
             if r.source.starts_with("org:") {
-                format!("Your organization's policy blocks {id}.")
+                format!("Your organisation's policy blocks {id}.")
             } else {
                 format!("A rule blocks {id}.")
             },
@@ -972,7 +972,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
         return Err(MiniError::new(ErrorCode::Conflict, format!("This request is already {:?}.", r.status).to_lowercase()));
     }
     if r.routed_to != by {
-        let message = if by == "user" { "An admin of your organization decides this request." } else { "This request is assigned to a different approver." };
+        let message = if by == "user" { "An admin of your organisation decides this request." } else { "This request is assigned to a different approver." };
         return Err(MiniError::forbidden(message).with_detail(json!({ "routedTo": r.routed_to })));
     }
     // A surface that says it showed swaps must show the count the request has now: one that showed a swap the person then
@@ -1114,14 +1114,15 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
         }
     }
     state.emit(Event::new("request.decided", json!({ "request": r })));
+    let ends_at = lasting.as_ref().filter(|_| decision == Decision::AllowAlways).and_then(|l| l.ms).map(|ms| now + ms);
     state.log(
         &Actor::User,
         r.app_id.as_deref(),
         "request.decided",
         r.action.as_deref().or(r.capability.as_deref()),
-        format!("{}: {}", decision_label(decision), r.summary),
+        format!("{}: {}", decision_label(decision, ends_at.is_some()), r.summary),
         if decision == Decision::Deny { "denied" } else { "ok" },
-        json!({ "request": r.id, "decision": decision, "actor": r.actor, "by": by }),
+        json!({ "request": r.id, "decision": decision, "actor": r.actor, "by": by, "endsAt": ends_at }),
         r.task.as_deref(),
         None,
     );
@@ -1269,15 +1270,17 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
     Ok(Some(Lasting { ms: Some(ms), place, kind, risk: crate::card::of(r).map_or(risk, |c| c.risk.max(risk)) }))
 }
 
-fn decision_label(d: Decision) -> &'static str {
+/// `ends`: the lasting yes has an end, as every one but a network address or a saved key has.
+fn decision_label(d: Decision, ends: bool) -> &'static str {
     match d {
         Decision::AllowOnce => "Allowed once",
         Decision::AllowTask => "Allowed for this task",
         Decision::AllowTaskSite => "Allowed for this task on this site",
         Decision::AllowTaskWhere => "Allowed for this task at this place",
+        Decision::AllowAlways if ends => "Allowed for a while",
         Decision::AllowAlways => "Always allowed",
         Decision::Answer => "Answered",
-        Decision::Deny => "Denied",
+        Decision::Deny => "Not allowed",
     }
 }
 
@@ -2114,7 +2117,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 RiskDecision::Blocked => {
                     if !matches!(verdict, Verdict::Deny(_)) {
                         verdict = Verdict::Deny(
-                            MiniError::new(ErrorCode::DeniedByRule, format!("Your organization's policy blocks {}.", def.id))
+                            MiniError::new(ErrorCode::DeniedByRule, format!("Your organisation's policy blocks {}.", def.id))
                                 .with_detail(json!({ "policy": "agent.highRisk", "rule": hit.rule })),
                         );
                     }
@@ -2151,7 +2154,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             RiskDecision::Blocked => {
                 if !matches!(verdict, Verdict::Deny(_)) {
                     verdict = Verdict::Deny(
-                        MiniError::new(ErrorCode::DeniedByRule, "Your organization's policy doesn't let the agent send text from a web page.")
+                        MiniError::new(ErrorCode::DeniedByRule, "Your organisation's policy doesn't let the agent send text from a web page.")
                             .with_detail(json!({ "policy": "agent.stain" })),
                     );
                 }
@@ -2178,7 +2181,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                         verdict = Verdict::Deny(
                             MiniError::new(
                                 ErrorCode::DeniedByRule,
-                                format!("Your organization's policy only lets the agent work on certain sites, and {site} is not one of them."),
+                                format!("Your organisation's policy only lets the agent work on certain sites, and {site} is not one of them."),
                             )
                             .with_detail(json!({ "policy": "agent.domains", "site": site })),
                         );

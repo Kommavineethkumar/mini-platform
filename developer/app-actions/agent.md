@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking before anything external or destructive. Its id is `dev.mini.agent`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking first before it sends anything out or deletes. Its id is `dev.mini.agent`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
@@ -1504,9 +1504,9 @@ const out = await ctx.invoke("agent.memory.remember.v1", { text: "Call the plumb
 | `replaces` | string | The id or exact text of an item this corrects or updates. |
 | `detail` | string | For an episode: what came of it. At most 400 characters. |
 | `importance` | integer | 1 to 5. |
-| `aboutMe` | boolean | It is about the person, not about this organization's work. Asks the person to confirm before it goes person-wide from an organization's workspace. |
+| `aboutMe` | boolean | It is about the person, not about this organisation's work. Asks the person to confirm before it goes person-wide from an organisation's workspace. |
 | `aliases` | list of strings | Other words someone might search this by later that are not in the text, such as "pasta" for a note about carbonara. Up to 8 short words or phrases. At most 8. |
-| `about` | object | The person, organization or decision this item is about, so items about the same one are kept together. |
+| `about` | object | The person, organisation or decision this item is about, so items about the same one are kept together. |
 | `about.kind` | "person", "org", "decision" |  |
 | `about.name` | string | At most 80 characters. |
 
