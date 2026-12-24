@@ -1,9 +1,10 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { collabScopeKey } from "@mini/types";
-import { type Context, type Draft, type Health, personal, readiness, type Signoff } from "./core";
+import { type Context, type Health, personal, readiness, type Signoff } from "./core";
 import { board, guardedInvoke, makeDraft, milestones, post, signs, updates, type Client } from "./service";
 import { approveRun, listCheckIds, listChecks, loadCheck, loadRuns, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
 import type { CheckFilters } from "./projectcheck";
+import type { SinceDraft } from "./sinceLast";
 import { asSignoffs, checklistOf, linePrefix, ROOM, signProblem, type SignEntry, type SignValue } from "./signoffs";
 import { type CheckinWidget, type Release, type Weekly, checkIsHere, checkinWidget } from "./widget";
 export function clientFor(ctx: WorkerCtx): Client {
@@ -56,7 +57,7 @@ type Actions = {
   "checkin.check.approve.v1": { input: { checkId: string; period: string; reviewedScopeHash?: string }; output: unknown };
   "checkin.check.list.v1": { input: Record<string, never>; output: unknown };
   "checkin.check.remove.v1": { input: { checkId: string }; output: unknown };
-  "checkin.draft.v1": { input: Record<string, never>; output: Draft };
+  "checkin.draft.v1": { input: Record<string, never>; output: SinceDraft };
   "checkin.post.v1": { input: { done?: string; next?: string; blockers?: string; health: Health }; output: { update: unknown } };
   "checkin.widget.latest.v1": { input: Record<string, never>; output: CheckinWidget };
 };

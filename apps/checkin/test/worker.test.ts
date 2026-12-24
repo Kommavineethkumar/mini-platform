@@ -22,13 +22,19 @@ function context(store = new Map<string, unknown>()) {
       }
       throw Error(op);
     },
-    async invoke(action, input) { calls.push({ action, input }); return { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Finished", column: "Done", columnId: "done" }] } as any; },
+    async invoke(action, input) { calls.push({ action, input }); return { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Finished", column: "Done", columnId: "done", updatedAt: Date.now() }] } as any; },
   };
   return { ctx, store, calls, attempts };
 }
 describe("worker actions", () => {
   it("implements the declared actions", () => expect(Object.keys(worker).sort()).toEqual(manifest.actions.map(a => a.id).sort()));
-  it("drafts from the current user's board", async () => { const { ctx, calls } = context(); expect(await worker["checkin.draft.v1"]({}, ctx)).toMatchObject({ done: "- Finished", suggestedHealth: "on_track" }); expect(calls).toEqual([{ action: "teamboard.tasks.list.v1", input: { assignee: "me" } }]); });
+  it("drafts from the current user's board", async () => { const { ctx, calls } = context(); expect(await worker["checkin.draft.v1"]({}, ctx)).toMatchObject({ done: "- Finished", suggestedHealth: "on_track" }); expect(calls).toEqual([{ action: "teamboard.tasks.list.v1", input: { limit: 500 } }, { action: "teamboard.today.list.v1", input: {} }]); });
+  it("drafts only what is new since the person's own last check-in, and says what it went by", async () => {
+    const { ctx, store } = context();
+    const at = Date.now() - 1000;
+    store.set("checkin:local:local%3Aone::updates", [{ id: "u", health: "on_track", body: "## Completed\n- finished.\n\n## Up next\nNone\n\n## Blockers\nNone", createdAt: at, author: { name: "You" } }]);
+    expect(await worker["checkin.draft.v1"]({}, ctx)).toEqual({ done: "", next: "", blockers: "", suggestedHealth: "on_track", since: at, from: "since your check-in today", summary: "Since your check-in today: nothing finished, under way or blocked", more: [] });
+  });
   it("keeps both worker posts when both read the same missing history before writing", async () => {
     const a = context(), b = context(a.store);
     const submit = (ctx: WorkerCtx, done: string) => worker["checkin.post.v1"]({ done, health: "on_track" }, ctx);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ScheduleEvent } from "../src/model";
-import { STEP_MS, UNDO_KEPT, UNDO_KEY_MS, UndoStack, backSaid, deletedSaid, movedSaid, takeBack, type UndoRoom, type Undoable } from "../src/undo";
+import { STEP_MS, UNDO_KEPT, UNDO_KEY_MS, UndoStack, backSaid, deletedSaid, movedSaid, blocksBackSaid, leftSaid, takeBack, takeBackAll, type UndoRoom, type Undoable } from "../src/undo";
 
 const at = (hour: number, minute = 0, day = 5) => new Date(2024, 1, day, hour, minute).getTime();
 const host = { id: "u1", name: "Rico" };
@@ -72,6 +72,42 @@ describe("taking a change back", () => {
     const room = fakeRoom();
     room.update.mockResolvedValue({ seq: 0, pending: true });
     expect((await takeBack(change(room, { after: undefined }))).result).toBe("queued");
+  });
+});
+
+describe("several blocks one press changed", () => {
+  it("are taken back together: what was added goes, what was dropped or moved is as it was", async () => {
+    const room = fakeRoom({ added: { seq: 3, value: ev() }, moved: { seq: 4, value: ev({ start: at(12), end: at(13) }) } });
+    const it = change(room, { id: "added", value: null, before: 0, after: 3, also: [change(room, { id: "moved", after: 4 }), change(room, { id: "dropped", after: undefined })] });
+    const r = await takeBackAll(it);
+    expect(r).toMatchObject({ queued: 0, changed: 0 });
+    expect(r.done.map((d) => d.it.id)).toEqual(["added", "moved", "dropped"]);
+    expect(Object.keys(room.rows).sort()).toEqual(["dropped", "moved"]);
+    expect(room.rows.moved?.value.start).toBe(at(10));
+  });
+
+  it("leaves what changed since, and keeps what the room refused for another try", async () => {
+    const room = fakeRoom({ a: { seq: 9, value: ev() }, b: { seq: 3, value: ev() }, c: { seq: 4, value: ev() } });
+    room.update.mockRejectedValueOnce(new Error("The disk is full."));
+    const it = change(room, { id: "a", also: [change(room, { id: "b", after: 3 }), change(room, { id: "c", after: 4 })] });
+    const r = await takeBackAll(it);
+    expect(r).toMatchObject({ done: [], changed: 1, error: new Error("The disk is full.") });
+    expect([r.rest?.id, ...(r.rest?.also ?? []).map((x) => x.id)]).toEqual(["b", "c"]);
+    expect((await takeBackAll(r.rest ?? it)).done).toHaveLength(2);
+  });
+
+  it("a single change that was refused stays a single one", async () => {
+    const room = fakeRoom({ a: { seq: 2, value: ev() } });
+    room.update.mockRejectedValueOnce(new Error("no"));
+    const it = change(room);
+    expect((await takeBackAll(it)).rest).toBe(it);
+  });
+
+  it("are said in words", () => {
+    expect([blocksBackSaid(1), blocksBackSaid(3)]).toEqual(["Undone for 1 block", "Undone for 3 blocks"]);
+    expect(leftSaid(1, 1)).toBe("That event has changed since, so it was left as it is.");
+    expect(leftSaid(1, 3)).toBe("1 of 3 blocks changed since, so it was left as it is.");
+    expect(leftSaid(2, 3)).toBe("2 of 3 blocks changed since, so they were left as they are.");
   });
 });
 

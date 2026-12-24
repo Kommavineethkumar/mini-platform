@@ -669,8 +669,12 @@ h1, h2, h3, p { margin: 0; }
 .change-body p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
 .change-ask { margin-top: var(--sp-3); padding: var(--sp-25); border-radius: var(--c-group-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair)); }
 .change-ask p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.change-ask p + p { margin-top: var(--sp-15); }
+/* On a login whose new password waits in a note of its own (KeptNote). */
+.kept-note { margin: 0 0 var(--sp-3); overflow-wrap: anywhere; }
+.change-card { overflow-wrap: anywhere; }
 .change-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
-.change-body .secret-box + p { margin-top: var(--sp-15); }
+.change-body :is(.secret-box, .change-actions) + p { margin-top: var(--sp-15); }
 .change-link { border: 0; padding: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 /* The card is narrow, so the generator is part of it rather than a card in a card, and its buttons go under the password. */
 .change-card .studio { padding: 0; margin-top: var(--sp-2); background: none; box-shadow: none; }
