@@ -19,6 +19,9 @@ const labNames = () => (names ??= LABS.map((lab) => {
   return { lab, name, starts: ` ${name} ${labWords(lab.id)}`.split(/[^\p{L}\p{N}]+/u) };
 }));
 
+/** What the switch for all of Labs is found by; one of `NAMES_LABS` has to be among the words typed, or "all" and "turn on" would find it. */
+const ALL_WORDS = ["all", "labs", "features", "turn", "on", "enable", "every", "experiments", "experimental"], NAMES_LABS = ["labs", "experiment"];
+
 export function labPaletteItems(query: string): PaletteItem[] {
   const q = query.trim().toLowerCase();
   if (q.length < 3) return [];
@@ -27,14 +30,17 @@ export function labPaletteItems(query: string): PaletteItem[] {
     data: { route: "settings/labs", row: labSetId(s.id) },
   }));
   const words = q.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const everything = words.length > 1 && words.every((w) => ALL_WORDS.some((s) => s.startsWith(w))) && words.some((w) => NAMES_LABS.some((s) => w.startsWith(s.slice(0, 3))));
+  const all: PaletteItem[] = everything ? [{ id: "lab:all", kind: "setting", title: "Labs · All Labs features", sub: "Turn on every Labs feature at once", keywords: [query.trim()], icon: "wand", data: { route: "settings/labs", row: "labs-all" } }] : [];
   const here = boot.value.state === "ready" || apps.value.length ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
   const hits = labNames().flatMap(({ lab, name, starts }) => {
     // Every typed word starts a word of the name or of its other names: a match in the middle of a word is noise in the bar.
     if (!words.every((w) => starts.some((s) => s.startsWith(w))) || labNeeds(lab, here)) return [];
     return [{ lab, at: name.startsWith(q) ? 0 : name.includes(q) ? 1 : 2 }];
   });
-  return [...sets, ...hits.sort((a, b) => a.at - b.at).map(({ lab }): PaletteItem => ({
+  const first = [...all, ...sets].slice(0, LAB_ROWS_MAX);
+  return [...first, ...hits.sort((a, b) => a.at - b.at).slice(0, LAB_ROWS_MAX - first.length).map(({ lab }): PaletteItem => ({
     id: `lab:${lab.id}`, kind: "setting", title: `Labs · ${lab.name}`, sub: labShort(lab), keywords: [query.trim()], icon: "wand",
     data: { route: "settings/labs", row: labRowId(lab.id) },
-  }))].slice(0, LAB_ROWS_MAX);
+  }))];
 }

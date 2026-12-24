@@ -40,9 +40,22 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   One to three short sentences, about 220 characters, 320 when it needs them (`labs.ui.test.ts`). A word worth finding that no longer fits
   goes in `ui/shell/src/state/labMoreWords.ts`.
 
+## The switch for all of Labs
+
+* **All Labs features** is the first thing on the page (`pages/settings/LabsAll.tsx`, `state/labsAll.ts`). One press turns on every lab
+  whose app is here, and one Undo takes it back.
+* It leaves out the labs in `ui/shell/src/state/labAsks.ts`: the ones where turning the switch on already starts a record of what the
+  person does, shows or sends something to others, or lets an agent, an app, a phone or Mini itself do more, with no further press. They are listed
+  right under it, each with its own switch. **When you add a lab that does one of these by itself, add its id there.** A lab that waits
+  for a press, or asks each time, does not belong there. `labsAll.ui.test.ts` catches the usual words, but not every wording.
+* `labs.all` remembers which labs the switch turned on. Turning it off turns off those that are still on, so what a person had on stays on.
+  With nothing remembered (each one was turned on by hand) it goes back to how Mini came.
+* A lab that comes with a later Mini starts off, also while the switch is on: the row then offers "Turn on the other 3".
+* A lab whose app is too old for it is listed first under the switch, with the update on its row.
+
 ## How the page works
 
-* It opens with three things: **Find a switch**, three labs to try first, and a **Turned on** card with every switch that is on, the
+* It opens with the switch for all of Labs, then three things: **Find a switch**, three labs to try first, and a **Turned on** card with every switch that is on, the
   ones the person turned on first. One turned off there stays in sight for that visit.
 * Everything else waits in one fold, **All experiments**. Inside is a list of groups, all closed: the parts of Mini, then the mini
   apps by name. Each says how many of its switches are on. A link or a search pick for a group or a switch opens the fold. Apps that are not installed, or are turned off, wait together under one more fold at the end.

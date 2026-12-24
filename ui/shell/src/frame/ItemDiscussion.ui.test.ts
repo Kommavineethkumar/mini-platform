@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
+import { OFF_ID } from "@mini/types/discussionTidy";
 import { api } from "../api/client";
 import { politeText } from "../state/announce";
 import { sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedSaid, sharedViews } from "../state/sharedItems";
@@ -187,6 +188,24 @@ describe("looking", () => {
     expect(portal.convs).toHaveLength(0);
     expect(portal.room.size).toBe(0);
     expect(portal.log.filter((l) => l.startsWith("POST"))).toEqual([]);
+  });
+
+  it("finds what was said when its settled line has left the index, puts nothing back by looking, and does with a comment", async () => {
+    const c = talk("launch", ["First", "Second"]), id = discussionEntryId(CANVAS, "launch");
+    portal.room.delete(id); portal.room.set(OFF_ID, { value: { v: 1, items: [[id, 2]] }, seq: ++portal.head });
+    await show(); await open();
+    expect(said()).toEqual(["First", "Second"]);
+    expect(portal.room.has(id)).toBe(false);
+    await type(box(), "Again"); await press(box(), "Enter");
+    expect(c.messages.map((m) => m.body)).toEqual(["First", "Second", "Again"]);
+    expect(portal.room.get(id)?.value).toMatchObject({ title: "Launch plan", conversation: c.id, lastSeq: 3 });
+  });
+
+  it("puts the line back by looking when something was said after it left", async () => {
+    talk("launch", ["First", "Second", "Third"]); const id = discussionEntryId(CANVAS, "launch");
+    portal.room.delete(id); portal.room.set(OFF_ID, { value: { v: 1, items: [[id, 2]] }, seq: ++portal.head });
+    await show(); await open();
+    expect(portal.room.get(id)?.value).toMatchObject({ lastSeq: 3 });
   });
 
   it("shows what was said, by whom, marks it read, and clears the unread count", async () => {
@@ -1169,6 +1188,17 @@ describe("who may only look", () => {
     expect(sheet().querySelector('textarea[aria-label="Comment"]')).toBeNull();
     for (const b of ["Resolve", "Hand to a teammate…"]) expect(button(b, sheet()), b).toBeUndefined();
     expect(discussionPaletteCommands().map((r) => r.name)).toEqual([DISCUSS, COPY_LINK]);
+  });
+
+  it("is told that there is a discussion, also when its settled line has left the index", async () => {
+    portal.viewer = true;
+    talk("launch", ["Hi"]); const id = discussionEntryId(CANVAS, "launch");
+    portal.room.delete(id); portal.room.set(OFF_ID, { value: { v: 1, items: [[id, 1]] }, seq: ++portal.head });
+    await show("viewer");
+    expect(sharedInfoOf(view())).toEqual({ available: true, comments: 0, unread: 0, resolved: false });
+    await open();
+    expect(sheet().textContent).toContain("You are not in this discussion yet");
+    expect(portal.log.filter((l) => l.startsWith("POST"))).toEqual([]);
   });
 });
 
