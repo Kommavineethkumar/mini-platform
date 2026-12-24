@@ -160,3 +160,68 @@ describe("calculate: bases, time zones and dates", () => {
     expect(at("today")).toBeNull();
   });
 });
+
+describe("calculate: questions about days", () => {
+  const now = new Date("2026-03-10T15:30:00Z");
+  const at = (q: string, locale = "en-US", zone = "America/New_York") => calculate(q, { now, zone, locale });
+
+  it("counts days and weeks to and from a day", () => {
+    expect(at("days until 3 April")).toMatchObject({ value: 24, display: "24 days", copy: "24", detail: "until Fri, Apr 3, 2026" });
+    expect(at("how many days since 12 May 2025")).toMatchObject({ value: 302, display: "302 days", detail: "since Mon, May 12, 2025" });
+    expect(at("how long until christmas?")).toMatchObject({ value: 290 });
+    expect(at("how many days are there until 11 march")?.display).toBe("1 day");
+    expect(at("weeks until 1 june")).toMatchObject({ display: "11 weeks, 6 days", copy: "11 weeks, 6 days" });
+    expect(at("weeks since 3 march")?.display).toBe("1 week");
+  });
+  it("counts the days between two days", () => {
+    expect(at("days between 1 June and 15 August")).toMatchObject({ value: 75, display: "75 days", copy: "75", detail: "Mon, Jun 1, 2026 to Sat, Aug 15, 2026" });
+    expect(at("how many days are there between 20 december and 5 january")).toMatchObject({ value: 16, detail: "Sun, Dec 20, 2026 to Tue, Jan 5, 2027" });
+    expect(at("days from 1 feb 2028 to 1 mar")?.value).toBe(29);
+    expect(at("days between 1 feb and 1 mar 2027")?.value).toBe(28);
+    expect(at("days between today and 3 april")?.value).toBe(24);
+    expect(at("days between 5 may 2026 and 1 may 2026")?.value).toBe(4);
+    expect(at("weeks between 1 june and 15 august")?.display).toBe("10 weeks, 5 days");
+  });
+  it("finds a day some time away from another", () => {
+    expect(at("3 weeks from today")).toMatchObject({ display: "Tue, Mar 31, 2026", copy: "2026-03-31", detail: "2026-03-31 · in 21 days" });
+    expect(at("a month after 31 january 2028")?.copy).toBe("2028-02-29");
+    expect(at("1 year from 29 feb 2028")?.copy).toBe("2029-02-28");
+    expect(at("10 days before 3 march 2027")?.copy).toBe("2027-02-21");
+  });
+  it("says which day of the week a day is", () => {
+    expect(at("what day is 25 December")).toMatchObject({ display: "Friday, December 25, 2026", copy: "Friday, December 25, 2026", detail: "in 290 days" });
+    expect(at("what day was 12 May 2025?")?.display).toBe("Monday, May 12, 2025");
+    expect(at("what day was 1 june")?.display).toBe("Sunday, June 1, 2025");
+    expect(at("which day does christmas fall on")?.display).toBe("Friday, December 25, 2026");
+    expect(at("what date is 3 weeks from today")?.display).toBe("Tuesday, March 31, 2026");
+    expect(at("what day was it 3 weeks ago")?.display).toBe("Tuesday, February 17, 2026");
+    expect(at("what date will it be in 100 days")?.display).toBe("Thursday, June 18, 2026");
+  });
+  it("writes a day the way the person does", () => {
+    expect(at("3 weeks from today", "en-GB")?.display).toBe("Tue, 31 Mar 2026");
+    expect(at("what day is 25 december", "de-DE")?.display).toBe("Freitag, 25. Dezember 2026");
+  });
+  it("reads a date in numbers in the person's own order, and says how it was read", () => {
+    expect(at("days until 03/04", "en-US")).toMatchObject({ detail: "until Thu, Mar 4, 2027" });
+    expect(at("days until 03/04", "en-GB")).toMatchObject({ value: 24, detail: "until Fri, 3 Apr 2026" });
+    expect(at("days until 25/12", "en-US")?.detail).toBe("until Fri, Dec 25, 2026");
+    expect(at("days since 1.2.2026", "de-DE")?.value).toBe(37);
+    for (const q of ["days until 3.4", "days until 3-4", "days until 13/13", "days until 0/4", "days until 03/04/26", "days until 31/2"]) expect(at(q), q).toBeNull();
+  });
+  it("counts whole days across a clock change, near midnight and in any zone", () => {
+    // New York loses an hour on 8 March 2026 and gains one on 1 November.
+    const late = (q: string, iso: string, zone: string) => calculate(q, { now: new Date(iso), zone, locale: "en-US" });
+    expect(late("days until 9 march", "2026-03-08T04:59:00Z", "America/New_York")?.value).toBe(2);
+    expect(late("days until 9 march", "2026-03-08T05:01:00Z", "America/New_York")?.value).toBe(1);
+    expect(late("days until 2 november", "2026-11-01T03:59:00Z", "America/New_York")?.value).toBe(2);
+    expect(late("2 days from today", "2026-03-07T23:30:00Z", "America/New_York")?.copy).toBe("2026-03-09");
+    expect(late("days until 9 march", "2026-03-07T19:00:00Z", "Asia/Kolkata")?.value).toBe(1);
+  });
+  it("leaves words that only look like a date question to the search", () => {
+    for (const q of [
+      "days", "days until", "days until launch", "days since the launch", "days between meetings", "days between 1 june and launch", "days between 30 february and 1 march",
+      "3 weeks", "3 weeks ago", "in 3 weeks", "3 weeks from", "3 weeks from launch", "3 bugs from today", "3 notes before 1 june", "what day", "what day is the launch",
+      "what day is 31 june", "what day is 25", "how long", "how long until lunch", "how many days", "weeks", "a week after the party", "notes from today", "25 december", "days until 3 march plan", "week from hell",
+    ]) expect(at(q), q).toBeNull();
+  });
+});

@@ -2,8 +2,10 @@
 // Math: + - * / × ÷ ^ ** mod, parentheses, percentages ("15%", "20% of 150", "1420 + 18%"), a few functions and
 // constants. Units: "5 km to mi", "10kg in lb", "72 f to c", "512 mb to gib", "90 min to h"; a bare "5 km" converts
 // to the usual counterpart. Number bases: "0xff", "0b101010", "255 in hex", "0xff to dec". Time zones (Intl only):
-// "3pm pst in ist", "14:30 utc to tokyo", "now in london". Dates: "today + 45d", "days until dec 25".
-import { canonicalZone, resolveZone, titleCase, type Zone } from "@mini/types/zones";
+// "3pm pst in ist", "14:30 utc to tokyo", "now in london". Dates: "today + 45d", "days until dec 25",
+// "days between 1 June and 15 August", "3 weeks from today", "what day is 25 December".
+import { canonicalZone, resolveZone, type Zone } from "@mini/types/zones";
+import { dateOrder } from "./quickAdd";
 
 export interface CalcResult {
   kind: "math" | "unit" | "base" | "tz" | "date";
@@ -304,7 +306,6 @@ function parseTz(s: string, now: Date, local: string): CalcResult | null {
 
 const DAY_MS = 86_400_000;
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const NAMED_DAYS: Record<string, [number, number]> = { christmas: [11, 25], "christmas day": [11, 25], "new year": [0, 1], "new years": [0, 1], "new year's": [0, 1], "new year's day": [0, 1], halloween: [9, 31] };
 const DATE_UNITS: Record<string, "d" | "w" | "mo" | "y"> = { d: "d", day: "d", days: "d", w: "w", wk: "w", wks: "w", week: "w", weeks: "w", mo: "mo", mos: "mo", month: "mo", months: "mo", y: "y", yr: "y", yrs: "y", year: "y", years: "y" };
 
@@ -314,7 +315,8 @@ function day(y: number, m: number, d: number): Date | null {
   return t.getUTCFullYear() === y && t.getUTCMonth() === m && t.getUTCDate() === d ? t : null;
 }
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
-export const formatDay = (d: Date) => `${WEEKDAYS[d.getUTCDay()]}, ${titleCase(MONTHS[d.getUTCMonth()]!.slice(0, 3))} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+/** A day in the person's own date format, always with its month in words and its year, so what was read can be checked. */
+export const formatDay = (d: Date, locale?: string, long = false) => d.toLocaleDateString(locale, { timeZone: "UTC", weekday: long ? "long" : "short", day: "numeric", month: long ? "long" : "short", year: "numeric" });
 const plural = (n: number, w: string) => `${formatNumber(Math.abs(n))} ${w}${Math.abs(n) === 1 ? "" : "s"}`;
 const relative = (n: number) => (n === 0 ? "today" : n > 0 ? `in ${plural(n, "day")}` : `${plural(n, "day")} ago`);
 
@@ -329,8 +331,18 @@ function monthIndex(word: string): number {
   return w.length < 3 ? -1 : MONTHS.findIndex((m) => m === w || (w.length <= 4 && m.startsWith(w)));
 }
 
-/** A day a person names: "2027-01-01", "dec 25", "25 december 2027", "christmas". Without a year: the next one (or the last, looking back). */
-function parseDay(text: string, today: Date, back: boolean): Date | null {
+/** "3/4", "03/04/2026" or "3.4.2026": the numbers in the order the person's locale writes them, or the one order that makes a day. */
+function numericDay(t: string, locale?: string): { mo: number; d: number; y?: number } | null {
+  const m = /^(\d{1,2})([/.-])(\d{1,2})(?:\2(\d{4}))?$/.exec(t);
+  // "3.4" and "3-4" are a number and a sum; only a slash makes a day of two numbers.
+  if (!m || (!m[4] && m[2] !== "/")) return null;
+  const a = Number(m[1]), b = Number(m[3]), dayFirst = a > 12 || (b <= 12 && dateOrder(locale) === "dmy");
+  const [d, mo] = dayFirst ? [a, b] : [b, a];
+  return mo < 1 || mo > 12 ? null : { mo: mo - 1, d, y: m[4] ? Number(m[4]) : undefined };
+}
+
+/** A day a person names: "2027-01-01", "dec 25", "25 december 2027", "25/12", "christmas". Without a year: the next one (or the last, looking back). */
+function parseDay(text: string, today: Date, back: boolean, locale?: string): Date | null {
   const t = text.trim().toLowerCase().replace(/^the\s+/, "");
   if (t === "today") return today;
   if (t === "tomorrow") return new Date(today.getTime() + DAY_MS);
@@ -338,10 +350,11 @@ function parseDay(text: string, today: Date, back: boolean): Date | null {
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
   if (iso) return day(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
   let mo = -1, d = 0, y: number | undefined;
-  const named = NAMED_DAYS[t];
+  const named = NAMED_DAYS[t], digits = numericDay(t, locale);
   const a = /^([a-z]+\.?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?$/.exec(t);
   const b = /^(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([a-z]+\.?)(?:,?\s+(\d{4}))?$/.exec(t);
   if (named) [mo, d] = named;
+  else if (digits) ({ mo, d, y } = digits);
   else if (a) { mo = monthIndex(a[1]!); d = Number(a[2]); y = a[3] ? Number(a[3]) : undefined; }
   else if (b) { mo = monthIndex(b[2]!); d = Number(b[1]); y = b[3] ? Number(b[3]) : undefined; }
   if (mo < 0) return null;
@@ -354,28 +367,82 @@ function parseDay(text: string, today: Date, back: boolean): Date | null {
   return null;
 }
 
-function parseDate(s: string, today: Date): CalcResult | null {
+const FEW: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const COUNT = `(\\d{1,5}|${Object.keys(FEW).join("|")})\\s*([a-z]+)`;
+/** "3 weeks from today", "10 days before 3 March", "a month after 1 June". */
+const AWAY_RE = new RegExp(`^${COUNT}\\s+(from|after|before)\\s+(.+)$`, "i");
+/** "in 3 weeks" and "3 weeks ago" are a day only inside a question: on their own they are words of a search. */
+const FROM_NOW_RE = new RegExp(`^(?:in\\s+${COUNT}|${COUNT}\\s+(ago|from\\s+now))$`, "i");
+const WHAT_DAY_RE = /^(?:what|which)\s+(?:day|date|weekday|day\s+of\s+the\s+week)\s+(?:(is|was|will)(?:\s+it)?(?:\s+be)?\s+(?:on\s+)?(.+?)|(?:does|will)\s+(.+?)\s+(?:fall|land)(?:\s+on)?)$/i;
+const BETWEEN_RE = /^(?:how\s+many\s+|number\s+of\s+)?(day|week)s?\s+(?:are\s+(?:there\s+)?)?(?:between\s+(.+?)\s+and|from\s+(.+?)\s+(?:to|until|till))\s+(.+)$/i;
+const SPAN_RE = /^(?:(?:how\s+many\s+)?(day|week)s?\s+(?:left\s+|is\s+it\s+|(?:are\s+)?(?:there\s+)?)?|how\s+long\s+(?:is\s+it\s+)?)(until|till|til|to|before|since|after|from)\s+(.+)$/i;
+
+/** `d` moved by `count` units ("3", "a") of `word` ("weeks"), or null when either says nothing. */
+function moved(d: Date, count: string, word: string, sign: 1 | -1): Date | null {
+  const unit = DATE_UNITS[word.toLowerCase()], n = sign * (FEW[count.toLowerCase()] ?? Number(count));
+  if (!unit) return null;
+  const to = unit === "d" || unit === "w" ? new Date(d.getTime() + n * (unit === "w" ? 7 : 1) * DAY_MS) : addMonths(d, unit === "mo" ? n : n * 12);
+  return Number.isNaN(to.getTime()) ? null : to;
+}
+
+function awayDay(s: string, today: Date, locale?: string): Date | null {
+  const m = AWAY_RE.exec(s);
+  if (!m) return null;
+  const before = m[3]!.toLowerCase() === "before", from = parseDay(m[4]!, today, false, locale);
+  return from && moved(from, m[1]!, m[2]!, before ? -1 : 1);
+}
+
+/** The two days of "between A and B". A year said for one of them places the other; with none, A is in this year and B comes after it. */
+function twoDays(a: string, b: string, today: Date, locale?: string): [Date, Date] | null {
+  // A day that reads the same looking ahead and back is one day, whatever today is.
+  const sure = (t: string): Date | null => { const x = parseDay(t, today, false, locale); return x && x.getTime() === parseDay(t, today, true, locale)?.getTime() ? x : null; };
+  const sa = sure(a), sb = sure(b);
+  const from = sa ?? (sb ? parseDay(a, sb, true, locale) : parseDay(a, new Date(Date.UTC(today.getUTCFullYear(), 0, 1)), false, locale));
+  const to = sb ?? (from && parseDay(b, from, false, locale));
+  return from && to ? [from, to] : null;
+}
+
+/** "75 days", or "10 weeks, 5 days" when weeks were asked for. */
+function daysSaid(n: number, unit: string | undefined): string {
+  const w = Math.floor(Math.abs(n) / 7), d = Math.abs(n) % 7;
+  return unit?.toLowerCase() !== "week" || !w ? plural(n, "day") : d ? `${plural(w, "week")}, ${plural(d, "day")}` : plural(w, "week");
+}
+
+function parseDate(s: string, today: Date, locale?: string): CalcResult | null {
+  const apart = (d: Date) => Math.round((d.getTime() - today.getTime()) / DAY_MS);
+  const dayRow = (d: Date): CalcResult => ({ kind: "date", value: d.getTime(), display: formatDay(d, locale), copy: isoDay(d), detail: `${isoDay(d)} · ${relative(apart(d))}` });
   const math = /^(today|tomorrow|yesterday)\s*((?:[+\-−]\s*\d{1,6}\s*[a-z]+\s*)+)$/i.exec(s);
   if (math) {
-    let d = parseDay(math[1]!, today, false)!;
-    for (const term of math[2]!.matchAll(/([+\-−])\s*(\d{1,6})\s*([a-z]+)/gi)) {
-      const unit = DATE_UNITS[term[3]!.toLowerCase()];
-      if (!unit) return null;
-      const n = Number(term[2]) * (term[1] === "+" ? 1 : -1);
-      d = unit === "d" ? new Date(d.getTime() + n * DAY_MS) : unit === "w" ? new Date(d.getTime() + n * 7 * DAY_MS) : addMonths(d, unit === "mo" ? n : n * 12);
-    }
-    if (Number.isNaN(d.getTime())) return null;
-    const diff = Math.round((d.getTime() - today.getTime()) / DAY_MS);
-    return { kind: "date", value: d.getTime(), display: formatDay(d), copy: isoDay(d), detail: `${isoDay(d)} · ${relative(diff)}` };
+    let d: Date | null = parseDay(math[1]!, today, false);
+    for (const term of math[2]!.matchAll(/([+\-−])\s*(\d{1,6})\s*([a-z]+)/gi)) d = d && moved(d, term[2]!, term[3]!, term[1] === "+" ? 1 : -1);
+    return d && dayRow(d);
   }
-  const span = /^(?:how many\s+)?days?\s+(until|till|til|to|before|since|after|from)\s+(.+)$/i.exec(s);
+  const what = WHAT_DAY_RE.exec(s);
+  if (what) {
+    const said = (what[2] ?? what[3]!).trim(), now = FROM_NOW_RE.exec(said);
+    const d = now ? moved(today, now[1] ?? now[3]!, now[2] ?? now[4]!, now[5]?.toLowerCase() === "ago" ? -1 : 1)
+      : awayDay(said, today, locale) ?? parseDay(said, today, what[1]?.toLowerCase() === "was", locale);
+    if (!d) return null;
+    const long = formatDay(d, locale, true);
+    return { kind: "date", value: d.getTime(), display: long, copy: long, detail: relative(apart(d)) };
+  }
+  const away = awayDay(s, today, locale);
+  if (away) return dayRow(away);
+  const between = BETWEEN_RE.exec(s);
+  if (between) {
+    const two = twoDays(between[2] ?? between[3]!, between[4]!, today, locale);
+    if (!two) return null;
+    const n = Math.abs(Math.round((two[1].getTime() - two[0].getTime()) / DAY_MS)), display = daysSaid(n, between[1]);
+    return { kind: "date", value: n, display, copy: display.includes("week") ? display : String(n), detail: `${formatDay(two[0], locale)} to ${formatDay(two[1], locale)}` };
+  }
+  const span = SPAN_RE.exec(s);
   if (span) {
-    const back = /^(since|after|from)$/i.test(span[1]!);
-    const target = parseDay(span[2]!, today, back);
+    const back = /^(since|after|from)$/i.test(span[2]!);
+    const target = parseDay(span[3]!, today, back, locale);
     if (!target) return null;
-    const n = Math.round((back ? today.getTime() - target.getTime() : target.getTime() - today.getTime()) / DAY_MS);
-    const display = n >= 0 ? plural(n, "day") : back ? `${plural(n, "day")} from now` : `${plural(n, "day")} ago`;
-    return { kind: "date", value: n, display, copy: String(n), detail: `${back ? "since" : "until"} ${formatDay(target)}` };
+    const n = back ? -apart(target) : apart(target), said = daysSaid(n, span[1]);
+    const display = n >= 0 ? said : back ? `${said} from now` : `${said} ago`;
+    return { kind: "date", value: n, display, copy: said.includes("week") ? said : String(n), detail: `${back ? "since" : "until"} ${formatDay(target, locale)}` };
   }
   return null;
 }
@@ -387,7 +454,12 @@ export interface CalcOptions {
   now?: Date;
   /** The person's own time zone (IANA); the device's when left out. */
   zone?: string;
+  /** Whose date format to read and write (a locale tag); the device's when left out. */
+  locale?: string;
 }
+
+/** What a question about a day starts with. Anything else is never read as one, so a search costs one test. */
+const DATE_START = /^(?:today|tomorrow|yesterday|how many|how long|number of|days?|weeks?|(?:what|which) (?:day|date|weekday)|\d|(?:an?|one|two|three|four|five|six|seven|eight|nine|ten) (?:day|week|month|year)s?)\b/i;
 
 /** The question around what can be worked out: "what's 15% of 240?", "convert 5 km to miles", "what time is it in Tokyo". */
 function plainAsk(s: string): string {
@@ -403,11 +475,11 @@ export function calculate(q: string, opts: CalcOptions = {}): CalcResult | null 
   if (!s || s.length > 200) return null;
   const base = parseBase(s);
   if (base) return base;
-  if (/^(today|tomorrow|yesterday|how many|days?)\b/i.test(s) || /^(now|noon|midnight|\d)/i.test(s)) {
+  if (DATE_START.test(s) || /^(?:now|noon|midnight|\d)/i.test(s)) {
     const now = opts.now ?? new Date();
     const zone = (opts.zone && canonicalZone(opts.zone)) || localZone();
     const w = wallIn(now, zone);
-    const when = parseDate(s, new Date(Date.UTC(w.y, w.mo - 1, w.d))) ?? parseTz(s, now, zone);
+    const when = parseDate(s, new Date(Date.UTC(w.y, w.mo - 1, w.d)), opts.locale) ?? parseTz(s, now, zone);
     if (when) return when;
   }
   const unit = parseConversion(s);
