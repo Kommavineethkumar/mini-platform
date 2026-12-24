@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop } from "@mini/kit";
-import { blueprint } from "../core/blueprints";
+import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
@@ -1129,10 +1129,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     else setPane(to);
   };
 
-  // Start's "Your apps": every kept project but the one Continue opens, newest first. Old blueprint drafts (the studio's own,
+  // Start's "Your apps": every kept project, newest first, with the open app among them (Start puts it first). An open draft with
+  // no app of its own yet is left out: Start offers it as Continue. Old blueprint drafts (the studio's own,
   // listed as legacy:<blueprint>) stay in the studio's lists.
   const refreshApps = useCallback(() => {
-    const open = currentDraft.current?.projectId;
+    const open = currentDraft.current?.app ? undefined : currentDraft.current?.projectId;
     host.store.projects().then(
       (list) => setApps(list.filter((a) => !a.id.startsWith("legacy:") && a.id !== open).sort((a, b) => b.updatedAt - a.updatedAt)),
       () => setApps([]),
@@ -1364,6 +1365,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   };
   const renameApp = async (id: string, name: string) => {
     setAppsNotice(undefined);
+    const open = currentDraft.current;
+    if (open?.projectId === id) update({ ...open, name });
     try { await host.store.rename(id, name); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be renamed."); }
     refreshApps();
   };
@@ -1383,9 +1386,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const deleteApp = async (id: string) => {
     setAppsNotice(undefined);
     let kept: Draft | null = null;
-    try { kept = await host.store.project(id); } catch { /* deleted all the same; there is just nothing to put back */ }
+    const open = currentDraft.current;
+    // The open app can be deleted here too: what was running for it stops, and nothing saves it again behind the delete.
+    if (open?.projectId === id) { stop(); cancelPendingSave(); kept = open; }
+    else try { kept = await host.store.project(id); } catch { /* deleted all the same; there is just nothing to put back */ }
     try {
       await host.store.remove(id);
+      if (open?.projectId === id) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setWorking(false); }
       setDeleted(kept);
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
     refreshApps();
@@ -1511,7 +1518,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const view = host.openView;
     return (
       <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
-        <StartScreen key={arrival?.id ?? "start"} initial={arrival?.prefill ?? host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
+        <StartScreen key={arrival?.id ?? "start"} initial={arrival?.prefill ?? host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
           origin={arrival && !arrival.quiet ? {
             text: `From ${APP_NAME[arrival.from]}: ${arrival.title}`, icon: arrival.from === "canvas" ? "note" : "users",
             ...(arrivalTrail ? { trail: trailView(arrivalTrail, "New app", shownHere) } : {}),
