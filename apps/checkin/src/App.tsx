@@ -13,6 +13,7 @@ import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
 import { WhoLine } from "./WhoLine";
 import { GlanceBody } from "./GlanceBody";
+import { HoldingList } from "./HoldingList";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
 import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
@@ -380,7 +381,10 @@ export function App() {
   };
   const chosen = list.find(m => m.id === selected);
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
-  const ready = readiness(milestoneTasks, checklist, doneColumn);
+  // One "today" for the counts and for the list of what is behind them.
+  const today = new Date().toISOString().slice(0, 10);
+  const ready = readiness(milestoneTasks, checklist, doneColumn, today);
+  const gatesKnown = gatesLoaded && signsLoaded && !loadingSigns && loadedSigns.current?.key === key(ctx, `signoffs:${selected}`);
   const reviewedGatesRead = confirmedGatesRead.current;
   const leftOff = useLeftOff({ on: labs.leftOff, ctx, client, feed, form, edit: change => {
     if (activeContext.current !== ctx || composingDraft.current.size > 0) return false;
@@ -626,6 +630,8 @@ export function App() {
       {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsLoaded && !loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : !gatesLoaded || !signsLoaded ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked tasks</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue tasks</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li>}</ul>
         {ready.unapproved > 0 && <p class="muted">High-risk tasks require human approval on the Board before release.</p>}
+        {labs.whatHolds && <HoldingList key={`${milestoneScope}:${selected}`} known={gatesKnown} checking={!gatesReadError && signReadError === null && (checkingGates || loadingSigns)}
+          tasks={milestoneTasks} signoffs={checklist} doneColumn={doneColumn} today={today} milestone={chosen.title} onNotice={setNotice} />}
         <h2>Sign-offs</h2>
         {signReadError !== null && <div class="actions"><ErrorNote error={signReadError} /><Button disabled={busy || loadingSigns} onClick={() => {
           setSignReadError(null);
