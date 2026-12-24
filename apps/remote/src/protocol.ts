@@ -17,6 +17,7 @@ export interface RemoteBootstrapMeta {
 import type { SayDigest } from "./sayland";
 import type { HandDigest } from "./remotehand";
 import type { RunCardDigest } from "./runcard";
+import type { ToPhone } from "./tophone";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
 
@@ -301,6 +302,11 @@ export interface RemoteSnapshot {
    * there (title, pane or app, step titles and progress only). Taken out of `shell.statusItems` (as `RUNCARD_STATUS`).
    */
   runcard?: RunCardDigest | null;
+  /**
+   * Send to my phone: the few links and texts the person sent to their phone, held by the desktop shell until Done or for three
+   * days. Taken out of `shell.statusItems` (as `TOPHONE_STATUS`), so the top bar never shows it. Checked again as it arrives.
+   */
+  tophone?: ToPhone | null;
 }
 
 // ------------------------------------------------------------------ Commands
@@ -371,6 +377,8 @@ export interface PairingStatus {
   localPortalRunning: boolean;
   availablePortals: { id: string; url: string; status: string }[];
   devices: PairedDeviceInfo[];
+  /** What the paired phones may do (absent while nothing is shared, and on an older host). */
+  scope?: string;
 }
 
 export interface StartPairingRequest {

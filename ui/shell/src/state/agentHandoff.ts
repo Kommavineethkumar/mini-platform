@@ -1,4 +1,4 @@
-// A hand-off to the Agent is used once.
+// A hand-off to the Agent, or something sent to the person's phone through Remote, is used once.
 //
 // Asking from the search bar, a recipe, the Dashboard or "Ask the Agent beside it" opens the Agent with the question in its
 // view params (`apps/agent/src/core/launch.ts`, `parseLaunch`). A pane keeps its params: they are saved with the layout and
@@ -10,7 +10,15 @@
 // - A hand-off found in something saved (closed before the frame started, or saved by an older Mini) is a draft for the
 //   person to read and send: it is never sent by itself (`restingParams`).
 
+//
+// "Send to my phone" (Remote's `share.url` and `share.text`) goes to the phone as Remote's view gets it, so it is the same: the
+// pane lets go of it once the frame has it, and nothing found in something saved is ever sent (what was sent is held by
+// state/toPhoneStore.ts, not by the pane).
+
 const AGENT = "dev.mini.agent";
+const REMOTE = "dev.mini.remote";
+/** An intent as a view is handed it (CONTRACT 3.8). */
+const SENT: ReadonlySet<string> = new Set(["intent", "data", "from"]);
 /** What `parseLaunch` reads, and `skills` (opens the Skills sheet). Everything else says where the view is, and stays. */
 const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", "attachments", "send", "source", "mode", "recipe", "crossing", "from", "fresh", "intent", "data", "skills"]);
 
@@ -18,8 +26,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 /** A view's params once its frame has them. The same object when there was no hand-off in it. */
 export function withoutHandoff(appId: string, params: unknown): unknown {
-  if (appId !== AGENT || !isRecord(params) || !Object.keys(params).some((k) => ONCE.has(k))) return params;
-  const rest = Object.fromEntries(Object.entries(params).filter(([k]) => !ONCE.has(k)));
+  const once = appId === AGENT ? ONCE : appId === REMOTE ? SENT : null;
+  if (!once || !isRecord(params) || !Object.keys(params).some((k) => once.has(k))) return params;
+  const rest = Object.fromEntries(Object.entries(params).filter(([k]) => !once.has(k)));
   return Object.keys(rest).length ? rest : undefined;
 }
 
@@ -28,6 +37,7 @@ export function restingParams(appId: string, params: unknown): unknown {
   if (!isRecord(params)) return params;
   // A pane showing an app of another workspace (D103) keeps that app's params inside its own.
   if (appId === "core") return typeof params.app === "string" && isRecord(params.params) ? { ...params, params: restingParams(params.app, params.params) } : params;
+  if (appId === REMOTE) return withoutHandoff(appId, params);
   if (appId !== AGENT || !(params.send === true || params.source === "palette")) return params;
   const { send: _send, source, ...rest } = params;
   // The Agent sends whatever the search bar hands it, so that name is not kept either.

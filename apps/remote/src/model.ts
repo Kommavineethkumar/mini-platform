@@ -13,6 +13,7 @@ import {
 import { takeDigest } from "./sayland";
 import { takeHandDigest } from "./remotehand";
 import { takeRunCardDigest } from "./runcard";
+import { takeToPhone } from "./tophone";
 
 export const AGENT_APP_ID = "dev.mini.agent";
 export const TERMINAL_APP_ID = "dev.mini.terminal";
@@ -92,7 +93,8 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const said = takeDigest(list<RemoteSnapshot["shell"]["statusItems"][number]>(shell.statusItems));
   const hand = takeHandDigest(said.rest);
   const cards = takeRunCardDigest(hand.rest);
-  const status = { rest: cards.rest, digest: hand.digest, sayland: said.digest, runcard: cards.digest };
+  const held = takeToPhone(cards.rest);
+  const status = { rest: held.rest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -128,6 +130,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     sayland: status.sayland,
     remotehand: status.digest,
     runcard: status.runcard,
+    tophone: status.tophone,
   };
 }
 
