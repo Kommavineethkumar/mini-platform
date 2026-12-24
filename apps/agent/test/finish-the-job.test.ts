@@ -1,5 +1,6 @@
 // How a run ends: with its whole answer, its checklist seen to, its commands accounted for, and a last word at the step limit.
 import { describe, expect, it } from "vitest";
+import { Control } from "../src/core/control";
 import { runTurn } from "../src/core/loop";
 import type { AgentPlatform, CompleteRequest, TodoStatus } from "../src/core/types";
 import { OPEN_ITEMS, stepsLeftNote } from "../src/core/unresolved";
@@ -24,6 +25,11 @@ describe("an answer cut off at its length limit", () => {
     const r = await runTurn(p, { text: "Two and two?", options: opts() });
     expect(r.text).toBe("Four.");
     expect(last(p.requests[1]!)).toContain("before you said anything");
+  });
+  it("keeps its first part when the connection drops while the rest arrives", async () => {
+    const p = platform([[text("One, two, "), done("max_tokens")], [text("thr"), new Error("connection reset")] as unknown as Script, [text("three, four."), done()]]);
+    const r = await runTurn(p, { text: "Count", options: opts() });
+    expect(r.run.segments.filter((s) => s.type !== "step")).toEqual([{ type: "text", text: "One, two, three, four." }]);
   });
   it("of an outside agent is left as it is: its session has ended", async () => {
     const p = platform([[text("Half"), done("max_tokens")]]);
@@ -112,5 +118,27 @@ describe("the step limit", () => {
     expect(stepsLeftNote(2, 5)).toBe("");
     expect(stepsLeftNote(4, 25)).toBe("");
     expect(stepsLeftNote(1, 25)).toContain("1 tool call left");
+  });
+});
+
+describe("a message that arrives when no steps are left", () => {
+  const job = (when: "in the last step" | "during the last reply") => {
+    const control = new Control();
+    const p = platform([read(1), read(2), [text("Two of three parts are read."), done()]]);
+    const steer = () => control.steer({ text: "Now read part 9 too" });
+    const complete = p.complete.bind(p), invoke = p.invoke.bind(p);
+    let replies = 0, steps = 0;
+    p.complete = async function* (req: CompleteRequest) { if (++replies === 3 && when === "during the last reply") steer(); yield* complete(req); };
+    p.invoke = async (...a: Parameters<typeof invoke>) => { if (++steps === 2 && when === "in the last step") steer(); return invoke(...a); };
+    return { p, control, run: () => runTurn(p, { text: "Read all", options: opts({ maxSteps: 2, control }) }) };
+  };
+  it("waits for a run of its own instead of a reply that can do nothing", async () => {
+    for (const [when, replies] of [["in the last step", 2], ["during the last reply", 3]] as const) {
+      const { p, control, run } = job(when);
+      const r = await run();
+      expect(r.run.reason).toBe("max_steps");
+      expect(p.requests).toHaveLength(replies);
+      expect(control.takeSteers().map((s) => s.text)).toEqual(["Now read part 9 too"]);
+    }
   });
 });

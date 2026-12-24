@@ -4254,7 +4254,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   /** Messages the person sent to steer the run join the conversation now. A child with a borrowed control leaves its messages for the parent. */
   const applySteers = async (): Promise<boolean> => {
-    if (!ownsSteers || !control?.hasSteers()) return false;
+    if (!ownsSteers || lastWords || !control?.hasSteers()) return false;
     for (const st of control.takeSteers()) {
       run.segments.push({ type: "steer", text: st.text, ...(st.id ? { id: st.id } : {}) });
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
@@ -4371,6 +4371,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       nextCause = undefined;
       run.steps.push(mStep);
       textSeg = goesOn;
+      /** The part of the answer that is there already, when this reply goes on with it. */
+      const before = goesOn && { seg: goesOn, length: goesOn.text.length };
       goesOn = undefined;
       thinkSeg = undefined;
       let asm = new TurnAssembler();
@@ -4486,8 +4488,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         reply = new AbortController();
         const idle = new AbortController();
         const link = anySignal(signal, reply.signal, idle.signal);
-        const offSteer = ownsSteers && control ? control.onSteer(() => reply.abort()) : () => {};
-        if (ownsSteers && control?.hasSteers()) reply.abort();
+        // The last reply runs without tools, so it could not act on a new message: that waits for a run of its own.
+        const steerable = ownsSteers && !lastWords;
+        const offSteer = steerable && control ? control.onSteer(() => reply.abort()) : () => {};
+        if (steerable && control?.hasSteers()) reply.abort();
         let failure: unknown;
         let workStarted = false;
         let firstChunk = true;
@@ -4584,7 +4588,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           }
           throw failure;
         }
-        if (textSeg || thinkSeg) {
+        if (before) {
+          // Only what this reply added goes: the part before it stays, and the next try goes on with it.
+          before.seg.text = before.seg.text.slice(0, before.length);
+          textSeg = before.seg;
+          thinkSeg = undefined;
+        } else if (textSeg || thinkSeg) {
           run.segments.push({ type: "notice", kind: "info", text: "The model stopped mid-reply. Trying again; the new reply replaces the partial one above." });
           textSeg = undefined;
           thinkSeg = undefined;
@@ -4665,7 +4674,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         // A message that arrived as the reply ended. One sent from another call is in storage, so it is looked for there first.
         if (ownsSteers && opts.saveWords) await control?.poll?.();
-        if (ownsSteers && control?.hasSteers()) continue;
+        if (!lastWords && ownsSteers && control?.hasSteers()) continue;
         if (lastWords) {
           appendText(`\n\n${stepLimitNote(maxSteps, run.todo, undefined, !!turn.text.trim())}`);
           return await finish("stopped", "max_steps");
@@ -4961,6 +4970,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         return await finish("stopped", "no_progress");
       }
       if (limitHit || toolSteps() >= maxSteps) {
+        if (ownsSteers && control?.hasSteers()) {
+          // What the person has just written starts a run of its own, with steps of its own: nothing is worth saying before it.
+          appendText(`\n\n${stepLimitNote(maxSteps, run.todo)}`);
+          await saveConv();
+          return await finish("stopped", "max_steps");
+        }
         // One more reply, without tools: the last results are read, and the person gets an account instead of a cut.
         lastWords = true;
         await saveConv();
