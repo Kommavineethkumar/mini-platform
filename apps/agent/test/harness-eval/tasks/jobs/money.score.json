@@ -1,0 +1,26 @@
+{
+  "passed": 3,
+  "modelCalls": 11,
+  "toolCalls": 13,
+  "usd": 0.1111,
+  "tasks": {
+    "a receipt, into spending and belongings": {
+      "passed": true,
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "usd": 0.0442
+    },
+    "what is left this month, from three apps": {
+      "passed": true,
+      "modelCalls": 3,
+      "toolCalls": 4,
+      "usd": 0.0321
+    },
+    "something you lent, in three apps": {
+      "passed": true,
+      "modelCalls": 3,
+      "toolCalls": 4,
+      "usd": 0.0348
+    }
+  }
+}

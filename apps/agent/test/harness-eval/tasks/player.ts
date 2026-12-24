@@ -9,6 +9,7 @@
 import type { CompleteRequest, ContentBlock, ModelChunk } from "../../../src/core/types";
 import { sanitizeToolName } from "../../../src/core/tools";
 import type { Reply, ReplyTool } from "../shared-gate";
+import { installedActions } from "./world";
 
 export interface Shown { id: string; text: string; isError: boolean }
 
@@ -32,7 +33,7 @@ export class Seen {
 /** The request did not show what the job needs. The player says so and stops, as a model that is honest would. */
 export class Stuck extends Error {}
 
-/** How a person would put each thing the tasks need, for an agent that looks tools up by words. */
+/** How a person would put each thing the tasks need, for an agent that looks tools up by words. Without a line here, the action's own title is used. */
 const LOOKING_FOR: Record<string, string> = {
   "notes.search.v1": "find a note by words", "notes.get.v1": "read a note", "notes.create.v1": "make a new note", "notes.append.v1": "add a line to a note",
   "notes.delete.v1": "delete a note", "notes.list.v1": "list my notes",
@@ -44,6 +45,9 @@ const LOOKING_FOR: Record<string, string> = {
   "teamboard.tasks.list.v1": "list the tasks on the board", "teamboard.task.create.v1": "add a task to the board", "teamboard.task.update.v1": "change a task on the board",
   "platform.reminder.set.v1": "set a reminder", "browser.navigate.v1": "open a web page", "browser.read.v1": "read the text of a web page",
 };
+
+let titles: Map<string, string> | undefined;
+const wordsFor = (action: string) => LOOKING_FOR[action] ?? (titles ??= new Map(installedActions().map((a) => [a.id, a.title]))).get(action) ?? action.replaceAll(".", " ");
 
 export type Turn = Generator<Reply, void, Seen>;
 type Step<T> = Generator<Reply, T, Seen>;
@@ -59,7 +63,7 @@ export class Moves {
     let seen: Seen = yield { tools: [] };
     const missing = () => [...new Set(calls.map((c) => c.action))].filter((action) => !seen.offers(sanitizeToolName(action)));
     // Several things looked for at once, as the tool asks for; one that was not found is looked for alone.
-    if (missing().length > 1 && seen.offers("find_tools")) seen = yield { tools: [{ name: "find_tools", input: { queries: missing().map((action) => LOOKING_FOR[action] ?? action.replaceAll(".", " ")) } }] };
+    if (missing().length > 1 && seen.offers("find_tools")) seen = yield { tools: [{ name: "find_tools", input: { queries: missing().map((action) => wordsFor(action)) } }] };
     for (const action of missing()) {
       seen = yield* this.load(action, seen);
       if (!seen.offers(sanitizeToolName(action))) throw new Stuck(`${action} was not offered after looking for it`);
@@ -71,7 +75,7 @@ export class Moves {
   private *load(action: string, seen: Seen): Step<Seen> {
     const app = action.split(".", 1)[0], tool = sanitizeToolName(action);
     if (seen.offers("find_tools")) {
-      for (const query of [LOOKING_FOR[action] ?? action.replaceAll(".", " "), action]) {
+      for (const query of [wordsFor(action), action]) {
         seen = yield { tools: [{ name: "find_tools", input: { queries: [query] } }] };
         if (seen.offers(tool)) return seen;
       }
@@ -98,6 +102,11 @@ export class Moves {
     if (!m && ref) m = pattern.exec((yield* this.raw({ name: "read_output", input: { ref, grep: word } }))[0].text);
     if (!m) throw new Stuck(`${pattern} is not in what the tool answered`);
     return m[1] ?? m[0];
+  }
+
+  /** Asks the person, and waits for what they say. */
+  *ask(question: string, choices: string[] = []): Step<string> {
+    return (yield* this.raw({ name: "ask_user", input: { question, ...(choices.length ? { choices: choices.map((label, i) => ({ id: `c${i + 1}`, label })) } : {}) } }))[0].text;
   }
 
   /** Something said earlier in the chat, if the request still holds it. */

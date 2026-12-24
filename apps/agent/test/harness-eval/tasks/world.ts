@@ -10,20 +10,24 @@ import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
 import { FakePlatform } from "../../fake";
+import { checkInput, inputKey, verdict } from "./host-rules";
+import { refuse } from "./refuse";
 
 /** Thursday 12 March 2026, 09:00 UTC. Every task happens on this morning. */
 export const NOW = Date.UTC(2026, 2, 12, 9);
 export const TODAY = "2026-03-12";
 
-const APPS = join(__dirname, "../../../..");
-let catalog: ActionInfo[] | undefined;
+export const APPS = join(__dirname, "../../../..");
+/** An action, and the folder in `apps/` that has it. */
+export type Installed = ActionInfo & { dir: string };
+let catalog: Installed[] | undefined;
 /** Every action of the apps in this repository, as a person with all of them installed has it. */
-export function installedActions(): ActionInfo[] {
+export function installedActions(): Installed[] {
   catalog ??= readdirSync(APPS).sort().flatMap((dir) => {
     const file = join(APPS, dir, "manifest.json");
     if (!existsSync(file)) return [];
     const m = JSON.parse(readFileSync(file, "utf8")) as { id: string; name: string; actions?: ActionInfo[] };
-    return (m.actions ?? []).map((a) => ({ ...a, appId: m.id, appName: m.name }));
+    return (m.actions ?? []).map((a) => ({ ...a, appId: m.id, appName: m.name, dir }));
   });
   return catalog;
 }
@@ -47,10 +51,13 @@ export interface Home {
   pages?: Page[];
 }
 
-/** What the person does when asked: about an action the host holds, or a question the agent puts to them. */
-export type Person = (about: { action: string; input: Obj } | { question: string }) => "allow" | "deny";
+/**
+ * What the person does when asked: about an action the host holds, or a question the agent puts to them. For a question, any other
+ * words are their answer (or the choice that says so).
+ */
+export type Person = (about: { action: string; input: Obj } | { question: string }) => "allow" | "deny" | (string & {});
 
-export const refuse = (code: string, message: string): never => { throw Object.assign(new Error(message), { code }); };
+export { refuse };
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const plusMinutes = (at: string, minutes: number) => new Date(Date.parse(`${at}:00Z`) + minutes * 60_000).toISOString().slice(0, 16);
 const matches = (hay: string, query: string) => query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.toLowerCase().includes(w));
@@ -72,14 +79,14 @@ export class World extends FakePlatform {
   questions: string[] = [];
   /** Takes a call before the app does (a tool that is down, a page that changed). Return undefined to let it through. */
   before: ((action: string, input: Obj, n: number) => InvokeResponse | { status: "ok"; output: unknown } | undefined) | undefined;
-  private clock = NOW;
-  private made = 0;
+  protected clock = NOW;
+  protected made = 0;
   private page: Page | undefined;
   private approved = new Set<string>();
   private held = new Map<string, { action: string; input: Obj }>();
   private memory: MemoryEngine;
 
-  constructor(home: Home = {}, private person: Person = () => "allow", private mode: Mode = "full") {
+  constructor(home: Home = {}, private person: Person = () => "allow", protected mode: Mode = "full") {
     super({ actions: installedActions() });
     this.notes = (home.notes ?? []).map((n, i) => ({ ...n, title: n.text.split("\n", 1)[0], updatedAt: NOW - (i + 1) * 3_600_000 }));
     this.files = new Map(Object.entries(home.files ?? {}));
@@ -104,26 +111,15 @@ export class World extends FakePlatform {
     });
   }
 
-  /** The host's part: check the input against the action's schema, hold what the mode does not allow, then run it. */
-  private async host(action: string, input: Obj): Promise<InvokeResponse | { status: "ok"; output: unknown }> {
-    const def = this.actions.find((a) => a.id === action) ?? refuse("not_found", `No action ${action}`);
-    const schema = (def.input ?? {}) as { required?: string[]; properties?: Record<string, { type?: string | string[] }> };
-    for (const name of schema.required ?? []) if (input[name] === undefined) refuse("invalid_input", `input.${name} is required`);
-    for (const [name, value] of Object.entries(input)) {
-      const want = schema.properties?.[name]?.type;
-      const got = Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
-      const fits = !want || [want].flat().some((t) => t === got || (t === "integer" && Number.isInteger(value)));
-      if (!fits) refuse("invalid_input", `input.${name} must be ${[want].flat().join(" or ")}`);
-    }
-    // `mode` on the call can only make the chat's own mode stricter.
-    const asked = this.modes.at(-1);
-    const rank = { read: 0, ask: 1, full: 2 };
-    const mode = asked && rank[asked] < rank[this.mode] ? asked : this.mode;
-    if (def.sideEffect !== "none" && mode === "read") return { status: "denied", invocation: "", error: { code: "forbidden", message: "This chat can only read." } } as InvokeResponse;
-    // The host's own rule (`evaluate_call` in crates/mini-host/src/dispatch.rs): Full lets changes inside Mini through, and still
-    // asks before anything external or destructive.
-    const free = def.sideEffect === "none" || (mode === "full" && def.sideEffect === "local");
-    if (!free && !this.approved.delete(key(action, input))) {
+  /** The host's part (host-rules.ts): refuse a wrong input, hold what the mode does not allow, then let the app run it. */
+  private async host(action: string, sent: Obj): Promise<InvokeResponse | { status: "ok"; output: unknown }> {
+    // It goes there as JSON: a field that is undefined is not there.
+    const input = JSON.parse(JSON.stringify(sent)) as Obj;
+    const def = this.actions.find((a) => a.id === action) ?? refuse("not_found", `No installed app provides ${action} here.`);
+    checkInput(def, input);
+    const may = verdict(def, this.mode, this.modes.at(-1));
+    if (may === "deny") return { status: "denied", invocation: "", error: { code: "denied_by_rule", message: `Agents are in read-only mode, so ${action} was not run.` } } as InvokeResponse;
+    if (may === "ask" && !this.approved.delete(key(action, input))) {
       const request = `req_${++this.made}`;
       this.held.set(request, { action, input });
       return { status: "pending", request, expiresAt: 0, invocation: "" };
@@ -133,6 +129,22 @@ export class World extends FakePlatform {
     const output = await this.app(action, input);
     this.ran.push({ action, input });
     return { status: "ok", output };
+  }
+
+  /**
+   * An app calling another app's action while it works for the agent. The call stays the agent's, so the same rules hold, and
+   * the app waits for the person's answer (crates/mini-runtime/src/lib.rs, `Bridge::invoke`).
+   */
+  protected async nested(action: string, input: Obj): Promise<unknown> {
+    let r = await this.host(action, input);
+    if (r.status === "pending") {
+      this.questions.push(action);
+      if (this.person({ action, input }) === "deny") refuse("request_denied", "The request was denied.");
+      this.approved.add(key(action, input));
+      r = await this.host(action, input);
+    }
+    if (r.status === "denied") refuse(r.error?.code ?? "denied_by_rule", r.error?.message ?? "Not allowed.");
+    return (r as { output: unknown }).output;
   }
 
   /** Actions that took effect and changed something. */
@@ -145,7 +157,7 @@ export class World extends FakePlatform {
     return this.notes.find((n) => n.id === input.id || (input.title && n.title.toLowerCase() === str(input.title).toLowerCase())) ?? refuse("not_found", "There is no such note.");
   }
 
-  private async app(action: string, input: Obj): Promise<unknown> {
+  protected async app(action: string, input: Obj): Promise<unknown> {
     switch (action) {
       case "notes.search.v1":
         return { notes: this.notes.filter((n) => matches(n.text, str(input.query))).map((n) => ({ ...n, kind: "note", pinned: false, createdAt: n.updatedAt, snippet: n.text.slice(0, 120) })) };
@@ -291,9 +303,13 @@ export class World extends FakePlatform {
   }
 }
 
-const key = (action: string, input: Obj) => `${action} ${JSON.stringify(input)}`;
+const key = (action: string, input: Obj) => `${action} ${inputKey(input)}`;
 
-function choose(q: AskQuestion, answer: "allow" | "deny"): AskResult {
+function choose(q: AskQuestion, answer: string): AskResult {
+  if (answer !== "allow" && answer !== "deny") {
+    const said = q.choices?.find((c) => c.label.toLowerCase().includes(answer.toLowerCase()));
+    return { status: "answered", ...(said ? { choiceId: said.id } : { text: answer }) };
+  }
   const yes = /^(allow|yes|send|continue|go)/i, no = /^(deny|no|don|stop|cancel)/i;
   const pick = q.choices?.find((c) => (answer === "allow" ? yes : no).test(c.id) || (answer === "allow" ? yes : no).test(c.label));
   return pick ? { status: "answered", choiceId: pick.id } : { status: "answered", text: answer === "allow" ? "Yes" : "No, leave it." };

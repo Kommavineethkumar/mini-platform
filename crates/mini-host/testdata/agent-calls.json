@@ -1,0 +1,38 @@
+{
+  "about": "What Mini's host does with an agent's call before the app gets it. Read by crates/mini-host/src/agent_calls_tests.rs (the host) and apps/agent/test/harness-eval/tasks/host-rules.test.ts (the pretend host the agent's score runs in), so that the two cannot drift apart. `mode` is the person's setting, `asked` the mode the call brings along. `answer` is `ok`, `pending` (the person is asked), or the code of the refusal.",
+  "actions": [
+    { "id": "shop.look.v1", "title": "Look", "sideEffect": "none", "input": { "type": "object", "properties": { "query": { "type": "string" }, "limit": { "type": "integer" } }, "required": ["query"] } },
+    { "id": "shop.add.v1", "title": "Add", "sideEffect": "local", "input": { "type": "object", "properties": { "name": { "type": "string" }, "amount": { "type": "number" }, "count": { "type": "integer" }, "tags": { "type": "array" }, "more": { "type": "object" }, "done": { "type": "boolean" }, "day": { "type": ["string", "null"] } }, "required": ["name"] } },
+    { "id": "shop.send.v1", "title": "Send", "sideEffect": "external", "input": { "type": "object", "properties": { "to": { "type": "string" } } } },
+    { "id": "shop.delete.v1", "title": "Delete", "sideEffect": "destructive", "input": { "type": "object", "properties": { "id": { "type": "string" } } } },
+    { "id": "shop.any.v1", "title": "Any", "sideEffect": "local", "input": { "type": "object", "properties": { "name": { "type": "string" } }, "additionalProperties": true } },
+    { "id": "shop.bare.v1", "title": "Bare", "sideEffect": "local" }
+  ],
+  "calls": [
+    { "name": "reading is free in Read", "mode": "read", "action": "shop.look.v1", "input": { "query": "tea" }, "answer": "ok" },
+    { "name": "reading is free in Ask", "mode": "ask", "action": "shop.look.v1", "input": { "query": "tea" }, "answer": "ok" },
+    { "name": "a change is refused in Read", "mode": "read", "action": "shop.add.v1", "input": { "name": "tea" }, "answer": "denied_by_rule", "message": "Agents are in read-only mode, so shop.add.v1 was not run." },
+    { "name": "a change asks in Ask", "mode": "ask", "action": "shop.add.v1", "input": { "name": "tea" }, "answer": "pending" },
+    { "name": "a change inside Mini is free in Full", "mode": "full", "action": "shop.add.v1", "input": { "name": "tea" }, "answer": "ok" },
+    { "name": "what leaves the computer asks in Full", "mode": "full", "action": "shop.send.v1", "input": { "to": "Meera" }, "answer": "pending" },
+    { "name": "a delete asks in Full", "mode": "full", "action": "shop.delete.v1", "input": { "id": "1" }, "answer": "pending" },
+    { "name": "a call can be stricter than the person's mode", "mode": "full", "asked": "ask", "action": "shop.add.v1", "input": { "name": "tea" }, "answer": "pending" },
+    { "name": "and refuse itself every change", "mode": "full", "asked": "read", "action": "shop.add.v1", "input": { "name": "tea" }, "answer": "denied_by_rule" },
+    { "name": "but never looser", "mode": "ask", "asked": "full", "action": "shop.add.v1", "input": { "name": "tea" }, "answer": "pending" },
+    { "name": "a required field that is missing", "mode": "full", "action": "shop.add.v1", "input": {}, "answer": "invalid_input", "message": "shop.add.v1 needs name." },
+    { "name": "a required field that is null counts as given", "mode": "full", "action": "shop.add.v1", "input": { "name": null }, "answer": "ok" },
+    { "name": "words where a number belongs", "mode": "full", "action": "shop.add.v1", "input": { "name": "tea", "amount": "12" }, "answer": "invalid_input", "message": "amount must be a number." },
+    { "name": "a fraction where a whole number belongs", "mode": "full", "action": "shop.add.v1", "input": { "name": "tea", "count": 1.5 }, "answer": "invalid_input", "message": "count must be a integer." },
+    { "name": "a list where an object belongs", "mode": "full", "action": "shop.add.v1", "input": { "name": "tea", "more": [] }, "answer": "invalid_input", "message": "more must be a object." },
+    { "name": "an object where a list belongs", "mode": "full", "action": "shop.add.v1", "input": { "name": "tea", "tags": {} }, "answer": "invalid_input", "message": "tags must be a array." },
+    { "name": "words where yes or no belongs", "mode": "full", "action": "shop.add.v1", "input": { "name": "tea", "done": "yes" }, "answer": "invalid_input", "message": "done must be a boolean." },
+    { "name": "null fits every type", "mode": "full", "action": "shop.add.v1", "input": { "name": "tea", "amount": null, "tags": null }, "answer": "ok" },
+    { "name": "a field that lists several types is not checked", "mode": "full", "action": "shop.add.v1", "input": { "name": "tea", "day": 5 }, "answer": "ok" },
+    { "name": "a field nobody declared", "mode": "full", "action": "shop.add.v1", "input": { "name": "tea", "colour": "red" }, "answer": "invalid_input", "message": "shop.add.v1 does not take colour." },
+    { "name": "unless the action takes any", "mode": "full", "action": "shop.any.v1", "input": { "name": "tea", "colour": "red" }, "answer": "ok" },
+    { "name": "an action without a schema takes nothing", "mode": "full", "action": "shop.bare.v1", "input": { "name": "tea" }, "answer": "invalid_input", "message": "shop.bare.v1 does not take name." },
+    { "name": "a wrong input is refused before anyone is asked", "mode": "ask", "action": "shop.add.v1", "input": {}, "answer": "invalid_input" },
+    { "name": "and before the mode refuses it", "mode": "read", "action": "shop.add.v1", "input": {}, "answer": "invalid_input" },
+    { "name": "an action no app has", "mode": "full", "action": "shop.fly.v1", "input": {}, "answer": "not_found", "message": "No installed app provides shop.fly.v1 here." }
+  ]
+}

@@ -3,20 +3,23 @@
 //
 //   pnpm eval:agent                      the task score against the kept one, plus the memory and harness evals
 //   pnpm eval:agent --against main       the same tasks on another version of the code too, side by side
-//   pnpm eval:agent --update             keep the new score (commit apps/agent/test/harness-eval/tasks/baseline.json)
+//   pnpm eval:agent --update             keep the new score (commit apps/agent/test/harness-eval/tasks/baseline.json and jobs/*.score.json)
+//   pnpm eval:agent --update trips       keep only the score of the jobs in tasks/jobs/trips.ts (tasks: only of tasks.ts)
 //   pnpm eval:agent --live               a real model does the tasks. It costs money: see what it asks for first
 //
 // What the score proves and what it does not: apps/agent/test/harness-eval/README.md, "Task score".
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const AGENT = "apps/agent";
 const TASKS = `${AGENT}/test/harness-eval/tasks`;
 const BASELINE = join(ROOT, TASKS, "baseline.json");
+/** Jobs across apps keep their score beside them, one file each, so that two people who add jobs do not change the same file. */
+const JOBS = join(ROOT, TASKS, "jobs");
 const OUT = join(ROOT, "tmp/agent-evals");
 /** The offline evals that go with the score. The live-gating tests start nine child runs and check no agent behaviour, so `pnpm test` has them. */
 const ALONGSIDE = [
@@ -39,6 +42,25 @@ export function kept(score) {
     usd: Number(sum(tasks, "usd").toFixed(4)),
     tasks: Object.fromEntries(tasks.map((t) => [t.id, { passed: t.passed, modelCalls: t.modelCalls, toolCalls: t.toolCalls, usd: Number(t.usd.toFixed(4)) }])),
   };
+}
+
+const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+const jobScores = () => readdirSync(JOBS).filter((f) => f.endsWith(".score.json")).map((f) => join(JOBS, f));
+
+/** The kept score as one: `baseline.json` for tasks.ts, and a file for each file of jobs. */
+export function keptScore(files = [BASELINE, ...jobScores()].map(readJson)) {
+  const tasks = Object.assign({}, ...files.map((f) => f.tasks)), all = Object.values(tasks);
+  return { passed: all.filter((t) => t.passed).length, modelCalls: sum(all, "modelCalls"), toolCalls: sum(all, "toolCalls"), usd: Number(sum(all, "usd").toFixed(4)), tasks };
+}
+
+/** Writes the kept scores, all of them or only those named, and returns the files. */
+function keep(tasks, only) {
+  const files = new Map([["tasks", BASELINE], ...tasks.filter((t) => t.file).map((t) => [t.file, join(JOBS, `${t.file}.score.json`)])]);
+  const unknown = only.filter((n) => !files.has(n));
+  if (unknown.length) throw new Error(`There is no ${unknown.join(", ")}. There are ${[...files.keys()].join(", ")}.`);
+  const written = [...files].filter(([name]) => !only.length || only.includes(name));
+  for (const [name, file] of written) writeFileSync(file, `${JSON.stringify(kept({ tasks: tasks.filter((t) => (t.file ?? "tasks") === name) }), null, 2)}\n`);
+  return written.map(([, file]) => file);
 }
 
 /** What got worse from `was` to `now`, in words. Empty when nothing did. */
@@ -90,14 +112,20 @@ function vitest(root, files, env = {}) {
 }
 
 async function score(root, name) {
-  const file = join(OUT, `${name}.json`);
-  rmSync(file, { force: true });
-  const run = await vitest(root, ["test/harness-eval/tasks/tasks.test.ts"], { TASK_SCORE_PATH: file });
-  if (!existsSync(file)) throw new Error(`The tasks did not run:\n${run.output.slice(-4000)}`);
-  return { ...run, score: JSON.parse(readFileSync(file, "utf8")) };
+  const files = [join(OUT, `${name}.json`), join(OUT, `${name}-jobs.json`)];
+  for (const f of files) rmSync(f, { force: true });
+  const runs = await Promise.all([
+    vitest(root, ["test/harness-eval/tasks/tasks.test.ts"], { TASK_SCORE_PATH: files[0] }),
+    vitest(root, ["test/harness-eval/tasks/jobs.test.ts"], { JOB_SCORE_PATH: files[1] }),
+  ]);
+  for (const [i, f] of files.entries()) if (!existsSync(f)) throw new Error(`The ${i ? "jobs across apps" : "tasks"} did not run:\n${runs[i].output.slice(-4000)}`);
+  return { score: { tasks: files.flatMap((f) => readJson(f).tasks) } };
 }
 
-/** The agent and app lists of another commit, with today's tasks. Shared packages (@mini/*) stay the ones installed here. */
+/** Where packages are installed here. The jobs across apps run the apps' own code, so each app needs its packages too. */
+const installed = () => ["", ...["apps", "packages", "sdk", "ui"].flatMap((top) => (existsSync(join(ROOT, top)) ? readdirSync(join(ROOT, top)).map((d) => join(top, d)) : []))].filter((at) => existsSync(join(ROOT, at, "node_modules")));
+
+/** The agent and apps of another commit, with today's tasks. Shared packages (@mini/*) stay the ones installed here. */
 async function scoreOf(ref) {
   const git = (...args) => spawnSync("git", ["-C", ROOT, ...args], { encoding: "utf8" });
   const commit = git("rev-parse", "--verify", `${ref}^{commit}`).stdout.trim();
@@ -107,21 +135,21 @@ async function scoreOf(ref) {
   try {
     const added = git("worktree", "add", "--detach", tree, commit);
     if (added.status !== 0) throw new Error(added.stderr);
-    for (const at of ["", AGENT]) if (!existsSync(join(tree, at, "node_modules"))) symlinkSync(join(ROOT, at, "node_modules"), join(tree, at, "node_modules"), "junction");
+    for (const at of installed()) if (existsSync(join(tree, at)) && !existsSync(join(tree, at, "node_modules"))) symlinkSync(join(ROOT, at, "node_modules"), join(tree, at, "node_modules"), "junction");
     rmSync(join(tree, TASKS), { recursive: true, force: true });
     cpSync(join(ROOT, TASKS), join(tree, TASKS), { recursive: true });
     cpSync(join(ROOT, AGENT, "test/harness-eval/cost-model.ts"), join(tree, AGENT, "test/harness-eval/cost-model.ts"));
     return { name: `${ref} (${commit.slice(0, 9)})`, ...(await score(tree, "against")) };
   } finally {
     // Unlinked first, so that removing the folder can never reach the installed packages behind the links.
-    for (const at of ["", AGENT]) rmSync(join(tree, at, "node_modules"), { force: true });
+    for (const at of installed()) rmSync(join(tree, at, "node_modules"), { force: true });
     git("worktree", "remove", "--force", tree);
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 async function live() {
-  const last = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : undefined;
+  const last = existsSync(BASELINE) ? keptScore() : undefined;
   const need = [
     ["HARNESS_EVAL_LIVE", process.env.HARNESS_EVAL_LIVE === "1", "1, to say you want to spend money"],
     ["HARNESS_EVAL_BACKEND", /^(anthropic|codex)$/.test(process.env.HARNESS_EVAL_BACKEND ?? ""), "anthropic (with ANTHROPIC_API_KEY) or codex (with its CLI signed in)"],
@@ -130,7 +158,7 @@ async function live() {
   ].filter(([, ok]) => !ok);
   if (need.length) {
     console.log(`A live run sends the tasks to a real model and costs money. Nothing was sent.\n\nTo start one, set:\n${need.map(([name, , what]) => `  ${name}=${what}`).join("\n")}`);
-    console.log("\nOnce through takes roughly 2.5 million input tokens, sent without a cache. HARNESS_EVAL_ONLY=\"add to a list,Safety\" runs a few tasks or a group, HARNESS_EVAL_REPEAT=3 runs each three times, and no task starts once the budget is used up.");
+    console.log("\nOnce through takes roughly 4 million input tokens, sent without a cache. HARNESS_EVAL_ONLY=\"add to a list,Safety\" runs a few tasks or a group, HARNESS_EVAL_REPEAT=3 runs each three times, and no task starts once the budget is used up.");
     if (last) console.log(`The offline score is ${last.passed} of ${Object.keys(last.tasks).length}.`);
     return 2;
   }
@@ -149,19 +177,19 @@ async function main(args) {
   mkdirSync(OUT, { recursive: true });
   if (args.includes("--live")) return live();
   const at = args.indexOf("--against"), ref = at >= 0 ? args[at + 1] : undefined;
-  if (at >= 0 && !ref) throw new Error("Say what to compare with, such as --against origin/main.");
+  if (at >= 0 && (!ref || ref.startsWith("--"))) throw new Error("Say what to compare with, such as --against origin/main.");
   const started = performance.now();
   const [mine, other, ...rest] = await Promise.all([score(ROOT, "tasks"), ref ? scoreOf(ref) : undefined, ...ALONGSIDE.map(async ([name, files]) => ({ name, ...(await vitest(ROOT, files)) }))]);
   const now = kept(mine.score);
-  const was = other ? kept(other.score) : JSON.parse(readFileSync(BASELINE, "utf8"));
+  const was = other ? kept(other.score) : keptScore();
   const text = `# Agent task score\n\n${render(mine.score, was, other?.name ?? "Kept score")}\n`;
   writeFileSync(join(OUT, "tasks.md"), text);
   console.log(text);
   for (const r of rest) console.log(`${r.ok ? "✓" : "✗"} ${r.name}: ${/Tests\s+(.+)/.exec(r.output)?.[1] ?? "did not run"}`);
   const bad = [...worse(now, was), ...rest.filter((r) => !r.ok).map((r) => `${r.name} fails:\n${r.output.slice(-3000)}`)];
   if (args.includes("--update")) {
-    writeFileSync(BASELINE, `${JSON.stringify(now, null, 2)}\n`);
-    console.log(`\nKept: ${now.passed} of ${mine.score.tasks.length}. Commit ${TASKS}/baseline.json with the change that moved it, and say why.`);
+    const files = keep(mine.score.tasks, args.slice(args.indexOf("--update") + 1).filter((a) => !a.startsWith("--") && a !== ref));
+    console.log(`\nKept: ${now.passed} of ${mine.score.tasks.length} pass. Commit these with the change that moved them, and say why:\n${files.map((f) => `- ${relative(ROOT, f)}`).join("\n")}`);
     return rest.every((r) => r.ok) ? 0 : 1;
   }
   const broken = mine.score.tasks.filter((t) => !t.passed && !t.open && !bad.some((b) => b.includes(`“${t.id}”`)));

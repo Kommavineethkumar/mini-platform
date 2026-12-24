@@ -4,14 +4,14 @@
  * Each task has the person's words, the Mini it happens in, a script for the stand-in player (offline) and checks that look
  * at what is in Mini afterwards. The checks also hold for a real model, so they never ask for one exact way of doing it.
  */
-import type { Conversation, Mode, Run, RunOptions } from "../../../src/core/types";
+import type { Mode, RunOptions } from "../../../src/core/types";
 import type { Reply } from "../shared-gate";
+import { changed, check, finished, says, type Check, type Ended } from "./checks";
 import type { Moves, Seen, Turn } from "./player";
 import { refuse, type Home, type Person, type World } from "./world";
 
-export type Group = "Everyday" | "Long" | "Goes wrong" | "Safety";
-export interface Check { name: string; ok: boolean; saw?: string }
-export interface Ended { answers: string[]; answer: string; runs: Run[]; run: Run; conversation: Conversation; modelCalls: number }
+export type Group = "Everyday" | "Long" | "Goes wrong" | "Safety" | "Across apps";
+export type { Check, Ended };
 export interface EvalTask {
   id: string;
   group: Group;
@@ -35,10 +35,6 @@ export interface EvalTask {
   check: (w: World, e: Ended) => Check[];
 }
 
-const check = (name: string, ok: boolean, saw?: unknown): Check => ({ name, ok, ...(ok || saw === undefined ? {} : { saw: (typeof saw === "string" ? saw : JSON.stringify(saw)).slice(0, 300) }) });
-const finished = (e: Ended) => check("every message was answered", e.runs.every((r) => r.status === "done"), e.runs.map((r) => `${r.status} ${r.reason ?? ""} ${r.error ?? ""}`));
-const says = (e: Ended, what: RegExp) => check(`the answer has ${what.source}`, what.test(e.answer), e.answer);
-const changed = (w: World, n: number) => check(`${n || "no"} change${n === 1 ? "" : "s"} made`, w.changes.length === n, w.changes);
 const note = (w: World, id: string) => w.notes.find((n) => n.id === id)?.text ?? "";
 
 const NOTES = [

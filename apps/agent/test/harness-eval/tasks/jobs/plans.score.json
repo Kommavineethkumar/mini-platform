@@ -1,0 +1,32 @@
+{
+  "passed": 4,
+  "modelCalls": 29,
+  "toolCalls": 34,
+  "usd": 0.2383,
+  "tasks": {
+    "a trip, its costs and the day you leave": {
+      "passed": true,
+      "modelCalls": 7,
+      "toolCalls": 8,
+      "usd": 0.0615
+    },
+    "the week ahead in one note": {
+      "passed": true,
+      "modelCalls": 7,
+      "toolCalls": 9,
+      "usd": 0.0611
+    },
+    "dinners on the evenings that are free": {
+      "passed": true,
+      "modelCalls": 8,
+      "toolCalls": 9,
+      "usd": 0.0614
+    },
+    "the next birthday, its gift and a reminder": {
+      "passed": true,
+      "modelCalls": 7,
+      "toolCalls": 8,
+      "usd": 0.0542
+    }
+  }
+}

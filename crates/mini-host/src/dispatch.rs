@@ -2570,6 +2570,9 @@ pub fn ui_result(state: &HostState, app_id: Option<&str>, invocation: &str, resu
 #[cfg(test)]
 #[path = "invoke_scope_tests.rs"]
 mod invoke_scope_tests;
+#[cfg(test)]
+#[path = "agent_calls_tests.rs"]
+mod agent_calls_tests;
 
 #[cfg(test)]
 mod tests {

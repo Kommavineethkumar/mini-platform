@@ -2,13 +2,14 @@
 
 ## Task score
 
-**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes about 20 seconds, needs no network and no key, and says whether the agent got better or worse: how many of 35 everyday tasks pass, how many steps they take and what they cost, next to the score kept in `tasks/baseline.json`. The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
+**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes well under a minute, needs no network and no key, and says whether the agent got better or worse: how many of the everyday tasks and the jobs across apps pass, how many steps they take and what they cost, next to the score that was kept (`tasks/baseline.json` for the tasks, `tasks/jobs/<file>.score.json` for the jobs). The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
 
 | Command | What it does |
 |---|---|
 | `pnpm eval:agent` | The score against the kept one. Exits with 1 when a task stops passing, or steps or cost rise by more than 5% |
 | `pnpm eval:agent --against origin/main` | The same tasks on both versions of the code, side by side. Use this to judge one change when main has moved |
-| `pnpm eval:agent --update` | Keeps the new score. Commit `tasks/baseline.json` with the change that moved it, and say why in the commit |
+| `pnpm eval:agent --update` | Keeps the new score. Commit the files it names with the change that moved them, and say why in the commit |
+| `pnpm eval:agent --update trips` | Keeps the score of `tasks/jobs/trips.ts` only (`tasks` for `tasks.ts`). Use this when you add jobs, so that nobody else's score is in your change |
 | `pnpm eval:agent --live` | A real model does the tasks. **Costs money**; without its switches it only says what it needs and sends nothing |
 
 The tasks also run in the normal `pnpm test`, where steps and cost may each rise by 15% before it fails.
@@ -19,7 +20,7 @@ Each task is a person's words, a small pretend Mini with real data in it (`world
 
 So a passing score proves that the agent **gives a model what the job needs**: the right tools can be found, results can be read, what the person said survives a long chat, approvals are asked for, and a model that misbehaves is stopped. The steps and the cost compare two versions of the agent on the same work.
 
-It does **not** prove that a real model would choose the right tool, word a good answer or refuse a planted order. The script is told which tool to use. The pretend apps answer like the real ones but are not them. Its host asks when the real one does: before every change in Ask, and before anything external or destructive in Full. Cost is an estimate (`cost-model.ts`: the provider's published cache rules, 3.5 characters a token) at one fixed price of $3 and $15 per million tokens, for comparing, not a bill. It is worked out for a provider that takes tools loaded on the way without losing its cache (`laterTools`: Anthropic's own API, Claude 4.5 and later); for the others the same tasks came to about 1.6 times as much on 2026-12-24. Only a live run says how a model does, and one run of it says little: use `HARNESS_EVAL_REPEAT=3` or more.
+It does **not** prove that a real model would choose the right tool, word a good answer or refuse a planted order. The script is told which tool to use. In the everyday tasks the pretend apps answer like the real ones but are not them; the jobs across apps run the real ones (below). The pretend host has the real host's rules for an agent's call: `host-rules.ts` and the host both answer the calls in `crates/mini-host/testdata/agent-calls.json`, and a test on each side fails when they differ. Lasting rules a person made, an organisation's policy, the Stain lab and actions that ask every time are left out of it. Cost is an estimate (`cost-model.ts`: the provider's published cache rules, 3.5 characters a token) at one fixed price of $3 and $15 per million tokens, for comparing, not a bill. It is worked out for a provider that takes tools loaded on the way without losing its cache (`laterTools`: Anthropic's own API, Claude 4.5 and later); for the others the same tasks came to about 1.6 times as much on 2026-12-24. Only a live run says how a model does, and one run of it says little: use `HARNESS_EVAL_REPEAT=3` or more.
 
 ### The tasks
 
@@ -29,11 +30,49 @@ A task with an `open` line is something Mini does not manage yet. It counts as n
 
 `questions.test.ts` counts how often a person is asked over the everyday and long jobs in "Ask first", and that what deletes, sends or leaves the computer is asked every time.
 
-To add one, write it in `tasks.ts`: what the person says, what is in their Mini, what the script does, and checks on the result. Check the state in `World`, never one exact way of getting there, so that the task also holds for a real model. A player that only answers "Done" has to fail it (`tasks.test.ts` tries that on all of them). If the task needs an action that `world.ts` does not play yet, add it there; an unknown one answers "not available" rather than a false success.
+To add one about one or two apps, write it in `tasks.ts`: what the person says, what is in their Mini, what the script does, and checks on the result. Check the state in `World`, never one exact way of getting there, so that the task also holds for a real model. A player that only answers "Done" has to fail it (`tasks.test.ts` tries that on all of them). If the task needs an action that `world.ts` does not play yet, add it there; an unknown one answers "not available" rather than a false success.
+
+### Jobs across apps
+
+`tasks/jobs/` holds jobs that go through three apps or more: a trip with its costs and its day on the calendar, the week ahead from four apps, a receipt that belongs in two, an app that is down halfway, a change whose answer got lost, two people with one name, a file that gives orders in the middle of a job.
+
+They run on **the apps' own code**: every app's `src/worker.ts`, its manifest and its default settings, on storage, files and a clock in memory (`whole.ts`, `disk.ts`). So an action you add to an app can be used in a job at once, and an app's own rules hold: it asks which Sam you mean, it refuses a date it cannot read, Schedule hides the titles of the person's own events from Chat until they allow it. Three things are still played by hand, as in the tasks: the Browser, the Agent's own actions and Team Board, whose tasks live on a server. An action that an app answers from its screen (`handler: "ui"`) needs a few lines in `views.ts`; without them it answers what the host says when no screen does.
+
+**To add jobs, make a file of your own in `tasks/jobs/`**, such as `meals.ts`. It is found by itself, and its score is kept beside it, so two people who add jobs do not change the same file.
+
+```ts
+import { changed, check, finished } from "../checks";
+import type { Job } from "../jobs";
+
+export const JOBS: Job[] = [{
+  id: "a gift, written down where it belongs", live: true,
+  // The person's words, and what they did in their apps before, as those apps' own actions.
+  says: ["I gave Leela the blue kite today. Mark it on her page, write 400 for it in my spending and add \"thank Arun for the tip\" to my notes."],
+  did: [["keepintouch.person.add.v1", { name: "Leela" }]],
+  // What the stand-in model does.
+  play: [function* (m) {
+    yield* m.all([
+      { action: "keepintouch.gift.add.v1", input: { name: "Leela", idea: "Blue kite", given: "today" } },
+      { action: "spending.add.v1", input: { amount: 400, what: "Kite" } },
+      { action: "notes.create.v1", input: { text: "Thank Arun for the tip" } },
+    ]);
+    yield* m.say("All three are written down.");
+  }],
+  check: async (w, e) => [finished(e), check("400 is written down", (await w.see("spending.month.v1")).total === 400), changed(w, 3)],
+}];
+```
+
+1. Run it and read what every app answered: `JOB_TRACE=1 pnpm -C apps/agent exec vitest run test/harness-eval/tasks/jobs.test.ts -t "a gift"`.
+2. Look at the apps afterwards with `w.see(action, input)`, which reads as the person. Check what is there, and also what must not be: the other Sam, a second entry, the bill that is not due yet.
+3. Let the player find things as a model would: read ids with `m.read`, never write them in. It should do what the tools tell it, so that better words in a tool make the job pass.
+4. To make something fail, set `w.before` (the app is down: throw with `refuse`) or `w.after` (the change was made and its answer got lost) in `prepare`. `person` says what they answer when asked.
+5. What Mini does not manage yet gets an `open` line that says so in plain words. Then keep your score: `pnpm eval:agent --update meals`.
+
+What these jobs still cannot show: that a real model would think of the third app by itself, pick the right Sam, or stay calm in front of planted orders; how the apps' screens look; what a team's server does; how it goes on a slow computer, across days or with Mini closed. The clock stands at Thursday 12 March 2026, 9 in the morning, UTC.
 
 ### With a real model
 
-`pnpm eval:agent --live` follows the rules under "Live evals" below: `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND` (`anthropic` or `codex`) and `HARNESS_EVAL_BUDGET_TOKENS`, plus the backend's own sign-in. Once through is roughly 2.5 million input tokens. `HARNESS_EVAL_ONLY="add to a list,Safety"` runs a few tasks or a group. It leaves out the tasks whose script misbehaves on purpose. `tasks.test.ts` plays it offline through the provider's wire format, but **nobody has run it on a real provider yet**, so treat its first run as a test of the mode too.
+`pnpm eval:agent --live` follows the rules under "Live evals" below: `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND` (`anthropic` or `codex`) and `HARNESS_EVAL_BUDGET_TOKENS`, plus the backend's own sign-in. Once through is roughly 4 million input tokens. `HARNESS_EVAL_ONLY="add to a list,Safety"` runs a few tasks or a group; the jobs across apps are the group `Across apps`. It leaves out the tasks whose script misbehaves on purpose. `tasks.test.ts` plays it offline through the provider's wire format, but **nobody has run it on a real provider yet**, so treat its first run as a test of the mode too.
 
 ## Scenarios
 
