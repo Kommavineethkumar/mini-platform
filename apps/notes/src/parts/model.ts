@@ -55,7 +55,7 @@ function firstWords(rest: string): string {
 }
 
 /** The mark of a code block that `body` opens and never closes. */
-function openFence(body: string): string | null {
+export function openFence(body: string): string | null {
   let fence: string | null = null;
   for (const line of body.split(/\r?\n/)) {
     const m = FENCE.exec(line);

@@ -1,0 +1,54 @@
+/* "Move words to another note" (labs): the sheet that asks where they go. The line that says what was done is parts.css's `.parts-done`. */
+.mw { container: mw / inline-size; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.mw-cols { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.mw-what { color: var(--ink2); font-weight: var(--fw-medium); }
+.mw :is(h3).lbl { margin: 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-find, .mw-there { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.mw-field { position: relative; flex: none; }
+.mw-field > svg { position: absolute; left: var(--sp-25); top: 0; bottom: 0; margin: auto; color: var(--faint); pointer-events: none; }
+.mw-field .inp { padding-left: calc(var(--sp-6) + var(--sp-15)); }
+.mw-rows { max-height: 184px; overflow: auto; overscroll-behavior: contain; margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); }
+.mw-label { margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.mw-rows > :first-child > .mw-label { padding-top: 0; }
+.mw-row { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-3); min-height: 32px; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-body); line-height: 1.4; cursor: default; }
+.mw-row > svg { flex: none; margin-right: calc(-1 * var(--sp-1)); color: var(--muted); }
+.mw-row:hover { background: var(--hover); }
+.mw-row[aria-selected="true"], .mw-place[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.mw-name { flex: 0 1 auto; min-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-sub { flex: 1 1 0; min-width: 0; text-align: end; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-row[aria-selected="true"] .mw-sub { color: var(--ink2); }
+.mw-new { margin-top: var(--sp-1); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
+.mw-new:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.mw-none, .mw-long, .mw-shared { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.mw-there > :is(.mw-none, .mw-long) { padding-inline: 0; }
+.mw-long { color: var(--warn-ink); }
+.mw-shared { flex: none; }
+.mw-shared > svg { vertical-align: -2px; margin-right: var(--sp-05); }
+.mw-places { flex: none; max-height: 124px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-05); outline: none; }
+.mw-places:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mw-place { box-sizing: border-box; height: 30px; padding: 0 var(--sp-2); display: flex; align-items: center; border-radius: var(--r-sm); font-size: var(--fs-body); cursor: default; }
+.mw-place > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-place:hover { background: var(--hover); }
+.mw-place[data-end] { color: var(--ink2); }
+.mw-place[aria-selected="true"] { color: var(--ink); font-weight: var(--fw-medium); }
+.mw-look { position: relative; flex: 1 0 168px; max-height: 340px; min-height: 0; overflow: auto; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); font-size: var(--fs-body); line-height: 1.6; overflow-wrap: anywhere; }
+.mw-look:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mw-look > .notes { position: relative; display: block; height: auto; background: none; font-size: inherit; }
+.mw-look .md :is(h1, h2, h3) { font-size: var(--fs-lead); }
+/* What is new: a wash with an edge, so it does not rest on colour alone. */
+.mw-mark { position: absolute; left: 0; right: 0; border-left: 3px solid var(--ok); background: var(--ok-wash); animation: mini-fade var(--dur-base) var(--ease); }
+.mw-dots { margin: 0; color: var(--faint); line-height: 1; }
+.mini-sheet:has(.mw) .dh .st { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-sheet .df > .mw-link { flex: 1 1 180px; min-width: 0; }
+
+@container mw (min-width: 620px) {
+  .mw-cols { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--sp-5); }
+  .mw-find, .mw-there { min-height: 0; }
+  .mw-rows { flex: 0 1 auto; max-height: none; min-height: 0; }
+  .mw-places { flex: 0 1 auto; max-height: 40%; min-height: 66px; }
+  .mw-look { flex: 1 1 0; max-height: none; }
+}
+@media (forced-colors: active) {
+  .mw-row[aria-selected="true"], .mw-place[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
+  .mw-mark { border-left-color: Highlight; }
+}

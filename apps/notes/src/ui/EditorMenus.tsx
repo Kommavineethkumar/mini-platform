@@ -11,6 +11,7 @@ import { agentsOnlyRead, kindOf, type AgentAccess, type NoteKind, type NoteView 
 import { KIND_ICON } from "../kinds";
 import type { Surface } from "../labs/useSurface";
 import type { TemplateMenu } from "../templates/useTemplates";
+import { MOVE_KEY } from "../movewords/key";
 import { RUN_STARTERS } from "../runs/starters";
 import { KindPicker } from "./KindMenu";
 import { copyFormatted } from "./copyFormatted";
@@ -25,6 +26,8 @@ const STARTERS = [
 ] as const;
 
 const MORE_WIDTH = 240;
+/** With "Move to another note…" and its key beside it. */
+const MORE_WIDE = 290;
 /** The most rows a menu shows at once (docs/dev/SIMPLE_FIRST.md). */
 const MENU_MOST = 10;
 
@@ -35,7 +38,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onTemplate, onConnections, onAddToTask, onArrange }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onTemplate, onConnections, onAddToTask, onArrange, onMoveWords }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -55,6 +58,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onSources?: () => void;
   /** Move and split the note's parts (labs, parts/): offered once it has two headings. */
   onArrange?: () => void;
+  /** Move the chosen lines to another note (labs, movewords/). Absent: not offered. */
+  onMoveWords?: () => void;
   /** Open Recipes with this note to run one on (runs/recipeThis.ts). Absent: not offered. */
   onRunRecipe?: () => void;
   /** Make a template of the note (labs): absent while the switch is off. */
@@ -64,6 +69,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   /** Put the open note on a task of Board (addWork.ts). Absent where nobody else on that board could open it. */
   onAddToTask?: () => void;
 }) {
+  const width = onMoveWords ? MORE_WIDE : MORE_WIDTH;
   const [at, setAt] = useState<At | null>(null);
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
@@ -83,7 +89,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
 
   const slides = open && deckWorthy(draft);
   // A menu stays within ten rows: past that, the ones used least wait behind "More…" and open in place.
-  const rows = [canKind, find, onArrange, onConnections, true, true, true, true, slides, files.pick, onSources, onFollowUp, onTemplate, onRunRecipe, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
+  const rows = [canKind, find, onArrange, onMoveWords, onConnections, true, true, true, true, slides, files.pick, onSources, onFollowUp, onTemplate, onRunRecipe, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
   const long = rows > MENU_MOST;
   // The keyboard goes to the first row "More…" brought in.
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
@@ -92,7 +98,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const toggle = (e: MouseEvent) => {
     setAll(false);
     const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setAt({ x: Math.max(8, b.right - MORE_WIDTH), y: b.bottom + 4 });
+    setAt({ x: Math.max(8, b.right - width), y: b.bottom + 4 });
     setOpen(!open);
   };
   const closeKind = () => { setFollow(null); focusMore(); };
@@ -114,11 +120,12 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     <>
       <IconButton icon="more" label="More" haspopup="menu" expanded={open || follow !== null} onClick={toggle} />
       {open && at && (
-        <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
+        <Popover x={at.x} y={at.y} width={width} label="More" onClose={close}>
           {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           {onArrange && <MenuItem icon="list" onClick={() => { close(); onArrange(); }}>Arrange the parts…</MenuItem>}
+          {onMoveWords && <MenuItem icon="move" shortcut={formatShortcut(MOVE_KEY)} onClick={() => { close(); setTimeout(onMoveWords, 0); }}>Move to another note…</MenuItem>}
           <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
           {onSources && <MenuItem icon="book" onClick={() => { close(); onSources(); }}>Sources in this note</MenuItem>}
           {onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>}
