@@ -155,6 +155,9 @@ it("offers it once on a page with no project yet, and a workspace first where th
   fx.spaces = [space("Eng", "admin")];
   await show();
   expect(buttons("New project")).toHaveLength(1);
+  // Nothing to count or to search yet, so neither is there.
+  expect(root.textContent).not.toContain("Open tasks");
+  expect(root.querySelector('[placeholder="Search projects"]')).toBeNull();
   await press("New project");
   // Nothing to start from is no choice either.
   expect(field("Start from")).toBeNull();
@@ -175,4 +178,21 @@ it("draws a teammate's names as text, and tells two of the same name apart", asy
   await press("New project");
   expect(choices("Start from")).toEqual(["Nothing", "<img src=x> now", "launch (Engineering)", "Launch (Operations)"]);
   expect(dialog()?.querySelector("img")).toBeNull();
+});
+
+it("asks before Escape drops a name that was typed", async () => {
+  await show();
+  expect(root.querySelector('[placeholder="Search projects"]')).not.toBeNull();
+  const escape = async () => { await act(async () => { (field("Name") ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+  await press("New project");
+  await escape();
+  expect(dialog()).toBeNull();
+  await press("New project");
+  await set("Name", "Autumn launch");
+  await escape();
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await press("Keep editing");
+  expect(field<HTMLInputElement>("Name")?.value).toBe("Autumn launch");
+  await press("Cancel");
+  expect(dialog()).toBeNull();
 });
