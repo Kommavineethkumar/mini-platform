@@ -3,6 +3,8 @@
 import { basename, dirname, extname } from "../paths";
 
 export interface Command { command: string; args: string[] }
+/** `short` ends "It marks mistakes as you type"; `rest` is the sentence after "The program <name> reads the files in this folder." */
+export interface Runs { short: string; rest: string }
 export interface LanguageServer {
   id: string;
   /** What the person calls the language. */
@@ -11,14 +13,18 @@ export interface LanguageServer {
   commands: Command[];
   /** File ending → the protocol's language id. */
   files: Record<string, string>;
-  /** What saying yes lets happen, after "It reads the files in this folder". */
-  runs: string;
+  /** What saying yes lets happen. */
+  runs: Runs;
+  /** The program uses the project's own copy of a tool when one of these files is there, and then this happens. `below`: only up to this major version. */
+  own?: { at: string[]; below: number; runs: Runs };
   /** The line that installs the first command, for Terminal. Never run by Mini. */
   install: string;
   /** What a stand-in for a program that is not there prints (rustup leaves one). */
   absent?: RegExp;
   /** Files that mark a project, and how a file further out says that the inner ones are parts of it. */
   project: { marks: string[]; whole?: RegExp };
+  /** How it sorts suggestions that are there in every file: they come after what this file and project have. */
+  far?: RegExp;
   /** The setting that names projects below the workspace folder, by their mark's absolute path (`a.b`, or none where the program finds them itself). */
   projectsSetting?: string;
   /** Sent with the first message. Anything that would download is turned off here and in `settings`. */
@@ -45,7 +51,12 @@ export const SERVERS: LanguageServer[] = [
     id: "typescript", language: "TypeScript and JavaScript",
     commands: [{ command: "typescript-language-server", args: ["--stdio"] }, { command: "vtsls", args: ["--stdio"] }],
     files: { ts: "typescript", mts: "typescript", cts: "typescript", tsx: "typescriptreact", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascriptreact" },
-    runs: "uses the project's own copy of TypeScript and any TypeScript plugins its settings name",
+    runs: { short: ", with the TypeScript on this computer.", rest: "It uses the TypeScript installed on this computer." },
+    own: {
+      at: ["node_modules/typescript/package.json", ".vscode/pnpify/typescript/package.json", ".yarn/sdks/typescript/package.json", ".pnpm/sdks/typescript/package.json"], below: 7,
+      runs: { short: " and runs this project's own TypeScript.", rest: "It runs the project's own copy of TypeScript and any plugins its settings name, so turn it on for a project you trust." },
+    },
+    far: /^z?15/, // "z" is set before a name that is not to be used any more
     install: "npm install -g typescript-language-server typescript",
     project: { marks: ["tsconfig.json", "jsconfig.json", "package.json"] },
     // One TypeScript, not two: the quick second one answers before the project is read, with this file's part of the truth.
@@ -56,7 +67,7 @@ export const SERVERS: LanguageServer[] = [
     id: "rust", language: "Rust",
     commands: [{ command: "rust-analyzer", args: [] }],
     files: { rs: "rust" },
-    runs: "runs cargo, and with it the project's build scripts and macros",
+    runs: { short: " and runs this project's build scripts.", rest: "It runs cargo, and with it the project's build scripts and macros, so turn it on for a project you trust." },
     install: "rustup component add rust-analyzer",
     absent: /Unknown binary 'rust-analyzer'|'rust-analyzer(?:\.exe)?' is not installed/,
     project: { marks: ["Cargo.toml"], whole: /^\s*\[workspace\]/m },
@@ -71,7 +82,7 @@ export const SERVERS: LanguageServer[] = [
     id: "python", language: "Python",
     commands: [{ command: "pyright-langserver", args: ["--stdio"] }, { command: "basedpyright-langserver", args: ["--stdio"] }],
     files: { py: "python", pyi: "python" },
-    runs: "runs your Python once to find its packages",
+    runs: { short: " and runs this project's Python once.", rest: "It runs the Python this folder uses once, to find its packages, so turn it on for a project you trust." },
     install: "npm install -g pyright",
     project: { marks: ["pyrightconfig.json", "pyproject.toml", "setup.py"] },
     settings: { python: PYTHON_SETTINGS, basedpyright: PYTHON_SETTINGS },
@@ -80,7 +91,7 @@ export const SERVERS: LanguageServer[] = [
     id: "go", language: "Go",
     commands: [{ command: "gopls", args: [] }],
     files: { go: "go", mod: "go.mod", work: "go.work" },
-    runs: "runs the go command on the project",
+    runs: { short: " and runs the go command on this project.", rest: "It runs the go command on the project, so turn it on for a project you trust." },
     install: "go install golang.org/x/tools/gopls@latest",
     project: { marks: ["go.mod"] },
     settings: { gopls: { env: { GOPROXY: "off", GOTOOLCHAIN: "local", GOFLAGS: "-mod=readonly" }, usePlaceholders: true } },

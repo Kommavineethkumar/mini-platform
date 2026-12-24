@@ -1,7 +1,7 @@
 // Code help (Labs, `labsCode`): the client of one language program (LSP 3.17), without a view and without a language of its own.
 // It keeps the program's copy of the open texts, asks its questions, and hands back plain shapes (types.ts, read.ts). Nothing it
 // is sent can change a file: an edit is always an answer the caller decides about, and `workspace/applyEdit` is refused.
-import { isRaw, type Raw, readChanges, readCompletions, readDiagnostic, readHover, readPlaces, readRange, readSignature, readTsMistakes, readTsWrites, readWords, readWorkspaceEdit, readWritten, writePos, writeRange } from "./read";
+import { isRaw, pointsBack, type Raw, readChanges, readCompletions, readDiagnostic, readHover, readPlaces, readRange, readSignature, readTsMistakes, readTsWrites, readWords, readWorkspaceEdit, readWritten, writePos, writeRange } from "./read";
 import { askAgain, connect, METHOD_NOT_FOUND, RpcError, type Transport } from "./rpc";
 import { type LanguageServer, settingAt, withSetting } from "./servers";
 import { type Moved, comparePos, lineStarts, moveRange, offsetAt, posAt, spliceOf } from "./text";
@@ -41,7 +41,7 @@ const CAPABILITIES = {
   },
   textDocument: {
     synchronization: { didSave: true },
-    publishDiagnostics: { versionSupport: true, tagSupport: { valueSet: [1, 2] }, codeDescriptionSupport: false, dataSupport: true },
+    publishDiagnostics: { relatedInformation: true, versionSupport: true, tagSupport: { valueSet: [1, 2] }, codeDescriptionSupport: false, dataSupport: true },
     hover: { contentFormat: WORDS },
     definition: { linkSupport: true }, typeDefinition: { linkSupport: true }, references: {},
     rename: { prepareSupport: true, prepareSupportDefaultBehavior: 1 },
@@ -137,7 +137,12 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     const byPlace = new Map<string, Diagnostic>();
     for (const d of [...told, ...asked]) {
       const { from, to } = d.range, key = d.code === undefined ? `${byPlace.size}` : `${d.severity} ${d.code} ${from.line}:${from.col}-${to.line}:${to.col}`, had = byPlace.get(key);
-      if (!had || d.message.length > had.message.length) byPlace.set(key, d);
+      if (!had) { byPlace.set(key, d); continue; }
+      const fuller = d.message.length > had.message.length ? d : had, other = fuller === d ? had : d;
+      if (fuller.related || !other.related) { byPlace.set(key, fuller); continue; }
+      const both = { ...fuller, related: other.related }, was = raw.get(fuller);
+      if (was) raw.set(both, was);
+      byPlace.set(key, both);
     }
     return [...byPlace.values()];
   };
@@ -147,10 +152,15 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     else known.set(path, { told, asked, all: joined(told, asked) });
     say(path);
   };
-  const readAll = (items: readonly unknown[], moves: readonly Moved[]): Diagnostic[] => items.flatMap((x) => {
-    const d = readDiagnostic(x);
-    if (!d) return [];
-    const at: Diagnostic = moves.length ? { ...d, range: moves.reduce(moveRange, d.range) } : d;
+  /** A diagnostic after edits of its file: its own place, and the ones that belong to it there. */
+  const carried = (path: string, d: Diagnostic, moves: readonly Moved[]): Diagnostic => ({
+    ...d, range: moves.reduce(moveRange, d.range), ...(d.related ? { related: d.related.map((r) => (r.place.path === path ? { ...r, place: { ...r.place, range: moves.reduce(moveRange, r.place.range) } } : r)) } : {}),
+  });
+  const readAll = (path: string, items: readonly unknown[], moves: readonly Moved[]): Diagnostic[] => items.flatMap((x) => {
+    const d = readDiagnostic(x, folder);
+    // A place that belongs to a mistake in this file is said in that mistake's card.
+    if (!d || pointsBack(folder, x)?.path === path) return [];
+    const at = moves.length ? carried(path, d, moves) : d;
     raw.set(at, x as Raw);
     return [at];
   });
@@ -160,7 +170,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     const doc = docs.get(path), version = typeof p.version === "number" ? p.version : doc?.version ?? 0;
     const moves = doc?.moves.filter((m) => m.version > version).map((m) => m.move) ?? [];
     if (doc && version < doc.version && moves.length < doc.version - version) return; // too old to place
-    learn(path, { told: readAll(p.diagnostics, moves) });
+    learn(path, { told: readAll(path, p.diagnostics, moves) });
   };
   const asking = new Map<string, ReturnType<typeof setTimeout>>();
   const askSoon = (path: string, wait = ASK_MS) => {
@@ -175,7 +185,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     try {
       const answer = await rpc.request("textDocument/diagnostic", { textDocument: { uri: uriFor(path) } }, { timeoutMs: 30_000 });
       // Changed since: that change has asked again.
-      if (docs.get(path) === doc && doc.version === version && isRaw(answer) && Array.isArray(answer.items)) learn(path, { asked: readAll(answer.items, []) });
+      if (docs.get(path) === doc && doc.version === version && isRaw(answer) && Array.isArray(answer.items)) learn(path, { asked: readAll(path, answer.items, []) });
     } catch { if (docs.get(path) === doc && doc.version === version && !rpc.closed) askSoon(path, 1000); }
   };
   rpc.onNotify((method, params) => {
@@ -228,7 +238,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     if (doc.moves.length > MOVES_KEPT) doc.moves.shift();
     const had = known.get(path);
     if (had) {
-      const along = (list: readonly Diagnostic[]) => list.map((d) => { const at = { ...d, range: moveRange(d.range, move) }, was = raw.get(d); if (was) raw.set(at, was); return at; });
+      const along = (list: readonly Diagnostic[]) => list.map((d) => { const at = carried(path, d, [move]), was = raw.get(d); if (was) raw.set(at, was); return at; });
       const told = along(had.told), asked = along(had.asked);
       known.set(path, { told, asked, all: joined(told, asked) });
     }
@@ -368,7 +378,7 @@ export function createCodeClient({ transport, root, server, projects = [], logTa
     async completeList(path, pos, trigger, o) {
       const context = trigger && signs("complete", "triggerCharacters").includes(trigger) ? { triggerKind: 2, triggerCharacter: trigger } : { triggerKind: 1 };
       // Typing on while the list comes is the usual case, and the list is still right for the word it began at.
-      return readCompletions(await quiet(ask("complete", "textDocument/completion", path, { ...at(pos), context }, { ...o, late: true })), (item, raw) => { behind.set(item, { path, raw }); });
+      return readCompletions(await quiet(ask("complete", "textDocument/completion", path, { ...at(pos), context }, { ...o, late: true })), (item, raw) => { behind.set(item, { path, raw }); }, server.far);
     },
     async completionMore(item, o) {
       const from = behind.get(item), have = { ...(item.detail ? { detail: item.detail } : {}), ...(item.docs ? { docs: item.docs } : {}), also: item.also ?? [] };

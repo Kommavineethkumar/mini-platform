@@ -1,21 +1,27 @@
 // Code help (Labs, `labsCode`): the one question above the text, and the small state in the status bar with what can be done about it.
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Banner, Button, Icon, Popover } from "@mini/kit";
 import type { CodeEngine, CodeState, Question } from "./engine";
 import { putInTerminal } from "./install";
 
+const SAYS = "It marks mistakes as you type";
+/** Said in full where there is room; in a narrow pane one sentence, and the rest behind "What it does". */
+function Told({ short, children }: { short: string; children: ComponentChildren }) {
+  return <>{SAYS}<span class="ed-code-more">. {children}</span><span class="ed-code-short">{short}</span><details class="ed-code-what"><summary>What it does</summary>{children}</details></>;
+}
 export function CodeQuestion({ question: q, onAnswer }: { question: Question; onAnswer: (yes: boolean) => void }) {
   const [putting, setPutting] = useState(false);
   if (q.kind === "start") return (
     <Banner class="ed-ext ed-code-ask" layout="bleed" role="note" icon="code" title="Turn on code help for this folder?"
-      action={<><Button size="sm" onClick={() => onAnswer(true)}>Turn on</Button><Button size="sm" kind="ghost" onClick={() => onAnswer(false)}>Not now</Button></>}>
-      It shows mistakes as you type and what each name is. The program <code>{q.command}</code> on this computer reads the folder and {q.runs}, so turn it on for a project you trust.
+      action={<><Button size="sm" kind="primary" onClick={() => onAnswer(true)}>Turn on</Button><Button size="sm" kind="ghost" onClick={() => onAnswer(false)}>Not now</Button></>}>
+      <Told short={q.runs.short}>The program <code>{q.command}</code> reads the files in this folder. {q.runs.rest}</Told>
     </Banner>
   );
   return (
-    <Banner class="ed-ext ed-code-ask" layout="bleed" role="note" icon="code" title={`Code help for ${q.language} needs a program`}
-      action={<><Button size="sm" disabled={putting} onClick={() => { setPutting(true); void putInTerminal(q.install, q.language).finally(() => setPutting(false)); }}>Put the install line in Terminal</Button><Button size="sm" kind="ghost" onClick={() => onAnswer(false)}>Not now</Button></>}>
-      <code>{q.command}</code> is not on this computer. The line that installs it waits for your Enter; come back here once it is done.
+    <Banner class="ed-ext ed-code-ask" layout="bleed" role="note" icon="code" title={`Code help for ${q.language} needs a program.`}
+      action={<><Button size="sm" kind="primary" disabled={putting} onClick={() => { setPutting(true); void putInTerminal(q.install, q.language).finally(() => setPutting(false)); }}>Put it in Terminal</Button><Button size="sm" kind="ghost" onClick={() => onAnswer(false)}>Not now</Button></>}>
+      This line installs it: <code class="ed-code-line">{q.install}</code> <span class="ed-code-more">In Terminal it waits for you to press Enter. Come back here once it is done.</span>
     </Banner>
   );
 }
@@ -40,9 +46,9 @@ export function CodeStatusButton({ engine }: { engine: CodeEngine }) {
   const lines = status.phase === "failed" && status.logTail ? status.logTail : log.slice(-20).join("\n");
   const close = () => setAt(null), then = (run: () => Promise<void>) => () => { close(); void run(); };
   return <>
-    <button type="button" class={`sb ed-code-state${stopped ? " stopped" : ""}`} aria-haspopup="dialog" aria-expanded={!!at} title={`Code help for ${language}`}
-      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setLog(engine.log()); setAt(at ? null : { x: Math.max(8, r.left - 8), y: r.top - 6 }); }}>
-      <Icon name={stopped ? "warn" : status.phase === "ready" ? "check" : "clock"} size={11} /><span class="ed-code-name">Code help: </span><span class="num">{words}</span>
+    <button type="button" class={`sb ed-code-state${stopped ? " stopped" : ""}`} aria-haspopup="dialog" aria-expanded={!!at} title={`Code help for ${language}: ${words}`}
+      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setLog(engine.log()); setAt(at ? null : { x: Math.max(8, Math.min(r.left - 8, window.innerWidth - 348)), y: r.top - 6 }); }}>
+      <span class="ed-code-mark" data-is={stopped ? "stopped" : status.phase === "ready" ? (status.note ? "note" : "ready") : "busy"}><Icon name="code" size={13} /></span><span class="ed-code-name">Code help: </span><span class="num">{words}</span>
     </button>
     {/* Said when it is asked for (F1), and when help stops. How far the reading is changes too often to be said. */}
     <span class="ed-problem-said" role="status">{state.said || (stopped ? "Code help stopped." : "")}</span>

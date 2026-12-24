@@ -5,7 +5,8 @@ export interface Pos { line: number; col: number }
 export interface Range { from: Pos; to: Pos }
 export interface Place { path: string | null; /** Absolute, for a file outside the workspace. */ abs: string; range: Range }
 export type Severity = "error" | "warning" | "hint";
-export interface Diagnostic { range: Range; severity: Severity; message: string; code?: string; source?: string; /** Code nothing uses: drawn faded. */ unused?: boolean }
+export interface Diagnostic { range: Range; severity: Severity; message: string; code?: string; source?: string; /** Code nothing uses: drawn faded. */ unused?: boolean; /** Places that belong to it. */ related?: Related[] }
+export interface Related { place: Place; message: string }
 export interface TextChange { range: Range; text: string }
 export interface FileChanges { path: string; changes: TextChange[] }
 
@@ -27,6 +28,8 @@ export interface Completion {
   /** Smaller comes first. */
   rank: number;
   preselect: boolean;
+  /** One of the names that are there in every file (the language's and the browser's own), not of this file or project. */
+  far?: true;
   deprecated: boolean;
   docs?: Hover["parts"];
   /** Edits elsewhere in the file (an import), when they are known without asking again. */

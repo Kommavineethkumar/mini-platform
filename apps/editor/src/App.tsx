@@ -360,6 +360,7 @@ export function App() {
     view, active: activeRef, front: codeTab?.path ?? null, tabs, taken: folderGone, workspace: () => wsRef.current,
     docOf: (p) => stateOf(p)?.doc, savedOf: (p) => saved.current.get(p), onLink: (url) => openLink(url),
     onAsk: (_kind, intent, prompt, title) => { void sendAsk(intent, prompt, title); },
+    onGo: (path, line, column) => { void openFile(path, { line, column }).catch(() => {}); }, onNothing: () => problems.nothing(),
   });
   /** Say what is wrong in this file (Labs, ./problems): for the kinds of file it can be sure of, the one in front; and what Code help found in it. */
   const problems = useProblems(view, activeRef, active, tabs.find((t) => t.path === active && t.kind === "text")?.name, code.problems);
@@ -2550,12 +2551,13 @@ export function App() {
   if (noTable && showEditor) notices.push(<Banner key="table" class="ed-ext" layout="bleed" role="note" icon="info">{noTable}</Banner>);
   // Code help (labs): its question waits behind anything the file itself has to say.
   if (code.ui && code.question && showEditor) { const { CodeQuestion } = code.ui; notices.push(<CodeQuestion key="code" question={code.question} onAnswer={(yes) => { void code.engine?.answer(yes); view.current?.focus(); }} />); }
+  const codeAsks = !!code.ui && !!code.question && showEditor && notices.length > 1;
   // Stain (labs): one calm line, last of all, and not while a review is open over the file.
   if (stainHere && !review) notices.push(
     <p key="stain" class="ed-stain-here" role="note" title={isMd ? "The Agent wrote these here from web pages. Switch to Preview to see each one." : "The Agent wrote these here from web pages."}>{stainHere}</p>,
   );
   // "N more notices" opens the rest for this file only; another file starts calm again.
-  const noticesOpen = allNoticesFor !== undefined && allNoticesFor === (tab?.path ?? null);
+  const noticesOpen = allNoticesFor !== undefined && allNoticesFor === (tab?.path ?? null), codeWaits = codeAsks && !noticesOpen;
 
   return (
     <div ref={rootRef} class={`ed mini-root${compact ? " compact" : ""}${shell ? " in-shell" : ""}`}>
@@ -2721,10 +2723,12 @@ export function App() {
         {/* Not a live region: the line and column change with every key, and a save says its own words. */}
         <div class="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
           {commits.on && !folderGone && <BranchCount view={commits} />}
-          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} />{code.ui && code.engine && <code.ui.CodeStatusButton engine={code.engine} />}<ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
+          {showEditor ? <><CursorPos tracker={cursor} />{KindItems && <KindItems key={tab.path} tab={tab} now={indents.now()?.now(tab.path) ?? null} view={() => view.current} crlf={crlf.current.has(tab.path)} onIndent={(to) => indents.now()?.choose(tab.path, to)} onLang={(lang) => { speak(tab.path, lang); }} />}<ProblemCount problems={problems} onGo={() => problems.step(1)} /><ChangeCount changes={changes} /><NamesBack names={names} /><span role="status" style={{ display: "contents" }}>{lines.said && <span class="sb lines-said">{lines.said}</span>}</span></> : shown === "table" ? <><GridStatus link={gridLink} /><ProblemCount problems={problems} onGo={() => { pickMode("edit"); requestAnimationFrame(() => problems.step(1)); }} /></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length === 0 ? "No files open" : `${tabs.length} ${tabs.length === 1 ? "file" : "files"} open`}</span>}
           <span class="grow" />
           <RunStatus run={run} />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
+          {/* Last, so it stays where it is while the rest of the bar comes and goes. */}
+          {showEditor && code.ui && code.engine && <code.ui.CodeStatusButton engine={code.engine} />}
         </div>
       </main>
 
@@ -2745,7 +2749,8 @@ export function App() {
           {/* What applies to this file and which labs are on, the ones with no other place on the screen first. */}
           <ToolRows rows={[
             showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>,
-            showEditor && code.off && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void code.engine?.askAgain(); }}>Turn on code help</MenuItem>,
+            // Its question waits behind another notice: in sight here until it is answered.
+            showEditor && codeWaits && <MenuItem icon="code" onClick={() => { setMoreMenu(null); setAllNoticesFor(tab?.path ?? null); requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>(".ed-code-ask button")?.focus()); }}>Turn on code help…</MenuItem>,
             git.offered && <MenuItem icon="history" shortcut={formatShortcut("Shift+Alt+G")} onClick={git.show}>Changed files</MenuItem>,
             names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>,
             names.on && !!renameHost.state().end?.canUndo && <MenuItem icon="rotate-left" onClick={() => { setMoreMenu(null); void renameHost.undo().then(() => { const { end } = renameHost.state(); if (end) mini.ui.toast(end.line); }); }}>Undo the last rename</MenuItem>,
@@ -2758,6 +2763,7 @@ export function App() {
             run.on && <MenuItem icon="play" shortcut={formatShortcut("Shift+F9")} onClick={() => { setMoreMenu(null); run.openPicker(); }}>Run…</MenuItem>,
             two.on && tab && two.path !== tab.path && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.keep(tab.path); view.current?.focus(); }}>Keep this file beside</MenuItem>,
             two.path && (!two.wide || two.path === tab?.path) && <MenuItem icon="beside" onClick={() => { setMoreMenu(null); two.close(); }}>Close {two.name} beside</MenuItem>,
+            showEditor && code.off && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void code.engine?.askAgain(); }}>Turn on code help</MenuItem>,
           ]} />
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
           {lastClosed && <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} onClick={() => { setMoreMenu(null); void reopenClosed(lastClosed.id); }}>Reopen {lastClosed.name}</MenuItem>}

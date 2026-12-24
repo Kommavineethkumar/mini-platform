@@ -4,14 +4,15 @@
 import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { basename, extname } from "../paths";
-import { type Change, MARKS_MAX, type Offer, type Problem } from "../problems/list";
+import { type Change, MARKS_MAX, type Note, type Offer, type Problem } from "../problems/list";
 import { AROUND, type ProblemAt } from "./askProblem";
 import { type CodeClient, createCodeClient } from "./client";
 import type { CodeText } from "./codeField";
 import type { ConsentStore } from "./consent";
 import type { Program, Programs } from "./programs";
-import { type Command, languageId, type LanguageServer, projectOf, serverFor } from "./servers";
+import { type Command, languageId, type LanguageServer, projectOf, type Runs, serverFor } from "./servers";
 import type { CodeStatus, Diagnostic, FileEvent, Pos, Range, TextChange } from "./types";
+import { fixName, isAll, tidyParts, tidyType } from "./tidy";
 import { plainWords } from "./words";
 
 export interface DocView { path: string; dirty: boolean; text(): Text | undefined; saved(): Text | undefined }
@@ -28,7 +29,7 @@ export interface EngineDeps {
 
 /** The question above the text. */
 export type Question =
-  | { kind: "start"; language: string; command: string; runs: string }
+  | { kind: "start"; language: string; command: string; runs: Runs }
   | { kind: "missing"; language: string; command: string; install: string };
 /** What the screen shows about the file in front. */
 export interface CodeState {
@@ -148,9 +149,22 @@ export class CodeEngine implements CodeText {
       if (turn !== this.turn) return;
       if (command === undefined) return; // Mini could not say: asked again with the next file
       if (!command) this.missing(server);
-      else if (!said) this.questions.set(server.id, { kind: "start", language: server.language, command: command.command, runs: server.runs });
+      else if (!said) {
+        const runs = await this.runsOf(server);
+        if (turn === this.turn) this.ask(server, command, runs);
+      }
       else await this.start(server, command);
     } finally { this.starting.delete(server.id); if (turn === this.turn) this.emit(); }
+  }
+  private ask(server: LanguageServer, command: Command, runs: Runs): void { this.questions.set(server.id, { kind: "start", language: server.language, command: command.command, runs }); }
+  /** What a yes would let run here: the project's own copy of a tool, or this computer's. */
+  private async runsOf(server: LanguageServer): Promise<Runs> {
+    const { own } = server;
+    for (const path of own?.at ?? []) {
+      const major = Number(/"version"\s*:\s*"(\d+)/.exec(await this.deps.read(path).catch(() => null) ?? "")?.[1] ?? Number.NaN);
+      if (own && major < own.below) return own.runs;
+    }
+    return server.runs;
   }
   private missing(server: LanguageServer): void {
     const [first] = server.commands;
@@ -221,7 +235,8 @@ export class CodeEngine implements CodeText {
       this.runs.delete(server.id);
       void program.stop();
       void this.deps.consent.set(ws, server.id, null);
-      this.questions.set(server.id, { kind: "start", language: server.language, command: command.command, runs: server.runs });
+      const runs = await this.runsOf(server);
+      if (turn === this.turn && !this.runs.has(server.id)) this.ask(server, command, runs);
       return;
     }
     if (!said.folder) void this.deps.consent.set(ws, server.id, { yes: true, folder: launched.root });
@@ -333,27 +348,33 @@ export class CodeEngine implements CodeText {
     const here = this.at();
     if (!here || here.view !== view) return [];
     const { doc } = view.state, { server } = here.run, all = here.client.diagnostics(here.path);
-    const order = { error: 0, warning: 1, hint: 2 };
-    const list = all.length > MARKS_MAX ? [...all].sort((a, b) => order[a.severity] - order[b.severity]).slice(0, MARKS_MAX) : all;
-    return list.map((d) => problemOf(server, d, doc)).sort((a, b) => a.from - b.from || a.to - b.to);
+    const list = all.length > MARKS_MAX ? [...all].sort((a, b) => ORDER[a.severity] - ORDER[b.severity]).slice(0, MARKS_MAX) : all;
+    return together(list.map((d) => ({ d, p: problemOf(server, d, doc, here.path) }))).sort((a, b) => a.from - b.from || a.to - b.to);
   };
-  /** The program's own word for a problem that is marked in the text. */
-  private diagnosticOf(p: Problem, doc: Text, client: CodeClient, path: string): Diagnostic | undefined {
-    const line = doc.lineAt(p.from).number - 1, message = p.exact ?? p.words;
-    return client.diagnostics(path).filter((d) => d.message === message).sort((a, b) => Math.abs(a.range.from.line - line) - Math.abs(b.range.from.line - line))[0];
+  /** The program's own words for a problem that is marked in the text. */
+  private diagnosticsOf(p: Problem, doc: Text, client: CodeClient, path: string): Diagnostic[] {
+    const line = doc.lineAt(p.from).number - 1, all = client.diagnostics(path);
+    return [p, ...(p.also ?? [])].flatMap(({ exact, words }) => all.filter((d) => d.message === (exact ?? words)).sort((a, b) => Math.abs(a.range.from.line - line) - Math.abs(b.range.from.line - line)).slice(0, 1));
   }
   offers = async (view: EditorView, p: Problem): Promise<Offer[]> => {
     const here = this.at(), { doc } = view.state;
-    const d = here && here.view === view ? this.diagnosticOf(p, doc, here.client, here.path) : undefined;
-    if (!here || !d) return [];
-    const fixes = await here.client.fixes(here.path, d.range, [d]);
+    if (!here || here.view !== view) return [];
+    const fixes = await Promise.all(this.diagnosticsOf(p, doc, here.client, here.path).map((d) => here.client.fixes(here.path, d.range, [d])));
+    const seen = new Set<string>();
     // One that would change another file too is left out: only what is on screen can be seen before it is done.
-    return fixes.flatMap((f) => { const [only] = f.files; return only && f.files.length === 1 && only.path === here.path ? [{ label: sentence(f.title), changes: changesIn(doc, only.changes), preferred: f.preferred }] : []; });
+    return fixes.flat().flatMap((f): Offer[] => {
+      const [only] = f.files;
+      if (!only || f.files.length !== 1 || only.path !== here.path) return [];
+      const offer = { label: fixName(f.title), changes: changesIn(doc, only.changes), preferred: f.preferred, ...(isAll(f.title) ? { all: true } : {}) }, key = JSON.stringify([offer.label, offer.changes]);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [offer];
+    });
   };
   problemAt = (view: EditorView, p: Problem): ProblemAt | null => {
     if (!this.front) return null;
     const { doc } = view.state, at = doc.lineAt(p.from).number, startLine = Math.max(1, at - AROUND), endLine = Math.min(doc.lines, doc.lineAt(p.to).number + AROUND), lang = extname(basename(this.front));
-    return { path: this.front, startLine, endLine, code: doc.sliceString(doc.line(startLine).from, doc.line(endLine).to), ...(lang ? { lang } : {}), line: at, message: p.exact ?? p.words, ...(p.name ? { name: p.name } : {}) };
+    return { path: this.front, startLine, endLine, code: doc.sliceString(doc.line(startLine).from, doc.line(endLine).to), ...(lang ? { lang } : {}), line: at, message: [p, ...(p.also ?? [])].map((x) => x.exact ?? x.words).join("\n\n"), ...(p.name ? { name: p.name } : {}) };
   };
 
   file = (): string | null => this.front;
@@ -370,7 +391,7 @@ export class CodeEngine implements CodeText {
     const { doc } = here.view.state, hover = await here.client.hover(here.path, posIn(doc, at), signal ? { signal } : {});
     if (!hover) return null;
     const { from, to } = hover.range ? rangeIn(doc, hover.range) : { from: at, to: at };
-    return { hover, from, to };
+    return { hover: { ...hover, parts: tidyParts(hover.parts) }, from, to };
   };
   complete: CodeText["complete"] = async (_view, state: EditorState, at, trigger, signal) => {
     const here = this.at();
@@ -383,7 +404,7 @@ export class CodeEngine implements CodeText {
     const here = this.at(), before = here?.view.state.doc;
     if (!here || !before) throw new Error("No program");
     const got = await here.client.completionMore(item);
-    return { ...(got.detail ? { detail: got.detail } : {}), ...(got.docs ? { docs: got.docs } : {}), also: changesIn(before, got.also), before };
+    return { ...(got.detail ? { detail: tidyType(got.detail) } : {}), ...(got.docs ? { docs: tidyParts(got.docs) } : {}), also: changesIn(before, got.also), before };
   };
   signature: CodeText["signature"] = async (_view, at, signal) => {
     const here = this.at();
@@ -417,11 +438,33 @@ export const offsetIn = (doc: Text, pos: Pos): number => { if (pos.line >= doc.l
 export const rangeIn = (doc: Text, r: Range): { from: number; to: number } => { const from = offsetIn(doc, r.from); return { from, to: Math.max(from, offsetIn(doc, r.to)) }; };
 export const changesIn = (doc: Text, changes: readonly TextChange[]): Change[] => changes.map((c) => ({ ...rangeIn(doc, c.range), insert: c.text }));
 
-const sentence = (title: string): string => { const t = title.replaceAll("`", "").trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
-export function problemOf(server: LanguageServer, d: Diagnostic, doc: Text): Problem {
+const ORDER = { error: 0, warning: 1, hint: 2 };
+/** Several messages of one source about one place are one problem: the most serious says it, and the others stand under it. */
+function together(list: readonly { d: Diagnostic; p: Problem }[]): Problem[] {
+  const at = new Map<string, Problem>();
+  for (const { d, p } of [...list].sort((a, b) => ORDER[a.d.severity] - ORDER[b.d.severity])) {
+    const key = `${p.from}:${p.to}:${p.unused ? "unused" : ""}:${d.source ?? ""}`, had = at.get(key);
+    if (!had) { at.set(key, p); continue; }
+    if ([had, ...(had.also ?? [])].some((x) => x.words === p.words)) continue;
+    at.set(key, { ...had, also: [...(had.also ?? []), { words: p.words, ...(p.exact ? { exact: p.exact } : {}) }], ...(had.notes || p.notes ? { notes: [...(had.notes ?? []), ...(p.notes ?? [])] } : {}) });
+  }
+  return [...at.values()];
+}
+/** This text first, then the project's other files, then what is outside it. */
+const far = (n: Note): number => (n.from !== undefined ? 0 : n.path ? 1 : 2);
+function notesOf(d: Diagnostic, doc: Text, path: string): Note[] {
+  const seen = new Set<string>();
+  return (d.related ?? []).flatMap(({ place, message }) => {
+    const { from } = place.range, words = message.split("\n")[0] ?? "", key = `${place.abs}:${from.line}:${words}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ words, line: from.line + 1, col: from.col + 1, ...(place.path === path ? { from: offsetIn(doc, from) } : { path: place.path, file: basename(place.path ?? place.abs) }) }];
+  }).sort((a, b) => far(a) - far(b));
+}
+export function problemOf(server: LanguageServer, d: Diagnostic, doc: Text, path = ""): Problem {
   let { from, to } = rangeIn(doc, d.range);
   // A place between two signs (something is missing there) is drawn on the sign beside it.
   if (from === to) { const line = doc.lineAt(from); if (to < line.to) to++; else if (from > line.from) from--; }
-  const words = plainWords(server.id, d.code, d.message), name = [d.source, d.code].filter(Boolean).join(" ");
-  return { from, to, program: true, grade: d.severity, words: words ?? d.message, ...(words ? { exact: d.message } : {}), ...(name ? { name } : {}), ...(d.unused ? { unused: true } : {}) };
+  const words = plainWords(server.id, d.code, d.message), name = [d.source, d.code].filter(Boolean).join(" "), notes = notesOf(d, doc, path);
+  return { from, to, program: true, grade: d.severity, words: words ?? d.message, ...(words ? { exact: d.message } : {}), ...(name ? { name } : {}), ...(d.unused ? { unused: true } : {}), ...(notes.length ? { notes } : {}) };
 }

@@ -8,21 +8,25 @@ import type { EditorView } from "@codemirror/view";
 import { formatShortcut } from "@mini/kit";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { useLabSwitch } from "../labSwitch";
-import { counted, type Grade, LINE_QUIET_MS, type Offer, type Problem, settledOnly } from "./list";
+import { counted, type Grade, LINE_QUIET_MS, type Note, type Offer, type Problem, settledOnly } from "./list";
 import type { ProblemsCallbacks } from "./problemsField";
 
 /** Quiet time after an edit: long enough that a word half written is not called wrong. */
 const QUIET_MS = 650;
+/** How long a word in the status bar stays. */
+const NOTE_MS = 2500;
 
 export interface Problems {
   on: boolean;
   /** The text in front was edited. */
   edited(): void;
   step(dir: 1 | -1): void;
+  /** The repair's key where nothing is wrong: said in the status bar for a moment. */
+  nothing(): void;
   /** How many there are and what is being said, for the status bar. */
   told: { now(): Told; subscribe(fn: (t: Told) => void): () => void };
 }
-export interface Told { count: number; words: string | null; /** The most serious of them. */ worst?: Grade }
+export interface Told { count: number; words: string | null; /** The most serious of them. */ worst?: Grade; note?: string }
 
 /** What Code help adds (code/useCodeHelp.ts). */
 export interface ProgramProblems {
@@ -33,6 +37,7 @@ export interface ProgramProblems {
   subscribe(fn: () => void): () => void;
   offers(view: EditorView, p: Problem): Promise<Offer[]>;
   ask(view: EditorView, p: Problem, kind: "explain" | "fix"): void;
+  go(note: Note): void;
 }
 
 /** `front`: the file in front; `name`: its name, which says what kind of file it is. */
@@ -40,14 +45,14 @@ export function useProblems(view: RefObject<EditorView>, active: RefObject<strin
   const lab = useLabSwitch("labsProblems"), watched = !!program?.on, on = lab || watched;
   const file = useRef({ lab, watched, on, front, name, program });
   file.current = { lab, watched, on, front, name, program };
-  const timer = useRef<ReturnType<typeof setTimeout>>(), cost = useRef(0), editedAt = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout>>(), noted = useRef<ReturnType<typeof setTimeout>>(), cost = useRef(0), editedAt = useRef(0);
 
   const told = useMemo(() => {
     let t: Told = { count: 0, words: null };
     const fns = new Set<(t: Told) => void>();
     return {
       now: () => t,
-      tell: (next: Partial<Told>) => { const n = { ...t, ...next }; if (n.count === t.count && n.words === t.words && n.worst === t.worst) return; t = n; for (const fn of fns) fn(t); },
+      tell: (next: Partial<Told>) => { const n = { ...t, ...next }; if (n.count === t.count && n.words === t.words && n.worst === t.worst && n.note === t.note) return; t = n; for (const fn of fns) fn(t); },
       subscribe: (fn: (t: Told) => void) => { fns.add(fn); return () => { fns.delete(fn); }; },
     };
   }, []);
@@ -56,11 +61,13 @@ export function useProblems(view: RefObject<EditorView>, active: RefObject<strin
   /** Look once things are quiet, and never sooner than `ms` from now. */
   const lookIn = useCallback((ms: number) => { clearTimeout(timer.current); timer.current = setTimeout(() => look.current(), ms); }, []);
   const step = useCallback((dir: 1 | -1) => { const v = view.current, core = loadedEditorCore(); if (v && core && file.current.on) core.goToProblem(v, dir); }, [view]);
+  const nothing = useCallback(() => { clearTimeout(noted.current); told.tell({ note: "Nothing to fix here" }); noted.current = setTimeout(() => told.tell({ note: undefined }), NOTE_MS); }, [told]);
   const calls = useMemo<ProblemsCallbacks>(() => ({
-    onShow: (words) => told.tell({ words }), onFixed: () => { editedAt.current = 0; look.current(); }, onStep: step, key: formatShortcut("Mod+."), buttonsKey: formatShortcut("Alt+Enter"),
+    onShow: (words) => told.tell({ words }), onFixed: () => { editedAt.current = 0; look.current(); }, onStep: step, onNothing: nothing, key: formatShortcut("Mod+."), buttonsKey: formatShortcut("Alt+Enter"),
     offers: (v, p) => file.current.program?.offers(v, p) ?? Promise.resolve([]),
     onAsk: (v, p, kind) => file.current.program?.ask(v, p, kind),
-  }), [told, step]);
+    onGo: (note) => file.current.program?.go(note),
+  }), [told, step, nothing]);
 
   look.current = () => {
     clearTimeout(timer.current);
@@ -106,5 +113,5 @@ export function useProblems(view: RefObject<EditorView>, active: RefObject<strin
     editedAt.current = performance.now();
     lookIn(Math.max(QUIET_MS, cost.current * 8));
   }, []);
-  return { on, edited, step, told };
+  return { on, edited, step, nothing, told };
 }

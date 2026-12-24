@@ -1,6 +1,6 @@
 // Code help (Labs, `labsCode`): a language program's answers, read with care into the Editor's own shapes (types.ts). Another
 // program wrote them, so every field is checked, and what is not understood is left out. Pure.
-import type { Completion, CompletionList, Diagnostic, FileChanges, Hover, Place, Pos, Range, RenameResult, Severity, Signature, TextChange } from "./types";
+import type { Completion, CompletionList, Diagnostic, FileChanges, Hover, Place, Pos, Range, Related, RenameResult, Severity, Signature, TextChange } from "./types";
 import { absOfUri, type Folder, pathOfUri, uriOf } from "./uri";
 
 export type Raw = Record<string, unknown>;
@@ -23,15 +23,29 @@ export const writePos = (p: Pos): Raw => ({ line: p.line, character: p.col });
 export const writeRange = (r: Range): Raw => ({ start: writePos(r.from), end: writePos(r.to) });
 
 const SEVERITY: Record<number, Severity> = { 1: "error", 2: "warning", 3: "hint", 4: "hint" };
-export function readDiagnostic(v: unknown): Diagnostic | null {
+/** Places that belong to a mistake. Without a folder they are not read. */
+function readRelated(folder: Folder | undefined, v: unknown): Related[] {
+  return folder ? list(v).flatMap((x) => { const [place] = isRaw(x) ? readPlaces(folder, x.location) : [], message = isRaw(x) ? text(x.message)?.trim() : undefined; return place && message ? [{ place, message }] : []; }) : [];
+}
+/** rust-analyzer's words for the way back to a mistake, and for the way to it through a macro: neither is a place of its own. */
+const BACK = ["original diagnostic", "Exact error occurred here"], MACRO = ["Error originated from macro call here", "Actual error occurred here"];
+/**
+ * rust-analyzer says each place that belongs to a mistake twice: with the mistake, and as a hint of its own whose only related place
+ * points back. A mistake inside a macro's call is also a hint on the whole call. Where that points, or null for every other diagnostic.
+ */
+export function pointsBack(folder: Folder, v: unknown): Place | null {
+  const [back, more] = isRaw(v) ? readRelated(folder, v.relatedInformation) : [];
+  return back && !more && BACK.includes(back.message) ? back.place : null;
+}
+export function readDiagnostic(v: unknown, folder?: Folder): Diagnostic | null {
   if (!isRaw(v)) return null;
   const range = readRange(v.range), message = text(v.message);
   if (!range || !message) return null;
   const code = typeof v.code === "string" || typeof v.code === "number" ? String(v.code) : isRaw(v.code) && (typeof v.code.value === "string" || typeof v.code.value === "number") ? String(v.code.value) : undefined;
-  const source = text(v.source);
+  const source = text(v.source), related = readRelated(folder, v.relatedInformation).filter((r) => r.message !== BACK[0] && !MACRO.includes(r.message));
   return {
     range, severity: SEVERITY[Number(v.severity)] ?? "error", message,
-    ...(code !== undefined ? { code } : {}), ...(source ? { source } : {}), ...(list(v.tags).includes(1) ? { unused: true } : {}),
+    ...(code !== undefined ? { code } : {}), ...(source ? { source } : {}), ...(list(v.tags).includes(1) ? { unused: true } : {}), ...(related.length ? { related } : {}),
   };
 }
 
@@ -132,7 +146,8 @@ const KINDS: Record<number, string> = {
   14: "keyword", 15: "text", 16: "constant", 17: "text", 18: "variable", 19: "text", 20: "enum", 21: "constant", 22: "class", 23: "property", 24: "keyword", 25: "type",
 };
 /** The answer, and for each suggestion what the program needs to hear back to say more about it. */
-export function readCompletions(v: unknown, raw: (item: Completion, from: Raw) => void): CompletionList {
+/** `far`: how the program sorts names that are there in every file (servers.ts). */
+export function readCompletions(v: unknown, raw: (item: Completion, from: Raw) => void, far?: RegExp): CompletionList {
   const items = isRaw(v) ? list(v.items) : list(v), shared = isRaw(v) && isRaw(v.itemDefaults) ? v.itemDefaults : {};
   const rows = items.flatMap((x) => (isRaw(x) && typeof x.label === "string" && x.label ? [x] : []));
   const order = [...new Set(rows.map((x) => text(x.sortText) ?? text(x.label) ?? ""))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -148,7 +163,7 @@ export function readCompletions(v: unknown, raw: (item: Completion, from: Raw) =
         label, kind: KINDS[Number(x.kind)] ?? "text", insert: (edit && text(edit.newText)) ?? text(x.textEditText) ?? text(x.insertText) ?? label,
         snippet: (x.insertTextFormat ?? shared.insertTextFormat) === 2, rank: rank.get(text(x.sortText) ?? label) ?? 0, preselect: x.preselect === true,
         deprecated: x.deprecated === true || list(x.tags).includes(1),
-        ...(detail ? { detail } : {}), ...(filter && filter !== label ? { filter } : {}), ...(range ? { range } : {}), ...(docs.length ? { docs } : {}), ...(also.length ? { also } : {}),
+        ...(far?.test(text(x.sortText) ?? "") && x.kind !== 14 ? { far: true as const } : {}), ...(detail ? { detail } : {}), ...(filter && filter !== label ? { filter } : {}), ...(range ? { range } : {}), ...(docs.length ? { docs } : {}), ...(also.length ? { also } : {}),
       };
       raw(item, x.data === undefined && shared.data !== undefined ? { ...x, data: shared.data } : x);
       return item;

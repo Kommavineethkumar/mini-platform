@@ -612,9 +612,17 @@ impl Capability for ServiceCap {
                 },
                 "probe" => {
                     let dir = svcs.data_dir(&app_id);
+                    let folder = mini_caps::workspace_root(call.env.as_ref(), &call.context).ok();
                     let list: Vec<Value> = allowlist(&call.constraints)
                         .iter()
-                        .map(|c| json!({ "command": c, "path": resolve_command(c, &dir).map(|p| p.to_string_lossy().into_owned()) }))
+                        .map(|c| {
+                            let path = resolve_command(c, &dir);
+                            let mut v = json!({ "command": c, "path": path.as_ref().map(|p| p.to_string_lossy().into_owned()) });
+                            if path.zip(std::env::home_dir()).is_some_and(|(p, home)| rustup_lacks(&p, &home.join(".rustup"), folder.as_deref())) {
+                                v["absent"] = Value::Bool(true);
+                            }
+                            v
+                        })
                         .collect();
                     json!({ "commands": list, "dataDir": dir.to_string_lossy() })
                 }
@@ -705,6 +713,60 @@ pub fn resolve_command(entry: &str, data_dir: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// rustup leaves a stand-in under the name of every tool it could install, and running one can download a toolchain. So
+/// whether the tool is really there for `folder` is read from rustup's own files, and nothing is run. True only when it is
+/// sure: `path` is a stand-in, and the toolchain rustup would take in `folder` does not hold the tool.
+fn rustup_lacks(path: &Path, rustup_home: &Path, folder: Option<&Path>) -> bool {
+    let (Some(name), rustup) = (path.file_name(), path.with_file_name(format!("rustup{}", std::env::consts::EXE_SUFFIX))) else { return false };
+    if rustup.file_name() == Some(name) {
+        return false;
+    }
+    // A link to rustup, or a copy of it where links are not used.
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    let size = |p: &Path| std::fs::metadata(p).ok().map(|m| m.len());
+    if real(&rustup).is_none() || (real(path) != real(&rustup) && size(path) != size(&rustup)) {
+        return false;
+    }
+    let Ok(installed) = std::fs::read_dir(rustup_home.join("toolchains")) else { return false };
+    let Some(wanted) = rustup_toolchain(rustup_home, folder) else { return false };
+    // "stable" and "1.80.0" are kept with the computer's own kind after them.
+    !installed.flatten().any(|t| {
+        let is = t.file_name().to_string_lossy().into_owned();
+        is.strip_prefix(&wanted).is_some_and(|rest| rest.is_empty() || rest.starts_with('-')) && t.path().join("bin").join(name).is_file()
+    })
+}
+
+/// The toolchain rustup takes in `folder`, by its own order: from the folder outwards what its settings or a `rust-toolchain`
+/// file say, then the default. None when that can't be told.
+fn rustup_toolchain(rustup_home: &Path, folder: Option<&Path>) -> Option<String> {
+    let plain = |v: &str| v.trim().trim_matches(['"', '\'']).to_string();
+    let settings = std::fs::read_to_string(rustup_home.join("settings.toml")).ok()?;
+    let (mut default, mut overrides, mut section) = (None, HashMap::new(), "");
+    for line in settings.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        if line.starts_with('[') {
+            section = line;
+        } else if let Some((k, v)) = line.rsplit_once('=') {
+            if section == "[overrides]" {
+                overrides.insert(PathBuf::from(plain(&k.replace("\\\\", "\\"))), plain(v));
+            } else if k.trim() == "default_toolchain" {
+                default = Some(plain(v));
+            }
+        }
+    }
+    for dir in folder.into_iter().flat_map(Path::ancestors) {
+        if let Some(t) = overrides.get(dir) {
+            return Some(t.clone());
+        }
+        let Some(text) = ["rust-toolchain", "rust-toolchain.toml"].iter().find_map(|f| std::fs::read_to_string(dir.join(f)).ok()) else { continue };
+        if !text.contains('[') {
+            return text.split_whitespace().next().map(String::from);
+        }
+        let channel = text.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == "channel");
+        return channel.map(|(_, v)| plain(v.split('#').next().unwrap_or(v)));
+    }
+    default
 }
 
 fn free_port() -> MiniResult<u16> {
@@ -1473,6 +1535,35 @@ mod tests {
         let mut b = vec![b'x'; MAX_FRAME_HEADER + 1];
         assert!(matches!(take_frame(&mut b), Frame::Junk(_)));
         assert!(b.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rustup_stand_in_is_told_from_the_tool_without_running_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, home, work) = (dir.path().join("bin"), dir.path().join("rustup"), dir.path().join("work/crate"));
+        for d in [&bin, &work, &home.join("toolchains/stable-x/bin"), &home.join("toolchains/1.80.0-x/bin")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let write = |p: PathBuf, text: &str| std::fs::write(p, text).unwrap();
+        write(bin.join("rustup"), "the installer");
+        write(bin.join("own-tool"), "a program of its own");
+        std::os::unix::fs::symlink("rustup", bin.join("rust-analyzer")).unwrap();
+        write(home.join("settings.toml"), "version = \"12\"\ndefault_toolchain = \"stable-x\"\n\n[overrides]\n");
+        write(home.join("toolchains/1.80.0-x/bin/rust-analyzer"), "x");
+        let lacks = |name: &str| rustup_lacks(&bin.join(name), &home, Some(&work));
+        assert!(lacks("rust-analyzer"), "the default toolchain has none");
+        assert!(!lacks("own-tool") && !lacks("rustup"));
+        // A folder further out names the toolchain that has it.
+        write(dir.path().join("work/rust-toolchain.toml"), "[toolchain]\nchannel = \"1.80.0\" # pinned\n");
+        assert!(!lacks("rust-analyzer"));
+        // One that is not installed: rustup would download it.
+        write(work.join("rust-toolchain"), "1.81.0\n");
+        assert!(lacks("rust-analyzer"));
+        write(work.join("rust-toolchain"), "[toolchain]\npath = \"/own/build\"\n");
+        assert!(!lacks("rust-analyzer"), "not known, so nothing is claimed");
+        write(home.join("settings.toml"), &format!("default_toolchain = \"1.80.0-x\"\n[overrides]\n\"{}\" = \"stable-x\"\n", work.display()));
+        assert!(lacks("rust-analyzer"));
     }
 
     #[test]
