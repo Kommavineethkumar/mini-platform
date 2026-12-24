@@ -3,6 +3,7 @@
 import { encodeMentions, noteLine, segments, NO_WORDS, type Names, type Person } from "@mini/sdk/conversations";
 import type { Address, ChatMessage, Message } from "@mini/types";
 import type { Decision } from "@mini/types/discussionIndex";
+import { withoutEnd } from "@mini/types/itemLink";
 import { answerIn, decidedLine, parseQuestion } from "./itemQuestionLogic";
 
 export { HANDOVER_SUBJECT, NO_WORDS, handoverBody, viaWords } from "@mini/sdk/conversations";
@@ -61,12 +62,26 @@ export type Looked = Readonly<Record<string, Message | null | "unread">>;
 export function shownDecisions(decided: readonly Decision[], messages: readonly Message[], looked: Looked, nameOf: (address: string) => string): { shown: ShownDecision[]; look: Decision[] } {
   const shown: ShownDecision[] = [], look: Decision[] = [];
   for (const d of decided) {
-    const m = messages.find((x) => x.id === d.id) ?? looked[d.id];
+    const m = messages.find((x) => x.id === d.id) ?? (Object.hasOwn(looked, d.id) ? looked[d.id] : undefined);
     if (m === undefined) look.push(d);
     else if (m === "unread") shown.push({ d, line: d.text, from: "noted" });
     else if (m) shown.push({ d, line: decidedWords(d, m, nameOf), from: "message" });
   }
   return { shown, look };
+}
+
+const SENTENCE = ".,;:!?";
+/** An address without what belongs to the sentence after it. A bracket that was opened before the address closes after it. */
+function trimmed(raw: string): string {
+  let url = withoutEnd(raw, SENTENCE), open = 0;
+  for (const c of url) open += c === "(" ? 1 : c === ")" ? -1 : 0;
+  // Counted once: with thousands of brackets, counting again for each would hold up everyone who reads the comment.
+  while (open < 0 && url.endsWith(")")) {
+    let end = url.length;
+    while (open < 0 && url.charAt(end - 1) === ")") { end--; open++; }
+    url = withoutEnd(url.slice(0, end), SENTENCE);
+  }
+  return url;
 }
 
 const LINK = /https?:\/\/[^\s<>"'`{}|\\^]+/gi;
@@ -75,9 +90,7 @@ export function linkParts(text: string): ({ text: string } | { url: string })[] 
   const out: ({ text: string } | { url: string })[] = [];
   let last = 0;
   for (const m of text.matchAll(LINK)) {
-    let url = m[0].replace(/[.,;:!?]+$/, "");
-    // A bracket that was opened before the address closes after it.
-    while (url.endsWith(")") && url.split("(").length < url.split(")").length) url = url.slice(0, -1).replace(/[.,;:!?]+$/, "");
+    const url = trimmed(m[0]);
     const parsed = URL.canParse(url) ? new URL(url) : null;
     if (!parsed?.hostname || parsed.username || parsed.password) continue;
     if (m.index > last) out.push({ text: text.slice(last, m.index) });

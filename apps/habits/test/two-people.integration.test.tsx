@@ -93,6 +93,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
     expect(vic.root.textContent).not.toContain("Count me in");
     await ben.press("Change the time"); await ben.confirm("Call it off"); await until("no time for Asha", () => !asha.root.textContent?.includes("suggested it"));
 
+    // Asha changes how often it is. Ben reads it, and his follows when he says so; Vic is asked nothing.
+    await asha.press("Edit"); await until("the ways", () => document.querySelectorAll<HTMLInputElement>("input[name=often]").length === 3).then(() => document.querySelectorAll<HTMLInputElement>("input[name=often]")[2]?.click()); await asha.confirm("Save changes");
+    await ben.says("Asha now keeps it 3 times a week."); expect(vic.root.textContent).not.toContain("Change mine too"); expect((await act("Ben", "habits.list.v1", {})).habits[0]?.every).toBe("day");
+    await ben.press("Change mine too"); await until("Ben's as Asha's", async () => { const h = (await act("Ben", "habits.list.v1", {})).habits[0]; return h?.every === "week" && h.times === 3; }); await until("nothing to ask", () => !ben.root.textContent?.includes("Asha now keeps it"));
+
     // Ben says he is away: his habit rests, Asha reads when he is back, and it ends when he says so.
     await ben.press("More", ben.root); await ben.menu("Say you are away"); await ben.confirm("Say I am away");
     await asha.says("Ben is away, back on"); await ben.says("You are away, back on"); expect((await act("Ben", "habits.list.v1", {})).habits[0]?.status).toBe("paused");

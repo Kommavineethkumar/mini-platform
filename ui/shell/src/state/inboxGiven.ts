@@ -1,4 +1,4 @@
-// What the reader gave teammates and still waits for: read when the inbox is open, and again when something happened on the
+// What the reader gave teammates or asked them to look at, and still waits for: read when the inbox is open, and again when something happened on the
 // team's boards. Nothing here rings, counts on the bell or is read out. The rules are in inboxGivenLogic.ts.
 import { computed, effect, signal } from "@preact/signals";
 import { api } from "../api/client";
@@ -10,7 +10,7 @@ const teamKey = (t: { account: string; org: string } | null): string => (t ? `${
 /** Of the team the inbox shows. */
 export const inboxGiven = computed(() => (read.value.team === teamKey(inboxTeam.value) ? read.value.tasks : []));
 /** The list is full, so older tasks are not in it. */
-export const inboxGivenMore = computed(() => !!inboxGiven.value.length && !!read.value.more);
+export const inboxGivenMore = computed(() => inboxGiven.value.some((t) => !t.look) && !!read.value.more);
 
 let asked = 0;
 /** False when it could not be read: what was there stays. A Portal that does not have this list yet answers that it does not know the path. */

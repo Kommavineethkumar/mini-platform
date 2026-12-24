@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlatformKind } from "@mini/kit";
-import { ariaKeys, BINDINGS, findBindings, matchKey, shownKeys, spokenKeys, type CommandId, type KeyBinding, type KeyLike } from "../src/keys";
+import { ariaKeys, BINDINGS, COMMENT_KEYS, findBindings, matchCommentKey, matchKey, shownKeys, spokenKeys, type CommandId, type KeyBinding, type KeyLike } from "../src/keys";
 
 const ctx = { ready: true, typing: false, view: "page", presenting: false } as const;
 const k = (key: string, m: Partial<KeyLike> = {}): KeyLike => ({ key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...m });
@@ -290,5 +290,18 @@ describe("findBindings: the sheet's Find a shortcut field (APP-READER-12)", () =
     expect(ids("+")).toEqual(["sizeUp"]);
     expect(ids("f", "windows")).toEqual(["find"]);
     expect(ids("pr")).toEqual(["prev", "present", "properties", "print"]);
+  });
+});
+
+describe("from one open comment to the next (Labs)", () => {
+  it("takes keys that nothing else has, plain, and not while typing or presenting", () => {
+    expect(COMMENT_KEYS.flatMap((b) => b.keys).map((key) => matchKey(k(key), ctx))).toEqual([null, null]);
+    expect([matchCommentKey(k("."), ctx), matchCommentKey(k(","), { ...ctx, view: "reflow" })]).toEqual(["nextComment", "prevComment"]);
+    for (const [key, at] of [[k("."), { typing: true }], [k("."), { presenting: true }], [k("."), { ready: false }], [k(".", { metaKey: true }), {}], [k(",", { ctrlKey: true }), {}], [k(",", { altKey: true }), {}], [k("x"), {}]] as const) expect(matchCommentKey(key, { ...ctx, ...at })).toBeNull();
+  });
+  it("is on the sheet only with a review, in words too", () => {
+    expect(findBindings("open comment", "mac").map((b) => b.id)).toEqual([]);
+    expect(findBindings("open comment", "mac", COMMENT_KEYS).map((b) => b.id)).toEqual(["nextComment", "prevComment"]);
+    expect([spokenKeys("nextComment"), spokenKeys("prevComment")]).toEqual([["full stop"], ["comma"]]);
   });
 });
