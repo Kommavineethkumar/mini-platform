@@ -58,7 +58,8 @@ export const updateReview = signal<{ review: InstallReview; appId: string } | nu
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastFocusRefresh = 0;
 export async function refreshUpdates(): Promise<void> {
-  const began = lastFocusRefresh = Date.now();
+  const began = Date.now();
+  lastFocusRefresh = began;
   try {
     const p = await api.updates();
     const offers = parseOffers(p);

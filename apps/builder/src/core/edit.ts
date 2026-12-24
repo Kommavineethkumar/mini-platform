@@ -67,7 +67,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const widgetDesign = reviveWidgetDesign(r.widgetDesign);
   const notes = reviveNotes(r.notes);
   const icon = reviveIcon(r.icon);
-  const sent = (Array.isArray(r.sent) ? r.sent : [r.sent]).filter(isSent).slice(0, MAX_SENT).map((x) => ({ version: x.version, turn: x.turn }));
+  const sent = (Array.isArray(r.sent) ? r.sent : [r.sent]).filter(isSent).slice(0, MAX_SENT).map((x) => ({ version: x.version, turn: x.turn, ...(typeof x.look === "string" ? { look: x.look } : {}) }));
   // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
   const app = reviveApp(r.app);
   const visual = app ? undefined : reviveVisual(r.visual);

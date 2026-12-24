@@ -67,6 +67,15 @@ export function launchBuilder(): boolean {
   return openView({ appId: BUILDER_APP, params: { source: "palette" } }) !== null;
 }
 
+/** An app made by describing it in the Builder: its id ends in the six hex digits it got when it was first added, and it came from a file. */
+export const madeInBuilder = (a: { id: string; source?: string; manifest: { publisher?: { id?: string } } }): boolean =>
+  a.source === "file" && a.manifest.publisher?.id === "acme" && /^[a-z0-9.-]+-[0-9a-f]{6}$/.test(a.id);
+/** Whether the Builder can be asked to change this app's name and icon: it made it, and it is here. It says so itself when it no longer keeps the app. */
+export const canNameApp = (a: Parameters<typeof madeInBuilder>[0]): boolean => builderInstalled() && madeInBuilder(a);
+/** Name and icon for an app the Builder made (docs/design/builder-app-icons.md). They are part of the app, so the Builder changes them. */
+export function nameAppInBuilder(appId: string): boolean {
+  return builderInstalled() && openView({ appId: BUILDER_APP, params: { nameApp: appId } }) !== null;
+}
 
 /** The Agent app's id: the one chat that takes an unsent draft through view params (`apps/agent/src/core/launch.ts`, `parseLaunch`). */
 export const AGENT_APP = "dev.mini.agent";
@@ -87,7 +96,7 @@ export function openAgentToBuild(): boolean {
 }
 
 /** The Builder can request the shell's normal install review, never grant itself permissions. */
-export const builderInstallRequest = signal<{name:string;base64:string}|null>(null);
+export const builderInstallRequest = signal<{name:string;base64:string;naming?:true}|null>(null);
 /** The Builder pane that sent this message, or null: only its own frame, in a pane that is the Builder app, while it is on. */
 const fromBuilderFrame = (source: MessageEventSource | null): boolean => {
   const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===source);
@@ -114,5 +123,5 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
   if (value.type==="mini.builder.theme") { if (fromBuilderFrame(event.source)) applyBuilderTheme("pack" in value ? value.pack : undefined, event.source); return; }
   if (value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string" || value.base64.length>8*1024*1024) return;
   if (!fromBuilderFrame(event.source)) return;
-  builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64};
+  builderInstallRequest.value={name:"name" in value&&typeof value.name==="string"?value.name.slice(0,80):"Your project",base64:value.base64,...("naming" in value&&value.naming===true?{naming:true as const}:{})};
 });

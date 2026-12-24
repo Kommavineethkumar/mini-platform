@@ -39,9 +39,42 @@ package on disk is not changed. The next time the app is added from Builder it b
 **A changed icon shows at once.** The address of an app's icon is the same for every version, and a page keeps the picture it has.
 The shell ends the address with the package's mark once the package changed while the window was open (`state/iconFresh.ts`).
 
+## The name, and changing both
+
+One dialog, **Name and icon** (`apps/builder/src/ui/NameIcon.tsx`): the name, a colour, and a symbol or the app's initials, with
+the icon as it will be beside them. It opens from
+
+- the app's icon and name at the top of the working screen, its card on Start (More › Name and icon), About this app and Publish;
+- Mini itself: right-click the app in the sidebar, or its page in Library. Both open Builder on that app (`{ nameApp: id }`), which
+  says so when it no longer keeps the app. They show only for an app Builder made.
+
+Asking in the chat works too. A change sends only edits, never the app's header, so a reply names what changes in a line of its
+own: `@@NAME New name`, `@@ICON truck`. The model is told the name and icon the person sees. A reply without those lines never
+changes either.
+
+**Inside the app.** The page's title and the first heading that says exactly the old name change with it. Anything else that holds
+the name (a tab, a record, a line of code) may mean something else and is left for the person to ask about.
+
+**It is one step.** It shows in the chat, and Undo and Redo carry the name and the icon (`Turn.naming`). While a change runs, a new
+name waits and is made after it.
+
+**What never changes.** The app's id is made when it is first added and does not follow the name. What the app keeps, its
+permissions, its schedules, its shared records and the actions other apps call all go by the id, so a rename touches none of them.
+
+**An app that is in Mini** is sent there again, in the version Mini has now with only the new name and icon
+(`installedCopy`): changes the person has not published stay unpublished. If that version is no longer kept, nothing is sent and
+Builder says to publish. Publish also says when the name or icon has changed since the app was added.
+
+**Mini still asks.** A package is reviewed as before when the app uses something that needs a yes; skipping that for a rename would let
+a package through unseen. What is different for an app that is already here: the review says "Rename … to …" or "Update …" in place of
+"Add …", and starts from what the person decided before. It used to start with everything on, so adding an app again could turn a
+refused permission back on. A package that asks for anything more is never called a rename. The "Mini
+can't check who made this file" warning still shows the first time an app is added, and no longer each time Builder sends that same app again.
+
 ## What was considered
 
 - **Drawing each icon with the model.** Pictures from a language model are uneven, and a bad icon is worse than a plain one. A
   symbol from a set that already looks right was chosen.
 - **Tiles in the shell only.** The Agent, Notes, the Dashboard and a phone read the same address and would still show the outline.
+- **An id that follows the name.** It would look tidier and lose the app's data and every link to it.
 - **Uploading a picture.** Useful for a company's mark; left for later, since a picture needs its own size and content checks.

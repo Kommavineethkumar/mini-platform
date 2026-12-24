@@ -7,10 +7,12 @@
 // retry, and errors from the checks or the smoke run get at most two. After that what works is kept
 // with status `failed`. A stop (the signal aborts) commits nothing and hands the ask back.
 import type { ModelChunk } from "@mini/sdk";
-import type { AppDraft, CapDraft, Draft, TurnStatus } from "../types";
+import { faceOf } from "../appIcon";
+import { namingOf, renameInPage, withNaming } from "../naming";
+import type { AppDraft, CapDraft, Draft, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
-import { type AppHeader, parseReply } from "./format";
+import { type AppHeader, namingLines, parseReply } from "./format";
 import { commit, MAX_PLAN_CHARS, withApp } from "./history";
 import { applyStyle, DEFAULT_STYLE, readStyle, type Style } from "./look";
 import { appSites, deriveCaps } from "./permissions";
@@ -273,7 +275,9 @@ const NOTHING_LEFT: ReadonlySet<string> = new Set();
 export async function runTurn(request: TurnRequest): Promise<TurnResult> {
   const { draft, ask, signal } = request;
   if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
-  const app = draft.app;
+  // The model reads, and may change, the name and icon the person sees, which are not always the ones the app was made with.
+  const shown = draft.app ? faceOf(draft).glyph : "";
+  const app = draft.app && { ...draft.app, header: { ...draft.app.header, name: draft.name.trim() || draft.app.header.name, icon: shown } };
   const notes: string[] = [];
   // Watch it work: each reply that writes the app is shown as it arrives, and the edits the person left out are dropped.
   let round = 0;
@@ -444,9 +448,12 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
 
     const status: TurnStatus = problems.length > 0 ? "failed" : "done";
     let next: AppDraft;
+    // A new name or icon: the page's own title and heading follow the name, and the step carries both, so Undo takes them back.
+    const naming = app && newNaming(draft, app.header, candidate.header);
+    const page = app && naming && naming.to.name !== naming.from.name ? renameInPage(candidate.html, [app.header.name, draft.app?.header.name ?? ""], naming.to.name) : candidate.html;
     try {
       next = await commit(app, {
-        html: candidate.html,
+        html: page,
         header: withUses({ ...candidate.header, permissions: caps.caps }, declared),
         ask,
         ...(candidate.say ? { say: candidate.say } : {}),
@@ -455,13 +462,14 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         added: [...caps.added, ...newUses],
         reply: strip ? stripSteps(reply) : reply,
         ...(plan ? { plan } : {}),
+        ...(naming ? { naming } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
     }
     request.emit(PROGRESS.done);
     return {
-      draft: withApp(draft, next),
+      draft: withApp(naming ? withNaming(draft, naming.to) : draft, next),
       status,
       committed: true,
       problems: status === "failed" ? problems : [],
@@ -648,6 +656,9 @@ function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<strin
   const reply = strip ? stripSteps(raw) : raw;
   const whole = base ? preferFullDocument(base.html, reply) : null;
   const parsed = parseReply(whole ?? reply);
+  // A change keeps the app's name and icon unless the reply says so in as many words, whatever a whole new file's header holds.
+  const lines = base ? namingLines(reply) : undefined;
+  const renamed = (header: AppHeader): AppHeader => (base ? { ...header, name: lines?.name ?? base.header.name, icon: lines?.icon ?? base.header.icon } : header);
   // Watch it work: the edits the person said to leave out are dropped before any is applied.
   if (parsed.kind === "edits" && leave.size > 0) {
     const kept = parsed.blocks.filter((b) => !leave.has(b.search));
@@ -657,17 +668,17 @@ function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<strin
   }
   switch (parsed.kind) {
     case "full":
-      return { ok: true, candidate: { html: parsed.html, header: parsed.header, say: parsed.say, fixes: parsed.fixes, useProblems: parsed.useProblems ?? [] } };
+      return { ok: true, candidate: { html: parsed.html, header: renamed(parsed.header), say: parsed.say, fixes: parsed.fixes, useProblems: parsed.useProblems ?? [] } };
     case "edits": {
       if (!base) return { ok: false, problems: [{ code: "format.no-html", message: "The reply changed an app that does not exist yet." }] };
       const result = applyEdits(base.html, parsed.blocks);
       // An `@@USES` line replaces the list; without one the app keeps what it declared.
-      const header = parsed.uses ? withUses(base.header, parsed.uses) : base.header;
+      const header = renamed(parsed.uses ? withUses(base.header, parsed.uses) : base.header);
       if (result.ok) return { ok: true, candidate: { html: result.html, header, say: parsed.say, fixes: [], useProblems: parsed.useProblems ?? [] } };
       return {
         ok: false,
         problems: result.failures.map(missProblem),
-        retry: { repair: { kind: "edit-miss", failures: result.failures }, base: { header: base.header, html: result.partial } },
+        retry: { repair: { kind: "edit-miss", failures: result.failures }, base: { header: renamed(base.header), html: result.partial } },
       };
     }
     case "error": {
@@ -676,6 +687,14 @@ function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<strin
       return parsed.code === "truncated" && !base ? { ok: false, problems, retry: { repair: { kind: "truncated" } } } : { ok: false, problems };
     }
   }
+}
+
+/** What a change did to the app's name and icon, or undefined when it left both. A new symbol replaces one the person had chosen; their colour stays. */
+function newNaming(draft: Draft, was: AppHeader, now: AppHeader): Turn["naming"] {
+  if (now.name === was.name && now.icon === was.icon) return undefined;
+  const from = namingOf(draft);
+  const icon = now.icon === was.icon ? draft.icon : { ...(draft.icon?.colour ? { colour: draft.icon.colour } : {}), ...(draft.icon?.glyph !== undefined ? { glyph: now.icon } : {}) };
+  return { from, to: { name: now.name, ...(icon ? { icon } : {}) } };
 }
 
 function missProblem(miss: EditFailure): RepairProblem {
