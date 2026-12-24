@@ -516,6 +516,19 @@ describe("resolving and handing over", () => {
     expect(must(entry()).with).toBeUndefined();
   });
 
+  it("Escape puts the form away as Cancel does, and leaves the sheet", async () => {
+    await show(); await open({ hand: true }); await flush(200);
+    const words = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]'));
+    await type(words, "the last slide");
+    await press(words, "Escape"); await flush(30);
+    expect(discussionSheet.value).not.toBeNull();
+    expect(sheet().querySelector("h3")).toBeNull();
+    expect(box()).not.toBeNull();
+    expect(document.activeElement).toBe(button("Hand to a teammate…", sheet()));
+    await press(must(document.activeElement), "Escape");
+    expect(discussionSheet.value).toBeNull();
+  });
+
   it("says under the choice what the person says of themselves, and stops nobody", async () => {
     portal.status = { "status:u_priya": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: 1, by: "u_priya", at: 1 }, "status:u_dev": { value: { v: 1, text: "Gone", at: 1 }, seq: 1, by: "u_priya", at: 1 } };
     const hint = () => must(sheet().querySelector(".idisc-says")).textContent;
@@ -983,6 +996,19 @@ describe("asking for a look", () => {
     expect(portal.convs[0].messages.at(-1)).toMatchObject({ body: "@{user:u_priya} @{user:u_dev} Does this look good?\n1. Looks good\n2. Needs changes" });
     expect(portal.picks.get(askId(q.id))?.value).toMatchObject({ closed: 1 });
     expect(top()).toEqual(["Waiting for Priya and Dev."]);
+  });
+
+  it("Ask again… has the same people ticked, also when the form was open for a new look", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    note("launch", { conversation: c.id, count: 2, lastSeq: 2 });
+    portal.picks.set(askId(q.id), { value: askValue(q as never), seq: ++portal.picksHead, by: "u_me", at: Date.now() });
+    await show(); await open();
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await fromAsk("Ask for a look…"); await flush(200);
+    await click(button("Ask again…", sheet())); await flush(200);
+    expect(sheet().querySelector("h3")?.textContent).toBe("Ask for another look");
+    expect([...sheet().querySelectorAll<HTMLInputElement>(".idisc-pick input")].filter((x) => x.checked).map((x) => x.closest(".mini-check")?.textContent)).toEqual(["Priya", "Dev"]);
+    expect(document.activeElement).toBe(sheet().querySelector('input[type="search"]'));
   });
 
   it("waits first for whoever is asked, who answers with one press and is helped to say what to change", async () => {
