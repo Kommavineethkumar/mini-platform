@@ -1,4 +1,4 @@
-import type { Row } from "./core";
+import { categoryLabel, type Row } from "./core";
 
 const HOUR_MS = 3600000;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -65,8 +65,8 @@ export function daySummary(hours: Row[], day: string): string {
   if (on.length === 0) return "";
   const lines = on.map(h => {
     const intention = typeof h.intention === "string" ? h.intention.trim().replace(/\s+/g, " ") : "";
-    const category = typeof h.category === "string" && h.category ? ` (${h.category})` : "";
-    return `${String(h.startTime ?? "")} ${intention || "Untitled"}${category} - ${h.status === "completed" ? "closed" : "planned"}`;
+    const category = typeof h.category === "string" && h.category ? ` (${categoryLabel(h.category)})` : "";
+    return `${String(h.startTime ?? "")} ${intention || "Untitled"}${category} - ${h.status === "completed" ? "finished" : "planned"}`;
   });
   return [`Today, ${day}`, ...lines].join("\n");
 }

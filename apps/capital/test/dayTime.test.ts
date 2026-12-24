@@ -56,7 +56,7 @@ describe("timeline", () => {
   it("marks the hour running now instead of drawing a line, and starts free time where it ends", () => {
     expect(words([hour("a", "10:30"), hour("b", "14:00")], "11:05")).toEqual(["a*", "11:30 AM – 2:00 PM", "b", "3:00 PM – 6:00 PM"]);
   });
-  it("draws the line when the hour of now is already closed", () => {
+  it("draws the line when the hour of now is already finished", () => {
     expect(words([hour("a", "10:00", { status: "completed" })], "10:40")).toEqual(["a", "now", "11:00 AM – 6:00 PM"]);
   });
   it("offers no free time that has passed, and follows hours outside working hours", () => {

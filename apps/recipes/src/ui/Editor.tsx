@@ -1,9 +1,9 @@
 // Recipe editor: title, description, icon, category, mode, typed inputs, steps (actions with templated input),
 // the agent prompt, and the actions it may use (the apps follow from them).
-import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, Segmented, Select, Sheet, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, stepAllowed, appInfo, setAllowedAction, validateRecipe } from "../core";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type Category, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, stepAllowed, appInfo, mayRun, setAllowedAction, validateRecipe } from "../core";
 import { followersOf, goneWords, renamedWords } from "../chain";
 import { EarlierVersions } from "./EarlierVersions";
 import { QUESTION, QuestionError, cleanQuestion } from "../question";
@@ -11,15 +11,23 @@ import { UNDO } from "../recentlyDeleted";
 import { KEPT_DAYS } from "../undo";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
-import { PromptRefs, StepCard, StepError, checkSteps, inputOf, stepAt, useSteps, useWords } from "./StepCard";
+import { MAX_STEPS, PromptRefs, StepCard, StepError, checkSteps, inputOf, stepAt, useSteps, useWords } from "./StepCard";
 import { StepFail } from "./StepFail";
-import { StepMore } from "./StepMore";
-import type { StepWhen } from "../stepEach";
+import { ShowFinds, StepFinds, canShow, foundWords, shownSteps, useFinds } from "./StepFinds";
+import { PickStep } from "./PickStep";
+import { TokenField } from "./TokenField";
+import { type Next, type NewStep, canBeStep, choicesOf, forEachOne, nextAfter, sayOf, startInput } from "../stepChoices";
+import { offersFor, readInput } from "../stepFields";
+import { type StepWhen, eachThing } from "../stepEach";
 import { useLab } from "./useLab";
 import type { IdeaNote } from "../ideas";
 import { IdeaIntro } from "./IdeaIntro";
-import { useEditedRows } from "./editedRows";
-import { focusFell, useFocusBack } from "./focus";
+import { useFocusBack } from "./focus";
+import { runsWords } from "../routineWords";
+import { AskInputs } from "./AskInputs";
+import { usesInput } from "../inputNames";
+import type { KeptWhen } from "./routineForm";
+import { type EditorWhen, WhenRow, useEditorWhen } from "./WhenRow";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
 /** The plain name each icon choice reads out, instead of its kit id. */
@@ -29,8 +37,8 @@ const ICON_NAMES: Record<string, string> = {
 };
 /** What an action does, in words, for its checkbox. */
 const SIDE_EFFECT_WORDS: Record<ActionInfo["sideEffect"], string> = { none: "Reads only", local: "Changes things", external: "Sends data out", destructive: "Deletes" };
-// A save error about a field kept under "More options" (a step's field or action, an input's name or options) opens it.
-const HIDDEN_FIELD_ERROR = /\b(steps?|inputs?|actions?)\b|not an action id/i;
+// A save error about a field kept under "More options" (an input's name or options, an action) opens it. A step is in sight.
+const HIDDEN_FIELD_ERROR = /\b(inputs?|questions?|actions?)\b|not an action id/i;
 const BLANK: Recipe = { id: "", title: "", description: "", icon: "wand", category: "other", inputs: [], prompt: "", steps: [], apps: [], actions: [], mode: "ask" };
 
 /** A Bot trigger step as it is edited: the Bot (by id; the title is only shown), the event, and which inputs go in the payload. */
@@ -52,7 +60,7 @@ function botDraft(input: Record<string, unknown> | undefined): BotDraft {
 /** Everything the person can change here, as it is edited. A draft is kept in this form (drafts.ts), so it is plain JSON. */
 export interface RecipeForm {
   title: string; description: string; icon: string; category: Category; mode: Mode; prompt: string; picked: string[];
-  inputs: (RecipeInput & { optionsText?: string })[]; steps: StepDraft[];
+  inputs: (RecipeInput & { optionsText?: string })[]; steps: StepDraft[]; /** When it runs by itself, chosen here and not saved yet. */ runs?: KeptWhen;
 }
 const formOf = (r: Recipe): RecipeForm => ({
   title: r.title, description: r.description, icon: r.icon, category: r.category, mode: r.mode, prompt: r.prompt, picked: r.actions,
@@ -62,25 +70,34 @@ const formOf = (r: Recipe): RecipeForm => ({
 
 /** Ask, for the person choosing it. (`MODE_INFO` is also what the agent is told.) */
 const ASK_HINT = "Changes inside Mini go ahead. The agent asks you before it sends something out or deletes it. A step that would do that is skipped.";
-/** What can be written into the agent's text, with this recipe's own names. */
-const puts = (inputs: readonly RecipeInput[], steps: number): string => {
-  const first = inputs.find((i) => i.name.trim());
-  return [...(first ? [`{{${first.name}}} puts in the answer to “${first.label.trim() || first.name}”`] : []), ...(steps ? ["{{steps.0.output.text}} puts in the text of step 1"] : []), "{{today}} puts in the date"].join(", ") + ".";
-};
+/** An input as it is edited, as the recipe keeps it. */
+const asInput = ({ optionsText, ...i }: RecipeForm["inputs"][number]): RecipeInput => ({ ...i, options: i.type === "choice" ? (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) : undefined });
+const TITLE_MAX = 80;
+/** "Make it my own": a recipe to start from, with a name of its own. It is a new one until it is saved. */
+export function ownCopy(r: Recipe): Recipe {
+  const { id: _id, builtin: _builtin, createdAt: _made, updatedAt: _changed, ...rest } = r, mark = " (my copy)";
+  return { ...rest, id: "", title: `${r.title.slice(0, TITLE_MAX - mark.length).trimEnd()}${mark}` };
+}
+const asDraft = (s: NewStep): StepDraft => ({ ...s, input: JSON.stringify(s.input, null, 2) });
+
+/** `failed`: the recipe is saved and its routine is not, and why. `back`: takes both back, and says what that did. */
+export interface SavedMore { failed?: string; back?: () => Promise<string> }
+const NO_ROUTINES: RoutineRow[] = [], NO_RECIPES: readonly Recipe[] = [], NONE_HERE: ReadonlySet<string> = new Set();
 
 /**
  * `draft`: what the person had written before, over the recipe as saved. `onDraft` hears each change (null: as saved), and
  * `asking` shows the question whether to discard it.
  */
-export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea, starter }: {
-  recipe?: Recipe; draft?: RecipeForm; actions: ActionInfo[]; routines?: RoutineRow[]; onClose: () => void; onSaved: (r: Recipe) => void; onDeleted?: () => void;
+export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes = NO_RECIPES, installed = NONE_HERE, onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea, starter, copyOf }: {
+  /** "Make it my own": the recipe this new one starts as. */ copyOf?: Recipe | undefined;
+  recipe?: Recipe; draft?: RecipeForm; actions: ActionInfo[]; routines?: RoutineRow[]; /** Every recipe there is, and the apps that are here: what a routine made here can wait for. */ recipes?: readonly Recipe[]; installed?: ReadonlySet<string>; onClose: () => void; /** `more`: what became of the routine made with it. */ onSaved: (r: Recipe, more?: SavedMore) => void; onDeleted?: () => void;
   onDraft?: (form: RecipeForm | null) => void; onHeld?: (held: boolean) => void; asking?: boolean; onKeep?: () => void;
   /** `draft` is only a start Recipes gives (../forThing.ts), not the person's words: as with an idea, it is not kept until they change it. */
   starter?: boolean;
   /** `draft` is Mini's own suggestion (../ideas.ts), not the person's words: it is not kept as a draft until they change it. */
   idea?: IdeaNote;
 }) {
-  const base = recipe ?? BLANK;
+  const [base] = useState(() => recipe ?? (copyOf ? ownCopy(copyOf) : BLANK));
   const failLab = useLab("labsStepRetry");
   const [saved] = useState(() => formOf(base));
   const [asSaved] = useState(() => JSON.stringify(idea || starter ? { ...formOf(base), ...draft } : formOf(base)));
@@ -92,16 +109,6 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   const [mode, setMode] = useState<Mode>(start.mode);
   const currentMode = useRef(mode);
   const [inputs, setInputs] = useState(start.inputs);
-  const inputRows = useEditedRows(inputs);
-  // A removed input takes its button with it: focus goes to the one now in its place, or to Add input after the last.
-  const inputGone = useRef<number>();
-  useLayoutEffect(() => {
-    const at = inputGone.current;
-    inputGone.current = undefined;
-    if (at === undefined || !focusFell()) return;
-    const left = inputRows.ref.current?.querySelectorAll<HTMLElement>('button[aria-label^="Remove input "]') ?? [];
-    (left[Math.min(at, left.length - 1)] ?? inputRows.ref.current?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
-  }, [inputs]);
   // A pattern goes from the list when it is unticked.
   const checks = useRef<HTMLDivElement>(null);
   useKeepFocus(checks);
@@ -114,11 +121,17 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   // A step added, taken out, duplicated or moved: the others make room or close up, and one that changes place travels there.
   useListMotion(list.box, list.keys, { selector: "[data-step]" });
   const steps = list.steps;
-  // Simple first: a new recipe is a title, a line and what the agent should do. Inputs, steps, actions,
+  // Simple first: a new recipe is a title, its steps and what the agent should do. Inputs, actions,
   // category and icon wait under "More options", open from the start when this recipe already uses them.
-  const [moreOpen, setMoreOpen] = useState(() => start.inputs.length > 0 || start.steps.length > 0 || start.picked.length > 0
-    || start.category !== BLANK.category || start.icon !== BLANK.icon);
-  const form: RecipeForm = { title, description, icon, category, mode, prompt, picked, inputs, steps };
+  const [moreOpen, setMoreOpen] = useState(() => start.inputs.length > 0 || start.picked.some((p) => !start.steps.some((s) => s.action === p))
+    || (!copyOf && (start.category !== BLANK.category || start.icon !== BLANK.icon)));
+  // The recipe as it is written now, as far as when it runs depends on it.
+  const actionsNamed = (id: string) => { const a = actions.find((x) => x.id === id); return a ? sayOf(a) : ""; };
+  const nowWritten = JSON.stringify([title, icon, inputs, picked, steps.map((s) => [s.action, s.label, s.ask])]);
+  const written = useMemo((): Recipe => ({ ...BLANK, id: base.id, title, icon, mode, actions: picked, inputs: inputs.map(asInput), steps: steps.map((s) => ({ action: s.action, label: s.label || actionsNamed(s.action), ...(s.ask ? { ask: true } : {}) })), ...(base.suggested ? { suggested: base.suggested } : {}) }), [nowWritten]);
+  const itsRoutines = useMemo(() => (recipe ? routines.filter((r) => r.recipeId === recipe.id && !r.note) : []), [recipe, routines]);
+  const runs = useEditorWhen({ recipe: written, kept: start.runs, rows: itsRoutines, recipes, routines, installed });
+  const form: RecipeForm = { title, description, icon, category, mode, prompt, picked, inputs, steps, ...(runs.kept ? { runs: runs.kept } : {}) };
   const words = JSON.stringify(form);
   const changed = words !== asSaved;
   useHeld(changed, onHeld);
@@ -176,7 +189,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   };
   const applyVersion = (r: Recipe, name: string) => {
     if (pending.current || retired.current || composingText.current.size) return;
-    const next = formOf(r);
+    const next: RecipeForm = { ...formOf(r), ...(runs.kept ? { runs: runs.kept } : {}) };
     setUsing({ name, words: JSON.stringify(next), before: older?.before ?? form });
     fill(next);
   };
@@ -194,8 +207,57 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own.filter((o) => o.id !== QUESTION)]) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
     return [...m.entries()];
   }, [actions]);
+  const actionSays = (id: string) => { const a = known.find((x) => x.id === id); return a ? sayOf(a) : id; };
+  const outputOf = (id: string) => known.find((a) => a.id === id)?.output;
+  // What the person puts in as a step, the recipe may do. One allowed only for that stops being so when its last step goes, so
+  // that the agent does not keep it.
+  const forSteps = useRef(new Set<string>());
+  const allow = (...ids: string[]) => setPicked((c) => {
+    const missing = ids.filter((id) => id !== BOT_TRIGGER && !stepAllowed(c, id));
+    for (const id of missing) forSteps.current.add(id);
+    return missing.length ? [...new Set([...c, ...missing])] : c;
+  });
+  const used = steps.map((s) => s.action).join(" ");
+  useEffect(() => {
+    const now = new Set(used.split(" ")), gone = [...forSteps.current].filter((id) => !now.has(id));
+    if (!gone.length) return;
+    for (const id of gone) forSteps.current.delete(id);
+    setPicked((c) => c.filter((p) => !gone.includes(p)));
+  }, [used]);
+  const choices = useMemo(() => choicesOf([...known.filter((a) => canBeStep(a, own) && a.id !== BOT_TRIGGER), { ...known.find((a) => a.id === BOT_TRIGGER), id: BOT_TRIGGER, appId: AGENT_APP, appName: "Mini’s agent", title: "Start a Bot", sideEffect: "external" as const }]), [known]);
+  const [picking, setPicking] = useState<{ each?: string; change?: (action: string) => void } | null>(null);
+  /** The person added a step here: from now on the steps show what they find (StepFinds.tsx). */
+  const [live, setLive] = useState(false);
+  const addSteps = (...more: NewStep[]) => { setPicking(null); setLive(true); allow(...more.map((s) => s.action)); list.add(...more.map(asDraft)); };
+  const choose = (id: string) => {
+    const { each, change } = picking ?? {};
+    if (change) { setPicking(null); if (id !== BOT_TRIGGER) change(id); return; }
+    if (id === BOT_TRIGGER) { setPicking(null); list.add({ action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } }); return; }
+    const a = known.find((x) => x.id === id);
+    if (!a) return;
+    addSteps({ action: id, label: id === QUESTION ? "" : sayOf(a), input: startInput(a, steps, outputOf, each), ...(each ? { each } : {}), ...(each && a.sideEffect === "external" ? { ask: true } : {}) });
+  };
+  const follow = (n: Next) => { if (n.each) setPicking({ each: n.each }); else if (n.steps) addSteps(...n.steps); };
+  const next = steps.length < MAX_STEPS ? nextAfter(steps, known).filter((n) => steps.length + (n.steps?.length ?? 1) <= MAX_STEPS) : [];
+  /** Why a run would leave a step out as the recipe is now. */
+  const standsOut = (s: StepDraft): { why: string; allow?: boolean } | undefined => {
+    if (s.bot) return undefined;
+    if (!stepAllowed(picked, s.action)) return { why: "This recipe is not allowed to do this step yet, so it can’t be saved.", allow: true };
+    const a = known.find((x) => x.id === s.action);
+    if (!a || mayRun(mode, a.sideEffect)) return undefined;
+    return { why: mode === "read" ? "A run leaves this step out: with Mode on “Read” it changes nothing. Choose “Ask” or “Full” under Mode to let it run."
+      : `A run leaves this step out, because it ${a.sideEffect === "destructive" ? "deletes or replaces something" : "sends something outside Mini"}. Choose “Full” under Mode to let it run.` };
+  };
+  const tried: Recipe | null = useMemo(() => {
+    const read = steps.map((s) => (s.bot ? {} : readInput(s.input)));
+    if (read.some((r) => !r)) return null;
+    return { ...BLANK, mode, actions: [...picked, BOT_TRIGGER], steps: steps.map((s, i): RecipeStep => ({ action: s.action, input: read[i] ?? {}, ...(s.label ? { label: s.label } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when?.value ? { when: s.when } : {}) })),
+      inputs: inputs.map(({ optionsText: _o, ...i }) => i) };
+  }, [words]);
+  const previews = useLab("labsPractice");
+  const finds = useFinds(tried, known, previews, live);
+  const shown = tried ? shownSteps(tried).length : 0;
   const patterns = picked.filter((p) => p.endsWith(".*") || !actions.some((a) => a.id === p) && !own.some((o) => o.id === p));
-  const actionTitle = (id: string) => known.find((a) => a.id === id)?.title ?? id;
   const patternLabel = (p: string) => {
     if (!p.endsWith(".*")) return p;
     const prefix = p.slice(0, -2);
@@ -209,6 +271,10 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
       if (a && a.appId !== "dev.mini.recipes") apps.add(a.appId);
     }
     for (const a of base.apps) if (picked.some((p) => p.startsWith(`${a.split(".").pop()}.`))) apps.add(a);
+    for (const i of inputs) {
+      if (!i.label.trim() && !saved.inputs.some((x) => x.name === i.name)) throw new Error("Write what the new question should ask you, or remove it.");
+      if (i.type === "choice" && !(i.optionsText ?? "").replace(/,/g, "").trim()) throw new Error(`Write the choices for the question “${i.label.trim() || i.name}”.`);
+    }
     const hasBotStep = steps.some((s) => s.bot);
     const parsedSteps: RecipeStep[] = steps.map((s, i) => {
       if (s.bot) {
@@ -220,13 +286,13 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
         try { cleanQuestion(input, i); } catch (e) { throw e instanceof QuestionError ? new StepError(i, e.key, e.message, { key: e.key, text: e.message }) : e; }
         return { action: QUESTION, input, ...(s.when ? { when: s.when } : {}) };
       }
-      if (!stepAllowed(picked, s.action)) throw new StepError(i, undefined, `${stepAt(i, stepWords.steps[i])}: tick this action under “Actions it may use” first.`);
+      if (!stepAllowed(picked, s.action)) throw new StepError(i, undefined, `${stepAt(i, stepWords.steps[i])}: this recipe is not allowed to do this step. Press “Allow it”.`);
       return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each?.trim() ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}) };
     });
     const made = validateRecipe({
       ...base,
       ...currentText.current, icon, category, mode: currentMode.current,
-      inputs: inputs.map(({ optionsText, ...i }) => ({ ...i, ...(i.type === "choice" ? { options: (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) } : { options: undefined }) })),
+      inputs: inputs.map(asInput),
       steps: parsedSteps,
       // The Bot trigger is allowed because a step uses it (the person does not pick it as an action).
       actions: [...new Set([...picked.filter((p) => p !== BOT_TRIGGER || base.actions.includes(BOT_TRIGGER)), ...(hasBotStep ? [BOT_TRIGGER] : [])])],
@@ -253,28 +319,39 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     } finally { end(); }
   };
 
+  const top = useRef<HTMLDivElement>(null);
+  const [missing, setMissing] = useState<"title" | "steps" | null>(null);
+  useEffect(() => { setMissing(null); }, [!title.trim(), !steps.length && !prompt.trim()]);
+  // The name is there to be changed first.
+  useEffect(() => { if (copyOf && !draft) setTimeout(() => top.current?.querySelector("input")?.select(), 0); }, []);
   const save = async () => {
     if (retired.current || pending.current || review.current || composingText.current.size) return;
     setError(null);
+    // Said where it is missing, one at a time.
+    const lacks = !currentText.current.title.trim() ? "title" : !steps.length && !currentText.current.prompt.trim() ? "steps" : null;
+    setMissing(lacks);
+    if (lacks) { (lacks === "title" ? top.current?.querySelector("input") : list.box.current?.querySelector<HTMLElement>("[data-add] button"))?.focus(); return; }
     let r: Recipe;
     try { r = build(); } catch (e) { setError((e as Error).message, e instanceof StepError ? e : undefined); return; }
+    // A new one never takes the place of another that has the same title.
+    if (!recipe) { const { id } = r; for (let n = 2; recipes.some((x) => x.id === r.id); n++) r = { ...r, id: `${id.slice(0, 44)}-${n}` }; }
+    // What is still missing for its routine is asked for before anything is saved.
+    if (runs.on) { const wrong = runs.busy() ? "" : runs.routine(r); if (typeof wrong === "string") { if (wrong) runs.f.setError(wrong); return; } }
+    runs.f.setError(null);
     begin();
-    try { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); } catch (e) { setError(explain(e)); } finally { end(); }
+    try {
+      if (!runs.on) { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); return; }
+      const { made, more, said } = await saveBoth(r, recipe, runs);
+      if (said) mini.ui.toast(`${recipe ? "Recipe saved" : "Recipe created"}. It runs ${said}`, UNDO);
+      onSaved(made, more);
+    } catch (e) { setError(explain(e)); } finally { end(); }
   };
 
-  const addInput = () => setInputs(current => {
-    if (current.length >= 8) return current;
-    let next = current.length + 1;
-    while (current.some(input => input.name === `input${next}`)) next++;
-    return [...current, { name: `input${next}`, label: "", type: "text" }];
-  });
-  const setInput = (i: number, patch: Partial<RecipeInput & { optionsText?: string }>) => setInputs((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const stepActions = picked.filter((p) => !p.endsWith(".*") && p !== BOT_TRIGGER);
-  const stepWords = useWords(inputs, steps, actionTitle);
-
+  const stepWords = useWords(inputs, steps, actionSays);
   // The questions are beside the sheet, not in it: inside, WebKit cuts them off at the sheet's edge.
   return (<>
-    <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
+    <Sheet title={recipe ? `Edit “${recipe.title}”` : copyOf ? "Make it your own" : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : copyOf ? `A copy of “${copyOf.title}”, which stays as it is. Change what you like.` : "Something Mini does for you, step by step, whenever you want it."} width={540} onClose={close} label="Recipe editor"
       footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || isComposing}>{busy ? "Saving…" : "Save"}</Button></>}>
       {idea && <IdeaIntro note={idea} />}
       {older && (
@@ -283,16 +360,31 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
           <Button size="sm" disabled={busy} onClick={() => { fill(older.before); setUsing(null); noteRef.current?.parentElement?.querySelector("input")?.focus(); }}>Go back to what you had</Button>
         </div>
       )}
-      <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder="Summarise this page into a note" />
+      <div ref={top}><Field label="Title" value={title} error={missing === "title" ? "Give the recipe a title." : undefined} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder="My finished to-dos, every Friday" /></div>
       {recipe && title.trim() && title.trim() !== recipe.title && followers.length > 0 && <div class="rc-sub" role="status">{renamedWords(followers)}</div>}
-      <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} onCompositionStart={() => startComposition("description")} onCompositionEnd={value => finishComposition("description", value)} placeholder="One line on what it does" />
-      <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={event => {
-        if (event.target instanceof HTMLTextAreaElement) finishComposition("prompt", event.target.value);
-      }}>
-        <TextArea label="What should the agent do?" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read the page that is open and save a short summary as a note." />
+      <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} onCompositionStart={() => startComposition("description")} onCompositionEnd={value => finishComposition("description", value)} placeholder="One line on what it does (optional)" />
+      <div class="rc-group" ref={list.box}>
+        <div class="rc-steps-head"><span class="cap">Steps, in order</span>{!live && steps.length > 0 && previews && canShow(steps, known) && <ShowFinds finds={finds} />}</div>
+        {steps.length === 0 && <div class="rc-sub">Choose what it should do, one step at a time. Each step can use what the ones before it found.</div>}
+        {steps.length > 0 && <div class="rc-steps-list">{steps.map((s, n) => (
+          <StepCard key={list.keys[n]} list={list} at={n} words={stepWords} actions={known} choices={stepActions} title={actionSays} inputs={inputs} error={stepError?.at === n ? stepError : undefined}
+            stands={standsOut(s)} found={foundWords(finds, n)} onElse={(change) => setPicking({ change })} onAllow={allow} finds={<StepFinds n={n + 1} at={n} finds={finds} needsAnswer={!!tried && n >= shown} />}>
+            {failLab && <StepFail n={n + 1} action={s.action} actions={known} value={s.onFail} onChange={(onFail) => list.patch(list.keys[n] ?? "", { onFail })} />}
+          </StepCard>
+        ))}</div>}
+        {missing === "steps" && <div class="rc-err" role="alert">Add a step, or write below what the agent should do.</div>}
+        <fieldset class="rc-next" aria-label={steps.length ? "What happens next" : "The first step"} data-add>
+          {next.map((x) => <Button key={x.key} size="sm" icon={x.each ? "right" : "plus"} disabled={busy} onClick={() => follow(x)}>{x.say}</Button>)}
+          <Button size={next.length ? "sm" : undefined} kind={next.length ? "ghost" : ""} icon="plus" onClick={() => setPicking({})} disabled={busy || steps.length >= MAX_STEPS}>{next.length ? "Another step…" : "Add a step"}</Button>
+        </fieldset>
+        {steps.length >= MAX_STEPS && <div class="rc-sub">A recipe can have at most {MAX_STEPS} steps.</div>}
+        <div class="sr-only" role="status">{list.said}</div>
       </div>
-      {/* Only once there is something to put in: before that it is a line of code to somebody who has not asked for one. */}
-      {(inputs.length > 0 || steps.length > 0) && <div class="rc-sub rc-puts">{puts(inputs, steps.length)}</div>}
+      <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={() => finishComposition("prompt", currentText.current.prompt)}>
+        <TokenField label="What should the agent do?" name="the text for the agent" long value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} place={{ at: steps.length, words: stepWords }}
+          offers={inputs.length > 0 || steps.length > 0 ? () => offersFor("text", steps.length, stepWords, steps.map((s) => outputOf(s.action))) : undefined} placeholder="Read the page that is open and save a short summary as a note."
+          hint={steps.length ? "Optional. The agent gets what the steps found, and starts after them." : "For what no step does: say it in your own words, and Mini’s agent does it at each run."} />
+      </div>
       <PromptRefs prompt={prompt} words={stepWords} />
       <div>
         <div class="lbl">What it may do</div>
@@ -300,7 +392,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
         <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>More options · inputs, steps, actions it may use, category and icon</summary>
+        <summary>More options · what it asks you, actions, category and icon</summary>
         <div class="rc-more-body">
         <div class="rc-two">
           <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
@@ -309,23 +401,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
             <IconChoice value={icon} onChange={setIcon} />
           </div>
         </div>
-        <div ref={inputRows.ref} class="rc-group">
-          <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={addInput} disabled={inputs.length >= 8}>Add input</Button></div>
-          {inputs.length === 0 && <div class="rc-sub">No inputs: it runs as is.</div>}
-          {inputs.map((i, n) => (
-            <div key={n} data-flip-key={inputRows.ids[n]} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-              <div class="rc-edit-row">
-                <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
-                <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
-                <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }, { value: "note", label: "Note" }, { value: "folder", label: "Folder" }, { value: "task", label: "Board task" }, { value: "event", label: "Event" }]} />
-                <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => { inputGone.current = n; setInputs((c) => c.filter(row => row !== i)); }} />
-              </div>
-              {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
-              <Checkbox checked={!!i.required} onChange={(v) => setInput(n, { required: v })} label="Required" />
-              {i.type === "text" && <Checkbox checked={!!i.multiline} onChange={(v) => setInput(n, { multiline: v ? true : undefined })} label="Several lines" />}
-            </div>
-          ))}
-        </div>
+        <AskInputs inputs={inputs} setInputs={setInputs} keeps={(name) => saved.inputs.some((i) => i.name === name && !!recipe) || usesInput(name, [prompt, ...steps.map((s) => [s.input, s.each, s.when?.value, s.bot?.extra, s.bot?.send.map((x) => `{{${x}}}`)])])} />
 
         <div class="rc-group">
           <span class="cap">Actions it may use</span>
@@ -334,32 +410,22 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
             {byApp.map(([app, list]) => (
               <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                 <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
-                {list.map((a) => <div key={a.id} title={a.id}><Checkbox checked={allowed(picked, a.id)} label={a.title} sub={SIDE_EFFECT_WORDS[a.sideEffect] ?? a.sideEffect} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...known.map((x) => x.id), ...steps.map((x) => x.action)]))} /></div>)}
+                {list.map((a) => <div key={a.id} title={a.id}><Checkbox checked={allowed(picked, a.id)} label={a.title} sub={SIDE_EFFECT_WORDS[a.sideEffect] ?? a.sideEffect} onChange={(v) => { forSteps.current.delete(a.id); setPicked((c) => setAllowedAction(c, a.id, v, [...known.map((x) => x.id), ...steps.map((x) => x.action)])); }} /></div>)}
               </div>
             ))}
             {patterns.map((p) => <div key={p} title={p}><Checkbox checked label={patternLabel(p)} sub={actions.some((a) => allowed([p], a.id)) ? undefined : "Not installed"} onChange={() => setPicked((c) => c.filter((x) => x !== p))} /></div>)}
           </div>
         </div>
-
-        <div class="rc-group" ref={list.box}>
-          <div class="rc-steps-head"><span class="cap">Steps (run first, in order)</span><span data-add><Button size="sm" icon="agent" onClick={() => list.add({ action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } })} disabled={steps.length >= 10}>Add Bot trigger</Button><Button size="sm" icon="hand" onClick={() => list.add({ action: QUESTION, label: "", input: JSON.stringify({ question: "", kind: "words" }) })} disabled={steps.length >= 10}>Add question</Button><Button size="sm" icon="plus" onClick={() => list.add({ action: stepActions[0] ?? "", label: "", input: "{}" })} disabled={!stepActions.length || steps.length >= 10}>Add step</Button></span></div>
-          {steps.length === 0 && <div class="rc-sub">{stepActions.length ? "No steps: the agent does everything." : "Pick actions above to add steps."}</div>}
-          {steps.map((s, n) => (
-            <StepCard key={list.keys[n]} list={list} at={n} words={stepWords} actions={known} choices={stepActions} title={actionTitle} inputs={inputs} error={stepError?.at === n ? stepError : undefined}>
-              {failLab && s.action !== QUESTION && <StepFail n={n + 1} action={s.action} actions={known} value={s.onFail} onChange={(onFail) => list.patch(list.keys[n] ?? "", { onFail })} />}
-              <StepMore n={n + 1} steps={steps} inputs={inputs} actions={known} bot={!!s.bot || s.action === QUESTION} onChange={(patch) => list.patch(list.keys[n] ?? "", patch)} />
-            </StepCard>
-          ))}
-          <div class="sr-only" role="status">{list.said}</div>
-        </div>
-
         </div>
       </details>
 
+      <WhenRow w={runs} recipe={written} />
       {recipe && <EarlierVersions recipe={recipe} disabled={busy || isComposing} onUse={applyVersion} />}
       {error && <div class="rc-err" role="alert">{error}</div>}
       {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
     </Sheet>
+      {picking && <PickStep title={picking.each ? `For each ${eachThing(picking.each)}…` : picking.change ? "Do something else" : steps.length ? "What should happen next?" : "What should it do first?"} sub={picking.each ? "Choose what to do with every one it finds." : undefined}
+        choices={picking.change ? choices.filter((c) => c.id !== BOT_TRIGGER && c.id !== QUESTION) : picking.each ? forEachOne(choices, known).filter((c) => c.id !== BOT_TRIGGER && c.id !== QUESTION) : choices} onPick={choose} onClose={() => setPicking(null)} />}
       {asking && changed && (
         <Dialog title={recipe ? `Discard your changes to “${recipe.title}”?` : "Discard this new recipe?"} width={420} onClose={() => onKeep?.()}
           sub="What you wrote has not been saved. If you discard it, it is gone."
@@ -371,6 +437,22 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
           footer={<><Button onClick={cancelDelete} disabled={busy}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
       )}
   </>);
+}
+
+/** Save the recipe, then the routine that runs it. A routine that can't be made leaves the recipe saved, with the reason. */
+async function saveBoth(r: Recipe, was: Recipe | undefined, runs: EditorWhen): Promise<{ made: Recipe; more: SavedMore; said?: string }> {
+  const { recipe: made, back } = await api.replace(r);
+  try {
+    const routine = runs.routine(made);
+    if (typeof routine === "string") throw new Error(routine);
+    await api.saveRoutine(routine);
+    return { made, said: runsWords(routine), more: { back: async () => {
+      await api.removeRoutine(routine.id);
+      await (back ?? (() => (was ? api.save(was) : api.deleteRecipe(made, []))))();
+      if (!was) return `“${made.title}” and its routine are taken back. Both are in Recently deleted, under More.`;
+      return `“${was.title}” is as it was, and its new routine is gone.`;
+    } } };
+  } catch (e) { return { made, more: { failed: explain(e) } }; }
 }
 
 /** The icon of a recipe: one choice among a few, so one Tab stop whose arrow keys choose, as the kit's Segmented does. */

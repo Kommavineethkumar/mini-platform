@@ -32,14 +32,14 @@ afterEach(() => { render(null, host); });
 it("opens at a backlog item, which has the focus", async () => {
   mocks.view.params = { backlogId: "b1" };
   await mount();
-  expect(section()).toBe("Backlog");
+  expect(section()).toBe("Later");
   expect(inFocus()).toBe("Ship the deck");
 });
 
 it("goes to a task in the agent queue while it is open, a finished one too", async () => {
   await mount();
   await hand({ taskId: "t2" });
-  expect(section()).toBe("Agent queue");
+  expect(section()).toBe("For the Agent");
   expect(inFocus()).toBe("Sum it up");
 });
 
@@ -60,6 +60,6 @@ it("does not take the focus again when the person comes back to the section", as
   await mount();
   const go = (label: string) => act(async () => { const b = [...host.querySelectorAll<HTMLButtonElement>("nav button")].find((x) => x.textContent === label); b?.focus(); b?.click(); });
   await go("Today");
-  await go("Backlog");
-  expect(document.activeElement?.textContent).toBe("Backlog");
+  await go("Later");
+  expect(document.activeElement?.textContent).toBe("Later");
 });

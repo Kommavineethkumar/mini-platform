@@ -4,6 +4,7 @@
 // and nothing is saved before the person presses for it. The other apps are only read.
 import type { Row } from "./core";
 import { clockAt, DAY, HOUR, takenStarts, toMinutes, toTime } from "./dayTime";
+import type { Links } from "./day/onSchedule";
 import { boardDone, dueOf, knownCategory, lastCategory, rec, str, title as clean } from "./planDay";
 import { addDays } from "./planTimes";
 
@@ -59,6 +60,12 @@ export function eventsOn(answer: unknown, day: string, shared: boolean): Took[] 
     if (e.busy === true || !name || (shared && e.private === true)) return [{ kind: "private", title: PRIVATE, from, to }];
     return [{ kind: shared && own !== true ? "team" : "meeting", title: name, from, to }];
   });
+}
+
+/** Without the events Capital put on Schedule for its own hours: they say what was planned, not that it happened. */
+export function withoutPlans(took: readonly Took[], links: Links, day: string): Took[] {
+  const plans = Object.values(links).filter(l => sameDay(new Date(l.start), day)).map(l => { const d = new Date(l.start), from = d.getHours() * HOUR + d.getMinutes(); return { from, to: Math.min(DAY, from + Math.round((l.end - l.start) / 60_000)), title: l.title }; });
+  return took.filter(t => !((t.kind === "meeting" || t.kind === "private") && plans.some(p => p.from === t.from && p.to === t.to && (t.kind === "private" || plain(p.title) === plain(t.title)))));
 }
 
 /** The finished focus blocks of `day`. Null when Focus answered something else. */
@@ -219,7 +226,7 @@ export function lineWords(offers: readonly Offer[], day: "today" | "yesterday"):
   const parts = names.flatMap(([kinds, word]) => { const n = new Set(added.filter(o => kinds.includes(o.kind)).map(o => (o.kind === "private" ? o.key : plain(o.title)))).size; return n ? [count(n, word)] : []; });
   return [
     added.length ? `${count(added.length, "hour")} of ${day} ${added.length === 1 ? "is" : "are"} not here yet: ${listed(parts)}.` : "",
-    closes ? `${count(closes, "planned hour")}${added.length ? "" : ` of ${day}`} can be closed with what happened.` : "",
+    closes ? `${count(closes, "planned hour")}${added.length ? "" : ` of ${day}`} can be finished with what happened.` : "",
   ].filter(Boolean).join(" ");
 }
 
@@ -239,10 +246,10 @@ export function toSave(offers: readonly Offer[], edits: Readonly<Record<string, 
   });
 }
 
-/** "Add 5 hours", "Close 2 hours", "Add 4 hours and close 1". */
+/** "Add 5 hours", "Finish 2 hours", "Add 4 hours and finish 1". */
 export function pressWords(offers: readonly Offer[], done = false): string {
   const closes = offers.filter(o => o.hour).length, adds = offers.length - closes;
-  const [add, close] = done ? ["Added", "Closed"] : ["Add", "Close"];
+  const [add, close] = done ? ["Added", "Finished"] : ["Add", "Finish"];
   return adds && closes ? `${add} ${count(adds, "hour")} and ${close.toLowerCase()} ${closes}` : closes ? `${close} ${count(closes, "hour")}` : `${add} ${count(adds, "hour")}`;
 }
 

@@ -143,7 +143,7 @@ it("answers hours left open in one press each, all of them with one Undo", async
   await press("4");
   await press("Happened: Mail");
   expect(host.store.get("capital.hours.y")).toMatchObject({ status: "completed", actualActivity: "Mail", score: 4, output: "" });
-  expect(toast()).toContain("Closed “Mail” with value 4");
+  expect(toast()).toContain("Finished “Mail” with value 4");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Happened: Read");
   await press("Did not happen: Read");
   expect(host.store.has("capital.hours.w")).toBe(false);
@@ -152,7 +152,7 @@ it("answers hours left open in one press each, all of them with one Undo", async
   await press("Move to today: Read");
   expect(hours()).toContain("12:00 Read");
   await press("Happened, all 2 of them");
-  expect(toast()).toContain("Closed 2 hours with value 4");
+  expect(toast()).toContain("Finished 2 hours with value 4");
   expect(root.textContent).not.toContain("Still open from earlier days");
   await press("Undo");
   expect(["u", "v"].map(id => (host.store.get(`capital.hours.${id}`) as { status: string }).status)).toEqual(["planned", "planned"]);

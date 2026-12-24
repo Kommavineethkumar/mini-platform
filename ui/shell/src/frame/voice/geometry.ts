@@ -92,6 +92,16 @@ export function centredRoom(band: { left: number; width: number }, free: { left:
   return Math.max(0, Math.floor(2 * (Math.min(centre - free.left, free.right - centre) - gap)));
 }
 
+/** How far the pill moves off the middle of the band, in px (minus is left), so that it stands in the free stretch and not on a button.
+ *  0 while it fits in the middle, and while the free stretch is too small to hold it anywhere. */
+export function pillShift(centre: number, free: { left: number; right: number }, pill: number, gap = 8): number {
+  if (pill <= 0 || free.right - free.left < pill + 2 * gap) return 0;
+  const from = centre - pill / 2, to = centre + pill / 2;
+  if (to > free.right - 4) return Math.floor(free.right - gap - to);
+  if (from < free.left + 4) return Math.ceil(free.left + gap - from);
+  return 0;
+}
+
 /** What stays free between the band's title group and the pill: a gap to tell them apart, and to drag the window by. */
 export const TITLE_GAP = 20;
 /** The pill always leaves the title this much for the view's name (its icon included), however long the pill's own text is. */

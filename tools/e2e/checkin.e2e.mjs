@@ -82,10 +82,8 @@ try {
     assert.equal(await frame.getByRole("checkbox", { name: /QA smoke pass/ }).isChecked(), true);
   });
 
-  await check("Weekly check in a personal workspace explains that it needs a project in an organisation", async () => {
-    await frame.getByRole("tab", { name: "Weekly check" }).click();
-    await frame.getByText(/needs a project in a team workspace/).waitFor({ timeout: 10000 });
-    await snap(page, "checkin-weekly");
+  await check("a personal workspace has no Weekly check, which needs a project in an organisation", async () => {
+    assert.equal(await frame.getByRole("tab", { name: "Weekly check" }).count(), 0);
   });
 
   // An organisation workspace with a project: a real portal, Alice signed in on the host, the project's own check-in feed,

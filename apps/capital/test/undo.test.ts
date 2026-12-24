@@ -150,7 +150,7 @@ describe("a backlog opportunity's way back", () => {
     const {store, run, back} = fake();
     const added = await run("capital.backlog.add.v1", item);
     offerable(added.undo);
-    expect(must(added.undo).title).toBe("Take “Read the vendor notes” off the backlog");
+    expect(must(added.undo).title).toBe("Take “Read the vendor notes” out of Later");
     const key = `capital.backlog.${added.item.id}`;
 
     const renamed = await run("capital.backlog.update.v1", {id: added.item.id, title: "Read the vendor contract", minutes: 45});
@@ -168,13 +168,13 @@ describe("a backlog opportunity's way back", () => {
 
     const gone = await run("capital.backlog.delete.v1", {id: added.item.id});
     offerable(gone.undo);
-    expect(must(gone.undo).title).toBe("Put “Read the vendor contract” back on the backlog");
+    expect(must(gone.undo).title).toBe("Put “Read the vendor contract” back in Later");
     expect(store.has(key)).toBe(false);
     await back(gone);
     expect(store.get(key)).toMatchObject({title: "Read the vendor contract", status: "open"});
   });
 
-  it("refuses to take back an add once the opportunity changed", async () => {
+  it("refuses to take back an add once the item changed", async () => {
     const {store, run, back} = fake();
     const added = await run("capital.backlog.add.v1", item);
     await run("capital.backlog.complete.v1", {id: added.item.id});

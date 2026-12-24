@@ -204,7 +204,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .join { flex: none; margin-inline-start: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--fill-sheen), var(--accent-fill); box-shadow: var(--fill-shadow); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- a session */
-.creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
+.creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); background: var(--fill); border-radius: var(--c-card-r, var(--r-md)); }
 .creative-app .start > div { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .creative-app .start .muted { font-size: var(--fs-sm); }
 /* Once the board holds cards: one slim line with the same button, so the cards have the room. */
@@ -347,7 +347,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Under the pointer, or with its field in use, only the edge firms up and the space takes the neutral hover wash: the picture says the rest. */
 .creative-app .lane-well:hover, .creative-app .lane:focus-within .lane-well { border-color: var(--hair3); background: var(--hover); }
 /* A new board's suggested first cards: quiet chips in the lane they go into, one press adds a real card. */
-.creative-app .lane > .lane-starters { flex: 1; min-height: 44px; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); }
+.creative-app .lane > .lane-starters { flex: 1; min-height: 44px; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair2); border-radius: var(--c-card-r, var(--r-sm)); }
 .creative-app .starter { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .creative-app .starter svg { flex: none; color: var(--k-ink); }
 /* A suggestion is the very words it adds, so at a large text size it wraps inside the lane rather than being cut. */
@@ -360,7 +360,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* When the first card lands, the suggestions fold away where they stood, over the lane, then go (opacity and transform
    only). The lane is their frame; they take no clicks while they leave. */
 .creative-app .lane { position: relative; }
-.creative-app .lane > .lane-starters-fold { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); pointer-events: none; animation: creative-stage-out var(--dur-enter) var(--ease-exit, ease-in) both; }
+.creative-app .lane > .lane-starters-fold { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair2); border-radius: var(--c-card-r, var(--r-sm)); pointer-events: none; animation: creative-stage-out var(--dur-enter) var(--ease-exit, ease-in) both; }
 .creative-app .lane-starters-fold .starter { animation: none; }
 /* An empty lane on a board that has cards elsewhere: one quiet line under the header saying what belongs there. */
 .creative-app .lane-hint { font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
@@ -1084,6 +1084,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .card.turning, :root[data-motion="reduced"] .creative-app .face-back.drop, :root[data-frame-hidden] .creative-app .card.turning, :root[data-frame-hidden] .creative-app .face-back.drop { animation: none; }
 :root[data-motion="reduced"] .creative-app .round-line { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .card.turning, :root:not([data-motion="full"]) .creative-app .face-back.drop { animation: none; } :root:not([data-motion="full"]) .creative-app .round-line { transition: none; } }
+@media (forced-colors: active) { .creative-app .start { border: 1px solid CanvasText; } }
 @media (forced-colors: active) { .creative-app .round-bar { border: 1px solid CanvasText; } .creative-app .round-line { background: Highlight; } .creative-app .face-back { background: Canvas; border: 1px solid CanvasText; } .creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: 1; } }
 
 /* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */

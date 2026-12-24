@@ -73,21 +73,21 @@ const items = () => [...document.querySelectorAll("[role=menuitem]")].map(i => p
 const fire = async (el: Element, name: string) => { const e = new Event(`on${name}`.toLowerCase() in el ? name.toLowerCase() : name, { bubbles: true, cancelable: true }); await act(async () => { el.dispatchEvent(e); }); return e; };
 const week = async () => { await open(); await press("Week"); };
 
-it("shows this week's planned and closed hours by day, and Today's sections are as they were", async () => {
+it("shows this week's planned and finished hours by day, and Today's sections are as they were", async () => {
   seed("b", TODAY, "14:00", "Review"); seed("a", TODAY, "09:00", "Mail", { status: "completed" }); seed("m", "2026-12-21", "10:00", "Sort"); seed("n", "2026-12-29", "10:00", "Next week");
   await week();
   expect(root.querySelectorAll(".sections button")).toHaveLength(5);
   expect([...root.querySelectorAll("[data-day]")].map(d => (d as HTMLElement).dataset.day)).toEqual(["2026-12-21", "2026-12-22", "2026-12-23", TODAY, FRI, SAT, "2026-12-27"]);
   expect(names(TODAY)).toEqual(["Mail", "Review"]);
-  expect(plain(dayBox(TODAY).querySelector(".week-open")?.textContent)).toBe("9:00 AM ClosedMail");
+  expect(plain(dayBox(TODAY).querySelector(".week-open")?.textContent)).toBe("9:00 AM FinishedMail");
   expect(dayBox("2026-12-21").textContent).toContain("Still open");
-  expect(root.textContent).toContain("2 planned, 1 closed.");
+  expect(root.textContent).toContain("2 planned, 1 finished.");
   expect(root.querySelector(".week")?.textContent).not.toContain("Next week");
   expect(root.textContent).not.toContain("Coming up");
   // A day behind has nothing to plan on it.
   expect(dayBox("2026-12-22").querySelector("button")).toBeNull();
   // The week stays while another section is looked at.
-  await press("Backlog"); await press("Today");
+  await press("Later"); await press("Today");
   expect(root.querySelector(".week")).not.toBeNull();
   await press("Day");
   expect(root.textContent).toContain("Coming up");
@@ -96,7 +96,7 @@ it("shows this week's planned and closed hours by day, and Today's sections are 
 it("opens an hour under its day: a planned one to change, a closed one to read", async () => {
   seed("b", FRI, "14:00", "Review"); seed("a", TODAY, "09:00", "Mail", { status: "completed", actualActivity: "Answered mail", output: "Empty inbox", score: 4 });
   await week();
-  await press("9:00 AM ClosedMail");
+  await press("9:00 AM FinishedMail");
   const panel = () => root.querySelector(".week-panel");
   expect(panel()?.previousElementSibling).toBe(dayBox(TODAY));
   expect(plain(panel()?.textContent)).toContain("Empty inbox");
@@ -117,7 +117,7 @@ it("moves an hour to another day from its menu, at its own time, with Undo", asy
   seed("a", TODAY, "14:00", "Draft");
   await week();
   await press("More for Draft");
-  expect(items()).toEqual(["Close out", "Edit", "Move to tomorrow", "Move to Sat, Dec 26", "Move to Sun, Dec 27", "Move to Thu, Dec 31", "Remove from plan"]);
+  expect(items()).toEqual(["Finish", "Edit", "Move to tomorrow", "Move to Sat, Dec 26", "Move to Sun, Dec 27", "Move to Thu, Dec 31", "Remove from plan"]);
   await press("Move to Sat");
   expect(names(SAT)).toEqual(["Draft"]);
   expect(toast()).toContain("Moved “Draft” to Sat, Dec 26 at 2:00 PM");
@@ -177,7 +177,7 @@ it("goes to later and earlier weeks, names each in words, and comes back", async
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Earlier week");
   await press("Earlier week");
   expect(title()).toContain("Last week");
-  expect(root.textContent).toContain("1 closed, 1 still open.");
+  expect(root.textContent).toContain("1 finished, 1 still open.");
   // A week that is over has nothing to plan on; what is still open in it can go to today.
   expect(find("Plan an hour")).toBeUndefined();
   await press("More for Call");

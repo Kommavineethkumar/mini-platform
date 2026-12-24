@@ -23,7 +23,7 @@ const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 
 export const SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
   { keys: [mac ? "⌥" : "Alt", "1–5"], label: "Switch section" },
-  { keys: ["/"], label: "Search Backlog or History" },
+  { keys: ["/"], label: "Search Later or History" },
   { keys: [mac ? "⌘" : "Ctrl", "Shift", "K"], label: "Plan an hour" },
   { keys: ["←", "→"], label: "Earlier or later week, in the week view" },
   { keys: [mac ? "⌘" : "Ctrl", "Z"], label: "Undo the last change" },

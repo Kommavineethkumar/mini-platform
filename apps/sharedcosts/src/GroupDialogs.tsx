@@ -1,7 +1,8 @@
 // The dialogs about a group itself: a new one, its name and currency, and its people.
-import { addName, BusyButton, Button, Dialog, ErrorNote, Field, PickContact, Select, useListMotion } from "@mini/kit";
+import { addName, BusyButton, Button, DateField, Dialog, ErrorNote, Field, PickContact, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { currencyOptions } from "./CostForm";
+import { addDays, isDay } from "./days";
 import { andWords, NAME_MAX, splitNames } from "./group";
 import { costs, type Desk, type GroupFull, messageOf } from "./shared";
 import { countWord } from "./words";
@@ -52,6 +53,34 @@ export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFul
         <ErrorNote id="group-says" error={error} />
         <Field label="Name" value={name} invalid={!!error && !name.trim()} describedBy="group-says" onInput={(v) => { setError(null); setName(v); }} />
         <Select label="Currency" value={currency} options={currencyOptions} onChange={setCurrency} disabled={fixed} hint={fixed ? `It stays as it is ${g.shared ? "while the group is shared" : "once there are costs"}. One cost can have its own currency, under More details.` : undefined} />
+        <button type="submit" hidden>Save</button>
+      </form>
+    </Dialog>
+  );
+}
+
+/** The day everyone settles up by. Whoever still owes then reads it in the group and in their Schedule. */
+export function DayDialog({ desk, group: g, onSave, onClose }: { desk: Desk; group: GroupFull; /** "" for no day. */ onSave: (day: string) => Promise<void>; onClose: () => void }) {
+  const [day, setDay] = useState(g.settleBy && g.settleBy >= desk.today ? g.settleBy : addDays(desk.today, 7)), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  async function save(to: string): Promise<void> {
+    if (!isDay(to) || to < desk.today) { setError("Pick today or a day after it."); return; }
+    await keep(to);
+  }
+  async function keep(to: string): Promise<void> {
+    setBusy(true);
+    try { await onSave(to); } catch (e) { setError(messageOf(e)); setBusy(false); }
+  }
+  return (
+    <Dialog title="Settle up by" sub={`${g.shared ? "Everyone in the group sees the day, and whoever still owes has it in their Schedule." : "The day shows here and in your Schedule, until nobody owes anything."} Mini moves no money.`} width={400} typed={[day]} onClose={onClose} footer={
+      <>
+        {g.settleBy && <Button kind="ghost" class="to-start" disabled={busy} onClick={() => void keep("")}>No day</Button>}
+        <Button onClick={onClose}>Cancel</Button>
+        <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save(day)}>Set the day</BusyButton>
+      </>
+    }>
+      <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(day); }}>
+        <ErrorNote id="day-says" error={error} />
+        <DateField label="Day" value={day} invalid={!!error} describedBy="day-says" onInput={(v) => { setError(null); setDay(v); }} />
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>

@@ -10,7 +10,7 @@
 // Pure: worked out only from what the view already holds (the hours, backlog and tasks as last read, the workspace and
 // today's date), by the worker's own checks and in its order. Nothing is read, written, stored or sent. The sentence for the
 // shell names times, dates and counts, never what an hour or opportunity is called; the strip inside the pane does.
-import { categories, type Row } from "./core";
+import { categories, categoryLabel, type Row } from "./core";
 import { CHANGED_SINCE, undoChanged, undoDeleted, undoMade } from "./undo";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
@@ -42,7 +42,7 @@ export type CapitalDryRun =
   | { kind: "deleteItem"; item: Row; undo: boolean }
   | { kind: "queue"; title: string; instructions: boolean }
   | { kind: "task"; task: Row; from: string; to: string }
-  | { kind: "gone"; action: CapitalDryAction; what: "hour" | "opportunity" }
+  | { kind: "gone"; action: CapitalDryAction; what: "hour" | "item" }
   | { kind: "unknown"; action: CapitalDryAction; why: string }
   | { kind: "refused"; action: CapitalDryAction; problem: string };
 
@@ -61,6 +61,7 @@ const ACTIONS: Record<string, CapitalDryAction> = {
 };
 
 const MODES = ["human", "agent", "oversight"] as const;
+const MODE_WORDS: Record<string, string> = { human: "done by you", agent: "done by the Agent", oversight: "done by the Agent, checked by you" };
 const ENERGIES = ["Low", "Medium", "High"] as const;
 const TASK_STATUS: Record<string, string> = { inbox: "in the inbox", queued: "queued", running: "running", completed: "completed", cancelled: "cancelled", needs_input: "waiting for input" };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -82,7 +83,7 @@ const REQUIRED: Record<CapitalDryAction, readonly string[]> = {
   queue: ["title"], task: ["id", "status"],
 };
 /** The fields of an opportunity an update can change, as the strip names them. */
-const UPDATE_FIELDS: readonly [string, string][] = [["title", "title"], ["category", "category"], ["energy", "energy"], ["minutes", "minutes"], ["expectedOutput", "expected output"], ["status", "status"]];
+const UPDATE_FIELDS: readonly [string, string][] = [["title", "title"], ["category", "category"], ["energy", "energy"], ["minutes", "minutes"], ["expectedOutput", "expected result"], ["status", "status"]];
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 /** One line, invisible characters made visible, long ones cut. */
@@ -123,7 +124,7 @@ const refused = (action: CapitalDryAction, problem: string): DryResult => ({
 });
 const unknown = (action: CapitalDryAction, why: string, label: string): DryResult => ({ run: { kind: "unknown", action, why }, label: fitLabel(label) });
 const notRead = (action: CapitalDryAction): DryResult =>
-  unknown(action, "Capital hasn't read its hours, backlog and tasks yet. It checks them when the action runs.", "Capital hasn't read its records yet, so it can't tell what this would change");
+  unknown(action, "Capital hasn't read its hours, Later items and tasks yet. It checks them when the action runs.", "Capital hasn't read its records yet, so it can't tell what this would change");
 
 /** The fields still to fill, as the worker would ask for them, or null when none is missing. */
 function stillNeeds(action: CapitalDryAction, input: DryAsk["input"]): DryResult | null {
@@ -134,7 +135,7 @@ function stillNeeds(action: CapitalDryAction, input: DryAsk["input"]): DryResult
 }
 
 /** Which listed record `id` is, or a result saying why there is none to draw. */
-function find(action: CapitalDryAction, rows: readonly Row[], id: string, what: "hour" | "opportunity" | "agent task", full: boolean): Row | DryResult {
+function find(action: CapitalDryAction, rows: readonly Row[], id: string, what: "hour" | "item" | "agent task", full: boolean): Row | DryResult {
   const row = rows.find((r) => r.id === id);
   if (row) return row;
   if (full) return unknown(action, `That ${what} is not among the ones Capital lists here. It checks when the action runs.`, `Capital can't tell: that ${what} is not among the ones it lists`);
@@ -189,8 +190,8 @@ function closeRun(input: DryAsk["input"], ctx: CapitalDryContext, ws: unknown): 
   const run: CapitalDryRun = { kind: "close", hour: found, score, focus, energy, interruptions: n, followUp: !!str(input.followUp).trim(), again, undo: !!undoChanged("hour", found, next, ws) };
   const when = whenOf(found, ctx.today);
   const label = again
-    ? fitLabel(`Would replace the close-out of the hour ${when}`)
-    : fitLabel(`Would close the hour ${when}, value ${score} and focus ${focus} of 5`, `Would close the hour ${when}`);
+    ? fitLabel(`Would replace what was noted for the hour ${when}`)
+    : fitLabel(`Would finish the hour ${when}, value ${score} and focus ${focus} of 5`, `Would finish the hour ${when}`);
   return { run, label };
 }
 
@@ -200,7 +201,7 @@ function deleteRun(action: "deleteHour" | "deleteItem", input: DryAsk["input"], 
   if (needs) return needs;
   if (!ctx.loaded) return notRead(action);
   const hour = action === "deleteHour";
-  const what = hour ? "hour" : "opportunity";
+  const what = hour ? "hour" : "item";
   const id = str(input.id).trim();
   const rows = hour ? ctx.hours : ctx.backlog;
   const row = rows.find((r) => r.id === id);
@@ -213,7 +214,7 @@ function deleteRun(action: "deleteHour" | "deleteItem", input: DryAsk["input"], 
   if (asUndo && input.expectedUpdatedAt !== row.updatedAt) return refused(action, CHANGED_SINCE);
   const undo = !!undoDeleted(hour ? "hour" : "item", row, ws);
   if (hour) return { run: { kind: "deleteHour", hour: row, undo }, label: fitLabel(`Would delete the hour ${whenOf(row, ctx.today)}`) };
-  return { run: { kind: "deleteItem", item: row, undo }, label: fitLabel(Number(row.minutes) > 0 ? `Would delete ${aMinute(Number(row.minutes))} opportunity from the backlog` : "Would delete an opportunity from the backlog") };
+  return { run: { kind: "deleteItem", item: row, undo }, label: fitLabel(Number(row.minutes) > 0 ? `Would delete ${aMinute(Number(row.minutes))} item from Later` : "Would delete an item from Later") };
 }
 
 function addRun(input: DryAsk["input"], ws: unknown): DryResult {
@@ -226,18 +227,18 @@ function addRun(input: DryAsk["input"], ws: unknown): DryResult {
   if (!(ENERGIES as readonly string[]).includes(energy)) return refused("add", "The energy must be Low, Medium or High.");
   const title = str(input.title).trim();
   const row = asSaved({ title, category, energy, minutes, expectedOutput: str(input.expectedOutput), status: "open" });
-  return { run: { kind: "add", title, minutes, energy, category, undo: !!undoMade("item", row, ws) }, label: fitLabel(`Would add ${aMinute(minutes)} opportunity to the backlog`) };
+  return { run: { kind: "add", title, minutes, energy, category, undo: !!undoMade("item", row, ws) }, label: fitLabel(`Would add ${aMinute(minutes)} item to Later`) };
 }
 
 function completeRun(input: DryAsk["input"], ctx: CapitalDryContext, ws: unknown): DryResult {
   const needs = stillNeeds("complete", input);
   if (needs) return needs;
   if (!ctx.loaded) return notRead("complete");
-  const found = find("complete", ctx.backlog, str(input.id).trim(), "opportunity", false);
+  const found = find("complete", ctx.backlog, str(input.id).trim(), "item", false);
   if (isResult(found)) return found;
   const already = found.status === "completed";
   const run: CapitalDryRun = { kind: "complete", item: found, already, undo: !!undoChanged("item", found, asSaved({ status: "completed" }, found), ws) };
-  return { run, label: fitLabel(already ? "That opportunity is already completed, so nothing would change" : "Would mark the opportunity completed and take it off the open backlog") };
+  return { run, label: fitLabel(already ? "That item is already completed, so nothing would change" : "Would mark the item completed and take it off Later") };
 }
 
 function updateRun(input: DryAsk["input"], ctx: CapitalDryContext, ws: unknown): DryResult {
@@ -247,23 +248,23 @@ function updateRun(input: DryAsk["input"], ctx: CapitalDryContext, ws: unknown):
   if (input.category !== undefined && !(categories as readonly string[]).includes(str(input.category).trim())) return refused("update", "That category is not one of Capital's six.");
   if (input.energy !== undefined && !(ENERGIES as readonly string[]).includes(str(input.energy).trim())) return refused("update", "The energy must be Low, Medium or High.");
   if (input.status !== undefined && !["open", "completed"].includes(str(input.status).trim())) return refused("update", "The status must be open or completed.");
-  if (input.expectedOutput !== undefined && typeof input.expectedOutput !== "string") return refused("update", "The expected output must be text.");
+  if (input.expectedOutput !== undefined && typeof input.expectedOutput !== "string") return refused("update", "The expected result must be text.");
   if (input.minutes !== undefined && (typeof input.minutes !== "number" || !Number.isInteger(input.minutes) || input.minutes < 1)) return refused("update", "The minutes must be a whole number, 1 or more.");
   if (!ctx.loaded) return notRead("update");
-  const found = find("update", ctx.backlog, str(input.id).trim(), "opportunity", false);
+  const found = find("update", ctx.backlog, str(input.id).trim(), "item", false);
   if (isResult(found)) return found;
   const patch: Record<string, unknown> = {};
   for (const [f] of UPDATE_FIELDS) if (input[f] !== undefined) patch[f] = typeof input[f] === "string" && f !== "expectedOutput" ? str(input[f]).trim() : input[f];
   const changes = UPDATE_FIELDS.filter(([f]) => f in patch && patch[f] !== found[f]).map(([, words]) => words);
   const run: CapitalDryRun = { kind: "update", item: found, changes, undo: !!undoChanged("item", found, asSaved(patch, found), ws) };
-  return { run, label: fitLabel(changes.length ? `Would change the opportunity's ${listed(changes)}` : "The opportunity would stay as it is") };
+  return { run, label: fitLabel(changes.length ? `Would change the item's ${listed(changes)}` : "The item would stay as it is") };
 }
 
 function queueRun(input: DryAsk["input"]): DryResult {
   const needs = stillNeeds("queue", input);
   if (needs) return needs;
   const run: CapitalDryRun = { kind: "queue", title: str(input.title).trim(), instructions: !!str(input.instructions).trim() };
-  return { run, label: fitLabel("Would add a task to the Agent queue, without handing it to the Agent") };
+  return { run, label: fitLabel("Would add a task to the list for the Agent, without handing it to the Agent") };
 }
 
 function taskRun(input: DryAsk["input"], ctx: CapitalDryContext): DryResult {
@@ -303,19 +304,19 @@ export function capitalDryRun(ask: DryAsk, ctx: CapitalDryContext): DryResult | 
 }
 
 const hourName = (row: Row) => quoted(row.intention, "The hour");
-const itemName = (row: Row) => quoted(row.title, "The opportunity");
+const itemName = (row: Row) => quoted(row.title, "The item");
 
 /** The heading of the strip: what would happen, in a few words. */
 export function dryCaption(run: CapitalDryRun): string {
   switch (run.kind) {
     case "plan": return `${quoted(run.intention, "An hour")} would go on the plan`;
-    case "close": return run.again ? `${hourName(run.hour)} would get a new close-out` : `${hourName(run.hour)} would be closed`;
+    case "close": return run.again ? `${hourName(run.hour)} would get new notes on how it went` : `${hourName(run.hour)} would be finished`;
     case "deleteHour": return `${hourName(run.hour)} would come off the plan`;
-    case "add": return `${quoted(run.title, "An opportunity")} would join the backlog`;
+    case "add": return `${quoted(run.title, "An item")} would go to Later`;
     case "complete": return run.already ? `${itemName(run.item)} is already completed` : `${itemName(run.item)} would be completed`;
     case "update": return run.changes.length ? `${itemName(run.item)} would change` : `${itemName(run.item)} would stay as it is`;
-    case "deleteItem": return `${itemName(run.item)} would leave the backlog`;
-    case "queue": return `${quoted(run.title, "A task")} would join the Agent queue`;
+    case "deleteItem": return `${itemName(run.item)} would leave Later`;
+    case "queue": return `${quoted(run.title, "A task")} would join the list for the Agent`;
     case "task": return run.from === run.to ? `${quoted(run.task.title, "The agent task")} would stay as it is` : `${quoted(run.task.title, "The agent task")} would be marked ${TASK_STATUS[run.to] ?? run.to}`;
     case "gone": return `That ${run.what} is already gone`;
     case "unknown": return "Capital can't tell yet";
@@ -327,19 +328,19 @@ export function dryCaption(run: CapitalDryRun): string {
 export function dryDetail(run: CapitalDryRun, today: string): string[] {
   switch (run.kind) {
     case "plan": {
-      const lines = [`At ${run.startTime} ${dayWords(run.date, today)}, ${run.category}, ${run.workMode} work, planned.`];
+      const lines = [`At ${run.startTime} ${dayWords(run.date, today)}, ${categoryLabel(run.category)}, ${MODE_WORDS[run.workMode] ?? run.workMode}, planned.`];
       if (run.others) lines.push(`${plural(run.others, "other hour starts", "other hours start")} then too; Capital keeps both.`);
       return lines;
     }
     case "close": {
       const lines = [`${whenOf(run.hour, today).replace(/^at/, "At")}: value ${run.score} and focus ${run.focus} of 5, ${run.energy} energy, ${plural(run.interruptions, "interruption", "interruptions")}.`];
-      if (run.again) lines.push("It was already closed; this close-out would replace the one it has.");
+      if (run.again) lines.push("It was already finished; this would replace what was noted then.");
       if (run.followUp) lines.push("The follow-up is kept with the hour; nothing is sent anywhere.");
       return lines;
     }
-    case "deleteHour": return [`${whenOf(run.hour, today).replace(/^at/, "At")}, ${str(run.hour.status) === "completed" ? "closed, with its close-out" : "still planned"}.`];
-    case "add": return [`${plural(run.minutes, "minute", "minutes")}, ${run.energy} energy, ${run.category}. It would be open.`];
-    case "complete": return run.already ? ["Nothing would change but when it was last saved."] : ["It would leave the open backlog and its filters."];
+    case "deleteHour": return [`${whenOf(run.hour, today).replace(/^at/, "At")}, ${str(run.hour.status) === "completed" ? "finished, with how it went" : "still planned"}.`];
+    case "add": return [`${plural(run.minutes, "minute", "minutes")}, ${run.energy} energy, ${categoryLabel(run.category)}. It would be open.`];
+    case "complete": return run.already ? ["Nothing would change but when it was last saved."] : ["It would leave Later."];
     case "update": return run.changes.length ? [`Its ${listed(run.changes)} would change; the rest stays.`] : ["What you typed is what it already has."];
     case "deleteItem": return [`${plural(Number(run.item.minutes) || 0, "minute", "minutes")}, ${str(run.item.status) === "completed" ? "completed" : "open"}.`];
     case "queue": return [run.instructions ? "With your instructions, in the inbox." : "In the inbox, with no instructions.", "Nothing goes to the Agent until you press Hand to Agent."];
@@ -361,10 +362,10 @@ export function dryUndo(run: CapitalDryRun): string | null {
     case "plan": return run.undo ? can("take it off the plan again") : "Undo in the bar can't take this back: it is too large to keep a way back.";
     case "close": return run.undo ? can("put the hour back as it was") : "Undo in the bar can't take this back: the hour is too large to keep a way back.";
     case "deleteHour": return run.undo ? "For 10 minutes, Undo in the bar can put it back on the plan." : "Undo in the bar can't take this back: the hour is too large to keep a way back.";
-    case "add": return run.undo ? can("take it off the backlog again") : "Undo in the bar can't take this back: it is too large to keep a way back.";
+    case "add": return run.undo ? can("take it out of Later again") : "Undo in the bar can't take this back: it is too large to keep a way back.";
     case "complete": if (run.already) return null; return run.undo ? can("put it back as it was") : "Undo in the bar can't take this back: it is too large to keep a way back.";
     case "update": if (!run.changes.length) return null; return run.undo ? can("put it back as it was") : "Undo in the bar can't take this back: it is too large to keep a way back.";
-    case "deleteItem": return run.undo ? "For 10 minutes, Undo in the bar can put it back on the backlog." : "Undo in the bar can't take this back: it is too large to keep a way back.";
+    case "deleteItem": return run.undo ? "For 10 minutes, Undo in the bar can put it back in Later." : "Undo in the bar can't take this back: it is too large to keep a way back.";
     case "queue": case "task": return "Undo in the bar can't take this back: Capital keeps no way back for agent tasks.";
     default: return null;
   }

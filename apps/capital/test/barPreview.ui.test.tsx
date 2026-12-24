@@ -77,12 +77,12 @@ it("draws a new hour as a ghost row in time order on today's timeline", async ()
 
 it("keeps the page shown and says where an opportunity's change shows", async () => {
   const drawn = await ask("capital.backlog.complete.v1", { id: "b1" });
-  expect(drawn?.label).toBe("Would mark the opportunity completed and take it off the open backlog");
+  expect(drawn?.label).toBe("Would mark the item completed and take it off Later");
   expect(tab("Today")?.getAttribute("aria-current")).toBe("page");
-  expect(strip()?.textContent).toContain("It shows on the Backlog page.");
-  await act(async () => { tab("Backlog")?.click(); });
+  expect(strip()?.textContent).toContain("It shows on the Later page.");
+  await act(async () => { tab("Later")?.click(); });
   expect(root.querySelector("article.dry-mark")?.textContent).toContain("Draft pricing page");
-  expect(strip()?.textContent).not.toContain("It shows on the Backlog page.");
+  expect(strip()?.textContent).not.toContain("It shows on the Later page.");
 });
 
 it("draws nothing for an action it does not dry-run, and lets go of the bar when it goes away", async () => {

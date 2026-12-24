@@ -12,7 +12,7 @@ import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseS
 import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
-import { focusWidget } from "./widget";
+import { aboutChoices, focusWidget, lengthChoices, startChoice } from "./widget";
 import { showBlock } from "./blockActivity";
 import { BREAK_KEY, breakNow, endBreak, startBreak } from "./takeBreak";
 import { tellTimes, timeToStart, togetherAnswered, togetherDue } from "./togetherStart";
@@ -20,7 +20,7 @@ import { minutesLeft } from "./focusTogether";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.task.time.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1" | "focus.break.start.v1" | "focus.break.end.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.task.time.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.widget.lengths.v1" | "focus.widget.abouts.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1" | "focus.together.times.v1" | "focus.together.due.v1" | "focus.together.start.v1" | "focus.break.start.v1" | "focus.break.end.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /** The board that task is on: the one in front when the block was started. */ linkedPlace?: TaskPlace; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string; /** Started by a recipe or an agent: its end starts no routine. */ unattended?: true };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -395,17 +395,20 @@ export default defineWorker<Actions>({
    }
    return { presets: i.presets };
  },
- async "focus.widget.active.v1"(_i,c) {
+ async "focus.widget.active.v1"(i,c) {
    const [s,presets,log]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY),digests(c)]), today=dayKey(Date.now());
    return {
      ...focusWidget({
        status:s.status === "active" || s.status === "paused" ? s.status : "idle", remainingSeconds:s.remainingSeconds, ...(s.status === "active" && s.session ? {endsAt:Date.parse(s.session.endsAt)} : {}), plannedMin:s.session?.durationMin ?? 0,
        todayMinutes:log.reduce((n,d)=>dayKey(Date.parse(d.completedAt)) === today ? n+d.focusedMin : n,0),
-       presets:validPresets(presets) ? presets : defaults, workspace:c.context.workspace,
+       presets:validPresets(presets) ? presets : defaults, workspace:c.context.workspace, start:startChoice(i,BLOCK_MIN,BLOCK_MAX),
      }),
      ...(s.lastDigest?{lastDigest:s.lastDigest}:{}),
    };
  },
+ // What "Choose what it shows…" offers for it. What blocks were about is the person's own: nobody else is told.
+ async "focus.widget.lengths.v1"(i,c) { const presets=await get<unknown>(c,PRESETS_KEY); return {choices:lengthChoices(validPresets(presets) ? presets : defaults, startChoice(i,BLOCK_MIN,BLOCK_MAX).minutes)}; },
+ async "focus.widget.abouts.v1"(i,c) { return {choices:c.actor.kind === "user" && !c.task ? aboutChoices((await digests(c)).map(d=>d.title), startChoice(i,BLOCK_MIN,BLOCK_MAX).about) : []}; },
  // What the block is about is private: only the person reads it here, as in the widget.
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },
  async "focus.sites.now.v1"(i,c) { return sitesNow(i,c); },

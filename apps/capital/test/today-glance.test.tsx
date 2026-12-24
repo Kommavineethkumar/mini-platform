@@ -21,7 +21,7 @@ describe("currentHour", () => {
   it("finds the planned hour in progress with minutes gone and left", () => {
     expect(currentHour([hour("a", "09:00")], at("09:20"))).toMatchObject({ hour: { id: "a" }, elapsed: 20, remaining: 40 });
   });
-  it("ignores hours not started, already over, or closed", () => {
+  it("ignores hours not started, already over, or finished", () => {
     expect(currentHour([hour("a", "10:00")], at("09:59"))).toBeNull();
     expect(currentHour([hour("a", "09:00")], at("10:00"))).toBeNull();
     expect(currentHour([hour("a", "09:00", { status: "completed" })], at("09:30"))).toBeNull();
@@ -78,7 +78,7 @@ describe("IntentionChips", () => {
     const onPick = vi.fn();
     await act(() => render(<IntentionChips hours={[hour("a", "09:00", { intention: "Write", category: "Admin" })]} intention="Write" onPick={onPick} />, host));
     const chip = host.querySelector<HTMLButtonElement>("button.intent-chip");
-    expect(host.querySelector("fieldset")?.getAttribute("aria-label")).toBe("Recent intentions");
+    expect(host.querySelector("fieldset")?.getAttribute("aria-label")).toBe("Used before");
     expect(chip?.getAttribute("type")).toBe("button");
     expect(chip?.getAttribute("aria-pressed")).toBe("true");
     await act(() => chip?.click());
@@ -91,9 +91,9 @@ describe("TodaySoFar", () => {
     const { TodaySoFar } = await import("../src/TodayGlance");
     const today = dayOf(new Date());
     await act(() => render(<TodaySoFar hours={[hour("a", "09:00", { date: today })]} />, host));
-    expect(host.textContent).toBe("Today so far: 1 hour planned · 0 closedFirst hourCopy today's summary");
+    expect(host.textContent).toBe("Today so far: 1 hour planned · 0 finishedFirst hourCopy today's summary");
     await act(() => render(<TodaySoFar hours={[hour("a", "09:00", { date: today }), hour("b", "10:00", { date: today, status: "completed" }), hour("c", "10:00", { date: "2020-01-01" })]} />, host));
-    expect(host.textContent).toBe("Today so far: 2 hours planned · 1 closedCopy today's summary");
+    expect(host.textContent).toBe("Today so far: 2 hours planned · 1 finishedCopy today's summary");
     await act(() => render(<TodaySoFar hours={[]} />, host));
     expect(host.innerHTML).toBe("");
   });
@@ -102,7 +102,7 @@ describe("TodaySoFar", () => {
 describe("daySummary", () => {
   it("lists the day's hours in start order with category and state, and is empty with none", () => {
     const rows = [hour("b", "10:00", { status: "completed", intention: "  Write   notes " }), hour("a", "09:00"), hour("c", "08:00", { date: "2020-01-01" })];
-    expect(daySummary(rows, "2026-12-17")).toBe("Today, 2026-12-17\n09:00 Hour a (Deep work) - planned\n10:00 Write notes (Deep work) - closed");
+    expect(daySummary(rows, "2026-12-17")).toBe("Today, 2026-12-17\n09:00 Hour a (Deep work) - planned\n10:00 Write notes (Deep work) - finished");
     expect(daySummary(rows, "2026-12-18")).toBe("");
   });
 

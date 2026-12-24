@@ -5,17 +5,22 @@ import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
 import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
-import { categories, closeHourFromParams, explain, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
+import { categories, closeHourFromParams, explain, namesFrequent, rowFromParams, tabLabel, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
 import { focusSoon } from "./focusSoon";
 import { fillOn } from "./fillDay";
 import { planDayOn } from "./planDay";
+import { packTargets, readTargets, suggestion, TARGETS_KEY, targetsOn, weekNow } from "./hourTargets";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
 import { isTyping } from "./shortcuts";
 import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
 import type { TakeBack } from "./day/useOnSchedule";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
+import { useMinute } from "./TodayGlance";
 import { type TodaySpan, TodayView } from "./TodayView";
+import { useStored } from "./useStored";
+import { WantedHours } from "./WantedHours";
+import { firstWeekday } from "./weekPlan";
 
 const inShell = () => typeof window !== "undefined" && window.parent !== window;
 
@@ -34,8 +39,8 @@ function setTitle(title: string): void {
 
 /** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
 const DONE_WORDS: Record<string, string> = {
-  "hour.plan": "Hour planned.", "hour.close": "Close-out saved.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.",
-  "backlog.update": "Changes saved.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
+  "hour.plan": "Hour planned.", "hour.close": "Hour finished.", "backlog.add": "Added to Later.", "backlog.complete": "Marked complete.",
+  "backlog.update": "Changes saved.", "task.queue": "Task added.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
 };
 
 interface Undo { action: string; input: object }
@@ -76,6 +81,16 @@ export function App() {
   const [planDay, setPlanDay] = useState(() => { try { return planDayOn(mini.settings); } catch { return false; } });
   // Fill in hours from your day (Labs): Capital's own `labsFillHours` setting, followed live. Nothing is read for it while it is off.
   const [fill, setFill] = useState(() => { try { return fillOn(mini.settings); } catch { return false; } });
+  // Where you want your hours to go (Labs): Capital's own `labsHourTargets` setting, followed live. Nothing kept is read while it is off.
+  const [wanting, setWanting] = useState(() => { try { return targetsOn(mini.settings); } catch { return false; } });
+  const kept = useStored(wanting ? TARGETS_KEY : null, place, readTargets, packTargets), minute = useMinute();
+  // While the hours wanted are being set, their Save is the page's main button.
+  const [settingHours, setSettingHours] = useState(false);
+  const want = useMemo(() => {
+    if (!kept.value || !loaded) return null;
+    const now = new Date(minute);
+    return suggestion(weekNow(kept.value, hours, today(), now, firstWeekday()), hours, backlog);
+  }, [kept.value, loaded, hours, backlog, minute]);
   const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(hours, today())) : null), [words, weekly, hours]);
   const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
   /** Read the lists again: all three, or only the one a change was made in (`only`: actions such as "backlog.complete"). */
@@ -155,7 +170,7 @@ export function App() {
     openRow(mini.view?.params);
     const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openCloseOut(args); openRow(args); if (rowFromParams(args)) void refresh(); });
     let offSettings = () => {};
-    try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); setFill(fillOn(settings)); }); } catch { /* a host without settings events */ }
+    try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); setFill(fillOn(settings)); setWanting(targetsOn(settings)); }); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {
       if (workspace.current === mini.context?.workspace) return;
       workspace.current = mini.context?.workspace;
@@ -175,7 +190,7 @@ export function App() {
     return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => {
-    setTitle(tab);
+    setTitle(tabLabel(tab));
     // Leaving Today ends a hand-off: coming back must not open that close-out again.
     if (tab !== "Today") setCloseHourId(null);
   }, [tab]);
@@ -207,14 +222,15 @@ export function App() {
 
   return <main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
-      ? <h1 class="sr-only">{tab}</h1>
+      ? <h1 class="sr-only">{tabLabel(tab)}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
-    <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
+    <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{tabLabel(t)}</button>)}{fewTabs && <button key="more" type="button" title="Last 7 days, For the Agent, History" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
-    {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} firstDay={loaded && !planDay && !fill && !hours.length} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
-    {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} onToday={toToday} />}
+    {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} want={want} firstDay={loaded && !planDay && !fill && !hours.length} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "7-day patterns" && loaded && kept.value && <WantedHours key={place} targets={kept.value} hours={hours} today={today()} now={new Date(minute)} onEditing={setSettingHours} onSave={next => kept.change(() => next)} />}
+    {tab === "7-day patterns" && weekly && <PatternsView quiet={settingHours} weekly={want && namesFrequent(weekly.recommendation) ? { ...weekly, recommendation: "" } : weekly} sentences={sentences} hours={hours} onToday={toToday} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
     {tab === "History & backup" && <BackupView onToday={toToday} hours={hours} call={call} act={act} setError={setError} />}

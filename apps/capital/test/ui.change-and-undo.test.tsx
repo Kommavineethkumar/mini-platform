@@ -88,7 +88,7 @@ it("lists an hour left open on an earlier day, to close out or bring to today", 
   expect(host.textContent).toContain("Still open from earlier days");
   expect(rows()).toEqual(["Yesterday 3:00 PM · Forgotten"]);
   await press("More for Forgotten");
-  await press("Close out with details");
+  await press("Finish with details");
   expect(host.querySelector<HTMLInputElement>("#close-activity")?.value).toBe("Forgotten");
   await press("Cancel");
   await press("Move to today: Forgotten");
@@ -101,11 +101,11 @@ it("starts each close-out from its own hour, never from what was written for the
   keep("Two", { startTime: "09:00" });
   await open();
   const activity = () => host.querySelector<HTMLInputElement>("#close-activity")?.value;
-  await press("Close out One");
+  await press("Finish One");
   expect(activity()).toBe("One");
   expect([...host.querySelectorAll<HTMLInputElement>("form input")].some(i => i.value === "A page")).toBe(true);
   await type("#close-activity", "Something else");
-  await press("Close out Two");
+  await press("Finish Two");
   expect(activity()).toBe("Two");
   await press("Cancel");
   expect(host.querySelector("#close-activity")).toBeNull();
@@ -114,9 +114,9 @@ it("starts each close-out from its own hour, never from what was written for the
 
 it("edits and deletes a backlog item, with Undo for both", async () => {
   await open();
-  await press("Backlog");
+  await press("Later");
   await type("form input", "Tidy desk");
-  await submit("Add to backlog");
+  await submit("Add to Later");
   expect(host.querySelector<HTMLInputElement>("form input")?.value).toBe("");
   await press("More for Tidy desk");
   await press("Edit");
@@ -135,16 +135,16 @@ it("edits and deletes a backlog item, with Undo for both", async () => {
 it("asks whether a task the Agent has is done, instead of handing it over again", async () => {
   await open();
   await press("More"); // nothing kept yet: the rarer sections wait behind More
-  await press("Agent queue");
+  await press("For the Agent");
   await type("form input", "Sort mail");
-  await submit("Queue task");
+  await submit("Add task");
   expect(host.querySelector<HTMLInputElement>("form input")?.value).toBe("");
   await press("Hand to Agent: Sort mail");
   expect(named("Hand to Agent")).toBeUndefined();
   await press("Mark complete: Sort mail");
   expect(host.querySelector("article p")?.textContent).toContain("Completed");
   await press("More for Sort mail");
-  await press("Put back in the queue");
+  await press("Put back on the list");
   expect(named("Hand to Agent: Sort mail")).toBeDefined();
 });
 
@@ -152,7 +152,7 @@ it("reads today's hours in time order, with the time now between the ones behind
   keep("late", { startTime: "15:00", intention: "Later" }); keep("done", { intention: "Earlier", status: "completed", score: 4, focus: 5 }); keep("mid", { startTime: "09:00", intention: "Middle" });
   await open();
   expect(rows()).toEqual(["8:00 AM · Earlier", "9:00 AM · Middle", "3:00 PM · Later"]);
-  expect(host.querySelector("article p")?.textContent).toBe("Completed · Learning · Value 4 of 5, focus 5 of 5");
+  expect(host.querySelector("article p")?.textContent).toBe("Finished · Value 4 of 5, focus 5 of 5");
   const line = host.querySelector(".now-line");
   expect(plain(line?.nextElementSibling?.textContent)).toContain("11:00 AM – 3:00 PM · 4 free hours");
   expect(line?.nextElementSibling?.nextElementSibling?.textContent).toContain("Later");
@@ -174,15 +174,15 @@ it("starts an empty day from the last one's plan, leaving out what is already pa
 it("puts a follow-up on the backlog when asked, and closes the current hour from its card", async () => {
   keep("now", { startTime: "10:00", intention: "Draft" });
   await open();
-  await press("Close out Draft now");
+  await press("Finish Draft now");
   const field = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Follow-up"))?.querySelector("input");
   if (!field) throw new Error("no follow-up field");
   await act(async () => { field.value = "Send it to Priya"; field.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(async () => { [...host.querySelectorAll("label")].find(l => l.textContent?.includes("Put the follow-up"))?.querySelector("input")?.click(); });
-  await submit("Save close-out");
+  await act(async () => { [...host.querySelectorAll("label")].find(l => l.textContent?.includes("Keep the follow-up"))?.querySelector("input")?.click(); });
+  await submit("Save");
   await settle();
-  expect(plain(document.body.textContent)).toContain("Added “Send it to Priya” to the backlog");
-  await press("Backlog");
+  expect(plain(document.body.textContent)).toContain("Added “Send it to Priya” to Later");
+  await press("Later");
   expect(rows()).toEqual(["Send it to Priya"]);
 });
 
@@ -191,7 +191,7 @@ const dayTimes = () => [...host.querySelectorAll(".day-plan li .time")].map(x =>
 
 it("offers a whole day at first, adds the ticked and reworded hours in one press, and one Undo takes all back", async () => {
   await open();
-  expect(sections()).toEqual(["Today", "Backlog", "More"]);
+  expect(sections()).toEqual(["Today", "Later", "More"]);
   expect(dayTimes()).toEqual(["11:00 AM", "12:00 PM", "1:00 PM", "2:00 PM", "Not planned"]);
   expect(store.size).toBe(0);
   await act(async () => { host.querySelectorAll<HTMLInputElement>('.day-plan li input[type="checkbox"]')[2]?.click(); });
