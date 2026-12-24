@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCanAddToProject, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -60,6 +60,8 @@ import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDia
 import { WeekWentDialog } from "./WeekWentDialog";
 import { nextSteps, stepsSaid } from "./nextSteps";
 import { NextStepsDialog } from "./NextStepsDialog";
+import { MeetingStepsDialog, type StepsClient } from "./MeetingStepsDialog";
+import { readMeetingSteps, type MeetingSteps } from "./meetingSteps";
 import { caughtFrom, caughtKey, caughtSaid, caughtUp, readSeen } from "./catchUp";
 import { CatchUpDialog } from "./CatchUpDialog";
 import { findSaid } from "./saidFound";
@@ -118,7 +120,7 @@ import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { occurrenceNext, projectKey, readEventNext, type EventNext } from "./projectEvents";
 import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, bareId, sharedOrigin, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
-import { eventBack, eventText, eventToTask, onDay } from "./sendOut";
+import { eventBack, eventText, eventToTask, onDay, whenWords } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
 import { PastePlan } from "./PastePlan";
 import { pasteIsOurs, readPasted, type Pasted } from "./pasted";
@@ -1228,6 +1230,19 @@ export function App() {
       });
     } catch { return undefined; }
   }, []);
+  // Next steps the Agent found in a meeting's notes (meetingSteps.ts): opened from its card, as a list to look over. Kept the same way.
+  const [toLookOver, setToLookOver] = useState<{ key: string; steps: MeetingSteps } | null>(null);
+  useEffect(() => {
+    try {
+      return mini.onViewParams(async (p, h) => {
+        const steps = readMeetingSteps(p);
+        if (!steps) return;
+        const key = handoffKey(mini.view?.instance, p);
+        if (h.initial && readDone((await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY }).catch(() => null))?.value).includes(key)) return;
+        setToLookOver({ key, steps });
+      });
+    } catch { return undefined; }
+  }, []);
   const settleArrival = (key: string) => {
     if (key.startsWith("paste/")) return; // no view params to come back
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY })
@@ -1247,7 +1262,7 @@ export function App() {
   }, []);
   const arrive = useRef<(() => void) | null>(null);
   arrive.current = null;
-  const waiting = !!(open || daysAway.open || moving || sharing || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen);
+  const waiting = !!(toLookOver || open || daysAway.open || moving || sharing || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen);
   useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
@@ -2492,16 +2507,28 @@ export function App() {
   const ownPlan = (s: Stored) => (s.private || scope.kind === "personal") && !!s.value.about && s.value.attendees.length === 0;
   /** The event that is open, as other apps know it (EventKnown.tsx). */
   const meetingFor = (s: Stored, day: string): EventMeeting | null => {
-    const use = notesUse(s, day);
+    const use = notesUse(s, day), value = onDay(s.value, day);
     const team = scope.kind !== "personal", mine = s.private || !team, own = ownPlan(s), others = mine && s.value.about ? [] : othersWith(s.value, me);
     return use ? {
       use, own, shared: !s.private && team, recipe: { title: s.value.title, onlyMe: mine },
       seed: () => (use.current() ? eventSeed(s.id, (s.private ? privateRoom : room)?.get(s.id)?.value ?? s.value, day, me, hour12) : null),
       topics: s.private ? null : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text),
+      agent: own || others.length === 0 ? null : { when: whenWords(value, hour12), end: value.end },
       openWith: others.length > 0 ? { id: use.meeting.key, people: others, me, team, shared: !s.private && team, facts: use.facts, current: use.current,
         everyone: s.private || !team || talk.state !== "ready" || talk.readOnly ? null : { sees: seesSaid(s.value, me), ...share } } : null,
     } : null;
   };
+  /** What the list of next steps asks other apps for, in the place it was made for. */
+  const stepsClient = (m: MeetingSteps): StepsClient => {
+    const context = mini.context;
+    return {
+      call: (action, input, timeoutMs) => mini.call(action as never, input as never, { ...(context ? { context } : {}), ...(timeoutMs ? { timeoutMs } : {}) }) as Promise<unknown>,
+      here: async () => new Set(((await mini.cap<{ actions?: { id?: string }[] }>("actions.invoke", "list", {}))?.actions ?? []).flatMap((a) => (a.id ? [a.id] : []))),
+      openView: (o) => mini.ui.openView(o),
+      current: () => m.workspace === mini.context?.workspace && (m.project ?? "") === (mini.context?.project ?? ""),
+    };
+  };
+  const closeLookOver = () => { if (toLookOver) settleArrival(toLookOver.key); setToLookOver(null); };
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
   const stripActs = (o: Occurrence) => {
     const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
@@ -3172,6 +3199,12 @@ export function App() {
           onClose={() => setOpen(null)}
         />
       )}
+      {/* Last, so that it lies over an event that is still open: that event may be where the Agent was asked. */}
+      {toLookOver && (stepsClient(toLookOver.steps).current()
+        ? <MeetingStepsDialog key={toLookOver.key} steps={toLookOver.steps} team={scope.kind !== "personal"} me={[me.id]} hour12={hour12} client={stepsClient(toLookOver.steps)} onClose={closeLookOver} />
+        : <Dialog title="Next steps from another place" width={440} onClose={closeLookOver} footer={<Button kind="primary" onClick={closeLookOver}>Close</Button>}>
+            <p class="who-say">These next steps are from a meeting in another workspace or project. Open that one, then open them again from the chat.</p>
+          </Dialog>)}
     </main>
   );
 }
