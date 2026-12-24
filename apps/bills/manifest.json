@@ -372,6 +372,19 @@
                   "type": "string",
                   "description": "ISO 4217 code of both prices"
                 },
+                "every": {
+                  "type": "integer",
+                  "description": "How often it is paid there, which need not be how often the bill is"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "week",
+                    "month",
+                    "year"
+                  ]
+                },
                 "yours": {
                   "type": "boolean",
                   "description": "The old price is what the bill costs, so the new one can be saved as it is"
@@ -401,7 +414,9 @@
                 "yours",
                 "aYear",
                 "payment",
-                "why"
+                "why",
+                "every",
+                "unit"
               ]
             }
           },
@@ -621,6 +636,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -703,6 +726,14 @@
                               "with",
                               "without"
                             ]
+                          },
+                          "guessed": {
+                            "type": "boolean",
+                            "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                          },
+                          "each": {
+                            "type": "boolean",
+                            "description": "For each person who uses it"
                           }
                         },
                         "required": [
@@ -1049,6 +1080,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -1131,6 +1170,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -1698,6 +1745,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -1780,6 +1835,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -2214,6 +2277,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -2296,6 +2367,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -2653,6 +2732,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -2735,6 +2822,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -3085,6 +3180,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -3167,6 +3270,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -3509,6 +3620,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -3591,6 +3710,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -3941,6 +4068,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -4023,6 +4158,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -4372,6 +4515,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -4454,6 +4605,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -4803,6 +4962,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -4885,6 +5052,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [
@@ -5294,6 +5469,14 @@
                           "with",
                           "without"
                         ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
                       }
                     },
                     "required": [
@@ -5376,6 +5559,14 @@
                             "with",
                             "without"
                           ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
                         }
                       },
                       "required": [

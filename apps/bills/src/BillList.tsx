@@ -5,7 +5,7 @@ import { useRef } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { spokenDates } from "./days";
 import { add, type BillOut, byWhen, capital, type Decision, groups, type Overview, type PriceChange, rowAmount } from "./outlook";
-import { insteadOf } from "./PricePagePart";
+import { newPriceText } from "./PricePagePart";
 import { useRowStops } from "./rowStops";
 
 /** Rows marked paid a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
@@ -45,7 +45,7 @@ function DecisionRow({ d, onOpen, onKeep, onCancel }: Pick<Acts, "onOpen" | "onK
 
 /** A new price on the bill's page. One that is not the bill's own to take over is answered on the bill itself. */
 function PriceRow({ c, onOpen, onUse, onCancel }: Pick<Acts, "onOpen" | "onUse" | "onCancel"> & { c: PriceChange }) {
-  const what = `${c.name} may cost ${insteadOf(c)}`;
+  const what = newPriceText(c);
   return (
     <li class="bi-decide" data-price={c.id} data-flip-key={`price ${c.id}`}>
       <ListRow size="lg" wrap title={what} aria-label={spokenDates(`${what}. ${c.why}`)} sub={c.why} data-col="open" onClick={() => onOpen(c.id)} />

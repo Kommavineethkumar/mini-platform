@@ -91,6 +91,18 @@ describe("linking a price page", () => {
   });
 });
 
+describe("what is said of a price", () => {
+  it("calls a guessed currency a guess, names another one, and says when it is for each person", async () => {
+    browser.pages[PAGE] = [plan("Solo", 1099, { guessed: true }), plan("Team", 700, { each: true }), plan("Family", 1599, { currency: "CAD" })];
+    await add({ pricePage: PAGE }); await mount(); await press("Music");
+    for (const s of ["every month, taken as US dollars", "every month, for each person", "every month, in Canadian dollars"]) expect(text()).toContain(s);
+  });
+  it("says why nothing is followed for a yearly bill on a page that shows prices per month", async () => {
+    browser.pages[PAGE] = []; await add({ howOften: "1 year", amount: 19.8, pricePage: PAGE }); await mount(); await press("Music");
+    expect(text()).toContain("No yearly price was found on the page today. A price per month that is billed yearly cannot be followed.");
+  });
+});
+
 describe("a new price", () => {
   it("stands under Decide soon once, with the last day to cancel, and is saved with one press that can be undone", async () => {
     await add({ pricePage: PAGE, cancelDaysBefore: 3 }); await run("bills.price.look.v1"); await pageNow([plan("Solo", 1199)]); await mount();
@@ -120,8 +132,9 @@ describe("a new price", () => {
     await run("bills.price.choose.v1", { id: bill.id, key: bill.pricePage?.choices?.[0]?.key });
     await pageNow([plan("Solo", 1199)]); await mount();
     expect(buttons().some((b) => nameOf(b).startsWith("Use the new price"))).toBe(false);
-    await press("Music may cost");
-    expect(text()).toContain("You pay $8, so check what it becomes for you.");
+    expect(root.querySelector(".bi-decide")?.textContent).toContain("The page of Music now says $11.99 instead of $9.99 every month");
+    await press("The page of Music now says");
+    expect(text()).toContain("You pay $8 every month, so check what it becomes for you.");
     await press("Change my price");
     expect(field("Amount ($)")?.value).toBe("8");
   });

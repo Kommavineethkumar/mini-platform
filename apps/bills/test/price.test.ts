@@ -70,7 +70,7 @@ describe("linking a bill to its price page", () => {
 describe("a new price on the page", () => {
   it("is shown beside the bill and changes no amount and no sum by itself", async () => {
     const id = await changed({ cancelDaysBefore: 3 }), all = await run("bills.list.v1", {});
-    expect(all.priceChanges).toEqual([{ id, name: "Music", was: 9.99, amount: 11.99, currency: "EUR", yours: true, aYear: 24, payment: "2027-01-05", by: "2027-01-02", why: "Seen on music.example 21 Dec. Last day to cancel 2 Jan" }]);
+    expect(all.priceChanges).toEqual([{ id, name: "Music", was: 9.99, amount: 11.99, currency: "EUR", every: 1, unit: "month", yours: true, aYear: 24, payment: "2027-01-05", by: "2027-01-02", why: "Seen on music.example 21 Dec. Last day to cancel 2 Jan" }]);
     expect(all.perYear).toBe(119.88);
     expect(all.bills[0]).toMatchObject({ amount: 9.99, perYear: 119.88 });
     expect((await run("bills.upcoming.v1", { days: 30 })).total).toBe(9.99);

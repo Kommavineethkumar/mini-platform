@@ -100,6 +100,45 @@ describe("a later look", () => {
   });
 });
 
+describe("several prices under one name", () => {
+  const paid = look(page, [plan("Solo", 999), plan("Solo", 799), plan("Family", 1599)]);
+  it("finds the new one when the others are still there", () => {
+    expect(paid.beside).toEqual([799]);
+    expect(pageOut(twice([plan("Solo", 1199), plan("Solo", 799)], paid), MONTHLY).change?.amount).toBe(11.99);
+  });
+  it("takes none of the others for a new price when the person's is gone", () => {
+    expect(twice([plan("Solo", 799)], paid).trouble?.why).toBe("gone");
+    expect(twice([plan("Solo", 1199), plan("Solo", 899)], paid)).not.toHaveProperty("now");
+    // The other one may be the one that changed.
+    expect(twice([plan("Solo", 1199)], paid)).not.toHaveProperty("now");
+  });
+  it("tells plans without a name apart in the same way", () => {
+    const p = look(page, [plan("", 999), plan("", 1599)]);
+    expect(pageOut(twice([plan("", 1099), plan("", 1599)], p), MONTHLY).change?.amount).toBe(10.99);
+    expect(twice([plan("", 1799)], p)).not.toHaveProperty("now");
+  });
+  it("knows them from the choices too", () => {
+    const asked = look(page, [plan("Solo", 1099), plan("Solo", 899)]), p = choose(asked, priceKey(plan("Solo", 1099)));
+    expect(p?.beside).toEqual([899]);
+    expect(readPage(p)).toEqual(p);
+  });
+});
+
+describe("a bare dollar sign", () => {
+  const bare = [plan("Solo", 999, { currency: "USD", guessed: true })], cad: Costs = { ...MONTHLY, currency: "CAD" };
+  it("is the dollar the person pays in, and stays a guess", () => {
+    const p = look(page, bare, DAY, cad);
+    expect(p.mine).toMatchObject({ currency: "CAD", guessed: true });
+    expect(pageOut(p, cad).mine).toMatchObject({ currency: "CAD", guessed: true });
+    // Bills in another currency by now: the page is still compared with itself.
+    expect(look(p, bare, NEXT, MONTHLY)).not.toHaveProperty("trouble");
+  });
+  it("is never another currency than a dollar, and gives way to what the page says", () => {
+    expect(look(page, bare).choices?.[0]?.currency).toBe("USD");
+    expect(look(look(page, bare, DAY, cad), [plan("Solo", 999, { currency: "USD" })], NEXT, cad).trouble?.why).toBe("currency");
+  });
+});
+
 describe("what a page or a record may hold", () => {
   it("keeps a name as one short line and drops what is no price", () => {
     expect(readPrice({ ...plan("  So\u202elo\n plan ", 999), html: "<b>" })).toEqual(plan("So lo plan", 999));

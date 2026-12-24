@@ -120,6 +120,8 @@ export function decisions(bills: readonly Bill[], cash: Cash, today: string): De
 /** A new price on a bill's page that waits for an answer. The amounts are the page's own, in `currency`. */
 export interface PriceChange {
   id: string; name: string; was: number; amount: number; currency: string;
+  /** How often it is paid there, which need not be how often the bill is. */
+  every: number; unit: Unit;
   /** The old price is what the bill costs, so the new one can be taken as it is. */
   yours: boolean;
   /** What it makes in a year; below 0 when it is less. */
@@ -134,7 +136,7 @@ export function priceChanges(bills: readonly Bill[], cash: Cash, today: string):
     if (!change || !mine || !next) return [];
     const { since, ...prices } = change, stop = cancelBy(b, today), digits = 10 ** currencyOf(change.currency).digits, year = (n: number) => perYear(mine, Math.round(n * digits));
     return [{
-      id: b.id, name: b.name, ...prices, aYear: (year(change.amount) - year(change.was)) / digits, payment: next.date, ...(stop ? { by: stop.by } : {}),
+      id: b.id, name: b.name, ...prices, every: mine.every, unit: mine.unit, aYear: (year(change.amount) - year(change.was)) / digits, payment: next.date, ...(stop ? { by: stop.by } : {}),
       why: `Seen on ${siteOf(b.page?.url ?? "")} ${dateText(since, today)}. ${stop ? `Last day to cancel ${dateText(stop.by, today)}` : `Next payment ${dateText(next.date, today)}`}`,
     }];
   }).sort((a, b) => compareDays(a.by ?? a.payment, b.by ?? b.payment) || a.name.localeCompare(b.name));
