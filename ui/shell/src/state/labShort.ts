@@ -415,6 +415,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   editpicture: "Crop, turn, shrink or convert a picture, saved as a copy.",
   morekinds: "Read Office files and play sound and video without leaving Files.",
   filefinder: "Find a file by its kind, date, size or a word in it, across every folder.",
+  filemake: "Start a note, a task or an event from a file, with a link that finds the file again.",
   fileflags: "Mark files with a colour, a reason and a day, and see them in one list.",
   foldersetup: "Make a new project folder with the same subfolders and starter files each time.",
   newhere: "See which files were added, changed or removed since you last looked.",

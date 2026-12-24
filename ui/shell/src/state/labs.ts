@@ -384,6 +384,7 @@ export type LabId =
   | "editpicture"
   | "morekinds"
   | "filefinder"
+  | "filemake"
   | "focusgoal"
   | "pagewatch"
   | "sessionnote"
@@ -3074,6 +3075,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Keep a copy of a whole folder, pictures and subfolders too. Later see which files changed, are gone or are new, and put back the ones you tick. What they replace goes to Trash, and one Undo takes it all back.",
     where: "Files: More, \"Keep or put back this folder…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsFolderCheckpoint" },
+  },
+  {
+    id: "filemake",
+    name: "Make something from a file",
+    sentence: "Start a note, a task or an event from a file or a folder. It takes the file's name and a link that opens the file again, also after you rename or move it in Files. The link works on this computer only and does not say where the file is kept.",
+    where: "Files: a file's or folder's menu, \"Make from this…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsMakeFrom" },
   },
   {
     id: "picturesready",

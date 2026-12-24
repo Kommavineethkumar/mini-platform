@@ -40,6 +40,18 @@ The match is `src/core/whereFrom.ts` (pure; figures as in `src/core/figures.ts`,
 
 The code of the rest is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.tsx`, `src/ui/notesFromChat.ts` and `src/ui/noteMentions.ts`; the tests are `test/sources.test.ts`, `test/answer-sources.test.tsx`, `test/note-mentions.test.tsx` and `test/research-report.test.tsx`.
 
+## Skills: saving, using and deciding
+
+A skill is a way of working that went well, kept as plain steps so the Agent can do it that way again. (A recipe is different: it runs its steps on a schedule or on a press. A setup only picks the model and the limits of a chat.)
+
+**Save one from a chat.** When an answer is what you wanted, open the menu under it and choose **Save as a skill…** (also the last row of the "/" list, `/skill` with nothing after it, and ⌘K). Mini writes the steps from what you asked in the chat, including what you corrected on the way, and shows them to read and change. Nothing is saved until you press Save. It uses your own messages and the names of the actions that worked: never an answer, a page, a file or what an action returned. Lines you copied from a page the chat read, and lines that give orders to an AI, are left out. A message with a password or key is not used at all. Email addresses, phone numbers and long numbers become blanks such as `{{email}}`, which Mini asks for each time the skill runs. The card says what was left out; it can't recognise people's names, so it asks you to look for those. A skill offered for a task you repeat is written with the same care.
+
+**Use one.** The Agent sees one line for each skill (its name and what it does) and reads the steps only when a job fits. Typing `/` and its name uses it at once. A line costs about 30 tokens a request; past about 700 tokens for all of them the descriptions get shorter, and up to 100 skills are named (`pnpm --filter @mini-app/agent exec vitest run test/harness-eval/skill-cost.test.ts` with `EVAL_REPORT=1` prints the figures).
+
+**Decide.** **Skills** (the Agent's More menu, or ⌘K) lists them. Try starts one; its ⋯ holds Edit or Read, Turn off, Reset to original and Remove. A skill that is off is not told to the Agent and not listed under "/". Remove asks first, and Undo brings it back.
+
+**Somebody else's skill waits for you.** What came with Mini works at once. A skill from another app or from your team, and a file that turns up in your skills folder without being saved here, is listed under "Waiting for you to read". The Agent does not see its name or its words, and typing its name opens it to be read instead of running it. **Use this skill** is a yes to the words on screen: when they change, it waits again. A bot that is set to work with a skill you have not read does not start, and says which one. No skill gives the Agent more access than the chat has: every action is still allowed or asked for as in any chat.
+
 ## Adding a skill from a file
 
 Drop a `SKILL.md`, the folder it is in, or a package (`.skill` or `.zip`) on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.

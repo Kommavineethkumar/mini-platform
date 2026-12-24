@@ -51,6 +51,10 @@ export const api = {
   putBackKept: (id: string, items: PutBackAsk[]) => did(files.call("files.folder.checkpoint.restore.v1", { id, items }), (out) => [...all("wrote", out.back), ...all("gone", out.trashed)]),
   undoPutBack: (id: string) => did(files.call("files.folder.checkpoint.undo.v1", { id }), (out) => [...all("wrote", out.back), ...all("gone", out.gone)]),
   deleteKept: (id: string) => files.call("files.folder.checkpoint.delete.v1", { id }),
+  /** The file's handle, for a way back that leaves Files (handle/ref.ts); made when it has none yet. */
+  handle: (path: string) => files.call("files.handle.v1", { path }),
+  fileOfHandle: (ref: string) => files.call("files.handle.find.v1", { ref }),
+  handleOf: (path: string) => files.call("files.handle.find.v1", { path }),
   recent: () => files.call("files.widget.recent.v1", { limit: 20 }),
   bookmarks: () => files.call("files.bookmark.list.v1", undefined),
   addBookmark: (path: string) => files.call("files.bookmark.add.v1", { path }),

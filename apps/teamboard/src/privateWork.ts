@@ -67,8 +67,9 @@ const KNOWN: Record<string, Known> = {
   "dev.mini.notes": alsoShared("notes"),
   "dev.mini.canvas": alsoShared("canvas"),
   "dev.mini.browser": { ...alsoShared("browser"), thing: ({ url }) => ({ url }) },
-  // apps/files/src/App.tsx goTo: a file is `path`, a folder is `folder`
+  // apps/files/src/App.tsx goTo: a file is `path`, a folder is `folder`; or a handle that names no place (apps/files/src/handle/ref.ts)
   "dev.mini.files": { name: "Files", icon: "folder", read: (p) => {
+    if ("ref" in p) return only(p, ["ref"]) && matches(p.ref, /^f_[0-9a-f]{16}$/) ? { ref: p.ref } : null;
     const key = "folder" in p ? "folder" : "path", at = insidePath(p[key]);
     return at && only(p, [key]) ? { [key]: at } : null;
   } },
