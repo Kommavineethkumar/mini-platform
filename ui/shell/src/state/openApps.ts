@@ -8,7 +8,8 @@ import { openApp } from "./launcher";
 import { lastApp, parseOpen, stepApp, touched, withOpen, withoutOpen, type OpenApp } from "./openAppsModel";
 import { PREVIEW } from "./packPreview";
 import { sameContext } from "./contextSwitch";
-import { endedViews, sidebarEntries } from "./sidebar";
+import { endedViews, onlyOpenRow, putAway, sidebarEntries } from "./sidebar";
+import { keyOf } from "./sidebarModel";
 import { activeContext, activeWorkspaceId, appById, badges, boot, closeView, closedTaps, focused, islands, isRuntimeWindow, layout, openView, titles, toast } from "./store";
 import { announce } from "./announce";
 
@@ -31,6 +32,30 @@ function keep(next: readonly OpenApp[]): void {
   if (next === openList.peek()) return;
   openList.value = next;
   write(listWs, next);
+}
+
+const AWAY_KEY = "mini.openApps.away.";
+/** More than any app keeps open; the rows put away longest ago go first, and are only listed again. */
+const AWAY_MAX = 400;
+function readAway(ws: string): ReadonlySet<string> {
+  if (isRuntimeWindow || !ws) return new Set();
+  try { const v: unknown = JSON.parse(ls?.getItem(AWAY_KEY + ws) ?? "null"); return new Set(Array.isArray(v) ? v.filter((k): k is string => typeof k === "string").slice(-AWAY_MAX) : []); } catch { return new Set(); }
+}
+function keepAway(next: readonly string[]): void {
+  putAway.value = new Set(next.slice(-AWAY_MAX));
+  if (isRuntimeWindow || PREVIEW || !listWs) return;
+  try { if (next.length) ls?.setItem(AWAY_KEY + listWs, JSON.stringify([...putAway.peek()])); else ls?.removeItem(AWAY_KEY + listWs); } catch { /* private mode */ }
+}
+const ofApps = (key: string, appIds: ReadonlySet<string>): boolean => appIds.has(key.slice(0, key.indexOf("\u001f")));
+/** The person closed these apps: what was only open in them goes from the sidebar too, until the app is open again. */
+function putRowsAway(appIds: readonly string[]): void {
+  const gone = new Set(appIds);
+  const keys = sidebarEntries.peek().filter((e) => gone.has(e.appId) && onlyOpenRow(e)).map(keyOf);
+  if (keys.length) keepAway([...new Set([...putAway.peek(), ...keys])]);
+}
+function bringRowsBack(appIds: Iterable<string>): void {
+  const back = new Set(appIds), was = [...putAway.peek()], next = was.filter((k) => !ofApps(k, back));
+  if (next.length < was.length) keepAway(next);
 }
 
 /** A view that makes its app open: one in a pane or the dock. A side panel is part of the window, not a place to switch to. */
@@ -136,6 +161,7 @@ export function closeOpenApp(appId: string): void {
   if (back) showApp(back);
   // Something in it is not saved: it stays in the list, and the frame's own notice says so (frames.ts).
   if (parked.peek().some((p) => p.item.appId === appId && unsavedViews.peek().has(p.item.id))) { keep(before); return; }
+  putRowsAway([appId]);
   const name = row?.name ?? appId;
   const said = `Closed ${name}.`;
   announce(said);
@@ -175,11 +201,13 @@ export function wireOpenApps(): void {
       if (ws === listWs) return;
       listWs = ws;
       openList.value = read(ws);
+      putAway.value = readAway(ws);
     }),
     effect(() => {
       if (activeWorkspaceId.value !== listWs || boot.value.state === "error") return;
       const ids = layout.value.items.filter(counts).map((i) => i.appId);
       keep(withOpen(openList.peek(), ids, Date.now()));
+      bringRowsBack(ids);
     }),
     effect(() => {
       const id = frontId();
@@ -194,6 +222,7 @@ export function wireOpenApps(): void {
     const left = (appId: string) => layout.peek().items.some((i) => i.appId === appId && counts(i) && !gone.has(i.id))
       || parked.peek().some((p) => p.item.appId === appId && !gone.has(p.item.id) && !discarding.peek().has(p.item.id) && (!p.context || sameContext(p.context, ctx)));
     const ids = [...new Set(items.filter(counts).map((i) => i.appId))].filter((id) => id !== stopped && !left(id));
+    putRowsAway(ids.filter((id) => !items.some((i) => i.appId === id && unsavedViews.peek().has(i.id))));
     if (stopped) ids.push(stopped);
     keep(withoutOpen(openList.peek(), ids));
   };
@@ -205,5 +234,6 @@ export function wireOpenApps(): void {
 export function resetOpenAppsForTest(): void {
   stop?.();
   openList.value = [];
+  putAway.value = new Set();
   listWs = "";
 }

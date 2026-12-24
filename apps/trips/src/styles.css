@@ -89,6 +89,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-pick { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .tr-code { font-family: var(--mono); font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: .04em; line-height: var(--lh-tight); }
 
+/* ---------------------------------------------------------------- costs */
+.tr-cost-sum { display: grid; gap: var(--sp-05); padding: var(--sp-5); overflow-wrap: anywhere; }
+.trips .tr-cost-mine { padding-top: var(--sp-2); font-weight: var(--fw-medium); }
+
 /* ---------------------------------------------------------------- packing */
 .tr-progress { display: grid; gap: var(--sp-2); }
 .tr-count { font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
@@ -105,6 +109,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- forms */
 .tr-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* The fold's own padding goes outside, so it and its fields line up with the others. */
+.tr-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .tr-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .tr-field > .lbl { margin-bottom: 0; }
 .tr-field > .mini-seg { align-self: flex-start; }

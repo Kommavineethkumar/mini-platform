@@ -572,7 +572,8 @@ export type SlimManifest = Pick<
   "id" | "name" | "version" | "publisher" | "description" | "icon" | "iconLayers" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro" | "extensionPoints"
 > & { needsComputer?: boolean; requires?: string[]; actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
-export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim" };
+/** `firstParty` is the host's word that the app came with Mini (never the manifest's); an older host does not send it. */
+export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim"; firstParty?: boolean };
 
 export interface CatalogWithStatus {
   entries: CatalogEntry[];
