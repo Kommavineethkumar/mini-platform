@@ -93,7 +93,13 @@ export const readyNote = (c: HandoverComment): string | undefined => noteOf(READ
 export const looksGoodNote = (c: HandoverComment): string | undefined => noteOf(LOOKED, c);
 /** Did `who` say that the work asked about in this "Ready for review" note looks good, after it was asked? */
 export const saidLooksGood = (comments: readonly HandoverComment[], ask: HandoverComment, who: string): boolean =>
-  comments.some(c => c.author.id === who && c.createdAt >= ask.createdAt && looksGoodNote(c) !== undefined);
+  comments.some(c => c.author.id === who && looksGoodTo(comments, ask, c));
+/** Is this a "Looks good" to that request? One given to an earlier request says nothing of what was asked since. */
+export const looksGoodTo = (comments: readonly HandoverComment[], ask: HandoverComment, c: HandoverComment): boolean => {
+  if (c.createdAt < ask.createdAt || looksGoodNote(c) === undefined) return false;
+  const to = c.thread?.parentId, asked = to && to !== ask.id ? comments.find(o => o.id === to) : undefined;
+  return !asked || readyNote(asked) === undefined;
+};
 export const askedNote = (c: HandoverComment): string | undefined => noteOf(ASKED, c);
 export const sentBackNote = (c: HandoverComment): string | undefined => noteOf(SENT_BACK, c);
 

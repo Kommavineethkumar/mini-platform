@@ -1168,6 +1168,17 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     assert_eq!(rows(&bob, &looked), ["task/unread", "task/read"]);
     say(&bob, &looked, format!("Looks good. @{{{}}}", c.rahul_id));
     assert_eq!(rows(&bob, &looked), ["task/read", "task/read"]);
+    // "Looks good" to an earlier request leaves the one that came since: he has not seen it.
+    let ask = |more: &str| {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        p.ok(p.post(&format!("/tasks/{looked}/comments"), &c.rahul, json!({"body": format!("Ready for review. @{{{bob_id}}}\n{more}")})))["comment"]["id"].as_str().unwrap().to_string()
+    };
+    let (third, fourth) = (ask("The third page"), ask("The fourth page"));
+    let fine = |to: &str| { p.ok(p.post(&format!("/tasks/{looked}/comments"), &bob, json!({"body": format!("Looks good. @{{{}}}", c.rahul_id), "parentId": to}))); };
+    fine(&third);
+    assert_eq!(rows(&bob, &looked), ["task/unread", "task/read", "task/read", "task/read"]);
+    fine(&fourth);
+    assert_eq!(rows(&bob, &looked), ["task/read", "task/read", "task/read", "task/read"]);
     say(&c.rahul, &looked, format!("Ready for review. @{{{bob_id}}}"));
     p.ok(p.patch(&format!("/tasks/{looked}"), &bob, json!({"column": "done"})));
     assert!(rows(&bob, &looked).iter().all(|r| r.ends_with("read/settled")), "{:?}", rows(&bob, &looked));

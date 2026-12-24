@@ -6652,7 +6652,7 @@
           },
           "coverEnded": {
             "type": "string",
-            "description": "Who covered for the person and does not any more, because this status ends at another time or names somebody else. Tell the person."
+            "description": "Who covered for the person and does not any more, because this status ends at another time or names somebody else. Those in another workspace are named with it. Tell the person."
           },
           "cover": {
             "type": "string",
@@ -6708,7 +6708,7 @@
           },
           "coverEnded": {
             "type": "string",
-            "description": "Who covered for the person and does not any more, because this status ends at another time or is gone. Tell the person."
+            "description": "Who covered for the person and does not any more, because this status ends at another time or is gone. Those in another workspace are named with it. Tell the person."
           }
         },
         "required": [

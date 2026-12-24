@@ -11,7 +11,7 @@ import { allHours, hour12 } from "./firstDayTimes";
 export type Goer = Person & { hours?: Hours };
 export interface CrewSlot extends Span { label: string; /** Whose usual hours it is outside of. */ off?: string }
 
-export function crewTimes(o: { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; me: Goer; them: readonly Goer[]; now: number; minutes: number }): { slots: CrewSlot[]; goes: string } {
+export function crewTimes(o: { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; /** The busy times could not be read: it says so. */ missing?: boolean; me: Goer; them: readonly Goer[]; now: number; minutes: number }): { slots: CrewSlot[]; goes: string } {
   const stored: Stored[] = o.events.flatMap(({ id, value: v }) => (eventProblem(v) === null ? [{ id, value: v as ScheduleEvent, private: false, readOnly: true }] : []));
   const from = startOfDay(o.now), until = addDays(from, AHEAD_DAYS), all = [o.me, ...o.them], people: Person[] = all.map(({ id, name }) => ({ id, name })), me = people[0];
   const shared = readBusy(o.busy.filter((b) => busyProblem(b.value) === null), { own: null, me, names: new Map(people.map((p) => [p.id, p.name])), now: o.now });
@@ -24,7 +24,7 @@ export function crewTimes(o: { events: readonly { id: string; value: unknown }[]
       const off = away.filter((a) => a.who.id !== me.id && a.spans.some((x) => x.start < s.end && x.end > s.start)).map((a) => a.who);
       return { ...s, label: slotLabel(s, o.now, hour12()), ...(off.length && { off: `Early or late for ${names(off)}` }) };
     }),
-    goes: `${said}${goesBy({ onlyMe: false, offline: false, unknown: unknownHere(stored, people, me, shared), busy: { shared, people, me, now: o.now, until, missing: false } })}`,
+    goes: `${said}${goesBy({ onlyMe: false, offline: false, unknown: unknownHere(stored, people, me, shared), busy: { shared, people, me, now: o.now, until, missing: !!o.missing } })}`,
   };
 }
 

@@ -104,6 +104,9 @@ describe("a review that is asked for, and an approval", () => {
     const before = say(ben, looksGoodBody(asha.id)), ask = say(asha, readyBody(ben.id)), bot = say(ben, looksGoodBody(asha.id), { from: "bot:b" }), other = say(cy, looksGoodBody(asha.id));
     expect(saidLooksGood([before, ask, bot, other], ask, ben.id)).toBe(false);
     expect(saidLooksGood([before, ask, say(ben, looksGoodBody(asha.id))], ask, ben.id)).toBe(true);
+    // Said to an earlier request, after the next one had come: he has not seen that one.
+    const next = say(asha, readyBody(ben.id)), to = (parentId: string) => say(ben, looksGoodBody(asha.id), { thread: { parentId } });
+    expect([to(ask.id), to(next.id), to(before.id)].map((c) => saidLooksGood([before, ask, next, c], next, ben.id))).toEqual([false, true, true]);
   });
   it("names the reviewer and keeps what to look at, over several lines", () => {
     const c = say(asha, readyBody(ben.id, " The second page.\nThe rest is as before. "));
