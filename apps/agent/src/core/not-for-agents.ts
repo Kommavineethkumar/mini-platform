@@ -53,11 +53,14 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "creative.idea.add.v1", "creative.idea.undo.v1", "editor.write.undo.v1", "files.text.read.v1",
   "flashcards.cards.restore.v1", "flashcards.review.answer.v1", "flashcards.review.undo.v1", "flashcards.suggested.keep.v1",
   "flashcards.suggested.undo.v1", "flashcards.team.link.v1", "flashcards.team.looked.v1", "flashcards.team.pace.v1",
-  "flashcards.team.sync.v1", "flashcards.team.unlink.v1", "focus.together.start.v1", "keepintouch.people.export.v1",
+  "flashcards.team.sync.v1", "flashcards.team.unlink.v1", "keepintouch.people.export.v1",
   "moldable.notebook.run.v1", "moldable.notebook.runs.v1", "moldable.notebook.stop.v1", "reader.library.list.v1",
   "reader.notes.beside.v1", "recipes.note.run.v1", "recipes.note.runs.v1", "recipes.note.schedule.v1",
   "recipes.note.stop.v1", "recipes.run.stop.v1", "tables.remember.v1", "teamboard.today.pick.v1",
   "teamboard.today.todo.tick.v1", "terminal.last.ask.v1", "terminal.last.repeat.v1", "terminal.last.run.v1",
+  "recipes.routine.again.v1", "recipes.run.answer.v1", "recipes.run.undo.v1", "recipes.run.undo.delete.v1",
+  "testing.watch.run.v1", "texttools.kept.get.v1", "texttools.kept.set.v1", "trips.page.seen.v1", "trips.page.set.v1",
+  "trips.pages.keep.v1", "trips.pages.list.v1",
   "terminal.scripts.v1", "voice.message.heard.v1", "voice.message.send.v1",
 ]);
 

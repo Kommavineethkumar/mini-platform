@@ -20,6 +20,11 @@ const STAY = [
   "schedule.event.create.v1", "schedule.event.undo.v1", "schedule.origin.events.v1", "bills.upcoming.v1", "bills.linked.items.v1", "browser.navigate.v1",
   "browser.read.v1", "browser.kept.list.v1", "files.read.v1", "flashcards.review.list.v1", "keepintouch.coming.v1", "recipes.run.v1", "recipes.routine.run.v1",
   "tables.look.v1", "teamboard.today.list.v1", "terminal.run.v1", "voice.message.v1", "bills.widget.upcoming.v1", "articles.search.v1",
+  // What the agent can do in the apps since the comparison in docs/dev/AGENT_ACTIONS.md.
+  ...["bills", "chores", "habits", "cookbook", "trips", "keepintouch", "belongings"].map((app) => `${app}.reminder.set.v1`),
+  "checkin.list.v1", "checkin.update.v1", "checkin.delete.v1", "checkin.restore.v1", "teamboard.task.get.v1", "recipes.routine.update.v1",
+  "recipes.routine.restore.v1", "dashboard.widgets.available.v1", "dashboard.tile.update.v1", "dashboard.tile.restore.v1", "capital.hour.update.v1",
+  "focus.together.start.v1",
 ];
 
 describe("notForAgents", () => {
