@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.53.0",
+    "version": "1.52.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -85,7 +85,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.43.0",
+    "version": "1.42.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -372,7 +372,7 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.8.0",
+    "version": "0.7.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -453,11 +453,12 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.18.0",
+    "version": "1.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "files.pdf.keep.v1",
+          "files.picture.keep.v1",
           "teamboard.task.create.v1",
           "teamboard.tasks.list.v1",
           "schedule.event.create.v1",
@@ -528,7 +529,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.46.0",
+    "version": "0.45.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -538,7 +539,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.13.0",
+    "version": "0.12.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -669,7 +670,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.15.0",
+    "version": "2.14.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.16.0",
+  "version": "1.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -898,6 +898,13 @@
       "default": false
     },
     {
+      "key": "labsCutOut",
+      "type": "boolean",
+      "title": "Labs: Cut out a figure",
+      "description": "Scissors for the pages of a PDF. Press X, then press a chart, a table or a picture the Reader found by its caption, or drag around anything you like. The piece lands as a paper slip at the bottom, with its caption and page. From there save it to Notes with a way back to its page, copy it, or save it as a picture. Nothing leaves Reader until you press one of these, and the PDF itself is never sent. Notes shows the picture itself when its own Labs: Pictures in notes is on. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPaperTag",
       "type": "boolean",
       "title": "Labs: Put a PDF where it belongs",
@@ -944,13 +951,14 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, the words of a PDF you are learning, which tables you saved for Tables, and what you made from a PDF in another app, on this device"
+      "reason": "Remember your recent PDFs, where on the web each came from, how each is cited, reading position, the PDFs you pin and where you were in them, reading preferences, forms you are filling in, the details and signature you ask it to keep, the words of a PDF you are learning, the dates you keep from a PDF, which tables you saved for Tables, and what you made from a PDF in another app, on this device"
     },
     {
       "id": "actions.invoke",
-      "reason": "For seven Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file is never sent, and where you keep it is told only to Notes",
+      "reason": "For ten Labs switches of Reader, each off until you turn it on. Nothing a PDF says goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Keep a PDF's dates: a duty you make a task goes to Board the same way. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Work with a table on the page: when you press Open in Tables, after you see the name, Files saves the cells of that table as a new CSV file in the folder Tables from PDFs, and never over a file that is there. Cut out a figure: the picture you cut goes to Files, which keeps it in your Pictures folder. See a review through: Schedule gets a length to find an open time, and the title and open comments of the review in the new event you ask for; Board gets nothing about the review. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy and a piece you cut out, the file is never sent, and where you keep it is told only to Notes",
       "actions": [
         "files.pdf.keep.v1",
+        "files.picture.keep.v1",
         "files.create.v1",
         "files.folder.create.v1",
         "teamboard.task.create.v1",
@@ -984,7 +992,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Send to Notes or a note that quotes the PDF, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
+      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Send to Notes or a note that quotes the PDF, or send it a piece you cut out, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there, or Schedule when you choose Open Schedule after you keep a date"
     },
     {
       "id": "shell.sidebar",

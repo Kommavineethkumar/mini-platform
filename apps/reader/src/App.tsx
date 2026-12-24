@@ -88,6 +88,7 @@ import { LAB_OFF, openTask, usePassOnLab, type PassApi } from "./passon/switch";
 import { DATES_OFF, type DatesApi } from "./dates/switch";
 import { useTeamScope, withTeam, type TeamApi } from "./team/seam";
 import { openSitting, useReadToLab, withStop, type SittingApi } from "./sitting/seam";
+import { useCutOutLab, withCut, type CutApi } from "./cutout/seam";
 import { forgetToastActions, toastPressed } from "./toastActions";
 import { slipSelected, useEchoesLab, withEchoes, type EchoesApi } from "./echoes/switch";
 import { useSaveCopy } from "./view/useSaveCopy";
@@ -115,6 +116,7 @@ const PassOn = lazyPanel(() => import("./passon/PassOn").then((m) => m.PassOn));
 const KeptDates = lazyPanel(() => import("./dates/KeptDates").then((m) => m.KeptDates));
 const Sitting = lazyPanel(() => import("./sitting/Sitting").then((m) => m.Sitting));
 const Echoes = lazyPanel(() => import("./echoes/Echoes").then((m) => m.Echoes));
+const CutOut = lazyPanel(() => import("./cutout/CutOut").then((m) => m.CutOut));
 const ReviewTasks = lazyPanel(() => import("./tasks/ReviewTasks").then((m) => m.ReviewTasks));
 const TermLayer = lazyPanel(() => import("./labs/TermLayer").then((m) => m.TermLayer));
 const NO_SPOTS: readonly TeamSpot[] = [];
@@ -280,6 +282,9 @@ export function App() {
   // Read to here (Labs: the Reader's `labsReadTo`; sitting/): a ribbon at the page the person will stop at. Off, nothing is loaded.
   const readTo = useReadToLab();
   const [sitting, setSitting] = useState<SittingApi | null>(null);
+  // Cut out a figure (Labs: the Reader's `labsCutOut`; cutout/): scissors for the pages, and the pieces cut. Off, nothing is loaded.
+  const cutLab = useCutOutLab();
+  const [cut, setCut] = useState<CutApi | null>(null);
   const webPdfRef = useRef<ReturnType<typeof useWebPdf> | null>(null);
   const aloudRef = useRef<AloudApi | null>(null);
   // Where your notes quote this PDF (Labs: the Reader's `labsEchoes`; echoes/). Off, nothing of it is loaded and nothing asked.
@@ -1121,7 +1126,7 @@ export function App() {
     const here = marks.index.page(d.page);
     return here.length ? <PageMarks key={d.page} drawn={d} marks={here} current={marks.current} onPick={marks.pick} /> : null;
   } : undefined);
-  const overPages = paper.over(pass && !presenting && !fill.on ? (d) => [overDrawn?.(d), pass.over(d)] : overDrawn);
+  const overPages = withCut(paper.over(pass && !presenting && !fill.on ? (d) => [overDrawn?.(d), pass.over(d)] : overDrawn), cut);
 
   // Read aloud (Labs: the Reader's `labsReadAloud`; aloud/): only with a voice on this device. It stops for a presentation and for a
   // review of excerpts, whose covered passages it would give away.
@@ -1931,6 +1936,7 @@ export function App() {
           {pass?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); pass.row?.run(); }}><Icon name="edit" size={14} />{pass.row.label}</button>}
           {sitting?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); sitting.row?.run(); }}><Icon name="flag" size={14} />{sitting.row.label}</button>}
           {echoes?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); echoes.row?.run(); }}><Icon name="note" size={14} />{echoes.row.label}</button>}
+          {cut?.row && <button type="button" role="menuitem" aria-keyshortcuts="X" onClick={() => { setPopover(""); cut.row?.run(); }}><Icon name="edit" size={14} />{cut.row.label}</button>}
           {team?.row && <button type="button" role="menuitem" onClick={() => { setPopover(""); team.row?.run(); }}><Icon name="users" size={14} />{team.row.label}</button>}
           {labs.on.beside && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("beside"); }}><Icon name="split" size={14} />Keep this page beside</button>}
           {labs.on.blanks && <button type="button" role="menuitem" onClick={() => { setPopover(""); labs.open("blanks"); }}><Icon name="edit" size={14} />Blanks in this form</button>}
@@ -2054,6 +2060,9 @@ export function App() {
       {ready && readTo && <Sitting session={session} s={s} moves={home.moves} left={wordsLeft} labels={pageLabels} stage={scroller} root={rootRef} quiet={sidebar || study.open || !!labs.panel || !!pass?.open || paper.open}
         off={presenting || fill.on || printOpen || !!visibleReviewTools || !!activeReview || !!recall.round} tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} refocus={() => scroller.current?.focus({ preventScroll: true })} onApi={setSitting}
         onLoadFailed={() => setNotice("Couldn’t load the ribbon for Read to here. Your PDF is still open.")} />}
+      {ready && cutLab && <CutOut key={s.generation} session={session} s={s} view={view} labels={pageLabels} queue={queue} web={home.web?.url} root={rootRef} stage={scroller}
+        off={presenting || fill.on || printOpen || propertiesOpen || shortcutsOpen || !!recall.round} say={(t) => say(t)} refocus={() => scroller.current?.focus({ preventScroll: true })} onApi={setCut}
+        onLoadFailed={() => setNotice("Couldn’t load the scissors. Your PDF is still open.")} />}
       {propertiesOpen && propertiesFor && (
         <Properties key={propertiesFor.visit} name={s.name} size={session.size()} pages={s.pages} page={s.page}
           properties={currentMetadata?.value ?? null}
@@ -2074,7 +2083,7 @@ export function App() {
             setNoticeEntry({ text: "Couldn’t open Properties. Your PDF is still open.", propertiesGeneration: propertiesFor.generation });
           }} />
       )}
-      {shortcutsOpen && <Shortcuts onClose={closeShortcuts} black={labs.on.phonePresent} />}
+      {shortcutsOpen && <Shortcuts onClose={closeShortcuts} black={labs.on.phonePresent} cut={cutLab} />}
       {printOpen && printFor && <PrintDialog key={printFor.visit} page={s.page} pages={s.pages} state={print.state}
         onPrint={(pages) => { if (currentPrintOpening()) print.start(pages); }} onCancel={closePrint} onClose={closePrint}
         onSaveCopy={() => { if (currentPrintOpening()) { closePrint(); copy.start(); } }} onRetry={print.reset}

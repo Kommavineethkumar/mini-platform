@@ -404,6 +404,7 @@ export type LabId =
   | "papertag"
   | "reviewthrough"
   | "keepdates"
+  | "cutout"
   | "scripts"
   | "runerrors"
   | "codeleftoff"
@@ -1402,6 +1403,13 @@ export const LABS: readonly Lab[] = [
     sentence: "A comment of a review can become a task on the project's board, and then says how that task stands, who has it and when it is due. The top of the review says how many comments are settled. Go over the open ones together in a new event in Schedule.",
     where: "Reader, with a review of the project in front open: under a comment, at the top of the review, and its More button",
     switch: { kind: "app", app: READER_APP, key: "labsReviewWork" },
+  },
+  {
+    id: "cutout",
+    name: "Cut out a figure",
+    sentence: "Cut a chart, a table or a picture out of a PDF page: press the one it found, or drag around it. The piece lands as a paper slip with its caption and page, ready for Notes, to copy, or to save as a picture.",
+    where: "Reader, with a PDF open in the page view: X, or More › Cut out a figure",
+    switch: { kind: "app", app: READER_APP, key: "labsCutOut" },
   },
   {
     id: "fillsign",

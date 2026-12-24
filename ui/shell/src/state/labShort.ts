@@ -349,6 +349,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   papertag: "Add a bill, receipt, booking or recipe to its app from a tag on the PDF.",
   reviewthrough: "See how the tasks made from a review's comments stand, and how much is settled.",
   keepdates: "Circle a day in a PDF, and hear of it before it passes.",
+  cutout: "Cut a chart or a picture out of a PDF page and keep it with its source.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
