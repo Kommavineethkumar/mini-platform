@@ -156,6 +156,31 @@ describe("the list action in the worker", () => {
     });
   });
 
+  describe("which time suited", () => {
+    const sam: Person = { id: "u2", name: "Sam" };
+    const WHICH = `${teamPrefix()}-which-time`, QUESTION = "11111111-2222-3333-4444-555555555555";
+    const suits = (by: string, suit: string, writer = by) => [`${WHICH}/e/a~${QUESTION}~${by}`, { value: { choices: { [at(5, 10)]: suit }, name: "Someone" }, by: writer, seq: 2 }] as const;
+    const shared = { [`${teamPrefix()}/e/${QUESTION}`]: saved({ attendees: [sam, { id: "u3", name: "Kim" }, { id: "u4", name: "Lee" }] }), [`${WHICH}/meta`]: {} };
+
+    it("agrees with the page: who said it works is coming, only from their own entry, and what they answer the event with is newer", async () => {
+      const kv = { ...shared, ...Object.fromEntries([suits("u2", "yes"), suits("u3", "maybe"), suits("u4", "yes", "u2")]) };
+      expect((await run(harness({ context: teamContext, kv }))).events[0]?.answers).toEqual({ coming: ["Rico", "Sam"], maybe: [], cannot: [], noAnswer: ["Kim", "Lee"] });
+      const REPLIES = `${teamPrefix()}-replies`;
+      const reply: Reply = { answer: "no", start: at(5, 10), of: at(5, 10), name: "Sam" };
+      const both = { ...kv, [`${REPLIES}/meta`]: {}, [`${REPLIES}/e/${replyId(QUESTION, dayKey(at(5, 10)), "u2")}`]: { value: reply, by: "u2", seq: 1 } };
+      expect((await run(harness({ context: teamContext, kv: both }))).events[0]?.answers).toEqual({ coming: ["Rico"], maybe: [], cannot: ["Sam"], noAnswer: ["Kim", "Lee"] });
+    });
+
+    it("says nothing of a question that is no event, and reads only the answers to the events it lists", async () => {
+      const kv = { [`${teamPrefix()}/e/t1`]: saved(), [`${WHICH}/meta`]: {}, ...Object.fromEntries([suits("u2", "yes")]) };
+      const h = harness({ context: teamContext, kv });
+      const out = await run(h);
+      expect(out.events).toHaveLength(1);
+      expect(out.events[0]).not.toHaveProperty("answers");
+      expect(h.reads.some((k) => k.startsWith(WHICH))).toBe(false);
+    });
+  });
+
   describe("when others are busy", () => {
     const BUSY = `${teamPrefix()}-busy`;
     const sam: Person = { id: "u2", name: "Sam" };
