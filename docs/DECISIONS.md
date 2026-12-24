@@ -2,6 +2,22 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: Rooms remember more, and can be shared (see `docs/design/mini-vision/ROOMS-SPEC.md`, `docs/superpowers/specs/2026-11-21-shareable-layouts-design.md`)
+
+Builder's calls, made while finishing what Rooms left for later. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D101 | Coming back to a room | (1) Entering a room, or showing one of its panes alone, puts each pane back on the tab it was on. The shell asks that pane with the `sidebar.activate` every app already answers, so nothing changes in the app contract. (2) Only a tab that is still open comes back: a closed one is not opened again, a private one was never remembered, and a tab another pane on screen shows stays there. (3) It is quiet: no toast when an app cannot do it, and focus returns to where the room was left. (4) A room is shared as a layout, from its row's menu or the palette, through the same dialog as a saved layout: its panes and widths only, never its tabs, chats, files or members. There is no second kind of shared thing. | `state/roomTabs.ts`, `state/rooms.ts` (`tabsToRestore`, `restoreStep`), `frame/sidebar/roomShare.ts`. While a pane is being put back (8 seconds at most), autosave keeps what the room remembers for it. Which tab a pane shows is read from the pane's own toolbar first, because two Browser panes each publish the whole tab list. |
+
+## 2026-12-23: Gestures are set like keys (Settings › Shortcuts)
+
+The owner asked for assignable gestures and left the design to the builder ("do this unattended").
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D100 | What a gesture may do, and where | A gesture is one more way to run a command that already exists, as a key is: it adds no command and skips no question. Mini hears gestures only on its own sidebar, top bar and pane names; a gesture over an app or a web page stays the page's. Only the sidebar swipe does something by default (switch workspace, as before); the rest do nothing until they are assigned. | `ui/shell/src/state/gesturesModel.ts`, core setting `gestures`, `frame/useShellGestures.ts`. Not built: gestures over apps and pages, more than two fingers (the system has them), and recording a shape. |
+
 ## 2026-12-23: Voice messages from chat apps
 
 | # | Topic | Decision | Consequence |

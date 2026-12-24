@@ -9,6 +9,7 @@ import { sidebarGlidingIn, sidebarGlidingOut } from "./sidebarSlide";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
+import { usePinch, useSwipe } from "./useShellGestures";
 import { PaneBandActions } from "./ViewActions";
 import { LayoutPickerButton } from "./LayoutPicker";
 import { BAND_ICON, PaneCountButton } from "./PaneCount";
@@ -357,6 +358,9 @@ export function TopBand() {
   const status = slotStatus([...statusShown, ...statusMore], above);
   const rightRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
+  // Settings › Shortcuts › Gestures: neither does anything until the person assigns it.
+  const swipe = useSwipe(headerRef, "topbar.swipe");
+  usePinch(headerRef);
   const spaceRef = useRef<HTMLSpanElement>(null);
   // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
   useEffect(() => { wireToolbar(); }, []);
@@ -409,7 +413,7 @@ export function TopBand() {
   }, []);
   return (
     <>
-    <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
+    <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" {...swipe} onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
       <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
         {/* With the sidebar full the toggle lives in the sidebar's own top row (Sidebar.tsx); here only for a rail or hidden sidebar (smoothly folded via --sb-p during Slide). */}
