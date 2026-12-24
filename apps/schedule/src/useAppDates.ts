@@ -1,7 +1,7 @@
 // Reads the dates of the apps the person picked (appDates.ts): which apps offer any, the picked ones asked one by one, again
 // now and then while Schedule is in view, and when it comes back into view.
 import { mini } from "@mini/sdk";
-import { type DatesProvider, findDatesProviders, parseDatesList } from "@mini/sdk/dates";
+import { type DatesProvider, findDatesProviders, ownActs, parseDatesList } from "@mini/sdk/dates";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { PICKED_KEY, dateItems, parsePicked, rangeAround, withPicked } from "./appDates";
 import type { OverlayItem } from "./overlays";
@@ -22,6 +22,10 @@ export interface AppDates {
   /** Picked apps that have been asked for the first time and have not answered yet. */
   asking: ReadonlySet<string>;
   pick: (app: string, on: boolean) => void;
+  /** Asks the picked apps again now. */
+  refresh: () => void;
+  /** What Schedule may run of an app to tick a date off, and take that back. */
+  acts: (app: string) => ReadonlySet<string>;
 }
 interface Read { place: unknown; apps: DatesProvider[] | null; failed: boolean; items: Record<string, OverlayItem[]>; silent: string[] }
 const NONE: string[] = [];
@@ -37,7 +41,7 @@ export function useAppDates(place: unknown): AppDates {
   const [picked, setPicked] = useState<string[] | null>(null);
   const pickedRef = useRef<string[] | null>(null);
   const [read, setRead] = useState<Read>({ place, ...NOTHING });
-  const turn = useRef(0);
+  const turn = useRef(0), acts = useRef(new Map<string, Set<string>>());
   const on = place !== null;
 
   const ask = useRef(() => {});
@@ -47,11 +51,12 @@ export function useAppDates(place: unknown): AppDates {
     const mine = ++turn.current;
     const settle = (next: (was: Read) => Read) => { if (mine === turn.current) setRead((was) => next(was.place === place ? was : { place, ...NOTHING })); };
     void (async () => {
-      let apps: DatesProvider[];
-      try { apps = findDatesProviders(await mini.cap("actions.invoke", "list", {}), { exclude: "dev.mini.schedule" }); }
+      let apps: DatesProvider[], catalog: unknown;
+      try { catalog = await mini.cap("actions.invoke", "list", {}); apps = findDatesProviders(catalog, { exclude: "dev.mini.schedule" }); }
       catch { settle((was) => ({ ...was, failed: was.apps === null })); return; }
       if (mine !== turn.current) return;
       const here = new Set(apps.map((a) => a.appId));
+      acts.current = new Map(apps.map((a) => [a.appId, ownActs(catalog, a.appId)]));
       // An app that was removed or switched off takes its dates with it.
       settle((was) => ({ ...was, apps, failed: false, items: Object.fromEntries(Object.entries(was.items).filter(([id]) => here.has(id))), silent: was.silent.filter((id) => here.has(id)) }));
       const range = rangeAround(Date.now());
@@ -60,7 +65,7 @@ export function useAppDates(place: unknown): AppDates {
         within(mini.call<unknown>(app.list, range)).then((out) => {
           const list = parseDatesList(out);
           if (!list) throw new Error("Not a list of dates.");
-          settle((was) => ({ ...was, items: { ...was.items, [appId]: dateItems(list, app) }, silent: was.silent.filter((id) => id !== appId) }));
+          settle((was) => ({ ...was, items: { ...was.items, [appId]: dateItems(list, app, acts.current.get(appId)) }, silent: was.silent.filter((id) => id !== appId) }));
         // What was read a moment ago stays: one failed read is not an empty app.
         }).catch(() => settle((was) => ({ ...was, silent: [...new Set([...was.silent, appId])] })));
       }
@@ -94,7 +99,7 @@ export function useAppDates(place: unknown): AppDates {
   const now = on && read.place === place ? read : NOTHING, chosen = picked ?? NONE;
   const items = useMemo(() => chosen.flatMap((id) => now.items[id] ?? []), [chosen, now.items]);
   return {
-    apps: now.apps, failed: now.failed, picked: chosen, items, silent: new Set(now.silent), pick,
+    apps: now.apps, failed: now.failed, picked: chosen, items, silent: new Set(now.silent), pick, refresh: () => ask.current(), acts: (app) => acts.current.get(app) ?? new Set(),
     asking: new Set(chosen.filter((id) => !now.items[id] && !now.silent.includes(id))),
   };
 }

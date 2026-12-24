@@ -196,6 +196,11 @@ describe("one of the team's dishes", () => {
   it("is cooked from, planned for the shared week only, and kept among one's own", async () => {
     await dish("a1");
     await open(); await press("Dal");
+    expect(document.querySelector("ol")?.getAttribute("role")).toBe("list");
+    const said = (): string[] => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent ?? "").filter(Boolean);
+    expect(said()).toEqual([]);
+    await act(async () => { const n = document.querySelector<HTMLInputElement>("input[type=number]"); if (n) { n.value = "9"; n.dispatchEvent(new Event("input", { bubbles: true })); } }); await settle();
+    expect(said()).toEqual(["Ingredients are for 9 now"]);
     await press("Plan");
     expect(has("Your week")).toBe(false);
     await press("Add to plan");

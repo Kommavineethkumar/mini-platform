@@ -5,7 +5,7 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
-import { SAVE_LATER_KEY } from "./tabMenuKeys";
+import { SAVE_LATER_KEY, SEND_PAGE_KEY } from "./tabMenuKeys";
 import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
@@ -18,6 +18,12 @@ export const EXT_HOLE_ITEM = "exthole";
 export const LOGIN_OFFER_ITEM = "vaultLogin";
 /** The `toolbar.item` id of the offer to save a login (core/loginSave.ts): shown after a sign-in form is sent; a press opens the question. */
 export const LOGIN_SAVE_ITEM = "vaultSave";
+/** The `toolbar.item` id of the hand that says Mini answered this page's cookie notice (Labs, noticesLab.ts); a press opens Site information. */
+export const NOTICE_ITEM = "notices";
+/** The `toolbar.item` id of Fill in your details (Labs): shown while a field that asks for one has focus; a press lists what goes in. */
+export const DETAILS_ITEM = "details";
+/** The same, and the details themselves, from the menu. */
+export const DETAILS_ROW = "menu:details";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
@@ -25,6 +31,8 @@ export const FOLLOW_SITE_ITEM = "menu:followSite";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Over the rows that need words selected on the page first: the same in the band's menu and the Browser's own. */
+export const SELECTED_TITLE = "Text you selected";
 /** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
 export const SITE_SEARCH_ITEM = "menu:siteSearch";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
@@ -65,6 +73,8 @@ export interface ToolbarInput {
   canShare: boolean;
   /** Mini is in a team's workspace or project, and this page can go on its reading list. */
   teamPage?: boolean;
+  /** The page belongs to a group the team shares: what picking it is called now. */
+  pick?: string;
   /** A live walkthrough is already running here, so starting or joining another is not offered. */
   walkthroughOn: boolean;
   /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
@@ -73,20 +83,29 @@ export interface ToolbarInput {
   liveCard?: boolean;
   /** Labs, Translate a page: this tab's words may be translated (src/translateLab.ts): the menu offers Translate page. */
   translate?: boolean;
+  /** Labs, Dark websites: whether this page is shown dark (ui/DarkPageItem.tsx `darkOffer`). Absent: nothing to offer. */
+  darkPage?: boolean;
   /** Labs, Practice copy: the page can be copied to build an action on (core/practice.ts). */
   practice?: boolean;
   /** Labs, Page checks (pagecheck/): the list is offered everywhere, recording only on a page of the person's own. */
   pageChecks?: "list" | "record";
   /** Labs, Compare pages: two pages or more are open to set side by side (compareOpen.ts). */
   comparePages?: boolean;
+  /** Labs, Fill in your details: the words of the menu row (detailsGate.ts `detailsRow`), and the site a field on the page asks for a detail for. */
+  detailsRow?: string;
+  detailsOffer?: { host: string };
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
   followSite?: boolean;
+  /** The tab shows a PDF and Reader is here (openPdf.ts). */
+  openPdf?: boolean;
   /** Labs, Mark up a page (markup/): this tab's page may be pictured whole and marked up. */
   markPage?: boolean;
   /** Labs, Make a how-to guide (guide/): what is done on this tab's page may be turned into steps with pictures. */
   makeGuide?: boolean;
+  /** Labs, Save what's on this page (collect/): the files and pictures this page holds can be kept in one folder. */
+  collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
@@ -115,6 +134,8 @@ export interface ToolbarInput {
   loginOffer?: { host: string };
   /** A sign-in form was sent on this tab (src/loginSave.ts): the band shows "Save login" or "Update saved login" for the site. */
   loginSave?: { host: string; update: boolean };
+  /** Labs, Say no to cookie notices: Mini said no on this page (src/noticesLab.ts). */
+  saidNo?: boolean;
   /** The tab's identity (core/identity.ts `labelOf`): non-personal profiles stay visible by default. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
   /** Gravity (Labs) is on and this tab offers a place step (core/pagePlace.ts `toolbarPlaceStep`): the pin button's words, and
@@ -132,14 +153,16 @@ const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmar
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
-const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Send to…", icon: "send" };
-const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Send to…", icon: "send", disabled: true };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "book" };
+const MENU_SITE_NOTE: ToolbarMenuEntry = { id: "menu:siteNote", label: "Note about this site…", icon: "edit" };
+const MENU_TEAM_LINK: ToolbarMenuEntry = { id: "menu:teamLink", label: "Short link for this page…", icon: "link" };
+const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "users" };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
+const MENU_CARD_PARTS: ToolbarMenuEntry = { id: "menu:cardParts", label: "Make a live card from parts of this page…", icon: "plus" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
 const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page checks", icon: "list" };
@@ -149,6 +172,7 @@ const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Se
 const MENU_TRANSLATE: ToolbarMenuEntry = { id: "menu:translate", label: "Translate page", icon: "globe" };
 const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a picture of this page…", icon: "image" };
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
+const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
@@ -157,7 +181,7 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:notePage", label: "Save page to Notes", icon: "file" },
   { id: "page:recipe", label: "Run a recipe on this page…", icon: "play" },
   // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).
-  { id: KEPT_ABOUT_ITEM, label: "Notes about this page", icon: "note" },
+  { id: KEPT_ABOUT_ITEM, label: "Where you used this page", icon: "note" },
   { id: "page:askSelection", label: "Ask the agent about the selection", icon: "agent" },
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "file" },
   // The page's own "Send to…" is in this menu too, so this one names what it sends.
@@ -165,6 +189,10 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
+const MENU_OPEN_PDF: ToolbarMenuEntry = { id: "menu:openPdf", label: "Open in Reader", icon: "reader" };
+const MENU_THIS_PAGE: readonly ToolbarMenuEntry[] = [{ id: "s8", kind: "sep" }, { id: "t3", kind: "title", label: "This page" }];
+const MENU_SELECTED: readonly ToolbarMenuEntry[] = [{ id: "s9", kind: "sep" }, { id: "t4", kind: "title", label: SELECTED_TITLE }];
+const MENU_SEP_10: ToolbarMenuEntry = { id: "s10", kind: "sep" };
 const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follow this site", icon: "plus" };
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
@@ -216,6 +244,8 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.waitsToBeRead) delete later.shortcut;
   if (!i.web || i.isPrivate) later.disabled = true;
   list.push(later);
+  // The page to any app: a page item too, so it is one press away in More and can stand in the bar.
+  if (!i.standalone && i.canShare) list.push({ id: "menu:share", name: "Send to…", title: "Send to…", icon: "send", default: "menu", shortcut: SEND_PAGE_KEY });
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   list.push(downloads);
@@ -223,11 +253,15 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.reader !== "off") reader.active = true;
   if (!i.web) reader.disabled = true;
   list.push(reader);
-  list.push({ id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" });
+  list.push({ id: "readerSettings", name: "Reader appearance", title: "Reader appearance", icon: "sliders", default: "band", text: "Appearance", live: i.reader === "ready" });
   list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `Zoom ${pct}%`, live: i.web && i.zoom !== 1 });
   list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) });
+  if (i.saidNo && i.web) list.push({ id: NOTICE_ITEM, name: "Cookie notices", title: "Mini said no to cookies here", icon: "hand", default: "band" });
   if (i.loginOffer) {
     list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
+  }
+  if (i.detailsOffer && !i.loginOffer) {
+    list.push({ id: DETAILS_ITEM, name: "Your details", title: `Fill in your details on ${i.detailsOffer.host}`.slice(0, 120), icon: "user", default: "band", text: "Fill in details" });
   }
   if (i.loginSave) {
     // The band's text holds 16 characters (sdk/types/toolbar.ts), so the update reads shorter here than on the pane's chip.
@@ -242,6 +276,18 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   return list;
 }
 
+const HEADINGS: ReadonlySet<ToolbarMenuEntry> = new Set([...MENU_THIS_PAGE, ...MENU_SELECTED, MENU_SEP_10]);
+/**
+ * The shell takes a set number of rows and cuts the rest off the end, where the rows that close tabs are. With nearly every Lab on
+ * the headings go first, then the last snoozed tabs, which come back by themselves.
+ */
+function fitMenu(m: ToolbarMenuEntry[]): ToolbarMenuEntry[] {
+  if (m.length <= TOOLBAR_LIMITS.menu) return m;
+  const plain = m.filter((e) => !HEADINGS.has(e));
+  for (let k = plain.length - 1; k >= 0 && plain.length > TOOLBAR_LIMITS.menu; k--) if (plain[k]?.id.startsWith("unsnooze:")) plain.splice(k, 1);
+  return plain;
+}
+
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   // The daily rows come first, in the same order as the Browser's own More menu; the rest follow after a separator.
   const m: ToolbarMenuEntry[] = [
@@ -253,36 +299,44 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
+  if (i.web && i.openPdf) m.push(MENU_OPEN_PDF);
   if (i.web && i.translate) m.push(MENU_TRANSLATE);
+  if (i.web && i.darkPage !== undefined) m.push({ id: "menu:darkPage", label: "Dark page", icon: "moon", ...(i.darkPage ? { check: true } : {}) });
   // A blank tab or a built-in page has no address to copy, and nothing another browser could open.
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);
   m.push(MENU_FIND_TABS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
+  if (i.web) m.push(...MENU_THIS_PAGE);
   if (!i.standalone) {
-    if (i.teamPage) m.push(MENU_TEAM_PAGE);
-    m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
+    if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_TEAM_LINK, MENU_SITE_NOTE);
+    if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
+    m.push(i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
   if (i.web) m.push(MENU_OPEN_SYSTEM);
   if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
-  if (i.web && !i.standalone && i.liveCard) m.push(MENU_LIVE_CARD);
+  if (i.web && !i.standalone && i.liveCard) m.push(MENU_CARD_PARTS, MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
   if (!i.standalone && i.pageChecks) m.push(MENU_PAGE_CHECKS);
   if (i.web && !i.standalone && i.pageChecks === "record") m.push(MENU_RECORD_CHECK);
   if (i.comparePages) m.push(MENU_COMPARE);
+  if (i.detailsRow) m.push({ id: DETAILS_ROW, label: i.detailsRow, icon: "user" });
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web && !i.standalone && i.markPage) m.push(MENU_MARK_PAGE);
   if (i.web && !i.standalone && i.makeGuide) m.push(MENU_MAKE_GUIDE);
+  if (i.web && !i.standalone && i.collect) m.push(MENU_COLLECT);
   if (i.web && i.tables) m.push(MENU_TABLES);
   if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) {
+      if (entry.id === "page:askSelection") m.push(...MENU_SELECTED);
       m.push(entry);
       if (entry.id === "page:notePage" && i.followSite) m.push(MENU_FOLLOW_SITE);
     }
   }
+  if (i.web && (i.inspectable || i.agentStorage)) m.push(MENU_SEP_10);
   if (i.inspectable) {
     m.push(MENU_INSPECT, MENU_INSPECT_PICK);
   }
@@ -305,7 +359,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.canCloseUnpinned) m.push(MENU_CLOSE_UNPINNED);
   if (i.canCloseDuplicates) m.push(MENU_CLOSE_DUPLICATES);
   if (i.hasPrivateTabs) m.push(MENU_CLOSE_PRIVATE);
-  return m;
+  return fitMenu(m);
 }
 
 export function toolbarState(i: ToolbarInput): ToolbarState {

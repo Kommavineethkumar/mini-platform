@@ -43,7 +43,8 @@ impl Capabilities {
             facts,
             delivery,
             browser: current_browser(),
-            screen_picture: services && crate::screen_picture::offered().contains(&crate::screen_picture::Want::Screen),
+            // Without the lab: on Windows it says no for as long as pictures wait in Labs there.
+            screen_picture: services && crate::screen_picture::offered(false).contains(&crate::screen_picture::Want::Screen),
         }
     }
 

@@ -3,6 +3,7 @@ import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
+import widgetWorker from "../src/widget-worker";
 import { botsWidget, doingNow, needsYouWidget, runsWidget, type AgentWidget, type FleetBot, type LiveRun } from "../src/core/widgets";
 import { botStateLine, failedRunsWait, failuresInARow } from "../src/core/bot-standing-words";
 import { parseLaunch } from "../src/core/launch";
@@ -24,6 +25,12 @@ function kvCtx(kv: Map<string, unknown>) {
 }
 
 describe("Agent widgets and intent", () => {
+  it("answers its widgets from a small worker of their own, with the very handlers the large one has", () => {
+    expect(manifest.entry.widgetWorker).toBe("widget-worker.js");
+    expect(Object.keys(widgetWorker).sort()).toEqual(manifest.widgets.map((w) => w.action).sort());
+    expect(worker).toMatchObject(widgetWorker);
+  });
+
   it("declares its widgets on none actions and ask.agent on the panel", () => {
     expect(checkManifest(manifest)).toEqual([]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
@@ -104,6 +111,10 @@ describe("Agent widgets and intent", () => {
     expect(offered(w)).toEqual([]);
     expect(w.glance).toEqual({ text: "4 waiting for you", icon: "hand", tint: "warn" });
     expect(checkWidgetData(needsYouWidget([], undefined, NOW))).toBeNull();
+    // what a bot found by itself is here too, and opens that bot
+    const found = needsYouWidget([], undefined, NOW, () => undefined, [{ botId: "bot1", bot: "Juno", id: "upd_1", title: "The photos come a day too late", at: NOW }]);
+    expect(checkWidgetData(found)).toBeNull();
+    expect(found).toMatchObject({ kind: "list", value: 1, items: [{ title: "The photos come a day too late", subtitle: "Juno found this", badge: "Read", open: { params: { conversationId: "bot1" } } }] });
   });
 
   it("the worker actions read the run store", async () => {

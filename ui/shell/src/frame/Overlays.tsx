@@ -58,6 +58,7 @@ import { useStainCopies } from "./useStainCopies";
 import { decidedLedgerAction } from "./decidedLedger";
 import { useStainPlaces } from "./useStainPlaces";
 import { readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
+import "./toastRow.css";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -330,11 +331,11 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
 /** Said under the Ctrl+Alt rows: they are a fixed accessibility spec, so Settings › Shortcuts does not list them (docs/design/collaborative-sdk-and-accessibility.md § 6.2). */
 export const ARRANGE_FIXED_NOTE = "The Ctrl+Alt keys are fixed. They cannot be changed in Settings.";
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
-export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
+export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide the command behind each action", sc(SHOW_CALLS_KEY)]];
 /** Pinned results (SRC-15) live in the window's bar, so they are listed while "The bar knows the pane" (labs.bar) is on. */
 export const PIN_ROWS: [string, Keys][] = [["Pin or unpin the selected result", sc(PIN_KEY)], ["Open the selected result's menu", "Shift+F10, the menu key, or a right click"]];
 /** "Cue sheet" (labs.cuesheet) adds its own key: open the sheet, then the next cue. */
-export const CUE_SHEET_ROWS: [string, Keys][] = [["Cue sheet: open, then next cue (in a Room)", sc(CUE_SHORTCUT)]];
+export const CUE_SHEET_ROWS: [string, Keys][] = [["Meeting plan: open, then next step (in a Room)", sc(CUE_SHORTCUT)]];
 /** The sheet's rows, with `palette` added to the Palette group. */
 const withPaletteRows = (palette: [string, Keys][]): [string, [string, Keys][]][] =>
   palette.length ? SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, g === "Palette" ? [...rows, ...palette] : rows]) : SHORTCUTS;
@@ -544,7 +545,9 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [sheet, setSheet] = useState<Offer | undefined>();
-  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Always for this…", which comes back with
+  // Simple first: the longer ways to allow wait behind "More ways to allow"; once shown they stay, also after the scope sheet.
+  const [moreWays, setMoreWays] = useState(false);
+  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Always allow…", which comes back with
   // the card's buttons, instead of falling to the page with the sheet. A focus is not a press, so the click guard is untouched.
   const sheetBack = useRef(false);
   const closeSheet = () => { sheetBack.current = true; setSheet(undefined); };
@@ -577,7 +580,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const places = placesOf ? { of: placesOf } : undefined;
   const placesSeen = useRef<{ of?: typeof placesOf; n: number }>({ n: 0 });
   if (placesSeen.current.of !== placesOf) placesSeen.current = { of: placesOf, n: placesSeen.current.n + 1 };
-  const armed = useClickGuard(card, keptClosed * 2 + placesSeen.current.n);
+  // The longer ways take the place of the button that showed them, so a second press meant for it never lands on one of them.
+  const armed = useClickGuard(card, keptClosed * 2 + placesSeen.current.n + (moreWays ? 0.5 : 0));
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
   // A Stain swap changes the send, so the card's key, and this runs again: where the person is working on the marked values
@@ -603,7 +607,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       await decideShown(r, d, limits); await refreshRequests();
       // Round two hundred and fifty-six: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line.
       const ledger = decidedLedgerAction(r.id, d);
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can strike it in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
+      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can take it back in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
       close();
     } catch (e) {
       const no = decideRefusal(e);
@@ -641,7 +645,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
-        {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
+        {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} more={moreWays} onMore={() => setMoreWays(true)} />}
       </>}>
       <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}

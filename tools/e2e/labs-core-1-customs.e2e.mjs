@@ -307,7 +307,7 @@ try {
     assert.equal(await hereIs(), "Beta room");
     const f = await agentFrame();
     await f.getByRole("button", { name: "Bring it into this room" }).last().click();
-    const note = f.getByRole("group", { name: "Customs note from Alpha room" });
+    const note = f.getByRole("group", { name: "Note from Alpha room" });
     await note.waitFor();
     // The stop names one note of Alpha room's (here its record of the earlier question, not the berth itself).
     const shown = await note.locator("textarea").first().inputValue();
@@ -327,7 +327,7 @@ try {
     const f = await agentFrame();
     const before = requests.length;
     await f.getByRole("button", { name: "Ask in Alpha room instead" }).last().click();
-    const note = f.getByRole("group", { name: "Customs note for Alpha room" });
+    const note = f.getByRole("group", { name: "Note for Alpha room" });
     await note.waitFor();
     assert.equal(await note.locator("textarea").first().inputValue(), ASKED, "only the person's question is in the note");
     await note.getByRole("button", { name: "Ask in Alpha room", exact: true }).click();

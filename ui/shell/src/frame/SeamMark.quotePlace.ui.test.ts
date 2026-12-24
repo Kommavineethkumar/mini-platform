@@ -104,7 +104,7 @@ describe("a quote's way back", () => {
 
   it("records nothing with the lab off", async () => {
     labSeams.value = false;
-    expect(await quoteAcross(sel({ place: PDF_PLACE }), { item: "n", app: N, side: "right" }, "Notes", deps())).toEqual({ ok: false, note: "Living seams is off." });
+    expect(await quoteAcross(sel({ place: PDF_PLACE }), { item: "n", app: N, side: "right" }, "Notes", deps())).toEqual({ ok: false, note: "“Remember what moved between panes” is off." });
     expect(seamLog.value).toEqual([]);
   });
 });

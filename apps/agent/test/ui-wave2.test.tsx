@@ -1299,10 +1299,10 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     const { c, views } = await setup();
     const req = run("run_req", { status: "waiting", steps: [{ id: "st", kind: "tool", action: "notes.delete.v1", title: "Delete a note", status: "waiting", request: "req_9", startedAt: 1, input: { id: "n1" } }], segments: [{ type: "step", stepId: "st" }] });
     await act(() => render(<RunBody run={req} c={c} />, root));
-    await act(() => { btn("Review")!.click(); });
+    await act(() => { btn("Review to allow or deny")!.click(); });
     expect(views).toContainEqual({ app: "core", view: "requests", params: { id: "req_9" } });
     const shell = shellWindow();
-    await act(() => { btn("Review")!.click(); });
+    await act(() => { btn("Review to allow or deny")!.click(); });
     expect(sent(shell)).toEqual([{ mini: 1, type: "request.review", requestId: "req_9" }]);
     expect(views.filter((v) => v.view === "requests").length).toBe(1); // no navigation away
   });
@@ -2161,7 +2161,7 @@ describe("the hero card of a new chat", () => {
     expect(root.querySelector(".composer-id")!.textContent).toBe("Agent: works through 1 app");
     expect(root.querySelector(".composer-id .hero-orb canvas")).not.toBeNull();
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
-    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Sum up my notes", "Make a note", "What's going on here?", "Make a plan"]);
+    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Sum up my notes", "Make a note", "Make a plan", "What's going on here?"]);
     // Only skill chips carry the skill mark, and nothing is written under them.
     const chips = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")];
     expect(chips.filter((b) => b.querySelector("svg")).map((b) => b.dataset.slug)).toEqual(["standup", "review-pr"]);
@@ -2175,7 +2175,7 @@ describe("the hero card of a new chat", () => {
     const { c } = await setup();
     await show(c);
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
-    expect(chipTexts()).toEqual(["What's going on here?", "Make a plan"]);
+    expect(chipTexts()).toEqual(["Make a plan", "What's going on here?"]);
     await act(() => c.set({ skills: Array.from({ length: 12 }, (_, i) => skill(`skill-${i}`)) }));
     expect(chipTexts()).toHaveLength(6);
     expect(chipTexts().every((t) => t!.startsWith("/skill-"))).toBe(true);

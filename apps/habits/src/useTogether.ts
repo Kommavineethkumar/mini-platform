@@ -1,15 +1,19 @@
 // The habits of a team workspace or project that people keep together (together.ts), followed while Habits is open, and the person's
 // own entries in it kept true to their habits. Everything follows events; nothing is asked for on a timer.
 import type { CollabScope } from "@mini/sdk";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
-import { dateText, parseDate } from "./days";
-import { type Away, awayId, type Cheer, cheerId, cleanPerson, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, unlinked, wanted, type Words, wordsId } from "./together";
+import { dateText, mondayOf, parseDate } from "./days";
+import { type Away, awayId, type Cheer, cheerId, cleanPerson, countFor, type End, endId, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, type Sum, unlinked, wanted, type Words, wordsId } from "./together";
+import { type In, inId, type Meet, meetId, type Suggested } from "./meet";
 import { newTag, useKept, useTeam, useTeamRoom } from "./teamRoom";
 import { mini } from "@mini/sdk";
 import type { Lists } from "./useHabits";
+import type { Actions } from "./worker";
 
-type Value = SharedHabit | Member | Cheer | Goal | Words | Away;
+const actions = mini.typed<Actions>();
+
+type Value = SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In;
 /** A write that was refused is tried again when the room is next live, or the page next shown; never in a circle. */
 const nothing = "[]";
 
@@ -38,8 +42,14 @@ export interface Together {
   setAway: (back: number | null) => Promise<boolean>;
   /** What the person says about the newest day they did it, or "" to take it back. */
   say: (group: Group, text: string) => Promise<boolean>;
+  /** Suggests a time to do it together, in place of the one the person suggested before, or with null none. */
+  meet: (group: Group, suggested: Suggested | null) => Promise<boolean>;
+  /** Says that the person is in for that time, or is not any more. */
+  join: (group: Group, meet: Meet, on: boolean) => Promise<boolean>;
   /** How often in a week they want to do it, everyone added up, or null for no goal. */
   setGoal: (group: Group, times: number | null) => Promise<boolean>;
+  /** The last day they keep it together, or null for none. What was counted up to now goes on counting. */
+  setEnd: (group: Group, end: { from: number; until: number } | null) => Promise<boolean>;
 }
 
 const placeName = (team: CollabScope) => cleanPerson(team.label.project ?? team.label.workspace);
@@ -58,19 +68,33 @@ export function useTogether(lists: Lists | null): Together | undefined {
     const offs = [mini.on("hello", again), mini.on("visibility", (v: boolean) => { if (v) again(); })];
     return () => { for (const off of offs) off(); };
   }, []);
+  const all = useMemo(() => groups(rs.entries, me), [rs.entries, me]);
+  // What a last day adds up is read from the habit's own days, which go back further than what the lists hold.
+  const [counts, setCounts] = useState<ReadonlyMap<string, Sum>>(new Map());
+  const counted = JSON.stringify(all.flatMap((g) => { const l = g.end && links?.list.find((x) => x.place === place && x.id === g.id); return l && g.end ? [[l.habit, l.id, l.since, g.end.from, g.end.until] as const] : []; }));
+  useEffect(() => {
+    const ends = JSON.parse(counted) as [string, string, string, number, number][];
+    if (!lists || today === undefined || !ends.length) return;
+    let gone = false;
+    void Promise.all(ends.map(async ([id, as, since, from, until]) => {
+      const { days } = await actions.call("habits.history.v1", { id, weeks: Math.max(1, (mondayOf(today) - mondayOf(from)) / 7 + 1) });
+      return [as, countFor({ from, until }, since, days)] as const;
+    }).map((p) => p.catch(() => null))).then((all) => { if (!gone) setCounts(new Map(all.filter((x) => x !== null))); });
+    return () => { gone = true; };
+  }, [counted, lists]);
   // Worked out again from what is stored and what the room holds whenever either changes, so it does not matter which window,
   // the launcher or another computer changed them.
   useEffect(() => {
     if (!room || room.scope.key !== place || !me || !place || !links || !lists || today === undefined || rs.readOnly || rs.status !== "live" || writing.current) return;
-    const ops: Op[] = wanted({ entries: room.entries(), me, name, place, links, habits: lists.habits, today }), asked = JSON.stringify(ops);
+    const ops: Op[] = wanted({ entries: room.entries(), me, name, place, links, habits: lists.habits, today, counts }), asked = JSON.stringify(ops);
     if (!ops.length) { setUnsent(false); return; }
     if (asked === refused.current) return;
     writing.current = true;
     room.batch(ops).then(() => setUnsent(false), () => { refused.current = asked; setUnsent(true); }).finally(() => { writing.current = false; setWrote((n) => n + 1); });
-  }, [room, rs.entries, rs.status, rs.readOnly, links, lists, me, name, place, retry, wrote]);
+  }, [room, rs.entries, rs.status, rs.readOnly, links, lists, me, name, place, retry, wrote, counts]);
 
   if (!team || !place || !links || rs.status === "access-removed") return undefined;
-  const all = groups(rs.entries, me), here = links.list.filter((l) => l.place === place);
+  const here = links.list.filter((l) => l.place === place);
   const self = all.flatMap((g) => g.people).find((p) => p.me), off = self && today !== undefined && isAwayOn(self, today) ? self.away : undefined;
   return {
     place: placeName(team),
@@ -106,9 +130,24 @@ export function useTogether(lists: Lists | null): Together | undefined {
       const id = wordsId(group.id, me);
       try { await room.batch([text ? { op: "set", id, value: { day: news.day, text } } : { op: "del", id }]); return true; } catch { return false; }
     },
+    meet: async (group, suggested) => {
+      if (!room || !me) return false;
+      const id = meetId(group.id, me);
+      try { await room.batch([suggested ? { op: "set", id, value: suggested } : { op: "del", id }]); return true; } catch { return false; }
+    },
+    join: async (group, { from, at }, on) => {
+      if (!room || !me) return false;
+      const id = inId(group.id, from, me);
+      try { await room.batch([on ? { op: "set", id, value: { at } } : { op: "del", id }]); return true; } catch { return false; }
+    },
     setGoal: async (group, times) => {
       if (!room || (times ?? undefined) === group.goal) return !!room;
       try { await room.batch([times === null ? { op: "del", id: goalId(group.id) } : { op: "set", id: goalId(group.id), value: { times } }]); return true; } catch { return false; }
+    },
+    setEnd: async (group, end) => {
+      if (!room) return false;
+      const id = endId(group.id);
+      try { await room.batch([end ? { op: "set", id, value: { from: dateText(end.from), until: dateText(end.until) } } : { op: "del", id }]); return true; } catch { return false; }
     },
   };
 }

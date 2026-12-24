@@ -31,15 +31,19 @@ export type WriteManyActions = {
 
 /** Files' own ways to the disk and its storage (worker.ts). */
 export interface WriteManyHost {
-  stat(ctx: WorkerCtx, path: string): Promise<{ exists?: boolean; kind?: string }>;
+  stat(ctx: WorkerCtx, path: string): Promise<{ exists?: boolean; kind?: string; size?: number }>;
   list(ctx: WorkerCtx, path: string): Promise<{ name: string }[]>;
   read(ctx: WorkerCtx, path: string): Promise<{ content: string }>;
+  /** What a file is like now, as one short text. */
+  state(ctx: WorkerCtx, path: string): Promise<string | undefined>;
   hostPath(path: string): string;
   /** A path outside Trash that is not blocked. */
   outsideTrash(input: unknown): string;
   recent(ctx: WorkerCtx, path: string, bytes: number): Promise<void>;
   /** A new, listed Trash item's id and time, and the folder of Trash it goes in. */
   slot(ctx: WorkerCtx): Promise<{ id: string; slot: string; at: number }>;
+  /** What Files keeps about a file goes along to where it is now. */
+  moved(ctx: WorkerCtx, from: string, to: string): Promise<unknown>;
   kv: {
     get<T>(ctx: WorkerCtx, key: string): Promise<T | null>;
     set(ctx: WorkerCtx, key: string, value: unknown): Promise<unknown>;
@@ -58,7 +62,10 @@ const AT_ONCE = 8;
 /** Numbered names looked into for the same text before only a free one is looked for. */
 const MOST_TRIED = 50;
 const MANY_ID = /^many_[0-9a-f-]{36}$/;
-interface Kept { id: string; at: number; folder: string; made: string[]; files: [name: string, hash: string][] }
+export const isManyId = (id: unknown): id is string => typeof id === "string" && MANY_ID.test(id);
+/** Before a file's size and time where a hash of its text would stand: how a file that is not text is known again (pageFiles.ts). */
+export const STATE_MARK = "state:";
+export interface Kept { id: string; at: number; folder: string; made: string[]; files: [name: string, hash: string][] }
 
 const encoder = new TextEncoder();
 const coded = (code: "not_found" | "invalid_input" | "conflict", message: string) => Object.assign(new Error(message), { code });
@@ -66,12 +73,18 @@ const why = (error: unknown) => { const message = (error as { message?: unknown 
 const place = (folder: string) => folder ? `“${folder.split("/").at(-1)}”` : "the workspace folder";
 const isKept = (v: Kept | null): v is Kept => !!v && typeof v.folder === "string" && typeof v.at === "number" && Array.isArray(v.made) && Array.isArray(v.files);
 
+/** Lets go of the oldest lists. */
+export async function pruneMany(kv: WriteManyHost["kv"], ctx: WorkerCtx): Promise<void> {
+  const rows = await Promise.all((await kv.keys(ctx, MANY_PREFIX)).map(async (key) => ({ key, at: (await kv.get<Kept>(ctx, key))?.at ?? 0 })));
+  const past = rows.sort((a, b) => b.at - a.at).filter((row, index) => index >= MANY_KEPT || Date.now() - row.at > MANY_KEPT_MS);
+  for (const row of past) await kv.remove(ctx, row.key);
+}
+
 export function writeManyActions(host: WriteManyHost) {
-  const prune = async (ctx: WorkerCtx) => {
-    const rows = await Promise.all((await host.kv.keys(ctx, MANY_PREFIX)).map(async (key) => ({ key, at: (await host.kv.get<Kept>(ctx, key))?.at ?? 0 })));
-    const past = rows.sort((a, b) => b.at - a.at).filter((row, index) => index >= MANY_KEPT || Date.now() - row.at > MANY_KEPT_MS);
-    for (const row of past) await host.kv.remove(ctx, row.key);
-  };
+  const prune = (ctx: WorkerCtx) => pruneMany(host.kv, ctx);
+  const unchanged = async (ctx: WorkerCtx, path: string, hash: string): Promise<boolean> => hash.startsWith(STATE_MARK)
+    ? await host.state(ctx, path).catch(() => undefined) === hash.slice(STATE_MARK.length)
+    : host.read(ctx, path).then((r) => contentHash(r.content) === hash, () => false);
   const inTurns = async <T>(items: readonly T[], each: (item: T) => Promise<void>) => {
     for (let i = 0; i < items.length; i += AT_ONCE) await Promise.all(items.slice(i, i + AT_ONCE).map(each));
   };
@@ -164,8 +177,7 @@ export function writeManyActions(host: WriteManyHost) {
       const left: Skipped[] = [], still: Kept["files"] = [], back: string[] = [];
       const away = kept.files.filter(([name]) => typeof name === "string" && here.has(name) && !/[\\/\0]/.test(name) && name !== ".." && !pathSafety(joinPath(folder, name)).blocked);
       await inTurns(away, async (file) => {
-        const text = await host.read(ctx, joinPath(folder, file[0])).then((r) => r.content, () => null);
-        if (text !== null && contentHash(text) === file[1]) back.push(file[0]);
+        if (await unchanged(ctx, joinPath(folder, file[0]), file[1])) back.push(file[0]);
         else { left.push({ name: file[0], reason: "It was changed since" }); still.push(file); }
       });
       if (!back.length && left.length) throw coded("conflict", left.length === 1 ? "That file changed since, so it was left as it is." : "Those files changed since, so they were left as they are.");
@@ -183,7 +195,7 @@ export function writeManyActions(host: WriteManyHost) {
         // Listed first, so what is moved can always be put back.
         await host.kv.set(ctx, TRASH_PREFIX + id, item);
         await inTurns(back, async (leaf) => {
-          try { await ctx.cap("host.fs", "rename", { path: host.hostPath(joinPath(folder, leaf)), to: host.hostPath(`${inside}/${leaf}`) }); moved++; }
+          try { await ctx.cap("host.fs", "rename", { path: host.hostPath(joinPath(folder, leaf)), to: host.hostPath(`${inside}/${leaf}`) }); moved++; await host.moved(ctx, joinPath(folder, leaf), `${inside}/${leaf}`); }
           catch (error) { left.push({ name: leaf, reason: why(error) }); const file = kept.files.find((f) => f[0] === leaf); if (file) still.push(file); }
         });
         if (!moved) {

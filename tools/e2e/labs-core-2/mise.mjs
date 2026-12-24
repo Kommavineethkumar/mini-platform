@@ -1,4 +1,4 @@
-// Live check of the Mise en place lab: empty pane off/on, "Set the desk for", Set it up, Put it back (one undo restores exactly).
+// Live check of the Mise en place lab: empty pane off/on, "Get panes ready for", Set it up, Put it back (one undo restores exactly).
 import { boot, installForMe, shot, setLab, openLabs, openLibrary } from "./lib.mjs";
 
 const s = await boot();
@@ -69,10 +69,10 @@ try {
 
   // 1. OFF
   check("OFF: no mise card in an empty pane", (await page.locator("section.mise").count()) === 0);
-  await palette("Set the desk for");
+  await palette("Get panes ready for");
   const offRows = await rows();
   log("OFF palette rows:", JSON.stringify(offRows));
-  check("OFF: no 'Set the desk for' / 'Put the panes back' palette command", !offRows.some((r) => /^(Set the desk for|Put the panes back)/.test(r)));
+  check("OFF: no 'Get panes ready for' / 'Put the panes back' palette command", !offRows.some((r) => /^(Get panes ready for|Put the panes back)/.test(r)));
   await closePal();
   check("OFF: nothing stored", (await page.evaluate(() => Object.keys(localStorage).filter((k) => /mise/i.test(k)))).length === 0);
 
@@ -91,10 +91,10 @@ try {
   const empties = await page.locator('[role=region][aria-label^="Empty pane"]').count();
   check("ON: card only appears inside an empty pane", empties >= 1 && (await page.locator('[role=region][aria-label^="Empty pane"] section.mise').count()) === 1);
 
-  await palette("Set the desk for");
+  await palette("Get panes ready for");
   const onRows = await rows();
   log("ON palette rows:", JSON.stringify(onRows));
-  check("ON: 'Set the desk for' palette command is there", onRows.some((r) => /Set the desk for/.test(r)));
+  check("ON: 'Get panes ready for' palette command is there", onRows.some((r) => /Get panes ready for/.test(r)));
   await shot(page, "mise-6-palette");
   await closePal();
 
@@ -128,9 +128,9 @@ try {
   await openLayout(1); await openLayout(2);
   await page.waitForTimeout(1500);
   check("OFF again: card gone", (await page.locator("section.mise").count()) === 0);
-  await palette("Set the desk for");
+  await palette("Get panes ready for");
   const off2 = await rows();
-  check("OFF again: palette command gone", !off2.some((r) => /^(Set the desk for|Put the panes back)/.test(r)));
+  check("OFF again: palette command gone", !off2.some((r) => /^(Get panes ready for|Put the panes back)/.test(r)));
   await shot(page, "mise-9-off-again");
   await closePal();
 } finally { await s.close(); }

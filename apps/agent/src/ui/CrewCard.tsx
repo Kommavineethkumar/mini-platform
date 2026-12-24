@@ -187,7 +187,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
           <dl class="crew-stats num">
             <div><dt>Tokens</dt><dd>{kTokens(stats.tokens)}</dd></div>
             <div><dt>Cost</dt><dd>{money(stats.usd)}{stats.estimated ? <span class="muted" title="Priced from the model family, not a price you set"> est.</span> : null}</dd></div>
-            <div><dt>Wall time</dt><dd>{dur(stats.wallMs)}</dd></div>
+            <div><dt>Time taken</dt><dd>{dur(stats.wallMs)}</dd></div>
             <div><dt>One after another</dt><dd>{dur(stats.sequenceMs)}</dd></div>
           </dl>
         )}

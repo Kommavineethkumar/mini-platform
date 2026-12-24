@@ -77,6 +77,8 @@ export interface Draft {
   fromTeam?: import("./teamBase").TeamOrigin;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
+  /** This app doesn't keep to the rules that the team has for its apps (core/teamRules.ts). */
+  noTeamRules?: true;
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
   icon?: import("./appIcon").IconChoice;
   /** An icon drawn for this app before it was built, by the Agent in a chat (core/draftCreate.ts). The first build puts it in the app. */

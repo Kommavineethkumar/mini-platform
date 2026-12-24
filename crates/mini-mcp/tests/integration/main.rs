@@ -6,3 +6,4 @@ mod connect;
 mod isolation;
 mod mcp;
 mod prompts;
+mod resources;
