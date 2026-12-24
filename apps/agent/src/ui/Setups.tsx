@@ -65,7 +65,7 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
         <div>{setupWords({ ...edit, maxSteps: undefined, costBudgetUsd: undefined, apps: undefined }, s) || "What the chat already has"}</div>
         {!isNew && <div style={{ marginTop: "var(--sp-1)" }}><Button size="sm" kind="ghost" disabled={saving} onClick={() => c.setups.takeNow()}>Use this chat's choices instead</Button></div>}
       </div>
-      <details open={limited || undefined}>
+      <details class="ag-fold" open={limited || undefined}>
         <summary>Limits and apps</summary>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
           <div style={{ display: "flex", gap: "var(--sp-3)" }}>

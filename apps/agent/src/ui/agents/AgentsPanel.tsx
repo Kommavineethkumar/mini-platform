@@ -148,7 +148,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
       {node.state === "lost" && <div class="ag-agent-note">{LOST}</div>}
       {node.state === "failed" && node.preview && <div class="ag-agent-note" data-tone="danger">{node.preview}</div>}
       {tech.length > 0 && (
-        <details class="ag-agent-tech">
+        <details class="ag-fold ag-agent-tech">
           <summary>Technical details</summary>
           <dl class="ag-agent-facts">
             {tech.map(([k, v]) => <div key={k}><dt>{k}</dt><dd class="num">{v}</dd></div>)}

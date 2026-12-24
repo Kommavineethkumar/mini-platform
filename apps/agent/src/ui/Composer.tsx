@@ -1900,7 +1900,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             current.conv.bot || current.failedSend?.id !== failedCopy.id) return;
           void c.discardFailedSend();
         }}>Delete</Button>
-        <details class="queue-more">
+        <details class="ag-fold queue-more">
           <summary>Details</summary>
           <p>
             Mini kept a copy and won't send it again by itself. It may have arrived, so check the chat before you send it again.
@@ -1917,7 +1917,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {modelNote(kept) && <span>{modelNote(kept)}</span>}
         {keptButtons(kept)}
         {keptActions.get(kept.id) && <span>{keptActions.get(kept.id) === "restore" ? "Restoring kept message…" : "Removing kept message…"}</span>}
-        {keptHere.length > 1 && <details class="queue-more">
+        {keptHere.length > 1 && <details class="ag-fold queue-more">
           <summary>{keptHere.length - 1} more</summary>
           <ul>
             {keptHere.slice(1).map((r) => <li key={r.id}>

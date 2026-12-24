@@ -25,7 +25,7 @@ function RunbookHint({ body }: { body: string }) {
   return (
     <div class="muted" style={{ fontSize: textPx(11.5) }}>
       {words && <div role="status">{words}</div>}
-      <details>
+      <details class="ag-fold">
         <summary>Track steps, check with me, ask for details</summary>
         <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: "var(--sp-4)" }}>
           <li>Put the steps in a list under a line that says <code>## Steps</code>. Each one is ticked off as it is done.</li>

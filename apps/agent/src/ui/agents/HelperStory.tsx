@@ -433,7 +433,7 @@ export function HelperStory({ c, s, node: given, above, order, conversationId, o
         {plan && <HelperPlan key={id} c={c} s={s} plan={plan} node={given} who={given.name} masked={masked} conversationId={conversationId} />}
         {children}
         {tech.length > 0 && (
-          <details class="ag-agent-tech">
+          <details class="ag-fold ag-agent-tech">
             <summary>Technical details</summary>
             <dl class="ag-agent-facts">{tech.map(([k, v]) => <div key={k}><dt>{k}</dt><dd class="num">{v}</dd></div>)}</dl>
           </details>

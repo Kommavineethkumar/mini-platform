@@ -389,7 +389,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
       {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
       {unavailablePaths.map(path => <div class="muted" key={path}>{shownMasked(path)}: Incomplete: snapshots unavailable.</div>)}
       {!net.diffs.length && !unavailablePaths.length && !net.checking && !net.retry && empty("No net changes in available snapshots.")}
-      <details><summary>Individual step diffs</summary>
+      <details class="ag-fold"><summary>Individual step diffs</summary>
       {head("This run's edits")}
       {diffs.map((st) => {
         const diff = st.diff;

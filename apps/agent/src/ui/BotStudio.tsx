@@ -1414,7 +1414,7 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
 /** Follow-up writes recovered runs left undone, and how each was settled when the hold was released. */
 function ReconcileLog({ log }: { log: readonly ReconcileLogEntry[] }) {
   return (
-    <details class="br-log">
+    <details class="ag-fold br-log">
       <summary>Follow-ups settled on release ({log.length})</summary>
       <ul>
         {log.map((r) => (
