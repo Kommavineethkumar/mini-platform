@@ -102,7 +102,7 @@ export function TaskTitleCopy({ source, readSource }: { source?: TaskTitleSource
         <option value="">Choose an item</option>
         {visible.items.map(item => <option key={item.line} value={item.line}>Line {item.line}: {item.text}</option>)}
       </select>
-      {selected && <p>{selected.text}</p>}
+      {selected && <p class="task-title">{selected.text}</p>}
       <button type="button" class="btn sm" disabled={!selected || working === "pointer"} aria-disabled={working === "keyboard" ? "true" : undefined}
         aria-busy={working ? "true" : undefined} style={working === "keyboard" ? { opacity: "var(--op-disabled)", cursor: "progress" } : undefined}
         onClick={event => {

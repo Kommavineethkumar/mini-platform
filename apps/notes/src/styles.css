@@ -59,6 +59,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .bar .ib:hover:not(:disabled), .notes .bar .mk-swap-ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 /* The pin stands beside History: on, both are the same quiet fill, with no outline that would make one the heaviest thing in the bar. */
 .notes .bar .ib[data-active] { box-shadow: none; }
+/* A retry stands clear of the message it answers. */
+.notes .pad > .btn { margin-top: var(--sp-2); }
 /* Trash's two buttons carry words and their own plates, so they need more air than a row of icons. */
 .notes .bar > .btn + .btn { margin-left: var(--sp-1); }
 /* History sits in the same row as the icon actions: same height and corner, so every hover plate matches. */
@@ -78,7 +80,6 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .count { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
 .notes .pad { padding: var(--sp-25); }
-.notes .pad > .btn { margin-top: var(--sp-2); }
 .notes .skel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); }
 /* Each stand-in takes the place of one row (.item below: its margin, padding, title and line under it), so nothing jumps when the notes arrive. */
 .notes .skel-rows { gap: 0; padding: 0; }
@@ -103,7 +104,7 @@ body { overflow: hidden; background: var(--ground); }
 /* Text in this strip (the review of a task title) takes a line of its own, with the strip's spacing and not a paragraph's. */
 .notes .collaboration > p { flex: 1 0 100%; margin: 0; }
 .notes .collaboration > .inp { flex: 1 0 100%; min-width: 0; }
-.notes .collaboration > .inp + p { color: var(--ink2); }
+.notes .task-title { color: var(--ink2); }
 /* One surface (labs): where else the open note lives, or the press that puts it on a canvas */
 .notes .surface-strip { flex: none; margin: 0; min-inline-size: 0; border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 .notes .surface-strip .grow { flex: 1; }
@@ -220,7 +221,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .backlink { max-width: 220px; }
 /* In a narrow pane the links keep to one row that scrolls sideways: wrapped, they took the note's room and were cut mid-chip. */
 .notes.compact .backlinks { flex-wrap: nowrap; }
-.notes.compact .backlinks > * { flex: none; }
+.notes.compact :is(.backlinks-label, .backlink) { flex: none; }
 
 /* Edit conflict banner: tokens only, so it follows the light and dark themes. */
 .notes .conflict { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--danger-ink, var(--hair)); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -286,7 +287,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .brief-drafts h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }
 .notes .brief-diff { list-style: none; margin: 0; padding: 0; font-family: var(--mono, monospace); font-size: var(--fs-sm); white-space: pre-wrap; }
 /* A long line wraps under its own words, not under the tag that says whose it is. */
-.notes .brief-diff li { display: flex; min-height: 1lh; padding: 0 var(--sp-1); overflow-wrap: anywhere; }
+.notes .brief-diff > * { display: flex; min-height: 1lh; padding: 0 var(--sp-1); overflow-wrap: anywhere; }
 .notes .brief-diff .d-mine { background: var(--sel); }
 .notes .brief-diff .d-theirs { background: var(--wash); }
 /* As wide as the longer of the two tags ("Shared: "), so every line's own text starts in one column. */
