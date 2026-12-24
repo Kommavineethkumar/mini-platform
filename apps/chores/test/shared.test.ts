@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Away, awayId, awayOf, awayTimes, checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsBack, factsId, goneOps, keyOf, lastText, mayThank, namesText, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
+import { type Away, awayId, awayOf, awayTimes, checkRoom, DONES_KEPT, doneId, doneOps, entryProblem, factsBack, factsId, goneOps, handFor, handId, keyOf, lastText, mayThank, namesText, readShared, SHARED_MAX, thanksForMe, thanksId, turnId, turnText, type FactsValue, type SharedEntry, type SharedValue } from "../src/shared";
 
 const TODAY = "2026-12-24", C = "bins1";
 const facts = (more: Partial<FactsValue> = {}): FactsValue => ({ v: 1, name: "Take out the bins", every: 1, unit: "week", log: [], ...more });
@@ -70,6 +70,40 @@ describe("whose turn", () => {
   it("stays put when it was passed to someone who has left, and follows the newest word when passed twice", () => {
     expect(one([takes("Asha", 1, { id: "Dev", round: "", at: 5 }), takes("Ben", 2)]).turn?.id).toBe("Asha");
     expect(one([takes("Asha", 1, { id: "Cara", round: "", at: 5 }), takes("Ben", 2), takes("Cara", 3, { id: "Ben", round: "", at: 6 })]).turn?.id).toBe("Ben");
+  });
+});
+
+describe("asking for a hand", () => {
+  const asking = (who: string, since: number, round = "", note?: string) => entry(turnId(C, who), { name: who, since, ask: { round, ...(note ? { note } : {}) } }, who);
+  const offers = (who: string, to: string, round = "", at = 0) => entry(handId(C, who), { name: who, for: to, round }, who, at);
+  const ben = asking("Ben", 1, "", "Late on Thursday"), asha = takes("Asha", 2);
+  it("takes only what it writes itself", () => {
+    expect(entryProblem(ben.id, ben.value)).toBeNull();
+    expect(entryProblem(handId(C, "acc:7"), { name: "Asha", for: "Ben", round: "" })).toBeNull();
+    expect(entryProblem(ben.id, { name: "Ben", since: 1, ask: "please" })).toBe("ask");
+    expect(entryProblem(ben.id, { name: "Ben", since: 1, ask: { round: "", note: "x".repeat(301) } })).toBe("ask");
+    expect(entryProblem(handId(C, "Asha"), { name: "Asha", round: "" })).toBe("for");
+  });
+  it("is said to everyone, and leaves the turn where it is until someone offers", () => {
+    const c = one([ben, asha]);
+    expect(c.asks).toEqual({ by: { id: "Ben", name: "Ben" }, note: "Late on Thursday" });
+    expect([c.turn?.id, turnText(c, "Ben"), turnText(c, "Asha")]).toEqual(["Ben", "You asked for a hand", "Ben asks for a hand"]);
+    expect([handFor(c, "Ben"), handFor(c, "Asha"), handFor(one([takes("Ben", 1), asha]), "Ben"), handFor(one([takes("Ben", 1), asha]), "Asha")]).toEqual([undefined, "help", "ask-hand", undefined]);
+  });
+  it("gives this turn to the first who offers, from outside the line too, and the next one to whoever asked", () => {
+    const c = one([ben, asha, offers("Cara", "Ben", "", 5), offers("Asha", "Ben", "", 9)]);
+    expect([c.turn?.id, c.helps?.id, c.asks, c.line.map((p) => p.id)]).toEqual(["Cara", "Ben", undefined, ["Ben", "Asha"]]);
+    expect([turnText(c, "Cara"), turnText(c, "Ben"), turnText(c, "Asha")]).toEqual(["You do it for Ben", "Cara does it for you", "Cara does it for Ben"]);
+    const after = one([ben, asha, offers("Asha", "Ben"), did("Asha", "2026-12-20")]);
+    expect([after.turn?.id, after.asks, after.helps]).toEqual(["Ben", undefined, undefined]);
+  });
+  it("works for the only one who takes turns", () => expect(turnText(one([ben]), "Asha")).toBe("Ben asks for a hand"));
+  it("does not hold for an older turn, for someone whose turn it is not, or for an offer to somebody else", () => {
+    expect(one([asking("Ben", 1, "2026-12-01"), asha]).asks).toBeUndefined();
+    expect(one([takes("Ben", 1), asking("Asha", 2)]).asks).toBeUndefined();
+    expect(one([ben, asha, offers("Asha", "Cara")]).turn?.id).toBe("Ben");
+    expect(one([ben, asha, entry(handId(C, "Cara"), { name: "Cara", for: "Ben", round: "" }, "Ben")]).turn?.id).toBe("Ben");
+    expect(one([takes("Ben", 1), asha, offers("Asha", "Ben")]).helps).toBeUndefined();
   });
 });
 

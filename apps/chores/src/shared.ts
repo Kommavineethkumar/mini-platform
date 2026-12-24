@@ -3,7 +3,8 @@
 // The room "chores" holds small entries, and nobody writes over somebody else's:
 //   c:<chore>              what the chore is; anyone may correct it, and fields merge
 //   d:<chore>:<day>:<me>   "I did it on that day"
-//   t:<chore>:<me>         "I take turns on it", and whom I passed this turn to
+//   t:<chore>:<me>         "I take turns on it", whom I passed this turn to, and "I ask for a hand with this turn"
+//   y:<chore>:<me>         "I do it this time" for whoever asked
 //   h:<chore>:<day>:<me>   "Thank you" to whoever did it that day
 //   a:<me>                 "I am away on these days", for every chore here
 // So two people can press Done in the same moment and both count, and whose word an entry is comes from the `by` the Portal
@@ -13,6 +14,8 @@
 // from who did it: whoever did it longest ago is next, so doing it out of turn counts too, and nothing has to be moved along.
 // Someone who is away is passed over, and a time it was done while they were away counts as if they had done it. So their turns do
 // not wait in a heap for the day they are back.
+// Whoever has the turn can ask for a hand. The first to offer has this turn, whether they take turns or not, and the line stays as it
+// is: whoever asked did it longest ago, so they are soon next again. Both words are about one turn and count no more once it is done.
 import { compareRows, problem, readChore, rowOf, type Chore, type ChoreRow, type PutOff } from "./core";
 import { addDays, agoText, daysBetween, isDay } from "./days";
 
@@ -33,17 +36,20 @@ export interface Person { id: string; name: string }
 /** `log` is the days from before it was shared. */
 export interface FactsValue { v: 1; name: string; every: number; unit: Chore["unit"]; place?: string; notes?: string; months?: number[]; putOff?: PutOff; log: string[]; gone?: string }
 export interface DoneValue { name: string; note?: string }
-export interface TurnValue { name: string; /** When they joined: the first of those who never did it goes first. */ since: number; /** `round`: the last day it was done when it was passed on. Done since: it counts no more. */ to?: Person & { round: string; at: number } }
+export interface TurnValue { name: string; /** When they joined: the first of those who never did it goes first. */ since: number; /** `round`: the last day it was done when it was passed on. Done since: it counts no more. */ to?: Person & { round: string; at: number }; /** `round`: as in `to`. */ ask?: { round: string; note?: string } }
 export interface ThanksValue { name: string }
+/** `for`: who asked. */
+export interface HandValue { name: string; for: string; round: string }
 /** Away from the first day until the day they are back, which is not one of the days away. */
 export interface Away { from: string; until: string }
 export interface AwayValue { name: string; /** Oldest first. The ones that are over say which turns passed them by. */ times: Away[] }
-export type SharedValue = FactsValue | DoneValue | TurnValue | ThanksValue | AwayValue;
+export type SharedValue = FactsValue | DoneValue | TurnValue | ThanksValue | AwayValue | HandValue;
 export interface SharedEntry { id: string; value: SharedValue; by: string; at: number; pending?: true }
 
 export const factsId = (chore: string) => `c:${chore}`;
 export const doneId = (chore: string, day: string, me: string) => `d:${chore}:${day}:${me}`;
 export const turnId = (chore: string, me: string) => `t:${chore}:${me}`;
+export const handId = (chore: string, me: string) => `y:${chore}:${me}`;
 export const awayId = (me: string) => `a:${me}`;
 export const thanksId = (chore: string, day: string, me: string) => `h:${chore}:${day}:${me}`;
 
@@ -59,14 +65,14 @@ export const myName = (name: string): string => name.slice(0, NAME_LENGTH).repla
 
 const isAway = (v: unknown): v is Away => isObj(v) && isDay(v.from) && isDay(v.until) && v.from < v.until;
 
-interface Key { kind: "a" | "c" | "d" | "t" | "h"; chore: string; day: string; who: string }
+interface Key { kind: "a" | "c" | "d" | "t" | "h" | "y"; chore: string; day: string; who: string }
 /** What an entry's id says. The person's own id comes last and may hold anything. */
 export function keyOf(id: string): Key | null {
   const [kind, chore = "", ...rest] = id.split(":");
   if (kind === "a") return id.length > 2 ? { kind, chore: "", day: "", who: id.slice(2) } : null;
   if (!CHORE_ID.test(chore)) return null;
   if (kind === "c") return rest.length ? null : { kind, chore, day: "", who: "" };
-  if (kind === "t") return rest.length ? { kind, chore, day: "", who: rest.join(":") } : null;
+  if (kind === "t" || kind === "y") return rest.length ? { kind, chore, day: "", who: rest.join(":") } : null;
   if (kind !== "d" && kind !== "h") return null;
   const [day = "", ...who] = rest;
   return isDay(day) && who.length ? { kind, chore, day, who: who.join(":") } : null;
@@ -81,8 +87,10 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (key.kind === "d") return value.note === undefined || (typeof value.note === "string" && value.note.length <= 300) ? null : "note";
   if (key.kind === "h") return null;
   if (key.kind === "a") return Array.isArray(value.times) && value.times.length <= TIMES_KEPT && value.times.every(isAway) ? null : "times";
+  if (key.kind === "y") return typeof value.for === "string" && typeof value.round === "string" ? null : "for";
   if (typeof value.since !== "number" || !Number.isFinite(value.since)) return "since";
-  const to = value.to;
+  const { to, ask } = value;
+  if (ask !== undefined && !(isObj(ask) && typeof ask.round === "string" && (ask.note === undefined || (typeof ask.note === "string" && ask.note.length <= 300)))) return "ask";
   return to === undefined || (isObj(to) && typeof to.id === "string" && isName(to.name) && typeof to.round === "string" && typeof to.at === "number") ? null : "to";
 }
 
@@ -101,6 +109,10 @@ export interface SharedChore {
   back: ReadonlyMap<string, string>;
   /** Who passed this turn on. */
   passedBy?: Person;
+  /** Whoever has the turn asks for a hand, and nobody has offered yet. */
+  asks?: { by: Person; note?: string };
+  /** Whom `turn` does it for this time, after they asked. */
+  helps?: Person;
   /** The last day it was done, or "". */
   round: string;
 }
@@ -164,8 +176,13 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
     const back = new Map(line.flatMap((p) => { const t = awayOn(away.get(p.id), today); return t ? [[p.id, t.until] as const] : []; })), here = line.filter((p) => !back.has(p.id));
     // Only whoever has the turn can pass it on, so the newest word about this round is the one that holds.
     const passed = turns.flatMap((x) => { const to = (x.e.value as TurnValue).to; return to && to.round === round && here.some((p) => p.id === to.id) ? [{ from: person(x), to }] : []; }).sort((a, b) => b.to.at - a.to.at)[0];
-    const turn = (passed && here.find((p) => p.id === passed.to.id)) ?? here[0];
-    return [{ chore, facts: f, row: rowOf(chore, today), history, line: [...(turn ? [turn] : []), ...here.filter((p) => p !== turn), ...line.filter((p) => back.has(p.id))], back, ...(turn ? { turn } : {}), ...(passed && passed.from.id !== turn?.id ? { passedBy: passed.from } : {}), round }];
+    const holder = (passed && here.find((p) => p.id === passed.to.id)) ?? here[0];
+    const ask = (turns.find((x) => x.key.who === holder?.id)?.e.value as TurnValue | undefined)?.ask, asked = holder && ask?.round === round ? ask : undefined;
+    // Two may offer in the same moment: the Portal's clock says who was first.
+    const helper = asked && own.filter((x) => x.key.kind === "y" && x.key.who !== holder?.id && (x.e.value as HandValue).for === holder?.id && (x.e.value as HandValue).round === round).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
+    const turn = helper ? person(helper) : holder;
+    return [{ chore, facts: f, row: rowOf(chore, today), history, line: [...here.filter((p) => p.id === turn?.id), ...here.filter((p) => p.id !== turn?.id), ...line.filter((p) => back.has(p.id))], back, ...(turn ? { turn } : {}), ...(passed && !helper && passed.from.id !== turn?.id ? { passedBy: passed.from } : {}),
+      ...(helper && holder ? { helps: holder } : asked && holder ? { asks: { by: holder, ...(asked.note ? { note: asked.note } : {}) } } : {}), round }];
   }).sort((a, b) => compareRows(a.row, b.row));
 }
 
@@ -182,8 +199,17 @@ export function namesText(people: readonly Person[], me: string | undefined): st
   if (names.length <= 3) return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return `${names.slice(0, 2).join(", ")} and ${names.length - 2} others`;
 }
-/** "Your turn", "Ben's turn", or nothing: with one person in the line there is nobody to take turns with. */
-export const turnText = (c: Pick<SharedChore, "turn" | "line">, me: string | undefined): string | undefined => (!c.turn || c.line.length < 2 ? undefined : c.turn.id === me ? "Your turn" : `${c.turn.name}'s turn`);
+/** "Your turn", "Ben's turn", "Ben asks for a hand", "Asha does it for Ben", or nothing: with one person in the line there is nobody to take turns with. */
+export function turnText(c: Pick<SharedChore, "turn" | "line" | "asks" | "helps">, me: string | undefined): string | undefined {
+  const { turn, asks, helps } = c;
+  if (asks) return asks.by.id === me ? "You asked for a hand" : `${asks.by.name} asks for a hand`;
+  if (turn && helps) return turn.id === me ? `You do it for ${helps.name}` : `${turn.name} does it for ${youOr(helps, me)}`;
+  return !turn || c.line.length < 2 ? undefined : turn.id === me ? "Your turn" : `${turn.name}'s turn`;
+}
+/** Whether this person can ask for a hand with it, or give one. */
+export const handFor = (c: SharedChore | undefined, me: string): "ask-hand" | "help" | undefined =>
+  !c || c.helps ? undefined : c.asks ? (c.asks.by.id === me ? undefined : "help") : c.turn?.id === me ? "ask-hand" : undefined;
+export const helping = (c: SharedChore): string => `You do it for ${c.asks?.by.name ?? "them"} this time: ${c.chore.name}`;
 /** "last done yesterday by Ben" */
 export function lastText(c: SharedChore, me: string | undefined): string | undefined {
   if (!c.row.last) return undefined;
