@@ -195,6 +195,8 @@ Any package with actions or views may add up to 20 rows to Mini's launcher. Deve
 | `input?` | fixed input or params, an object of at most 4096 bytes of JSON; an argument of the same name wins |
 | `default?` | `false` starts it hidden |
 
+**`launcher.search`** (optional): one own action with `sideEffect: "none"` that the launcher's own search asks with `{query}` as the person types. It answers a list `LauncherScreen` (§ 5); a row whose first action is `do: "open"` on the app's first view is found there and opens that. Only apps the person put in Mini as a file, or is developing, are asked: at most 8, for 1.5 s and 4 rows each (`ui/shell/src/state/appSources.ts`). What is typed goes to no app from a catalogue or an organisation.
+
 Anything else is an install error that names the path. A command adds no permission: a press runs the action through the dispatcher as the person, with the action's own side effect, confirmation and approval, exactly as its own row does.
 
 ### Retention (`retention`, decided 2026-11-08, D7; data protection DP7)
@@ -1438,7 +1440,7 @@ What an action behind a `screen` command (§ 2 "Launcher commands") answers, and
 - **List** `{screen: "list", title?, layout?: "list" | "grid", placeholder?, search?: "mini" | "app", items | sections: [{title?, items}], empty?: {title, text?}, next?}`. **Item** `{id, title, subtitle?, icon? | mark? | color?, keywords?, tags?: [{text, tone?, icon?}], detail?, actions?}`. **Detail** `{screen: "detail", title?, heading?, text?, facts?: [{label, value}], actions?}`.
 - **Action** `{title, icon?, key?, tone?: "danger", section?}` and one of `do: "run" | "form"` `{action, input?, after?: "close" | "stay" | "refresh" | "back"}`, `"screen"` `{action, input?}`, `"open"` `{view, params?}`, `"copy" | "insert"` `{text}`, `"link"` `{url}` (`https:`, `http:`, `mailto:`). The first is what Return does.
 - **Bounds** (`LAUNCHER_SCREEN`): 200 items, 20 sections, 12 actions, 3 tags, 20 facts, 512 KB. `readLauncherScreen` leaves out an entry that is not well formed and unknown fields; an answer that is no screen shows an error. Zero-width, line-separator and bidi-override characters are left out of a screen's one-line texts, and a row whose title then draws nothing is left out. `checkLauncherScreen` gives an app's tests the first problem.
-- **Reach.** An action or view on a screen must be the package's own, and the action of a `screen` step must have `sideEffect: "none"` (`launcherActionAllowed`). The shell checks when it draws and again when it is pressed. `run` and `form` go through the dispatcher as the person, with the same confirmation as the action's own row. A `link` of an app that came with Mini opens at once, with its site beside the action; for any other app the launcher shows the whole address and opens it only on a yes.
+- **Reach.** An action or view on a screen must be the package's own, and the action of a `screen` step must have `sideEffect: "none"` (`launcherActionAllowed`). The shell checks when it draws and again when it is pressed. In a `form`, an `id` in `input` is the thing the form is about: it is sent, not shown, and a box the person empties is sent as `""`, `false` or `null`. `run` and `form` go through the dispatcher as the person, with the same confirmation as the action's own row. A `link` of an app that came with Mini opens at once, with its site beside the action; for any other app the launcher shows the whole address and opens it only on a yes.
 
 ### Ink commands (Circle it, labs)
 

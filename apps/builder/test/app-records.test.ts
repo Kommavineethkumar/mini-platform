@@ -7,6 +7,7 @@ import { checkApp } from "../src/core/app/check";
 import { readCatalog } from "../src/core/app/crossApp";
 import { deriveCaps } from "../src/core/app/permissions";
 import { FILE_LIMITS } from "../src/core/app/files";
+import { launcherNote } from "../src/core/app/launch";
 import { readTables, recordNotes, tableProblems, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
 import { sampleOf } from "../src/core/app/smoke";
@@ -284,13 +285,14 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.leads.add.v1", "local"],
       ["com.acme.pipeline.leads.update.v1", "local"],
       ["com.acme.pipeline.leads.remove.v1", "destructive"],
+      ["com.acme.pipeline.launcher.records.v1", "none"],
     ]);
     expect(m.actions[5]?.title).toBe("Add a lead to Pipeline");
     expect(m.actions[5]?.input.required).toEqual(["company"]);
     expect(m.actions[5]?.input.properties.stage.enum).toEqual(["New", "Talking", "Won"]);
     expect(m.entry).toMatchObject({ worker: "worker.js" });
     expect(manifestProblems(m as never)).toEqual([]);
-    expect(surfaceNotes({ html: APP })).toEqual(recordNotes(tablesOf(APP)));
+    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP))]);
     expect(surfaceNotes({ html: APP })[0]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });
 
@@ -408,7 +410,7 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
   it("a change is refused in words, and touches nothing", async () => {
     const mini = shared(), run = worker(mini), before = JSON.stringify([...mini.kv]);
     for (const [name, input] of [["leads.add", { company: "X" }], ["leads.update", { id: "S", company: "X" }], ["leads.remove", { id: "S" }]] as const)
-      await expect(run(name, input)).rejects.toThrow(/^These leads are shared with the workspace\. Change them in Pipeline, or with com\.acme\.pipeline\.leads\.(change|remove)-shared\.v1\.$/);
+      await expect(run(name, input)).rejects.toThrow(/^These leads are shared with the workspace\. Open Pipeline to add or change them\. The Agent does it with com\.acme\.pipeline\.leads\.(change|remove)-shared\.v1\.$/);
     expect(JSON.stringify([...mini.kv])).toBe(before);
   });
 

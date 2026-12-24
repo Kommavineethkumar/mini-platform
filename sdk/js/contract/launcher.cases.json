@@ -19,6 +19,9 @@
       { "id": "open", "title": "Open it", "mode": "open", "view": "main", "arguments": [{ "name": "q", "title": "Search" }] }
     ] } },
     { "name": "no commands", "launcher": {}, "error": null },
+    { "name": "an action for the search", "launcher": { "search": "launch.find.v1" }, "error": null },
+    { "name": "a search that changes something", "launcher": { "search": "launch.add.v1" }, "error": "launcher.search `launch.add.v1` answers a search, so its sideEffect must be none" },
+    { "name": "another app's search", "launcher": { "search": "notes.search.v1", "commands": [{ "id": "Bad id", "title": "", "mode": "x" }] }, "error": "launcher.search names `notes.search.v1`, which is not one of this package's actions" },
     { "name": "bad id", "launcher": { "commands": [{ "id": "Find it", "title": "F", "mode": "open", "view": "main" }] }, "error": "launcher.commands[0].id must be 1 to 40 characters of a-z, 0-9, . - _" },
     { "name": "id twice", "launcher": { "commands": [{ "id": "a", "title": "F", "mode": "open", "view": "main" }, { "id": "a", "title": "G", "mode": "open", "view": "main" }] }, "error": "launcher.commands[1].id: `a` is declared twice" },
     { "name": "empty title", "launcher": { "commands": [{ "id": "a", "title": "  ", "mode": "open", "view": "main" }] }, "error": "launcher.commands[0].title must be one line of 1 to 60 visible characters" },

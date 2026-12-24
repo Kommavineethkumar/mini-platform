@@ -11,7 +11,9 @@
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
+import { hitsFromOwnApp, OWN_WAIT_MS, type OwnSource } from "./appSources";
 import { goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
+import type { LauncherDetail } from "@mini/types/launcher";
 import { titleMatch } from "./rank";
 import { findKindly, hasWords } from "./words";
 
@@ -45,6 +47,8 @@ export interface CrossHit {
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
   facts?: HitFacts;
+  /** What stands beside the row of a record in an app of the person's own (appSources.ts). */
+  detail?: LauncherDetail;
   /** Found but for a slip in what was typed ("budgte"): the words it was found by. Listed only when nothing has the words themselves. */
   close?: string;
   /** A bot that cannot be run now (switched off, paused, or stopped after repeated failures). */
@@ -230,9 +234,9 @@ export interface CrossResult { workspace: string; hits: CrossHit[]; failed: stri
  * Search every installed source for `q` in `context`'s workspace (the host's active one when it is not given). Resolves
  * with what answered and the names of the sources that did not (never rejects). With `kinds` (the Reel lab's stop), only
  * the sources for those kinds are asked; the others are not called at all. `perKind` raises how many of each kind come back,
- * for a search that is only about one place.
+ * for a search that is only about one place. `own`: the apps of the person's own that answer a search (appSources.ts); their rows come last.
  */
-export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, perKind = PER_KIND): Promise<CrossResult> {
+export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, perKind = PER_KIND, own: readonly OwnSource[] = []): Promise<CrossResult> {
   const workspace = context?.workspace ?? "";
   const failed: string[] = [];
   const query = q.trim();
@@ -241,11 +245,11 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   const find = (re: RegExp) => actions.find((a) => re.test(a.id) && a.sideEffect === "none");
   /** A search action by id, only when it is read-only: the palette never runs something that changes things just because a person typed. */
   const read = (id: string) => { const a = byId.get(id); return a?.sideEffect === "none" ? a : undefined; };
-  const ask = async <T>(a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, appId: string) => T): Promise<T | undefined> => {
+  const ask = async <T>(a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, appId: string) => T, wait = SEARCH_SOURCE_TIMEOUT_MS): Promise<T | undefined> => {
     if (a?.sideEffect !== "none") return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), SEARCH_SOURCE_TIMEOUT_MS); });
+      const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), wait); });
       const r = await Promise.race([invoke({ action: a.id, input, ...(context ? { context } : {}) }), deadline]);
       if (r?.status === "ok") return map(r.output, a.appId);
     } catch { /* named below */ }
@@ -272,6 +276,7 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
     call(want("bot", read("agent.bots.list.v1")), { q: query, limit: Math.max(8, perKind) }, hitsFromBots),
     ...moreSources({ query, now: Date.now(), ...(perKind > PER_KIND ? { max: perKind } : {}), read: (kind, id) => want(kind, read(id)), ask }).map(async (found) => (await found).map(here)),
+    ...own.map(async (s) => ((await ask(want("record", s.action), { query }, (out) => hitsFromOwnApp(out, s), OWN_WAIT_MS)) ?? []).map(here)),
   ];
   // Deliver useful rows while the remaining apps work. Preserve source priority even
   // when results arrive out of order. Later replies must not mutate a prior snapshot.

@@ -49,7 +49,11 @@ export interface LauncherCommand {
   default?: boolean;
 }
 
-export interface LauncherBlock { commands?: LauncherCommand[] }
+export interface LauncherBlock {
+  commands?: LauncherCommand[];
+  /** An own action (side effect none) that the search of the launcher asks with `query`; the rows of its list are found there. */
+  search?: string;
+}
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -77,11 +81,16 @@ export function launcherProblem(manifest: unknown): string | null {
   const m: Json = isObj(manifest) ? manifest : {};
   if (m.launcher === undefined || m.launcher === null) return null;
   if (!isObj(m.launcher)) return "launcher must be an object";
-  const commands = m.launcher.commands;
+  const actions = new Map(list(m.actions).filter(isObj).map((a) => [a.id, a]));
+  const { commands, search } = m.launcher;
+  if (search !== undefined && search !== null) {
+    const a = actions.get(search);
+    if (!a) return `launcher.search names \`${String(search)}\`, which is not one of this package's actions`;
+    if (a.sideEffect !== "none") return `launcher.search \`${String(search)}\` answers a search, so its sideEffect must be none`;
+  }
   if (commands === undefined) return null;
   if (!Array.isArray(commands)) return "launcher.commands must be a list";
   if (commands.length > LAUNCHER_COMMANDS_MAX) return `launcher.commands: a package may declare at most ${LAUNCHER_COMMANDS_MAX} commands`;
-  const actions = new Map(list(m.actions).filter(isObj).map((a) => [a.id, a]));
   const views = new Set(list(m.views).filter(isObj).map((v) => v.id));
   const ids = new Set<string>();
   for (const [i, raw] of commands.entries()) {
@@ -142,6 +151,12 @@ function argumentsProblem(at: string, c: Json): string | null {
 export function launcherCommandsOf(manifest: unknown): LauncherCommand[] {
   if (!isObj(manifest) || !isObj(manifest.launcher) || launcherProblem(manifest)) return [];
   return list(manifest.launcher.commands) as LauncherCommand[];
+}
+
+/** The action a manifest gives for the launcher's search, or null. The same rule as for its commands. */
+export function launcherSearchOf(manifest: unknown): string | null {
+  if (!isObj(manifest) || !isObj(manifest.launcher) || typeof manifest.launcher.search !== "string") return null;
+  return launcherProblem(manifest) ? null : manifest.launcher.search;
 }
 
 // ---------------------------------------------------------------- screens

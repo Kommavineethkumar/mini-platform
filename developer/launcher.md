@@ -106,6 +106,27 @@ An action may also have an `icon`, a `key`, `tone: "danger"` and a `section` it 
 - Every action on a screen may name only your own actions and views. Mini checks again when it is pressed.
 - A locked Mini shows no screens of apps.
 
+## Be found by typing
+
+A person who types a customer's name should not have to know which app holds it. Name one of your actions as the search:
+
+```json
+{ "launcher": { "search": "shop.find.v1", "commands": [] } }
+```
+
+Mini asks it with `{ "query": "bo lind" }` as the person types, and it answers a list like the one above. Rows whose first action opens your first view are shown under "In your own apps", with their `detail` beside them. Give the best matches first: at most four are shown. An answer has 1.5 seconds.
+
+Mini asks only apps the person added from a file, which is how an app made in Builder gets there, or is developing. An app from a catalogue or an organisation is not asked.
+
+## Forms
+
+`do: "form"`, and a `run` command that lacks something it needs, draw a form from your action's `input` schema.
+
+- Fields come in the order of an `"x-order": ["name", "email"]` list in the schema. Without it they are sorted by name, because the host does not keep the order of `properties`.
+- `"format": "date"` is a day picker. A list of strings is typed with commas between.
+- A string with a `maxLength` over 200 is a box of several lines.
+- When `input` holds an `id`, the form is about that thing: the id is sent and not shown. A box the person empties is sent as `""` (text), `null` (a number or a list) or `false`, so your action can take the value away.
+
 ## Test it
 
 A screen is a plain object, so test the action like any other and check its shape. `checkLauncherScreen` returns `null`, or a sentence that names the first problem:

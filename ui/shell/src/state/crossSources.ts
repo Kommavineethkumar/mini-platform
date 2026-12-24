@@ -12,7 +12,7 @@ import { dateWords } from "./dateWords";
 import { titleMatch } from "./rank";
 import { findKindly, hasWords } from "./words";
 
-export type MoreKind = "event" | "document" | "notebook" | "capital" | "session" | "routine";
+export type MoreKind = "event" | "document" | "notebook" | "capital" | "session" | "routine" | "record";
 /** At most this many rows of each of these kinds, so the list stays short. */
 export const MORE_PER_KIND = 3;
 
@@ -221,7 +221,7 @@ export function moreSources({ query: q, now, read, ask, max = MORE_PER_KIND }: S
 
 // ---------------------------------------------------------------- just before it opens
 
-const NOUN: Record<MoreKind, string> = { event: "event", document: "PDF", notebook: "page", capital: "item", session: "terminal session", routine: "routine" };
+const NOUN: Record<MoreKind, string> = { event: "event", document: "PDF", notebook: "page", capital: "item", session: "terminal session", routine: "routine", record: "record" };
 export const moreNoun = (kind: string): string | undefined => (Object.hasOwn(NOUN, kind) ? NOUN[kind as MoreKind] : undefined);
 
 /** Does the app still list this hit where it was found? `ask` calls one of its read-only actions, and throws when it does not answer. */
@@ -238,6 +238,8 @@ export async function stillThere(h: CrossHit, ask: (id: string, input: Record<st
     case "capital": return h.params?.taskId ? listed(await ask(QUEUE_LIST, {}), "tasks") : rows(await ask(BACKLOG_LIST, {}), "backlog").some((b) => b.id === h.ref && b.status === "open");
     case "session": return rows(await ask(SESSIONS_LIST, {}), "sessions").some((s) => s.id === h.ref && s.status === "running");
     case "routine": return listed(await ask(ROUTINES_LIST, {}), "routines");
+    // The app of the person's own looks it up as it opens, and says so itself when it is gone.
+    case "record": return true;
     default: return false;
   }
 }
