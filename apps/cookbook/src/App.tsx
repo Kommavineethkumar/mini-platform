@@ -15,6 +15,7 @@ import { useSettled } from "./motion";
 import { makeNote, openNote, useNotes } from "./neighbours";
 import { focusSoon } from "./parts";
 import { PlanDialog } from "./PlanDialog";
+import { useRowStops } from "./rowStops";
 import { SAMPLES } from "./samples";
 import { readSent, type Sent } from "./sent";
 import { counted } from "./sentences";
@@ -66,6 +67,7 @@ export function App() {
   const [toasts, setToasts] = useState<StackToast[]>([]);
   const root = useRef<HTMLDivElement>(null), asked = useRef(0), workspace = useRef(mini.context?.workspace);
   useKeepFocus(root);
+  useRowStops(root);
   /** What another part of Mini asked to open while a dish was being written: it waits for an answer. */
   const [held, setHeld] = useState<{ screen: Screen; tab?: Tab } | null>(null), unsaved = useRef(false);
   const notes = useNotes(), noting = useRef(false);
