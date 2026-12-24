@@ -162,6 +162,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .kind-row .when-said { margin: 0; }
+/* What the person already has then, under the times. With nothing to say it takes no room, and the form's gap is given back. */
+.event-form .same-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin-top: calc(-1 * var(--sp-15)); color: var(--warn-ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.event-form .same-time p { display: flex; gap: var(--sp-15); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.event-form .same-time svg { flex: none; margin-top: var(--sp-05); }
+.event-form .same-time:has(p:empty) { margin-bottom: calc(-1 * var(--sp-15)); }
 /* The unit ("week") stands where the browser would draw its up and down arrows. */
 .event-form .repeat-row input::-webkit-inner-spin-button { appearance: none; margin: 0; }
 /* "For a task on Board: …": the title opens the task, cut when it is long. */
@@ -605,9 +610,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- ask which time suits (whichTime.ts) */
 /* In the event form, under the time: words with one quiet way on. */
-.event-form .ask-times button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.event-form .ask-times button:hover { background: var(--hover); }
-.event-form .ask-times button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.event-form :is(.ask-times, .same-time) button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.event-form :is(.ask-times, .same-time) button:hover { background: var(--hover); }
+.event-form :is(.ask-times, .same-time) button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* Above the schedule: what waits for an answer, a line each. */
 .schedule-app .which-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }

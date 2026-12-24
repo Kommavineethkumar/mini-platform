@@ -76,6 +76,8 @@ export interface EventDialogProps {
   onlyMeNote?: ComponentChildren;
   /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end. */
   finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean) => ComponentChildren) | undefined;
+  /** What the person already has at the chosen time (SameTimeLine.tsx), for an event that is new or was given another time. */
+  alongside?: ((value: ScheduleEvent, pick: (span: Span) => void) => ComponentChildren) | undefined;
   /** "Second clock" (Labs): the chosen time, in words, in another zone. */
   elsewhere?: ((span: Span) => string) | undefined;
   /** "End a little early" (Labs): the new event in `initial` was made shorter by this much. Left out while the lab is off. */
@@ -114,7 +116,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, alongside, elsewhere, early, blank, notesFor, onAskTimes, about }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -397,9 +399,16 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     }
   };
 
+  const pickTime = (span: Span) => {
+    ending.settle();
+    patch({ date: dateInput(span.start), start: timeInput(span.start), end: timeInput(span.end) });
+    realStart.current = timeInput(span.start);
+  };
   // Once someone is on the event: under People while its fields are open, else by the times, so typing a name never moves its own field.
   const finding = finder && !readOnly && value && value.attendees.length > 0
-    ? finder(value, (span) => patch({ date: dateInput(span.start), start: timeInput(span.start), end: timeInput(span.end) }), series && draft.repeat !== "none") : null;
+    ? finder(value, pickTime, series && draft.repeat !== "none") : null;
+  // An event that is only looked at, or whose words change, says nothing: the grid shows what is beside it.
+  const beside = alongside && !readOnly && value && !clockError && draft.repeat === "none" && (mode === "new" || !keepsTimes(draft)) ? alongside(value, pickTime) : null;
 
   const notesId = useId(), timesId = useId(), askId = useId();
   // Show the already-open shared notes as readable text, not an editor. A role change must not present a private draft as shared.
@@ -503,6 +512,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
           {when && value && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
+          {beside}
           {ending.note}
           {onAskTimes && when && draft.visibility === "everyone" && draft.repeat === "none" && (
             <p class="when-said ask-times">Not sure when? <button type="button" onClick={() => onAskTimes(currentDraft.current)}>Ask which time suits</button></p>

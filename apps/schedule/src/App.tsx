@@ -25,6 +25,8 @@ import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
 import { DayTogether } from "./DayTogether";
 import { GoToDate } from "./GoToDate";
+import { SameTimeLine } from "./SameTimeLine";
+import { sameTime } from "./sameTime";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
@@ -1642,6 +1644,9 @@ export function App() {
     <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} shared={busy.shared} sharedMissing={busy.state === "failed"}
       offline={rs.status === "offline"} now={now} hour12={hour12} onPick={onPick} />
   ) : busy.shared.length > 0 ? (value) => (busyOf(busy.shared, value.attendees).length > 0 ? <BusyThen value={value} shared={busy.shared} me={me} now={now} /> : null) : undefined;
+  // What the person already has at the time the form says. "Find a time" says it for everyone on the event, this person included.
+  const alongsideFor = (id: string): EventDialogProps["alongside"] => !eventsRead ? undefined : (value, onPick) => (labs.findTime && value.attendees.length > 0 ? null
+    : <SameTimeLine found={sameTime({ stored, except: id, me, allMine: scope.kind === "personal", span: value, now, declined: (o) => whoOf(o)?.mine?.answer === "no" })} hour12={hour12} onPick={onPick} />);
   const onlyMeNote = busy.state === "off" ? undefined : <BusyChoice busy={busy} />;
 
   // Who is coming, in the dialog of a shared event: read from the event as it is now, not from the copy that is being changed.
@@ -1981,6 +1986,7 @@ export function App() {
           openLinks={openMeetingLinks}
           onlyMeNote={onlyMeNote}
           finder={finderFor(open.id)}
+          alongside={alongsideFor(open.id)}
           early={labs.endEarly ? open.early : undefined}
           about={forTask(open.about)}
           onAskTimes={askTimes(open)}
@@ -2027,6 +2033,7 @@ export function App() {
           talk={toTalkAbout}
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}
+          alongside={alongsideFor(editing.id)}
           notesFor={notesFor(editing, open.day)}
           about={forTask(shared && !editing.private ? undefined : editing.value.about, labs.fitTasks
             ? <TaskBlockMore value={editing.value} tasks={fit.tasks} focusHere={fit.focusHere} now={now} /> : undefined)}
