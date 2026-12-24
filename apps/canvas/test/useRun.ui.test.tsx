@@ -105,7 +105,7 @@ describe("given to a card", () => {
     await drop({ x: 150, y: 150 }, {}, [png()]);
     expect(steers()).toEqual([{ task: "run_1", id: "b.1", text: 'To the board, about "Reader" (reader): Look at the picture given on the board.', picture: { name: "table.png", type: "image/png", data: PNG } }]);
     expect($(".run-note[data-picture] img")?.getAttribute("src")).toBe(`data:image/png;base64,${PNG}`);
-    expect($(".run-note")?.textContent).toBe("table.pngLooks at it at the next step");
+    expect($(".run-note")?.textContent).toBe("table.pngNot seen yet");
     await show(host({ film: film({ state: "working", taken: ["b.1"] }) }));
     expect($(".run-note")?.textContent).toBe("table.pngSeen");
   });

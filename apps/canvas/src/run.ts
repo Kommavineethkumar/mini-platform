@@ -108,7 +108,7 @@ export function heardNotes(notes: readonly Note[], task: string, now: RunNow | u
 }
 /** What a note says at its foot. */
 export const noteFoot = (n: Pick<Note, "state" | "file" | "picture">, paused: boolean, unseen?: "blind" | "bad"): string =>
-  n.state === "taken" ? (n.picture ? (unseen === "blind" ? "It can't look at pictures" : unseen ? "It couldn't open it" : "Seen") : n.file ? "Read" : "Taken") : n.state === "lost" ? "It ended before this" : paused ? "Waits until it goes on" : n.picture ? "Looks at it at the next step" : n.file ? "Reads it at the next step" : "Takes it at the next step";
+  n.state === "taken" ? (n.picture ? (unseen === "blind" ? "It can't look at pictures" : unseen ? "It couldn't open it" : "Seen") : n.file ? "Read" : "Taken") : n.state === "lost" ? "It ended before this" : paused ? "Waits until it goes on" : n.picture ? "Not seen yet" : n.file ? "Reads it at the next step" : "Takes it at the next step";
 
 // ---------------------------------------------------------------- what it keeps, as the person changes it
 

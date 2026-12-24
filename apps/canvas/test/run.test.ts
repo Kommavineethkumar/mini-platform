@@ -49,7 +49,7 @@ describe("who asks, and pictures", () => {
   it("a photo says how it stands", () => {
     const n = (state: "waiting" | "taken" | "lost") => ({ state, picture: "data:," });
     expect([noteFoot(n("waiting"), false), noteFoot(n("waiting"), true), noteFoot(n("taken"), false), noteFoot(n("taken"), false, "blind"), noteFoot(n("taken"), false, "bad"), noteFoot(n("lost"), false)])
-      .toEqual(["Looks at it at the next step", "Waits until it goes on", "Seen", "It can't look at pictures", "It couldn't open it", "It ended before this"]);
+      .toEqual(["Not seen yet", "Waits until it goes on", "Seen", "It can't look at pictures", "It couldn't open it", "It ended before this"]);
   });
 });
 
