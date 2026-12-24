@@ -1649,7 +1649,7 @@ export function App() {
   // "Take notes beside this" (notebook/): the note this PDF's words go to.
   const readingNote = useReadingNote({ path: s.status === "ready" ? s.path : "", title: s.title, page: s.page, web: home.web?.url }, () => {
     const at = selectedPages(scroller.current);
-    return at && model ? { text: (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text, from: at.from } : at;
+    return at && model ? { text: (paragraphsOn() && selectedParagraphs(scroller.current, model)) || at.text, from: at.from, source: citation(s.title, model, at.from, undefined, at.to).label } : at;
   }, popover === "more" && !!passage);
   openNotes.current = readingNote.open;
   useLayoutEffect(() => {
