@@ -79,6 +79,7 @@ describe("menu bar prefs", () => {
   });
 
   it("saves under one core setting and resetMenubar clears everything", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
     const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue(undefined as never);
     const p = pinMenubarAction(addMenubarWidget(EMPTY_MENUBAR, { app: "a", widget: "w" }), { appId: "a", id: "x" });
     await saveMenubar(p);

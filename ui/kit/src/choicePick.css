@@ -1,0 +1,11 @@
+/* A list with a box to type in (choicePick.tsx). The focus stays in the box, so the row the keys or the pointer are on is marked, not focused. */
+.mini-find-in { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); margin-bottom: var(--sp-1); padding: 0 var(--sp-2); border-bottom: var(--bw) solid var(--hair2); color: var(--muted); }
+.mini-find-in input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--ink); font: inherit; }
+.mini-find-rows { max-height: min(calc(300px * var(--text-scale)), 46vh); overflow-y: auto; }
+.mini-find-row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; box-sizing: border-box; min-height: var(--menu-row); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.mini-find-row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-find-row > svg { flex: none; }
+.mini-find-row[data-lit] { background: var(--accent-fill); color: var(--on-accent); }
+.mini-find-row[data-lit] .mini-opt-sub { color: inherit; }
+.mini-find-said { margin: 0; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .mini-find-row[data-lit] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
