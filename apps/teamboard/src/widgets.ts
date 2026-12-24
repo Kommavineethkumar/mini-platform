@@ -93,8 +93,8 @@ function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: 
   const d = dueInfo(t.due, today);
   const tint = tintOf(d?.tone);
   const at = data.board.columns.findIndex((c) => c.id === t.column), column = at === 0 ? "" : data.board.columns[at]?.name ?? t.column;
-  // The board shortens it ("Overdue 3 d", "Due Jan 8"); here it is said as the other widgets do.
-  const due = d?.label.replace(/^(Overdue) (\d+) (\w+)$/, (_all, late: string, n: string, unit: string) => `${late} ${n} ${UNIT[unit] ?? unit}${n === "1" ? "" : "s"}`).replace(/^Due ([A-Z][a-z]{2}) (\d+)$/, "Due $2 $1");
+  // The board says "Due Jan 8"; here the day comes first, as in the other widgets.
+  const due = d?.label.replace(/^Due ([A-Z][a-z]{2}) (\d+)$/, "Due $2 $1");
   const sub = [due, o.who || column].filter(Boolean).join(" · ");
   const action = o.tick ? tick(t, data) : undefined, more = o.tick ? moreFor(t, data, today) : [];
   return {
@@ -103,7 +103,6 @@ function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: 
   };
 }
 
-const UNIT: Record<string, string> = { d: "day", wk: "week", mo: "month" };
 /** "3 open, 1 overdue", or without the number, for the word beside it. */
 const counted = (word: string, overdue: number): string => `${word}${overdue ? `, ${overdue} overdue` : ""}`;
 const byDue = (a: Task, b: Task): number => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.order - b.order;
