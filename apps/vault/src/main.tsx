@@ -51,6 +51,8 @@ interface GeneratedStore {
   secret: string;
   rating: string;
   listeners: Set<() => void>;
+  /** Make another one, hidden: the one on offer now protects a saved login, and a second login must not get it too. */
+  renew?: () => void;
 }
 
 function UseGeneratedButton({ store, onUse }: { store: GeneratedStore; onUse: (secret: string) => void }) {
@@ -196,15 +198,15 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
     return () => clearTimeout(timer);
   }, [visible, secret]);
 
-  function regenerate() {
+  function regenerate(quiet = false) {
     try {
       const next = make();
       setSecret(next);
       publish(next, rating);
       setVisible(false);
-      onSaid("");
+      if (!quiet) onSaid("");
       // Cleared first and said a moment later, so the same words are heard on every press.
-      setTimeout(() => onSaid(`New ${mode === "password" ? "password" : "passphrase"} made. Strength: ${rating}.`), 50);
+      if (!quiet) setTimeout(() => onSaid(`New ${mode === "password" ? "password" : "passphrase"} made. Strength: ${rating}.`), 50);
       if (hadError.current) { hadError.current = false; onMessage(""); }
     } catch {
       setSecret("");
@@ -213,6 +215,9 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
       onMessage("Secure randomness is unavailable in this environment.");
     }
   }
+
+  store.renew = () => regenerate(true);
+  useEffect(() => () => { store.renew = undefined; }, [store]);
 
   function toggle(group: Group) {
     setSelected(current => current.includes(group) ? (current.length === 1 ? current : current.filter(g => g !== group)) : [...current, group]);
@@ -233,7 +238,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
       <span id="vault-gen-hidden" hidden>Hidden. Reveal it to read it, or copy it without showing it.</span>
       <div class="secret-inline-actions">
         <button type="button" class="inline-btn" onClick={() => setVisible(!visible)} aria-label={visible ? "Hide generated secret" : "Reveal generated secret"}>{visible ? "Hide" : "Show"}</button>
-        <button type="button" class="inline-btn" onClick={regenerate} title="Generate again"><Icon name="refresh" size={12} /> Generate again</button>
+        <button type="button" class="inline-btn" onClick={() => regenerate()} title="Generate again"><Icon name="refresh" size={12} /> Generate again</button>
         <IconSwapButton icon="copy" activeIcon="check" label="Copy generated secret" activeLabel="Copied" kind="ghost" disabled={!secret} onClick={() => onCopy(secret)}>Copy</IconSwapButton>
       </div>
     </div>
@@ -455,7 +460,10 @@ export function App() {
     setForm(blankForm()); setFormError(""); setSaving(true);
     try {
       const created = await waitingOn(mini.vault.create(payload));
-      if (payload.kind === "login") notePasswords([{ id: created.id, password: payload.password }]);
+      if (payload.kind === "login") {
+        notePasswords([{ id: created.id, password: payload.password }]);
+        if (payload.password === generatedStore.secret) generatedStore.renew?.();
+      }
       setFormOpen(false); setDetail(null); setMessage("");
       await refresh(created.id);
       setSaid(`${payload.name} saved.`);

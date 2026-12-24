@@ -356,6 +356,28 @@ it("leaves look-alikes out, or adds capitals and a number, when asked", async ()
   expect(shown()).toMatch(/^([A-Z][a-z]+-){6}\d$/);
 });
 
+it("suggests a new password for the next login, never the one a saved login has", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  const save = async (name: string) => {
+    await act(async () => press("New item"));
+    await fill("Name", name); await fill("Site", "https://example.com");
+    await act(async () => press("Suggest password"));
+    await act(async () => press("Save item")); await flush();
+  };
+  // A save that was refused keeps the password on offer: the form still holds it.
+  mock.create.mockRejectedValueOnce(new Error("no"));
+  await save("Bank");
+  const refused = input("Password").value;
+  await act(async () => press("Suggest password"));
+  expect(input("Password").value).toBe(refused);
+  await act(async () => press("Save item")); await flush();
+  await save("Mail");
+  const [, first, second] = mock.create.mock.calls.map(([item]) => item.password as string);
+  expect(first).toHaveLength(20);
+  expect(second).toHaveLength(20);
+  expect(second).not.toBe(first);
+});
+
 it("masks the generated secret again after 15 seconds", async () => {
   vi.useFakeTimers();
   await act(async () => render(<App />, host)); await flush();
