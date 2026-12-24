@@ -4,7 +4,8 @@
 import type { Ref } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, gridStep, useListMotion, useSettle } from "@mini/kit";
-import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, rangeLabel, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
+import { iconFor, kindSaid } from "./about";
+import { addDays, clock, dayKey, rangeLabel, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
 import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
@@ -126,7 +127,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
                           <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time ? `${time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}`} onClick={() => onOpen(o)}>
                             {/* Most events are meetings: only the other kinds spend some of the title's room on their icon. */}
-                            {v.kind !== "meeting" && <Icon name={KIND_ICON[v.kind]} size={11} />}<span class="sr-only">{KIND_LABEL[v.kind]}, </span>
+                            {v.kind !== "meeting" && <Icon name={iconFor(v)} size={11} />}<span class="sr-only">{kindSaid(v)}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>
                             {o.repeating && <><span class="again" aria-hidden="true"><Icon name="sync" size={10} /></span><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
                             {leading && <span class="sr-only">, you lead this one</span>}
