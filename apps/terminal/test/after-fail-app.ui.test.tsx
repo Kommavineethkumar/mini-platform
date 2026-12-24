@@ -356,3 +356,45 @@ it("moves the drawn terminal up only where the line would cover the prompt, and 
   expect(shift()).toBe(0);
   high.mockRestore();
 });
+
+// ---- a chat put the command back after its fix (`open.terminal` with `reply`): sameChat.ts
+const backFrom = async (data: Record<string, unknown> = {}, from = "dev.mini.agent") => { await act(async () => { f.on.get("intent")?.({ intent: "open.terminal", data: { command: "npm test", cwd: "/w", session: "one", reply: { chat: "conv_1" }, ...data }, from }); }); await pause(60); };
+const rightClick = async () => { await act(async () => { root.querySelector(".pane-term:not(.hidden) .xterm")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 40 })); }); await pause(30); };
+const row = (words: string) => by('[role="menuitem"]', words);
+
+it("when the command a chat put back fails again, every way to ask goes to that chat, with how far it is", async () => {
+  await boot({ labsAfterFail: true });
+  await feed(ran("npm test", ERRORS(2), 1));
+  await chord("a");
+  expect((await asked()).data).not.toHaveProperty("chat");
+  f.sent.mockClear();
+  await backFrom();
+  expect(typed()).toBe("npm test"); // at the prompt, not run
+  await feed(ran("npm test", ERRORS(1), 1));
+  await vi.waitFor(() => expect(bar()).not.toBeNull());
+  await press(by(".after-line button", "Tell the Agent it still fails"));
+  const told = { intent: "ask.agent", replyTo: "dev.mini.agent", data: { prompt: "It still fails: 1 of 2 errors left.", chat: "conv_1", attachments: [{ kind: "terminal", title: "npm test", ran: { command: "npm test", cwd: "/w", session: "one" } }] } };
+  expect(await asked()).toMatchObject(told);
+  f.sent.mockClear();
+  await chord("a");
+  expect(await asked()).toMatchObject({ replyTo: "dev.mini.agent", data: { chat: "conv_1" } });
+  f.sent.mockClear();
+  await rightClick();
+  expect(row("Tell the Agent it still fails")).toBeDefined();
+  await press(row("Ask in a new chat"));
+  expect((await asked()).data).toMatchObject({ prompt: "Find out why this failed and fix it.", chat: "new" });
+  expect(f.sent.mock.lastCall?.[0]).not.toHaveProperty("replyTo");
+  await rightClick(); // that chat has it now
+  expect(row("Ask the Agent about it")).toBeDefined();
+  expect(row("Ask in a new chat")).toBeUndefined();
+}, 20_000);
+
+it("says it passed, and tells the chat only on a press", async () => {
+  await boot({ labsAfterFail: true });
+  await backFrom();
+  await feed(ran("npm test"));
+  await vi.waitFor(() => expect(bar()?.textContent).toContain("Fixed: passed after 2 tries"));
+  expect(f.sent).not.toHaveBeenCalled();
+  await press(by(".after-line button", "Tell the Agent it passed"));
+  expect(await asked()).toMatchObject({ replyTo: "dev.mini.agent", data: { prompt: "It passes now.", chat: "conv_1" } });
+}, 20_000);

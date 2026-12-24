@@ -64,6 +64,7 @@ import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, Shell
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
 import type { SharedAsk, SharedInfo, SharedItem } from "./sharedItem";
+import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
@@ -551,7 +552,7 @@ export interface TrustLine {
   /** `null`: no end date (legacy local rules, org lines, and harness lines, which end with the conversation). */
   expiresAt: number | null;
   /** `disconnect`: a guest's connection, which lasts until the person disconnects it (TRUST-HOST.md Part 5). */
-  endsWith?: "task" | "time" | "session" | "disconnect";
+  endsWith?: "task" | "time" | "session" | "disconnect" | "revoke";
   /** `mcp`: a guest's line (its connection, a pane scope, a yes for an MCP session). */
   via?: "mcp";
   /** The MCP session a guest's line was given in, and when Mini first saw it (TRUST-HOST.md Part 5). */
@@ -1055,6 +1056,9 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
+  // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
+  // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
+  | { mini: 1; type: "pages.into"; into: PagesInto | null }
   // A pad on the paired phone (CONTRACT § 5, "A pad on the phone"): app → shell, what the phone shows while this view presents (`null`:
   // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
   | { mini: 1; type: "phone.show"; pad: PhonePad | null }
@@ -1096,10 +1100,17 @@ export type BridgeMessage =
   // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
   // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
   | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
+<<<<<<< HEAD
   // Projects (labs, core setting `labs.projectdesk`): the person picked a project, or none, at the front of the Editor's or Terminal's tabs.
   // Heard only from those two with the lab on, and it only turns the sidebar to a project of the active workspace. The projects themselves
   // reach them as `command labs.projectDesk {workspace, here, projects}` (`@mini/kit` projectDesk.ts), each with that app's own ids only.
   | { mini: 1; type: "project.go"; project: string | null }
+=======
+  // Projects (labs): the Agent asks whether the chat `chat`, in one project, may ask the project named `project`, and with `allow`, sent only
+  // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
+  // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
+  | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+>>>>>>> origin/main
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
@@ -1257,6 +1268,8 @@ export type BridgeMessage =
   // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).
   // `blank`: the page has nothing left on it. The shell offers a Reload, or its error state when blank.
   | { mini: 1; type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
+  // app → shell: the page of an app made in Builder holds changes that Mini has not stored (`on`), or everything is stored again.
+  | { mini: 1; type: "unsaved"; on: boolean }
   // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
   | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
   | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }

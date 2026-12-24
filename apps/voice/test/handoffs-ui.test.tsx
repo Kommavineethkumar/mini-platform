@@ -87,7 +87,8 @@ describe("handing off to a workspace", () => {
     expect(said()).not.toMatch(/Handoffs/);
     expect(net.open).toBe(0);
     await write(must(root.querySelector("textarea")), TEXT); await press("Make a draft");
-    expect(said()).toContain("Voice found no team projects in Board");
+    expect(said()).toContain("To hand them to a team, add a project in Board.");
+    expect(said()).not.toContain("Share to");
   });
 
   it("closes its room with the view, and follows the workspace", async () => {
@@ -106,17 +107,17 @@ describe("a handoff someone shared", () => {
   it("is marked as new on the way in until it was looked at, on this device only", async () => {
     const kim = await teammate(); await kim.share("k1", CONTENT);
     await show(scopeOf("Sam"), false);
-    const tab = () => root.querySelectorAll('[role="tab"]')[1].textContent;
-    expect(tab()).toBe("Team debrief, new handoff");
+    const tab = () => root.querySelectorAll('[role="tab"]')[2].textContent;
+    expect(tab()).toBe("Debrief, new handoff");
     const before = net.rows.size;
     await show(scopeOf("Sam"));
-    expect(tab()).toBe("Team debrief");
+    expect(tab()).toBe("Debrief");
     expect(root.querySelector('.ho-new[aria-label="New"]')).not.toBeNull();
     await press("Friday notes"); await press("All handoffs");
     expect(root.querySelector(".ho-new")).toBeNull();
     expect(net.rows.size).toBe(before);
     await hide(); await show(scopeOf("Sam"), false);
-    expect(tab()).toBe("Team debrief");
+    expect(tab()).toBe("Debrief");
   });
 
   it("is answered by several people, taken by one, and the keyboard stays on the line", async () => {
@@ -197,7 +198,7 @@ describe("a handoff someone shared", () => {
     await write(must(root.querySelector("textarea")), TEXT); await press("Make a draft"); await press("Preview what will be shared"); await press("Share with the workspace");
     net.refuse = "too_large";
     await act(() => net.connect(true)); await settled();
-    expect(said()).toMatch(/“Debrief \d{4}-\d\d-\d\d” could not be shared, so it is a draft again\. Nothing is lost\./);
+    expect(said()).toMatch(/“Debrief [^”]*\d{4}” could not be shared, so it is a draft again\. Nothing is lost\./);
     expect(said()).not.toContain("Shared with everyone");
     expect([...root.querySelectorAll<HTMLTextAreaElement>(".deb-draft .line-grow textarea")].map((t) => t.value)).toEqual(["We finished the export pipeline.", "Who owns the rota?", "Priya will write the runbook"]);
     expect(must(root.querySelector<HTMLInputElement>('input[aria-label^="Who “Priya"]')).value).toBe("Priya");

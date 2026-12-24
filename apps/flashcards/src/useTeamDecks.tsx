@@ -6,9 +6,10 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { call } from "./api";
 import { grouped } from "./days";
 import type { DeckRow } from "./decks";
-import { type Question, ROUND, ROUND_MS, roundProblem, roundRoom, type RoundValue, questionEntry } from "./round";
-import { cardEntry, cleanWho, deckProblem, deckRoom, HEAD, type Head, indexProblem, INDEX_ROOM, listEntry, type Listed, type Live, liveEntry, type Outgoing, TEAM_CARDS_MAX, type TeamCard } from "./team";
+import { LATE_MS, type Question, ROUND, ROUND_MS, roundProblem, roundRoom, type RoundValue, questionEntry } from "./round";
+import { cardEntry, cleanWho, deckProblem, deckRoom, HEAD, type Head, indexProblem, INDEX_ROOM, listEntry, type Listed, type Live, liveEntry, type Outgoing, planEntry, TEAM_CARDS_MAX, type TeamCard } from "./team";
 import { useTeam, useTeamRoom } from "./teamRoom";
+import { wayProblem, waysRoom, type WayValue } from "./ways";
 
 /** Decks followed at a time, the one on screen first. The others catch up when they are opened. */
 const FOLLOW_MAX = 12;
@@ -31,6 +32,8 @@ export interface Standing {
 }
 export interface TeamDecks {
   key: string; place: string;
+  /** The person here: "" when it is not known. */
+  me: string; who: string;
   /** False for someone who may only look here. */
   mayWrite: boolean;
   /** Shared here, and not among the person's own decks. */
@@ -45,6 +48,10 @@ export interface TeamDecks {
   deckOf: (id: string) => DeckRow | undefined;
   /** Live rounds that are on here. */
   rounds: (Live & { id: string })[];
+  /** Live rounds that have a time, the next one first. Some may be past: whoever draws them knows what time it is. */
+  plans: (Live & { id: string })[];
+  /** Sets, changes or, with null, takes back the time of a round. Answers with the time it had. */
+  planRound: (id: string, name: string, at: number | null) => Promise<number | null>;
   /** Starts a round of a shared deck, in place of one that was there. */
   startRound: (deck: DeckRow, cards: Question[]) => Promise<void>;
   /** Takes a round off the list. `clear`: its tag, when nobody needs what is in its room any more. */
@@ -93,15 +100,22 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
   const mayWrite = !!me && (index ? !rs.readOnly : team.capabilities.canWrite);
   const here = decks.filter((d) => d.team?.place === key), mine = new Set(here.map((d) => d.team?.id));
   /** Takes a deck off the list. One that stays there by mistake is taken off by whoever finds that it is gone. */
-  const unlist = async (id: string) => { for (const e of [listEntry(id), liveEntry(id)]) if (index?.get(e)) await index.remove(e).catch(() => {}); };
+  const unlist = async (id: string) => { for (const e of [listEntry(id), liveEntry(id), planEntry(id)]) if (index?.get(e)) await index.remove(e).catch(() => {}); };
   const listed = rs.entries.filter((e): e is typeof e & { value: Listed } => e.id.startsWith("d:"));
   return {
-    key, place, mayWrite,
+    key, place, me: me ?? "", who, mayWrite,
     others: listed.flatMap((e) => (mine.has(e.id.slice(2)) ? [] : [{ id: e.id.slice(2), ...e.value }])).sort((a, b) => a.name.localeCompare(b.name)),
     ready: !!index && index.scope.key === key && rs.status === "live", unread: unopened || rs.status === "offline",
     of: (d) => (d.team?.place === key ? standing[d.id] : undefined),
     deckOf: (id) => here.find((d) => d.team?.id === id),
     rounds: rs.entries.filter((e): e is typeof e & { value: Live } => e.id.startsWith("r:") && Date.now() - (e.value as Live).at < ROUND_MS).map((e) => ({ id: e.id.slice(2), ...e.value })),
+    plans: rs.entries.filter((e): e is typeof e & { value: Live } => e.id.startsWith("t:")).map((e) => ({ id: e.id.slice(2), ...e.value, name: index?.get(listEntry(e.id.slice(2)))?.value.name ?? e.value.name })).sort((a, b) => a.at - b.at),
+    planRound: async (id, name, at) => {
+      if (index?.status !== "live") throw new Error(`${place} cannot be reached right now. Try again in a moment.`);
+      const was = (index.get(planEntry(id))?.value as Live | undefined)?.at ?? null;
+      await (at === null ? index.remove(planEntry(id)) : index.update(planEntry(id), { name: index.get(listEntry(id))?.value.name ?? name, from: me ?? "", who, at }));
+      return was;
+    },
     startRound: async (deck, cards) => {
       const id = deck.team?.id, tag = cards[0]?.tag;
       if (!id || !tag || !index) return;
@@ -112,6 +126,9 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
         await room.batch([...cards.map((q, n) => ({ op: "set" as const, id: questionEntry(n), value: q })), { op: "set", id: ROUND, value: { tag, ...by, cards: cards.length, n: -1, shown: false, over: false } }]);
       }, roundRoom(id), roundProblem);
       await index.update(liveEntry(id), { ...by, at: Date.now() });
+      // The round that was planned for about now is this one.
+      const plan = index.get(planEntry(id))?.value as Live | undefined;
+      if (plan && plan.at - Date.now() < LATE_MS) await index.remove(planEntry(id)).catch(() => {});
     },
     endRound: async (id, clear) => {
       if (index?.get(liveEntry(id))) await index.remove(liveEntry(id)).catch(() => {});
@@ -142,6 +159,7 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
         await call("flashcards.team.unlink.v1", { deck: deck.id });
         await unlist(id);
         await room.batch(room.entries().map((e) => ({ op: "del", id: e.id }))).catch(() => {});
+        await withRoom<void, WayValue>(id, key, place, (r) => r.batch(r.entries().map((e) => ({ op: "del", id: e.id }))), waysRoom(id), wayProblem).catch(() => {});
       }).finally(() => stopping.delete(id));
     },
     following: [...here].sort((a, b) => Number(b.id === onScreen) - Number(a.id === onScreen)).slice(0, FOLLOW_MAX).map((deck) => ({ deck, place: key, me: me ?? "", who, index, onStanding, onGone })),
@@ -175,7 +193,7 @@ export function Follow({ deck, place, me, who, index, onStanding, onGone }: Foll
     if (had.current.room !== room) had.current = { room, seqs: new Map() };
     // By their ids, which is as they were added (worker.ts).
     const { seqs } = had.current, cards = room.entries().filter(isCard).sort((a, b) => (a.id < b.id ? -1 : 1)), fresh = cards.filter((e) => !e.pending && seqs.get(e.id) !== e.seq);
-    const ids = cards.map((e) => e.id.slice(2)), part = (i: number) => fresh.slice(i, i + PART).map((e) => ({ id: e.id.slice(2), front: e.value.front, back: e.value.back }));
+    const ids = cards.map((e) => e.id.slice(2)), part = (i: number) => fresh.slice(i, i + PART).map((e) => ({ id: e.id.slice(2), front: e.value.front, back: e.value.back, ...(e.by === me ? { mine: true } : {}) }));
     const write = !room.readOnly;
     let out: Outgoing | undefined;
     for (let i = 0; !out; i += PART) {

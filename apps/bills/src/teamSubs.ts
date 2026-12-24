@@ -134,6 +134,10 @@ export const looksAfter = (sub: Sub, me: Me): boolean => sub.owner.id === me.id 
 /** It waits for me: I look after it, and it has to be decided about or cancelled. */
 export const needsMe = (row: Row, me: Me): boolean => row.sub.owner.id === me.id && (row.where === "decide" || row.where === "cancel");
 
+/** What waits for me, for the morning reminder: the id a bill of my own has too, and the last day for it. */
+export const waiting = (entries: readonly Entry[], me: string, today: string): { id: string; by: string }[] =>
+  rowsOf(entries, today).filter((r) => needsMe(r, { id: me, name: "", manages: false })).map((r) => ({ id: r.key.slice(2), by: r.by }));
+
 export interface Told { name: string; amount: number; currency: string; varies: boolean; every: number; unit: Unit; next: string; last: boolean; cancelDays: number | null; about: string }
 /** What was typed, as it is kept. A plan stays while it is still about the same renewal. */
 export function tell(was: Pick<Sub, "owner"> & Partial<Sub>, t: Told, today: string): Sub {
