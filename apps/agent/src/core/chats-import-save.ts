@@ -3,7 +3,7 @@
 import { usedSince, type BroughtFrom } from "./brought";
 import { IMPORT_BYTES_MAX, asConversation, type FoundChat, type ReadChat } from "./chats-import";
 import { MAX_INDEX, updateKv, type AgentStore } from "./store";
-import type { Conversation, ConversationSummary, KvStore } from "./types";
+import type { Conversation, KvStore } from "./types";
 
 export const IMPORTS_KEY = "chats-import:v1";
 /** Room left in the chat list for new chats: it holds 500, and a full one drops its oldest. */
@@ -88,18 +88,22 @@ export async function saveChats(store: AgentStore, kv: KvStore, chats: AsyncIter
 
 export interface TakenBack { gone: number; /** Used since, so they stay. */ stayed: number }
 
-/** Takes back an import: its chats go, except those the person has used or changed since. `remove` deletes one chat with everything kept for it. */
-export async function takeBack(store: AgentStore, kv: KvStore, importId: string, remove: (id: string) => Promise<unknown>, tell?: (done: number) => void): Promise<TakenBack> {
+/**
+ * Takes back an import: its chats go, except those the person has used or changed since. `remove` deletes one chat with
+ * everything kept for it: `open`, the chat on screen, goes that way, and all of them where storage cannot take many at once.
+ */
+export async function takeBack(store: AgentStore, kv: KvStore, importId: string, o: { remove: (id: string) => Promise<unknown>; open?: string; tell?: (done: number) => void }): Promise<TakenBack> {
   const found = bookOf(await kv.get<unknown>(IMPORTS_KEY)).imports.find((i) => i.id === importId), out: TakenBack = { gone: 0, stayed: 0 };
   if (!found) return out;
-  const listed = new Set((await store.listConversations()).map((c: ConversationSummary) => c.id));
-  for (const id of Object.values(found.chats)) {
-    if (!listed.has(id)) continue;
+  const listed = new Set((await store.listConversations()).map((c) => c.id)), ids = Object.values(found.chats).filter((id) => listed.has(id));
+  const many = await store.removeUntouched(ids.filter((id) => id !== o.open), (c) => !usedSince(c), o.tell);
+  if (many) { out.gone = many.gone.length; out.stayed = many.stayed.length; }
+  for (const id of many ? ids.filter((x) => x === o.open) : ids) {
     const c = await store.getConversation(id);
     if (!c) continue;
-    if (usedSince(c)) out.stayed++;
-    else { await remove(id); out.gone++; }
-    tell?.(out.gone + out.stayed);
+    if (usedSince(c) || (await store.getDraft(id))) out.stayed++;
+    else { await o.remove(id); out.gone++; }
+    o.tell?.(out.gone + out.stayed);
   }
   // What stays is the person's own now: it keeps its place in the note only so the same chat is not brought in twice.
   await updateKv<Book>(kv, IMPORTS_KEY, (v) => ({ imports: bookOf(v).imports.map((i) => (i.id === importId ? { ...i, at: 0 } : i)) }));

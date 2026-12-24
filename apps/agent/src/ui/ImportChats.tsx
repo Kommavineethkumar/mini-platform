@@ -27,10 +27,13 @@ const placeOf = (c: Controller): string => JSON.stringify([c.mini.context?.accou
 /** Takes an import back and says how it went. */
 async function undoImport(c: Controller, id: string, tell?: (done: number) => void): Promise<string> {
   const place = placeOf(c);
-  const r = await takeBack(c.store, c.store.kv, id, (chat) => {
-    if (placeOf(c) !== place) throw new Error("Another workspace is open now, so the rest of the chats stayed. Go back to it to take them back.");
-    return c.remove(chat, { forgetMemory: false });
-  }, tell);
+  const r = await takeBack(c.store, c.store.kv, id, {
+    remove: (chat) => {
+      if (placeOf(c) !== place) throw new Error("Another workspace is open now, so the rest of the chats stayed. Go back to it to take them back.");
+      return c.remove(chat, { forgetMemory: false });
+    },
+    ...(c.state.conv ? { open: c.state.conv.id } : {}), ...(tell ? { tell } : {}),
+  });
   c.set({ convs: await c.store.listConversations() });
   if (!r.gone && !r.stayed) return "Those chats are gone already.";
   const stayed = r.stayed ? `${chatsWord(r.stayed)} you have used since ${r.stayed === 1 ? "stays" : "stay"}.` : "";
@@ -148,12 +151,12 @@ export function ImportChatsDialog({ c, onClose }: { c: Controller; onClose: () =
           {fresh.length > 0 && <Pick chats={fresh} picked={picked} onPick={setPicked} />}
           {over && <p class="ag-imp-over" role="alert">{over}</p>}
           <ul class="ag-imp-notes">
+            {fresh.length > 0 && <li>Like every chat, each one is deleted 30 days after you last used it, or when you chose in Settings, Privacy. Today counts as used.</li>}
             {known > 0 && fresh.length > 0 && <li>{`${chatsWord(known)} ${known === 1 ? "is" : "are"} here already.`}</li>}
             {fresh.length > 0 && <li>What was said comes along. Pictures, files, voice, steps of tools and other versions of a message do not.</li>}
             {found.shortened > 0 && <li>{`${chatsWord(found.shortened)} ${found.shortened === 1 ? "is" : "are"} very long, so only the newer part comes along.`}</li>}
             {found.empty > 0 && <li>{`${chatsWord(found.empty)} with nothing said ${found.empty === 1 ? "is" : "are"} left out.`}</li>}
             {found.tooBig + found.unreadable > 0 && <li>{`${chatsWord(found.tooBig + found.unreadable)} could not be read and ${found.tooBig + found.unreadable === 1 ? "is" : "are"} left out.`}</li>}
-            {fresh.length > 0 && <li>Mini treats them like your other chats: each is deleted some time after you last used it, 30 days unless you chose another time in Settings, Privacy. That time starts today.</li>}
           </ul>
         </>}
         {!files.length && !work && here?.last && <p class="muted ag-imp-last">{`Last import: ${chatsWord(here.last.count)} from ${fromWords(here.last.from)}, ${dayOf(here.last.at)}. `}<LinkButton size="inline" onClick={() => void back()}>Take them back</LinkButton></p>}

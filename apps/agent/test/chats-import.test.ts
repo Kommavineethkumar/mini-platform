@@ -31,9 +31,10 @@ class HostKv extends MemoryKv {
     expect(ops.length).toBeLessThanOrEqual(500);
     expect(new TextEncoder().encode(JSON.stringify(ops)).length).toBeLessThan(4 * 1024 * 1024);
     for (const o of ops) if (JSON.stringify(this.data.get(o.key)) !== JSON.stringify(o.expected)) return false;
-    for (const o of ops) if (o.value !== undefined) await this.set(o.key, o.value);
+    for (const o of ops) if (o.value !== undefined) await this.set(o.key, o.value); else if (o.expected !== undefined) await this.delete(o.key);
     return true;
   }
+  async getMany(keys: readonly string[]): Promise<unknown[]> { return Promise.all(keys.map((k) => this.get(k))); }
 }
 const fresh = () => { const kv = new HostKv(); return { kv, store: new AgentStore(kv) }; };
 const bring = async (kv: MemoryKv, store: AgentStore, blob: Blob, now = NOW) => {
@@ -172,13 +173,27 @@ describe("keeping them", () => {
     const goa = (await store.listConversations()).find((c) => c.title === "Goa");
     await store.updateConversation(goa?.id ?? "", { pinned: true });
     expect((await chatsHere(store, kv)).last).toMatchObject({ id: r.id, count: 2 });
-    expect(await takeBack(store, kv, r.id, (id) => store.deleteConversation(id))).toEqual({ gone: 1, stayed: 1 });
+    expect(await takeBack(store, kv, r.id, { remove: (id) => store.deleteConversation(id) })).toEqual({ gone: 1, stayed: 1 });
     expect((await store.listConversations()).map((c) => c.title)).toEqual(["Goa"]);
     const here = await chatsHere(store, kv);
     expect(here.last).toBeUndefined();
     expect(here.keys.size).toBe(1);
     // The one that was taken back can come in again.
     expect((await bring(kv, store, file(some))).count).toBe(1);
+  });
+  it("takes many back in a few writes, keeps one with words not sent yet, and lets nothing write one back", async () => {
+    const { kv, store } = fresh();
+    const many = Array.from({ length: 70 }, (_, i) => gpt(`m${i}`, `M ${i}`, [said("user", "अ".repeat(9000))]));
+    const r = await bring(kv, store, file(many));
+    const [one, two] = await store.listConversations();
+    await store.setDraft(one?.id ?? "", "and then");
+    const old = await store.getConversation(two?.id ?? "") as Conversation;
+    const removed: string[] = [];
+    expect(await takeBack(store, kv, r.id, { open: two?.id ?? "", remove: async (id) => { removed.push(id); await store.deleteConversation(id); } })).toEqual({ gone: 69, stayed: 1 });
+    expect(removed).toEqual([two?.id]);
+    expect((await store.listConversations()).map((c) => c.id)).toEqual([one?.id]);
+    await expect(store.saveConversation({ ...old, title: "Back" })).rejects.toThrow();
+    expect([...kv.data.keys()].filter((k) => k.startsWith("conv:"))).toHaveLength(1);
   });
   it("counts a message sent in it, a new name or a pin as used", () => {
     const c = asConversation(read(some[0]), "conv_u", NOW);

@@ -5,7 +5,7 @@
 .ag-imp-pick > .inp { width: 100%; }
 .ag-imp-all, .ag-imp-month { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .ag-imp-all { padding: 0 var(--sp-25); }
-.ag-imp-list { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-1) 0; }
+.ag-imp-list { max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-1) 0; }
 .ag-imp-list > p { padding: var(--sp-2) var(--sp-25); }
 .ag-imp-month { padding: var(--sp-05) var(--sp-1) var(--sp-05) var(--sp-25); min-height: 30px; }
 .ag-imp-open { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 26px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); }

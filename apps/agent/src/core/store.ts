@@ -1705,6 +1705,51 @@ export class AgentStore {
     throw new Error("The chat list kept changing. Try again.");
   }
 
+  /**
+   * Delete chats that nobody has touched since they were saved (`untouched`), many in one write. Only for a chat with no
+   * runs, so its record is all there is of it; one with an unsent message counts as touched. The rest are left and named in
+   * `stayed`. Undefined where storage cannot do it, and the caller deletes them one by one.
+   */
+  async removeUntouched(ids: readonly string[], untouched: (c: Conversation) => boolean, tell?: (done: number) => void): Promise<{ gone: string[]; stayed: string[] } | undefined> {
+    const { getMany, compareExchangeMany } = this.kv;
+    if (!getMany || !compareExchangeMany) return undefined;
+    const out = { gone: [] as string[], stayed: [] as string[] };
+    for (let at = 0; at < ids.length;) {
+      let took = 0;
+      for (let tries = 0; ; tries++) {
+        if (tries >= 20) throw new Error("The chat list kept changing. Try again.");
+        const some = ids.slice(at, at + 30), n = some.length;
+        const [list, ...rest] = await getMany.call(this.kv, [K.convIndex, ...some.map(K.conv), ...some.flatMap((id) => [K.draft(id), K.outbox(id), K.failedSend(id)])]);
+        const ops: { key: string; expected: unknown; value: unknown }[] = [], gone: string[] = [], stayed: string[] = [];
+        // One write takes 4 MB with what it expects to find: large chats go a few at a time.
+        let bytes = JSON.stringify(list ?? null).length * 6;
+        took = 0;
+        for (const [i, id] of some.entries()) {
+          const raw = rest[i], chat = bareRecord(raw), unsent = rest.slice(n + i * 3, n + i * 3 + 3).some((v) => (Array.isArray(v) ? v.length : !!v));
+          const size = raw ? JSON.stringify(raw).length * 3 : 0;
+          if (took && bytes + size > 3_500_000) break;
+          took++;
+          if (!chat) continue;
+          if (unsent || chat.lastRunId || !untouched(chat)) { stayed.push(id); continue; }
+          bytes += size;
+          gone.push(id);
+          ops.push({ key: K.conv(id), expected: raw, value: undefined }, { key: tombstoneKey(id), expected: undefined, value: { at: this.now() } });
+        }
+        if (gone.length) {
+          const left = new Set(gone), now = Array.isArray(list) ? (list as ConversationSummary[]) : [];
+          ops.push({ key: K.convIndex, expected: list, value: now.filter((c) => !left.has(c.id)) });
+          if (!(await compareExchangeMany.call(this.kv, ops))) continue;
+        }
+        out.gone.push(...gone);
+        out.stayed.push(...stayed);
+        break;
+      }
+      at += took;
+      tell?.(at);
+    }
+    return out;
+  }
+
   /** `swapOrSet` on this store's storage. */
   private swap(key: string, expected: unknown, next: unknown): Promise<boolean> {
     return swapOrSet(this.kv, key, expected, next);
