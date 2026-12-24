@@ -1,3 +1,4 @@
+import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { checkWidgetData } from "@mini/sdk";
@@ -91,7 +92,7 @@ describe("terminal manifest and worker", () => {
   });
   it("asks only for host.pty, storage.kv for its own tabs/profiles/snippets, shell.views for the Ask-agent hand-off, shell.sidebar for its sessions, and to read (never write) the workspace folder for its scripts", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.pty", "storage.kv", "shell.views", "host.fs", "shell.sidebar"]);
-    expect(manifest.capabilities.find((c) => c.id === "host.fs")).toMatchObject({ mode: "r", roots: ["${workspace}"] });
+    expect(manifest.capabilities.find((c) => c.id === "host.fs")).toMatchObject({ mode: "r", roots: [WORKSPACE] });
     expect(manifest.requires).toEqual(["host.pty"]);
   });
 
