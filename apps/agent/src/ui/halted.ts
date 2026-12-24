@@ -87,6 +87,8 @@ function reasonWords(run: Run): [why: string, lead: string] | undefined {
       ? [`Stopped at the token budget (${run.budget.toLocaleString("en-US")} tokens).`, `Reached the token budget (${run.budget.toLocaleString("en-US")} tokens).`]
       : ["Stopped at the token budget.", "Reached the token budget."];
     case "cost_budget": case "max_cost": return ["Stopped at the cost budget.", "Reached the cost budget."];
+    case "spend_limit": return ["Stopped at the spending limit you set on its board.", "Reached the spending limit you set on its board."];
+    case "stop_point": return ["Ended at your stop point.", "You ended it at your stop point."];
     case "max_tokens": return ["Stopped at the goal's token limit.", "Reached the goal's token limit."];
     case "max_minutes": return ["Stopped at the goal's time limit.", "Reached the goal's time limit."];
     case "max_continuations": return ["Stopped at the goal's limit on carrying on by itself.", "Reached the goal's limit on carrying on by itself."];
