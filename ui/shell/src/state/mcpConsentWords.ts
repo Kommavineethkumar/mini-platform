@@ -49,7 +49,7 @@ export function reachText(sandbox: boolean | undefined, places: readonly string[
 }
 
 /** A tool's name as a person reads it: `create_issue` is "Create issue". */
-export function toolTitle(t: { name: string; title?: string }): string {
+export function toolTitle(t: { name: string; title?: string | undefined }): string {
   if (t.title && t.title !== t.name) return t.title;
   const s = t.name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._-]+/g, " ").trim().toLowerCase();
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -64,25 +64,25 @@ export function mcpChange(r: Pick<ApprovalRequest, "kind" | "capability" | "deta
   if (r.kind !== "capability" || r.capability !== "mcp") return undefined;
   const d = r.detail && typeof r.detail === "object" && !Array.isArray(r.detail) ? (r.detail as Record<string, unknown>) : undefined;
   const server = str(d?.server);
-  if (!d || d.op !== "tools" || !server || !Array.isArray(d.tools)) return undefined;
+  if (d?.op !== "tools" || !server || !Array.isArray(d.tools)) return undefined;
   const list = (v: unknown): string => (Array.isArray(v) ? v.filter((x) => typeof x === "string").join(", ") : "");
   const tools = d.tools.flatMap((raw): McpChangedTool[] => {
     if (!raw || typeof raw !== "object") return [];
     const t = raw as Record<string, unknown>;
     const id = str(t.name);
     if (!id) return [];
-    const name = toolTitle({ name: id, ...(str(t.title) ? { title: str(t.title)! } : {}) });
+    const name = toolTitle({ name: id, title: str(t.title) });
     const says = str(t.description) ?? "It says nothing about itself";
     const was = t.was && typeof t.was === "object" ? (t.was as Record<string, unknown>) : undefined;
     if (!was) return [{ title: name, isNew: true, lines: [`It says: ${says}`] }];
     const lines: string[] = [];
-    const before = str(was.title) ? toolTitle({ name: id, title: str(was.title)! }) : undefined;
+    const before = str(was.title) ? toolTitle({ name: id, title: str(was.title) }) : undefined;
     if (before && before !== name) lines.push(`Its name was: ${before}`);
     const said = str(was.description) ?? "It said nothing about itself";
     if ((str(was.description) ?? "") !== (str(t.description) ?? "")) lines.push(`Before: ${said}`, `Now: ${says}`);
     else lines.push(`It says: ${says}`);
     if (list(was.inputs) !== list(t.inputs)) lines.push(`Asked for: ${list(was.inputs) || "nothing"}`, `Now asks for: ${list(t.inputs) || "nothing"}`);
-    else if (lines.length === 1 && lines[0]!.startsWith("It says")) lines.push("How it describes what it takes is different");
+    else if (lines.length === 1 && lines[0]?.startsWith("It says")) lines.push("How it describes what it takes is different");
     return [{ title: name, isNew: false, lines }];
   });
   return tools.length ? { server, tools } : undefined;

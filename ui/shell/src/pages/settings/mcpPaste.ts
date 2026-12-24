@@ -108,7 +108,7 @@ function fromAddCommand(words: string[], taken: readonly string[], sandbox: bool
   const env: Record<string, string> = {}, headers: Record<string, string> = {}, rest: string[] = [];
   let i = 0;
   for (; i < words.length; i++) {
-    const w = words[i]!;
+    const w = words[i] ?? "";
     const [flag = w, glued] = w.startsWith("--") && w.includes("=") ? [w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)] : [w, undefined];
     const next = () => glued ?? words[++i] ?? "";
     if (w === "--") { rest.push(...words.slice(i + 1)); break; }
@@ -116,7 +116,7 @@ function fromAddCommand(words: string[], taken: readonly string[], sandbox: bool
     else if (/^(?:-H|--header)$/.test(flag)) { const p = next(); const at = p.indexOf(":"); if (at > 0) headers[p.slice(0, at).trim()] = p.slice(at + 1).trim(); }
     else if (/^(?:-t|--transport|-s|--scope|--url)$/.test(flag)) { const v = next(); if (flag === "--url") rest.push(v); }
     // After the name and the command, everything is the command's own.
-    else if (rest.length >= 2 && !/^https?:/.test(rest[1]!)) { rest.push(...words.slice(i)); break; }
+    else if (rest.length >= 2 && !/^https?:/.test(rest[1] ?? "")) { rest.push(...words.slice(i)); break; }
     else if (!w.startsWith("-")) rest.push(w);
   }
   const [name = "", first = "", ...args] = rest;
@@ -143,7 +143,7 @@ export function readPaste(input: string, taken: readonly string[], sandbox: bool
   if (words.length === 1 && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:\/\S*)?$/i.test(t) && !/\.(?:js|mjs|cjs|ts|py|rb|sh|exe)$/i.test(t)) return fromEntry({ url: `https://${t}` }, "", taken, sandbox);
   if (words.some((w) => /^(?:&&|\|\|?|;|>|<)$/.test(w)) || /^(?:cd|export|sudo)$/.test(words[0] ?? "")) return { ok: false, problem: "Paste one command, without anything that joins it to another." };
   const env: Record<string, string> = {};
-  while (words[0] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) { const w = words.shift()!; env[w.slice(0, w.indexOf("="))] = w.slice(w.indexOf("=") + 1); }
+  while (words[0] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) { const w = words.shift() ?? ""; env[w.slice(0, w.indexOf("="))] = w.slice(w.indexOf("=") + 1); }
   return fromEntry({ command: words[0] ?? "", args: words.slice(1), env }, "", taken, sandbox);
 }
 
