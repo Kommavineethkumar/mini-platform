@@ -6,7 +6,9 @@ import { Banner, Button, EmptyPanel, Locked, Select, Toggle, textPx } from "@min
 import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";
 import { dnd, dndEnds, dndNow, overview, refreshOverview, setAppAlerts, setDnd, setDndUntil, setTrigger, wireProactive } from "../../state/proactive";
 import { describeTrigger, dndChoices, dndEndText, droppedLine, type DndChoiceId } from "../../state/proactiveModel";
-import { activityLabel } from "./topbarAlertsModel";
+import { AppIcon } from "../common/ui";
+import { apps } from "../../state/store";
+import { activityLabel, triggerLine } from "./topbarAlertsModel";
 
 type DndPick = DndChoiceId | "off" | "now";
 
@@ -54,20 +56,26 @@ export function TopbarAlerts() {
     <SettingGroup id="topbar-alerts" data-testid="topbar-alerts" title="Alerts in the top bar" sub="Short alerts from apps that asked when you added them. Each goes away by itself.">
       <DndSetting />
       {o && !o.policyAllowed && (
-        <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-3)", fontSize: textPx(12.5) }}><Locked text="Your organization has turned alerts from apps off" /></div>
+        <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-3)", fontSize: textPx(12.5) }}><Locked text="Your organisation has turned alerts from apps off" /></div>
       )}
       {o && o.apps.length === 0 && <EmptyPanel size="compact" icon={null} title="No app asks to show alerts yet." />}
       {!!o?.apps.length && <MoreOptions name="topbar-alert-apps" summary={`More options · top-bar alerts from each app (${o.apps.length})`} open={changed}>
       {o?.apps.map((a) => {
         const held = droppedLine(a.dropped);
         return (
-          <div key={a.appId} data-app={a.appId} style={{ borderTop: "1px solid var(--hair)" }}>
-            <Setting title={a.name}
-              sub={a.muted ? "Muted. Nothing from this app shows in the top bar." : !a.consent ? "Not allowed. You did not allow alerts when you added it." : a.live ? `${a.live} showing now` : "Allowed"}
-              control={<Toggle label={`Alerts from ${a.name}`} on={!a.muted} disabled={!a.consent || !o.policyAllowed} onChange={(v) => void setAppAlerts(a.appId, { muted: !v })} />} />
+          <div key={a.appId} data-app={a.appId} class="ntf-alert-app">
+            <div class="set-row set-app-row">
+              <AppIcon appId={a.appId} name={a.name} category={apps.value.find((x) => x.id === a.appId)?.manifest.category} size={28} />
+              <div class="tx">
+                <div class="ti">{a.name}</div>
+                <div class="su">{a.muted ? "Muted. Nothing from this app shows in the top bar." : !a.consent ? "Not allowed. You did not allow alerts when you added it." : a.live ? `${a.live} showing now` : "Allowed"}</div>
+              </div>
+              <Toggle label={`Alerts from ${a.name}`} on={!a.muted} disabled={!a.consent || !o.policyAllowed} onChange={(v) => void setAppAlerts(a.appId, { muted: !v })} />
+            </div>
+            <div class="ntf-alert-kinds">
             {a.activities.map((x) => x.triggers.map((t) => (
               <Setting key={t.key} title={activityLabel(x)}
-                sub={`${describeTrigger(t)}${x.priority === "urgent" || x.priority === "high" ? ` · ${x.priority}` : ""}`}
+                sub={<span title={describeTrigger(t)}>{triggerLine(t.minIntervalSec, x.priority)}</span>}
                 control={<Toggle label={`${activityLabel(x)}: ${t.id}`} on={!t.off} disabled={a.muted || !a.consent || !o.policyAllowed} onChange={(v) => void setTrigger(a.appId, t.key, v)} />} />
             )))}
             {a.activities.some((x) => x.priority === "urgent") && (
@@ -75,6 +83,7 @@ export function TopbarAlerts() {
                 sub={a.urgent.builtIn ? "Mini's own app: urgent alerts are allowed, and they come through Do Not Disturb." : "Urgent alerts come through Do Not Disturb. Without this they show as high priority."}
                 control={a.urgent.builtIn ? <Locked text="Built in" /> : <Toggle label={`Urgent alerts from ${a.name}`} on={a.urgent.allowed} disabled={a.muted || !a.consent} onChange={(v) => void setAppAlerts(a.appId, { urgent: v })} />} />
             )}
+            </div>
             {held && <div class="muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) 0 0" }}>Held back since Mini started: {held}.</div>}
           </div>
         );

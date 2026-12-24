@@ -3,9 +3,10 @@
 // page. "Map it in Canvas" opens the same tree beside the PDF as a mind map. The rules are in model.ts, the storage in useStudy.
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd } from "@mini/kit";
+import { Button, Icon, Kbd, RollingNumber, useListMotion } from "@mini/kit";
 import { HUES, STUDY_LIMITS, depthOf, mapOrder, moveUnder, removeExcerpt, restoreExcerpt, setHue, setNote, siblingAbove, type Excerpt, type Hue, type MapCard } from "./model";
 import type { StudyApi } from "./useStudy";
+import { useKeepFocus } from "../keepFocus";
 
 const HUE_NAME: Record<Hue, string> = { amber: "Amber", green: "Green", blue: "Blue", violet: "Violet", rose: "Rose" };
 /** How long typing waits before the note is kept. */
@@ -27,7 +28,17 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
     el?.scrollIntoView?.({ block: "nearest" });
   }, [api.focus]);
 
+  // A card that is removed, hung under another or moved out is drawn anew: the keyboard goes to the card now focused.
+  const panelRef = useRef<HTMLElement>(null);
+  useKeepFocus(panelRef, () => {
+    const id = api.focus;
+    ((id && listRef.current?.querySelector<HTMLElement>(`[data-excerpt="${id}"]`)) || panelRef.current?.querySelector<HTMLElement>('[aria-label="Close study"]'))?.focus();
+  });
+
   const order = mapOrder(api.map);
+  // Cards slide to where a change puts them: one removed or put back, one hung under another, the one that is open for words.
+  // A new excerpt has its own arrival, from the page's side (.study-card[data-fresh]), so it is not a row of the list yet.
+  useListMotion(listRef, order.map((e) => e.id), { layout: `${api.focus ?? ""}/${order.map((e) => e.parent ?? "").join()}` });
   const step = (id: string, by: number) => {
     const at = order.findIndex((e) => e.id === id), next = order[at + by];
     if (!next) return;
@@ -81,7 +92,7 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
   };
 
   return (
-    <aside class="side study" aria-label="Study" data-mini-region="study" data-mini-region-label="Study panel"
+    <aside ref={panelRef} class="side study" aria-label="Study" data-mini-region="study" data-mini-region-label="Study panel"
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
         e.preventDefault();
@@ -90,7 +101,7 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
       }}>
       <div class="side-head">
         <h2 class="study-title">Study</h2>
-        <span class="study-count" aria-live="polite">{count ? `${count} ${count === 1 ? "excerpt" : "excerpts"}` : ""}</span>
+        <span class="study-count" aria-live="polite">{count ? <><RollingNumber value={count} />{count === 1 ? " excerpt" : " excerpts"}</> : ""}</span>
         <button type="button" class="tool plain" aria-label="Close study" title="Close study (Esc)" onClick={onClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body study-body" ref={listRef}>
@@ -106,8 +117,8 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
             {api.map.map((b) => (
               <li key={`${b.page}:${b.title}`} class="study-branch">
                 {b.title
-                  ? <button type="button" class="study-chapter" disabled={!b.page} onClick={() => b.page && onGoChapter(b.page)} title={b.page ? `Go to page ${b.page}` : undefined}>{b.title}</button>
-                  : api.map.length > 1 ? <span class="study-chapter quiet">Before the first chapter</span> : null}
+                  ? <button type="button" class="study-chapter" data-flip-key={`chapter/${b.page}:${b.title}`} disabled={!b.page} onClick={() => b.page && onGoChapter(b.page)} title={b.page ? `Go to page ${b.page}` : undefined}>{b.title}</button>
+                  : api.map.length > 1 ? <span class="study-chapter quiet" data-flip-key="chapter/none">Before the first chapter</span> : null}
                 <ul class="study-kids">{b.cards.map(card)}</ul>
               </li>
             ))}
@@ -115,7 +126,7 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
         )}
       </div>
       {gone && (
-        <output class="study-undo">
+        <output class="study-undo mini-settle-sm">
           <span>Card removed</span>
           <button type="button" class="study-undo-btn" onClick={undo}>Undo</button>
         </output>
@@ -155,7 +166,7 @@ function StudyCard(p: {
   const nextHue = HUES[(HUES.indexOf(e.hue) + 1) % HUES.length] ?? "amber";
 
   return (
-    <article class="study-card" data-excerpt={e.id} data-hue={e.hue} data-focused={p.focused ? "" : undefined} data-fresh={p.fresh ? "" : undefined}
+    <article class="study-card" data-flip-key={p.fresh ? undefined : e.id} data-excerpt={e.id} data-hue={e.hue} data-focused={p.focused ? "" : undefined} data-fresh={p.fresh ? "" : undefined}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: each card is one stop in the list; Enter goes to its passage, the arrows to the next card
       tabIndex={0} aria-label={`Excerpt from page ${e.page}`}
       onFocus={(ev) => { if (ev.target === ev.currentTarget) p.onFocus(); }}

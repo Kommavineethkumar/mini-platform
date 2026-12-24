@@ -12,19 +12,23 @@ pub const MAX_TEXT: usize = 2000;
 pub struct Ring<T> {
     items: VecDeque<(u64, T)>,
     seq: u64,
+    cap: usize,
 }
 
 impl<T: Clone> Default for Ring<T> {
     fn default() -> Self {
-        Ring { items: VecDeque::new(), seq: 0 }
+        Ring { items: VecDeque::new(), seq: 0, cap: RING }
     }
 }
 
 impl<T: Clone> Ring<T> {
+    pub fn with_capacity(cap: usize) -> Self {
+        Ring { items: VecDeque::new(), seq: 0, cap }
+    }
     pub fn push(&mut self, item: T) -> u64 {
         self.seq += 1;
         self.items.push_back((self.seq, item));
-        while self.items.len() > RING {
+        while self.items.len() > self.cap {
             self.items.pop_front();
         }
         self.seq
@@ -34,6 +38,10 @@ impl<T: Clone> Ring<T> {
     }
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+    /// The sequence number of the newest entry ever added (0: none yet).
+    pub fn head(&self) -> u64 {
+        self.seq
     }
     /// Entries after `since` (oldest first, at most `limit`) that pass `keep`; without `since`, the newest `limit`.
     /// Also the cursor for next time: the last entry returned when the limit cut the list short, else the head.
@@ -51,6 +59,9 @@ impl<T: Clone> Ring<T> {
                 (out, self.seq)
             }
         }
+    }
+    pub fn clear(&mut self) {
+        self.items.clear();
     }
 }
 
@@ -75,8 +86,8 @@ pub struct NetEntry {
     pub failed: bool,
 }
 
-fn clip(s: &str, n: usize) -> String {
-    if s.chars().count() <= n {
+pub fn clip(s: &str, n: usize) -> String {
+    if s.len() <= n || s.chars().count() <= n {
         s.to_string()
     } else {
         s.chars().take(n).collect()

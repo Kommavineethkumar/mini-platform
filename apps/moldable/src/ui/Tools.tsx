@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Empty, MenuItem, Toggle } from "@mini/kit";
+import { Empty, MenuItem, Toggle, useListMotion } from "@mini/kit";
 import type { Tool } from "../core/session";
 import { TOOL_TEMPLATES } from "../core/samples";
 import type { SurfaceProps } from "../services";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { MenuButton } from "./MenuButton";
 import { useNav } from "./nav";
+import { Panel } from "./Panel";
 import { dropDraft, ToolEditor } from "./ToolEditor";
 import "./surfaces.css";
 
@@ -32,6 +33,9 @@ export function Tools(p: SurfaceProps) {
   }, [session]);
 
   const tool = tools.find((t) => t.id === selectedId) ?? tools[0];
+  // A view that is made or deleted joins or leaves the list; one that got an error line under it makes room.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, tools.map((t) => t.id), { layout: tools.map((t) => (!t.enabled && t.error ? 1 : 0)).join("") });
   const create = async (base: string, title: string, source: string, changes?: Tool["changes"]) => {
     const id = uniqueId(base, session.listTools().map((t) => t.id));
     await session.saveTool({ id, title, source, enabled: true, ...(changes ? { changes } : {}) });
@@ -60,9 +64,9 @@ export function Tools(p: SurfaceProps) {
         {tools.length === 0
           ? <Empty icon="puzzle" title="No views yet. Start from a template." sub="A view is a custom tab for a kind of object." action={newView} />
           : newView}
-        <ul>
+        <ul ref={list}>
           {tools.map((t) => (
-            <li key={t.id}>
+            <li key={t.id} data-flip-key={t.id}>
               <div class="sf-tool-row">
                 <Toggle on={t.enabled} label={`${t.title} is on`} onChange={(on) => void session.setToolEnabled(t.id, on)} />
                 <button type="button" class="sf-tool-title" aria-current={t.id === tool?.id ? "true" : undefined} onClick={() => setSelectedId(t.id)}
@@ -74,12 +78,12 @@ export function Tools(p: SurfaceProps) {
           ))}
         </ul>
       </aside>
-      <main class="sf-main">
+      <Panel id={tool?.id}>
         {tool && (
           <ToolEditor key={tool.id} tool={tool} session={session} inspect={p.inspect} talk={p.labs?.moldTalk === true}
             onDuplicate={() => void create(`${tool.id}-copy`, `${tool.title} copy`, tool.source, tool.changes)} onDelete={() => setDeleting(true)} />
         )}
-      </main>
+      </Panel>
       {deleting && tool && <ConfirmDialog title="Delete this view?" message={`"${tool.title}" will no longer appear as a tab.`} confirm="Delete view" onConfirm={() => remove(tool)} onCancel={() => setDeleting(false)} />}
     </div>
   );

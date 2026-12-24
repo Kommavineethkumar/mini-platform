@@ -1,6 +1,6 @@
 // Models (V2): providers (keys go to the host's vault), routing per task type.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, Select, Table, Toggle } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Icon, Pill, Select, Table, Toggle } from "@mini/kit";
 import { api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
 import { contexts, modelsTick } from "../../state";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -16,8 +16,12 @@ import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, protocolOf, type RuntimePreset } from "./harnessLogic";
 import { Choice, ChoiceGroup, MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { SettingsNone } from "./SettingsNone";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
+
+/** The host marks its default provider with `true`; an older one names the default model. `true` alone drew an empty cell. */
+const defaultText = (d: unknown): string | undefined => (d === true ? "Yes" : typeof d === "string" && d ? d : undefined);
 
 export function Models(props: PageProps) {
   const providers = useLoad(() => api.providers(), []);
@@ -86,20 +90,20 @@ export function Models(props: PageProps) {
         <Setting id="add-provider" title="Add provider" sub="Connect a model so the agent can think."
           help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
           control={<Button icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
-        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
+        <div class="set-list">
           {labPremended.value && connectFix && <ErrorState title="No model is connected" error={connectFix.message} safe="Apps that do not need a model keep working." fix={connectFix} />}
           {providers.error && !providers.data ? <ErrorState error={providers.error} cause={providers.cause} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
             : providers.loading && !providers.data ? <Loading rows={3} />
             : (
               <Table<ModelProvider> rows={providers.data ?? []}
-                empty={<Empty icon="cpu" title="No model connected" sub="Add a provider so the agent can think. You can use several and route tasks between them." />}
+                empty={<SettingsNone icon="cpu" title="No model connected" sub="Use one provider, or several and choose which does what below." />}
                 columns={[
                   { key: "p", title: "Provider", render: (p) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b> },
                   { key: "s", title: "Sign-in", render: (p) => p.kind === "ollama" ? <span>Local <span class="muted">{p.baseUrl?.replace(/^https?:\/\//, "")}</span></span>
                     : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill></span>
                     : <span>{p.baseUrl?.replace(/^https?:\/\//, "") ?? "No key"} {p.kind === "openai_compatible" ? <Pill>No key</Pill> : <Pill kind="warn">Key missing</Pill>}</span> },
                   { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{p.models.join(", ")}</span> },
-                  { key: "d", title: "Default", render: (p) => p.default ?? <span class="muted">None</span> },
+                  { key: "d", title: "Default", render: (p) => defaultText(p.default) ?? <span class="muted">None</span> },
                   { key: "x", title: "", align: "right", width: 90, render: (p) => <Button size="sm" kind="ghost" onClick={() => { rm.setError(undefined); setRemoving(p); }}>Remove</Button> },
                 ]} />
             )}

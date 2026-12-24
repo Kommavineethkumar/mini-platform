@@ -49,7 +49,7 @@ impl HostEnv for HostEnvImpl {
     }
 
     fn workspace_folder(&self, context: &Context) -> Option<PathBuf> {
-        if !context.workspace.starts_with("local:") {
+        if !mini_contract::is_personal_workspace_id(&context.workspace) {
             // A team workspace's folder is this computer's own (D104), and only while the person is in that workspace.
             let account = context.account.as_deref()?;
             let accounts = self.state.cached_accounts().ok()?;

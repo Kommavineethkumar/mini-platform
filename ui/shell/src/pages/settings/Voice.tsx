@@ -189,17 +189,17 @@ export function VoiceSettings(props: PageProps) {
   if (!installed) {
     return (
       <>
-        <SectionHead title="Voice" sub="Talk to Mini and hear it answer" />
+        <SectionHead title="Voice" sub="Talk to Mini and hear it answer." />
         <SettingGroup>
           <Setting id="voice-install" title="Voice is not installed" sub="Install it from the Library to talk to Mini." control={<Button kind="primary" onClick={() => props.navigate("library", { tab: "apps", sub: "" })}>Open Library</Button>} />
         </SettingGroup>
       </>
     );
   }
-  if (load.loading && !load.data) return <><SectionHead title="Voice" sub="Talk to Mini and hear it answer" /><Loading rows={3} /></>;
+  if (load.loading && !load.data) return <><SectionHead title="Voice" sub="Talk to Mini and hear it answer." /><Loading rows={3} /></>;
   return (
     <>
-      <SectionHead title="Voice" sub="Talk to Mini and hear it answer" />
+      <SectionHead title="Voice" sub="Talk to Mini and hear it answer." />
       <SettingGroup title="Listening">
         <Setting id="voice-shortcut" title="Talk shortcut" sub="Hold to talk, let go to send." help="A quick press keeps listening. It works wherever Mini has the keyboard; on the desktop it works from other apps too."
           control={<ShortcutField value={prefs.shortcut} onSave={saveShortcut} onReset={() => save({ shortcut: DEFAULT_SHORTCUT })} />} />
