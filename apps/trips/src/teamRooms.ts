@@ -211,7 +211,7 @@ export class TeamTrips {
   /** A change that waited for a connection and was then refused. It is said once, and let go. */
   private lost(r: Room, rows = r.unsent().map((w) => w.id), by?: string): void {
     if (!rows.length) return;
-    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? v?.name; return typeof says === "string" ? `“${says}”` : "the trip"; });
+    const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? (/^[gw]\./.test(id) ? null : v?.name); return typeof says === "string" ? `“${says}”` : "the trip"; });
     this.deps.tell(`Your change to ${[...new Set(names)].slice(0, 3).join(", ")} was not kept, because ${by ? this.teammate(r, by) : "a teammate"} changed the trip first. Look at it again.`);
     if (r.unsent().length) void r.discardUnsent();
   }
