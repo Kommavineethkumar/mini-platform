@@ -4792,9 +4792,10 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   1.0.0 is new. Mini is trying it out for 18 more hours and keeps the version before it ready, in case it fails to start."
 - Behind a Labs switch, off: "Roll back a new version" (core `labs.librollback`, appended at the end of LABS, with its signal,
   labs.ui test and Settings search words). It adds Roll back to that note, with a confirmation; on yes the shell calls
-  `api.started(app, false, "you chose Roll back in the Library")`, the only request that rolls back, and says "<app> is back on
-  <version>." or, with the failure tone, that nothing was changed. Off because the host has no rollback request of the
-  person's own: this one is recorded in the update history, the update error and the activity log as a failed start.
+  `api.rollBackApp(app)` (`POST /apps/{id}/rollback`, the person's own request) and says "<app> is back on <version>.", or why
+  the host refused. The update history and the activity log say the person rolled it back, no update error is kept, and
+  `auto-safe` does not put that version in again. On a host without the request it says that rolling back needs a newer Mini;
+  it never reports the version as failing to start. (Until 2026-12-24 it did, through `api.started` with ok false.)
 - Built, LIB-13 (frame/sidebar/Widgets.tsx, `pausedByAppOff` in state/widgetsModel.ts): a sidebar widget whose app is off
   keeps its tile, its subtitle reads "Paused", the body says "<widget> is paused while <app> is off.", and the existing status
   line keeps Turn on. A widget that is gone (not just off) is not called paused.
