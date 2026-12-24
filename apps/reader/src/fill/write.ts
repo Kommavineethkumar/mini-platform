@@ -8,7 +8,7 @@ import {
   pushGraphicsState, rectangle, setCharacterSpacing, setDashPattern, setFillingRgbColor, setFontAndSize, setLineCap, setLineJoin, LineJoinStyle, setLineWidth, setStrokingRgbColor,
   setTextMatrix, showText, stroke, type PDFFont, type PDFImage, type PDFObject, type PDFPage,
 } from "pdf-lib";
-import { DROP, LINE, PAD, STROKES, STROKE_WIDTH, alongTurn, fit, type Measure } from "./layout";
+import { DROP, LINE, PAD, STROKES, STROKE_WIDTH, alongTurn, fitWords, type Measure } from "./layout";
 import { labelOf, letters, type Field, type FieldValue, type Item, type MarkShape, type TabOrder, type Turn, type Widget, type WordsItem } from "./model";
 
 /** Lines of words drawn as a picture. In points: its `width`, `up` and `down` from the first line's foot, and `edge`, the room left of the words. */
@@ -46,6 +46,7 @@ async function load(bytes: Uint8Array): Promise<PDFDocument> {
   }
 }
 const dictOf = (doc: PDFDocument, o: PDFObject | undefined): PDFDict | undefined => { const v = o && doc.context.lookup(o); return v instanceof PDFDict ? v : undefined; };
+const numbers = (o: PDFObject | undefined): number[] => (o instanceof PDFArray ? o.asArray().map((n) => (n instanceof PDFNumber ? n.asNumber() : 0)) : []);
 const nameText = (o: PDFObject | undefined): string => (o instanceof PDFName ? o.decodeText() : "");
 /** An entry of a field, which its parents may hold for it. */
 function inherited(doc: PDFDocument, dict: PDFDict, key: string): PDFObject | undefined {
@@ -133,11 +134,8 @@ function frame(w: Writer, dict: PDFDict, bw: number, width: number, height: numb
   const mk = dictOf(w.doc, dict.get(N("MK"))), ops: Ops = [];
   const color = (key: string, of: (r: number, g: number, b: number) => PDFOperator): PDFOperator | null => {
     const a = mk?.lookup(N(key));
-    const c = a instanceof PDFArray ? a.asArray().map((n) => (n instanceof PDFNumber ? n.asNumber() : 0)) : [];
-    if (c.length === 1) return of(c[0]!, c[0]!, c[0]!);
-    if (c.length === 3) return of(c[0]!, c[1]!, c[2]!);
-    if (c.length === 4) { const k = 1 - c[3]!; return of((1 - c[0]!) * k, (1 - c[1]!) * k, (1 - c[2]!) * k); }
-    return null;
+    const c = numbers(a), [x = 0, y = 0, z = 0, k = 0] = c;
+    return c.length === 1 ? of(x, x, x) : c.length === 3 ? of(x, y, z) : c.length === 4 ? of((1 - x) * (1 - k), (1 - y) * (1 - k), (1 - z) * (1 - k)) : null;
   };
   const ground = color("BG", setFillingRgbColor), edge = color("BC", setStrokingRgbColor);
   if (ground) ops.push(ground, rectangle(0, 0, width, height), fill());
@@ -202,7 +200,7 @@ async function valueLook(w: Writer, f: Field, wd: Widget, v: FieldValue, width: 
   }
   const text = f.kind === "select" ? labelOf(f, String(v)) : String(v);
   if (f.comb) return comb(w, f, wd, text, width, height);
-  const at = fit(text, { w: width, h: height, border: wd.border, want: wd.size, multi: f.multi }, w.measure);
+  const at = fitWords(text, { w: width, h: height, border: wd.border, want: wd.size, multi: f.multi }, w.measure);
   return words(w, wd, at.lines, at.size, f.multi ? height - wd.border - PAD - (LINE / 2 + DROP) * at.size : height / 2 - DROP * at.size, width);
 }
 
@@ -276,7 +274,7 @@ async function writeField(w: Writer, f: Field, v: FieldValue, find: (wd: Widget)
       const text = (s: string) => PDFHexString.fromText(s);
       if (f.kind === "list") {
         const list = Array.isArray(v) ? v : [v];
-        owner.set(N("V"), list.length === 1 ? text(list[0]!) : doc.context.obj(list.map(text)));
+        owner.set(N("V"), list.length === 1 ? text(list.join()) : doc.context.obj(list.map(text)));
         const at = f.options.flatMap((o, i) => (list.includes(o.value) ? [i] : []));
         owner.set(N("I"), doc.context.obj(at));
       } else { owner.set(N("V"), text(String(v))); owner.delete(N("I")); }
@@ -291,8 +289,6 @@ async function writeField(w: Writer, f: Field, v: FieldValue, find: (wd: Widget)
 }
 
 // ---- "so nobody changes it" -----------------------------------------------------------------------------------------------------------
-
-const numbers = (o: PDFObject | undefined): number[] => (o instanceof PDFArray ? o.asArray().map((n) => (n instanceof PDFNumber ? n.asNumber() : 0)) : []);
 
 /** Draws every box as it looks into its page and takes the fields out. A box to sign in stays, empty, for the person. */
 function flatten(doc: PDFDocument) {
@@ -312,15 +308,15 @@ function flatten(doc: PDFDocument) {
       if (!(ref instanceof PDFRef) || !(look instanceof PDFStream)) continue;
       const rect = numbers(dict.lookup(N("Rect"))), bbox = numbers(look.dict.lookup(N("BBox"))), m = numbers(look.dict.lookup(N("Matrix")));
       if (rect.length !== 4 || bbox.length !== 4) continue;
-      const [a, b, c, d, e, f] = (m.length === 6 ? m : [1, 0, 0, 1, 0, 0]) as [number, number, number, number, number, number];
-      const corners = [[0, 1], [2, 1], [2, 3], [0, 3]].map(([i, j]) => { const x = bbox[i!]!, y = bbox[j!]!; return [a * x + c * y + e, b * x + d * y + f] as const; });
+      const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = m, [p0 = 0, q0 = 0, p1 = 0, q1 = 0] = bbox, [r0 = 0, s0 = 0, r1 = 0, s1 = 0] = rect;
+      const corners = ([[p0, q0], [p1, q0], [p1, q1], [p0, q1]] as const).map(([x, y]) => [a * x + c * y + e, b * x + d * y + f] as const);
       const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0;
       if (!bw || !bh) continue;
-      const sx = Math.abs(rect[2]! - rect[0]!) / bw, sy = Math.abs(rect[3]! - rect[1]!) / bh;
+      const sx = Math.abs(r1 - r0) / bw, sy = Math.abs(s1 - s0) / bh;
       look.dict.set(N("Type"), N("XObject"));
       look.dict.set(N("Subtype"), N("Form"));
       const name = page.node.newXObject("Filled", ref);
-      page.pushOperators(pushGraphicsState(), concatTransformationMatrix(sx, 0, 0, sy, Math.min(rect[0]!, rect[2]!) - x0 * sx, Math.min(rect[1]!, rect[3]!) - y0 * sy), drawObject(name), popGraphicsState());
+      page.pushOperators(pushGraphicsState(), concatTransformationMatrix(sx, 0, 0, sy, Math.min(r0, r1) - x0 * sx, Math.min(s0, s1) - y0 * sy), drawObject(name), popGraphicsState());
     }
     for (const at of gone.reverse()) list?.remove(at);
   }

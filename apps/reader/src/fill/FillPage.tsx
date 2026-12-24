@@ -7,7 +7,7 @@ import { Icon } from "@mini/kit";
 import type { Rotation } from "../core";
 import type { PdfDocument, PdfPage } from "../pdf";
 import type { PageBox } from "../view/layout";
-import { LINE, PAD, STROKES, STROKE_WIDTH, fit, moved, perPoint, toPage, toScreen, turnedBy, widgetPlace, type PageMap } from "./layout";
+import { LINE, PAD, STROKES, STROKE_WIDTH, fitWords, moved, perPoint, toPage, toScreen, turnedBy, widgetPlace, type PageMap } from "./layout";
 import { canFill, cleanTyped, ITEM_SIZE, todayWords, withinMax, type Field, type FieldValue, type Item, type MarkShape, type Turn, type Widget } from "./model";
 import { FACE, footOnScreen, measureOnScreen, MONO, monoOnScreen } from "./picture";
 import type { FillStore, Tool } from "./store";
@@ -172,7 +172,7 @@ function Answer({ f, w, v, k, at, locked, shared, type, set }: AnswerProps) {
     );
   }
   const shown = f.kind === "select" ? f.options.find((o) => o.value === text)?.label ?? text : text;
-  const to = fit(shown || " ", { w: at.w / k, h: at.h / k, border: w.border, want: w.size, multi: f.multi }, measureOnScreen), side = px((w.border + PAD) * k);
+  const to = fitWords(shown || " ", { w: at.w / k, h: at.h / k, border: w.border, want: w.size, multi: f.multi }, measureOnScreen), side = px((w.border + PAD) * k);
   const font = { fontFamily: FACE, fontSize: px(to.size * k), color: w.color, textAlign: align };
   if (f.kind === "select" && !f.editable) {
     return (

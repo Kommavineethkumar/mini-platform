@@ -87,7 +87,7 @@ export function FillPanel({ store, narrow, pageLabel, onField, onItem, onTool, o
 }
 
 const ICONS: Partial<Record<Tool, IconName>> = { tick: "check", cross: "x", date: "cal" };
-const ToolIcon = ({ id }: { id: Tool }) => (ICONS[id] ? <Icon name={ICONS[id]!} size={13} /> : <span class="fill-t" aria-hidden="true">T</span>);
+const ToolIcon = ({ id }: { id: Tool }) => (ICONS[id] ? <Icon name={ICONS[id] ?? ""} size={13} /> : <span class="fill-t" aria-hidden="true">T</span>);
 
 /** The box the person is in: its name, and what the form says about it. */
 function Now({ store, narrow }: { store: FillStore; narrow: boolean }) {

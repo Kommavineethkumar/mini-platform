@@ -54,8 +54,8 @@ export function SaveDialog({ facts, save, onField, onOpenCopy, onClear, onClose 
         </div>}
         {why && <p class="labs-problem" role="alert"><Icon name="warn" size={14} />{why}</p>}
         <ul class="fill-notes">
-          {needed.length > 0 && <Note warn><b>{needed.length === 1 ? "A needed answer is empty" : `${needed.length} needed answers are empty`}:</b> {listOf(needed)}. <LinkButton size="inline" onClick={() => onField(needed[0]!)}>Go to {needed.length === 1 ? "it" : "the first"}</LinkButton></Note>}
-          {tooLong.length > 0 && <Note warn><b>Too long for {tooLong.length === 1 ? "its box" : "their boxes"}:</b> {listOf(tooLong)}. The end will not show on paper. <LinkButton size="inline" onClick={() => onField(tooLong[0]!)}>Go to {tooLong.length === 1 ? "it" : "the first"}</LinkButton></Note>}
+          {needed.length > 0 && <Note warn><b>{needed.length === 1 ? "A needed answer is empty" : `${needed.length} needed answers are empty`}:</b> {listOf(needed)}. <LinkButton size="inline" onClick={() => needed.slice(0, 1).forEach(onField)}>Go to {needed.length === 1 ? "it" : "the first"}</LinkButton></Note>}
+          {tooLong.length > 0 && <Note warn><b>Too long for {tooLong.length === 1 ? "its box" : "their boxes"}:</b> {listOf(tooLong)}. The end will not show on paper. <LinkButton size="inline" onClick={() => tooLong.slice(0, 1).forEach(onField)}>Go to {tooLong.length === 1 ? "it" : "the first"}</LinkButton></Note>}
           {facts.sign && <Note>The place to sign is left empty for you.</Note>}
           {facts.signed && <Note warn>This PDF is signed already. That signature will not count on the copy, because the copy is changed.</Note>}
           {facts.adobe && <Note>The form also holds a version that only Adobe apps read. The copy leaves it out, so every app shows your answers.</Note>}

@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import * as pdfjsModule from "../vendor/pdfjs/pdf.min.mjs";
 import type { PdfDocument } from "../src/pdf";
-import { alongTurn, fit, LINE, moved, perPoint, toPage, toScreen, widgetPlace, wrap, type PageMap } from "../src/fill/layout";
+import { alongTurn, fitWords, LINE, moved, perPoint, toPage, toScreen, widgetPlace, wrap, type PageMap } from "../src/fill/layout";
 import {
   cleanTyped, fieldsOf, filledName, hintOf, holdsWork, inTabOrder, mergeDrafts, newDraft, nextEmpty, progressLine, progressOf, readDraft, spokenName, tabStops, todayWords, withinMax, wordsBeside,
   type Field, type FieldValue, type Item, type Turn,
@@ -36,9 +36,9 @@ const write = async (bytes: Uint8Array, answers: Record<string, FieldValue> = {}
 /** Every piece of text pdf.js draws on a page, with where it starts, its size and how it is turned, in the page's own points. */
 const texts = async (bytes: Uint8Array, page = 1) => {
   const doc = await open(bytes), p = await doc.getPage(page);
-  return (await p.getTextContent()).items.filter((i) => i.str?.trim()).map((i) => { const t = must(i.transform); return { text: must(i.str), x: t[4]!, y: t[5]!, size: Math.hypot(t[0]!, t[1]!), turn: Math.round((Math.atan2(t[1]!, t[0]!) * 180) / Math.PI) }; });
+  return (await p.getTextContent()).items.filter((i) => i.str?.trim()).map((i) => { const [a = 0, b = 0, , , x = 0, y = 0] = must(i.transform); return { text: must(i.str), x, y, size: Math.hypot(a, b), turn: Math.round((Math.atan2(b, a) * 180) / Math.PI) }; });
 };
-const boxesOf = async (bytes: Uint8Array, page = 1) => (await (await (await open(bytes)).getPage(page)).getAnnotations()) as unknown as Record<string, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+const boxesOf = async (bytes: Uint8Array, page = 1) => (await (await (await open(bytes)).getPage(page)).getAnnotations()) as unknown as (Record<string, unknown> & { fieldName: string })[];
 const mapOf = async (bytes: Uint8Array, page = 1, scale = 1, rotation = 0) => { const p = await (await open(bytes)).getPage(page); return p.getViewport({ scale, rotation: (p.rotate + rotation) % 360 }) as unknown as PageMap; };
 
 describe("reading a form", () => {
@@ -132,9 +132,9 @@ describe("what is typed", () => {
   });
   it("makes letters smaller until they fit, wraps long words, and says when they still do not", () => {
     const half = (t: string) => t.length * 0.5, box = { w: 104, h: 20, border: 0, want: 0, multi: false };
-    expect(fit("short", box, half)).toMatchObject({ size: 12, fits: true });
-    expect(fit("x".repeat(40), box, half)).toMatchObject({ size: 5, fits: true });
-    expect(fit("x".repeat(80), box, half)).toMatchObject({ size: 4, fits: false });
+    expect(fitWords("short", box, half)).toMatchObject({ size: 12, fits: true });
+    expect(fitWords("x".repeat(40), box, half)).toMatchObject({ size: 5, fits: true });
+    expect(fitWords("x".repeat(80), box, half)).toMatchObject({ size: 4, fits: false });
     expect(wrap("one two three", 4, half)).toEqual(["one two", "three"]);
     expect(wrap("abcdefghij\n\nk", 2, half)).toEqual(["abcd", "efgh", "ij", "", "k"]);
   });
@@ -234,15 +234,15 @@ describe("words, ticks and dates put on a page", () => {
       const bytes = await odd(file), map = await mapOf(bytes, 1, 1.7, person), press = { x: 90, y: 140 }, p = toPage(map, press.x, press.y), turn = (((file + person) % 360) as Turn);
       const { out } = await write(bytes, {}, [{ id: "w", kind: "words", page: 1, ...p, turn, size: 14, text: "Anna Berg\n2 May" }, { id: "t", kind: "tick", page: 1, ...p, turn, size: 20 }]);
       const got = await texts(out), after = await mapOf(out, 1, 1.7, person);
-      const on = got.map((t) => ({ ...t, at: toScreen(after, t.x, t.y) }));
+      const on = got.map((t) => ({ ...t, at: toScreen(after, t.x, t.y) })), name = must(on[0]), date = must(on[1]);
       expect(on.map((t) => t.text)).toEqual(["Anna Berg", "2 May"]);
-      expect(on[0]!.at.x).toBeCloseTo(press.x, 1);
-      expect(on[0]!.at.y).toBeCloseTo(press.y, 1);
-      expect(on[0]!.size).toBeCloseTo(14, 2);
+      expect(name.at.x).toBeCloseTo(press.x, 1);
+      expect(name.at.y).toBeCloseTo(press.y, 1);
+      expect(name.size).toBeCloseTo(14, 2);
       // The second line is straight below the first as the person sees it, and both read upright.
-      expect(on[1]!.at.x).toBeCloseTo(press.x, 1);
-      expect(on[1]!.at.y).toBeCloseTo(press.y + 14 * LINE * perPoint(map), 1);
-      expect((map.rotation - on[0]!.turn + 720) % 360).toBe(0);
+      expect(date.at.x).toBeCloseTo(press.x, 1);
+      expect(date.at.y).toBeCloseTo(press.y + 14 * LINE * perPoint(map), 1);
+      expect((map.rotation - name.turn + 720) % 360).toBe(0);
     });
   }
   it("move by what the hand does on screen and stay on the page", async () => {

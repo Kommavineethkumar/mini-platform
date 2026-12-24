@@ -10,7 +10,7 @@ import type { PageBox } from "../view/layout";
 import { copyHeld } from "../accessTaken";
 import { copyName, saveCopy } from "../view/save";
 import { CopySourceError } from "../session";
-import { alongWords, fit, toScreen, widgetPlace, type PageMap } from "./layout";
+import { alongWords, fitWords, toScreen, widgetPlace, type PageMap } from "./layout";
 import { canFill, filledName, isEmpty, labelOf, type Field, type Item } from "./model";
 import { FillPage, focusBox, placeAt, type FillView } from "./FillPage";
 import { FillPanel } from "./FillPanel";
@@ -56,7 +56,8 @@ export function FillMode(p: FillModeProps) {
       const form = await readForm(doc, here);
       if (!form || !here()) return;
       if ("why" in form) { setRefused(form.why); return; }
-      const store = made = new FillStore(form.fields, doc.fingerprints[0] ?? "", keep);
+      const store = new FillStore(form.fields, doc.fingerprints[0] ?? "", keep);
+      made = store;
       // The file is looked at as the saving will read it before anybody types, so one that cannot be written says so now.
       const [write, bytes] = await Promise.all([import("./write"), session.bytes()]);
       const [looked] = await Promise.all([write.lookInto(bytes), store.read().catch((e) => { console.warn("reader: what was typed before could not be read", e); store.unkept = true; })]);
@@ -137,7 +138,7 @@ export function FillMode(p: FillModeProps) {
     const words = [...real.filter((f) => f.kind === "text" || f.kind === "select").filter((f) => store?.changed(f)).map((f) => labelOf(f, String(value(f)))), ...(store?.items() ?? []).flatMap((i) => (i.kind === "words" ? [i.text] : []))];
     return {
       name: copyName(filledName(p.s.name)), boxes: real.length > 0, needed: store?.progress().needed ?? [], sign: fields.some((f) => f.kind === "sign"), signed: !!ready?.signed, adobe: !!ready?.form.adobe,
-      tooLong: real.filter((f) => f.kind === "text" && !f.comb && !isEmpty(value(f)) && f.widgets.some((w) => !fit(String(value(f)), { ...alongWords(w.rect, w.turn), border: w.border, want: w.size, multi: f.multi }, measureOnScreen).fits)),
+      tooLong: real.filter((f) => f.kind === "text" && !f.comb && !isEmpty(value(f)) && f.widgets.some((w) => !fitWords(String(value(f)), { ...alongWords(w.rect, w.turn), border: w.border, want: w.size, multi: f.multi }, measureOnScreen).fits)),
       drawn: words.some((t) => !BUILT_IN.test(t.normalize("NFC"))),
     };
   };

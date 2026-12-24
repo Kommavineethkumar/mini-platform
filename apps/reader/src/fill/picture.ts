@@ -31,7 +31,8 @@ export function monoOnScreen(): number {
   const c = pen();
   if (!c?.measureText) return 0.6;
   c.font = `100px ${MONO}`;
-  return (mono = c.measureText("0").width / 100 || 0.6);
+  mono = c.measureText("0").width / 100 || 0.6;
+  return mono;
 }
 
 let drop: number | undefined;
@@ -42,7 +43,8 @@ export function footOnScreen(): number {
   if (!c?.measureText) return 0.3465;
   set(c, 100);
   const m = c.measureText("Hx"), v = (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 200;
-  return (drop = Number.isFinite(v) && v > 0 ? v : 0.3465);
+  drop = Number.isFinite(v) && v > 0 ? v : 0.3465;
+  return drop;
 }
 
 /** Dots to a point: about 360 to an inch, as sharp as print. */
@@ -68,7 +70,7 @@ export const drawWords: Draw = async (lines, size, color) => {
   c.textBaseline = "alphabetic";
   c.textAlign = "left";
   c.direction = rtl ? "rtl" : "ltr";
-  lines.forEach((l, i) => c.fillText(l, rtl ? edge + wide - c.measureText(l).width : edge, up + i * LINE * size));
+  for (const [i, l] of lines.entries()) c.fillText(l, rtl ? edge + wide - c.measureText(l).width : edge, up + i * LINE * size);
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
   canvas.width = canvas.height = 0;
   if (!blob) throw new Error("The words could not be drawn.");

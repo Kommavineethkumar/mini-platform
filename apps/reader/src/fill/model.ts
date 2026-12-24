@@ -84,19 +84,19 @@ const rectOf = (v: unknown): Rect | null => {
 };
 const colorOf = (v: unknown): string => {
   const c = isObj(v) ? [v[0], v[1], v[2]].map((n) => Math.max(0, Math.min(255, Math.round(num(n))))) : [0, 0, 0];
-  return `rgb(${c.join(", ")})`;
+  return `rgb(${c.join(", ")})`; // style-ok: the colour the form itself asks for
 };
 
 // ---- names -------------------------------------------------------------------------------------------------------------
 
-const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
+const clean = (s: string) => s.replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim();
 const cut = (s: string) => (s.length > NAME_MAX ? `${s.slice(0, NAME_MAX - 1).trimEnd()}…` : s);
 const tidy = (s: string) => cut(clean(s).replace(/[\s:.…_*]+$/u, "").replace(/^[\s:.…_*]+/u, ""));
 
 /** The last part of a field's full name in words ("form[0].dateOfBirth[0]" is "Date of birth"), or "" when it says nothing ("f1_02"). */
 export function spokenName(name: string): string {
   const last = name.split(".").pop() ?? "";
-  const words = clean(last.replace(/\[\d+\]/g, "").replace(/#[0-9a-f]{2}/gi, " ").replace(/[_\-]+/g, " ").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"));
+  const words = clean(last.replace(/\[\d+\]/g, "").replace(/#[0-9a-f]{2}/gi, " ").replace(/[_-]+/g, " ").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"));
   if (!/\p{L}{3}/u.test(words) || /^(?:(?:text|check|radio|choice|combo|list|drop|field|box|button|group|undefined|untitled|down|name|fill|form|c|f|t)[\s\d]*)+$/i.test(words) && words.toLowerCase() !== "name") return "";
   const out = words.toLowerCase() === words || words.toUpperCase() !== words ? words.replace(/\p{Lu}(?=\p{Ll})/gu, (c, at: number) => (at ? c.toLowerCase() : c)) : words;
   return cut(out.charAt(0).toUpperCase() + out.slice(1));
@@ -289,7 +289,7 @@ export const labelOf = (f: Field, value: string): string => f.options.find((o) =
 
 /** What was typed, as it is kept: tabs become a space, and characters nobody can see are left out. */
 export const cleanTyped = (text: string, lines: boolean): string => {
-  const t = text.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\ufeff]/g, "");
+  const t = text.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/(?!\n)[\p{Cc}\ufeff]/gu, "");
   return (lines ? t : t.replace(/\n+/g, " ")).slice(0, MAX_TEXT);
 };
 const parts = (text: string): string[] => {

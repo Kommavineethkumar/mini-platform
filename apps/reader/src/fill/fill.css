@@ -6,7 +6,7 @@
 .fill-clip { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
 
 /* A box: a soft wash says "type here", a line under a needed one that is empty; what is typed stands on the page as it will in the copy. */
-.fill-box { position: absolute; box-sizing: border-box; pointer-events: auto; overflow: hidden; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--accent) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent); }
+.fill-box { position: absolute; box-sizing: border-box; pointer-events: auto; overflow: clip; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--accent) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent); }
 .fill-box:hover { background: color-mix(in srgb, var(--accent) 17%, transparent); }
 .fill-box:not([data-empty]) { background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .fill-box[data-needed] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn-ink) 60%, transparent), inset 0 -2px 0 var(--warn); /* style-ok: a foot line, as a needed box is marked on paper forms */ }
@@ -19,7 +19,7 @@
 .fill-box select { cursor: pointer; text-overflow: ellipsis; }
 .fill-box select option { color: CanvasText; background: Canvas; }
 .fill-box select[multiple] { overflow: auto; scrollbar-width: none; line-height: 1.2; }
-.fill-box select[multiple] option { min-height: 0; height: 1.2em; padding: 0 .2em; background: transparent; color: inherit; line-height: 1.2; }
+.fill-box select[multiple] option { min-height: 0; height: 1.2em; padding: 0 var(--sp-05); background: transparent; color: inherit; line-height: 1.2; }
 .fill-box select[multiple] option:checked { background: color-mix(in srgb, var(--accent) 34%, transparent); }
 .fill-box .fill-comb { max-width: none; }
 .fill-box :disabled { opacity: 1; cursor: default; }
@@ -34,7 +34,7 @@
 .fill-put::before { content: ""; position: absolute; inset: calc(var(--sp-1) * -1); border-radius: var(--r-xs); box-shadow: 0 0 0 1px transparent; }
 .fill-put:hover::before { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 .fill-put[data-picked]::before { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: 0 0 0 1px var(--accent); }
-.fill-put:focus-visible::before { box-shadow: 0 0 0 2px var(--focus-ring); }
+.fill-put:focus-visible::before { box-shadow: 0 0 0 2px var(--focus-ring); /* style-ok: the kit's focus ring, on the frame round it */ }
 .fill-put[data-editing] { cursor: text; }
 .fill-page[data-armed] .fill-put { pointer-events: none; }
 .fill-words { position: relative; display: block; min-width: 1ch; white-space: pre; font-kerning: none; font-variant-ligatures: none; filter: var(--canvas-filter); }
@@ -82,8 +82,8 @@
 .fill-head .fill-count { flex: none; }
 .fill-echo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 760px) {
-  .reader:has(.fill-panel) .stage { margin-bottom: 132px; }
-  .reader:has(.fill-panel .fill-next) .stage { margin-bottom: 186px; }
+  .reader:has(.fill-panel) .stage { margin-bottom: 132px; /* style-ok: the folded bar's height */ }
+  .reader:has(.fill-panel .fill-next) .stage { margin-bottom: 186px; /* style-ok: and with the box in hand named in it */ }
 }
 .pages[data-tool="hand"] .fill-box :is(input[type="text"], textarea) { cursor: text; -webkit-user-select: text; user-select: text; }
 

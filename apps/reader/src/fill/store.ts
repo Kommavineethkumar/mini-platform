@@ -64,7 +64,7 @@ export class FillStore {
   subscribe = (fn: () => void): (() => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private tell() { this.version++; for (const fn of [...this.listeners]) fn(); }
   /** Later than anything stamped before, also when the clock has stood still. */
-  private stamp(): number { return (this.clock = Math.max(this.clock + 1, this.now())); }
+  private stamp(): number { this.clock = Math.max(this.clock + 1, this.now()); return this.clock; }
 
   /** What pdf-lib found in the file: the order of the boxes, the marks they ask for and names pdf.js does not give. */
   dress({ order, shapes, names }: { order: ReadonlyMap<number, TabOrder>; shapes: ReadonlyMap<string, MarkShape>; names: ReadonlyMap<string, string> }, turnOfPage: (page: number) => Turn) {
@@ -94,7 +94,7 @@ export class FillStore {
   }
 
   // ---- going through the boxes ----
-  stops(): string[] { return (this.stopList ??= tabStops(this.fields, this.value)); }
+  stops(): string[] { this.stopList ??= tabStops(this.fields, this.value); return this.stopList; }
   /** The box after (or before) this one in the form's own order; null past the ends. */
   step(widget: string, by: 1 | -1): string | null {
     const f = this.fieldOf(widget), stops = this.stops();
@@ -106,7 +106,10 @@ export class FillStore {
   want(widget: string | null) { this.wanted = widget; if (widget) this.at = this.fieldOf(widget)?.key ?? this.at; this.tell(); }
 
   // ---- things on the pages ----
-  items(): Item[] { return (this.itemList ??= Object.values(this.draft.items).flatMap((e) => (e.v ? [e.v] : [])).sort((a, b) => a.page - b.page || (a.id < b.id ? -1 : 1))); }
+  items(): Item[] {
+    this.itemList ??= Object.values(this.draft.items).flatMap((e) => (e.v ? [e.v] : [])).sort((a, b) => a.page - b.page || (a.id < b.id ? -1 : 1));
+    return this.itemList;
+  }
   item = (id: string | null): Item | undefined => (id === null ? undefined : this.draft.items[id]?.v ?? undefined);
   arm(tool: Tool | null) { this.tool = tool; if (tool) { this.selected = null; this.editing = null; } this.tell(); }
   add(item: Item, edit = false): boolean {

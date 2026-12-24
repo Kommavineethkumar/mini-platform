@@ -34,7 +34,7 @@ export function wrap(text: string, width: number, measure: Measure): string[] {
 }
 
 /** The size `text` is drawn at in a `w` by `h` box: the form's own (`want`; 0 asks for one that fits), made smaller until all of it shows. */
-export function fit(text: string, box: { w: number; h: number; border: number; want: number; multi: boolean }, measure: Measure): Fit {
+export function fitWords(text: string, box: { w: number; h: number; border: number; want: number; multi: boolean }, measure: Measure): Fit {
   const w = Math.max(1, box.w - 2 * (box.border + PAD)), h = Math.max(1, box.h - 2 * box.border);
   if (!box.multi) {
     const size = Math.max(SIZES.min, box.want || Math.min(SIZES.auto, h * 0.72));

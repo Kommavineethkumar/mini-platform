@@ -212,6 +212,31 @@ try {
     await d.page.close();
   });
 
+  await check("search marks, a turned page, zoom and the hand tool leave the boxes where they belong and open for typing", async () => {
+    const v = await open(FORM, { settings: { labsFillPdf: true, labsStudy: true } }), f = v.frame;
+    await start(f, "Go on filling in…");
+    await f.locator(".stage").focus();
+    await v.page.keyboard.press("/");
+    await f.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find in PDF");
+    await v.page.keyboard.type("child");
+    await f.locator(".mark").first().waitFor();
+    await snap(v.page, "fill-with-find");
+    await v.page.keyboard.press("Escape");
+    await f.locator(".stage").focus();
+    await v.page.keyboard.press("Shift+H");
+    await v.page.keyboard.press("Shift+R");
+    await f.waitForTimeout(700);
+    const at = await f.evaluate(() => { const r = document.querySelector('[aria-label="Date of birth"]').getBoundingClientRect(); return { w: r.width, h: r.height }; });
+    assert.ok(at.h > at.w * 3, `the box is turned with its page: ${JSON.stringify(at)}`);
+    await f.getByLabel("Date of birth").click();
+    await v.page.keyboard.press("End");
+    await v.page.keyboard.type("!");
+    assert.equal(await f.getByLabel("Date of birth").inputValue(), "14/05/2017!");
+    await snap(v.page, "fill-turned-by-hand");
+    await v.page.keyboard.press("Backspace");
+    await v.page.close();
+  });
+
   await check("clearing forgets it all, with an Undo; stopping gives the page back", async () => {
     const v = await open(FORM), f = v.frame;
     await start(f, "Go on filling in…");
