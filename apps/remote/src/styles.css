@@ -204,6 +204,8 @@ textarea { resize: vertical; min-height: 64px; }
 .run-dot.paused { background: var(--warn-ink); }
 .ask { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-xl); background: var(--agent-wash); color: var(--agent-ink); }
 .ask input { flex: 1; background: var(--field); }
+/* An action's name is read before it is run, so it wraps beside its badge and buttons instead of ending in dots. */
+.act-text > strong { white-space: normal; overflow-wrap: anywhere; }
 .star { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: none; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .star.on { color: var(--agent); }
 .star.on svg { fill: currentColor; }
