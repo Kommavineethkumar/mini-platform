@@ -62,7 +62,7 @@ import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, read
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline } from "./prompt";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
-import { addSources, attachmentSources, extractSources } from "./sources";
+import { addSources, attachmentSources, attachmentsPlaced, extractSources, sourcesPlaced } from "./sources";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
 import { FIRST_CALL_WAIT_MS, NoProgressDetector, QUICK_WAIT_MS, classifyError, patientDelayMs, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -1163,6 +1163,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (ask) run.comparing = ask;
   }
   const compared = run.comparing && !input.resume ? textsOf(attachments) : undefined;
+  // What a message carries was read where the person is; what a step reads, where the run works (below).
+  if (attachments && !input.resume) attachments = attachmentsPlaced(attachments, opts.context);
   if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
@@ -3634,7 +3636,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (st === "saved") run.memory.saved++;
         else if (st === "proposed") run.memory.proposed++;
       }
-      const src = extractSources(action.id, res.output, input);
+      const src = sourcesPlaced(extractSources(action.id, res.output, input), run.skillsContext ?? opts.context);
       if (src.length) {
         step.sources = src;
         addSources(run.sources, src);
@@ -4207,7 +4209,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
       textSeg = undefined;
       thinkSeg = undefined;
-      addSources(run.sources, attachmentSources(st.attachments));
+      addSources(run.sources, attachmentSources(st.attachments && attachmentsPlaced(st.attachments, opts.context)));
       appendUser(conv!.history, tagMessage(userContent(st.text, st.attachments), runRoom));
     }
     await saveRun();

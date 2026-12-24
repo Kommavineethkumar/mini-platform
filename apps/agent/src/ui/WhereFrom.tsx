@@ -10,6 +10,7 @@ import { parseSource, sourceOpenLabel, sourceView } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { REF_ICON } from "../core/sources";
 import type { Run } from "../core/types";
 import { checkAnswer, indexReads, isFound, whereFrom, type CheckedSentence, type Origin, type Passage, type ReadText } from "../core/whereFrom";
 import { SourceIcon } from "./AnswerLink";
@@ -122,17 +123,16 @@ function Marked({ p }: { p: Passage }) {
   return <>{out}{p.text.slice(last)}</>;
 }
 
-const PLACE_ICON = { document: "book", note: "note", chat: "chat" } as const;
 function PlaceIcon({ read }: { read: ReadText }) {
   if (read.ref?.kind === "page") return <SourceIcon url={read.ref.url} />;
-  return <Icon name={read.ref ? PLACE_ICON[read.ref.kind] : "file"} size={12} />;
+  return <Icon name={read.ref ? REF_ICON[read.ref.kind] : "file"} size={12} />;
 }
 
 /** Open a read at a passage: the Browser and the Reader look for its words, and say so when they are no longer there. */
 function open(c: Controller, read: ReadText, passage?: string): void {
   if (!read.ref) { if (read.file) openFileAt(c, read.file); return; }
   const ref = parseSource({ ...read.ref, quote: passage?.replace(/^…|…$/g, "") });
-  try { if (ref) c.mini.ui.openView(sourceView(ref) as never); } catch { toastError(c, "Could not open that source."); }
+  try { if (ref) c.mini.ui.openView(sourceView(ref, c.mini.context) as never); } catch { toastError(c, "Could not open that source."); }
 }
 
 function PassageRow({ c, p, claim, chat, keep }: { c: Controller; p: Passage; claim: string; chat: Props["chat"]; keep: boolean }) {

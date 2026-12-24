@@ -117,7 +117,7 @@ const unsentEdits = keptWords<string>();
 function SentChip({ c, a }: { c: Controller; a: NonNullable<Extract<ConvItem, { kind: "user" }>["attachments"]>[number] }) {
   const from = a.from;
   return from
-    ? <Chip size="sm" icon={attIcon(a.kind)} title={`${sourceLabel(from)}\n${sourceOpenLabel(from)}`} onClick={() => openView(c, sourceView(from))}>{a.label}</Chip>
+    ? <Chip size="sm" icon={attIcon(a.kind)} title={`${sourceLabel(from)}\n${sourceOpenLabel(from)}`} onClick={() => openView(c, sourceView(from, c.mini.context))}>{a.label}</Chip>
     : <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>;
 }
 

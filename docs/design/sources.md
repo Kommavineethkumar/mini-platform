@@ -9,10 +9,24 @@ at its passage has to be searched for by hand, so the apps share one shape for t
 | `document` | `path` (in the workspace), `page?`, `title?`, `quote?` | the Reader at the page, with the words lit (`{ path, page, quote }`) |
 | `note` | `id`, `title?` | the note |
 | `chat` | `id`, `title?` | the chat |
+| `task` | `id`, `title?` | the task on its board |
+| `event` | `id`, `day` (`YYYY-MM-DD`, the day it starts on), `title?` | Schedule at the event on that day |
+| `file` | `path` (in the workspace), `line?`, `title?` | the Editor, at the line |
+| `board` | `id?` (a copy board of this device), `go?` (the shapes, as a Canvas link names them), `title?` | Canvas, at those shapes |
+| `session` | `id`, `title?` | the session in Creative |
+| `app` | `id` (its project in Builder), `title?` | the app in Builder |
+
+Every kind but `page` may also say where the thing is: `place`, `{ workspace, project? }`, ids as `mini.context` has them. It is what
+lets a chip in one project open a task of another: `sourceView(from, mini.context)` adds `context` when the thing is somewhere else, and
+Mini goes there first (it checks that the place is one of the person's). A chat, a file, a PDF and an app belong to the whole workspace, so
+they never move the person out of a project. A sender may leave `place` out; whoever keeps the source adds where it was read
+(`placedSource`). It is ids about this person's workspaces, so it is never written where other people can read it.
 
 * **Read it with `parseSource`, always.** It is the boundary between apps: only these fields, cut to size, and an address loses
   its user name, password, fragment, and the query fields that can carry a session or a campaign.
-* **Open it with `sourceView`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
+* **Open it with `sourceView(from, mini.context)`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
+* **A view's own params are a way back too.** An intent may carry `back` (`{ view, params }`, `parseIntentBack`): `sourceOfView(app, params)`
+  turns it into a source, with the app the host named as the sender. A view that shows no one thing gives none.
 * **A private tab has no source.** The Browser refuses before it reads the tab (cross-app-flow.md).
 * **A PDF's path is about this computer.** It never goes onto a board, a session or a page other people can see. A page's
   address may.

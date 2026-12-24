@@ -6,7 +6,7 @@ import { Icon } from "@mini/kit";
 import { sourceOpenLabel, sourceView } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
-import { shownSources, siteOf, sourceName } from "../core/sources";
+import { REF_ICON, shownSources, siteOf, sourceName } from "../core/sources";
 import type { Run, Source } from "../core/types";
 import { SourceIcon } from "./AnswerLink";
 import { toastError } from "./common";
@@ -17,12 +17,10 @@ const CHIPS = 8;
 /** Most rows the "Also came up" list draws: a run that read many pages passed hundreds of links. */
 const ALSO_ROWS = 40;
 
-const ICON = { document: "book", note: "note", chat: "chat" } as const;
-
-/** Open a PDF at its page, a note or a chat. A page is a link and never comes here. */
+/** Open a PDF at its page, a note, a task…, in the workspace and project it is in. A page is a link and never comes here. */
 export function openSource(c: Pick<Controller, "mini"> | undefined, s: Source): void {
   if (!s.ref || !c) return;
-  try { c.mini.ui.openView(sourceView(s.ref) as never); } catch { toastError(c, "Could not open that source."); }
+  try { c.mini.ui.openView(sourceView(s.ref, c.mini.context) as never); } catch { toastError(c, "Could not open that source."); }
 }
 
 /** A source as something to press: a link for a page, a button for anything else. */
@@ -32,7 +30,7 @@ export function SourceLink({ s, c, class: cls, children }: { s: Source; c?: Pick
     : <a class={cls} href={s.url} target="_blank" rel="noopener noreferrer" title={s.title ?? s.url}>{children}</a>;
 }
 
-const lead = (s: Source) => (s.ref ? <Icon name={ICON[s.ref.kind]} size={12} /> : <SourceIcon url={s.url ?? ""} />);
+const lead = (s: Source) => (s.ref ? <Icon name={REF_ICON[s.ref.kind as keyof typeof REF_ICON]} size={12} /> : <SourceIcon url={s.url ?? ""} />);
 
 /** A name cut to fit a chip; a PDF keeps its page, which is what the chip goes to. */
 function chipName(s: Source): string {

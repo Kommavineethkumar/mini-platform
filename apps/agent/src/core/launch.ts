@@ -27,7 +27,7 @@
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
-import { parseSource } from "@mini/sdk";
+import { parseIntentBack, parseSource, sourceOfView, type SourceRef } from "@mini/sdk";
 import { crossingOf, type Crossing } from "./customs-arrival";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand } from "./types";
 import { normalizedImageType } from "./vision";
@@ -160,6 +160,16 @@ function pageAttachment(v: unknown): ContextAttachment | undefined {
   };
 }
 
+/** Where shared words came from, as the sender said it: a source of its own, or the page or PDF named beside the words. */
+const sharedFrom = (d: Record<string, unknown>): SourceRef | null =>
+  parseSource(d.from) ?? parseSource({ kind: "page", url: d.url, title: d.sourceTitle ?? d.title }) ?? parseSource({ kind: "document", path: d.path, page: d.page, title: d.sourceTitle });
+
+/** The thing the sender says to open again (`data.back`), as a source. `app` is the sender as the host named it, never as the data does. */
+function backFrom(app: unknown, d: Record<string, unknown>): SourceRef | null {
+  const back = parseIntentBack(d.back);
+  return back ? sourceOfView(app, back.params, { title: d.title }) : null;
+}
+
 /**
  * Intents (CONTRACT § 3.8) arrive as `{intent, data, from}`. `ask.agent` `{prompt, attachments?: [{kind, title, text?, url?}]}`
  * (and `chat`, one of the Agent's own ids it gave with a command, or "new") is the same hand-off in the intent's words (attachments with only a URL become a line naming it); `share.url` and
@@ -170,9 +180,12 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   const d = p.data;
   // "Ask the Agent about it": a shared page or text becomes context; the person writes the question.
   if (p.intent === "share.url") return { page: { url: str(d.url), title: str(d.title), text: str(d.excerpt) }, source: "intent" };
-  if (p.intent === "share.text") return { attachments: [{ kind: "text", label: str(d.title) || "Shared text", text: str(d.text) }], source: "intent" };
+  if (p.intent === "share.text") return { attachments: [{ kind: "text", label: str(d.title) || "Shared text", text: str(d.text), url: d.url, from: sharedFrom(d) ?? backFrom(p.from, d) }], source: "intent" };
   if (p.intent !== "ask.agent") return p;
-  return { prompt: str(d.prompt), attachments: d.attachments, source: "intent", ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}) };
+  // One way back for the whole hand-off: it is the source of each thing that names none of its own.
+  const from = backFrom(p.from, d);
+  const attachments = from && Array.isArray(d.attachments) ? d.attachments.map((a) => (isRecord(a) && !a.from && !a.url ? { ...a, from } : a)) : d.attachments;
+  return { prompt: str(d.prompt), attachments, source: "intent", ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}) };
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */

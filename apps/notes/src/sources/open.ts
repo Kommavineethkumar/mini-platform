@@ -35,7 +35,7 @@ async function appState(id: string, h: OpenHost): Promise<"yes" | "missing" | "o
  */
 export async function openSource(source: SourceRef, row?: string, h: OpenHost = host): Promise<void> {
   if (source.kind === "page" && row && !source.quote) return openFromNote(source.url, row);
-  const view = sourceView(source), state = await appState(view.app, h);
+  const view = sourceView(source, mini.context), state = await appState(view.app, h);
   if (state === "yes") {
     // Who sent it comes from Mini, never from the params: the shell stamps the row with Notes' own id.
     h.openView(source.kind === "page" && row ? { ...view, params: { ...view.params, kinFrom: row } } : view);
