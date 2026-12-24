@@ -88,8 +88,11 @@ export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
   }
 }
 
-/** Good news that asks for nothing: a teammate has what this person handed them. It is in the list, and says nothing aloud. */
-export const quiet = (n: InboxNote, me: string | undefined): boolean => !isAppNotification(n) && outcomeOf(n, me)?.came === "taken";
+/** Good news that asks for nothing: a teammate has what this person handed them. */
+const quiet = (n: InboxNote, me: string | undefined): boolean => !isAppNotification(n) && outcomeOf(n, me)?.came === "taken";
+/** Quiet news arrives as read: it is in the list under Earlier, and is not counted, said aloud or part of a catch-up. */
+export const hush = (items: readonly InboxItem[], me: string | undefined): InboxItem[] =>
+  items.map((it) => (it.note.readAt === null && quiet(it.note, me) ? { ...it, note: { ...it.note, readAt: it.note.createdAt } } : it));
 
 /** What this Mini knows that the notification does not say: an app's own name, and the name of the item a discussion is about. */
 export interface NoteWords {
