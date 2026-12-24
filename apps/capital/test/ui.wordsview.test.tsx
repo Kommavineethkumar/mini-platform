@@ -228,7 +228,9 @@ describe("Capital in plain sentences: each sentence links to its rows", () => {
 
   it("links the empty week's sentence to the closed hours it counted", async () => {
     state.hours = [];
-    await mount(); await openPatterns();
+    await mount();
+    await press(must([...document.querySelectorAll<HTMLElement>(".sections button")].find(b => b.textContent === "More")));
+    await openPatterns();
     await press(must(sentence("empty").querySelector(".cw-rows")));
     expect(litRows()).toEqual(["closed"]);
   });
