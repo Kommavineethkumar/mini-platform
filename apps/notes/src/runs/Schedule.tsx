@@ -44,6 +44,7 @@ export function ScheduleLine({ schedule, changed, busy, onChange, onStop, onOpen
     <section class={`run-sched${schedule.enabled ? "" : " paused"}`} aria-label="Schedule">
       <div class="run-sched-row">
         <Icon name="clock" size={13} />
+        <div class="run-sched-main">
         <span class="run-sched-what">{scheduleLine(schedule)}</span>
         <span class="run-sched-acts">
           {/* Off (not turned on yet, or paused): it is turned on where it runs, in Recipes */}
@@ -51,8 +52,9 @@ export function ScheduleLine({ schedule, changed, busy, onChange, onStop, onOpen
           <Button size="sm" kind="ghost" onClick={onChange} disabled={busy}>{changed ? "Update schedule…" : "Change"}</Button>
           <Button size="sm" kind="ghost" onClick={onStop} disabled={busy}>Stop schedule</Button>
         </span>
+        {changed && <p class="run-sched-changed">The note changed since you scheduled it. The schedule still runs the copy you scheduled; update it to run the note as it is now.</p>}
+        </div>
       </div>
-      {changed && <p class="run-sched-changed">The note changed since you scheduled it. The schedule still runs the copy you scheduled; update it to run the note as it is now.</p>}
     </section>
   );
 }
@@ -86,9 +88,11 @@ export function ScheduleForm({ recipe, inputs, current, shared, busy, onSave, on
   const steps = recipe.steps.length;
   const given = recipe.inputs.filter((i) => inputs[i.name]);
   const parts = [steps === 0 ? "" : steps === 1 ? "the step" : `the ${steps} steps`, recipe.prompt ? "the part for the Agent" : ""].filter(Boolean).join(" and ");
+  const title = current ? "Change when this note runs" : "Run this note on its own";
   return (
     <fieldset class="run-sched-form">
-      <legend>{current ? "Change when this note runs" : "Run this note on its own"}</legend>
+      <legend class="sr-only">{title}</legend>
+      <div class="run-card-title" aria-hidden="true">{title}</div>
       <div class="run-sched-when">
         <Select label="How often" value={kind} disabled={busy} onChange={setKind} options={[
           { value: "daily", label: "Every day" }, { value: "weekdays", label: "Every weekday" }, { value: "days", label: "On some days" }, { value: "hours", label: "Every few hours" },
