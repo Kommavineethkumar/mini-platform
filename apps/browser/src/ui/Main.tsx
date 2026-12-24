@@ -44,6 +44,7 @@ import type { SiteCard } from "../core/siteCards";
 import { cardEditAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
 import { findTabs } from "../findInTabs";
 import { FindInTabs, type TabHit } from "./FindInTabs";
+import { tellBookmarked } from "../tellRoutines";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { closedGroupRows, closedToday } from "../core/closed";
 import { groupNameLine } from "../core/sidebar";
@@ -1019,6 +1020,7 @@ export function Main() {
     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
     setBookmarkAsk((current) => current === ask ? null : current);
     mini.ui.toast(bookmarkedToast(choice.title, folder));
+    tellBookmarked(ask, choice.title);
   }
 
   async function toggleReader() {

@@ -10,7 +10,7 @@ export interface FormValues { name: string; rhythm: string; place: string; notes
 type Last = "unknown" | "today" | "date";
 const PLACES_SHOWN = 6;
 
-export function ChoreForm({ row, idea, places, today, onSave, onClose }: { row?: ChoreRow; idea?: Idea; places: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function ChoreForm({ row, idea, sub, places, today, onSave, onClose }: { row?: ChoreRow; idea?: Idea; /** Who sees it, for a shared one. */ sub?: string; places: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const from: Partial<ChoreRow> & { name: string; every: number; unit: Unit } = row ?? (idea ? { ...idea, ...parseRhythm(idea.rhythm) } : { name: "", every: 1, unit: "month" });
   const [name, setName] = useState(from.name);
   const [every, setEvery] = useState<number | null>(from.every);
@@ -36,7 +36,7 @@ export function ChoreForm({ row, idea, places, today, onSave, onClose }: { row?:
   const known = places.filter((p) => p.toLowerCase() !== place.trim().toLowerCase()).slice(0, PLACES_SHOWN);
 
   return (
-    <Dialog title={row ? "Edit chore" : "Add chore"} width={440} onClose={onClose}
+    <Dialog title={row ? "Edit chore" : "Add chore"} sub={sub} width={440} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row ? "Save changes" : "Add chore"}</BusyButton></>}>
       <form class="ch-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="What needs doing" value={name} onInput={setName} placeholder="Change the water filter" onEnter={() => void save()} autoFocus />

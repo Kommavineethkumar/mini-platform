@@ -3,7 +3,7 @@ import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { putOffTo, type ChoreRow, type PutOffBy } from "./core";
 import { dateText } from "./days";
 
-export type MenuAsk = "done-on" | PutOffBy | "put-back" | "edit" | "pause" | "delete";
+export type MenuAsk = "done-on" | PutOffBy | "put-back" | "edit" | "pause" | "share" | "delete";
 export interface MenuAt { x: number; y: number; row: ChoreRow; only?: "not-now" }
 
 const WIDTH = 230;
@@ -13,7 +13,8 @@ export function menuAt(e: MouseEvent, row: ChoreRow, only?: "not-now"): MenuAt {
   return { x: only ? r.left : r.right - WIDTH, y: r.bottom + 4, row, ...(only ? { only } : {}) };
 }
 
-export function ChoreMenu({ at, today, onAsk, onClose }: { at: MenuAt; today: string; onAsk: (what: MenuAsk, row: ChoreRow) => void; onClose: () => void }) {
+/** `shareWith`: the team this chore can be shared with. `shared`: it is on their list already, where nothing is paused or deleted. */
+export function ChoreMenu({ at, today, shareWith, shared, onAsk, onClose }: { at: MenuAt; today: string; shareWith?: string; shared?: boolean; onAsk: (what: MenuAsk, row: ChoreRow) => void; onClose: () => void }) {
   const { row, only } = at;
   const ask = (what: MenuAsk) => () => { onClose(); onAsk(what, row); };
   const away = (by: PutOffBy, words: string) => <MenuItem icon="clock" sub={dateText(putOffTo(row, by, today), today)} onClick={ask(by)}>{only ? words : `Put off ${words.toLowerCase()}`}</MenuItem>;
@@ -28,8 +29,9 @@ export function ChoreMenu({ at, today, onAsk, onClose }: { at: MenuAt; today: st
         {waits}
         <MenuSep />
         <MenuItem icon="edit" onClick={ask("edit")}>Edit…</MenuItem>
-        <MenuItem icon={row.status === "paused" ? "play" : "pause"} onClick={ask("pause")}>{row.status === "paused" ? "Turn on again" : "Pause"}</MenuItem>
-        <MenuItem icon="trash" danger onClick={ask("delete")}>Delete</MenuItem>
+        {shareWith && <MenuItem icon="users" onClick={ask("share")}>{`Share with ${shareWith}…`}</MenuItem>}
+        {!shared && <MenuItem icon={row.status === "paused" ? "play" : "pause"} onClick={ask("pause")}>{row.status === "paused" ? "Turn on again" : "Pause"}</MenuItem>}
+        <MenuItem icon="trash" danger onClick={ask("delete")}>{shared ? "Take off the shared list" : "Delete"}</MenuItem>
       </>}
     </Popover>
   );
