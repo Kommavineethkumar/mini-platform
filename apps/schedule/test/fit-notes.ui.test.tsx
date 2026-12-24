@@ -286,7 +286,7 @@ it("does not wait for a Notes that is slow or fails, says so, and takes an answe
   await start();
   const real = globalThis.setTimeout;
   const waits: (() => void)[] = [];
-  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => (ms === PATIENCE_MS ? (waits.push(fn), 0) : real(fn, ms))) as never);
+  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => (ms === PATIENCE_MS ? waits.push(fn) : real(fn, ms))) as never);
   await open();
   expect(titles()).toEqual(["Write the launch note"]);
   expect(panel()?.textContent).not.toContain("did not answer");

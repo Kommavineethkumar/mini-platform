@@ -47,7 +47,8 @@ export const TODO_DAYS = 14;
 /** The dated to-dos in what `notes.todos.dated.v1` answers, soonest first. Two with the same words in one note are one: nothing tells them apart. Null when it is not an answer. */
 export function noteTasks(answer: unknown): PlanTask[] | null {
   const items = notesOverlays(answer), seen = new Set<string>();
-  return items && items.flatMap((i): PlanTask[] => {
+  if (!items) return null;
+  return items.flatMap((i): PlanTask[] => {
     const { noteId, todo } = i.open.params ?? {}, title = todoWords(i.title);
     const id = noteId ? todoKey(noteId, title) : "";
     if (!noteId || seen.has(id) || !isAbout({ app: NOTES_APP, task: noteId, title })) return [];
