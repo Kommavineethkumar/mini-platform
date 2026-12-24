@@ -1,6 +1,7 @@
 // The launcher's "Add" rows: what `state/quickAdd.ts` read in the typed sentence, as rows that make it on Return. Each row says
 // in full what was understood, and only an app that is installed gets one. Pure: the palette runs the row through its own `verb`
 // path (an action that shares or deletes asks first), and `quickAddMade.ts` says afterwards what was made.
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { daysSaid, repeatSaid as saidOfRepeat } from "@mini/types/reminderDays";
 import { readByTime, readingAt } from "../../state/byTime";
@@ -76,7 +77,7 @@ function whenSaid(t: number, now: number): string {
   const day = daySaid(t, now);
   return `${low(day)}${day.includes(",") ? "," : ""} at ${timeSaid(t)}`;
 }
-const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const clip = (s: string, max: number): string => (s.length > max ? `${headOf(s, max - 1).trimEnd()}…` : s);
 
 const UNIT: Record<string, string> = { m: "minute", h: "hour", d: "day" };
 function repeatSaid(r: QuickReminder, now: number): string {
