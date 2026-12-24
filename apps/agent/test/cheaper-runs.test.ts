@@ -7,6 +7,8 @@ import { readStepOutput, spillOutput } from "../src/core/output-spill";
 import { jsonLines, resultForModel, serializeForModel } from "../src/core/prompt";
 import { recordHistory, StainTable, untrustedBlocks } from "../src/core/stain";
 import { AgentStore, MemoryKv } from "../src/core/store";
+import { shrinkToolResults } from "../src/core/compact";
+import { comesWith } from "../src/core/virtual";
 import type { CompleteRequest, ModelMessage, Step } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 import { JOBS, measure, realActions } from "./harness-eval/cost-eval";
@@ -98,6 +100,13 @@ describe("nothing long is sent twice", () => {
     await runTurn(changed, { text: "Read it twice", options: opts() });
     expect(results(changed.requests[2]!)[1]).toContain("Line 5 of part 2");
   });
+  it("keeps the words that came with loaded tools when old results are cut", () => {
+    const old = (tools?: string[]): ModelMessage => ({ role: "user", content: [{ type: "tool_result", toolUseId: "t", content: "How to use it. ".repeat(100), ...(tools ? { tools } : {}) }] });
+    const history = [old(["files__read__v1"]), old(), ...Array.from({ length: 4 }, (): ModelMessage => ({ role: "assistant", content: "ok" }))];
+    expect(shrinkToolResults(history)).toBe(1);
+    expect(history[0]).toEqual(old(["files__read__v1"]));
+  });
+
   it("shows a short result again: the pointer would be longer", async () => {
     const p = reader(() => "one line", ["a.md", "a.md"]);
     await runTurn(p, { text: "Read it twice", options: opts() });
@@ -130,12 +139,37 @@ describe("tools loaded on the way", () => {
     const all = p.requests.at(-1)!;
     expect(new Set(p.requests.map((r) => r.system)).size).toBe(1);
     expect(all.system).not.toContain("Browsing:");
-    expect(all.system).toContain("Mini's own abilities are tools too");
+    expect(all.system).toContain("Platform tools holds Mini's own abilities");
     const [web, shot, git] = results(all);
     expect(web).toContain("Browsing:");
     expect(web).toContain("never ask for a password");
     expect(shot).not.toContain("Browsing:");
     expect(git).toContain("- Git: See what changed");
+  });
+
+  it("brings what follows a checklist or a helper with its own result, and keeps it in the next message", async () => {
+    const names = (r: CompleteRequest) => r.tools!.map((t) => t.name);
+    const p = Object.assign(new FakePlatform({ actions: MANY, script: [[tool("t1", "todo", { items: [{ text: "Look", status: "in_progress" }] }), done("tool_use")], [text("Done."), done()], [text("Again."), done()]] }), { asyncChildren: true });
+    const { conversation } = await runTurn(p, { text: "go", options: opts() });
+    await runTurn(p, { text: "and now", conversationId: conversation.id, options: opts() });
+    const [first, second, next] = p.requests;
+    for (const later of ["todo_update", "agent_wait"]) expect(names(first!)).not.toContain(later);
+    expect(first!.laterTools!.map((t) => t.name)).toEqual(expect.arrayContaining(["todo_update", "agent_status", "agent_wait", "agent_send", "agent_cancel"]));
+    expect(second!.laterTools).toEqual(first!.laterTools);
+    expect(second!.messages.at(-1)!.content).toEqual([expect.objectContaining({ type: "tool_result", tools: ["todo_update"] })]);
+    expect(names(second!)).toContain("todo_update");
+    expect(next!.tools).toEqual(second!.tools);
+    expect(comesWith("delegate", { task: "x" })).toEqual([]);
+    expect(comesWith("delegate", { task: "x", mode: "async" })).toEqual(["agent_status", "agent_cancel", "agent_send", "agent_wait"]);
+  });
+
+  it("keeps the first request of every chat small", async () => {
+    const { p } = await run([]);
+    const [first] = p.requests, tools = first!.tools!.reduce((n, t) => n + JSON.stringify(t).length, 0);
+    // Half of what a usual job costs is this text, sent with every step of every chat. More of it? Load it with the thing that
+    // needs it (`toolGuides`, `comesWith`, `find_tools`), or say it shorter; raise a figure only for what every chat needs.
+    expect(tools).toBeLessThan(17_000);
+    expect(first!.system!.length).toBeLessThan(5_000);
   });
 
   it("takes one search or several, and gives every one its best tool", () => {
