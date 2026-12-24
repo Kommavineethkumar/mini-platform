@@ -72,7 +72,7 @@ describe("changing the words of a to-do in its note", () => {
     await expect(worker["notes.todo.reword.v1"](move.input, ctx)).rejects.toThrow(TODO_CHANGED);
     if (!on.undo) throw new Error("no undo");
     expect(on.undo.action).toBe("notes.todo.reword.v1");
-    const off = await worker["notes.todo.reword.v1"](on.undo.input as typeof move.input, ctx);
+    const off = await worker["notes.todo.reword.v1"](on.undo.input as unknown as typeof move.input, ctx);
     expect(off.note.text).toBe(text);
     await worker["notes.delete.v1"]({ id }, ctx);
     await expect(worker["notes.todo.reword.v1"](move.input, ctx)).rejects.toThrow(/Trash/);
