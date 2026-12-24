@@ -4,7 +4,7 @@
 // panel writes for, the panel keeping what was typed, and presenting: the strip for the presenter alone, its pace, and N.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../src/commands";
 import { applyOp, type BoxShape, type Doc, type Shape, type ShapeId, validShape } from "../src/model";
 import { NotesPanel } from "../src/NotesPanel";
@@ -16,7 +16,11 @@ import {
   aboutWords, cleanNotes, clock, deckNotes, deckWords, NOTES_MAX, NOTES_SHOWN_KEY, notesFrame, notesOf, notesScript, paceOf,
   sayingSeconds, setNotesOps, speakerNotesLab, wordCount,
 } from "../src/speakerNotes";
+import { loadEvery } from "../src/late";
 import { leave } from "./leave";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const id = (s: string) => s as ShapeId;
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };

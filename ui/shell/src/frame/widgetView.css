@@ -106,6 +106,7 @@
 .wg-preview .none, .wg-stage .none { color: var(--muted); font-size: var(--fs-sm); }
 .wg-desc { font-size: var(--fs-sm); color: var(--muted); margin: 0; }
 .wg-does { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+@media (forced-colors: active) { .wg-card, .wg-side-i { border: 1px solid CanvasText; } }
 /* LIB-20: size and the preview's look side by side; Flat draws the preset opaque, as Reduce transparency does (ui/kit widgets.css) */
 .wg-pv[data-look="flat"] .wg { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .wg-pv[data-look="flat"] .wg-glass { background: var(--fill); }

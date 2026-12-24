@@ -21,6 +21,7 @@ import { descendants, isBox, isConnector, isOpaque, shifted, toLocal, topLevel, 
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
+import { checkedIn, type Checked } from "./checklist";
 import { talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
 import { sproutFor, sproutGhost } from "./sprout";
 import { cornerPoint, turnLabel, wrap, type Corner } from "./turn";
@@ -659,6 +660,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     return { list, easing };
   };
+  // How far the checklists in each frame are, counted once for each doc.
+  const checkedSeen = useRef<{ doc: Doc; checked: Map<ShapeId, Checked> } | null>(null);
+  const checkedNow = (doc: Doc) => { if (checkedSeen.current?.doc !== doc) checkedSeen.current = { doc, checked: checkedIn(doc) }; return checkedSeen.current?.checked; };
   // Side dots (Labs): which dots show while a line is in hand, and when each taken one was taken, so it grows in.
   const portsTaken = useRef(new Map<string, number>());
   const portsNow = (t: number, m: Mode, layout: Layout, zoom: number): { list: (PortMark & { on: number })[] | null; easing: boolean } => {
@@ -754,6 +758,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
     const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
     const looping = flat ? null : loopsNow(layout);
+    const checking = flat ? undefined : checkedNow(layout.doc);
     const counting = flat ? { list: null, easing: false } : talliesNow(t, layout);
     // Turn (Labs): a small curved arrow at the corner whose turning zone the pointer is in.
     const turnHint = ((): Scene["turnHint"] => {
@@ -812,6 +817,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(docking.list?.length ? { ports: docking.list } : {}),
       ...(looping?.size ? { loops: looping } : {}),
       ...(counting.list?.size ? { tallies: counting.list } : {}),
+      ...(checking?.size ? { checked: checking } : {}),
       ...(host.markedRef?.current.size ? { marked: host.markedRef.current } : {}),
       ...(turnHint ? { turnHint } : {}),
       ...(lendBox ? { lender: lendBox } : {}),
