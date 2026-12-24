@@ -66,7 +66,7 @@ export const call = vi.fn(async (action: string, input: unknown): Promise<unknow
 });
 export const mini = {
   get view() { return { slot: state.slot, params: state.params }; },
-  on: (name: string, cb: (v: unknown) => void) => { const all = state.listeners.get(name) ?? new Set(); state.listeners.set(name, all.add(cb)); return () => { all.delete(cb); }; },
+  on: (name: string, cb: (v: unknown) => void) => { const all = state.listeners.get(name) ?? new Set(); state.listeners.set(name, all.add(cb)); /* As the SDK does: what the view was opened with comes to the first listener. */ if (name === "intent" && state.params.intent) queueMicrotask(() => cb(state.params)); return () => { all.delete(cb); }; },
   kv: { get: async (k: string) => state.kv.get(k), set: async (k: string, v: unknown) => { state.kv.set(k, v); } },
   call,
 };

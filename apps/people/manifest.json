@@ -395,6 +395,28 @@
       "handler": "worker"
     }
   ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Add to People",
+      "view": "main"
+    },
+    {
+      "intent": "share.file",
+      "title": "Add to People",
+      "view": "main",
+      "types": [
+        "text/vcard",
+        "text/x-vcard",
+        "text/csv"
+      ],
+      "extensions": [
+        "vcf",
+        "vcard",
+        "csv"
+      ]
+    }
+  ],
   "launcher": {
     "commands": [
       {

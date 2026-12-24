@@ -61,3 +61,19 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     expect(restingParams("dev.mini.editor", file)).toBe(file);
   });
 });
+
+describe("someone's details sent to People are used once", () => {
+  const PEOPLE = "dev.mini.people", text = { intent: "share.text", data: { text: "Asha Rao, asha@example.com" }, from: "dev.mini.browser" };
+  it("leaves the pane once its frame has them, and is not kept in anything saved", () => {
+    expect(withoutHandoff(PEOPLE, text)).toBeUndefined();
+    expect(withoutHandoff(PEOPLE, { intent: "share.file", data: { name: "a.vcf", mime: "text/vcard", base64: "QQ==" }, from: "dev.mini.files" })).toBeUndefined();
+    const l = toLayout({ mode: 1, items: [{ id: "a", appId: PEOPLE, viewId: "main", slot: "pane", params: text }] });
+    expect(fromLayout(l).items[0]?.params).toBeUndefined();
+  });
+  it("does not touch who was open, or text sent to another app", () => {
+    const who = { person: "c_1" };
+    expect(withoutHandoff(PEOPLE, who)).toBe(who);
+    expect(withoutHandoff("dev.mini.notes", text)).toBe(text);
+    expect(restingParams("dev.mini.notes", text)).toBe(text);
+  });
+});
