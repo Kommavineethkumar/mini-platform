@@ -409,3 +409,123 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha brings what last time left and add
     await t.end();
   }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does what, Asha sees it live and makes it a task for him, and Vic can only read", async () => {
+  const BOARD = "dev.mini.teamboard", HOUR = 3_600_000;
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, BOARD], project: "Launch" });
+  const pages: { end: () => void }[] = [];
+  const show = async (mini: unknown) => { const p = await page(mini); pages.push(p); await until("the event", () => p.label()); return p; };
+  const talk = () => need(document.querySelector<HTMLElement>(".talk"), "the section");
+  const find = (text: string) => [...talk().querySelectorAll("button")].find((b) => b.textContent === text);
+  const press = async (text: string) => (await until(`“${text}”`, () => find(text))).click();
+  const all = (what: string) => [...document.querySelectorAll(what)].map((x) => x.textContent?.replace(/\s+/g, " ").trim()).join();
+  const write = async (label: string, text: string) => {
+    const input = await until(label, () => document.querySelector<HTMLInputElement>(`.talk [aria-label="${label}"]`));
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  };
+  try {
+    const [asha, ben, vic] = ["Asha", "Ben", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb, mv] = [await asha.mini(APP), await ben.mini(APP), await vic.mini(APP)];
+    // On now, whatever the time of day is: it began this morning at the latest and goes on for hours.
+    const now = Date.now(), midnight = new Date(now).setHours(0, 0, 0, 0), start = Math.max(midnight, now - 2 * HOUR);
+    const event: ScheduleEvent = { title: "Planning", kind: "meeting", start, end: now + 3 * HOUR, host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }] };
+    await (await ma.collab.room<ScheduleEvent>("schedule")).update("plan", event);
+    const [forAsha, forBen] = [await ma.collab.room<Record<string, unknown>>("schedule-talk"), await mb.collab.room<Record<string, unknown>>("schedule-talk")];
+    const at = { event: "plan", start, of: start };
+    const pointId = `p~11111111-0000-0000-0000-000000000000~${asha.id}`;
+    await forAsha.update(pointId, { ...at, text: "Launch day", at: 1, name: "Asha" });
+    await until("Asha's point at Ben's", () => forBen.get(pointId));
+
+    // Ben says what her point came to; it is ticked off with it. Then who does what.
+    const b = await show(mb);
+    await b.open();
+    await press("What came of it?");
+    await write("What came of it", "Ship on Monday");
+    await until("the outcome", () => all(".talk-came") === "What came of it: Ship on Monday · You");
+    await press("Add a next step");
+    await write("What happens next", "Send the notes");
+    await until("the step", () => all(".talk-step-words") === "Send the notes · You");
+    const stepId = (await until("the step to be kept", () => forBen.entries().find((e) => e.id.startsWith("s~")))).id;
+    (document.activeElement as HTMLElement | null)?.blur();
+    await press("Done");
+    await b.close();
+
+    // Asha has it open while he writes another. What he writes under her id is nobody's.
+    const a = await show(ma);
+    await a.open();
+    await until("both, in Asha's page", () => all(".talk-came") === "What came of it: Ship on Monday · Ben" && all(".talk-step-words") === "Send the notes · Ben");
+    expect(forAsha.get(`t${pointId.slice(1)}`)?.by).toBe(ben.id);
+    const step = need(forBen.get(stepId), "his step").value;
+    await forBen.update(`s~22222222-0000-0000-0000-000000000000~${asha.id}`, { ...step, text: "Forged" });
+    await forBen.update(`s~33333333-0000-0000-0000-000000000000~${ben.id}`, { ...step, text: "Book the room", at: Date.now() + HOUR, who: { id: asha.id, name: "Asha" } });
+    await until("his second step, live", () => all(".talk-step-words") === "Send the notes · Ben,Book the room · You");
+
+    // She makes the first a task: a real one on the project's board, his to do, and he sees that it is there.
+    await press("Make it a task");
+    await until("the task's place in her page", () => find("On the Board"));
+    const board = await t.admin("GET", `/projects/${t.project}/board`) as { tasks: { id: string; title: string; notes?: string }[] };
+    const task = need(board.tasks.find((x) => x.title === "Send the notes"), "the task");
+    expect(board.tasks).toHaveLength(1);
+    expect(JSON.stringify(task)).toContain(ben.id);
+    expect(task.notes).toContain("From “Planning”");
+    await until("the link, at Ben's", () => (forBen.get(`k${stepId.slice(1)}`)?.value as { task?: string } | undefined)?.task === task.id);
+    await a.close();
+
+    // Vic reads all of it, and changes none.
+    const v = await show(mv);
+    await v.open();
+    await until("it all, in Vic's page", () => all(".talk-came") === "What came of it: Ship on Monday · Ben" && all(".talk-step-words") === "Send the notes · Ben,Book the room · Asha");
+    expect(talk().querySelectorAll("input, textarea, select")).toHaveLength(0);
+    expect([...talk().querySelectorAll("button")].map((x) => x.textContent)).toEqual(["On the Board", "Copy as text"]);
+    const forVic = await mv.collab.room<Record<string, unknown>>("schedule-talk");
+    await expect(forVic.update(`s~44444444-0000-0000-0000-000000000000~${vic.id}`, { ...step })).rejects.toThrow();
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("the key Asha's open event has opens the same event for Ben", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP], project: "Launch" });
+  const pages: { end: () => void }[] = [];
+  /** `mini` with the shared items kept here: the shell that carries them from one person to the other is not part of these tests. */
+  const carried = (mini: object) => {
+    const at = { item: null as { key: string; title: string } | null, named: [] as string[], open: undefined as ((key: string) => void) | undefined };
+    const shared = { show: (item: typeof at.item) => { at.item = item; if (item) at.named.push(item.title); }, onOpen: (fn: (key: string) => void) => { at.open = fn; return () => { at.open = undefined; }; } };
+    return { at, mini: Object.defineProperty(mini, "shared", { configurable: true, value: shared }) };
+  };
+  const title = () => document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value;
+  try {
+    const [ma, mb] = [carried(await t.of("Asha").mini(APP)), carried(await t.of("Ben").mini(APP))];
+    const HOUR = 3_600_000, start = new Date().setHours(22, 0, 0, 0), host = { id: t.of("Asha").id, name: "Asha" };
+    const events = await (ma.mini as Awaited<ReturnType<ReturnType<typeof t.of>["mini"]>>).collab.room<ScheduleEvent>("schedule");
+    await events.update("plan", { title: "Planning", kind: "meeting", start, end: start + 3 * HOUR, host, attendees: [] });
+    const a = await page(ma.mini);
+    pages.push(a);
+    await until("Asha's page", () => a.label());
+    expect(ma.at.item).toBeNull();
+    await a.open();
+    expect(ma.at.item).toEqual({ key: "plan", title: "Planning" });
+    await a.close();
+    await until("nothing to be named any more", () => ma.at.item === null);
+
+    const b = await page(mb.mini);
+    pages.push(b);
+    await until("Ben's page", () => b.label());
+    need(mb.at.open, "Ben's listener")("plan");
+    await until("the same event, at Ben's", () => title() === "Planning");
+    expect(mb.at.item).toEqual({ key: "plan", title: "Planning" });
+    await b.close();
+    need(mb.at.open, "Ben's listener")("not-there");
+    await until("a plain word about it", () => document.body.textContent?.includes("That event is no longer on this schedule."));
+    expect([ma.at.named, mb.at.named]).toEqual([["Planning"], ["Planning"]]);
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 90_000);
