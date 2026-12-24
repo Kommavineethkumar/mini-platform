@@ -316,7 +316,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tb-pointer { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
 .task-wrap { position: relative; flex: none; }
 .task-wrap.dragging .t-run { visibility: hidden; }
-.task-wrap .t-title { padding-right: 22px; }
+/* Only the title's first line steps aside for the corner's buttons; the lines under it use the card's whole width. */
+.task-wrap .t-title::before { content: ""; float: right; width: 22px; height: 1.35em; }
 /* A card lifts a little under the pointer, so it reads as something you can pick up. Still for reduced motion and touch. */
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   /* `translate`, not `transform`: the card's own slide (boardMotion.ts) ends where the lift has it, with no jump. */
@@ -975,7 +976,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 /* While tasks are being selected the box takes the corner: running one waits until nothing is selected. */
 .task-wrap.can-pick[data-picking] { --pick-right: 6px; }
 .task-wrap.can-pick[data-picking] > .t-run { display: none; }
-.task-wrap.can-pick .t-title { padding-right: var(--sp-12); }
+.task-wrap.can-pick .t-title::before { width: var(--sp-12); }
 :where([data-picked]) > .task { background: var(--sel); }
 :where([data-picked]) > .pick { background: transparent; }
 .tv.can-pick .tv-c-title { position: relative; padding-left: var(--sp-8); --pick-left: 4px; --pick-right: auto; }
