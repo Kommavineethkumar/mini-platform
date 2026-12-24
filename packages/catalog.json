@@ -13376,6 +13376,13 @@
           "default": false
         },
         {
+          "key": "labsNamesOff",
+          "type": "boolean",
+          "title": "Labs: Names off",
+          "description": "Names off in a Creative session: whoever runs it can turn names off from More, so new cards go in with no name at all, for more honest ideas and feedback. A Names off pill stays in the header while it is on, each lane's Add box wears a small mask, and cards written then say Anonymous. Nobody here can see who wrote one, including whoever runs the session; only the person who wrote a card knows, on their own device, and only they can put their name on it later. While names are off, Creative stops sharing which card each person is looking at, and counts say how many cards but not from how many people. Votes and reactions still show who gave them. Turning names back on leaves the cards already written without a name. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsHoldMove",
           "type": "boolean",
           "title": "Labs: Move cards by holding them",
