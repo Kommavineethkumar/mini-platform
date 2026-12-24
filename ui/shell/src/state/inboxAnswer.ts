@@ -89,7 +89,8 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
       can.how && api.portal(it.account, "GET", `${n.projectId ? `projects/${enc(n.projectId)}` : `workspaces/${enc(n.workspaceId ?? "")}`}/board`).catch(() => undefined),
     ]);
     const comments = commentsIn(r), task = (isObj(now?.task) ? now.task : now ?? {}) as TaskNow, moved = given ? movedOn(holderOf(task), me) : undefined;
-    return { target: { ...commentTarget(n, comments, me), moved, place: placeOf(board, task) }, known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
+    const target = commentTarget(n, comments, me);
+    return { target: { ...target, moved: moved ?? target.moved, place: placeOf(board, task) }, known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
   }
   const r = await api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" });
   const comments = commentsIn(r);
@@ -141,7 +142,7 @@ async function send(key: string, phase: "sending" | "taking" | "looking" | "tell
     const { target, known } = await look(it, me);
     if (target.closed) return stop(target.closed, { target });
     if (phase !== "sending" && target.taken) return finish();
-    if (target.moved && (phase === "taking" || phase === "telling" || before.stuck)) return stop(target.moved, { target });
+    if (target.moved && (phase !== "sending" || before.stuck)) return stop(target.moved, { target });
     const body = bodyOf(it.note, target), again = before.sent?.body === body ? before.sent : undefined;
     if (it.note.kind === "message") {
       const clientId = again?.clientId ?? newClientId();

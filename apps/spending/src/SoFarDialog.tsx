@@ -30,7 +30,7 @@ export function SoFarDialog({ desk, onClose }: { desk: Desk; onClose: () => void
     await desk.refresh();
   }
   return (
-    <Dialog title={`${month} so far`} sub="Roughly what you have spent this month. Leave out what you do not know." width={460} onClose={onClose}
+    <Dialog title={`${month} so far`} sub="Roughly what you have spent this month. Leave out what you do not know." width={460} typed={names.map((n) => typed[n] ?? "")} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void save()}>{"minor" in read && read.minor ? `Add ${money.say(read.minor)}` : "Add"}</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div class="pair so-far">

@@ -5,7 +5,7 @@ import { PAGE_CHANGED } from "../core/net";
 import { KINDS, kindOfAll } from "../core/plays";
 import type { Post, Site } from "../core/types";
 import { openAddress } from "../api";
-import { Filter, has, LONG } from "./Filter";
+import { Filter, focusFilter, has, LONG } from "./Filter";
 import { Rhythm } from "./marks";
 import { MoreMenu } from "./Menu";
 import { keyOf, type Reading } from "./params";
@@ -50,7 +50,7 @@ export function SitesTab({ store, state, onSite }: { store: Store; state: State;
           ))}
         </ul>
       </Rows>
-      {!sites.length && <div class="end blank" role="status"><p class="end-title">No site matches</p><Button onClick={() => setQuery("")}>Clear search</Button></div>}
+      {!sites.length && <div class="end blank" role="status"><p class="end-title">No site matches</p><Button onClick={() => { focusFilter(); setQuery(""); }}>Clear search</Button></div>}
     </>
   );
 }
