@@ -12,13 +12,14 @@ const film = (now: RunNow | undefined, more: Partial<LiveFilm> = {}): LiveFilm =
   task: "run_1", title: "Move orders", active: true, scenes: [], said: [], frame: "f" as never, shapes: { reader: "s:1", orders: "s:2" },
   ...(now ? { now: { at: 10, now } } : {}), ...more,
 });
-let stage: HTMLElement, root: HTMLElement, view: RunView, calls: [string, Record<string, unknown>][], answer: (action: string) => unknown, ids: number, reviewed: string[];
+let stage: HTMLElement, root: HTMLElement, view: RunView, calls: [string, Record<string, unknown>][], answer: (action: string) => unknown, ids: number, reviewed: string[], chats: string[], away: number;
 const answers = vi.fn(async (_id: string, _r: unknown): Promise<{ ok: true } | { ok: false; error: string }> => ({ ok: true }));
+const CHAT = "conv_44444444-aaaa-4bbb-8ccc-000000000004";
 const host = (o: Partial<RunHost> = {}): RunHost => ({
-  film: film({ state: "working" }), board: chatBoard("conv_44444444-aaaa-4bbb-8ccc-000000000004"), blocked: false, stage: { current: stage }, vp: { x: 0, y: 0, zoom: 1 }, picked: null,
+  film: film({ state: "working" }), board: chatBoard(CHAT), blocked: false, stage: { current: stage }, vp: { x: 0, y: 0, zoom: 1 }, picked: null,
   bounds: (id) => (id === "s:1" ? { x: 100, y: 100, w: 200, h: 100 } : { x: 400, y: 100, w: 200, h: 100 }) as never, title: (id) => (id === "s:1" ? "Reader" : "Orders"),
   call: async (a, i) => { calls.push([a, i as Record<string, unknown>]); return answer(a); },
-  shell: { answer: answers, review: (id) => { reviewed.push(id); } }, newId: () => `b.${++ids}`, now: () => 100, ...o,
+  shell: { answer: answers, review: (id) => { reviewed.push(id); } }, openChat: (id) => { chats.push(id); }, leave: () => { away++; }, newId: () => `b.${++ids}`, now: () => 100, ...o,
 });
 function Probe(p: { host: RunHost }) { view = useRun(p.host); return <>{view.layer}<div id="tools">{view.tools}</div></>; }
 const show = async (h: RunHost) => { await act(async () => { render(<Probe host={h} />, root); }); };
@@ -33,7 +34,7 @@ const drop = async (at: { x: number; y: number }, data: Record<string, string>, 
 const steers = () => calls.filter(([a]) => a === STEER).map(([, i]) => i);
 
 beforeEach(() => {
-  calls = []; ids = 0; reviewed = []; answers.mockClear();
+  calls = []; ids = 0; reviewed = []; chats = []; away = 0; answers.mockClear();
   answer = (a) => (a === STEER ? { steered: true } : {});
   stage = document.createElement("div"); root = document.createElement("div");
   stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600 }) as DOMRect;
@@ -62,23 +63,37 @@ describe("given to a card", () => {
   it("a text file dropped on a card goes to the run as a file, about that card", async () => {
     await show(host());
     await drop({ x: 150, y: 150 }, {}, [new File(["id,price\n1,20"], "prices.csv")]);
-    expect(steers()).toEqual([{ task: "run_1", id: "b.1", text: 'To the board, about "Reader" (reader): Use the file "prices.csv", given on the board.', file: { name: "prices.csv", text: "id,price\n1,20" } }]);
+    expect(steers()).toEqual([{ task: "run_1", id: "b.1", text: 'To the board, about "Reader" (reader): Use the file given on the board.', file: { name: "prices.csv", text: "id,price\n1,20" } }]);
     expect($(".run-note[data-file]")?.textContent).toContain("Reads it at the next step");
   });
   it("a link, and one that is not for the web", async () => {
     await show(host());
     await drop({ x: 450, y: 150 }, { "text/uri-list": "https://example.com/docs", "text/plain": "https://example.com/docs" });
-    expect(steers()[0]).toMatchObject({ text: 'To the board, about "Orders" (orders): Use this link: https://example.com/docs' });
-    expect(steers()[0].file).toBeUndefined();
+    expect(steers()[0]).toMatchObject({ text: 'To the board, about "Orders" (orders): Use the link given on the board.', file: { name: "Link", text: "https://example.com/docs" } });
     await drop({ x: 450, y: 150 }, { "text/uri-list": "file:///etc/passwd", "text/plain": "file:///etc/passwd" });
     expect(steers()[1]).toMatchObject({ file: { text: "file:///etc/passwd" } }); // only words, and never opened
   });
   it("beside every card, it goes to the whole task, and says so", async () => {
     await show(host());
     await drop({ x: 5, y: 5 }, {}, [new File(["a"], "a.txt")]);
-    expect(steers()[0].text).toBe('To the board: Use the file "a.txt", given on the board.');
+    expect(steers()[0].text).toBe('To the board: Use the file given on the board.');
     expect($(".run-note")).toBeNull();
     expect(view.line?.text).toBe("I'll read a.txt at my next step.");
+  });
+  it("says when there were more files than it takes at once", async () => {
+    await show(host());
+    await drop({ x: 150, y: 150 }, {}, Array.from({ length: 7 }, (_, i) => new File(["a"], `${i}.txt`)));
+    expect(steers()).toHaveLength(5);
+    expect(view.line?.text).toBe("I take five files at a time. Give me the other 2 next.");
+  });
+  it("leaves a drop in a box to type in alone", async () => {
+    await show(host());
+    const box = document.createElement("input"); stage.append(box);
+    const e = new Event("drop", { bubbles: true, cancelable: true });
+    Object.assign(e, { clientX: 150, clientY: 150, dataTransfer: { types: ["text/plain"], files: [], getData: () => "x" } });
+    await act(async () => { box.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(false);
+    expect(steers()).toEqual([]);
   });
   it("a picture is refused in words, and nothing is sent", async () => {
     await show(host());
@@ -125,6 +140,24 @@ describe("who may run it", () => {
     await press($(".run-trouble button"));
     expect(reviewed).toEqual(["r1"]);
   });
+  it("several questions, and a wait that is not a question, are answered in the chat, beside the board", async () => {
+    for (const now of [{ state: "asking", ask: { request: "r1", prompt: "Three things", choices: [], elsewhere: true } }, { state: "waiting" }] as RunNow[]) {
+      chats = [];
+      await show(host({ film: film(now) }));
+      expect(view.mood).toBe("ask");
+      expect([...root.querySelectorAll(".run-key")].map((k) => k.textContent)).toEqual(["Answer in the chat"]);
+      await press($(".run-key"));
+      expect(chats).toEqual([CHAT]);
+    }
+    expect(reviewed).toEqual([]);
+  });
+  it("gives the keyboard back to the board when the question goes", async () => {
+    await show(host({ film: film({ state: "asking", ask: { request: "r1", prompt: "Which?", choices: [{ id: "a", label: "A" }] } }) }));
+    $(".run-key")?.focus();
+    await press($(".run-key"));
+    expect(away).toBe(1);
+    expect($(".run-say[role=status]")?.textContent).toBe("");
+  });
   it("one press is one answer", async () => {
     let done: (v: { ok: true }) => void = () => {};
     answers.mockImplementationOnce(() => new Promise((r) => { done = r; }));
@@ -142,10 +175,44 @@ describe("the run and the film", () => {
     expect(["Pause the agent", "stop working.", "please stop the task", "Let it go on"].map(commandIn)).toEqual(["pause", "stop", "stop", "go"]);
     expect(["pause", "stop", "stop at 5 pm and tell me why", "play"].map(commandIn)).toEqual([null, null, null, null]);
   });
-  it("words typed while it asks are the answer, when it takes words", async () => {
+  it("words are the answer only in the question's own box: what is typed to the board never is", async () => {
     await show(host({ film: film({ state: "asking", ask: { request: "r1", prompt: "Which?", choices: [], words: true } }) }));
-    await act(async () => { expect(view.hear("Every ten minutes")).toBe(true); });
+    for (const said of ["pause", "next", "what does B mean?", "Every ten minutes"]) expect(view.hear(said)).toBe(false);
+    expect(answers).not.toHaveBeenCalled();
+    const box = $(".run-ask input") as HTMLInputElement;
+    await act(async () => { box.value = "Every ten minutes"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { box.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(answers).toHaveBeenCalledWith("r1", { text: "Every ten minutes" });
+  });
+  it("lets go of Pause when the pause was taken back before it took hold", async () => {
+    await show(host());
+    await press($('[aria-label="Pause the agent"]'));
+    await press([...root.querySelectorAll<HTMLElement>("#tools button")].find((b) => b.textContent === "Go on") ?? null);
+    expect($('[aria-label="Pause the agent"]')?.hasAttribute("disabled")).toBe(false);
+  });
+  it("says so when there is no run any more to pause or stop", async () => {
+    answer = (a) => (a === CANCEL ? { cancelled: false, reason: "already_finished" } : { requested: false, paused: false });
+    await show(host());
+    for (const what of ["Pause the agent", "Stop the agent"]) {
+      await press($(`[aria-label="${what}"]`));
+      expect(view.line?.text).toBe("I'm not working on this any more. Tell me in the chat how to go on.");
+      expect($(`[aria-label="${what}"]`)?.hasAttribute("disabled")).toBe(false);
+    }
+  });
+  it("does not promise to wait for ever when it cannot", async () => {
+    answer = (a) => (a === PAUSE ? { requested: true, headless: true } : {});
+    await show(host());
+    await press($('[aria-label="Pause the agent"]'));
+    await show(host({ film: film({ state: "paused" }) }));
+    expect(view.line?.text).toBe("I've paused. I can wait a few minutes, and then I stop.");
+  });
+  it("says that it is paused when the board opens, and once", async () => {
+    await show(host({ film: film({ state: "paused" }) }));
+    expect(view.line?.text).toContain("I've paused.");
+    const { key } = view.line ?? {};
+    await show(host({ film: film({ state: "paused" }), blocked: true }));
+    await show(host({ film: film({ state: "paused" }) }));
+    expect(view.line?.key).toBe(key);
   });
   it("asks the Agent once when the board is opened late, and goes by the newer word", async () => {
     answer = (a) => (a === GET ? { now: { state: "paused" } } : {});

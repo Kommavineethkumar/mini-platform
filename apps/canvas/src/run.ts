@@ -2,7 +2,7 @@
 // what was said about a card and whether the run has taken it, and what can be given to a card. useRun.tsx shows it.
 import type { Mood } from "@mini/boardkit";
 
-export const RUN_STATES = ["working", "paused", "asking", "approval", "done", "stopped"] as const;
+export const RUN_STATES = ["working", "paused", "asking", "approval", "waiting", "done", "stopped"] as const;
 /** `doc.now`, as the Agent writes it (apps/agent core/liveboard/now.ts). */
 export interface RunNow {
   state: (typeof RUN_STATES)[number];
@@ -24,7 +24,7 @@ export function validNow(v: unknown): v is RunNow {
 
 export const moodOf = (now: RunNow | undefined): Mood => {
   switch (now?.state) {
-    case "asking": case "approval": return "ask";
+    case "asking": case "approval": case "waiting": return "ask";
     case "paused": case "stopped": return "stop";
     case "done": return "done";
     default: return "work";
@@ -58,15 +58,17 @@ export const noteFoot = (n: Pick<Note, "state" | "file">, paused: boolean): stri
 
 // ---------------------------------------------------------------- what can be given to a card
 
-export interface Given { kind: "file" | "link" | "words"; /** What the note shows. */ label: string; /** What the run is told. */ say: string; file?: { name: string; text: string } }
+/** What was given is somebody's writing, its name included: it goes as `file`, never in the words the run takes as the person's (`say`). */
+export interface Given { kind: "file" | "link" | "words"; /** What the note shows. */ label: string; say: string; file: { name: string; text: string } }
 export const FILE_MAX = 40_000;
-const SAY_MAX = 4000;
+/** Files taken from one drop. */
+export const GIVE_MAX = 5;
 const oneLine = (s: string, max: number): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 const webLink = (s: string): string | null => { try { const u = new URL(s.trim()); return (u.protocol === "https:" || u.protocol === "http:") && !/\s/.test(s.trim()) ? u.href : null; } catch { return null; } };
 
 export function giveLink(raw: string): Given | null {
   const url = webLink(raw);
-  return url && url.length <= 2000 ? { kind: "link", label: oneLine(new URL(url).host + new URL(url).pathname.replace(/\/$/, ""), 60), say: `Use this link: ${url}` } : null;
+  return url && url.length <= 2000 ? { kind: "link", label: oneLine(new URL(url).host + new URL(url).pathname.replace(/\/$/, ""), 60), say: "Use the link given on the board.", file: { name: "Link", text: url } } : null;
 }
 /** Text that was dropped: a link when it is one. It is material somebody wrote, so the run gets it the way it gets a file. */
 export function giveWords(raw: string): Given | null {
@@ -83,6 +85,5 @@ export function giveFile(name: string, bytes: Uint8Array): Given | { problem: st
   if (text.includes("\u0000")) return { problem: `${called} isn't a text file. Give it to me in the chat instead.` };
   if (!text.trim()) return { problem: `${called} is empty.` };
   if (text.length > FILE_MAX) return { problem: `${called} is too long for a card. Put it in the project's files and tell me its name.` };
-  return { kind: "file", label: called, say: `Use the file "${called}", given on the board.`, file: { name: oneLine(name, 200) || "file", text } };
+  return { kind: "file", label: called, say: "Use the file given on the board.", file: { name: oneLine(name, 200) || "file", text } };
 }
-export const cutSay = (s: string): string => (s.length > SAY_MAX ? s.slice(0, SAY_MAX) : s);

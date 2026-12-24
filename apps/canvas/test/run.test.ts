@@ -48,7 +48,7 @@ describe("given to a card", () => {
     expect(giveFile("a.txt", bytes("x".repeat(FILE_MAX + 1)))).toMatchObject({ problem: expect.stringContaining("too long") });
   });
   it("a link is a link only when it goes to the web, and other words are material", () => {
-    expect(giveLink("https://example.com/docs/")).toMatchObject({ kind: "link", label: "example.com/docs", say: "Use this link: https://example.com/docs/" });
+    expect(giveLink("https://example.com/docs/")).toMatchObject({ kind: "link", label: "example.com/docs", say: "Use the link given on the board.", file: { name: "Link", text: "https://example.com/docs/" } });
     expect([giveLink("javascript:alert(1)"), giveLink("file:///etc/passwd"), giveLink("two words")]).toEqual([null, null, null]);
     expect(giveWords("Keep it under 60%")).toMatchObject({ kind: "words", file: { text: "Keep it under 60%" } });
     expect(giveWords("  ")).toBeNull();

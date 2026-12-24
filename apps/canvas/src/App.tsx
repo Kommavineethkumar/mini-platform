@@ -2399,7 +2399,9 @@ export function App() {
   const shellAsk = useMemo(() => askShell(), []);
   const runView = useRun({
     film: liveboard.film, board: chatBoardOn, blocked: filmBlocked, stage: stageRef, vp, bounds: (id) => store.current.bounds(id), title: cardTitle, picked: pickedCard,
-    call: (action, input) => mini.call(action, input), shell: shellAsk, newId: boardId,
+    call: (action, input) => mini.call(action, input), shell: shellAsk, newId: boardId, leave: () => canvasRef.current?.focus({ preventScroll: true }),
+    // In the sidebar's panel, so that the board stays in view.
+    openChat: (conversationId) => { try { mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { conversationId } }); } catch (e) { setToast(`The chat could not be opened: ${e instanceof Error ? e.message : String(e)}`); } },
   });
   const filmView = useFilm({
     run: runView,

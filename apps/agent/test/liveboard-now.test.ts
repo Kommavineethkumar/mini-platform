@@ -20,6 +20,9 @@ describe("nowOf", () => {
     expect(nowOf(run({ status: "done" }))).toEqual({ state: "done" });
     expect(nowOf(run({ status: "stopped" }))).toEqual({ state: "stopped" });
     expect(nowOf(run({ status: "error" }))).toEqual({ state: "stopped" });
+    expect(nowOf(run({ status: "interrupted", steps: [ask()] }))).toEqual({ state: "stopped" });
+    // A budget to agree to, or a card in the chat: the person has something to do there.
+    expect(nowOf(run({ status: "waiting" }))).toEqual({ state: "waiting" });
   });
   it("a question, with its choices and whether it takes words", () => {
     expect(nowOf(run({ status: "waiting", steps: [step({ status: "ok" }), ask({ allowText: true })] }))).toEqual({
@@ -31,8 +34,8 @@ describe("nowOf", () => {
     for (const s of [ask({ questions: parts }), ask({ choices: undefined, waitFor: { kind: "sign-in" } as never })])
       expect(nowOf(run({ status: "waiting", steps: [s] }))).toMatchObject({ state: "asking", ask: { request: "req_1", choices: [], elsewhere: true } });
   });
-  it("one question of several with one part is an ordinary one, and a question nobody was asked yet is not shown", () => {
-    expect(nowOf(run({ status: "waiting", steps: [ask({ questions: [{ id: "a", prompt: "One?" }] })] }))?.ask?.elsewhere).toBeUndefined();
+  it("a question in parts is the chat's even with one part, and a question nobody was asked yet is not shown", () => {
+    expect(nowOf(run({ status: "waiting", steps: [ask({ questions: [{ id: "a", prompt: "One?", multiSelect: true }] })] }))?.ask).toMatchObject({ elsewhere: true, choices: [] });
     expect(nowOf(run({ status: "waiting", steps: [{ ...ask(), request: undefined }] }))).toEqual({ state: "working" });
   });
   it("an approval names the step and carries no choices: only Mini's own card decides it", () => {
@@ -43,6 +46,10 @@ describe("nowOf", () => {
     const now = nowOf(run({ segments: [{ type: "steer", text: "typed in the chat" }, ...segments] }));
     expect(now?.taken).toHaveLength(20);
     expect(now?.taken?.at(-1)).toBe("b.29");
+  });
+  it("masks a card number, as the chat does", () => {
+    const now = nowOf(run({ status: "waiting", steps: [ask({ prompt: "Pay with 4242 4242 4242 4242?", choices: [{ id: "a", label: "Use 4242 4242 4242 4242" }] })] }));
+    expect(JSON.stringify(now)).not.toContain("4242 4242 4242 4242");
   });
   it("cuts words that are too long for a board", () => {
     const now = nowOf(run({ status: "waiting", steps: [ask({ prompt: "p".repeat(2000), choices: Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, label: "l".repeat(300) })) })] }));

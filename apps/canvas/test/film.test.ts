@@ -102,6 +102,10 @@ describe("kept beside the board", () => {
     expect(liveFilm(entries, board, "old")?.task).toBe("old");
     const over = entries.map((e) => (e.id === "t:old" ? { ...e, value: { ...task("s:1"), status: "complete" as const } } : e));
     expect(liveFilm(over, board, "old")?.task).toBe("new");
+    // One that was stopped is still "active" on the board, and does not keep the next task's question from being seen.
+    const now = (task: string, state: "stopped" | "paused"): { id: string; value: LiveEntry } => ({ id: `n:${task}`, value: { v: 1, kind: "now", at: 3, now: { state } } });
+    expect(liveFilm([...entries, now("old", "stopped")], board, "old")?.task).toBe("new");
+    expect(liveFilm([...entries, now("old", "paused")], board, "old")).toMatchObject({ task: "old", now: { at: 3, now: { state: "paused" } } });
   });
 });
 

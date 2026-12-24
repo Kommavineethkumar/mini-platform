@@ -8,10 +8,10 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ownKeys } from "./BoardDock";
 import type { AskShell } from "./askShell";
-import { isChatBoard } from "./chatBoard";
+import { chatOf, isChatBoard } from "./chatBoard";
 import { toBoard, type LiveFilm } from "./film";
 import type { Rect, ShapeId } from "./model";
-import { addNote, cutSay, giveFile, giveLink, giveWords, heardNotes, isLive, moodOf, NOTE_STAYS_MS, noteFoot, validNow, type Given, type Note, type RunNow } from "./run";
+import { addNote, giveFile, giveLink, giveWords, heardNotes, isLive, moodOf, NOTE_STAYS_MS, noteFoot, validNow, GIVE_MAX, type Given, type Note, type RunNow } from "./run";
 import type { Viewport } from "./tools";
 import "./run.css";
 
@@ -29,6 +29,10 @@ export interface RunHost {
   picked: ShapeId | null;
   call?: (action: string, input: unknown) => Promise<unknown>;
   shell: AskShell;
+  /** Opens this chat beside the board: what the board cannot show is answered there. */
+  openChat(conversation: string): void;
+  /** The question is gone and had the keyboard: the board takes it. */
+  leave(): void;
   newId(): string;
   now?: () => number;
 }
@@ -44,7 +48,7 @@ export interface RunView {
   layer: ComponentChildren;
   /** Something the agent has to say about this. A new key is a new line. */
   line: { key: string; text: string } | null;
-  /** What was typed was meant for the run itself ("pause the agent"), or is the answer to its question. */
+  /** What was typed was meant for the run itself ("pause the agent"). It is never an answer: a question has its own box. */
   hear(typed: string): boolean;
   /** A message about a card is on its way: it goes on paper beside the card. */
   noted(id: string, card: string, text: string): void;
@@ -95,17 +99,18 @@ export function useRun(host: RunHost): RunView {
   const told = film?.now, now = !mine ? undefined : asked && asked.task === task && (!told || asked.at > told.at) ? asked.now : told?.now;
   const going = isLive(now), paused = now?.state === "paused";
 
-  // What was asked for has happened, or the run went another way.
-  const state = now?.state, was = useRef<{ task?: string; state?: string }>({});
+  // What was asked for has happened, or the run went another way. Said once: a board that is only covered for a moment says nothing new.
+  const state = now?.state, was = useRef<{ task?: string; state?: string }>({}), short = useRef(false);
   useEffect(() => {
-    const before = was.current;
+    if (!state) return;
+    const before = was.current, fresh = before.task !== task;
     was.current = { task, state };
-    if (state === "paused") { setWish(null); tell("I've paused. Nothing moves until you let me go on."); }
-    else if (state === "stopped") { setWish(null); if (before.task === task && before.state && before.state !== "stopped") tell("I've stopped. Tell me in the chat how to go on."); }
+    if (fresh) { setWish(null); setNotes([]); setLine(null); setOwn(""); setTrouble(null); setAnswering(null); }
+    else if (before.state === state) return;
+    if (state === "paused") { setWish(null); tell(short.current ? "I've paused. I can wait a few minutes, and then I stop." : "I've paused. Nothing moves until you let me go on."); }
+    else if (state === "stopped") { setWish(null); if (!fresh) tell("I've stopped. Tell me in the chat how to go on."); }
     else if (state === "done") setWish(null);
-    else if (state === "working") setWish((w) => (w === "go" ? null : w));
   }, [state, task]);
-  useEffect(() => { setWish(null); setNotes([]); setLine(null); setOwn(""); setTrouble(null); setAnswering(null); }, [task]);
 
   // ---- paper notes
   const [beat, setBeat] = useState(0);
@@ -126,22 +131,31 @@ export function useRun(host: RunHost): RunView {
     if (!task || !call) { failed(); return; }
     setWish(what);
     tell(what === "pause" ? "I'll pause after this step." : what === "go" ? "Going on." : "I'm stopping.");
-    void call(what === "stop" ? CANCEL : PAUSE, what === "stop" ? { task } : { task, ...(what === "go" ? { resume: true } : {}) })
-      .catch(() => { setWish(null); failed(); });
+    void call(what === "stop" ? CANCEL : PAUSE, what === "stop" ? { task } : { task, ...(what === "go" ? { resume: true } : {}) }).then((out) => {
+      if (isObj(out) && (out.cancelled === false || out.requested === false)) { setWish(null); tell("I'm not working on this any more. Tell me in the chat how to go on."); return; }
+      // A run without a window can wait only so long (HEADLESS_PAUSE_LIMIT_MS in the Agent's worker).
+      if (what === "pause") short.current = isObj(out) && out.headless === true;
+      // Nothing may change when a pause is taken back before it took hold, so this waits for no news.
+      if (what === "go") setWish((w) => (w === "go" ? null : w));
+    }).catch(() => { setWish(null); failed(); });
   };
 
   // ---- the question
   const ask = now?.state === "asking" && now.ask?.request !== answered ? now.ask : undefined;
   const review = now?.state === "approval" ? now.review : undefined;
-  const request = ask?.request ?? review?.request;
+  /** Something to answer that the board cannot show: it is in the chat. */
+  const chatOnly = now?.state === "waiting" || !!ask && (!!ask.elsewhere || (!ask.choices.length && !ask.words));
+  const request = ask?.request ?? review?.request ?? (now?.state === "waiting" ? `waiting:${task}` : undefined);
+  const panel = useRef<HTMLElement>(null), kept = useRef(false);
+  const openChat = () => { const id = chatOf(host.board); if (id) live.current.openChat(id); };
   useEffect(() => { setOwn(""); setTrouble(null); setAnswering(null); }, [request]);
   const answer = (key: string, reply: { choiceId?: string; text?: string }) => {
     if (!ask || answering) return;
     const { request: id } = ask;
-    setAnswering({ request: id, key }); setTrouble(null);
+    setAnswering({ request: id, key }); setTrouble(null); kept.current = holds();
     void live.current.shell.answer(id, reply).then((out) => {
       setAnswering((a) => (a?.request === id ? null : a));
-      if (out.ok) { setAnswered(id); tell("Got it. I'll go on from there."); } else setTrouble(out.error);
+      if (out.ok) { setAnswered(id); tell("Got it. I'll go on from there."); } else { kept.current = false; setTrouble(out.error); }
     });
   };
 
@@ -152,7 +166,7 @@ export function useRun(host: RunHost): RunView {
     const { call, newId } = live.current, title = card ? live.current.title(film.shapes[card]) : undefined, about = card && title ? { id: card, title } : null, id = newId();
     if (!call) { failed(); return; }
     try {
-      const out = await call(STEER, { task: film.task, id, text: cutSay(toBoard(given.say, about, null)), ...(given.file ? { file: given.file } : {}) });
+      const out = await call(STEER, { task: film.task, id, text: toBoard(given.say, about, null), file: given.file });
       if (!(isObj(out) && out.steered === true)) { tell("I had already finished. Give it to me in the chat."); return; }
       if (about) noted(id, about.id, given.label, true); else tell(`I'll read ${given.kind === "words" ? "that" : given.label} at my next step.`);
     } catch { failed(); }
@@ -160,6 +174,14 @@ export function useRun(host: RunHost): RunView {
   const giving = useRef(give);
   giving.current = give;
   const readFile = async (f: File) => { try { return giveFile(f.name, new Uint8Array(await f.arrayBuffer())); } catch { return { problem: `I couldn't open ${f.name}.` }; } };
+  const giveAll = useRef<(card: string | null, files: File[]) => void>(() => {});
+  giveAll.current = (card, files) => void (async () => {
+    for (const f of files.slice(0, GIVE_MAX)) await giving.current(card, await readFile(f));
+    const left = files.length - GIVE_MAX;
+    if (left > 0) tell(`I take five files at a time. Give me the other ${left} next.`);
+  })();
+  /** Text dragged into a box to type in is for that box. */
+  const forBox = (e: Event): boolean => e.target instanceof Element && !!e.target.closest("input, textarea, [contenteditable]");
   const cardAt = (e: { clientX: number; clientY: number }): string | null => {
     const h = live.current, box = h.stage.current?.getBoundingClientRect();
     if (!box || !h.film) return null;
@@ -169,15 +191,15 @@ export function useRun(host: RunHost): RunView {
   useEffect(() => {
     const el = host.stage.current;
     if (!el || !going) return;
-    const drag = (e: DragEvent) => { if (e.defaultPrevented || !takes(e.dataTransfer)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; const card = cardAt(e); setOver((o) => (o && o.card === card ? o : { card })); };
+    const drag = (e: DragEvent) => { if (e.defaultPrevented || forBox(e) || !takes(e.dataTransfer)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; const card = cardAt(e); setOver((o) => (o && o.card === card ? o : { card })); };
     const leave = (e: DragEvent) => { if (!el.contains(e.relatedTarget as Node | null)) setOver(null); };
     const drop = (e: DragEvent) => {
       setOver(null);
       const d = e.dataTransfer;
-      if (e.defaultPrevented || !d || !takes(d)) return;
+      if (e.defaultPrevented || forBox(e) || !d || !takes(d)) return;
       e.preventDefault();
-      const card = cardAt(e), files = [...d.files].slice(0, 5), url = d.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#")), words = d.getData("text/plain");
-      if (files.length) void (async () => { for (const f of files) await giving.current(card, await readFile(f)); })();
+      const card = cardAt(e), files = [...d.files], url = d.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#")), words = d.getData("text/plain");
+      if (files.length) giveAll.current(card, files);
       else void giving.current(card, (url ? giveLink(url) : null) ?? giveWords(words) ?? { problem: "That's too long for a card. Give it to me in the chat." });
     };
     el.addEventListener("dragover", drag); el.addEventListener("dragleave", leave); el.addEventListener("drop", drop);
@@ -185,11 +207,18 @@ export function useRun(host: RunHost): RunView {
   }, [going, host.stage.current]);
 
   const mood = moodOf(now), quiet = !request || folded === request;
+  // The panel takes the keyboard with it when it goes, so the board gets it back. Read before it goes, and handed over after.
+  const holds = () => !!panel.current?.contains(panel.current.ownerDocument.activeElement);
+  useEffect(() => { if (quiet && kept.current) { kept.current = false; live.current.leave(); } }, [quiet, request]);
   const place = (r: Rect): JSX.CSSProperties => ({ left: `${(r.x - host.vp.x) * host.vp.zoom}px`, top: `${(r.y - host.vp.y) * host.vp.zoom}px` });
   const stack = new Map<string, number>();
   const drop = over?.card && film ? host.bounds(film.shapes[over.card]) : undefined;
   const inside = { onPointerDown: (e: Event) => e.stopPropagation(), onWheel: (e: Event) => e.stopPropagation() };
+  const fold = () => { kept.current = holds(); setFolded(request ?? null); };
+  const words = ask ? ask.prompt : review ? `I need your OK: ${review.title}` : "I need something from you in the chat.";
   const layer = !mine ? null : <>
+    {/* Always here and only its words change, so that a screen reader says a question that comes by itself. */}
+    <p class="sr-only run-say" role="status">{quiet ? "" : words}</p>
     {drop && <div class="run-drop" aria-hidden="true" style={{ ...place(drop), width: `${drop.w * host.vp.zoom}px`, height: `${drop.h * host.vp.zoom}px` }} />}
     {shown.map((note) => {
       const b = film && Object.hasOwn(film.shapes, note.card) ? host.bounds(film.shapes[note.card]) : undefined;
@@ -204,16 +233,17 @@ export function useRun(host: RunHost): RunView {
       );
     })}
     {!quiet && (
-      <section class="run-ask" role="group" aria-label={ask ? "The agent asks" : "The agent needs your OK"} {...inside}
-        onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); setFolded(request ?? null); } }}>
+      <section ref={panel} class="run-ask" role="group" aria-label={ask ? "The agent asks" : review ? "The agent needs your OK" : "The agent waits for you"} {...inside}
+        onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); fold(); } }}>
         <img src={FACE} alt="" width={56} height={56} />
         <div>
-          <p role="status">{ask ? ask.prompt : `I need your OK: ${review?.title}`}</p>
+          <p>{words}</p>
           <div class="run-keys">
             {ask?.choices.map((c) => (
               <button key={c.id} type="button" class="run-key" disabled={!!answering} {...(answering?.key === c.id ? { "data-sent": "" } : {})} onClick={() => answer(c.id, { choiceId: c.id })}>{c.label}</button>
             ))}
-            {(review || ask?.elsewhere || (ask && !ask.choices.length && !ask.words)) && <button type="button" class="run-key" onClick={() => { if (request) live.current.shell.review(request); }}>{review ? "Look at it" : "Answer it"}</button>}
+            {review && <button type="button" class="run-key" onClick={() => live.current.shell.review(review.request)}>Look at it</button>}
+            {chatOnly && <button type="button" class="run-key" onClick={openChat}>Answer in the chat</button>}
           </div>
           {ask?.words && (
             <form onSubmit={(e) => { e.preventDefault(); if (own.trim()) answer("own", { text: own.trim() }); }}>
@@ -221,25 +251,25 @@ export function useRun(host: RunHost): RunView {
               <button type="submit" class="dock-send" aria-label="Send the answer" disabled={!own.trim() || !!answering}><Icon name="send" size={16} /></button>
             </form>
           )}
-          {trouble && <p class="run-trouble" role="alert">{trouble} <button type="button" onClick={() => { if (request) live.current.shell.review(request); }}>Open it in Mini</button></p>}
+          {trouble && <p class="run-trouble" role="alert">{trouble} <button type="button" onClick={() => { if (ask) live.current.shell.review(ask.request); }}>Open it in Mini</button></p>}
         </div>
-        <IconButton icon="x" label="Answer later" onClick={() => setFolded(request ?? null)} />
+        <IconButton icon="x" label="Answer later" onClick={fold} />
       </section>
     )}
   </>;
-  const tools = !going ? null : <>
+  const tools = !going ? null : <span class="dock-tools">
     {request && quiet && <button type="button" class="dock-mode" onClick={() => setFolded(null)}><Icon name="chat" size={14} />{review ? "See what it needs" : "See its question"}</button>}
     <input ref={picker} type="file" hidden multiple aria-hidden="true" tabIndex={-1} onChange={(e) => {
-      const files = [...(e.currentTarget.files ?? [])].slice(0, 5), h = live.current, card = h.film && h.picked ? Object.keys(h.film.shapes).find((k) => h.film?.shapes[k] === h.picked) : undefined;
+      const files = [...(e.currentTarget.files ?? [])], h = live.current, card = h.film && h.picked ? Object.keys(h.film.shapes).find((k) => h.film?.shapes[k] === h.picked) : undefined;
       e.currentTarget.value = "";
-      void (async () => { for (const f of files) await giving.current(card ?? null, await readFile(f)); })();
+      giveAll.current(card ?? null, files);
     }} />
     <IconButton icon="file" label="Give it a file" onClick={() => picker.current?.click()} />
     {paused || wish === "pause"
       ? <button type="button" class="dock-mode" disabled={wish === "go"} onClick={() => run("go")}><Icon name="play" size={14} />Go on</button>
       : <IconButton icon="hand" label="Pause the agent" disabled={wish !== null} onClick={() => run("pause")} />}
     <IconButton icon="stop" label="Stop the agent" disabled={wish === "stop"} onClick={() => run("stop")} />
-  </>;
+  </span>;
   return {
     mood, live: going, paused, asks: !!request && !quiet, tools, layer: over && !drop ? <>{layer}<div class="run-drop" data-all="" aria-hidden="true" /></> : layer, line, noted,
     hear: (typed) => {
@@ -247,7 +277,6 @@ export function useRun(host: RunHost): RunView {
       const c = commandIn(typed);
       // "Go on" is the film's too, unless the run is the one that waits.
       if (c && !(c === "go" && !paused && wish !== "pause")) { run(c); return true; }
-      if (ask?.words && !answering) { answer("own", { text: typed }); return true; }
       return false;
     },
   };

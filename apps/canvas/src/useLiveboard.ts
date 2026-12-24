@@ -18,7 +18,7 @@ import {
   type Stamp, type TaskEntry,
 } from "./liveboard";
 import type { LiveFilm } from "./film";
-import { validNow } from "./run";
+import { isLive, validNow } from "./run";
 import { isBox, type Doc, type DocOp, type ShapeId } from "./model";
 import { isAgentApp,
   DRAW_ACTION, READ_BOARD_ACTION, boardName, changesOf, isOutsideTask, noteOn, outsideDoc, outsideTask, planDraw, sessionOf as sessionFor, whoDraws,
@@ -443,7 +443,7 @@ export class LiveboardEngine {
 /** The film to show on a board: its newest task's, or `stay`, the one that is showing, for as long as that task is at work. */
 export function liveFilm(entries: Iterable<{ id: string; value: LiveEntry }>, board: Doc, stay?: string): LiveFilm | null {
   const all = [...entries];
-  const working = (task: string): boolean => { const t = task === stay ? all.find((e) => e.id === taskKey(task))?.value : undefined; return isTaskEntry(t) && t.status === "active"; };
+  const working = (task: string): boolean => { const t = task === stay ? all.find((e) => e.id === taskKey(task))?.value : undefined; if (!isTaskEntry(t) || t.status !== "active") return false; const now = all.find((e) => e.id === nowKey(task))?.value; return !isNowEntry(now) || isLive(now.now); };
   const films = all.flatMap((e) => (isFilmEntry(e.value) ? [{ task: e.id.slice(2), film: e.value }] : [])).sort((a, b) => Number(working(b.task)) - Number(working(a.task)) || b.film.at - a.film.at);
   for (const { task, film } of films) {
     const t = all.find((e) => e.id === taskKey(task))?.value;
