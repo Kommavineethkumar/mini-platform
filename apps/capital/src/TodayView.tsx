@@ -48,13 +48,10 @@ export function TodayView({dryMark = null, closeHourId, hours, backlog = [], act
  const bring = async () => {
   if (!last || bringing) return;
   setBringing(true);
-  let done = 0;
-  for (const h of last.hours) {
-   if (!await act("hour.plan",{intention:h.intention,category:h.category,workMode:h.workMode,expectedOutput:h.expectedOutput ?? "",date:day,startTime:h.startTime})) break;
-   done++;
-  }
+  const n = last.hours.length;
+  const done = await actAll(last.hours.map(h=>({action:"hour.plan",input:{intention:h.intention,category:h.category,workMode:h.workMode,expectedOutput:h.expectedOutput ?? "",date:day,startTime:h.startTime}})),`Planned ${n} ${n === 1 ? "hour" : "hours"}, the same as ${dayInWords(last.date, day)}`);
   setBringing(false);
-  if (done) { setPlanned(`Planned ${done} ${done === 1 ? "hour" : "hours"}, the same as ${dayInWords(last.date, day)}.`); rowGone(); }
+  if (done) rowGone();
  };
  // The row goes or changes section: focus goes on to the next hour's own button, else to the form.
  const rowGone = () => focusSoon(()=>document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention"));
@@ -120,6 +117,6 @@ export function TodayView({dryMark = null, closeHourId, hours, backlog = [], act
    <Timeline hours={hours} today={day} now={now} dryMark={dryMark} edit={edit} onPlanAt={planAt} actions={h=><>
     <button type="button" class="row-extra" aria-label={`Start Focus timer for ${String(h.intention)}`} disabled={startingFocus} onClick={() => void startFocus(h)}>Start Focus timer</button><button type="button" aria-label={`Close out ${String(h.intention)}`} data-close-out="" onClick={()=>setSelected(h.id)}>Close out</button><MoreMenu label={`More for ${String(h.intention)}`} items={hourItems(h)}/></>}/></section>
   {selected&&<CloseOut key={selected} hour={hours.find(h=>h.id===selected)} energy={energy} setEnergy={setEnergy} onCancel={()=>{setSelected("");rowGone();}}
-   onSave={answers=>{void act("hour.close",{id:selected,...answers}).then(ok=>{if(ok) {setSelected("");rowGone();}});}}/>}
+   onSave={(answers,next)=>{void act("hour.close",{id:selected,...answers}).then(async ok=>{if(!ok) return; setSelected("");rowGone(); if(next) await act("backlog.add",{title:next,category,energy,minutes:60,expectedOutput:""},`Added “${next}” to the backlog`);});}}/>}
   <OtherDays hours={hours} today={day} items={hourItems} edit={edit} act={act} actAll={actAll} remove={remove} toToday={toToday}/></>;
 }

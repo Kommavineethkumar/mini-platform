@@ -1,7 +1,7 @@
 // Steps in a task, in its sheet: the "- [ ]" lines of its notes as a list to tick, add to, rename, reorder and delete. Each
 // change is saved by itself at once (stepSave.ts) and leaves unsaved typing in the sheet as it is. steps.ts reads and writes
 // the notes; the notes box below shows the same lines.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, Icon, IconButton, MenuItem, MenuSep, Popover, modPressed, useFocusScope } from "@mini/kit";
 import type { Task } from "./core";
@@ -333,7 +333,8 @@ function StepField({ add = false, label, start, field, onLines, onEnd }: {
   latest.current = end;
   // Escape is the field's own while it is open: the sheet stays.
   useFocusScope(box, { onEscape: () => latest.current(false, true), autofocus: false, restore: false });
-  useEffect(() => {
+  // Before the next key can land: a person who types at once writes over the words, not after them.
+  useLayoutEffect(() => {
     const el = input.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);

@@ -166,7 +166,7 @@ it("starts an empty day from the last one's plan, leaving out what is already pa
   await press("Use the plan from yesterday (2 hours)");
   await settle();
   expect(rows()).toEqual(["1:00 PM · Write", "3:00 PM · Review"]);
-  expect(host.textContent).toContain("Planned 2 hours, the same as yesterday.");
+  expect(host.textContent).toContain("Planned 2 hours, the same as yesterday");
   expect(named("Use the plan")).toBeUndefined();
 });
 
