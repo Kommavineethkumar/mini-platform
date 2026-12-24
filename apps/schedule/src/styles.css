@@ -191,6 +191,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
 .schedule-app .row { position: relative; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--bw-heavy); border-radius: 0; border-bottom: 1px solid var(--hair); }
+.schedule-app .row:last-child { border-bottom: 0; }
 /* The kind's stripe is each row's own mark: it stops short of the lines, so the stripes of a day do not run into one bar. */
 .schedule-app .row::before { content: ""; position: absolute; inset: var(--sp-15) auto var(--sp-15) 0; box-sizing: border-box; border-left: 3px solid var(--k); border-radius: var(--r-pill); }
 .schedule-app .row.past::before { border-left-color: color-mix(in srgb, var(--k) 40%, transparent); }
