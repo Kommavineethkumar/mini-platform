@@ -15,7 +15,7 @@ export const ROW_NAMES: Readonly<Record<string, string>> = {
   // menubar
   "menubar": "Menu bar", "menubar-widgets": "Widgets in the menu bar", "menubar-actions": "Quick actions", "menubar-apps": "Apps in the menu bar", "menubar-key": "Open the menu bar from any app",
   // notifications
-  "dnd": "Do Not Disturb", "show-notifications": "Show notifications on this computer", "notification-details": "Show details", "follow-dnd": "Follow Do Not Disturb", "topbar-alerts": "Alerts in the top bar", "notification-apps": "Notifications from each app", "agent-finished-sound": "Play a sound when an agent finishes",
+  "dnd": "Do Not Disturb", "show-notifications": "Show notifications on this computer", "notification-details": "Show details", "follow-dnd": "Follow Do Not Disturb", "topbar-alerts": "Alerts in the top bar", "notification-apps": "What each app may show", "agent-finished-sound": "Play a sound when an agent finishes",
   // lasso
   "lasso-enabled": "Show shortcuts when I select something", "lasso-answer": "Answers appear", "lasso-shortcuts": "Shortcuts",
   // voice
