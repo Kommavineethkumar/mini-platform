@@ -56,17 +56,17 @@ body { background: var(--ground); overflow: hidden; }
 .ag-panel .ag-thread { padding: var(--sp-35) var(--sp-3) 18px; gap: var(--sp-3); }
 /* No content-visibility on thread rows: Chat.tsx already mounts only the latest turns, and a guessed height for unseen rows would drift the spot restore and scroll-to-item offsets, which measure real row boxes. */
 
-.msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: var(--r-2xl); padding: 9px var(--sp-35); font-size: var(--fs-title); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: var(--r-2xl); padding: 9px var(--sp-35); font-size: var(--fs-title); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: var(--sp-15); }
 .msg-agent { font-size: var(--fs-title); line-height: 1.55; overflow-wrap: anywhere; }
 
 .steps { --step-indent: calc(var(--sp-1) + var(--sp-4) + var(--sp-25)); background: var(--wash); border-radius: var(--c-card-r, var(--r-2xl)); padding: var(--sp-25) var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-05); box-shadow: var(--canvas-shadow); }
 .steps-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--muted); padding: 0 0 var(--sp-1); }
-.steps-head button.lnk, .lnk { border: 0; background: transparent; color: var(--link); text-decoration: underline; padding: 0; font-size: calc(12.5px * var(--text-scale)); }
+.steps-head button.lnk, .lnk { border: 0; background: transparent; color: var(--link); text-decoration: underline; text-underline-offset: var(--sp-05); padding: 0; font-size: var(--fs-sm); }
 .step { display: flex; align-items: center; gap: var(--sp-25); min-height: 28px; font-size: var(--fs-body); border: 0; background: transparent; width: 100%; text-align: left; padding: 0 var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); color: var(--ink); }
 .step:hover { background: var(--c-row-hov-c, var(--hover)); }
 .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: var(--fs-meta); color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step.waiting .t { color: var(--agent-ink); }
 .step.error .t { color: var(--danger-ink); }
 .step.denied .t { color: var(--muted); }
@@ -82,7 +82,7 @@ body { background: var(--ground); overflow: hidden; }
 .step-error { color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* A no from the person is not a failure. */
 .step.denied + .step-detail > .step-error { color: var(--muted); }
-.step-id { font-family: var(--mono); font-size: var(--fs-meta); color: var(--faint); overflow-wrap: anywhere; user-select: text; }
+.step-id { font-family: var(--mono); font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; user-select: text; }
 .step-detail { margin: var(--sp-05) 0 var(--sp-15) var(--step-indent, calc(var(--sp-1) + var(--sp-4) + var(--sp-25))); display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The mark left after a permission (TRUST-SPEC.md 5.9): the step ran under a line in the Trust ledger. Lined up with the step's title. */
 .step-mark { margin: 0 0 var(--sp-1) var(--step-indent, calc(var(--sp-1) + var(--sp-4) + var(--sp-25))); }
@@ -92,11 +92,11 @@ body { background: var(--ground); overflow: hidden; }
    call line has no spaces to break at. */
 .step-call { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); background: var(--fill2); border-radius: var(--r-xs); }
 .step-call-row { display: flex; align-items: center; gap: var(--sp-2); }
-.step-call-line { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.35; color: var(--ink); word-break: break-all; user-select: text; }
+.step-call-line { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-meta); line-height: var(--lh); color: var(--ink); word-break: break-all; user-select: text; }
 .step-call-note { font-size: var(--fs-meta); color: var(--muted); }
 .step-call-note:empty { display: none; }
 .result { background: var(--raised); border-radius: min(var(--c-card-r, var(--r-md)), 10px); box-shadow: var(--canvas-shadow); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); max-height: 220px; overflow: auto; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
-.result pre { margin: 0; font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.result pre { margin: 0; font-family: var(--mono); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
 .result .k { color: var(--muted); }
 .sicon { --sicon-g: 14px; --sicon-m: 8px; position: relative; width: var(--sp-4); height: var(--sp-4); flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
 .sicon[data-s="waiting"] { color: var(--agent); }
@@ -179,8 +179,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 
 .md p, .md-p { margin: 0 0 var(--sp-2); white-space: pre-wrap; }
 .md > :last-child { margin-bottom: 0; }
-.md-h { font-weight: 650; margin: var(--sp-25) 0 var(--sp-15); }
-.md-h1 { font-size: calc(17px * var(--text-scale)); } .md-h2 { font-size: calc(15.5px * var(--text-scale)); } .md-h3, .md-h4 { font-size: var(--fs-title); }
+.md-h { font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); margin: var(--sp-25) 0 var(--sp-15); }
+.md-h1 { font-size: var(--fs-lg); } .md-h2 { font-size: var(--fs-lead); } .md-h3, .md-h4 { font-size: var(--fs-title); }
 .md-list { margin: 0 0 var(--sp-2); padding-left: var(--sp-5); }
 .md-list li { margin: var(--sp-05) 0; }
 .md-h strong { font-weight: inherit; }
@@ -196,7 +196,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-failed-places .ag-to-term { color: inherit; }
 .md-pre-wrap { display: flex; align-items: flex-start; margin: 0 0 var(--sp-2); background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); }
 .md-pre { flex: 1; min-width: 0; background: transparent; color: inherit; padding: var(--sp-25) var(--sp-3); margin: 0; overflow: auto; font-size: var(--fs-sm); }
-.md-pre code { font-family: var(--mono); }
+.md-pre code { font-family: var(--mono); font-feature-settings: var(--mono-features); }
 /* A line too long for the block fades out before the copy button instead of stopping in the middle of a letter; scrolled to its end, it is clear of the fade. */
 .md-pre-wrap > .md-pre { padding-inline-end: 0; -webkit-mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
 .md-pre-wrap > .md-pre > code { display: inline-block; min-width: 100%; box-sizing: border-box; padding-inline-end: calc(var(--sp-6) + var(--sp-1)); }
@@ -436,18 +436,18 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .todo-plan { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--ink2); }
 .touch { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
 .touch .nm { font-size: var(--fs-sm); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-.touch .s { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+.touch .s { font-size: var(--fs-meta); color: var(--muted); }
 
 .ag-panel .ag-head { height: 38px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; -webkit-user-select: none; user-select: none; } /* read aloud, never part of words a person selects, copies or sends */
 
 /* reasoning (collapsed by default), notes in the thread, context meter, slash menu, memory sheet */
-.think { font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
+.think { font-size: var(--fs-sm); color: var(--muted); }
 .think summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: var(--sp-25); padding: var(--sp-05) var(--sp-15); /* its mark and words stand in the steps' two columns */ border-radius: var(--c-row-r, var(--r-sm)); }
 .think summary::-webkit-details-marker { display: none; }
 .think summary:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .think[open] summary { color: var(--ink); }
-.think-body { margin: var(--sp-1) 0 var(--sp-05) calc(var(--sp-3) - 1px); padding: var(--sp-05) 0 var(--sp-05) calc(var(--sp-4) - 1px); border-left: 2px solid var(--hair2); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; max-height: 280px; overflow: auto; }
+.think-body { margin: var(--sp-1) 0 var(--sp-05) calc(var(--sp-3) - 1px); padding: var(--sp-05) 0 var(--sp-05) calc(var(--sp-4) - 1px); border-left: 2px solid var(--hair2); white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); max-height: 280px; overflow: auto; }
 
 /* The turn rail: a column of dashes beside the thread. The preview sits in a wrapper that touches the dash, so the pointer
    can cross to it without the hover dropping. */
@@ -527,7 +527,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-list .inp:focus, .rowmenu .inp:focus { box-shadow: 0 0 0 2px var(--progress); }
 
 /* thread notes: steering messages, guard notices (H2, H7) */
-.steer-note { align-self: flex-end; max-width: 80%; display: flex; align-items: flex-start; gap: var(--sp-15); font-size: calc(12.5px * var(--text-scale)); padding: 5px var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill2); }
+.steer-note { align-self: flex-end; max-width: 80%; display: flex; align-items: flex-start; gap: var(--sp-15); font-size: var(--fs-sm); padding: 5px var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill2); }
 .steer-note > svg { flex: none; margin-top: 3px; }
 .steer-note > .muted { flex: none; }
 .steer-note .t { min-width: 0; overflow-wrap: anywhere; }
@@ -1280,7 +1280,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 @media (hover: none), (pointer: coarse) { .md-table-copy.mk-swap-ib { position: static; display: flex; margin-inline-start: auto; background: transparent; box-shadow: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .md-table-copy.mk-swap-ib { transition: none; } }
 /* Separate borders: joined ones are painted once for each cell they touch, which doubled the see-through hairline. */
-.md-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.md-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
 .md-table th, .md-table td { padding: 5px var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; overflow-wrap: break-word; } /* whole words: the thread's `anywhere` let a column shrink until its words broke */
 .md-table td .md-code { white-space: nowrap; }
 .md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); }
@@ -1298,7 +1298,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* Simple maths (mathText.tsx): the text's own font, letters slanted, raised and lowered parts that do not open the lines. */
 .md :is(sub, sup) { line-height: 0; }
 .md-math i { padding-inline-end: .04em; }
-.md-math-block { margin: var(--sp-25) var(--sp-5); font-size: var(--fs-lg); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md-math-block { margin: var(--sp-25) var(--sp-5); font-size: var(--fs-lg); line-height: var(--lh-loose); white-space: pre-wrap; overflow-wrap: anywhere; }
 .md-kbd { padding: 1px var(--sp-1); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--hair3), inset 0 -1px 0 var(--hair3); font: inherit; font-size: var(--fs-sm); }
 .md-terms { margin: 0 0 var(--sp-2); }
 .md-terms dt { font-weight: var(--fw-semibold); }
@@ -1311,7 +1311,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .md-list li.md-task { margin-left: calc(-1 * var(--sp-5)); }
 .md-task-body { flex: 1; min-width: 0; }
 .md-code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 26px; padding: 0 var(--sp-25); border-bottom: 1px solid var(--hair); }
-.md-lang { font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.md-lang { font-family: var(--mono); font-size: var(--fs-meta); color: var(--muted); }
 /* Capitals sit high in their line: this puts the middle of the letters on the middle of the copy icon beside them. */
 .md-pre-tools .md-lang { padding-top: var(--sp-05); }
 .diff-card, .plan-card, .review-card, .subagent-card { margin: var(--sp-2) 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
@@ -1320,7 +1320,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .diff-head > :is(.diff-add, .diff-del) { background: none; }
 .diff-path { flex: 1; min-width: 0; font-family: var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .diff-scroll { max-height: 360px; overflow: auto; }
-.diff-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; }
+.diff-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: var(--fs-meta); line-height: var(--lh); }
 .diff-table td { padding: 0 var(--sp-2); white-space: pre; vertical-align: top; }
 /* Not a hunk's header, one cell over the three columns: right-aligned, it stood past the edge of a wide diff. */
 .diff-table td:first-child:not([colspan]), .diff-table .ln { width: 1%; color: var(--faint); text-align: right; user-select: none; }
@@ -1384,7 +1384,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .review-finding.high, .review-finding.critical, .review-finding.bug { border-left-color: var(--danger); background: var(--danger-wash); }
 .review-finding.medium, .review-finding.warning, .review-finding.risk { border-left-color: var(--warn-ink); background: var(--warn-wash); }
 .review-finding.low, .review-finding.suggestion { border-left-color: var(--agent-line); }
-.term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: var(--mono); font-size: var(--fs-meta); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .read-view, .mcp-view { background: var(--wash); color: var(--ink2); }
 .steps-toggle { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; border: 0; background: transparent; padding: var(--sp-05) var(--sp-1); min-height: var(--hit-sm, 24px); border-radius: var(--c-btn-r, var(--r-sm)); color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
@@ -1767,7 +1767,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .out-search .inp { flex: 1; min-width: 0; }
 .out-count { min-width: 0; overflow-wrap: anywhere; }
 .out-body, .out-matches { max-height: min(60vh, 520px); overflow: auto; border-radius: var(--r-md); background: var(--term-bg); color: var(--term-ink); }
-.out-text { margin: 0; padding: var(--sp-2) var(--sp-25); font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.out-text { margin: 0; padding: var(--sp-2) var(--sp-25); font-family: var(--mono); font-size: var(--fs-meta); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The found words, in the wash Find in this chat uses. (--highlight is the white rim of raised surfaces: on this ground nothing showed.) */
 .out-hit { background: color-mix(in srgb, var(--agent) 34%, transparent); color: inherit; border-radius: var(--r-2xs); }
 .out-focus { display: block; background: var(--agent-wash); color: var(--agent-ink); }
@@ -2438,7 +2438,7 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-note.clean { color: var(--ok-ink); }
 /* Vouch from the source: the value's page text, each word a toggle the person ticks; nothing is pre-marked, so finding the
    value is their own reading. A ticked word takes the selection wash. */
-.stain-src { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--fill); line-height: 1.7; overflow-wrap: anywhere; }
+.stain-src { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--fill); line-height: var(--lh-loose); overflow-wrap: anywhere; }
 .stain-word { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0 var(--sp-05); border-radius: var(--r-2xs); cursor: pointer; user-select: text; -webkit-user-select: text; }
 .stain-word:hover { background: var(--hover); }
 .stain-word[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--warn); }
@@ -2472,7 +2472,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-zoom { display: contents; }
 .ag-zoom-bar { position: sticky; top: var(--scroll-fade, 0px); z-index: 2; /* style-ok: above the thread's messages only, like .bs-tabs */ display: flex; justify-content: center; padding: var(--sp-1) 0; }
 .ag-zoom-bar .zoom-control { background: var(--c-pop-c, var(--pop)); border-radius: min(var(--c-pop-r, var(--r-md)), 12px); box-shadow: var(--c-pop-sh, var(--pop-shadow)); } /* style-ok: a small toolbar keeps a rounded rectangle, not a pill */
-.msg-agent .zoom-text { margin: 0; line-height: 1.6; }
+.msg-agent .zoom-text { margin: 0; line-height: var(--lh-loose); }
 /* Shades, round two: a question's choices on the line, the crew out on a split, and how the run ended. */
 .ag-shade-choices { display: inline-flex; gap: var(--sp-05); flex-wrap: wrap; }
 .ag-shade-now.ended { background: var(--wash); color: var(--ink); padding: var(--sp-1) var(--sp-15); }
@@ -2648,11 +2648,11 @@ button.todo-strip:hover { background: var(--hover); }
 .research-report-sources { margin: 0; padding-inline-start: var(--sp-5); /* the titles stand under the heading's words */ display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .research-report-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .research-report-acts > .btn.ghost:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
-.research-report-note { margin: 0; font-size: var(--fs-micro); }
+.research-report-note { margin: 0; font-size: var(--fs-meta); }
 
 /* Labs: Compare sources (labsCompare; CompareCard.tsx, CompareOffer.tsx): a column for each source, a row for each question. The
    ground is solid (--pop) because the question column stays put while the sources slide under it. */
-.cmp-card { margin: var(--sp-2) 0; border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--pop); overflow: hidden; font-size: var(--fs-sm); line-height: 1.45; }
+.cmp-card { margin: var(--sp-2) 0; border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--pop); overflow: hidden; font-size: var(--fs-sm); line-height: var(--lh); }
 .cmp-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
 .cmp-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-lg) var(--r-lg) 0 0; }
 .cmp-table { border-collapse: separate; border-spacing: 0; width: 100%; }
@@ -2662,13 +2662,13 @@ button.todo-strip:hover { background: var(--hover); }
 .cmp-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: var(--fw-semibold); }
 .cmp-open { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: start; color: inherit; text-decoration: none; cursor: pointer; }
 .cmp-open:hover { text-decoration: underline; }
-.cmp-site { display: block; margin-top: var(--sp-05); font-size: var(--fs-micro); overflow-wrap: anywhere; }
+.cmp-site { display: block; margin-top: var(--sp-05); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .cmp-answer { margin: 0 0 var(--sp-1); color: var(--ink); }
 .cmp-quote { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: var(--sp-05) 0 var(--sp-05) var(--sp-2); border: 0; border-inline-start: 2px solid var(--hair3); border-radius: 0 var(--r-xs) var(--r-xs) 0; background: none; color: var(--ink2); font: inherit; font-size: var(--fs-meta); text-align: start; }
 button.cmp-quote { cursor: pointer; }
 button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .cmp-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-.cmp-found { display: flex; align-items: center; gap: var(--sp-05); margin-top: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); }
+.cmp-found { display: flex; align-items: center; gap: var(--sp-05); margin-top: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }
 .cmp-missing { margin: 0; font-size: var(--fs-meta); color: var(--warn-ink); }
 .cmp-missing > p { margin: var(--sp-05) 0 0; }
 .cmp-missing > summary { cursor: pointer; border-radius: var(--r-xs); }
@@ -2722,7 +2722,7 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .msg-fold-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 
 /* When you sent it: a quiet relative time under your message on hover, the exact time in its tooltip. */
-.msg-sent-at { position: absolute; top: calc(100% + 2px); inset-inline-end: var(--sp-2); font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.msg-sent-at { position: absolute; top: calc(100% + 2px); inset-inline-end: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
 .msg-user-row:hover .msg-sent-at, .msg-user-row:focus-within .msg-sent-at { opacity: 1; pointer-events: auto; }
 
 /* The word count of a long message, quiet beside the context meter. */
