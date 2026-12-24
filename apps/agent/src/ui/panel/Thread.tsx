@@ -10,6 +10,7 @@ import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
 import { runFailureWords } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
+import { PageAfter } from "../pageafter/PageAfter";
 import { UseAnswer } from "../answerBack";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
@@ -31,6 +32,7 @@ import { runEnd } from "../run/summary";
 import { ReceiptCard } from "../ReceiptCard";
 import { reviewOf } from "../../core/receipt";
 import { SurfaceCard } from "../SurfaceCard";
+import { TogetherCard } from "../TogetherCard";
 import { PutBack } from "../PutBack";
 import { UnreadReply } from "../UnreadReply";
 import { AgentsUsed, ResultCards, runEnded } from "./Results";
@@ -373,7 +375,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
       <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} omit={omit} />
-      {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
+      {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : st.together ? <TogetherCard key={st.id} step={st} run={run} c={c} /> : null))}
       {tools.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
       <ResultCards c={c} run={run} />
       {writing && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}
@@ -603,6 +605,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
+      {current.runIds.map((id) => <PageAfter key={id} run={id} />)}
       <AfterChanges c={c} s={s} runIds={current.runIds} />
       <UseAnswer c={c} s={s} runIds={current.runIds} />
       {!inTurn && handoff}
