@@ -472,6 +472,9 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .mem-text { flex: 1; min-width: 0; font-size: var(--fs-body); line-height: 1.4; overflow-wrap: anywhere; }
 .mem-sub { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: anywhere; }
 
+/* A details section with nothing in it: its line keeps the same step under the heading as a section with rows. */
+.cap + .ag-insp-empty { margin-top: var(--sp-1); }
+.ag-ctx-breakdown > .cap + .ag-insp-empty { margin-top: 0; }
 /* chat list (H1c): sections, unread badge, row menu, search hits */
 .ag-list .list-head { font-size: var(--fs-meta); letter-spacing: .06em; text-transform: uppercase; font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-2) var(--sp-35) 3px; }
 .ag-list button.list-head { border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: var(--sp-1); width: 100%; }
