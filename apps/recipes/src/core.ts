@@ -7,6 +7,8 @@ import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
+import type { RunUndone, StepMade, StepUndo } from "./runHints";
+import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 
 export type InputType = "text" | "url" | "choice" | "path";
 export type Mode = "ask" | "full" | "read";
@@ -168,6 +170,10 @@ export interface StepResult {
   tries?: number;
   /** It failed and the run went on without it, as the recipe says (`onFail: "carry"`). */
   passedOver?: boolean;
+  /** The app's own way back from what it did, checked and kept beside the answer (runHints.ts), until it is used. */
+  undo?: StepUndo;
+  /** What it made or changed, by name, and where it opens (runHints.ts). */
+  made?: StepMade;
   ms: number;
 }
 
@@ -191,6 +197,8 @@ export interface RunRecord {
   retryAt?: number;
   /** The person stopped it (a recipe note's Stop): the steps after the one running did not run. */
   stopped?: boolean;
+  /** What "Undo this run" took back, and what it left and why (runUndo.ts). */
+  undone?: RunUndone;
 }
 
 export const APP_ID = "dev.mini.recipes";
@@ -1086,6 +1094,7 @@ export type RecipesActions = {
   "recipes.restore.v1": { input: { id: string; keptAt: number; expectedUpdatedAt?: number }; output: { recipe: Recipe; undo?: RecipesUndo } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[] } };
+  "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };

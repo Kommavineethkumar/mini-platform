@@ -137,10 +137,12 @@ export default defineWorker<ScheduleActions>({
   },
 
   // Chat reads the schedule (agentEvents.ts). Events only the person can see are busy blocks unless they chose otherwise.
+  // Only the person themselves (Mini's launcher) sees their Only me events in full, marked `private`; anyone else as the setting says.
   async "schedule.events.list.v1"(input, ctx) {
+    const person = ctx.actor?.kind === "user" && !ctx.task;
     try {
       const [{ events, capped, keys }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
-      const [now, opts] = [Date.now(), { includePrivate: chatReadsPrivate(ctx.settings), incomplete: capped, me }];
+      const [now, opts] = [Date.now(), { includePrivate: person || chatReadsPrivate(ctx.settings), incomplete: capped, me }];
       const list = listEvents(events, input, now, opts);
       // Only the answers to what is listed are read. An unreadable answer room never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));

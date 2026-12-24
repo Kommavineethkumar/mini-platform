@@ -3,7 +3,7 @@ import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton,
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
-import { type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
+import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { newDraftKey, openAnother, useDrafts } from "./drafts";
 import { Editor, type RecipeForm } from "./Editor";
@@ -17,6 +17,7 @@ import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
 import { hasDetail } from "../runDiff";
 import { RunRow } from "./RunDetail";
+import { RunDid, RunDidFold, changedOf } from "./RunDid";
 import { useLab } from "./useLab";
 import type { IdeaNote } from "../ideas";
 import { Ideas } from "./Ideas";
@@ -42,7 +43,7 @@ type Panel =
   | { kind: "heartbeat"; routineId?: string; chat?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 
 /** What another app (Bot Studio, the Portal, the Agent's run view) hands over when it opens Recipes. */
-type Params = { inputs?: Record<string, string>; recipeId?: string; tab?: Tab; routineId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new" };
+type Params = { inputs?: Record<string, string>; recipeId?: string; tab?: Tab; routineId?: string; /** The run to show in that routine's history (a finished routine's message). */ runId?: string; conversationId?: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: unknown; /** From this app's own views: a kept draft to go on with, or a new recipe. */ draft?: string; edit?: "new" };
 type BotPreset = { chat: string; bot?: boolean; label?: string; prompt?: string; schedule?: string; mode?: Mode };
 const botPreset = (p: Params & { conversationId: string }): BotPreset => ({
   chat: p.conversationId, bot: p.bot, label: p.label, prompt: p.prompt, schedule: p.schedule,
@@ -91,6 +92,7 @@ export function App() {
   const draftGone = () => mini.ui.toastError("That recipe is not waiting to be saved any more.");
   useEffect(() => { if (params.draft) void drafts.open(params.draft).catch(() => undefined); }, []);
   const [open, paintOpen] = useState<string | null>(params.routineId ?? null);
+  const [shownRun, setShownRun] = useState<string | null>(params.runId ?? null);
   const historyVersion = useRef(0);
   const setOpen = (id: string | null) => { historyVersion.current++; paintOpen(id); };
   // Labs, "Your week of routines": the Routines tab as a list or as a week.
@@ -162,7 +164,7 @@ export function App() {
         setPanel((current) => current.kind === "detail" ? { ...current, inputs: a.inputs } : current);
       }
       if (c?.name === "view.params" && a.tab) setTab(a.tab);
-      if (c?.name === "view.params" && a.routineId) setOpen(a.routineId);
+      if (c?.name === "view.params" && a.routineId) { setOpen(a.routineId); if (a.runId) { setShownRun(a.runId); void refresh.current(); } }
       if (c?.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === UNDO) void undoRef.current();
     });
     return () => { ro.disconnect(); off(); };
@@ -353,7 +355,7 @@ export function App() {
             {week.on && !!d.routines?.length && <RoutineViewSwitch week={week} />}
             {week.view === "week" && d.routines?.length ? (
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
-            ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail}
+            ) : <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun}
               onEdit={(r) => {
                 // A note's schedule is changed where the note is: its copy, inputs and time are set from the note's run block.
                 if (r.note) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: r.note.noteId } });
@@ -370,7 +372,7 @@ export function App() {
       {dryRun && <BarDryRunView run={dryRun.run} />}
       {pendingBot && <div class="rc-wait" role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
-        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} routines={routinesByRecipe.get(panel.id)} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
+        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} routines={routinesByRecipe.get(panel.id)} actions={d.actions} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
           team={team} onShared={(key) => setPanel({ kind: "shared", key })}
           onEdit={() => editRecipe(panel.id)}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
@@ -441,8 +443,8 @@ const HEAD_MENU_WIDTH = 240;
 /** Category filters: the core list with "Other" before "Yours", so a recipe saved as "Other" can be found too. */
 const FILTERS: typeof CATEGORIES = CATEGORIES.flatMap((c) => (c.value === "mine" ? [{ value: "other", label: "Other" }, c] : [c]));
 
-function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, onEdit, onNew, onDeleted }: {
-  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; onEdit: (r: RoutineRow) => void; onNew: () => void; onDeleted: (d: DeletedRoutine) => void;
+function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, onEdit, onNew, onDeleted }: {
+  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; onEdit: (r: RoutineRow) => void; onNew: () => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
   const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -478,7 +480,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
     try {
       const res = await api.runNow(r.id);
       mini.ui.toast(res.skipped ? `${r.label} is already running, so this one was skipped.` : `${r.label}: ${res.record?.summary ?? "ran"}`);
-      if (version === historyVersion.current) setOpen(r.id);
+      if (version === historyVersion.current) { setOpen(r.id); if (res.record) onShowRun(res.record.id); }
       await refresh();
     } catch (e) { setErr(explain(e)); } finally {
       running.current.delete(r.id);
@@ -597,7 +599,8 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                     <StatusPill status={h.status} />
                     <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.summary}{h.via === "schedule" ? "" : " · run by hand"}</span>
                   </>;
-                  return runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz}>{line}</RunRow> : <div class="h" key={h.id}>{line}</div>;
+                  return runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz} start={h.id === shownRun} did={changedOf(h, actions) ? <RunDid run={h} actions={actions} onUndone={refresh} /> : undefined}>{line}</RunRow>
+                    : <RunDidFold key={h.id} run={h} actions={actions} onUndone={refresh} start={h.id === shownRun}>{line}</RunDidFold>;
                 })}
               </div>
             )}

@@ -19,7 +19,7 @@ export function FieldInput({ f, value, error, onChange, onEnter, inputRef, idPre
         <textarea id={id} ref={inputRef as any} class="inp" rows={3} value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value)}
           style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", resize: "vertical", fontFamily: f.type === "json" ? "ui-monospace,Menlo,monospace" : undefined, fontSize: f.type === "json" ? "var(--fs-sm)" : undefined }} />
       ) : (
-        <input id={id} ref={inputRef as any} class="inp" type={f.type === "number" || f.type === "integer" ? "number" : "text"} step={f.type === "integer" ? 1 : "any"} min={f.min} max={f.max}
+        <input id={id} ref={inputRef as any} class="inp" type={f.type === "number" || f.type === "integer" ? "number" : f.format === "mini-day" ? "date" : f.format === "mini-time" ? "time" : "text"} step={f.type === "integer" ? 1 : "any"} min={f.min} max={f.max}
           value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }} />
       )}
       {error ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div> : f.type !== "boolean" && f.description && <div class="hint">{f.description}</div>}
