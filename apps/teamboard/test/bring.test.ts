@@ -5,7 +5,8 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { FileRefusal } from "@mini/bring/text";
 import worker from "../src/worker";
 import type { Brought } from "../src/bringBasket";
-import { BOARD_BYTES, bytesOf, importInto, planOnBoard, takeBack } from "../src/bringBoard";
+import { bytesOf } from "../src/boardParts";
+import { BOARD_BYTES, importInto, planOnBoard, takeBack } from "../src/bringBoard";
 import { dayOrder, readDay } from "../src/bringDates";
 import { boardCsv, joinLabels, splitLabels } from "../src/bringExport";
 import { addWords, cardsOf, fromWords, groupsOf, leftWords, lostWords, otherWords, takenBackWords, targetOf, type NewCard, type PlanChoices, type Target } from "../src/bringPlan";
@@ -251,7 +252,7 @@ describe("on the personal board", () => {
     expect(leftWords(plan.left)[0]).toMatch(/do not fit on this board/);
     expect(bytesOf(JSON.stringify(s))).toBe(Buffer.byteLength(JSON.stringify(s)));
     expect(Buffer.byteLength(JSON.stringify(s))).toBeLessThanOrEqual(BOARD_BYTES);
-    expect(add(empty(), read(`Task\n${Array.from({ length: 2500 }, (_, i) => `T${i}`).join("\n")}`)).plan.add.length).toBeLessThanOrEqual(2000);
+    expect(add(empty(), read(`Task\n${Array.from({ length: 4500 }, (_, i) => `T${i}`).join("\n")}`)).plan.add.length).toBeLessThanOrEqual(4000);
   });
 });
 
