@@ -151,8 +151,8 @@ describe("with the lab on", () => {
     expect(theNextThing.value).toBeNull();
     labCairn.value = true;
     act(() => render(h(NextThingCard, {}), root));
-    expect(root.querySelector(".next-thing-title")?.textContent).toBe("Pick up Launch plan");
-    await act(async () => { byText("Pick it up")!.click(); await flush(); });
+    expect(root.querySelector(".next-thing-title")?.textContent).toBe("Continue Launch plan");
+    await act(async () => { byText("Continue")!.click(); await flush(); });
     expect(columns(layout.value).some((c) => c.appId === NOTES_APP)).toBe(true);
     expect(cairnState.value.stones[0]?.state).toBe("dissolved");
     expect(theNextThing.value).toBeNull();

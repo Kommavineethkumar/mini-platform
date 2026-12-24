@@ -43,6 +43,7 @@ import {
 } from "../../state/threadModel";
 import { viewRows } from "../../state/viewRows";
 import { pressTopbarAction, running, strip } from "../../state/topbarActions";
+import { focusStop } from "./listStops";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
 import { EarlierFold, EntryIcon, EntryRow, Moon, PANE_LABEL, type MenuAt } from "./rows";
@@ -836,7 +837,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
       // Repeated arrows normally step one sibling. Only scan the list at a boundary or across a nested section.
       const sibling = ev.key === "ArrowDown" ? t.parentElement?.nextElementSibling : t.parentElement?.previousElementSibling;
       const next = sibling?.classList.contains("sb-item") && sibling.querySelector<HTMLElement>(".sb-r");
-      if (next) { ev.preventDefault(); next.focus(); return; }
+      if (next) { ev.preventDefault(); focusStop(next); return; }
     } else if (ev.key !== "Home" && ev.key !== "End") return;
     const rows = rowButtons();
     const at = rows.indexOf(t);
@@ -845,7 +846,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     // Past either end the keys are the sidebar's (rows.tsx `onListKey`): up into the open apps, down to Later.
     if (!to) return;
     ev.preventDefault();
-    to.focus();
+    focusStop(to);
   };
 
   tabKeys.current = listKey;
