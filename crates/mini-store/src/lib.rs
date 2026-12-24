@@ -6,6 +6,8 @@
 pub use mini_contract;
 
 mod docs_index;
+#[cfg(test)]
+mod durability_tests;
 mod history_index;
 #[cfg(test)]
 mod history_place_tests;
@@ -144,6 +146,29 @@ const CAS_ATTEMPTS: usize = 4;
 pub const KV_BATCH_MAX_KEYS: usize = 2048;
 /// Most combined key + JSON bytes of the upserts of one [`Store::kv_compare_exchange_many`].
 pub const KV_BATCH_MAX_BYTES: usize = 16 << 20;
+
+/// Refuse a database file that is empty or gone while what was saved with it is still beside it: a journal with saves
+/// (SQLite deletes it when the file it belongs to is empty) or the key file of a profile that was in use. Going on would
+/// show a person an empty Mini and take away what could still be brought back.
+fn never_start_over(path: &Path) -> MiniResult<()> {
+    let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
+    if size(path) > 0 {
+        return Ok(());
+    }
+    const WAL_HEADER: u64 = 32;
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    let keys = path.parent().map(|dir| dir.join("keys"));
+    if size(Path::new(&wal)) <= WAL_HEADER && !keys.is_some_and(|k| mini_seal::keyring::Keyring::exists(&k)) {
+        return Ok(());
+    }
+    let (name, dir) = (path.file_name().unwrap_or_default().to_string_lossy(), path.parent().unwrap_or(Path::new(".")).display());
+    Err(MiniError::new(
+        ErrorCode::Conflict,
+        format!("Mini's data file ({name}) is missing or empty, but this folder was in use before: {dir}. Mini did not start over and changed nothing. Put back a copy of {name}, or move the folder somewhere safe to start with an empty Mini."),
+    )
+    .with_detail(serde_json::json!({ "reason": "database_missing" })))
+}
 
 const MIGRATIONS: &[&str] = &[
     // v1
@@ -756,6 +781,7 @@ impl Store {
             std::fs::create_dir_all(parent)
                 .map_err(|e| MiniError::internal(format!("cannot create {parent:?}: {e}")))?;
         }
+        never_start_over(path)?;
         let conn = Connection::open(path).map_err(db_err)?;
         // Set busy_timeout first so concurrent multi-process opens wait cleanly on WAL/migration locks.
         conn.busy_timeout(std::time::Duration::from_secs(5))
@@ -1020,14 +1046,21 @@ impl Store {
             )
             .with_detail(serde_json::json!({ "reason": "profile_too_new", "found": version })));
         }
-        for (i, sql) in MIGRATIONS.iter().enumerate() {
-            let v = i as i64 + 1;
-            if v <= version {
-                continue;
+        if version < MIGRATIONS.len() as i64 {
+            // All steps or none. A Mini that comes back after an update that did not start opens only its own version, so
+            // a move that stops halfway (a full disk) must leave the database as that Mini knows it.
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(db_err)?;
+            // Read again under the write lock: another process may have done it meanwhile.
+            let version: i64 = tx
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .map_err(db_err)?;
+            for sql in MIGRATIONS.iter().skip(version.max(0) as usize) {
+                tx.execute_batch(sql).map_err(db_err)?;
             }
-            let tx = conn.transaction().map_err(db_err)?;
-            tx.execute_batch(sql).map_err(db_err)?;
-            tx.pragma_update(None, "user_version", v).map_err(db_err)?;
+            tx.pragma_update(None, "user_version", version.max(MIGRATIONS.len() as i64))
+                .map_err(db_err)?;
             tx.commit().map_err(db_err)?;
         }
         let places = sealed::has_history_places(&conn)?;
