@@ -214,7 +214,7 @@ export function PlanDay({ stored, me, allMine, now, hour12, ready, roomNow, room
           <Button key="undo" size="sm" disabled={busy} onClick={() => undo(added)}>{busy ? "Undoing…" : "Undo"}</Button>
           <Button key="done" size="sm" kind="ghost" disabled={busy} onClick={() => { setSaid(null); setAdded(null); }}>Done</Button>
         </> : offer ? <>
-          <Button key="plan" size="sm" haspopup="dialog" title={`Plan ${name} (P)`} onClick={() => show(target)}>{`Plan ${name}`}</Button>
+          <Button key="plan" size="sm" haspopup="dialog" onClick={() => show(target)}>{`Plan ${name}`}</Button>
           <span class="grow" />
           <IconButton key="hide" icon="x" size={13} label="Hide this for today" onClick={() => { setSaid(null); void plan.change((b) => ({ ...b, hidden: dayKey(today) })); }} />
         </> : <Button key="ok" size="sm" kind="ghost" onClick={() => setSaid(null)}>Done</Button>}

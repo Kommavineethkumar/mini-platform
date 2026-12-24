@@ -2,7 +2,7 @@
 // day; beside them (above them in a narrow pane) the day itself, with the meetings where they are and the plan between them.
 // A tick, a length or a step earlier or later lays the day out again at once. Nothing is written until the one button is pressed.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, EmptyPanel, IconButton, LinkButton, Select, Spinner, useListMotion } from "@mini/kit";
 import { shortLength, workDay } from "./lengths";
 import { MINUTE, atMinute, clock, layoutDay, rangeLabel, startOfDay, type Occurrence } from "./model";
@@ -43,7 +43,7 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
   const name = dayName(day, now);
   // Untouched, the plan is the suggestion for this very moment. The first change turns it into the person's own.
   const [mine, setMine] = useState<Layout | null>(null);
-  const [refused, setRefused] = useState<{ text: string } | null>(null);
+  const [told, setTold] = useState<{ text: string } | null>(null);
   const [all, setAll] = useState(false);
   const [hot, setHot] = useState<string | null>(null);
   const have = things ?? [];
@@ -73,12 +73,23 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
     if (at && document.activeElement !== at) at.focus({ preventScroll: true });
     row?.scrollIntoView?.({ block: "nearest" });
   });
-  const change = (next: Layout, key: string, act: string) => { setRefused(null); back.current = { key, act }; setMine(next); };
+  // The dialog opens before the plan is there, with focus on what it has: once it is, focus goes to the first thing.
+  const loaded = things !== null;
+  const waited = useRef(!loaded);
+  useLayoutEffect(() => {
+    if (!loaded || !waited.current) return;
+    waited.current = false;
+    if (document.activeElement?.closest(".plan-dialog")) list.current?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true });
+  }, [loaded]);
+  const change = (next: Layout, key: string, act: string) => { setTold(null); back.current = { key, act }; setMine(next); };
   const tick = (t: Thing, yes: boolean) => {
     if (!yes) { change(without(layout, t.key), t.key, "tick"); return; }
     const next = withThing(have, layout, rooms, t.key);
-    if (next) change(next, t.key, "tick");
-    else { back.current = { key: t.key, act: "tick" }; setRefused({ text: `There is no room left for “${t.title}”. Leave something out or make it shorter, then tick it again.` }); }
+    if (next) {
+      const [was, is] = [layout.minutes[t.key] ?? t.minutes, next.minutes[t.key] ?? t.minutes];
+      change(next, t.key, "tick");
+      if (is < was) setTold({ text: `“${t.title}” is in for ${shortLength(is * MINUTE)}, the longest that fits.` });
+    } else { back.current = { key: t.key, act: "tick" }; setTold({ text: `There is no room left for “${t.title}”. Leave something out, then tick it again.` }); }
   };
 
   const full = rooms.length === 0;
@@ -148,7 +159,7 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
     <Dialog class="plan-dialog" width={things && things.length > 0 ? 740 : 460} title={`Plan ${name}`} onClose={p.onClose}
       sub={`${new Date(day).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}${full ? "" : ` · ${shortLength(freeIn(rooms))} free`}`}
       footer={<>
-        <span class={`grow plan-said${refused ? " refused" : ""}`} role="status">{refused?.text ?? said}</span>
+        <span class={`grow plan-said${told ? " told" : ""}`} role="status">{told?.text ?? said}</span>
         <Button onClick={p.onClose}>{things?.length === 0 ? "Close" : "Cancel"}</Button>
         {goOther ? <Button kind="primary" onClick={p.other?.go}>{`Plan ${p.other?.name ?? ""}`}</Button>
           : things?.length !== 0 && !full && <Button kind="primary" busy={p.busy} disabled={p.busy || plan.length === 0} title="Adds them as Only me events. Nobody is told." onClick={() => p.onAdd(plan)}>
@@ -163,6 +174,8 @@ export function PlanDayDialog(p: PlanDayDialogProps) {
 }
 
 const HOUR = 60;
+/** Under half an hour a block has no room for words, and under an hour for one line of them. */
+const sizeOf = (minutes: number): string => (minutes < 30 ? " slim" : minutes < HOUR ? " one" : "");
 /** The picture never shows more of the night than this, whatever runs into it. */
 const EARLIEST = 6 * HOUR, LATEST = 22 * HOUR;
 
@@ -186,11 +199,11 @@ function DayPicture({ day, now, hour12, events, plan, hot }: Pick<PlanDayDialogP
         <div class="plan-track" ref={track}>
           {at !== null && at > win.from && <span class="plan-gone" style={place(win.from, at)} />}
           {layoutDay(timed.map((o) => ({ id: o.id, value: o.value })), day).filter((b) => b.to > win.from && b.from < win.to).map((b) => (
-            <span key={b.id} class={`plan-ev ${b.value.kind}${b.to - b.from < 30 ? " slim" : ""}`} style={place(b.from, b.to, b.column, b.columns)}><b>{b.value.title}</b></span>
+            <span key={b.id} class={`plan-ev ${b.value.kind}${sizeOf(b.to - b.from)}`} style={place(b.from, b.to, b.column, b.columns)}><b>{b.value.title}</b></span>
           ))}
           {plan.map((b) => (
             <span key={b.parts[0]!.thing.key} data-flip-key={b.parts[0]!.thing.key} style={place(minuteOf(b.start), minuteOf(b.end))}
-              class={`plan-ev new${b.end - b.start < 30 * MINUTE ? " slim" : ""}${b.parts.some((x) => x.thing.key === hot) ? " hot" : ""}`}><b>{b.title}</b></span>
+              class={`plan-ev new${sizeOf((b.end - b.start) / MINUTE)}${b.parts.some((x) => x.thing.key === hot) ? " hot" : ""}`}><b>{b.title}</b></span>
           ))}
           {at !== null && at >= win.from && at < win.to && <span class="plan-now" style={place(at, at)} />}
         </div>

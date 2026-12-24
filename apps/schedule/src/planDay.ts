@@ -230,7 +230,8 @@ const keptOpen = (free: number): number => (free < 60 ? 0 : Math.max(free < 120 
 /**
  * The plan to start from. In the order things are offered, each goes where it suits: an hour or more to the longest open part,
  * something short to the shortest that holds it, the rest to the earliest. Quick to-dos go together. One due at a time ends
- * before it when it can. What would eat into the time kept open is left for the person to tick.
+ * before it when it can. When no open part holds something whole, it gets the longest time that fits, from half an hour. What
+ * would eat into the time kept open is left for the person to tick.
  */
 export function suggest(things: readonly Thing[], rooms: readonly Room[]): Layout {
   const budget = Math.min(MOST, freeIn(rooms) / MINUTE - keptOpen(freeIn(rooms) / MINUTE));
@@ -242,7 +243,9 @@ export function suggest(things: readonly Thing[], rooms: readonly Room[]): Layou
     if (!bundle || bundle.length >= BUNDLE) units.push(bundle = []);
     bundle.push(t);
   }
-  const bare = (list: readonly Thing[]): Layout => ({ order: list.map((t) => t.key), minutes: {}, from: {} });
+  const cut: Record<string, number> = {};
+  const long = (t: Thing): number => cut[t.key] ?? t.minutes;
+  const bare = (list: readonly Thing[]): Layout => ({ order: list.map((t) => t.key), minutes: cut, from: {} });
   const slots: Thing[][][] = rooms.map(() => []);
   const inOrder = (slot: Thing[][]): Thing[] => [...slot].sort((a, b) => rank.get(a[0]!.key)! - rank.get(b[0]!.key)!).flat();
   let used = 0;
@@ -254,8 +257,11 @@ export function suggest(things: readonly Thing[], rooms: readonly Room[]): Layou
       if (laid.over.length > 0 || (inTime && laid.placed.some((p) => unit.includes(p.thing) && isLate(p)))) return null;
       return rooms[i]!.end - laid.placed[laid.placed.length - 1]!.end;
     };
-    for (; unit.length > 0; unit.pop()) {
-      const minutes = unit.reduce((sum, t) => sum + t.minutes, 0);
+    const whole = used === 0 || !rooms.some((_, i) => lands(i, false) !== null);
+    const shorter = unit.length === 1 && whole ? LENGTHS.filter((m) => m >= 30 && m < unit[0]!.minutes) : [];
+    const next = (): void => { const m = shorter.pop(); if (m === undefined) { if (unit[0]) delete cut[unit[0].key]; unit.pop(); } else cut[unit[0]!.key] = m; };
+    for (; unit.length > 0; next()) {
+      const minutes = unit.reduce((sum, t) => sum + long(t), 0);
       if (used + minutes > budget) continue;
       const where = (inTime: boolean) => rooms.flatMap((_, i) => { const left = lands(i, inTime); return left === null ? [] : [{ i, left }]; });
       let fits = where(timed);
@@ -272,7 +278,7 @@ export function suggest(things: readonly Thing[], rooms: readonly Room[]): Layou
   // The first thing of a later part of the day stays there, although there may be room for it before.
   const from: Record<string, number> = {};
   slots.forEach((slot, i) => { const head = inOrder(slot)[0]; if (head && i > 0) from[head.key] = rooms[i]!.first; });
-  return { order: slots.flatMap(inOrder).map((t) => t.key), minutes: {}, from };
+  return { order: slots.flatMap(inOrder).map((t) => t.key), minutes: cut, from };
 }
 
 // ------------------------------------------------------------------ what the person changes
@@ -286,21 +292,29 @@ const withFrom = (l: Layout, key: string, from: number | undefined): Layout["fro
 export const without = (l: Layout, key: string): Layout => ({ ...l, order: l.order.filter((k) => k !== key), from: withFrom(l, key, undefined) });
 export const withLength = (l: Layout, key: string, minutes: number): Layout => ({ ...l, minutes: { ...l.minutes, [key]: minutes } });
 
-/** The layout with one more thing in it, as late in the day as leaves every other one its place; null when there is no room. */
+/**
+ * The layout with one more thing in it, as late in the day as leaves every other one its place, and shorter when that is the
+ * only way in. Null when there is no room for even a quarter of an hour of it.
+ */
 export function withThing(things: readonly Thing[], l: Layout, rooms: readonly Room[], key: string): Layout | null {
   const now = layOut(things, l, rooms).placed.length;
   // What no longer fits is not in the way of what the person asks for.
   const order = layOut(things, l, rooms).placed.map((p) => p.thing.key).filter((k) => k !== key);
-  for (let i = order.length; i >= 0; i--) {
-    const next: Layout = { ...l, order: [...order.slice(0, i), key, ...order.slice(i)], from: withFrom(l, key, undefined) };
-    if (layOut(things, next, rooms).placed.length > now) return next;
+  const thing = things.find((t) => t.key === key);
+  if (!thing) return null;
+  const own = lengthIn(l, thing);
+  for (const minutes of [own, ...LENGTHS.filter((m) => m < own).reverse()]) {
+    for (let i = order.length; i >= 0; i--) {
+      const next: Layout = { order: [...order.slice(0, i), key, ...order.slice(i)], minutes: minutes === thing.minutes ? l.minutes : { ...l.minutes, [key]: minutes }, from: withFrom(l, key, undefined) };
+      if (layOut(things, next, rooms).placed.length > now) return next;
+    }
   }
   return null;
 }
 
 /**
  * One step earlier or later: about half an hour through open time while that moves nothing else, and past its neighbour when it
- * comes to one. Null when it cannot go further that way. Every other thing keeps its place in the plan.
+ * comes to one. Null when it cannot go further that way without pushing something off the day.
  */
 export function shifted(things: readonly Thing[], l: Layout, rooms: readonly Room[], key: string, way: "earlier" | "later"): Layout | null {
   const was = layOut(things, l, rooms);
@@ -323,13 +337,13 @@ export function shifted(things: readonly Thing[], l: Layout, rooms: readonly Roo
     const laid = layOut(things, next, rooms);
     if (moves(laid) && others(laid)) return next;
   }
-  if (!beside) return null;
-  const [a, b] = way === "earlier" ? [key, beside.thing.key] : [beside.thing.key, key];
-  const swapped = order.filter((k) => k !== a && k !== b);
-  swapped.splice(Math.min(at, was.placed.indexOf(beside)), 0, a, b);
-  const front = Math.min(here.start, beside.start);
-  const next: Layout = { ...l, order: swapped, from: withFrom({ ...l, from: withFrom(l, b, undefined) }, a, front) };
-  return moves(layOut(things, next, rooms)) ? next : null;
+  // Past its neighbour, or past a few of them when the place beyond the first is too short for it.
+  const rest = order.filter((k) => k !== key);
+  for (let to = way === "earlier" ? at - 1 : at + 1; to >= 0 && to < order.length; to += way === "earlier" ? -1 : 1) {
+    const next: Layout = { ...l, order: [...rest.slice(0, to), key, ...rest.slice(to)], from: withFrom(l, key, way === "earlier" ? was.placed[to]!.start : undefined) };
+    if (moves(layOut(things, next, rooms))) return next;
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ the blocks a plan becomes

@@ -142,6 +142,16 @@ describe("the plan it starts from", () => {
     expect(laid.placed).toHaveLength(1);
     expect(isLate(laid.placed[0]!)).toBe(true);
   });
+  it("gives a long thing the time there is when no part of the day holds it whole", () => {
+    const rooms = roomsOf([span(on(8), on(12, 45)), span(on(13, 45), on(17))], DAY, on(8));
+    const list = [thing("big", { minutes: 120 }), thing("next", { minutes: 30 })];
+    const l = suggest(list, rooms);
+    expect(lands(list, l, rooms)).toEqual(["big 13:00-13:45", "next 17:15-17:45"]);
+    const three = [...list, thing("last", { minutes: 90 })];
+    expect(withThing(three, l, rooms, "last")).toBeNull();
+    const less = without(l, "next");
+    expect(lands(three, withThing(three, less, rooms, "last")!, rooms)).toEqual(["big 13:00-13:45", "last 17:15-18:00"]);
+  });
   it("puts quick to-dos into one block, in the short part of the day", () => {
     const rooms = roomsOf([span(on(9), on(10))], DAY, on(8));
     const q = (k: string) => thing(k, { source: "notes", minutes: 15 });

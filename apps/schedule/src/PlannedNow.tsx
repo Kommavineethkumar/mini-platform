@@ -85,10 +85,10 @@ export function PlannedNow({ items, value, now, focusHere, list, onError }: {
           <Button size="sm" kind="ghost" label={`${word(i)}: ${i.title}`} onClick={() => open(i)}>{word(i)}</Button></li>)}
       </ul>}
       <div class="planned-acts">
+        <span class="planned-said" role="status">{said?.text}</span>
         {near && here && !said?.running && <Button size="sm" icon="play" disabled={said?.waiting} title={`Starts a Focus block of ${shortLength(focusMinutes(value, now) * MINUTE)}`} onClick={() => void start()}>Start focus</Button>}
         {said?.running && <Button size="sm" kind="ghost" onClick={openFocus}>Open Focus</Button>}
         {only && <Button size="sm" kind="ghost" onClick={() => open(only)}>{word(only)}</Button>}
-        <span class="planned-said" role="status">{said?.text}</span>
       </div>
     </div>
   );

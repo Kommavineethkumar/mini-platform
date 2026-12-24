@@ -502,7 +502,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .plan-dialog .df .btn { font-variant-numeric: tabular-nums; }
 .plan-note { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-sm); }
 .plan-said { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.plan-said.refused { color: var(--ink); }
+.plan-said.told { color: var(--ink); }
 .plan-wait { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 180px; margin: 0; color: var(--muted); }
 /* The things on the left, the day they land on beside them. The day keeps its place while a long list scrolls. */
 .plan-body:has(> .plan-side) { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: var(--sp-6); align-items: start; }
@@ -516,8 +516,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .plan-t { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-weight: var(--fw-medium); }
 .plan-when { color: var(--ink); font-variant-numeric: tabular-nums; }
 .plan-late { color: var(--warn-ink); }
-.plan-long { flex: none; }
+.plan-long { flex: none; width: 88px; }
+/* The length reads as words until the row is pointed at: six boxes in a row would look like a form to fill in. */
 .plan-long select.inp { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+@media (hover: hover) { .plan-row:not(:hover, :focus-within) .plan-long select.inp { border-color: transparent; background-color: transparent; box-shadow: none; } }
 .plan-move { flex: none; display: inline-flex; }
 .plan-h { margin: var(--sp-35) 0 var(--sp-05); color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .plan-list.rest .plan-t { color: var(--ink2); font-weight: var(--fw-regular); }
@@ -538,6 +540,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A quarter of an hour is thinner than its words: the block alone marks it, and the list names it. */
 .plan-ev.slim { padding-block: 0; }
 .plan-ev.slim b { display: none; }
+.plan-ev.one b { display: block; text-overflow: ellipsis; white-space: nowrap; }
 .plan-ev.new { border-left: 0; background: var(--accent-fill); color: var(--on-accent); transition: box-shadow var(--dur-base) var(--ease); }
 .plan-ev.new.hot { box-shadow: 0 0 0 1px var(--raised), 0 0 0 3px var(--focus-ring); }
 .plan-gone { position: absolute; top: 0; right: 0; left: 0; height: calc(var(--b) * 1%); background: repeating-linear-gradient(135deg, var(--hair) 0 1px, transparent 1px 6px); }
@@ -552,7 +555,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A narrow pane: the day lies above the things, as wide as the pane, and stays in sight while they scroll. */
 @media (max-width: 640px) {
   .plan-body:has(> .plan-side) { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
-  .plan-side { position: static; order: -1; }
+  .plan-side { z-index: 1; /* style-ok: the day stays over the things that scroll under it, inside this dialog only */ top: calc(-1 * var(--sp-35)); order: -1; margin: calc(-1 * var(--sp-35)) 0 0; padding: var(--sp-35) 0 var(--sp-05); background: var(--sheet); }
   .plan-pic { height: 58px; margin: 0; padding: 0; }
   .plan-track { inset: 0 0 18px; }
   .plan-hour { top: 0; right: auto; bottom: 0; left: calc(var(--a) * 1%); }
@@ -562,12 +565,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .plan-hour:nth-last-child(2) b { transform: translateX(-100%); }
   .plan-hour.few b { display: none; }
   .plan-ev { top: calc(var(--lane) * 100% / var(--lanes)); left: calc(var(--a) * 1%); width: calc((var(--b) - var(--a)) * 1% - 1px); height: calc(100% / var(--lanes) - 1px); min-height: 0; min-width: 3px; padding: 0; border-left-width: 2px; }
-  .plan-ev b { display: none; }
+  .plan-ev b, .plan-ev.one b { display: none; }
   .plan-gone { right: auto; bottom: 0; width: calc(var(--b) * 1%); height: auto; }
   .plan-now { top: -2px; right: auto; bottom: 0; left: calc(var(--a) * 1%); border-top: 0; border-left: 2px solid var(--danger); }
   .plan-row { flex-wrap: wrap; }
   .plan-tick { flex: 1 0 100%; }
-  .plan-list:not(.rest) .plan-long { margin-left: 24px; /* style-ok: under the words, past the tick box */ }
+  .plan-list:not(.rest) .plan-row { row-gap: 0; padding-bottom: 0; }
+  .plan-list:not(.rest) .plan-long { margin-left: var(--sp-35); }
+  .plan-dialog .plan-said { flex: 1 0 100%; }
 }
 @media (forced-colors: active) {
   .plan-ev { border: 1px solid CanvasText; }
