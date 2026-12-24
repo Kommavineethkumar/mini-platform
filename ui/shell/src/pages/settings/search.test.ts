@@ -88,6 +88,10 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "routing")[0]).toMatchObject({ value: "models", row: "routing" });
     for (const w of ["passwords", "password generator", "strong password"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "vault", row: "vault-items" });
   });
+  it("goes to the apps in Notifications, not only to the page", () => {
+    const here = [{ value: "notifications", label: "General › Notifications", icon: "bell" }];
+    expect(searchSettings(here, "notifications from each app")[0]).toMatchObject({ value: "notifications", row: "notification-apps" });
+  });
   it("finds Find by key in Shortcuts", () => {
     const keys = [{ value: "shortcuts", label: "General › Shortcuts", icon: "gear" }];
     for (const w of ["find by key", "what a key does"]) expect(searchSettings(keys, w)[0], w).toMatchObject({ value: "shortcuts", row: "find-action" });
