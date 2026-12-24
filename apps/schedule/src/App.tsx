@@ -82,7 +82,7 @@ import { SHARED_EVENT_WORDS, dayToOpen, useSharedEvent } from "./sharedEvent";
 import { BOARD_APP } from "./stepTask";
 import { ElsewhereLine } from "./ElsewhereLine";
 import { foundElsewhere, searchSaid } from "./elsewhere";
-import { UndoStack, backSaid, blocksBackSaid, deletedSaid, laterChangedSaid, leftSaid, movedSaid, oneChangedSaid, takeBackAll, type Undoable } from "./undo";
+import { UndoStack, backSaid, blocksBackSaid, deletedSaid, laterChangedSaid, leftSaid, movedSaid, oneChangedSaid, takeBackAll, UNDO_KEY_MS, type Undoable } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form";
@@ -104,12 +104,12 @@ import {
   DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, overlayApp, overlayIcon, parseShown, withoutPutHere,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
-import { pickedSaid, rangeAround } from "./appDates";
+import { pickedSaid, rangeAround, undoOf } from "./appDates";
 import { AppDatesDialog } from "./AppDatesDialog";
 import { useAppDates } from "./useAppDates";
 import { whenSaid } from "./taskBlocks";
 import { DateMenu, DATE_MENU_WIDTH } from "./DateMenu";
-import { asideBlock, asideDraft, asideFor, asideTimes, aboutDate, dateAsked, dateGone, isAhead, movedDateSaid, movedDates, withDate, type MovedDate } from "./dateTime";
+import { asideBlock, asideDraft, asideFor, asideTimes, aboutDate, dateAsked, dateGone, daySaid, isAhead, movedDateSaid, movedDates, withDate, type MovedDate } from "./dateTime";
 import { AlsoThen, AwayCard, AwayRow, ClashMark } from "./AwayEvents";
 import { PlacesLine } from "./PlacesLine";
 import { awayIn, awayMatches, clashCount, clashWords, clashesOf, takenOf, type AwayItem, type Clash } from "./otherPlaces";
@@ -425,7 +425,9 @@ export function App() {
   const latestPlan = useRef<Planned | null>(null);
   const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
   const planning = useRef(new WeakMap<Room, Set<string>>());
-  const movingDate = useRef(false);
+  const movingDate = useRef(false), finishing = useRef(false);
+  /** Taking back what was ticked off in another app, while that is the last thing that was done here. */
+  const dateUndo = useRef<{ until: number; run: () => Promise<void> } | null>(null);
   const askedHour = useRef<(() => void) | null>(null);
   askedHour.current = null;
   useEffect(() => { askedHour.current?.(); });
@@ -496,6 +498,7 @@ export function App() {
       setNotice(null);
       setQueuedGridRoom(undefined);
       undos.current.clear();
+      dateUndo.current = null;
       offerOnly(null);
       setBlocks(null);
       window.clearTimeout(restTimer.current);
@@ -579,7 +582,7 @@ export function App() {
   useEffect(() => { if (!labs.shareFree) setSharing(false); }, [labs.shareFree]);
   useEffect(() => { if (!labs.repeatWeek) setRepeating(false); }, [labs.repeatWeek]);
   useEffect(() => { if (!labs.appDates) setPickingApps(false); }, [labs.appDates]);
-  useEffect(() => { if (!labs.dateTime) setDateMenu(null); }, [labs.dateTime]);
+  useEffect(() => { if (!labs.dateTime && !labs.dateDone) setDateMenu(null); }, [labs.dateTime, labs.dateDone]);
   // It is about the week on screen, so it goes with it.
   useEffect(() => { if (!labs.weekWent || view !== "week") setWentOpen(false); }, [labs.weekWent, view]);
   useEffect(() => { if (!labs.everyonesDay) setTogether(false); }, [labs.everyonesDay]);
@@ -932,7 +935,7 @@ export function App() {
   useEffect(() => {
     const listen = (e: KeyboardEvent) => {
       const s = shortcutFor(e);
-      if (!s || !onShortcut.current || (s === "undo" && !undos.current.fresh(Date.now()))) return;
+      if (!s || !onShortcut.current || (s === "undo" && !undos.current.fresh(Date.now()) && !(dateUndo.current && dateUndo.current.until > Date.now()))) return;
       e.preventDefault();
       onShortcut.current(s);
     };
@@ -1292,6 +1295,7 @@ export function App() {
   /** Says what a change did, with Undo, in the shell's own message; `spokenOnly` is for a host without them. */
   const offerUndo = (it: Undoable<Room>, text: string, spokenOnly: string, rest = 0) => {
     undoOffered("screen");
+    dateUndo.current = null;
     const kept = undos.current.add(it, Date.now());
     window.clearTimeout(restTimer.current);
     if (typeof mini.ui.toast !== "function") setSpoken(spokenOnly);
@@ -1301,6 +1305,9 @@ export function App() {
   };
   /** Take the last delete or move back, only while the event is as that change left it. */
   undoLast.current = () => {
+    const elsewhere = dateUndo.current;
+    dateUndo.current = null;
+    if (elsewhere) { setNotice(null); void elsewhere.run(); return; }
     const it = undos.current.take();
     if (!it) return;
     offerOnly(null);
@@ -1714,7 +1721,7 @@ export function App() {
   const openItem = (it: OverlayItem, at?: HTMLElement) => {
     if (!ownsOverlayRoom()) return;
     setNotice(null);
-    if (at && offersTime(it)) {
+    if (at && (offersTime(it) || canFinish(it))) {
       const r = at.getBoundingClientRect();
       setDateMenu({ id: it.id, x: Math.max(0, Math.min(r.left, window.innerWidth - DATE_MENU_WIDTH)), y: r.bottom + 4 });
       return;
@@ -1734,10 +1741,33 @@ export function App() {
   const dateWhose = { stored, allMine: scope.kind === "personal" };
   /** Not the line "3 more from Chores", a date that is over, or while there is nowhere to keep the time: those open the app. */
   const offersTime = (it: OverlayItem) => labs.dateTime && planWhere !== null && blocksRead && isAhead(it, now) && appDates.items.some((i) => i.id === it.id);
+  /** "Tick off from Schedule" (Labs): what its app lets a person mark done from here. */
+  const canFinish = (it: OverlayItem) => labs.dateDone && !!it.done && appDates.items.some((i) => i.id === it.id);
+  const finish = async (it: OverlayItem) => {
+    const { done, open: { app } } = it, place = scheduleContext();
+    if (!done || finishing.current) return;
+    finishing.current = true;
+    setNotice(null); setInfo(null);
+    try {
+      const back = undoOf(await mini.call<unknown>(done.action, done.input ?? {}), appDates.acts(app));
+      if (scheduleContext() !== place) return;
+      appDates.refresh();
+      const said = `${done.said} in ${overlayApp(it)}: ${cut(it.title, 60)}`;
+      if (back) {
+        undoOffered("screen");
+        dateUndo.current = { until: Date.now() + UNDO_KEY_MS, run: async () => {
+          try { await mini.call(back.action, back.input); if (scheduleContext() !== place) return; appDates.refresh(); toast(`Taken back in ${overlayApp(it)}: ${cut(it.title, 60)}`); }
+          catch (e) { if (scheduleContext() === place) setNotice(`That could not be taken back: ${explain(e)}`); }
+        } };
+        if (typeof mini.ui.toast === "function") mini.ui.toast(said, UNDO); else setSpoken(`${said}.`);
+      } else toast(said);
+    } catch (e) { if (scheduleContext() === place) setNotice(`${overlayApp(it)} could not do that: ${explain(e)}`); }
+    finally { finishing.current = false; }
+  };
   const mineBusy = (span: Span): Span[] => expandEvents(stored, span).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)).map((o) => o.value);
-  const menuItem = dateMenu && labs.dateTime ? appDates.items.find((i) => i.id === dateMenu.id) : undefined;
+  const menuItem = dateMenu && (labs.dateTime || labs.dateDone) ? appDates.items.find((i) => i.id === dateMenu.id) : undefined;
   const timesFor = (it: OverlayItem) => asideTimes(it, mineBusy({ start: todayStart, end: addDays(Math.max(todayStart, dayFromKey(it.day) ?? todayStart), 1) }), now, hours);
-  const menuTimes = menuItem ? timesFor(menuItem) : [];
+  const menuTimes = menuItem && offersTime(menuItem) ? timesFor(menuItem) : null;
   const keepHour = async (it: OverlayItem, at: Span) => {
     const own = planWhere === "private", target = planWhere ? roomFor(own) : null;
     if (!target || !ownsOverlayRoom()) { setNotice("Your Only me events are not available right now, so no time was set aside."); return; }
@@ -1785,6 +1815,8 @@ export function App() {
   /** For the event's dialog: its date is no longer among what the app shows. */
   const forDate = (value: ScheduleEvent): EventDialogProps["about"] => {
     const { about } = value;
+    const mine = about && appDates.items.find((i) => i.done && canFinish(i) && asideFor({ stored: [{ id: "", value, private: true, readOnly: false }], allMine: true }, i, value.start).length > 0);
+    if (mine) return { said: `${overlayApp(mine)} has this on ${daySaid(mine.day)}.`, more: <div class="task-row"><Button size="sm" onClick={() => { setOpen(null); void finish(mine); }}>{mine.done?.label}</Button></div> };
     if (!labs.dateTime || !about || !appDates.picked.includes(about.app) || appDates.asking.has(about.app) || appDates.silent.has(about.app)) return undefined;
     return dateGone(value, appDates.items, rangeAround(now), DATES_LIMITS.dates, now) ? { said: `${appName(about.app, apps)} no longer shows the date this is for.` } : undefined;
   };
@@ -2528,7 +2560,7 @@ export function App() {
           shown={startOfWeek(view === "month" && showsToday ? now : anchor, weekStart)} weekStart={weekStart} now={now} hour12={hour12}
           shared={sharedCopies} own={ownCopies} audience={everyone} offline={rs.status === "offline"} onAdd={addCopies} onClose={() => setRepeating(false)} />
       )}
-      {dateMenu && menuItem && <DateMenu key={menuItem.id} item={menuItem} at={dateMenu} now={now} hour12={hour12} kept={asideFor(dateWhose, menuItem, now)} times={menuTimes}
+      {dateMenu && menuItem && <DateMenu key={menuItem.id} item={menuItem} at={dateMenu} now={now} hour12={hour12} kept={asideFor(dateWhose, menuItem, now)} times={menuTimes} onDone={canFinish(menuItem) ? () => void finish(menuItem) : undefined}
         onOpenApp={() => openItem(menuItem)} onOpenKept={openKept} onKeep={(at) => void keepHour(menuItem, at)} onOther={() => otherHour(menuItem)} onClose={() => setDateMenu(null)} />}
       {pickingApps && labs.appDates && <AppDatesDialog dates={appDates} now={now} onClose={() => setPickingApps(false)} />}
       {wentOpen && wentShown && (

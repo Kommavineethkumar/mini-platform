@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1405,6 +1405,13 @@
       "type": "boolean",
       "title": "Labs: Have things ready for a meeting",
       "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. A note or file that was written in since last time says so. Other apps are only asked while you search, and Notes and Files about what is on the list while it is on screen. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDateDone",
+      "type": "boolean",
+      "title": "Labs: Tick off from Schedule",
+      "description": "Works with “Dates from your apps”. Press a chore, a bill you pay yourself or a day to say hello in Schedule and mark it done there, with Undo: it is recorded in Chores, Bills or Keep in touch, as if you had pressed it in that app. An event you set aside for one of them has the same button. Schedule runs only what that app offers for its own things, and only when you press. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
