@@ -68,6 +68,7 @@ describe("importing notes", () => {
     await vi.waitFor(() => { expect(live().map((n) => n.text)).toEqual(["# Dune\n\nby Frank Herbert\n\n> Fear is the mind-killer.\n\n> — Source: Dune, by Frank Herbert · page 12, location 170-172 · via Kindle"]); });
     await vi.waitFor(() => expect(sdk.toast).toHaveBeenCalledWith("1 highlight added from Kindle", "Take them back"));
     // Chosen in the window for notes, the file goes to the same place, and nothing is new.
+    await press(host.querySelector<HTMLElement>(".list .item"));
     await openMore(); await openImport();
     await choose(file("My Clippings.txt", clips));
     await vi.waitFor(() => { if (!said().includes("These highlights are already here")) throw new Error(said()); }, 5_000);
