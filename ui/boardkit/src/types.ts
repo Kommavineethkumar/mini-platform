@@ -1,9 +1,12 @@
+import type { KitLook } from "./kit";
+import type { MadeObject } from "./made";
+
 // What a session board says. An agent writes it, Mini checks it, places it and draws it. It holds no position, colour or drawing.
 
 export type StepState = "todo" | "doing" | "done" | "wait" | "hold";
 export type CheckState = "todo" | "run" | "pass" | "fail" | "hold";
 export type ThoughtKind = "thought" | "idea" | "noticed" | "question";
-/** An object from the catalog, by name, with the values it shows. */
+/** An object from the catalog or from the board's own `objects`, by name, with the values it shows. */
 export interface ObjectRef { is: string; [value: string]: unknown }
 
 export interface CardBase {
@@ -43,6 +46,10 @@ export interface BoardDoc {
   checks?: { title?: string; items: Check[] };
   steps?: Step[];
   thinking?: Thought[];
+  /** Objects made for this board. One that no card shows is dropped. */
+  objects?: MadeObject[];
+  /** The kit it was drawn with. Mini sets it, never the agent. */
+  kit?: KitLook;
 }
 
 export interface Rect { x: number; y: number; w: number; h: number }

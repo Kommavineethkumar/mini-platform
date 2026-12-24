@@ -857,13 +857,11 @@ impl ProcTable for NoTable {
 
 /// Opens a folder in the operating system's file manager. Only ever called with a path the host built itself.
 fn open_in_file_manager(p: &Path) -> MiniResult<()> {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else if cfg!(windows) {
-        "explorer"
-    } else {
-        "xdg-open"
-    };
+    let refused = |_| MiniError::new(ErrorCode::UnsupportedRole, "This computer has no file manager Mini can open.");
+    if crate::os::Os::current().is_linux() {
+        return crate::linux_desktop::open_folder(p).map_err(refused);
+    }
+    let program = if cfg!(windows) { "explorer" } else { "open" };
     std::process::Command::new(program)
         .arg(p)
         .stdin(std::process::Stdio::null())
@@ -871,7 +869,7 @@ fn open_in_file_manager(p: &Path) -> MiniResult<()> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|_| MiniError::new(ErrorCode::UnsupportedRole, "This computer has no file manager Mini can open."))
+        .map_err(refused)
 }
 
 fn rate_limited(retry: Duration) -> MiniError {

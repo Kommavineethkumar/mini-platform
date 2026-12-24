@@ -106,4 +106,16 @@ describe("palette rows", () => {
     expect(sel?.textContent).toContain("Close window");
     expect(hintText(sel)).toEqual(["↵"]);
   });
+
+  it.each([
+    ["Linux x86_64", ["Ctrl+1–9", "esc", "Enter", "Ctrl+K"]],
+    ["MacIntel", ["⌘1–9", "esc", "↵", "⌘K"]],
+  ])("writes the foot's keys as %s does", async (platform, keys) => {
+    Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
+    try {
+      labBar.value = true;
+      act(() => render(h(Palette, {}), root)); await flush();
+      expect(hintText(root.querySelector(".pal-foot"))).toEqual(keys);
+    } finally { delete (navigator as unknown as Record<string, unknown>).platform; }
+  });
 });

@@ -3,17 +3,18 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill } from "@mini/kit";
 import { api } from "../../api/client";
-import { refreshContexts, switchContext } from "../../state";
+import { contexts, refreshContexts, switchContext } from "../../state";
 import { current } from "../../state/environments";
 import { addedBackText, BOTH_TEXT, CHOICE_TEXT, deleteConfirmed, keptSub, removedText, type RemoveChoice } from "../../state/keptWorkspaces";
 import { addBackWorkspace, forgetKept, keptWorkspaces, removeLocalWorkspace, restoreKept } from "../../state/keptWorkspacesStore";
+import { workspaceEdit } from "../../state/workspaceEdit";
 import { useContexts } from "../common/data";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
 import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
 import { ConfirmDialog, Loading } from "../common/ui";
-import type { PageProps } from "../common/shell";
+import { shellToast, type PageProps } from "../common/shell";
 import { Choice, SectionHead, RowMenu, Setting, SettingGroup } from "./SettingsUi";
 import { folderError, folderPickFrom, teamFolderRows, validateWorkspace, type TeamFolderRow, type WsForm } from "./workspacesLogic";
 
@@ -94,6 +95,20 @@ export function Workspaces(props: PageProps) {
       {del && <RemoveWorkspaceDialog ws={del} only={t.local.length <= 1} onClose={() => setDel(undefined)} toast={props.toast} onRemoved={() => setDel(undefined)} />}
     </>
   );
+}
+
+/** The same two dialogs over whatever is open, for the sidebar's workspace menu (state/workspaceEdit.ts). */
+export function WorkspaceEditDialog() {
+  const e = workspaceEdit.value;
+  const local = contexts.value?.local ?? [];
+  // Held from when the dialog opened: its workspace leaves the list while the removal is still finishing.
+  const [ws] = useState<Local | undefined>(() => local.find((w) => w.id === e?.id));
+  const close = () => { workspaceEdit.value = null; };
+  useEffect(() => { if (!ws) close(); }, []);
+  if (!e || !ws) return null;
+  return e.kind === "remove"
+    ? <RemoveWorkspaceDialog ws={ws} only={local.length <= 1 && local[0]?.id === ws.id} onClose={close} toast={shellToast} onRemoved={close} />
+    : <WorkspaceDialog ws={ws} names={local.map((w) => w.name)} onClose={close} onSaved={(msg) => { close(); shellToast(msg); void refreshContexts(); }} />;
 }
 
 function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Local; pickFolder?: boolean; names: string[]; onClose: () => void; onSaved: (msg: string) => void }) {

@@ -1,5 +1,6 @@
 // A change has the board's own shape and holds only what changed. Cards merge by id, facts by name, links by their two ends.
 import { isObj } from "./check";
+import { shown } from "./made";
 import type { BoardDoc, Link } from "./types";
 
 type Obj = Record<string, unknown>;
@@ -37,6 +38,16 @@ function fields(have: unknown, sent: Obj): Obj {
     if (k === "__proto__") continue;
     const v = sent[k];
     if (v === null) delete out[k]; else if (v !== undefined) out[k] = isObj(v) ? fields(out[k], v) : v;
+  }
+  return out;
+}
+
+/** Made objects by name: one sent again takes the place of the old one, whole. */
+function objects(have: unknown, sent: unknown): unknown[] {
+  const out: unknown[] = Array.isArray(have) ? [...have] : [];
+  for (const o of Array.isArray(sent) ? sent : []) {
+    const i = isObj(o) ? out.findIndex((x) => isObj(x) && x.name === o.name) : -1;
+    if (i >= 0) out[i] = o; else out.push(o);
   }
   return out;
 }
@@ -85,6 +96,10 @@ export function merge(board: BoardDoc, change: unknown): BoardDoc {
     if (isObj(out.checks)) out.checks.items = reorder(out.checks.items, order);
     for (const k of ["steps", "thinking"] as const) out[k] = reorder(out[k], order) as unknown[];
     for (const k of ["steps", "thinking"] as const) if (out[k] === undefined) delete out[k];
+  }
+  if (sent.objects != null || out.objects !== undefined) {
+    const names = shown(out), left = objects(out.objects, sent.objects).filter((o) => !isObj(o) || typeof o.name !== "string" || names.has(o.name));
+    if (left.length) out.objects = left; else delete out.objects;
   }
   return out as unknown as BoardDoc;
 }

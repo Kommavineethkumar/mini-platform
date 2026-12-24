@@ -1,7 +1,7 @@
 // The cards and cables of a session board (Live board, Labs). A card is a rectangle with one more field, `card`: what an agent said, as the
 // board kit (@mini/boardkit) describes it. A cable is a connector with one more field, `cable`: what it stands for. The kit decides how both
 // look and where cables run; this file reads the fields, keeps what was worked out, and hands the kit's drawing to the canvas and the export.
-import { cardSvg, cardWords, KINDS, labels, outlines, route, type CardFace, type Label, type Measure as CardMeasure, type Link as KitLink, type Look, type Outline, type Rect as KitRect } from "@mini/boardkit";
+import { cardSvg, cardWords, isHex, isMade, KINDS, madeValues, labels, outlines, route, type CardFace, type Label, type Measure as CardMeasure, type Link as KitLink, type Look, type Outline, type Rect as KitRect } from "@mini/boardkit";
 import { cableSvg, isCable, outlineSvg, readSvg, type CableKind } from "@mini/boardkit/paint";
 import type { ConnectorPath } from "./connector";
 import { approxMeasure } from "./graph/measure";
@@ -23,7 +23,9 @@ export function readCard(v: unknown): CardFace | undefined {
   if (!isObj(v) || !CARD_AS.has(v.as) || typeof v.id !== "string" || !v.id || typeof v.title !== "string") return undefined;
   if (!TEXTS.every((k) => v[k] === undefined || typeof v[k] === "string") || (v.n !== undefined && !Number.isFinite(v.n)) || (v.holds !== undefined && !Number.isFinite(v.holds))) return undefined;
   if ((v.facts !== undefined && !isTexts(v.facts)) || (v.edited !== undefined && !isTexts(v.edited)) || (v.object !== undefined && !(isObj(v.object) && typeof v.object.is === "string"))) return undefined;
-  return JSON.stringify(v).length <= MAX_CARD ? (v as unknown as CardFace) : undefined;
+  if ((v.color !== undefined && !isHex(v.color)) || (v.art !== undefined && !isMade(v.art))) return undefined;
+  if (JSON.stringify({ ...v, art: undefined }).length > MAX_CARD) return undefined; // a made object has limits of its own
+  return v as unknown as CardFace;
 }
 const read = new WeakMap<object, CardFace | null>();
 /** The card a shape is, or undefined. */
@@ -199,11 +201,12 @@ export function cardName(card: CardFace): string {
   return { goal: "Goal", decision: "Decision", check: "Check", thought: "Thought" }[card.as];
 }
 
-/** The number a person can slide on a card: how many plugs are in use, or where a dial's limit, goal or needle is. */
+/** The number a person can slide on a card: how many plugs are in use, where a dial's limit, goal or needle is, or what a made object shows. */
 export interface Slide { key: "count" | "limit" | "target" | "value"; now: number; min: number; max: number; step: number }
 export function slideOf(card: CardFace): Slide | undefined {
   const o = card.object, number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
   if (o?.is === "ports" && number(o.count)) return { key: "count", now: Math.min(20, o.count), min: 0, max: 20, step: 1 };
+  if (o && card.art?.name === o.is && number(o.value)) { const most = Number(madeValues(card.art).value?.type.split("-")[1] ?? 0); return most ? { key: "value", now: Math.min(most, o.value), min: 0, max: most, step: 1 } : undefined; }
   if (o?.is !== "dial") return undefined;
   const key = number(o.limit) ? "limit" : number(o.target) ? "target" : "value", now = o[key];
   if (!number(now)) return undefined;

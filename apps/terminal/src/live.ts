@@ -442,8 +442,8 @@ export class LiveSession {
 
   /** Make or drop the command log and the pinned line, as the Labs settings say. Off, neither exists and no mark is kept. */
   private syncCommandLabs(): void {
-    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter } = this.settings;
-    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter)) {
+    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups } = this.settings;
+    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups)) {
       this.sticky?.dispose(); this.sticky = null;
       this.log?.dispose(); this.log = null;
       return;
@@ -751,6 +751,9 @@ export class LiveSession {
     this.term.paste(text);
     this.term.focus();
   }
+
+  /** What the person has typed at the prompt, null when it can't be followed (setupsLab.tsx). */
+  get typedNow(): string | null { return this.tracker.current; }
 
   /**
    * Copy as call (callType.ts): what this pane is doing now, for a `mini call` line Mini offers to type here. `agent` is the

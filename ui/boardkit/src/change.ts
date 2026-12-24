@@ -1,6 +1,8 @@
 // A board's description as it is kept between drawings: an agent's change goes into it, and so does a person's. The Agent keeps one
 // for each run (without the steps, which come from its plan), and Canvas keeps one for each board of an agent outside Mini.
 import { check } from "./check";
+import { type BoardKit, lookOfKit } from "./kit";
+import { adopt } from "./made";
 import { merge } from "./merge";
 import type { BoardDoc, CardBase } from "./types";
 
@@ -23,22 +25,22 @@ export interface Drawer { run: string; now: number; step?: string }
 export const cardsOf = (p: Description): CardBase[] => [...p.picture.parts, ...(p.checks?.items ?? []), ...(p.thinking ?? [])];
 /** The card as an agent describes it: without what Mini keeps on it. */
 const bare = <T extends object>(card: T): T => { const { made: _made, ...rest } = card as T & { made?: unknown }; return rest as T; };
-const bareAll = (p: Description): Description => ({
+const bareAll = ({ kit: _kit, ...p }: Description): Description => ({
   ...p,
   picture: { ...p.picture, parts: p.picture.parts.map(bare) },
   ...(p.decision ? { decision: bare(p.decision) } : {}),
   ...(p.checks ? { checks: { ...p.checks, items: p.checks.items.map(bare) } } : {}),
   ...(p.thinking ? { thinking: p.thinking.map(bare) } : {}),
 });
-const problems = (title: string, p: Description): string[] => check({ title: title.slice(0, 60) || "Task", ...bareAll(p) });
+const problems = (title: string, p: Description, kept: Description["objects"]): string[] => check({ title: title.slice(0, 60) || "Task", ...bareAll(p) }, undefined, kept);
 const changed = (title: string, p: Description | undefined, change: unknown): Description => {
   const { title: _title, ...next } = merge({ title, ...(p ?? { goal: "", picture: { parts: [] } }) }, change);
   return next;
 };
 
-/** The description with an agent's change in it, each card marked with who drew it last, or what is wrong with it. */
-export function drawn(title: string, had: Description | undefined, change: unknown, by: Drawer): { next: Description } | { wrong: string[] } {
-  const next = changed(title, had, change), wrong = problems(title, next);
+/** The description with an agent's change in it, each card marked with who drew it last, or what is wrong with it. With a `kit` its objects may be used; a new board takes its look and keeps it, whichever kit is in use later. */
+export function drawn(title: string, had: Description | undefined, change: unknown, by: Drawer, kit?: BoardKit): { next: Description } | { wrong: string[] } {
+  const next = { ...adopt(changed(title, had, change), kit?.objects), ...(kit && !had ? { kit: lookOfKit(kit) } : {}) }, wrong = problems(title, next, [...(had?.objects ?? []), ...(kit?.objects ?? [])]);
   if (wrong.length) return { wrong };
   const was = new Map(had ? cardsOf(had).map((c) => [c.id, c]) : []);
   const stamp = (card: CardBase, before: CardBase | undefined): void => {
@@ -90,5 +92,5 @@ export function withEdit(title: string, p: Description, e: PersonEdit): { next: 
   const change = changeOf(p, e);
   if (!change) return undefined;
   const next = changed(title, p, change);
-  return { next, wrong: problems(title, next) };
+  return { next, wrong: problems(title, next, p.objects) };
 }
