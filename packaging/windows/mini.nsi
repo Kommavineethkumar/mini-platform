@@ -8,7 +8,8 @@
 ; Installs to %LOCALAPPDATA%\Programs\Mini, adds a Start menu entry and (optionally) a desktop shortcut, makes sure the
 ; Microsoft Edge WebView2 Runtime (the window's engine) is present, and registers an uninstaller under HKCU, so
 ; "Apps > Installed apps" lists it. Silent install for winget and managed PCs:   Mini-setup.exe /S [/D=C:\path] [/DESKTOP]
-; A silent install or uninstall stops with exit code 2, before it changes a file, when Mini is running.
+; A silent install or uninstall stops with exit code 32 (packaging/winget reads it), before it changes a file, when Mini
+; is running.
 ; Mini's data (the profile folder) is never touched by the uninstaller.
 
 Unicode true
@@ -254,7 +255,7 @@ Function ${UN}StopIfOpen
       ${ExitDo}
     ${EndIf}
     ${If} ${Silent}
-      SetErrorLevel 2
+      SetErrorLevel 32
       Quit
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONINFORMATION "Mini is still open.$\r$\n$\r$\nClose Mini, then press Retry. If you do not see its window, right-click the Mini icon next to the clock and choose Quit Mini.$\r$\n$\r$\nAnother program that is using Mini, such as a coding agent, can also keep it open." IDRETRY +2
@@ -319,6 +320,7 @@ Section "Mini" SecMain
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${APP}"
   WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "${HOME_PAGE}"
+  WriteRegStr HKCU "${UNINST_KEY}" "HelpLink" "${HOME_PAGE}#support"
   WriteRegStr HKCU "${UNINST_KEY}" "URLUpdateInfo" "${HOME_PAGE}"
   WriteRegStr HKCU "${UNINST_KEY}" "Comments" "${TIP}"
   ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
