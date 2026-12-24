@@ -3,6 +3,8 @@
 
 /** Read page later: saves the page in front (../readLater.ts). */
 export const SAVE_LATER_KEY = "Mod+Shift+B";
+/** Send to…: the page in front, to an app the person picks. Beside ⌥⇧⌘C (its link as Markdown), as ⇧⌘S is another key of Mini's elsewhere. */
+export const SEND_PAGE_KEY = "Mod+Alt+Shift+S";
 
 /** The chord (as `formatShortcut` reads it) for a tab-menu action, or undefined when that row has no key. */
 export function tabMenuKey(actionId: string, apple: boolean): string | undefined {

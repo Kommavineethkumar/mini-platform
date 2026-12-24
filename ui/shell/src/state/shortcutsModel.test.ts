@@ -131,7 +131,7 @@ describe("the Browser's fixed chords", () => {
   it("reserves reopen window, back to the pinned page and copy as Markdown on every system", () => {
     for (const os of ["mac", "windows", "linux"] as const) {
       const map = owned(os);
-      for (const c of ["Mod+Alt+Shift+T", "Mod+Enter", "Mod+Alt+Shift+C", "Mod+Shift+B"]) expect(map.get(String(canonical(c, os))), `${os} ${c}`).toMatch(/Browser/);
+      for (const c of ["Mod+Alt+Shift+T", "Mod+Enter", "Mod+Alt+Shift+C", "Mod+Alt+Shift+S", "Mod+Shift+B"]) expect(map.get(String(canonical(c, os))), `${os} ${c}`).toMatch(/Browser/);
     }
   });
   it("reserves New Tab in Group (Mod+Alt+T) for the Browser on a Mac only; Linux keeps it for the terminal", () => {

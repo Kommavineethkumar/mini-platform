@@ -32,7 +32,6 @@ const APP_MENU: ToolbarMenuEntry[] = [
   { id: "s2", kind: "sep" },
   { id: "zoom", kind: "zoom", label: "Zoom", sub: "100%" },
   { id: "menu:copyLink", label: "Copy link" },
-  { id: "menu:share", label: "Send to…" },
   { id: "menu:openSystem", label: "Open in system browser" },
   { id: "menu:find", label: "Find in page" },
   { id: "page:askPage", label: "Ask Agent about Page" },
@@ -48,6 +47,7 @@ const APP_MENU: ToolbarMenuEntry[] = [
 ];
 const ITEMS: ToolbarItem[] = [
   { id: "menu:newTab", title: "New tab", icon: "plus", default: "menu" },
+  { id: "menu:share", title: "Send to…", icon: "send", default: "menu" },
   { id: "bookmark", title: "Bookmark this page", icon: "star", default: "band" },
   { id: "downloads", title: "Downloads, 1 in progress", icon: "download", default: "band", dot: "busy" },
   { id: "readerSettings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: true },
@@ -80,6 +80,7 @@ it("More keeps at most ten rows at rest, and More… shows every row of the app'
   const rest = words("More");
   expect(rest.length).toBeLessThanOrEqual(MENU_BUDGET);
   expect(rest.at(-1)).toBe(MORE_LABEL);
+  expect(rest).toContain("Send to…"); // the page to any app is one press away
   pressRow("More", MORE_LABEL);
   const all = words("More");
   expect(all).not.toContain(MORE_LABEL);

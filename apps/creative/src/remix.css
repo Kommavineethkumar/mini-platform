@@ -1,0 +1,131 @@
+/* Remix (Labs; RemixLine.tsx). Kit tokens only, so it reads in light, dark and any theme pack. Every motion here stops with
+   reduced motion: the deck sits still, the tree is drawn at once and a remixed session's cards are simply there. */
+
+/* ------------------------------------------------------------ under the title */
+.creative-app .remix-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; margin-top: var(--sp-05); }
+.creative-app .remix-credit {
+  display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; min-height: var(--hit-sm);
+  padding: 0 var(--sp-15); border: 1px solid transparent; border-radius: var(--r-pill); background: var(--k-wash, var(--fill)); color: var(--k-ink, var(--ink));
+  font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.creative-app .remix-credit:hover { border-color: var(--k, var(--line)); }
+.creative-app .remix-credit:active { transform: scale(var(--press-scale)); }
+.creative-app .remix-credit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .remix-credit-words { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .remix-credit-of { font-weight: var(--fw-semibold); }
+.creative-app .remix-credit-by { color: var(--muted); }
+.creative-app .remix-more { font-size: var(--fs-sm); }
+.creative-app .remix-told { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); white-space: nowrap; }
+
+.creative-app .remix-faces { display: inline-flex; flex: none; }
+.creative-app .remix-face { display: inline-flex; border-radius: var(--r-round); box-shadow: 0 0 0 1px var(--ground); }
+.creative-app .remix-face + .remix-face { margin-inline-start: calc(var(--sp-1) * -1); }
+
+/* Someone else just remixed this session: a soft pulse beside the title, gone after a couple of minutes. */
+.creative-app .remix-fresh {
+  display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-15);
+  border: 1px solid var(--k, var(--line)); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  animation: remix-fresh-in var(--dur-enter) var(--ease-pop) backwards;
+}
+.creative-app .remix-fresh:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .remix-fresh-dot { flex: none; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--k, var(--accent)); animation: remix-pulse var(--dur-loop) var(--ease-in-out) infinite; }
+.creative-app .remix-fresh-go { color: var(--k-ink, var(--accent-text)); font-weight: var(--fw-semibold); }
+@keyframes remix-fresh-in { from { opacity: 0; transform: translateY(var(--sp-05)) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes remix-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.7); } }
+
+/* ------------------------------------------------------------ the invitation */
+.creative-remix .remix-invite { display: flex; flex-direction: column; gap: var(--sp-35); }
+.creative-remix .remix-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-remix .remix-kind-item { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.creative-remix .remix-kind-note { margin: 0; font-size: var(--fs-sm); }
+.creative-remix .remix-carry { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; border: 0; }
+.creative-remix .remix-credit-note { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.creative-remix .remix-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
+
+/* The deck: the cards that come along, fanned like a hand, in the colour of what the remix becomes. */
+.creative-remix .remix-deck {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-35) var(--sp-3) var(--sp-25); border-radius: var(--r-lg); background: var(--k-wash, var(--fill));
+  transition: background-color var(--dur-settle) var(--ease-settle);
+}
+.creative-remix .remix-deck-cards { position: relative; width: 100%; height: calc(var(--sp-15) * 10); }
+.creative-remix .remix-deck-card {
+  --mid: calc((var(--n) - 1) / 2); --off: calc(var(--i) - var(--mid));
+  position: absolute; inset-inline-start: 50%; top: var(--sp-1); display: flex; flex-direction: column; justify-content: space-between;
+  width: calc(var(--sp-15) * 13); height: calc(var(--sp-15) * 8); margin-inline-start: calc(var(--sp-15) * -6.5); padding: var(--sp-2);
+  border: 1px solid var(--line); border-top: 3px solid var(--k, var(--accent)); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow);
+  transform: translateX(calc(var(--off) * var(--sp-8) * 1.4)) translateY(calc(var(--off) * var(--off) * var(--sp-05))) rotate(calc(var(--off) * 5deg));
+  transform-origin: 50% 120%;
+  animation: remix-deal var(--dur-settle) var(--ease-pop) backwards; animation-delay: calc(var(--i) * 45ms); /* style-ok: a stagger step, not a duration */
+  transition: border-color var(--dur-settle) var(--ease-settle), transform var(--dur-settle) var(--ease-settle);
+}
+.creative-remix .remix-deck-card.lane-only { border-style: dashed; border-top-style: solid; background: transparent; box-shadow: none; }
+.creative-remix .remix-deck-text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.creative-remix .remix-deck-by { overflow: hidden; color: var(--muted); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
+.creative-remix .remix-deck-count { color: var(--k-ink, var(--muted)); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+@keyframes remix-deal { from { opacity: 0; transform: translateY(var(--sp-6)) rotate(0deg) scale(.9); } }
+
+/* Starting: the hand gathers and lifts away, toward the new session. */
+.creative-remix .remix-deck.going .remix-deck-cards { animation: remix-go var(--dur-base) var(--ease-exit) forwards; }
+@keyframes remix-go { 40% { opacity: 1; transform: scale(.94); } to { opacity: 0; transform: translateY(calc(var(--sp-12) * -1)) scale(.7); } }
+
+/* ------------------------------------------------------------ the family tree */
+.creative-remix-tree .remix-tree-scroll { overflow: auto; max-height: 60vh; padding: var(--sp-1); }
+.creative-remix-tree .remix-tree { position: relative; margin: 0 auto; }
+.creative-remix-tree .remix-tree-lines { position: absolute; inset: 0; overflow: visible; }
+.creative-remix-tree .remix-tree-line {
+  fill: none; stroke: var(--k, var(--line-2)); stroke-width: 2; stroke-dasharray: 1; stroke-dashoffset: 0; opacity: .45;
+  animation: remix-line-draw var(--dur-slow) var(--ease-settle) backwards; animation-delay: calc(var(--g) * 160ms); /* style-ok: one step per generation */
+  transition: opacity var(--dur-fast) var(--ease), stroke-width var(--dur-fast) var(--ease);
+}
+.creative-remix-tree .remix-tree-line.lit { opacity: 1; stroke-width: 3; }
+@keyframes remix-line-draw { from { stroke-dashoffset: 1; } }
+.creative-remix-tree .remix-tree-nodes { margin: 0; padding: 0; list-style: none; }
+.creative-remix-tree .remix-node {
+  position: absolute; animation: remix-node-in var(--dur-settle) var(--ease-pop) backwards; animation-delay: calc(var(--g) * 160ms + 80ms); /* style-ok: one step per generation */
+}
+@keyframes remix-node-in { from { opacity: 0; transform: translateY(var(--sp-1)) scale(.9); } }
+.creative-remix-tree .remix-node-btn {
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: calc(var(--sp-15) * 10); padding: var(--sp-15) var(--sp-2);
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.creative-remix-tree .remix-node-btn:hover:not(:disabled) { transform: translateY(calc(var(--sp-05) * -1)); box-shadow: var(--hover-shadow); }
+.creative-remix-tree .remix-node-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-remix-tree .remix-node-btn:disabled { cursor: default; }
+.creative-remix-tree .remix-node.lit .remix-node-btn { border-color: var(--k, var(--accent)); }
+.creative-remix-tree .remix-node.first .remix-node-btn { border-width: 2px; border-color: var(--k, var(--accent)); }
+.creative-remix-tree .remix-node.here .remix-node-btn { background: var(--k-wash, var(--sel)); }
+.creative-remix-tree .remix-node.ghost .remix-node-btn { border-style: dashed; background: transparent; color: var(--muted); }
+.creative-remix-tree .remix-node-tile { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-sm); background: var(--k-wash, var(--fill)); color: var(--k-ink, var(--ink)); }
+.creative-remix-tree .remix-node-words { display: flex; flex-direction: column; min-width: 0; }
+.creative-remix-tree .remix-node-title { overflow: hidden; font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.creative-remix-tree .remix-node-meta { overflow: hidden; color: var(--muted); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
+.creative-remix-tree .remix-node.here .remix-node-meta { color: var(--k-ink, var(--ink)); font-weight: var(--fw-semibold); }
+
+/* ------------------------------------------------------------ a remix arrives */
+/* The new session's cards deal onto the board one after another, as if from the deck that just left. */
+.creative-app.session.remix-arrive .card { animation: remix-arrive var(--dur-settle) var(--ease-pop) backwards; animation-delay: calc((var(--deal, 0) + var(--lane-deal, 0)) * 45ms + 120ms); /* style-ok: a stagger step, not a duration */ }
+.creative-app.session.remix-arrive .lane:nth-child(2) { --lane-deal: 2; }
+.creative-app.session.remix-arrive .lane:nth-child(3) { --lane-deal: 4; }
+.creative-app.session.remix-arrive .card:nth-child(2) { --deal: 1; }
+.creative-app.session.remix-arrive .card:nth-child(3) { --deal: 2; }
+.creative-app.session.remix-arrive .card:nth-child(4) { --deal: 3; }
+.creative-app.session.remix-arrive .card:nth-child(5) { --deal: 4; }
+.creative-app.session.remix-arrive .card:nth-child(n + 6) { --deal: 5; }
+@keyframes remix-arrive { from { opacity: 0; transform: translateY(calc(var(--sp-8) * -1)) rotate(-4deg) scale(.92); } }
+
+/* Transitions use the kit's duration tokens, which reduced motion already sets to nothing; animations stop here. */
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .remix-fresh, .creative-app .remix-fresh-dot, .creative-remix .remix-deck-card, .creative-remix .remix-deck.going .remix-deck-cards,
+  .creative-remix-tree .remix-tree-line, .creative-remix-tree .remix-node, .creative-app.session.remix-arrive .card { animation: none; }
+}
+:root[data-motion="reduced"] .creative-app .remix-fresh, :root[data-motion="reduced"] .creative-app .remix-fresh-dot,
+:root[data-motion="reduced"] .creative-remix .remix-deck-card, :root[data-motion="reduced"] .creative-remix .remix-deck.going .remix-deck-cards,
+:root[data-motion="reduced"] .creative-remix-tree .remix-tree-line, :root[data-motion="reduced"] .creative-remix-tree .remix-node,
+:root[data-motion="reduced"] .creative-app.session.remix-arrive .card { animation: none; }
+
+/* ------------------------------------------------------------ on the list */
+.creative-app .remix-chip { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .remix-chip-t { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
