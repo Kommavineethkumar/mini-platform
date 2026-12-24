@@ -129,6 +129,10 @@ shell test suite.
   "Back to <room>" (or "Back to the desk"; left out once that desk is gone) and "Close fork" while you are in a fork you
   have not kept. They run the same code as the buttons. Rewind's dialog sits above the command bar, so while it is open the
   row is reached by a shortcut or the menu; `rewindPick` in state/deskTapeStore.ts says where its scrubber stands.
+- Saved at once: making, keeping and closing a fork each write the rooms straight away (`flushRooms`), and a room change still waiting
+  for its autosave is written when the window is hidden or goes away (state/roomsStore.ts `saveRoomsNow`).
+- The same moment again: the second fork is "Fork of Research at 2:20 PM (2)" (no two rooms get one name), and Rewind the desk says
+  the moment was forked before and offers "Open that fork" beside "Fork from here".
 - Missing: the run and everything scopes (an agent-log prefix: CRITIQUE's "moment" needs an append-only agent log, which
   Mini does not keep), scroll and selection inside a pane, the address's query (the tape never keeps it), archived copies of
   pages, a "Fork from here" button on the Tape sidebar's own frames, and the command bar drawn above Rewind the desk.
@@ -325,8 +329,11 @@ shell test suite.
   the tab's title, its site). Apps drawn inside Mini's own page, the browser shell and private panes always get the card. Pictures are
   kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
   turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
-- Missing: the native macOS menu has no key equivalent for ⌘⇧D, and app frames do not forward it (it is not in `SHELL_KEYS`), so the
-  key works while the shell has the keyboard and the palette works everywhere; pop-out windows, saved layouts and the launcher strip
+- The key inside an app: ⌘⇧D is one of the lab keys an app frame forwards while its lab is on (`LAB_KEYS`, frame/labKeys.ts; "Keys that
+  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split), the Agent (changes), the Browser
+  (its own ⌘D, bookmark, ignores Shift) and the Canvas (⌘D, duplicate, likewise) keep it for themselves while the keyboard is in them.
+- Missing: the native macOS menu has no key equivalent for ⌘⇧D, so on a Mac it does nothing while the keyboard is in a web page (the
+  palette works everywhere); pop-out windows, saved layouts and the launcher strip
   from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
   inside a room on the desk; a live or periodically refreshed thumbnail (needs ScreenCaptureKit / Graphics Capture / PipeWire in the
   host); Ctrl-scroll to zoom out from the window itself (native pages and app frames take the wheel). Not yet looked at in a running

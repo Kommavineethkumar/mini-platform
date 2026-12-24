@@ -62,7 +62,7 @@ export type AppMessage =
   // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
   | { type: "shell.key"; combo: ShellKey; point?: ShellKeyPoint }
   | { type: "shell.hyper"; code: string }
-  // A lab key (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H) pressed in the frame while the shell keeps it there; the name only (@mini/types/shellKeys).
+  // A lab key (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H, the desk's ⌘⇧D) pressed in the frame while the shell keeps it there; the name only (@mini/types/shellKeys).
   | { type: "shell.labkey"; combo: LabKey }
   | { type: "shell.run"; key: string }
   // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
