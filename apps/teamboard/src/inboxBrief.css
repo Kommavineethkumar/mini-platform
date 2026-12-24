@@ -8,9 +8,9 @@
 .tb-br-sub { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .tb-br-turn { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 100%; padding: 1px var(--sp-15) 1px var(--sp-1); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: var(--lh); white-space: nowrap; }
 .tb-br-turn > svg { color: var(--muted); }
-.tb-br-turn[data-turn="yours"] > svg { color: var(--progress); }
+.tb-br-turn:is([data-turn="yours"], [data-turn="due"]) > svg { color: var(--progress-ink); }
 .tb-br-turn[data-turn="theirs"] > svg { color: var(--warn); }
-.tb-br-turn[data-turn="settled"] > svg { color: var(--ok); }
+.tb-br-turn:is([data-turn="settled"], [data-turn="done"]) > svg { color: var(--ok-ink); }
 .tb-in[data-brief] .tb-in-row { padding: var(--sp-25) var(--sp-2); }
 .tb-in[data-brief] .tb-in-main { gap: var(--sp-1); }
 .tb-in[data-brief] .tb-in-input textarea { min-height: var(--field-h); field-sizing: content; resize: none; }
@@ -33,6 +33,18 @@
 .tb-br-first-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .tb-br-first-ask { font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: 1.35; overflow-wrap: anywhere; }
 .tb-br-first-sub { font-size: var(--fs-sm); color: var(--muted); }
+
+.tb-br-first li > button.tb-br-soon { align-items: center; }
+.tb-br-soon > .ell { flex: 1; min-width: 0; font-weight: var(--fw-medium); }
+.tb-br-link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.tb-br-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.tb-br-place { display: flex; align-items: center; justify-content: space-between; min-height: var(--hit-lg); font-size: var(--fs-body); }
+/* The way back from what was just done: at the foot of the list, and above the writing box for a message. */
+.tb-br-undo, .tb-br-held > div { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--ink2); animation: tb-br-in var(--dur-enter) var(--ease); }
+.tb-br-undo { margin: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-lift); }
+/* It floats over the end of the messages: nothing moves when it comes or goes. */
+.tb-br-held { position: relative; height: 0; }
+.tb-br-held > div { position: absolute; bottom: var(--sp-2); left: 50%; translate: -50%; white-space: nowrap; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-35); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--card-lift); }
 
 /* ---------------------------------------------------------------- in short */
 .tb-br-facts { flex: none; border-bottom: 1px solid var(--hair); }
@@ -155,8 +167,8 @@ button.tb-br-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .tb-in[data-narrow] .tb-br-letter { padding: var(--sp-3) var(--sp-35) var(--sp-4); }
 .tb-in[data-narrow] :is(.tb-br-fold, .tb-br-came) > button { padding-inline: var(--sp-35); }
 
-@media (prefers-reduced-motion: reduce) { .tb-br-note, .tb-br-points { animation: none; } .tb-br-noted[data-beside] .tb-br-note, .tb-br-value > svg { transition: none; } }
-:root:is([data-motion="reduced"], [data-motion-off]) :is(.tb-br-note, .tb-br-points) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .tb-br-undo, .tb-br-held > div, .tb-br-note, .tb-br-points { animation: none; } .tb-br-noted[data-beside] .tb-br-note, .tb-br-value > svg { transition: none; } }
+:root:is([data-motion="reduced"], [data-motion-off]) :is(.tb-br-note, .tb-br-points, .tb-br-undo, .tb-br-held > div) { animation: none; }
 @media (forced-colors: active) {
   .tb-br-turn, .tb-br-ask, .tb-br-note, .tb-br-letter, .tb-br-first ul { border: 1px solid CanvasText; }
   .tb-br-dot { background: CanvasText; } [data-kind="coming"] .tb-br-dot { background: Canvas; border-color: CanvasText; }

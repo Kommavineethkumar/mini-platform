@@ -20,8 +20,12 @@ import { apiFor, viewClient } from "./api";
 import { loadBots } from "./bots";
 import { ConversationMark, MailHistoryTime, Words, exactMailTime, when } from "./inboxParts";
 import { INBOX_LAB, boardLab } from "./labs";
-import { RECENT, answerBody, standingOf, type Line, type Standing, type Turn } from "./brief";
-import { AttentionTabs, BriefItems, Days, Facts, KindMenu, MailMark, TurnChip, WaitingFirst, lastWords, shortWhen, turnWords, useBriefThread, type Attention, type Waiting } from "./InboxBrief";
+import { backWords, placeOf, type Aside } from "./aside";
+import { isTyping, stepIndex } from "./keys";
+import { useAsides } from "./useAsides";
+import { useHeldSend } from "./useHeldSend";
+import { RECENT, answerBody, lineKey, standingOf, type Line, type Standing, type Turn } from "./brief";
+import { AttentionTabs, BriefItems, Days, Facts, HeldStrip, KindMenu, LaterButton, MailMark, NothingWaits, TurnChip, WaitingFirst, lastWords, shortWhen, turnWords, useBriefThread, type Attention, type ChipKind, type Waiting } from "./InboxBrief";
 
 type MessagesIdentity = Awaited<ReturnType<typeof mini.messages.me>>;
 type InboxRow = MailItem & { acknowledgedRead?: number };
@@ -371,7 +375,9 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     navigation.open = true;
     return () => { navigation.open = false; };
   }, [navigation]);
-  const chooseConversation = (id: string | null) => { navigation.revision++; openIdRef.current = id; setOpenId(id); };
+  /** Labs: the question pressed on the way in, so the conversation opens at it and not at its end. */
+  const landing = useRef<{ id: string; message: string; line?: { start: number } }>();
+  const chooseConversation = (id: string | null) => { if (landing.current?.id !== id) landing.current = undefined; navigation.revision++; openIdRef.current = id; setOpenId(id); };
 
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
@@ -464,23 +470,44 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     }
     return out;
   }, [brief, convs, recents, me, names]);
-  const waiting = useMemo<Waiting[]>(() => convs.flatMap(c => {
+  // Labs: what was put aside, for later or as done. It is out of every tab but its own until its day comes or someone writes.
+  const asides = useAsides(brief, `${id.account}/${id.org}/${me}`, ctx.workspace, () => mini.ui.toast("This device could not keep that. It lasts only until the Inbox closes."));
+  const { inside, away, due } = useMemo(() => {
+    const inside: InboxRow[] = [], away = new Map<string, Aside>(), due = new Set<string>();
+    for (const c of convs) {
+      const aside = asides.all.get(c.id), place = placeOf(aside, c.head, recents[c.id], me, asides.now);
+      if (aside && place === "away") { away.set(c.id, aside); continue; }
+      if (place === "due") due.add(c.id);
+      inside.push(c);
+    }
+    // One whose day has come is as new as that moment.
+    const at = (c: InboxRow) => (due.has(c.id) ? Math.max(c.lastAt, asides.all.get(c.id)?.until ?? 0) : c.lastAt);
+    if (due.size) inside.sort((a, b) => at(b) - at(a));
+    return { inside, away, due };
+  }, [convs, recents, asides.all, asides.now, me]);
+  const [place, setPlace] = useState<"in" | "later" | "done">("in");
+  useEffect(() => { if (!brief) setPlace("in"); }, [brief]);
+  const laterCount = [...away.values()].filter(a => a.how === "later").length;
+  const waiting = useMemo<Waiting[]>(() => inside.flatMap(c => {
     const ask = standings.get(c.id)?.ask;
     return ask ? [{ c, title: conversationTitle(c, names, me), ask }] : [];
-  }), [convs, standings, names, me]);
+  }), [inside, standings, names, me]);
   // Unread uses the same current person's count as the row badge, not the unread totals of their bots.
   const shown = useMemo(() => {
-    const matching = draftsOnly ? convs.filter(c => draftRows.has(c.id))
-      : unreadOnly ? convs.filter(c => unreadOf(c, me) > 0)
-      : attention === "yours" || attention === "theirs" ? convs.filter(c => standings.get(c.id)?.turn === attention) : convs;
+    const matching = place !== "in" ? convs.filter(c => away.get(c.id)?.how === place)
+      : draftsOnly ? convs.filter(c => draftRows.has(c.id))
+      : unreadOnly ? inside.filter(c => unreadOf(c, me) > 0)
+      : attention === "yours" || attention === "theirs" ? inside.filter(c => standings.get(c.id)?.turn === attention)
+      // A search looks everywhere, so nothing put aside is ever lost.
+      : q.trim() ? convs : inside;
     return filterConversations(matching, kind, q, names, me);
-  }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows, attention, standings]);
-  const counts: Record<Attention, number> = { all: convs.length, yours: waiting.length, theirs: [...standings.values()].filter(x => x.turn === "theirs").length,
-    unread: brief ? convs.filter(c => unreadOf(c, me) > 0).length : 0, drafts: draftRows.size };
+  }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows, attention, standings, place, inside, away]);
+  const counts: Record<Attention, number> = { all: inside.length, yours: waiting.length, theirs: inside.filter(c => standings.get(c.id)?.turn === "theirs").length,
+    unread: brief ? inside.filter(c => unreadOf(c, me) > 0).length : 0, drafts: draftRows.size };
   const shownIds = useMemo(() => shown.map(c => c.id), [shown]);
   const rowsRef = useRef<HTMLUListElement>(null);
   // Reading the last unread message takes a conversation out of Unread; sending one takes it to the top.
-  useListMotion(rowsRef, shownIds, { view: JSON.stringify([kind, attention, q.trim()]) });
+  useListMotion(rowsRef, shownIds, { view: JSON.stringify([kind, attention, q.trim(), ...(place === "in" ? [] : [place])]) });
   const [creating, setCreating] = useState<ConversationKind | null>(null);
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
@@ -501,12 +528,15 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       search.focus({ preventScroll: true });
     }
   }, [convs, unreadOnly, creating, navigation, me]);
-  const filtersActive = attention !== "all" || kind !== "all" || !!q.trim();
+  const filtersActive = attention !== "all" || place !== "in" || kind !== "all" || !!q.trim();
   const canClearFilters = !error && filtersActive && convs.length > 0;
   const filterEmpty = draftsOnly
     ? (kind !== "all" || q.trim() ? "No local drafts match these filters." : "No drafts in this open Inbox.")
     : unreadOnly
     ? (kind !== "all" || q.trim() ? "No unread items in the loaded conversations matching these filters." : "No unread in the loaded conversations.")
+    : place === "later" ? "Nothing here comes back later."
+    : place === "done" ? "Nothing here is done."
+    : away.size && !filtersActive ? "Nothing left here."
     : attention === "yours" ? "Nothing waits for your reply here."
     : attention === "theirs" ? "You are not waiting for anyone here."
     : "Nothing matches.";
@@ -524,6 +554,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     setQ("");
     setKind("all");
     setAttention("all");
+    setPlace("in");
   };
   const listPosition = useRef<InboxListPosition>();
   const forwardFocus = useRef<{ id: string; revision: number; origin: HTMLButtonElement; root: HTMLElement }>();
@@ -552,6 +583,70 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       request.root.querySelector<HTMLElement>(".tb-in-thread > .tb-in-log")?.focus({ preventScroll: true });
     }
   }, [navigation, narrow, openId, creating]);
+
+  const openQuestion = (cid: string, event: MouseEvent) => {
+    const ask = standings.get(cid)?.ask;
+    landing.current = ask ? { id: cid, message: ask.message, line: ask.line } : undefined;
+    openFromRow(cid, event);
+  };
+  // Labs: puts one aside and goes back to what is left, with the way back for a few seconds.
+  const [undone, setUndone] = useState<{ id: string; words: string; was: Aside | null }>();
+  useEffect(() => {
+    if (!undone) return;
+    const t = setTimeout(() => setUndone(undefined), 8_000);
+    return () => clearTimeout(t);
+  }, [undone]);
+  const putAside = (c: InboxRow, how: "done" | "later", until?: number) => {
+    const aside: Aside = { how, seq: c.head, at: Date.now(), ...(until === undefined ? {} : { until }) };
+    const title = conversationTitle(c, names, me);
+    setUndone({ id: c.id, was: asides.all.get(c.id) ?? null, words: how === "done" ? `Done: ${title}` : `${backWords(aside, Date.now())}: ${title}` });
+    asides.put(c.id, aside);
+    // The keyboard goes on to the row that takes its place, so a list is cleared key by key.
+    const at = shownIds.indexOf(c.id);
+    onward.current = shownIds[at + 1] ?? shownIds[at - 1];
+    if (openIdRef.current === c.id) chooseConversation(null);
+  };
+  const onward = useRef<string>();
+  useLayoutEffect(() => {
+    const to = onward.current, doc = listRef.current?.ownerDocument;
+    onward.current = undefined;
+    if (to && doc?.hasFocus() && (doc.activeElement === doc.body || !doc.activeElement?.isConnected)) rowAt(to)?.focus({ preventScroll: false });
+  }, [shownIds, openId]);
+  const rowAt = (cid: string) => [...(listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-conversation]") ?? [])].find(b => b.dataset.conversation === cid);
+  // Labs: single keys, each doing what a button on screen does. They stay out of fields, menus and dialogs.
+  const onKey = useRef<(e: KeyboardEvent) => void>();
+  onKey.current = (e) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.repeat && e.key !== "j" && e.key !== "k") return;
+    const at = e.target as HTMLElement | null;
+    if (isTyping(at) || creating || document.querySelector('[role="menu"], [role="dialog"]')) return;
+    const root = document.querySelector<HTMLElement>(".tb-in[data-brief]");
+    const focused = at?.closest<HTMLElement>("button[data-conversation]")?.dataset.conversation;
+    const press = (selector: string) => { const b = root?.querySelector<HTMLButtonElement>(selector); b?.click(); return !!b; };
+    const done = () => {
+      const c = convs.find(x => x.id === (focused ?? openId));
+      if (!c || away.get(c.id)?.how === "done") return false;
+      putAside(c, "done");
+      return true;
+    };
+    const step = (dir: 1 | -1) => {
+      const next = shownIds[stepIndex(shownIds.length, shownIds.indexOf(focused ?? openId ?? ""), dir)];
+      const row = next && rowAt(next);
+      if (row) row.focus();
+      return !!row;
+    };
+    const reply = () => { const box = root?.querySelector<HTMLTextAreaElement>(".tb-in-input textarea"); box?.focus(); return !!box; };
+    const did = e.key === "j" ? step(1) : e.key === "k" ? step(-1) : e.key === "e" ? done() : e.key === "l" ? press(".tb-br-later button")
+      : e.key === "r" ? reply() : e.key === "z" ? press(".tb-br-held button") || press(".tb-br-undo button") : false;
+    if (did) e.preventDefault();
+  };
+  useEffect(() => {
+    if (!brief) return;
+    const press = (e: KeyboardEvent) => onKey.current?.(e);
+    document.addEventListener("keydown", press);
+    return () => document.removeEventListener("keydown", press);
+  }, [brief]);
+  const putBack = (c: InboxRow) => { setUndone(undefined); asides.put(c.id, null); };
+  const undoAside = () => { if (undone) { asides.put(undone.id, undone.was); setUndone(undefined); } };
 
   const backReturn = useRef<{ id: string; revision: number; keyboard: boolean; position?: InboxListPosition }>();
   const backToList = (cid: string, keyboard: boolean) => {
@@ -606,7 +701,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       <div class="tb-in-list-head">
         <h1 class={inShell() ? "sr-only" : "tb-in-h1"}>Inbox</h1>
         {brief && convs.length > 0
-          ? <p class="tb-br-sum ell">{convs.length} conversation{convs.length === 1 ? "" : "s"}{waiting.length ? ` · ${waiting.length} for you` : ""}</p>
+          ? <p class="tb-br-sum ell">{inside.length} conversation{inside.length === 1 ? "" : "s"}{waiting.length ? ` · ${waiting.length} for you` : ""}</p>
           : <span class="grow" />}
         <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
         <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
@@ -614,11 +709,13 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       <search class="tb-in-tools" hidden={nothingYet && !q}>
         <div class="tb-in-search-row">
           <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-          {brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <KindMenu value={kind} onChange={setKind} />}
+          {brief && (kind !== "all" || place !== "in" || away.size > 0 || new Set(convs.map((c) => c.kind)).size > 1) && <KindMenu value={kind} onChange={(k) => { setPlace("in"); setKind(k); }}
+            place={place} later={laterCount} done={away.size - laterCount} onPlace={(p) => { setAttention("all"); setKind("all"); setPlace(p); }} />}
           {!brief && (convs.length > 0 || unreadOnly) && <Button size="sm" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
           {!brief && (draftRows.size > 0 || draftsOnly) && <Button size="sm" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
         </div>
-        {brief && convs.length > 0 && <AttentionTabs value={attention} counts={counts} onChange={setAttention} />}
+        {brief && convs.length > 0 && (place === "in" ? <AttentionTabs value={attention} counts={counts} onChange={setAttention} />
+          : <div class="tb-br-place"><b>{place === "later" ? "Comes back later" : "Done"}</b><Button size="sm" onClick={() => setPlace("in")}>Back to Inbox</Button></div>)}
         {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
@@ -647,8 +744,10 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
               : c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${mailPreview(c.last.preview, c.members, localNames)}`
               : lastLine(preview?.seq === c.head ? preview : undefined, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
-            const turn = standings.get(c.id)?.turn;
-            const turnLabel = turn ? turnWords(turn, c, names, me) : "";
+            const turn = standings.get(c.id)?.turn ?? undefined;
+            const aside = away.get(c.id);
+            const chip: ChipKind | undefined = aside ? aside.how : due.has(c.id) ? "due" : turn;
+            const turnLabel = aside ? backWords(aside, asides.now) : due.has(c.id) ? "Back now" : turn ? turnWords(turn, c, names, me) : "";
             const words = (c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line) || (c.head > 0 ? " " : "No messages yet");
             const archiveTime = c.kind === "mail" && c.head > 0 ? archivedInboxTime(c.lastAt, currentYear) : null;
             return (
@@ -665,7 +764,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
                         ? <time class="tb-in-time num" dateTime={archiveTime.iso} title={archiveTime.exact}>{archiveTime.label}</time>
                         : <span class="tb-in-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>}
                     </span>
-                    {turn ? <span class="tb-br-sub"><TurnChip turn={turn}>{turnLabel}</TurnChip><span class="tb-in-line ell">{words}</span></span>
+                    {chip ? <span class="tb-br-sub"><TurnChip turn={chip}>{turnLabel}</TurnChip><span class="tb-in-line ell">{words}</span></span>
                       : <span class="tb-in-line ell">{words}</span>}
                   </span>
                   {unread > 0 && <Badge kind="progress">{unread}</Badge>}
@@ -675,11 +774,13 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           })}
         </InboxRows>
       )}
+      {brief && undone && <div class="tb-br-undo" role="status"><span class="ell">{undone.words}</span><Button size="sm" onClick={undoAside}>Undo</Button></div>}
     </section>
   );
 
   const thread = openId ? (
-    <Thread key={openId} cid={openId} brief={brief} turn={standings.get(openId)?.turn ?? null} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
+    <Thread key={openId} land={landing.current?.id === openId ? landing.current : undefined}
+      aside={brief && open ? { is: away.get(openId), put: (how, until) => putAside(open, how, until), back: () => putBack(open) } : undefined} cid={openId} brief={brief} turn={standings.get(openId)?.turn ?? null} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
       onRead={markedRead} onBack={narrow ? keyboard => backToList(openId, keyboard) : undefined} onDm={dm}
       onLeft={() => {
         if (!navigation.open) return;
@@ -688,7 +789,10 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         void load();
       }} onChanged={load} />
   ) : (
-    <div class="tb-in-thread tb-in-thread-empty">{state === "ready" && (waiting.length > 0 ? <WaitingFirst rows={waiting} names={names} me={me} onOpen={openFromRow} /> : <Empty icon="mail" title="Pick a conversation" sub="Choose a conversation on the left, or start one with New." />)}</div>
+    <div class="tb-in-thread tb-in-thread-empty">{state === "ready" && (waiting.length > 0 ? <WaitingFirst rows={waiting} names={names} me={me} onOpen={openQuestion} />
+      : brief && convs.length > 0 ? <NothingWaits rows={convs.flatMap(c => { const aside = away.get(c.id); return aside?.how === "later" ? [{ c, title: conversationTitle(c, names, me), back: backWords(aside, asides.now), until: aside.until }] : []; })}
+        theirs={counts.theirs} onOpen={openFromRow} onTheirs={() => { setPlace("in"); setKind("all"); setQ(""); setAttention("theirs"); }} />
+      : <Empty icon="mail" title="Pick a conversation" sub="Choose a conversation on the left, or start one with New." />)}</div>
   );
 
   return (
@@ -704,8 +808,10 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
 type Msgs = typeof mini.messages;
 
-function Thread({ cid, brief, turn, drafts, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
-  cid: string; brief: boolean; turn: Turn | null; drafts: Drafts; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
+interface ThreadAside { is?: Aside; put: (how: "done" | "later", until?: number) => void; back: () => void }
+
+function Thread({ cid, land, aside, brief, turn, drafts, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
+  cid: string; land?: { message: string; line?: { start: number } }; aside?: ThreadAside; brief: boolean; turn: Turn | null; drafts: Drafts; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
   onRead: (conversation: Conversation, seq: number) => void; onBack?: (keyboard: boolean) => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
@@ -854,15 +960,26 @@ function Thread({ cid, brief, turn, drafts, summary, msgs, me, names, learn, dir
     if (stick.current) void mark();
   };
 
-  const send = async (body: string, subject?: string) => {
+  /** Sends in the conversation as it is now, also when the reader has left it since. */
+  const deliver = async (h: ConversationHandle, m: { body: string; subject?: string; replyTo?: string }) => {
+    try {
+      const sent = await h.send(m);
+      if (handle.current === h) updateItems((l) => upsert(l, sent));
+      return true;
+    } catch (e) { if (handle.current === h || brief) mini.ui.toast(say(e)); return false; }
+  };
+  const later = useHeldSend(brief);
+  const send = async (body: string, subject?: string, written?: ThreadDraft) => {
     const h = handle.current;
     if (!h) return false;
     stick.current = true;
-    try {
-      const m = await h.send({ body, ...(subject ? { subject } : {}) });
-      if (handle.current === h) updateItems((l) => upsert(l, m));
-      return true;
-    } catch (e) { if (handle.current === h) mini.ui.toast(say(e)); return false; }
+    const m = { body, ...(subject ? { subject } : {}) };
+    if (!brief || !written) return deliver(h, m);
+    later.hold({ conversation: cid, from: me, ...m }, () => deliver(h, m), () => {
+      const now = drafts.get(cid);
+      drafts.replace(cid, now.draft.trim() ? { ...now, draft: `${written.draft}\n\n${now.draft}`, picked: [...written.picked, ...now.picked] } : written);
+    });
+    return true;
   };
 
   /** Labs: an answer to one line of a message. The reader stays at that line, so the log does not go to its end. */
@@ -870,13 +987,26 @@ function Thread({ cid, brief, turn, drafts, summary, msgs, me, names, learn, dir
     const h = handle.current;
     if (!h) return false;
     stick.current = false;
-    try {
-      const sent = await h.send({ body: answerBody(line.text, words, names), replyTo: m.id });
-      if (handle.current === h) updateItems((l) => upsert(l, sent));
-      return true;
-    } catch (e) { if (handle.current === h) mini.ui.toast(say(e)); return false; }
+    const said = { body: answerBody(line.text, words, names), replyTo: m.id };
+    later.hold({ conversation: cid, from: me, ...said }, () => deliver(h, said), () => {
+      if (handle.current !== h) { const now = drafts.get(cid); drafts.replace(cid, { ...now, draft: [words, now.draft].filter(Boolean).join("\n\n") }); return; }
+      b.typed.set(lineKey(m.id, line), words);
+      b.answer(lineKey(m.id, line));
+    });
+    return true;
   };
-  const b = useBriefThread({ on: brief && status === "ready", items, names, log, readSeq: summary ? readSeqOf(summary, me) : readSeq, ready: status === "ready" });
+  const shownItems = useMemo(() => (later.held ? [...items, later.held.message] : items), [items, later.held]);
+  const b = useBriefThread({ on: brief && status === "ready", items: shownItems, names, log, readSeq: summary ? readSeqOf(summary, me) : readSeq, ready: status === "ready" });
+
+  // Opened by pressing a question: it opens there. The end of the conversation, and so its read mark, is still the reader's to reach.
+  const landed = useRef(!land);
+  useEffect(() => {
+    if (landed.current || status !== "ready" || !land || !items.length) return;
+    landed.current = true;
+    if (!items.some(m => !m.pending && m.id === land.message)) return;
+    stick.current = false;
+    b.go(land.message, land.line);
+  }, [status, items.length]);
 
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
   const kind = conv?.kind;
@@ -896,6 +1026,10 @@ function Thread({ cid, brief, turn, drafts, summary, msgs, me, names, learn, dir
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
           {conv && <span class="tb-in-thread-sub muted ell">{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${SCOPE_WORDS[conv.scope.kind]}` : ""}</span>}
         </div>
+        {aside && status === "ready" && <>
+          <LaterButton days={b.brief.days} aside={aside.is} onPick={(until) => aside.put("later", until)} onBack={aside.back} />
+          <IconButton icon="check" label={aside.is?.how === "done" ? "Put it back in the Inbox" : "Done"} shortcut="E" pressed={aside.is?.how === "done"} onClick={() => (aside.is?.how === "done" ? aside.back() : aside.put("done"))} />
+        </>}
         {conv && kind !== "dm" && (onBack
           ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />
           : <Button size="sm" icon="users" onClick={() => setMembersOpen(true)} haspopup="dialog">Members</Button>)}
@@ -937,10 +1071,11 @@ function Thread({ cid, brief, turn, drafts, summary, msgs, me, names, learn, dir
           </div>
         )}
         {status === "ready" && !items.length && <p class="tb-in-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
-        {brief ? <BriefItems b={b} items={items} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} /> : <ol class="tb-in-items">
+        {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} /> : <ol class="tb-in-items">
           {items.map((m, i) => <Row key={rowKey(m)} m={m} follows={kind !== "mail" && followsOn(items[i - 1], m)} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} onDm={onDm} />)}
         </ol>}
       </div>
+      {brief && later.held && <HeldStrip held={later.held} onUndo={() => { later.undo(); }} />}
       {brief && <Days b={b} names={names} me={me} />}
       {status === "ready" && conv && (member
         ? <Composer key={cid} brief={brief} cid={cid} drafts={drafts} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
@@ -1002,7 +1137,7 @@ function Row({ m, me, names, kind, failed, follows, onDm }: { follows: boolean; 
 // ---------------------------------------------------------------- composer
 
 function Composer({ cid, brief, drafts, kind, subject: thread, people, onSend }: {
-  cid: string; brief?: boolean; drafts: Drafts; kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean>;
+  cid: string; brief?: boolean; drafts: Drafts; kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string, written?: ThreadDraft) => Promise<boolean>;
 }) {
   const reviewed = drafts.get(cid);
   const { draft, subject, picked } = reviewed;
@@ -1061,7 +1196,7 @@ function Composer({ cid, brief, drafts, kind, subject: thread, people, onSend }:
     if (submitter && message.ownerDocument.activeElement === submitter) message.focus();
     let ok = false;
     try {
-      ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
+      ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined, reviewed);
       if (ok && drafts.get(cid) === reviewed && input.current === message) setQuery(null);
     } finally {
       initiatedHere.current = false;
