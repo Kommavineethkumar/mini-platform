@@ -85,9 +85,9 @@ export function parseLooks(raw: unknown): Record<string, Look> {
 }
 /** Places a mark is kept for; the one left longest ago goes first. */
 export const PLACES_MAX = 40;
-export function putLook(all: Record<string, Look>, place: string, look: Look): Record<string, Look> {
+export function putLook(all: Record<string, Look>, place: string, look: Look, max = PLACES_MAX): Record<string, Look> {
   const { [place]: _old, ...rest } = all;
-  return Object.fromEntries([...Object.entries(rest), [place, look] as const].slice(-PLACES_MAX));
+  return Object.fromEntries([...Object.entries(rest), [place, look] as const].slice(-max));
 }
 
 /** A row was seen once it had been on the page for this long and the person was still there. */

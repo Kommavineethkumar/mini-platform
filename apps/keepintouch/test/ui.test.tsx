@@ -13,12 +13,14 @@ const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown,
+  handled: {} as Record<string, (input: unknown) => unknown>,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.keepintouch" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
     typed: () => ({ call }), call,
+    handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
@@ -347,6 +349,16 @@ describe("files", () => {
     expect(group("Everyone")).not.toContain("Bo");
     await press("Undo");
     expect(group("Everyone")).not.toContain("Zoë");
+  });
+  it("shows contacts brought in from Mini in the same window, and turns them away while a person is being written", async () => {
+    await mount();
+    const bring = async (id: string) => { let said: unknown; await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File([vcf(["Zoë", "1990-01-02"])], "c.vcf") }); }); await settle(20); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    expect(ticks()).toEqual([["Zoë2 January 1990", true]]);
+    expect(group("Everyone")).toBe("");
+    await press("Cancel");
+    await press("Add person");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Keep in touch first." });
   });
   it("adds 2,000 and takes them back", async () => {
     await mount();

@@ -3,7 +3,7 @@
 // nothing to share with. The app may say where it goes with an element marked `data-mini-team`; otherwise it is the first
 // thing on the page. Plain DOM: this runs inside a page that has no framework.
 import { sameData } from "./protocol";
-import { COMMENT_CHARS, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
+import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
 
 type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk";
 /** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
@@ -17,7 +17,7 @@ export interface NewsRow { /** Which change it is, also when it is drawn again. 
 /** What the app calls the records of a table: one of them in words, the field that names a record, and its fields with their kinds. */
 export type TableWords = Record<string, { one: string; many?: string; title: string; fields?: readonly { name: string; type: string }[] }>;
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
-export interface BarApp { words?: TableWords; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
+export interface BarApp { words?: TableWords; /** The version of the app that is open. */ version?: string; open?(table: string, id: string): void; /** Opens the place where a change to the app is suggested to whoever made it. */ suggest?(): Promise<void>;
   /** Something was done from the line itself, for the team's "What changed". */ did?(what: DidWhat, table: string | null): void; /** Mini opened the app from there: `cb` opens the list of what is new. */ onNews?(cb: () => void): void }
 /** What a person did to shared records, in the words that go on from their name. */
 export type DidWhat = "added" | "changed" | "removed" | "put back" | "commented on" | "shared";
@@ -116,6 +116,25 @@ export function newsRow(c: TeamChange, words: TableWords | undefined, now: numbe
   return { key: `${c.table}/${c.id}`, text, when: whenOf(c.at, now), ...(more ? { more } : {}) };
 }
 
+/**
+ * Who works on the same records with another version of the app. A maker often has the next one before anyone else, so the line by
+ * itself speaks of a newer one only once a second person has it, or where there is only one other person.
+ */
+function versionsOf(team: Pick<TeamRecords, "people" | "me">, version: string | undefined, readOnly: boolean): { line?: string; more: string } {
+  if (!version) return { more: "" };
+  const others = team.people().filter((p) => p.id !== team.me().id);
+  const newer = others.filter((p) => newerVersion(p.version, version)), older = others.filter((p) => newerVersion(version, p.version));
+  const have = (all: typeof others) => `${namesOf(all.map((p) => p.name))} ${all.length === 1 ? "has" : "have"}`;
+  if (newer.length) {
+    const best = newer.reduce((a, b) => (newerVersion(b.version, a.version) ? b : a)), first = newer.length === 1 ? firstName(best.name) : "one of them";
+    return {
+      ...(newer.length > 1 || others.length === 1 ? { line: `${have(newer)} a newer version of this app.` } : {}),
+      more: ` ${have(newer)} a newer version of this app: ${best.version}, and you have ${version}. Look for it in Mini's Library, or ask ${first} for it.`,
+    };
+  }
+  return { more: older.length && !readOnly ? ` ${have(older)} an older version of this app than you.` : "" };
+}
+
 /** What the line says and offers, as plain data. */
 export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "comments" | "comment" | "uncomment" | "records" | "people">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
@@ -193,7 +212,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     };
     if (panel === "manage") return {
       icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
-      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.`,
+      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.${versionsOf(team, app.version, s.readOnly).more}`,
       choices: [
         ...(app.suggest && !s.readOnly && !s.offline ? [{ label: "Suggest a change to this app…", run: app.suggest }] : []),
         { label: "Use only my own records", run: () => team.leave() },
@@ -204,7 +223,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     const said = s.talk ? team.comments().length : 0;
     const peers = s.here.length ? `${namesOf(s.here)} ${s.here.length === 1 ? "has" : "have"} it open too.` : "";
     const named = s.news ? team.news().filter((c) => namesMe(c, app.words, team.me().name)).length : 0;
-    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : peers || undefined;
+    const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : [peers, versionsOf(team, app.version, s.readOnly).line].filter(Boolean).join(" ") || undefined;
     return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(s.news, team.news().filter((c) => c.said).length) + (named ? `, ${s.news > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && s.undecided) return {

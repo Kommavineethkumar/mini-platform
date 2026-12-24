@@ -1,6 +1,6 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), Make an app from this (Labs: makeAppFrom.ts), and Fork from here behind a small card that says what the new chat keeps.
+// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), Keep steps as a recipe (keepSteps.ts), Make an app from this (Labs: makeAppFrom.ts), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // Send to… (a finished answer) hands it, or the part selected in it, to an app the person picks (sendTo.ts).
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
@@ -20,6 +20,7 @@ import { copyText } from "./copy";
 import { answerBoard, sendAnswerToBoard } from "./boardFromAnswer";
 import { answerTitle, saveAsSlides } from "./slides";
 import { lazyModule } from "./lazy";
+import { KEEP_STEPS_LABEL } from "./keepSteps";
 import { makeAppFrom } from "./makeAppFrom";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
@@ -132,6 +133,8 @@ export interface MessageMenuProps {
   run?: Run;
   /** Opens Recipes to send this answer's message on a schedule (routineFromChat.ts). Absent: not offered. */
   onRoutine?: () => void;
+  /** What keeps the run's steps as a recipe (keepSteps.ts), looked for when the menu opens. Undefined from it: not offered. */
+  keepSteps?: () => (() => Promise<void>) | undefined;
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
@@ -163,7 +166,7 @@ export function plainTextOf(md: string): string {
 }
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate, onRoutine, run }: MessageMenuProps) {
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate, onRoutine, keepSteps, run }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
   const currentOpen = useRef<MessageOverlay | null>(null);
   // Whether "More…" brought its rows in; a menu that opens again starts short.
@@ -316,6 +319,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
   const stickies = useMemo(() => (open?.kind === "menu" && board && what === "answer" && notes ? answerBoard(notes, text, sources) : null), [open?.kind, board, what, notes?.id, text]);
+  const onKeepSteps = useMemo(() => (open?.kind === "menu" ? keepSteps?.() : undefined), [open?.kind, run]);
   const toSlides = async () => {
     const chat = c.state.conv;
     close();
@@ -334,8 +338,8 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const label = `More actions for this ${what}`;
   const canMakeApp = makeApp && what === "answer" && !!notes && !!text.trim();
   // With this row a full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
-  const rows = [!!text && !!open?.at, true, sources.length > 0, true, true, true, readable && open?.words, readable, slides, stickies, onRoutine, true, onRegenerate, true].filter(Boolean).length;
-  const long = canMakeApp && rows > MENU_MOST;
+  const rows = [!!text && !!open?.at, true, sources.length > 0, true, true, true, readable && open?.words, readable, slides, stickies, onRoutine, onKeepSteps, canMakeApp, onRegenerate, true].filter(Boolean).length;
+  const long = (canMakeApp || !!onKeepSteps) && rows > MENU_MOST;
   const rarer = (
     <>
       {slides && (
@@ -354,6 +358,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
         <button type="button" role="menuitem" class="mrow" onClick={() => { close(); onRoutine(); }}>
           <span class="l"><Icon name="clock" size={14} />{MAKE_ROUTINE_LABEL}</span>
           <span class="s">Send the same message on a schedule</span>
+        </button>
+      )}
+      {onKeepSteps && (
+        <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void onKeepSteps(); }}>
+          <span class="l"><Icon name="wand" size={14} />{KEEP_STEPS_LABEL}</span>
+          <span class="s">Does the same without the Agent</span>
         </button>
       )}
       {canMakeApp && (
