@@ -95,7 +95,7 @@ const sentence = (t: string): string => (/[.!?…]$/.test(t) ? t : `${t}.`);
  */
 export function awayWords(row: AwayRow, did: (run: RunRecord) => RunDid | null): string {
   const paused = row.routine.enabled ? "" : " It is paused now.";
-  if (row.failed) return `${sentence(clip(plainWhy(maskSecrets(row.failed.reason)), 240))}${paused}`;
+  if (row.failed) return `${sentence(clip(row.failed.say ?? plainWhy(maskSecrets(row.failed.reason)), 240))}${paused}`;
   const all = row.runs.map(did);
   const changed = all.flatMap((d) => d?.changed ?? []);
   const kept = changed.filter((c) => !c.undone);

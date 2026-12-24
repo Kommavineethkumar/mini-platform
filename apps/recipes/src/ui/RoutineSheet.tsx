@@ -10,6 +10,7 @@ import { QUESTION } from "../question";
 import type { Start } from "../ready/starts";
 import { UNDO } from "../recentlyDeleted";
 import { scheduleWords, startWords } from "../routineWords";
+import { pausedByFailing } from "../whyStopped";
 import { tellAtFirst, tellChoices } from "../tellWhen";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -17,6 +18,7 @@ import { initialValues } from "./Detail";
 import { useHeld } from "./drafts";
 import { WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
+import { type Fixing, FixingField } from "./FixIt";
 import { AppTiles, type CatalogueStatus, RunResult } from "./parts";
 import { RunQuestion } from "./RunQuestion";
 import { StartNote } from "./RoutineOffers";
@@ -36,8 +38,8 @@ const WHEN_LINE = "You hear from it only when it needs you. Change “When done�
 const NONE: readonly Recipe[] = [];
 const NO_ROWS: readonly RoutineRow[] = [];
 
-export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKeep, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** A ready-made one to begin from (../ready/starts.ts). */ ready?: Start; /** Before the routine is saved: keep its recipe, when it is not there yet. Answers how to take that back. */ onKeep?: () => Promise<() => Promise<unknown>>; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
+export function RoutineSheet({ recipe, routine, fixing: opened, presetInputs, start, ready, onKeep, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
+  recipe: Recipe; routine?: RoutineRow; /** Opened to change the answer its last run stopped at (FixIt.tsx). */ fixing?: Fixing | undefined; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** A ready-made one to begin from (../ready/starts.ts). */ ready?: Start; /** Before the routine is saved: keep its recipe, when it is not there yet. Answers how to take that back. */ onKeep?: () => Promise<() => Promise<unknown>>; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
   const [label, paintLabel] = useState(routine?.label ?? start?.label ?? ready?.title ?? recipe.title);
   const currentLabel = useRef(label);
@@ -57,6 +59,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   const [saved, setSaved] = useState<Routine | undefined>(routine);
   /** What runs after this one: said where its name changes and where it is deleted. */
   const followers = routine ? followersOf(routines, { routineId: routine.id }) : [];
+  const [fixing, setFixing] = useState<Fixing | null>(opened ?? null);
+  const stopped = lastRan(routine?.history)?.fail;
+  /** It was off only because it kept failing at an answer, and that one is another now: saving turns it back on. */
+  const mends = !!routine && pausedByFailing(routine) && stopped?.input !== undefined && (values[stopped.input] ?? "") !== (stopped.value ?? "");
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
   // Changed: differs from what opened or was saved last. Inputs typed in the recipe and brought here count as typed; what a link filled in does not.
   const { kind, every, unit, at, days, cron } = sched;
@@ -103,8 +109,9 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       if (typeof ref === "string") { showError(`Bot: ${ref}`); return; }
       botTrigger = ref;
     }
-    const r = f.routineFor(recipe, { label: currentLabel.current, allow: keptAllow(), id: saved?.id, createdAt: saved?.createdAt, botTrigger, enabled: routine?.enabled ?? true });
+    const r = f.routineFor(recipe, { label: currentLabel.current, allow: keptAllow(), id: saved?.id, createdAt: saved?.createdAt, botTrigger, enabled: mends || (routine?.enabled ?? true) });
     if (typeof r === "string") { setError(r); return; }
+    if (mends) delete r.failures;
     mutating.current = true;
     setBusy("save");
     try {
@@ -127,7 +134,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
         if (active.current) onSaved();
         return;
       }
-      mini.ui.toast(pausedToast() || (onEvent ? `Routine saved. It runs ${startWords(r).replace(/^[AW]/, (c) => c.toLowerCase())}` : `Routine saved · ${preview[0] ? `next ${midLine(formatWhen(preview[0], tz, Date.now(), form.timeZone))}` : "scheduled"}`));
+      mini.ui.toast(pausedToast() || (mends ? `Saved “${r.label}” and turned it back on` : onEvent ? `Routine saved. It runs ${startWords(r).replace(/^[AW]/, (c) => c.toLowerCase())}` : `Routine saved · ${preview[0] ? `next ${midLine(formatWhen(preview[0], tz, Date.now(), form.timeZone))}` : "scheduled"}`));
       onSaved();
       close();
     } catch (e) { showError(explain(e)); } finally { mutating.current = false; setBusy(null); }
@@ -160,7 +167,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
   });
   // Tried first: what would have started it takes the form's place, and gives it back as it was. Close goes back too, not away with what was typed.
   if (trying.open) return <Sheet title={trying.title} sub={trying.sub} width={440} onClose={trying.back} label="Routine" footer={<Button icon="left" onClick={trying.back}>Back</Button>}>{trying.body}</Sheet>;
-  return (
+  return (<FixingField.Provider value={fixing}>
     <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={() => { if (!trying.left() && !mutating.current) close(); }} label="Routine"
       footer={<>
         {routine && <IconButton icon="trash" label={busy === "remove" ? "Deleting routine…" : "Delete routine"} onClick={remove} disabled={busy !== null} />}
@@ -179,6 +186,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       <WhenChoice f={f} told={WHEN_LINE} />
       {!routine && <RunBeside team={team} recipe={recipe} />}
       <WhenGiven f={f} title="Inputs" />
+      {mends && <div class="rc-sub" role="status">It was paused because it kept failing. Saving turns it back on.</div>}
       <MayDo recipe={recipe} actions={actions} values={values} allow={keptAllow()} />
 
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
@@ -216,7 +224,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       <WhenNote f={f} />
       {error && <div class="rc-err" role="alert">{error}</div>}
       {runNote && <p role="status">{runNote}</p>}
-      {ran && (ran.status === "waiting" ? <RunQuestion key={`${ran.id} ${ran.waiting?.step}`} run={ran} onRun={setRan} /> : <RunResult run={ran} actions={actions} />)}
+      {ran && (ran.status === "waiting" ? <RunQuestion key={`${ran.id} ${ran.waiting?.step}`} run={ran} onRun={setRan} /> : <RunResult run={ran} actions={actions} fix={{ recipe, inputs: values, installed, edit: (input, was) => setFixing({ input, was, at: Date.now() }) }} />)}
     </Sheet>
-  );
+  </FixingField.Provider>);
 }
