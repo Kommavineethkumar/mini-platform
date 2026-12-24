@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1003,6 +1003,13 @@
       "type": "boolean",
       "title": "Labs: Fill in and sign",
       "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCoverPdf",
+      "type": "boolean",
+      "title": "Labs: Cover details in a PDF",
+      "description": "More › Cover details covers names, account numbers, addresses, amounts or any part of a page, and saves a covered copy beside the original, which is never changed. Reader offers what people usually cover and counts it; nothing is covered until you press. In the copy what you covered is gone, not painted over: a page with something covered becomes a picture of itself with only the words you left behind it, and file details, comments, links, attached files and earlier versions stay out. Reader opens the copy again and looks for everything you covered before it can be saved. It all happens on this device, what you cover is never kept, and no app and no agent can use this. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

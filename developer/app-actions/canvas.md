@@ -18,6 +18,8 @@ A shared board for sketching with your team: rectangles, ellipses, text and fram
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Put on a board), `share.url` (Put on a board) and `share.file` (Put on a board).
 
+**It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
+
 **It answers `kept.items`**: what it keeps about a page, a chat or a document ([how](../kept-items.md)).
 
 ## Pages your boards link to

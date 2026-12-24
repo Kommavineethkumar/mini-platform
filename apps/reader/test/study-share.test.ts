@@ -1,7 +1,7 @@
 // Excerpts leave the Reader (study/share.ts): what Notes, the Agent and the clipboard are given, and what stays.
 import { describe, expect, it } from "vitest";
 import { addExcerpt, setNote, studyMap, type NewExcerpt, type Study } from "../src/study/model";
-import { SHARE_LIMITS, agentAsk, boardInput, excerptMarkdown, excerptsMarkdown, mapDoc, notesCapture, sessionSend, shareDoc, sourceLine, type ShareDoc } from "../src/study/share";
+import { SHARE_LIMITS, agentAsk, boardInput, excerptMarkdown, excerptsFile, excerptsMarkdown, mapDoc, notesCapture, sessionSend, shareDoc, sourceLine, type ShareDoc } from "../src/study/share";
 import { citesOf } from "../../notes/src/sources/parse";
 import { must } from "./labs-kit";
 
@@ -137,5 +137,15 @@ describe("a PDF that came from the web", () => {
   it("tells the Agent the address after the words", () => {
     expect(must(agentAsk([{ ...other(), web }])).data.attachments[0]?.text).toBe(`Leaves are green.\n\nThis PDF came from ${web}`);
     expect(must(agentAsk([{ ...other(), web }, cells()])).data.attachments.map((a) => a.text.includes(web))).toEqual([true, false]);
+  });
+});
+
+describe("Save as a file", () => {
+  it("has a title, every chapter and passage, and says nothing of where the PDF is kept", () => {
+    const one = excerptsFile([cells()]);
+    expect(one).toBe(`# Excerpts from Cells [2nd ed.]\n\n${excerptsMarkdown([cells()])}\n`);
+    expect(one).toContain("> Mitosis has four phases.\n>\n> — Cells (2nd ed.), p. 12");
+    expect(one).not.toContain("papers/");
+    expect(excerptsFile([cells(), other()])).toMatch(/^# Excerpts from 2 PDFs\n\n## Cells/);
   });
 });

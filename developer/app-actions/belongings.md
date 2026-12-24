@@ -346,6 +346,9 @@ const out = await ctx.invoke("belongings.shared.v1", {});
 | `things[].keptIn` | string |  |
 | `things[].about` | string |  |
 | `things[].lookedAfterBy` | string | “You” for the person. |
+| `things[].askedBack` | object | Only when whoever looks after it asks whoever has it to bring it back. |
+| `things[].askedBack.askedBy` | string | “You” for the person. |
+| `things[].askedBack.by` | string | The last day it is wanted, YYYY-MM-DD. |
 | `things[].needsSomeoneToLookAfterIt` | boolean | Only when whoever looks after it wants somebody else to: any teammate who may change the list can take that over. |
 | `things[].regularCare` | object | What it needs every so often. |
 | `things[].regularCare.what` | string |  |

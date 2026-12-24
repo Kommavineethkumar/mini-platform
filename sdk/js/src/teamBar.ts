@@ -3,12 +3,17 @@
 // nothing to share with. The app may say where it goes with an element marked `data-mini-team`; otherwise it is the first
 // thing on the page. Plain DOM: this runs inside a page that has no framework.
 import { sameData } from "./protocol";
-import type { TeamChange, TeamRecords, TeamState } from "./teamRecords";
+import { COMMENT_CHARS, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
 
-type Panel = "none" | "share" | "manage" | "stop" | "news";
-interface Choice { label: string; run?: () => Promise<void>; go?: Panel; primary?: true; danger?: true; /** What is open stays open after it. */ stay?: true }
-export interface BarView { icon: "mine" | "team"; text: string; more?: string; choices: Choice[]; /** What teammates changed, newest first, and how many more a press shows. */ rows?: NewsRow[]; rest?: number; /** The line at rest: it asks nothing, so it is drawn as a line also with more than one button. */ quiet?: true }
-export interface NewsRow { /** Which change it is, also when it is drawn again. */ key: string; text: string; when: string; /** What it is now, field by field: "Status: Done". */ more?: string; open?: () => void; /** What can be done about it, beside it. */ act?: { label: string; about: string; run: () => Promise<void> } }
+type Panel = "none" | "share" | "manage" | "stop" | "news" | "talks" | "talk";
+/** Where the line is: the record whose comments are open and the list they were opened from, and what stands in the box now. */
+export interface BarAt { on?: { table: string; id: string }; from?: Panel; text?: () => string }
+interface Choice { label: string; run?: () => Promise<void>; go?: Panel; on?: BarAt["on"]; /** What the person wrote is sent: the box is empty after it. */ sends?: true; primary?: true; danger?: true; /** What is open stays open after it. */ stay?: true }
+export interface BarView { icon: "mine" | "team"; text: string; more?: string; choices: Choice[]; /** What teammates changed, newest first, and how many more a press shows. */ rows?: NewsRow[]; rest?: number; /** The line at rest: it asks nothing, so it is drawn as a line also with more than one button. */ quiet?: true;
+  /** What is not shown is older and stands above the rows. */ earlier?: true;
+  /** A box to write in: `find` narrows the rows under it, `say` stands under them and holds what is to be sent. */ box?: { kind: "find" | "say"; key: string; label: string; most: number } }
+export interface NewsRow { /** Which change it is, also when it is drawn again. */ key: string; text: string; when: string; /** What it is now, field by field: "Status: Done". */ more?: string; open?: () => void; /** A press opens the comments on this record. */ on?: BarAt["on"];
+  /** What can be done about it, beside it: something to do, or the comments to open. `puts`: goes back in the box once it is done. */ act?: { label: string; about: string; run?: () => Promise<void>; on?: BarAt["on"]; puts?: string } }
 /** What the app calls the records of a table: one of them in words, the field that names a record, and its fields with their kinds. */
 export type TableWords = Record<string, { one: string; title: string; fields?: readonly { name: string; type: string }[] }>;
 /** What the line knows of the app it is in: its words, and how to open one of its records. */
@@ -19,6 +24,8 @@ const ROWS = 8, MORE_ROWS = 25;
 /** The most fields of one change that are written out. */
 const FIELDS = 2;
 
+/** "3 new changes", "1 new comment", "2 new changes and 1 comment". */
+const newOf = (all: number, said: number) => (said === all ? n(said, "new comment") : n(all - said, "new change") + (said ? ` and ${n(said, "comment")}` : ""));
 const n = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
 /** "Asha", "Asha and Ben", "Asha, Ben and 2 others". */
@@ -60,7 +67,7 @@ function fieldsNaming(c: TeamChange, w: TableWords[string] | undefined, me: stri
   return w.fields.filter((f) => f.name !== w.title && has(c.value[f.name]) && !has(c.was?.[f.name])).map((f) => f.name);
 }
 /** Whether a change gave this person something, by name. */
-export const namesMe = (c: TeamChange, words: TableWords | undefined, me: string): boolean => fieldsNaming(c, words?.[c.table], me).length > 0;
+export const namesMe = (c: TeamChange, words: TableWords | undefined, me: string): boolean => (c.said ? saysMe(c.said.text, me) : fieldsNaming(c, words?.[c.table], me).length > 0);
 /** The fields that are not what they were, as they are now: "Status: Done, Due date: 4 Jan 2027". Up to `FIELDS` of them, one's own name first. */
 function fieldsOf(c: TeamChange, w: TableWords[string] | undefined, me: string): string {
   const { was } = c, mine = fieldsNaming(c, w, me);
@@ -71,10 +78,22 @@ function fieldsOf(c: TeamChange, w: TableWords[string] | undefined, me: string):
   const said = other.slice(0, FIELDS).map((f) => { const x = c.value[f.name], you = Array.isArray(x) ? "you too" : "you", v = mine.includes(f.name) ? you : fieldValue(x, f.type); return v ? `${fieldName(f.name)}: ${v}` : fieldName(f.name); });
   return said.join(", ") + (other.length > FIELDS ? ` and ${other.length - FIELDS} more` : "");
 }
+/** What a record is called, or what the app calls one. */
+function titleOf(table: string, value: TeamChange["value"], words: TableWords | undefined): string {
+  const w = words?.[table], v = w ? value[w.title] : undefined, one = w?.one || "record";
+  return short(typeof v === "string" ? v : typeof v === "number" ? String(v) : "", 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
+}
+const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
+/** Whether a comment is put to this person: "@Kim", "@Kim Park" or their whole name, not a longer name that begins the same. */
+export function saysMe(text: string, me: string): boolean {
+  const t = text.toLowerCase(), full = plainName(me), letter = /[\p{L}\p{N}]/u;
+  const has = (what: string) => { for (let i = t.indexOf(what); i >= 0; i = t.indexOf(what, i + 1)) if (!letter.test(t[i - 1] ?? "") && !letter.test(t[i + what.length] ?? "")) return true; return false; };
+  return full !== "" && (has(`@${firstName(full)}`) || (full.includes(" ") && has(full)));
+}
 /** One change in words: "Asha added Acme". A record with no name of its own is called what the app calls one. */
 export function newsRow(c: TeamChange, words: TableWords | undefined, now: number, me = ""): NewsRow {
-  const w = words?.[c.table], v = w ? c.value[w.title] : undefined;
-  const one = w?.one || "record", title = short(typeof v === "string" ? v : typeof v === "number" ? String(v) : "", 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
+  const w = words?.[c.table], title = titleOf(c.table, c.value, words);
+  if (c.said) return { key: `said/${c.said.key}`, text: `${c.by || "Someone"} commented on ${title}`, when: whenOf(c.at, now), more: short(c.said.text, 200) };
   const more = fieldsOf(c, w, me);
   const also = c.also ?? [], who = c.by || "Someone";
   const text = c.gone ? `${who} removed ${title}` : c.back ? `${who} put back ${title}` : c.added ? `${who} added ${title}${also.length ? `, ${namesOf(also)} changed it` : ""}` : `${namesOf([who, ...also])} changed ${title}`;
@@ -82,7 +101,7 @@ export function newsRow(c: TeamChange, words: TableWords | undefined, now: numbe
 }
 
 /** What the line says and offers, as plain data. */
-export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack">, app: BarApp = {}, now = Date.now(), most = ROWS): BarView | null {
+export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<TeamRecords, "share" | "join" | "leave" | "stop" | "me" | "dismiss" | "resend" | "letGo" | "deleteKept" | "news" | "readNews" | "putBack" | "comments" | "comment" | "uncomment" | "records" | "people">, app: BarApp = {}, now = Date.now(), most = ROWS, at: BarAt = {}): BarView | null {
   const cancel: Choice = { label: "Cancel", go: "none" };
   const lost: Choice[] = s.unsent ? [{ label: "Send again", primary: true, run: () => team.resend() }, { label: "Let them go", danger: true, run: () => team.letGo() }] : [];
   if (s.notice && lost.length) return { icon: s.using, text: s.notice, choices: [...lost, { label: "Later", run: async () => team.dismiss() }] };
@@ -97,13 +116,52 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       return {
         icon: "team", text: "New since you were last here",
         rows: all.slice(0, most).map((c) => {
-          const row = newsRow(c, app.words, now, me);
-          if (!c.gone) return open ? { ...row, open: () => open(c.table, c.id) } : row;
+          const row = newsRow(c, app.words, now, me), on = { table: c.table, id: c.id };
+          if (c.said) return { ...row, on };
+          if (!c.gone) return { ...row, ...(open ? { open: () => open(c.table, c.id) } : {}), ...(s.talk && !s.readOnly ? { act: { label: "Comment", about: titleOf(c.table, c.value, app.words), on } } : {}) };
           // Removed for everyone, so it comes back for everyone: only for someone who may change the records, while the Portal answers.
           return s.readOnly || s.offline ? row : { ...row, act: { label: "Put it back", about: row.text, run: () => team.putBack(c.table, c.id) } };
         }),
         ...(all.length > most ? { rest: Math.min(all.length - most, MORE_ROWS) } : {}),
         choices: [{ label: "Got it", primary: true, run: () => team.readNews() }, { label: "Close", go: "none" }],
+      };
+    }
+    const everyone = s.readOnly ? "You can read these but not add to them." : `Everyone in ${s.workspace} can read these.`;
+    if (panel === "talks" && s.talk) {
+      const last = new Map(team.comments().map((c) => [`${c.table}/${c.id}`, c])), find = (at.text?.() ?? "").trim().toLowerCase();
+      // Where something was said comes first, then what changed last: the record someone wants to say something about is often that one.
+      const all = team.records().filter((r) => (s.readOnly ? last.has(`${r.table}/${r.id}`) : true) && (!find || titleOf(r.table, r.value, app.words).toLowerCase().includes(find)))
+        .map((r) => ({ ...r, said: last.get(`${r.table}/${r.id}`) })).sort((a, b) => Number(!!b.said) - Number(!!a.said) || (b.said?.at ?? b.at) - (a.said?.at ?? a.at));
+      return {
+        icon: "team", text: "Comments", more: all.length ? everyone : find ? "Nothing here has that in its name." : "There is nothing to comment on yet.",
+        box: { kind: "find", key: "find", label: "Find by name", most: 80 },
+        rows: all.slice(0, most).map((r) => ({
+          key: `${r.table}/${r.id}`, text: titleOf(r.table, r.value, app.words), on: { table: r.table, id: r.id },
+          when: r.said ? whenOf(r.said.at, now) : "", ...(r.said ? { more: `${r.said.mine ? "You" : r.said.by || "Someone"}: ${short(r.said.text, 120)}` } : {}),
+        })),
+        ...(all.length > most ? { rest: Math.min(all.length - most, MORE_ROWS) } : {}),
+        choices: [{ label: "Close", go: "none" }],
+      };
+    }
+    const { on } = at, record = panel === "talk" && s.talk && on ? team.records().find((r) => r.table === on.table && r.id === on.id) : undefined;
+    if (on && panel === "talk" && s.talk) {
+      const back: Choice = { label: "Back", go: at.from ?? "talks" };
+      if (!record) return { icon: "team", text: "Someone removed this record.", more: "Its comments come back with it if someone puts it back.", choices: [back] };
+      const said = team.comments(on.table, on.id), { open } = app, title = titleOf(on.table, record.value, app.words);
+      const other = team.people().find((p) => p.id !== team.me().id && firstName(p.name)), ask = other ? firstName(other.name) : "";
+      return {
+        icon: "team", text: `Comments on ${title}`, more: s.offline ? "You are offline. You can comment when you are back." : `${everyone}${ask && !s.readOnly ? ` Write @${ask} and it stands first for ${ask}.` : ""}`,
+        rows: said.slice(-most).map((c) => ({
+          key: c.key, text: c.text, more: c.mine ? "You" : c.by || "Someone", when: c.waiting ? "Not sent yet" : whenOf(c.at, now),
+          ...(c.mine && !s.readOnly && !s.offline ? { act: { label: "Take back", about: short(c.text, 60), run: () => team.uncomment(c.key), puts: c.text } } : {}),
+        })),
+        ...(said.length > most ? { rest: Math.min(said.length - most, MORE_ROWS), earlier: true as const } : {}),
+        ...(s.readOnly ? {} : { box: { kind: "say" as const, key: `say ${on.table}/${on.id}`, label: `Your comment on ${title}`, most: COMMENT_CHARS } }),
+        choices: [
+          ...(s.readOnly || s.offline ? [] : [{ label: "Comment", primary: true as const, stay: true as const, sends: true as const, run: () => team.comment(on.table, on.id, at.text?.() ?? "") }]),
+          ...(open ? [{ label: `Open ${title}`, stay: true as const, run: async () => open(on.table, on.id) }] : []),
+          back,
+        ],
       };
     }
     if (panel === "stop") return {
@@ -126,10 +184,11 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
         cancel,
       ],
     };
+    const said = s.talk ? team.comments().length : 0;
     const peers = s.here.length ? `${namesOf(s.here)} ${s.here.length === 1 ? "has" : "have"} it open too.` : "";
     const named = s.news ? team.news().filter((c) => namesMe(c, app.words, team.me().name)).length : 0;
     const tail = s.opening ? "Opening the records…" : s.unsent ? `${n(s.unsent, "change")} ${s.unsent === 1 ? "is" : "are"} waiting on this device.` : s.offline ? "You are offline. Changes are sent when you are back." : s.readOnly ? "You can look but not change them." : peers || undefined;
-    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: n(s.news, "new change") + (named ? `, ${s.news > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), { label: "Manage", go: "manage" }] };
+    return { icon: "team", text: `Shared with ${s.workspace}`, ...(s.unsent ? {} : { quiet: true as const }), ...(tail ? { more: tail } : {}), choices: [...(s.offline ? [] : lost), ...(s.news ? [{ label: newOf(s.news, team.news().filter((c) => c.said).length) + (named ? `, ${s.news > 1 ? `${named} ` : ""}with your name` : ""), go: "news" as const }] : []), ...(s.talk && !s.opening && (!s.readOnly || said) ? [{ label: said ? n(said, "comment") : "Comment", go: "talks" as const }] : []), { label: "Manage", go: "manage" }] };
   }
   if (s.shared && s.undecided) return {
     icon: "team", text: `${s.sharedBy ?? "Someone"} shares this app's records with ${s.workspace}.`,
@@ -174,12 +233,16 @@ const CSS = [
   "[data-mini-team-bar] li>:first-child{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--text,inherit);text-align:start}",
   "[data-mini-team-bar] li .mt-what>*{display:block;text-align:start}",
   "[data-mini-team-bar] .mt-act{flex:none}",
+  "[data-mini-team-bar] .mt-say{white-space:pre-line}",
+  "[data-mini-team-bar] .mt-box{box-sizing:border-box;display:block;width:100%;margin:8px 0 0;padding:7px 10px;border:1px solid var(--border,#e4e4e7);border-radius:8px;background:transparent;color:var(--text,inherit);font:inherit;resize:vertical}",
+  "[data-mini-team-bar] .mt-box::placeholder{color:var(--muted,#71717a);opacity:1}",
+  "[data-mini-team-bar] .mt-box:focus-visible{outline:2px solid var(--accent,currentColor);outline-offset:1px}",
   "[data-mini-team-bar] li .mt-field{color:var(--muted,#71717a)}",
   "[data-mini-team-bar] li button:not(.mt-act){min-height:0;padding:0;border:0;border-radius:4px;font-weight:400}",
   "[data-mini-team-bar] li button:not(.mt-act):hover{text-decoration:underline}",
   "[data-mini-team-bar] .mt-when{flex:none;font-variant-numeric:tabular-nums}",
   "[data-mini-team-bar] .mt-error{flex-basis:100%;margin:4px 0 0;color:var(--danger,inherit)}",
-  "@media (pointer:coarse){[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
+  "@media (pointer:coarse){[data-mini-team-bar] .mt-box{min-height:44px;font-size:16px}[data-mini-team-bar] button{min-height:44px}[data-mini-team-bar] li{padding:0}[data-mini-team-bar] li button:not(.mt-act){min-height:44px}}",
 ].join("\n");
 
 /**
@@ -206,7 +269,10 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
   const style = doc.createElement("style");
   style.textContent = CSS;
   doc.head.append(style);
-  let panel: Panel = "none", most = ROWS, mine = 0, busy = false, error = "", gone = false, focusNext = false, asked = false;
+  /** What was begun and not sent, by record: closing the comments does not lose it. */
+  const drafts = new Map<string, string>();
+  let at: BarAt = {}, box: HTMLInputElement | HTMLTextAreaElement | null = null;
+  let panel: Panel = "none", most = ROWS, mine = 0, busy = false, error = "", gone = false, focusNext = false, asked = false, sends: Choice | undefined;
 
   const place = () => {
     if (gone) return;
@@ -218,15 +284,28 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     focusNext = true;
     error = "";
     // What is offered next names how many records there are now, not when the app opened.
-    if (c.go !== undefined) { panel = c.go; most = ROWS; await count(); draw(); return; }
+    if (c.go !== undefined) {
+      if (c.go === "talk" && c.on) at = { on: c.on, from: panel === "talk" ? at.from : panel };
+      if (c.go === "talks" && panel === "none") drafts.delete("find");
+      panel = c.go; most = ROWS;
+      await count(); draw();
+      return;
+    }
     busy = true; draw();
     // What else is new stays on screen after one of it was put back.
-    try { await c.run?.(); if (!c.stay) panel = "none"; }
+    const key = box?.getAttribute("data-box") ?? "", sent = drafts.get(key);
+    try {
+      await c.run?.();
+      if (!c.stay) panel = "none";
+      // What was written on while it was being sent stays.
+      if (c.sends && drafts.get(key) === sent) write(key, "");
+    }
     catch (e) { error = e instanceof Error && e.message ? e.message : "That did not work. Try again."; }
     busy = false;
     await count();
     draw();
   };
+  const write = (key: string, text: string) => { drafts.set(key, text); if (box?.getAttribute("data-box") === key) box.value = text; };
   const count = async () => { try { mine = await team.countMine(); } catch { mine = 0; } };
   function draw() {
     if (gone) return;
@@ -235,15 +314,19 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
       asked = false;
       if (s.canShare && !s.shared && s.using === "mine") { panel = "share"; focusNext = true; }
     }
-    const v = barView(s, panel, mine, team, app, Date.now(), most);
+    const writing = panel === "talk" ? `say ${at.on?.table}/${at.on?.id}` : "find";
+    const v = barView(s, panel, mine, team, app, Date.now(), most, { ...at, text: () => drafts.get(writing) ?? "" });
     const on = doc.activeElement, hadFocus = !!on && bar.contains(on), held = hadFocus ? on.getAttribute("data-key") : null;
-    bar.replaceChildren();
+    // The box stays where it is while everything around it is drawn again: what someone is writing is not touched.
+    const kept = v?.box && box?.getAttribute("data-box") === v.box.key ? box : null;
+    for (const child of [...bar.childNodes]) if (child !== kept) child.remove();
+    if (!kept) box = null;
     bar.hidden = !v;
     if (!v) { panel = "none"; return; }
     // Read, here or in another window of the app: the list does not open by itself when something else is new.
-    if (panel === "news" && !v.rows) panel = "none";
+    if ((panel === "news" || panel === "talks") && !v.rows) panel = "none";
     place();
-    bar.toggleAttribute("data-open", v.choices.length > 1 && !v.quiet);
+    bar.toggleAttribute("data-open", (v.choices.length > 1 || !!v.box) && !v.quiet);
     const row = doc.createElement("div");
     row.className = "mt-row";
     const svg = doc.createElementNS(SVG, "svg"), path = doc.createElementNS(SVG, "path");
@@ -256,18 +339,31 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     text.textContent = v.text;
     row.append(svg, text);
     if (v.more) { const m = doc.createElement("span"); m.className = "mt-more"; m.textContent = v.more; row.append(m); }
-    if (v.rows) {
+    // Around the box: what stands above it, and what comes under it.
+    const under = v.box ? doc.createElement("div") : row;
+    under.className = "mt-row";
+    if (v.rows?.length) {
       const list = doc.createElement("ul");
+      const rest = () => {
+        const li = doc.createElement("li"), more = doc.createElement("button");
+        more.type = "button";
+        more.textContent = `Show ${v.rest} ${v.earlier ? "earlier" : "more"}`;
+        more.setAttribute("data-key", "more");
+        listen.call(more, "click", () => { most += MORE_ROWS; draw(); });
+        li.append(more); list.append(li);
+      };
+      if (v.rest && v.earlier) rest();
       for (const r of v.rows) {
-        const li = doc.createElement("li"), box = doc.createElement("div"), what = doc.createElement(r.open ? "button" : "span"), when = doc.createElement("span");
-        box.className = "mt-what";
+        const li = doc.createElement("li"), said = doc.createElement("div"), { on } = r, press = r.open ?? (on ? () => void run({ label: "", go: "talk", on }) : undefined), what = doc.createElement(press ? "button" : "span"), when = doc.createElement("span");
+        said.className = "mt-what";
         what.textContent = r.text;
-        box.append(what);
-        if (r.more) { const m = doc.createElement("span"); m.className = "mt-field"; m.textContent = r.more; box.append(m); }
+        said.append(what);
+        if (r.more) { const m = doc.createElement("span"); m.className = "mt-field"; m.textContent = r.more; said.append(m); }
         when.className = "mt-when";
         when.textContent = r.when;
-        if (r.open) { (what as HTMLButtonElement).type = "button"; what.setAttribute("data-key", `open ${r.key}`); listen.call(what, "click", () => r.open?.()); }
-        li.append(box, when);
+        if (v.box?.kind === "say") what.className = "mt-say";
+        if (press) { (what as HTMLButtonElement).type = "button"; what.setAttribute("data-key", `open ${r.key}`); listen.call(what, "click", press); }
+        li.append(said, when);
         const { act } = r;
         if (act) {
           const b = doc.createElement("button");
@@ -277,17 +373,44 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
           b.textContent = act.label;
           b.disabled = busy;
           b.setAttribute("aria-label", `${act.label}: ${act.about}`);
-          listen.call(b, "click", (e) => { if (e.isTrusted) void run({ label: act.label, run: act.run, stay: true }); });
+          listen.call(b, "click", (e) => { if (!e.isTrusted) return;
+            if (act.on) { void run({ label: act.label, go: "talk", on: act.on }); return; }
+            void run({ label: act.label, stay: true, run: async () => { await act.run?.(); if (act.puts && box) write(box.getAttribute("data-box") ?? "", [box.value.trim(), act.puts].filter(Boolean).join("\n")); } });
+          });
           li.append(b);
         }
         list.append(li);
       }
-      if (v.rest) { const li = doc.createElement("li"), more = doc.createElement("button"); more.type = "button"; more.textContent = `Show ${v.rest} more`; more.setAttribute("data-key", "more"); listen.call(more, "click", () => { most += MORE_ROWS; draw(); }); li.append(more); list.append(li); }
-      row.append(list);
+      if (v.rest && !v.earlier) rest();
+      (v.box?.kind === "say" ? row : under).append(list);
     }
+    const field = v.box;
+    if (field && !box) {
+      const made = doc.createElement(field.kind === "say" ? "textarea" : "input");
+      made.className = "mt-box";
+      made.setAttribute("data-box", field.key);
+      made.setAttribute("aria-label", field.label);
+      made.setAttribute("maxlength", String(field.most));
+      if (field.kind === "say") made.setAttribute("rows", "2"); else made.setAttribute("type", "search");
+      made.setAttribute("placeholder", field.kind === "say" ? "Write a comment" : field.label);
+      made.value = drafts.get(field.key) ?? "";
+      listen.call(made, "input", () => { drafts.set(field.key, made.value); if (field.kind === "find") { most = ROWS; draw(); } });
+      listen.call(made, "keydown", (e) => {
+        const k = e as KeyboardEvent;
+        // While a word is being composed these keys belong to that.
+        if (!k.isTrusted || k.isComposing) return;
+        if (k.key === "Escape") { k.stopPropagation(); void run({ label: "", go: panel === "talk" ? at.from ?? "talks" : "none" }); }
+        else if (k.key === "Enter" && (field.kind === "find" || k.metaKey || k.ctrlKey)) {
+          k.preventDefault();
+          if (field.kind === "say") { if (sends) void run(sends); } else [...bar.querySelectorAll<HTMLButtonElement>("li button")][0]?.focus();
+        }
+      });
+      box = made;
+    }
+    sends = v.choices.find((c) => c.sends);
     if (v.choices.length) {
-      const box = doc.createElement("div");
-      box.className = "mt-do";
+      const todo = doc.createElement("div");
+      todo.className = "mt-do";
       for (const c of v.choices) {
         const b = doc.createElement("button");
         b.type = "button";
@@ -298,12 +421,14 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
         if (c.danger) b.setAttribute("data-danger", "");
         // The app's own code is in this page too: only a press a person made may change who sees the records (`listen`).
         listen.call(b, "click", (e) => { if (e.isTrusted) void run(c); });
-        box.append(b);
+        todo.append(b);
       }
-      row.append(box);
+      under.append(todo);
     }
-    if (error) { const p = doc.createElement("p"); p.className = "mt-error"; p.setAttribute("role", "alert"); p.textContent = error; row.append(p); }
-    bar.append(row);
+    if (error) { const p = doc.createElement("p"); p.className = "mt-error"; p.setAttribute("role", "alert"); p.textContent = error; under.append(p); }
+    if (box && under !== row) { if (kept) { kept.before(row); kept.after(under); } else bar.append(row, box, under); } else bar.append(row);
+    if (focusNext && box && !busy) { box.focus(); focusNext = false; return; }
+    if (box && doc.activeElement === box) return;
     if (busy || !(focusNext || hadFocus)) return;
     // The pressed button is gone: a person on the keyboard goes on from the first choice of what came instead. Drawn again because
     // someone else did something, they stay where they were; where that is gone, the last choice, which never changes anything.

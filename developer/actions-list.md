@@ -60,11 +60,11 @@ try {
 | [Board](app-actions/teamboard.md) | Your organisation's shared task board. | 18 |
 | [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 30 |
 | [Canvas](app-actions/canvas.md) | A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. | 9 |
-| [Capital](app-actions/capital.md) | Plan and review your hours privately. | 20 |
+| [Capital](app-actions/capital.md) | Plan and review your hours privately. | 22 |
 | [Check-ins](app-actions/checkin.md) | Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, turn a blocker into a task, go round them together, and sign off a release. | 10 |
 | [Chores](app-actions/chores.md) | Remembers when you last did the things that come round again, and says what is due. | 18 |
 | [Cookbook](app-actions/cookbook.md) | Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. | 25 |
-| [Dashboard](app-actions/dashboard.md) | Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. | 3 |
+| [Dashboard](app-actions/dashboard.md) | Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. | 4 |
 | [Editor](app-actions/editor.md) | A small code editor for your workspace folder: file tree, tabs, quick open, find in files, Markdown preview, diff, and Explain, Review or Fix a selection with the agent. | 5 |
 | [Files](app-actions/files.md) | Browse, search, preview, copy and move workspace files. | 42 |
 | [Flashcards](app-actions/flashcards.md) | Learn words, names and facts with cards that come back when it is time. | 18 |
@@ -86,7 +86,7 @@ try {
 | [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 6 |
 | [Terminal](app-actions/terminal.md) | Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. | 11 |
 | [Tests](app-actions/testing.md) | Send a request to a web API, read the answer, and turn what you see into checks that pass or fail. | 1 |
-| [Trips](app-actions/trips.md) | The plan, the bookings and the packing list of each trip, together in one place. | 26 |
+| [Trips](app-actions/trips.md) | The plan, the bookings and the packing list of each trip, together in one place. | 28 |
 | [Vault](app-actions/vault.md) | Keep logins, API keys and private notes locked on this computer, make strong passwords, and get your 2FA codes. | 1 |
 | [Voice](app-actions/voice.md) | Talk to Mini, and have it read to you. | 5 |
 

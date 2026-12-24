@@ -118,12 +118,12 @@ export function whenText(b: Booking): string {
 export const isOver = (b: Booking, today: string): boolean => !!b.from && (b.to ?? b.from) < today;
 
 /** The morning reminder for these trips. It can be seen by others, so it says neither where nor what. */
-export function reminderText(trips: readonly { row: TripRow; contents: Contents; /** How many things the person still has to book. */ toBook?: number }[], today: string): string | null {
+export function reminderText(trips: readonly { row: TripRow; contents: Contents; /** How many things the person still has to book. */ toBook?: number; /** And to do before it. */ toDo?: number }[], today: string): string | null {
   const tomorrow = trips.filter((t) => t.row.from === addDays(today, 1));
   const planned = trips.filter((t) => t.row.status === "now").reduce((n, { row, contents }) => n + (layOut(row, contents, today).days.find((d) => d.today)?.entries.length ?? 0), 0);
   const unpacked = tomorrow.reduce((n, t) => n + t.contents.packing.filter((p) => !p.packed).length, 0);
-  const unbooked = tomorrow.reduce((n, t) => n + (t.toBook ?? 0), 0), are = (n: number, what: string) => (n ? [`${n === 1 ? "1 thing is" : `${n} things are`} not ${what} yet`] : []);
-  const starts = tomorrow.length ? ["Your trip starts tomorrow", names([...are(unpacked, "packed"), ...are(unbooked, "booked")])].filter(Boolean).join(", ") : "";
+  const unbooked = tomorrow.reduce((n, t) => n + (t.toBook ?? 0), 0), undone = tomorrow.reduce((n, t) => n + (t.toDo ?? 0), 0), are = (n: number, what: string) => (n ? [`${n === 1 ? "1 thing is" : `${n} things are`} not ${what} yet`] : []);
+  const starts = tomorrow.length ? ["Your trip starts tomorrow", names([...are(unpacked, "packed"), ...are(unbooked, "booked"), ...are(undone, "done")])].filter(Boolean).join(", ") : "";
   return [planned ? `${planned === 1 ? "1 thing" : `${planned} things`} on your trip's plan today` : "", starts].filter(Boolean).join(". ") || null;
 }
 

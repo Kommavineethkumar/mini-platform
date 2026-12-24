@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, outcomeNote, readyBody, readyNote, requestNote, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, type HandoverComment } from "../src/handover";
+import { approvalSaid, askBackBody, askedBody, askedNote, finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, looksGoodBody, outcomeNote, readyBody, readyNote, requestNote, saidLooksGood, sentBackBody, sentBackNote, takeBackBody, takeBody, wantsBack, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -70,6 +70,8 @@ describe("a note that work is finished", () => {
     expect(outcomeNote(takeBody("usr_a"), "usr_a")).toEqual({ came: "taken", note: "" });
     expect(outcomeNote(giveBackBody("usr_a", "Away next week"), "usr_a")).toEqual({ came: "returned", note: "Away next week" });
     expect(outcomeNote(finishedBody(["usr_c", "usr_a"], "Sent it"), "usr_a")).toEqual({ came: "finished", note: "Sent it" });
+    expect(outcomeNote(looksGoodBody("usr_a"), "usr_a")).toEqual({ came: "looked", note: "" });
+    for (const more of ["Looks good. @{usr_a} but the date is wrong", "Looks good to me. @{usr_a}", "Looks good. @{usr_c}"]) expect(outcomeNote(more, "usr_a"), more).toBeUndefined();
     expect(outcomeNote(finishedBody(["usr_c"], "For @{usr_a}"), "usr_a")).toBeUndefined();
     expect(outcomeNote("I have this idea. @{usr_a}", "usr_a")).toBeUndefined();
   });
@@ -91,6 +93,11 @@ describe("what a note asks of the person it names", () => {
 describe("a review that is asked for, and an approval", () => {
   // What people type may itself start like another note: only the first line, which Mini writes, says what a comment is.
   const typed = ["Finished. The copy is in.", "Handed over to @{usr_c}.", "I have this.", "Giving this back. @{usr_a}", "Sent back.", ""];
+  it("is answered by the person who was asked, in their own name, for this round", () => {
+    const before = say(ben, looksGoodBody(asha.id)), ask = say(asha, readyBody(ben.id)), bot = say(ben, looksGoodBody(asha.id), { from: "bot:b" }), other = say(cy, looksGoodBody(asha.id));
+    expect(saidLooksGood([before, ask, bot, other], ask, ben.id)).toBe(false);
+    expect(saidLooksGood([before, ask, say(ben, looksGoodBody(asha.id))], ask, ben.id)).toBe(true);
+  });
   it("names the reviewer and keeps what to look at, over several lines", () => {
     const c = say(asha, readyBody(ben.id, " The second page.\nThe rest is as before. "));
     expect(c.body).toBe("Ready for review. @{usr_b}\nThe second page.\nThe rest is as before.");

@@ -21,10 +21,12 @@ import { padCommand, type PadWire } from "../phonepad";
 import { MyStatus } from "./MyStatus";
 import { CheckinCard } from "./CheckinCard";
 import { Mates } from "./Mates";
+import { Changes } from "./Changes";
 import { TeamCards } from "./TeamCards";
 import { statusCommand, type StatusWire } from "../mystatus";
 import { checkinCommand, type CheckinWire } from "../checkinpad";
 import { matesCommand, type MatesWire } from "../mates";
+import { changesCommand, type ChangesWire } from "../changes";
 import { teamCommand, type TeamWire } from "../teamcard";
 import { RunCards } from "./RunCards";
 import { runCardCommand, type RunCardWire } from "../runcard";
@@ -74,6 +76,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const sendPad = useCallback((params: PadWire) => ctl.source.send(padCommand(params), null), [ctl.source]);
   const sendTeam = useCallback((params: TeamWire) => ctl.source.send(teamCommand(params), null), [ctl.source]);
   const sendMates = useCallback((params: MatesWire) => ctl.source.send(matesCommand(params), null), [ctl.source]);
+  const sendChanges = useCallback((params: ChangesWire) => ctl.source.send(changesCommand(params), null), [ctl.source]);
   const sendCheckin = useCallback((params: CheckinWire) => ctl.source.send(checkinCommand(params), null), [ctl.source]);
   const sendStatus = useCallback((params: StatusWire) => ctl.source.send(statusCommand(params), null), [ctl.source]);
   // Presenting and the top bar are one tap away in the strip: its alerts pill, or More → "Top bar and system".
@@ -124,6 +127,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
             {phone && <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />}
             {phone && <Mates digest={s.mates ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendMates} haptic={ctl.haptic} />}
+            {phone && <Changes digest={s.changes ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendChanges} haptic={ctl.haptic} />}
             {phone && <CheckinCard digest={s.checkin ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendCheckin} haptic={ctl.haptic} />}
             {ctl.target.app && <h2 class="m-h">Actions</h2>}
             <ActionsList ctl={ctl} />

@@ -11,6 +11,7 @@ Plan and review your hours privately. Its id is `dev.mini.capital`. How to decla
 | [List agent tasks](#list-agent-tasks) | List tasks and their current statuses. | Reads |
 | [Review weekly patterns](#review-weekly-patterns) | Summarize closed hours over seven calendar days. | Reads |
 | [Export a backup](#export-a-backup) | Export Capital records and preserved backup metadata. | Reads |
+| [Read the last backup import](#read-the-last-backup-import) | What the last imported backup added and when, or null when there is none to take back. | Reads |
 | [Plan an hour](#plan-an-hour) | Save an intention, category, work mode, date, and start time for an hour. | Changes |
 | [Close an hour](#close-an-hour) | Record what happened during a planned hour and any follow-up. | Changes |
 | [Tick an hour off](#tick-an-hour-off) | Mark a planned hour as done as planned, without ratings or notes. | Changes |
@@ -20,6 +21,7 @@ Plan and review your hours privately. Its id is `dev.mini.capital`. How to decla
 | [Create an agent task](#create-an-agent-task) | Save a task and its instructions in the agent queue. | Changes |
 | [Update an agent task](#update-an-agent-task) | Change a task status and optionally record a completion summary. | Changes |
 | [Import a backup](#import-a-backup) | Import backup records while skipping IDs already present. | Changes |
+| [Take back an imported backup](#take-back-an-imported-backup) | Remove the records that the last imported backup added. | Changes |
 | [Delete an hour](#delete-an-hour) | Delete the selected record. | Changes |
 | [Put an hour back](#put-an-hour-back) | Put back an hour as an earlier change or delete left it. | Changes |
 | [Delete an opportunity](#delete-an-opportunity) | Delete the selected record. | Changes |
@@ -120,6 +122,26 @@ Export Capital records and preserved backup metadata.
 
 ```js
 const out = await ctx.invoke("capital.backup.export.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## Read the last backup import
+
+`capital.backup.last.v1`
+
+What the last imported backup added and when, or null when there is none to take back.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("capital.backup.last.v1", {});
 ```
 
 **What it takes**
@@ -335,6 +357,29 @@ const out = await ctx.invoke("capital.backup.import.v1", { backup: {} });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `backup` (needed) | object | The backup for this action. |
+| `batch` | string | The same id on each part of one import. With it, the whole import can be taken back. |
+| `name` | string | The name of the file, shown beside the way to take the import back. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## Take back an imported backup
+
+`capital.backup.undo.v1`
+
+Remove the records that the last imported backup added. Records changed since stay.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.backup.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The import, from capital.backup.last.v1. |
 | `expectedWorkspace` | string | The workspace that must still be active when saving. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.

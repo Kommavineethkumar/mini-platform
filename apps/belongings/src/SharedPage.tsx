@@ -6,6 +6,7 @@ import { checkText, lookText, lostText, seenText } from "./check";
 import { dateText, fullDate } from "./days";
 import { askWhom, type AskRow, booked, type Booking, faultText, type Had, has, looksAfter, mayBook, mayHand, mayTake, mayUnbook, type Row, spanText, stateText } from "./equipment";
 import { mayEndOffer, mayLookAfter, mayOffer, offerText } from "./keeper";
+import { mayEndRecall, mayRecall, recallText } from "./recall";
 import type { Equipment } from "./useEquipment";
 
 const MENU = 230;
@@ -19,9 +20,10 @@ export interface SharedPageProps {
   onHand: (row: Row, to: AskRow) => void; onNotNow: (row: Row, to: AskRow) => void; onEdit: (row: Row) => void; onStop: (row: Row) => void;
   onBroken: (row: Row) => void; onWorks: (row: Row) => void; onLooked: (row: Row, there: boolean) => void;
   onOffer: (row: Row) => void; onEndOffer: (row: Row) => void; onLookAfter: (row: Row) => void; onCare: (row: Row) => void; onCared: (row: Row) => void;
+  onRecall: (row: Row) => void; onEndRecall: (row: Row) => void;
 }
 
-export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, onAsk, onUnask, onBook, onUnbook, onHand, onNotNow, onEdit, onStop, onBroken, onWorks, onLooked, onOffer, onEndOffer, onLookAfter, onCare, onCared }: SharedPageProps) {
+export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, onAsk, onUnask, onBook, onUnbook, onHand, onNotNow, onEdit, onStop, onBroken, onWorks, onLooked, onOffer, onEndOffer, onLookAfter, onCare, onCared, onRecall, onEndRecall }: SharedPageProps) {
   const { me, can, team } = shared, { item } = row, holder = item.holder, iHave = has(item, me);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -55,6 +57,10 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
         <div class="bl-acts"><Button size="sm" onClick={() => onLooked(row, true)}>{iHave ? "I still have it" : holder ? `${holder.name} has it` : "It is there"}</Button>
           {!holder && <Button size="sm" onClick={() => onLooked(row, false)}>I can't find it</Button>}</div>
       </section>}
+      {row.recall && <section class="bl-look">
+        <p>{`${recallText(row, me, today)}.${!iHave ? "" : row.item.holder?.back && row.item.holder.back <= row.recall.by ? " You said that it will be." : " Bring it back, or say when it will be."}`}</p>
+        {can && mayEndRecall(row, me) && <div class="bl-acts"><Button size="sm" onClick={() => onEndRecall(row)}>Stop asking</Button></div>}
+      </section>}
       {row.offer && <section class="bl-look">
         <p>{`${offerText(row, me)}${item.owner.id === me.id ? "" : " Whoever does is asked when someone wants it, and told when it does not work."}`}</p>
         {can && <div class="bl-acts">{mayLookAfter(row, me) && <Button size="sm" onClick={() => onLookAfter(row)}>I'll look after it</Button>}
@@ -69,6 +75,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
         {iHave ? <><Button {...(fixes ? {} : { icon: "check" as const })} onClick={() => onBack(row)}>It's back</Button><Button haspopup="dialog" onClick={() => onDay(row)}>{holder?.back ? "Change the day" : "Say when it's back"}</Button></>
           : mayTake(item, me, today) ? <Button onClick={() => onTake(row)}>Take it</Button>
           : asked ? <Button onClick={() => onUnask(row)}>I don't need it any more</Button>
+          : holder && item.owner.id === me.id ? mayRecall(row, me) && <Button haspopup="dialog" onClick={() => onRecall(row)}>Ask for it back</Button>
           : <Button haspopup="dialog" onClick={() => onAsk(row)}>{row.mine?.no ? "Ask again" : "Ask for it"}</Button>}
         {(keeper || onOwn || !fixes) && <IconButton icon="more" label={`More for ${item.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
       </div>}
@@ -100,7 +107,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       </section>}
       <p class="hint">{`Everyone in ${team} sees this page.`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${item.name}`} onClose={() => setMenu(null)}>
-        {keeper && holder && !iHave && <><MenuItem icon="check" onClick={pick(onBack)}>{`${holder.name} brought it back`}</MenuItem><MenuSep /></>}
+        {keeper && holder && !iHave && <><MenuItem icon="check" onClick={pick(onBack)}>{`${holder.name} brought it back`}</MenuItem>{can && item.owner.id !== me.id && mayRecall(row, me) && <MenuItem icon="clock" onClick={pick(onRecall)}>Ask for it back…</MenuItem>}<MenuSep /></>}
         {onOwn && <MenuItem icon="box" onClick={() => { setMenu(null); onOwn(); }}>Open it under Yours</MenuItem>}
         {item.fault ? !fixes && <MenuItem icon="check" onClick={pick(onWorks)}>It works again</MenuItem> : <MenuItem icon="warn" onClick={pick(onBroken)}>Say it does not work…</MenuItem>}
         {!holder && !lost && !row.look && <MenuItem icon="search" onClick={pick((r) => onLooked(r, false))}>I can't find it</MenuItem>}
