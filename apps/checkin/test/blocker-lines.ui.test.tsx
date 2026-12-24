@@ -128,7 +128,7 @@ it("shows the blockers as before when the Board is not here or cannot be read", 
   expect(root.querySelector(".blocker-lines")).toBeNull();
 });
 
-it("offers it only on the person's own latest check-in, with the project's board named", async () => {
+it("leaves a project's shared check-ins to the row under each one, which everyone there sees (Talk.tsx)", async () => {
   state.context = SHARED;
   (fake as unknown as { kv: unknown }).kv = { get: async () => null, set: async () => {}, delete: async () => {} };
   const inner = must(request.getMockImplementation(), "request");
@@ -139,10 +139,7 @@ it("offers it only on the person's own latest check-in, with the project's board
   try {
     await mount(App);
     await settle();
-    expect([...root.querySelectorAll(".blocker-line > p")].map(p => p.textContent)).toEqual(["- Mine now"]);
-    expect(root.textContent).toContain("A task goes on the “Website launch” board, where everyone in the project can see it.");
-    await click("Make a task");
-    expect(made).toHaveLength(1);
-    expect(button("Undo")).toBeUndefined(); // a team's tasks are deleted on the Board
+    expect(root.querySelectorAll(".entry")).toHaveLength(3);
+    expect(root.querySelector(".blocker-line")).toBeNull();
   } finally { request.mockImplementation(inner); delete (fake as unknown as { kv?: unknown }).kv; }
 });
