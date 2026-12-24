@@ -85,7 +85,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
         const stepEnd = live ? s.endedAt ?? end : recordedTraceEnd(s);
         const elapsed = stepEnd === undefined ? undefined : stepEnd - s.startedAt;
         const w = elapsed === undefined ? undefined : (elapsed / span) * 100;
-        const label = s.kind === "model" ? `model ${shownMasked(s.summary)}`.trim() : `${traceActionName(c, s.action ?? "")}${s.status === "waiting" ? " (waiting)" : ""}`;
+        const label = s.kind === "model" ? ["Model", shownMasked(s.summary)].filter(Boolean).join(" · ") : `${traceActionName(c, s.action ?? "")}${s.status === "waiting" ? " (waiting)" : ""}`;
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
         const took = elapsed === undefined ? "Duration unavailable" : preciseDur(elapsed);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
@@ -108,7 +108,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
             <span class="num muted" role="cell" style={{ textAlign: "right", fontSize: "var(--fs-meta)" }}>{[took, tokens].filter(Boolean).join(" · ")}</span>
           </div>
           {open && at && (
-            <div role="row" id={`trace-replay-${s.id}`} style={{ gridColumn: "1 / -1", fontFamily: "var(--sans)" }}>
+            <div role="row" id={`trace-replay-${s.id}`} style={{ gridColumn: "1 / -1" }}>
               <div role="cell"><ReplayTraceActions c={c} run={run} at={at} stepId={s.id} /></div>
             </div>
           )}
