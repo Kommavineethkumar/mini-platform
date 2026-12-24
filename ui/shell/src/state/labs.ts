@@ -253,6 +253,7 @@ export type LabId =
   | "copytable"
   | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
+  | "elsewhere"
   | "findtime"
   | "holdfocus"
   | "secondclock"
@@ -3516,6 +3517,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Say I'm in, Maybe or Can't make it, and see who else is going. You get a quiet reminder five minutes before, and Starting now takes you straight in.",
     where: "Creative, the top of the list of sessions",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsLiveAhead" },
+  },
+  // Creative: Sessions in your other projects (elsewhere.ts in the Creative app). Each place's heading comes from
+  // vibrant.design's "Scrolling World Clock List" (Swami), where pointing at a place brings out what the time is there.
+  {
+    id: "elsewhere",
+    name: "Sessions in your other projects",
+    sentence: "One press under Creative's list of sessions looks at the sessions in your other projects and workspaces, and shows what is on now, what comes next and when the last one was. Opening one takes you to its project. They are read only when you press, and nothing is kept or changed.",
+    where: "Creative, under the list of sessions",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsElsewhere" },
   },
   {
     id: "togetherbuilder",
