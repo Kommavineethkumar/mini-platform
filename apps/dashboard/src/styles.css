@@ -527,7 +527,11 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .io-file:focus-within { outline: 3px solid var(--focus-ring); }
 
 /* On a phone the gallery's bar is two rows: build your own and the size, then Cancel and Add. */
-@media (max-width: 520px) { .m-foot:has(.m-gap) > .btn:nth-last-child(2) { margin-inline-start: auto; } .m-foot:has(.m-gap) > .m-gap ~ .mini-seg { margin-inline-start: auto; } .m-foot > .m-gap { flex: 1 0 0; } }
+@media (max-width: 520px) {
+  .m-foot:has(.m-gap)::after { content: ""; order: 1; flex: 1 0 100%; margin-top: calc(-1 * var(--sp-2)); }
+  .m-foot:has(.m-gap) > .btn:nth-last-child(-n+2) { order: 2; }
+  .m-foot:has(.m-gap) > .btn:nth-last-child(2) { margin-inline-start: auto; }
+}
 @media (max-width: 860px) {
   .m-body { overflow: auto; } .gal { grid-template-columns: 1fr; } .gal-apps { border-right: 0; border-bottom: 1px solid var(--hair); max-height: 180px; } .gal-list { max-height: 260px; } .gal-pv, .bd-pv { border-left: 0; border-top: 1px solid var(--hair); }
   .bd { grid-template-columns: 1fr; }
