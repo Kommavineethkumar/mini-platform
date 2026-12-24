@@ -3,7 +3,7 @@
 // widget says so once per burst of presses (flow VOI-16): "Locked: unlock Mini to open anything here." in a note on the lock
 // screen itself, since the shell's own toasts are under it and inert.
 import { useEffect } from "preact/hooks";
-import { Icon, localKeys } from "@mini/kit";
+import { Icon, localKeys, useTicks } from "@mini/kit";
 import type { RedactedWidget } from "@mini/types";
 import { audienceContext } from "../state/audience";
 import { LOCKED_NOTE_MS, LOCKED_PRESS_TEXT, clearLockedPress, lockFeed, lockLines, lockedPressNote, pressLockedWidget, scrubLockFeed, viewLockWidget, type LockWidget } from "../state/lockWidgets";
@@ -26,6 +26,7 @@ function Body({ out }: { out: RedactedWidget }) {
 }
 
 function Card({ w }: { w: LockWidget }) {
+  useTicks(w.endsAt === undefined ? [] : [w.endsAt]);
   const out = viewLockWidget(w, audienceContext.value);
   if (out.level === "hidden") return null;
   return (
