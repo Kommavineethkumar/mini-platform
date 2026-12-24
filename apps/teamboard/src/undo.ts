@@ -25,8 +25,8 @@ export interface UndoMove {
   expires: number;
 }
 
-/** A due date moved on the timeline. */
-export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string; expires: number }
+/** A due date moved on the timeline or in a task's menu, or taken away there. */
+export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string | null; expires: number }
 /** A task deleted from the personal board, as it was: kept only while the bar shows, never stored. */
 export interface UndoDelete { kind: "delete"; id: string; title: string; deleted: DeletedTask; /** Where it came from (useArrivals.ts), put back with it. */ from?: Origin | undefined; expires: number }
 /** Tasks added in one press, from a list or from what another app sent. `updatedAt`: as they were made; one changed since stays. */
@@ -64,7 +64,7 @@ export function undoMessage(u: UndoStep): string {
   if (u.kind === "delete") return "Deleted";
   if (u.kind === "added") return addedWords(u);
   if (u.kind === "project") return `Added ${u.made.added.length} tasks`;
-  if (u.kind === "due") return `Due ${shortDay(u.to)}`;
+  if (u.kind === "due") return u.to ? `Due ${shortDay(u.to)}` : "No due date";
   return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}`;
 }
 
