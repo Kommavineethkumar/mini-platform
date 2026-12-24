@@ -139,7 +139,7 @@ body { background: var(--ground); overflow: hidden; }
    case, muted. The risk keeps its word and colour; the title and the Review button are the kit's. Other apps keep the
    kit's card as it is: every rule here is under .req. A question card in the thread is the same raised card. */
 .req.mini-approval { display: grid; align-items: stretch; background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-.req.ask-card:not(.surface-card) { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.req.ask-card { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* The badge is a flex row, which drops the spaces around its " · ": the gap puts them back ("Agent · Worker"). */
 .req.mini-approval .mini-approval-badge { gap: var(--sp-1); padding: 0; border-radius: 0; background: transparent; color: var(--ink2); font-family: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .req.mini-approval .mini-approval-who { text-transform: none; }
@@ -935,6 +935,8 @@ button.bot-working-open:hover { background: var(--wash); }
 /* Labs: generative UI. A surface the agent showed; closed, it keeps its place in the thread without asking for attention. */
 .surface-card[data-closed] { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
 .surface-body { min-width: 0; margin: 0; padding: 0; border: 0; }
+/* A Card the agent put in its surface is a quiet group in this card, not a second card. */
+.surface-body .card { --cover: var(--wash); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: none; }
 .ask-choices { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 .ask-choice { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: var(--sp-1) var(--sp-3); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--raised); color: var(--ink); font-size: calc(12.5px * var(--text-scale)); box-shadow: inset 0 0 0 1px var(--agent-line), var(--canvas-shadow); text-align: left; }
 .ask-choice:hover:not(:disabled) { background: var(--agent-wash); color: var(--agent-ink); }
