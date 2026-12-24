@@ -18,7 +18,7 @@ vi.mock("../src/kept/host", () => ({ keptClient: () => mocks.client }));
 vi.mock("@mini/sdk", async (real) => ({
   ...(await real<typeof import("@mini/sdk")>()),
   mini: {
-    context: { workspace: "local:ws_1" }, get settings() { return mocks.settings; }, view: { get params() { return mocks.params; }, slot: "pane" }, request: vi.fn(async () => [{ id: "dev.mini.browser" }, { id: "dev.mini.reader" }]), intents: { send: vi.fn() },
+    context: { workspace: "local:ws_1" }, get settings() { return mocks.settings; }, view: { get params() { return mocks.params; }, slot: "pane" }, request: vi.fn(async () => [{ id: "dev.mini.browser" }, { id: "dev.mini.reader" }, { id: "dev.mini.agent" }]), intents: { send: vi.fn() },
     on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: mocks.openView },
   },
 }));
@@ -113,6 +113,10 @@ describe("Your sources", () => {
     expect(boxes().map((b) => b.getAttribute("aria-label"))).toEqual(["Choose all from Quay", "Choose: First words…", "Choose: Second words"]);
     await press(must(boxes()[1])); expect(must(boxes()[0]).getAttribute("aria-checked")).toBe("mixed");
     await press(must(boxes()[0])); expect(document.querySelector(".gather-chosen")?.textContent).toContain("2 chosen");
+    // The same rows can be asked about instead: whole, to the Agent, with nothing written.
+    await press(must([...document.querySelectorAll<HTMLElement>(".gather-chosen button")].find((b) => b.textContent === "Ask about these"))); await wait(20);
+    expect(mocks.openView.mock.lastCall?.[0]).toMatchObject({ app: "dev.mini.agent", view: "panel", params: { askedIn: { app: "notes", id: "n_1" }, attachments: [{ title: "Quay", text: `“${LONG}”\n\n“Second words”`, part: "quotes" }] } });
+    expect([box().value, document.querySelector(".gather-chosen")?.textContent?.startsWith("2 chosen")]).toEqual([NOTE, true]);
     await press(must([...document.querySelectorAll<HTMLElement>(".gather-chosen button")].find((b) => b.textContent === "Add to note")));
     expect(box().value).toBe(`Raising the wall\n\nBefore\n\n> ${LONG}\n\n> Second words\n\n> — Source: [Quay](${QUAY}) · via Browser\n\nAfter`);
     expect(document.querySelector(".gather-chosen")).toBeNull();
