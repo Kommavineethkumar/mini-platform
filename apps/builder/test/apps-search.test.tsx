@@ -226,7 +226,7 @@ describe("Arrow keys in Your apps", () => {
     const press = async (key: string) => {
       const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
       await act(async () => { document.activeElement?.dispatchEvent(e); });
-      const at = opens.findIndex((o) => o === document.activeElement);
+      const at = opens.indexOf(document.activeElement as HTMLButtonElement);
       return at < 0 ? document.activeElement : at;
     };
     opens[0]?.focus();

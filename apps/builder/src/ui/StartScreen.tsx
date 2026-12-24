@@ -155,7 +155,7 @@ export function StartScreen(p: StartScreenProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   // An idea, Clear and "Make “…”" take the place of what is in the box; the person's own words can be put back.
-  const { replace: fill, undo: putBack, onKey: onBoxKey } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()));
+  const { replace: fill, undo: putBack } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()));
 
   // Your apps: a renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
   // Watched from here, since the list itself goes with the last app.
@@ -199,7 +199,7 @@ export function StartScreen(p: StartScreenProps) {
           </div>
         )}
         {p.origin && p.sketch}
-        <div class="bd-start-box" ref={boxRef} onKeyDown={onBoxKey}>
+        <div class="bd-start-box" ref={boxRef}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">

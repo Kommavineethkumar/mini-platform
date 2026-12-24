@@ -440,13 +440,12 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   };
   const boxRef = useEnterSend(send);
   // An earlier ask or a suggested change takes the place of what is in the box; the person's own words can be put back.
-  const { replace, undo: putBack, onKey: onBoxKey } = useReplace(text, setText, boxRef);
+  const { replace, undo: putBack } = useReplace(text, setText, boxRef);
   // A button that goes once it is pressed (Allow, Undo, Go back, a pin or a line taken out) hands the keyboard to the box.
   const chat = useRef<HTMLElement>(null);
   useKeepFocus(chat, () => chat.current?.querySelector<HTMLElement>(".bd-thread-composer textarea"), { only: ".bd-turn-foot, .bd-turn-acts, .bd-turn-problem, .bd-pins, .bd-notes-offer, .bd-line, .bd-thread-send" });
   // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command.
   const recallLast = (e: KeyboardEvent) => {
-    if (onBoxKey(e)) return;
     // Esc in the box while a change is being made stops it, as in most chat apps; what was asked comes back into the box.
     if (e.key === "Escape" && running && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); e.stopPropagation(); stop(); return; }
     if (e.key !== "ArrowUp" || text || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
