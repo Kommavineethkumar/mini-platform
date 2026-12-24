@@ -1,6 +1,6 @@
 # Cookie notices to try
 
-Small pages for **Say no to cookie notices** ([design note](../../../../docs/design/cookie-notices.md)). Each has a consent tool's own marks, or one hard case. The page writes what the site heard. `src/core/notices.page.test.ts` runs the same files.
+Small pages for **Say no to cookie notices** ([design note](../../../../docs/design/cookie-notices.md)). Each has a consent tool's own marks, or one hard case. The page writes what the site heard. `apps/browser/src/core/notices.page.test.ts` runs the same files.
 
 ```
 python3 -m http.server 8099 --bind 127.0.0.1

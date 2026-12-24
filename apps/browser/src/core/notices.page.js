@@ -23,8 +23,8 @@
   let timer = 0, dueAt = 0, dirtyAt = 0, watcher = null, noted = "";
   const watchedRoots = new Set();
 
-  const all = (root, sel, max = 200) => { try { return Array.prototype.slice.call(root.querySelectorAll(sel), 0, max); } catch (e) { return []; } };
-  const hostOf = (n) => n.parentElement || (n.parentNode && n.parentNode.nodeType === 11 ? n.parentNode.host : null) || null;
+  const all = (root, sel, max = 200) => { try { return Array.prototype.slice.call(root.querySelectorAll(sel), 0, max); } catch { return []; } };
+  const hostOf = (n) => n.parentElement || (n.parentNode?.nodeType === 11 ? n.parentNode.host : null) || null;
   const inside = (el, box) => { for (let n = el, i = 0; n && i < 80; n = hostOf(n), i++) if (n === box) return true; return false; };
   const styleOf = (el) => (el.ownerDocument.defaultView || window).getComputedStyle(el);
   const clean = (s) => String(s || "").slice(0, 400).normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, "").replace(/\s+/g, " ").trim()
@@ -39,9 +39,9 @@
 
   /** Drawn, and not see-through: by its own box, never by the site's word for it. */
   function drawn(el) {
-    if (!el || !el.isConnected) return false;
+    if (!el?.isConnected) return false;
     // In a frame: only while the frame itself is there. What is in a hidden one still has a size.
-    if (el.ownerDocument !== document) { const w = el.ownerDocument.defaultView, f = w && w.frameElement; if (!f || !onScreen(f)) return false; }
+    if (el.ownerDocument !== document) { const w = el.ownerDocument.defaultView, f = w?.frameElement; if (!f || !onScreen(f)) return false; }
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return false;
     if (styleOf(el).visibility !== "visible") return false;
@@ -57,7 +57,7 @@
   function onTop(el) {
     const r = el.getBoundingClientRect(), root = el.getRootNode(), doc = root.elementFromPoint ? root : el.ownerDocument;
     let hit = null;
-    try { hit = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); } catch (e) { return true; }
+    try { hit = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); } catch { return true; }
     return !hit || inside(hit, el) || hit.shadowRoot === root;
   }
 
@@ -78,7 +78,7 @@
     if (!form) return true;
     if (!stays(el.getAttribute("formtarget") || form.getAttribute("target"))) return false;
     let to;
-    try { to = new URL(el.getAttribute("formaction") || form.getAttribute("action") || location.href, location.href); } catch (e) { return false; }
+    try { to = new URL(el.getAttribute("formaction") || form.getAttribute("action") || location.href, location.href); } catch { return false; }
     return /^https?:$/.test(to.protocol) && sameSite(to.hostname) && !all(form, FIELD, 40).some(drawn);
   }
   const sends = (el) => (el.tagName === "BUTTON" && (el.getAttribute("type") || "submit").toLowerCase() === "submit") || (el.tagName === "INPUT" && el.type === "submit");
@@ -86,7 +86,7 @@
   /** A password or a payment is being typed, or the keyboard is in a frame Mini can't see into: nothing is pressed meanwhile. */
   function busyTyping() {
     let a = document.activeElement;
-    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
     if (!a || a === document.body) return false;
     if (/^I?FRAME$/.test(a.tagName)) return !/^sp_message_iframe/.test(a.id);
     if (a.tagName !== "INPUT") return false;
@@ -110,7 +110,7 @@
   /** Where a tool puts its notice: the page, its open shadow root, or its frame when that is of the same site. */
   function scopesOf(t) {
     if (t.root) return all(document, t.root, 3).map((h) => h.shadowRoot).filter(Boolean);
-    if (t.frame) return all(document, t.frame, 4).filter(onScreen).map((f) => { try { return f.contentDocument; } catch (e) { return null; } }).filter(Boolean);
+    if (t.frame) return all(document, t.frame, 4).filter(onScreen).map((f) => { try { return f.contentDocument; } catch { return null; } }).filter(Boolean);
     return [document];
   }
 
@@ -121,8 +121,8 @@
     const switches = all(panel, "input[type=checkbox],[role=switch],[role=checkbox]", MAX_SWITCHES + 1);
     if (!switches.length || switches.length > MAX_SWITCHES) return null;
     const named = (s) => {
-      const root = s.getRootNode(), by = (s.getAttribute("aria-labelledby") || "").split(/\s+/).slice(0, 4).map((x) => { const e = x && root.getElementById ? root.getElementById(x) : null; return e ? e.textContent : ""; }).join(" ");
-      return clean(`${s.getAttribute("aria-label") || ""} ${by} ${s.labels && s.labels[0] ? s.labels[0].textContent : ""}`);
+      const root = s.getRootNode(), by = (s.getAttribute("aria-labelledby") || "").split(/\s+/).slice(0, 4).map((x) => { const e = x ? root.getElementById?.(x) : null; return e?.textContent || ""; }).join(" ");
+      return clean(`${s.getAttribute("aria-label") || ""} ${by} ${s.labels?.[0]?.textContent || ""}`);
     };
     const around = (s) => { const row = s.closest("li,tr,label,fieldset") || s.parentElement; return `${named(s)} ${row ? (row.textContent || "").slice(0, 300) : ""}`; };
     if (switches.some((s) => W.TURNED.test(around(s)))) return null;
@@ -153,7 +153,7 @@
         const shown = all(scope, [t.box, t.panel].filter(Boolean).join(","), 8).filter(onScreen);
         if (!shown.length) continue;
         const step = stepIn(scope, shown, t);
-        if (step && step.el) return { ...step, tool: t.name };
+        if (step?.el) return { ...step, tool: t.name };
         if (step) left = step;
       }
     }
@@ -179,7 +179,7 @@
   function clickables() {
     const out = edges(Array.prototype.slice.call(document.querySelectorAll(CLICK)));
     // An open shadow root right under the page: where notices that aren't in the list put themselves.
-    for (const c of Array.prototype.slice.call((document.body && document.body.children) || [], -40)) if (c.shadowRoot) { watchRoot(c.shadowRoot); out.push(...all(c.shadowRoot, CLICK, MAX_CLICK)); }
+    for (const c of Array.prototype.slice.call(document.body?.children || [], -40)) if (c.shadowRoot) { watchRoot(c.shadowRoot); out.push(...all(c.shadowRoot, CLICK, MAX_CLICK)); }
     return out;
   }
   function generalStep() {
@@ -211,7 +211,7 @@
    *  script in it, as if the person had pressed; so while the button's own code runs, windows, links that leave and downloads are off. */
   function tap(el) {
     const w = el.ownerDocument.defaultView || window, own = Object.getOwnPropertyDescriptor(w, "open"), none = () => null;
-    const halt = (e) => { const a = (e.composedPath ? e.composedPath() : []).find((n) => n && n.nodeType === 1 && n.matches("a[href],area[href]")); if (a && !linkStays(a)) e.preventDefault(); };
+    const halt = (e) => { const a = (e.composedPath ? e.composedPath() : []).find((n) => n?.nodeType === 1 && n.matches("a[href],area[href]")); if (a && !linkStays(a)) e.preventDefault(); };
     // Where the page made `open` unchangeable, nothing is pressed: this throws, and the notice is left.
     Object.defineProperty(w, "open", { value: none, configurable: true, writable: true, enumerable: true });
     w.addEventListener("click", halt, true);
@@ -228,7 +228,7 @@
     const away = step.last && sends(step.el) && !!step.el.form;
     state = away ? "leaving" : "pressing";
     if (step.panel) how = "choices";
-    const later = (fn, ms) => setTimeout(() => { if (stopped) return; try { fn(); } catch (e) { finish("left", "unsure"); } }, ms);
+    const later = (fn, ms) => setTimeout(() => { if (stopped) return; try { fn(); } catch { finish("left", "unsure"); } }, ms);
     const go = () => {
       pressedAt = Date.now();
       if (first) opened = { at: pressedAt };
@@ -266,13 +266,15 @@
       if (state === "done") return quiet();
       return finish(noted || opened ? "left" : "none", opened ? "stuck" : noted);
     }
-    if (busyTyping() || document.visibilityState === "hidden") return again(500);
+    // Hidden for a moment, as when a menu of Mini's lies over it: that time doesn't count. MAX_LOOKS still ends it.
+    if (document.visibilityState === "hidden") { end = Math.max(end, now + 3000); return again(500); }
+    if (busyTyping()) return again(500);
     const step = knownStep() || generalStep();
-    if (step && step.el) {
+    if (step?.el) {
       // It came back after both tries, or its settings never closed.
       if (tries >= 2) return finish("left", "stuck");
-      if (ready && ready.el === step.el && now - ready.at >= SETTLE - 20) return press(step);
-      if (!ready || ready.el !== step.el) ready = { el: step.el, at: now };
+      if (ready?.el === step.el && now - ready.at >= SETTLE - 20) return press(step);
+      if (ready?.el !== step.el) ready = { el: step.el, at: now };
       return again(SETTLE);
     }
     ready = null;
@@ -286,7 +288,7 @@
     if (timer && dueAt <= at) return;
     clearTimeout(timer);
     dueAt = at;
-    timer = setTimeout(() => { timer = 0; try { look(); } catch (e) { finish("left", "unsure"); } }, ms);
+    timer = setTimeout(() => { timer = 0; try { look(); } catch { finish("left", "unsure"); } }, ms);
   }
 
   const changed = () => { dirtyAt = Date.now(); again(looks > 40 ? 600 : SETTLE); };
@@ -298,7 +300,7 @@
   /** The person is answering it themselves, or has just asked for the site's cookie settings: it is theirs. */
   function handled(e) {
     if (!e.isTrusted || (e.type === "keydown" && e.key !== "Enter" && e.key !== " ")) return;
-    const path = e.composedPath ? e.composedPath().filter((n) => n && n.nodeType === 1).slice(0, 40) : [];
+    const path = e.composedPath ? e.composedPath().filter((n) => n?.nodeType === 1).slice(0, 40) : [];
     const on = path.find((n) => n.matches(CLICK));
     const kinds = TOOLS.map((t) => t.root || (t.frame ? "" : [t.box, t.panel].filter(Boolean).join(","))).filter(Boolean).join(",");
     if (path.some((n) => boxes.includes(n) || n.matches(kinds)) || (on && W.ABOUT.test(labelOf(on))) || (on && noticeAround(on, false))) { finish(state === "done" ? "done" : "left", "yours"); quiet(); }
@@ -318,7 +320,7 @@
     for (const t of TOOLS) if (!el && t.again) for (const s of scopesOf(t)) el = el || pick(all(s, t.again, 5), () => true);
     if (!el) el = pick(clickables().reverse(), (b) => { const l = labelOf(b); return l.length <= MAX_LABEL && W.MORE.test(l) && (W.ABOUT.test(l) || /privacy|datenschutz|confidentialit|privacidad|privacidade|prywatno|プライバシー|गोपनीयता/i.test(l)); });
     if (!el) return false;
-    setTimeout(() => { try { if (el.isConnected) tap(el); } catch (e) { /* the page's own trouble */ } }, 0);
+    setTimeout(() => { try { if (el.isConnected) tap(el); } catch { /* the page's own trouble */ } }, 0);
     return true;
   }
 

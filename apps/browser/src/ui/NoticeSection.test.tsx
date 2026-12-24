@@ -8,13 +8,14 @@ import { NOTICE_ITEM, toolbarItems, type ToolbarInput } from "../core/toolbar";
 import { DEFAULT_SETTINGS } from "../core/types";
 
 const again = vi.fn(), set = vi.fn(), here = vi.fn();
-vi.mock("../notices", async () => { const { signal } = await import("@preact/signals"); return { noticeStore: signal({ answered: 0, off: [], told: true }), noticesHere: (...a: unknown[]) => here(...a), setNoticesHere: (...a: unknown[]) => set(...a), showNotice: (...a: unknown[]) => again(...a) }; });
+vi.mock("../notices", async () => { const { signal } = await import("@preact/signals"); return { noticeStore: signal({ answered: 0, off: [], told: true }), noticesHere: (...a: unknown[]) => here(...a), setNoticesHere: (...a: unknown[]) => set(...a), bringNoticeBack: (...a: unknown[]) => again(...a) }; });
 const { readSettings, settings } = await import("../state");
 const { noticeResults } = await import("../noticesLab");
 const { noticeStore } = await import("../notices");
 const { NoticeSection } = await import("./NoticeSection");
 const { NoticeMark } = await import("./NoticeMark");
 
+const closed = vi.fn();
 const root = document.body.appendChild(document.createElement("div"));
 const tab = { id: "t1", url: "https://news.example/", private: false };
 const draw = (n: ComponentChild) => act(async () => { render(n, root); });
@@ -44,30 +45,27 @@ it("the top band gets one item, only after an answer", () => {
   expect(items(true)).toEqual([{ id: NOTICE_ITEM, name: "Cookie notices", title: "Mini said no to cookies here", icon: "hand", default: "band" }]);
 });
 it("before anything happened there is only the switch for this site", async () => {
-  await draw(<NoticeSection tab={tab} />);
+  await draw(<NoticeSection tab={tab} onClose={closed} />);
   expect(root.querySelectorAll("button")).toHaveLength(1);
   await press("Say no to cookie notices on news.example");
   expect(set).toHaveBeenCalledWith("t1", false);
 });
-it("brings the notice back, or says the site can't and what clears its answer", async () => {
+it("brings the notice back: the panel closes first, because the page is hidden under it", async () => {
   result("no"); noticeStore.value = { answered: 42, off: [], told: true };
-  await draw(<NoticeSection tab={tab} />);
+  await draw(<NoticeSection tab={tab} onClose={closed} />);
   expect(root.textContent).toContain("Mini has answered 42 notices so far.");
-  again.mockResolvedValueOnce("This site has no way to bring its notice back.");
   await press("Show the notice again");
-  expect(root.querySelector("[role=status]")?.textContent).toContain("Forget this site");
-  await press("Show the notice again");
-  expect(root.querySelector("[role=status]")?.textContent).toContain("are open on the page");
+  expect(again).toHaveBeenCalledWith(tab);
+  expect(closed.mock.invocationCallOrder[0]).toBeLessThan(again.mock.invocationCallOrder[0] ?? 0);
 });
-it("in a private tab it counts nothing aloud and never points to Forget this site, which isn't there", async () => {
-  result("no"); noticeStore.value = { answered: 42, off: [], told: true }; again.mockResolvedValue("No way back.");
-  await draw(<NoticeSection tab={{ ...tab, private: true }} />);
-  await press("Show the notice again");
-  expect(root.textContent).not.toContain("42"); expect(root.textContent).not.toContain("Forget this site");
+it("in a private tab it names no count", async () => {
+  result("no"); noticeStore.value = { answered: 42, off: [], told: true };
+  await draw(<NoticeSection tab={{ ...tab, private: true }} onClose={closed} />);
+  expect(root.textContent).not.toContain("42");
 });
 it("says why a notice was left, and that a choice couldn't be kept", async () => {
   result("left", "nochoice"); set.mockResolvedValue(false);
-  await draw(<NoticeSection tab={tab} />);
+  await draw(<NoticeSection tab={tab} onClose={closed} />);
   expect(root.textContent).toContain("no plain way to say no");
   await press("Say no to cookie notices on news.example");
   expect(root.textContent).toContain("Couldn’t keep that");

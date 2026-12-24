@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-// The page side of Say no to cookie notices, run for real on the pages in test-pages/notices: what is pressed, and above all what
+// The page side of Say no to cookie notices, run for real on the pages in tools/e2e/fixtures/notices: what is pressed, and above all what
 // never is. happy-dom draws nothing, so places are given here.
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newNoticeKey, noticeCall, noticeInstall, readNotice, type NoticeAnswer } from "./notices";
 
-const dir = resolve(import.meta.dirname, "../../test-pages/notices");
+const dir = resolve(import.meta.dirname, "../../../../tools/e2e/fixtures/notices");
 const file = (n: string) => readFileSync(join(dir, n), "utf8");
 const css = file("page.css"), behaviour = file("page.js").replace("root.append(css, ", "root.append(");
 const run = (src: string): unknown => new Function(`return (${src})`)();
@@ -24,7 +24,7 @@ function show(name: string) {
 }
 const say = (fresh = false): NoticeAnswer => { const a = readNotice(run(noticeCall(key, "say", fresh))); if (!a) throw new Error("no answer"); return a; };
 const install = () => { key = newNoticeKey(); expect(run(noticeInstall(key))).toBe(true); };
-/** Open a page of test-pages/notices with the script in it, and let time pass. */
+/** Open a page of tools/e2e/fixtures/notices with the script in it, and let time pass. */
 async function visit(name: string, ms = 1500) { show(name); install(); await vi.advanceTimersByTimeAsync(ms); return say(); }
 
 beforeEach(() => {
@@ -67,7 +67,8 @@ describe("the common consent tools", () => {
     expect(sent).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(600);
     expect(sent).toHaveBeenCalledOnce();
-    expect(((sent.mock.calls[0]?.[0] as Event).target as HTMLElement).innerHTML).toContain('value="true"');
+    const form = sent.mock.lastCall?.[0].target as HTMLElement;
+    expect(form.innerHTML).toContain('value="true"');
   });
   it("a tool set up to ask for money in its \"no\" button is left", async () => {
     show("didomi");

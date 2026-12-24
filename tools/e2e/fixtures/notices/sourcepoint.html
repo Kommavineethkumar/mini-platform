@@ -9,6 +9,6 @@
 <footer></footer>
 </main>
 <iframe class="box" id="sp_message_iframe_101" title="Privacy message" src="sourcepoint-message.html" style="width:760px;height:220px;padding:0"></iframe>
-<script>addEventListener("message", (e) => { if (e.data === "no" || e.data === "yes") { answers.push(e.data); document.getElementById("said").textContent = "The site heard: " + e.data; document.getElementById("sp_message_iframe_101").hidden = true; } });</script>
+<script>addEventListener("message", (e) => { if (e.data === "no" || e.data === "yes") { answers.push(e.data); document.getElementById("said").textContent = `The site heard: ${e.data}`; document.getElementById("sp_message_iframe_101").hidden = true; } });</script>
 <script src="page.js"></script>
 </body></html>

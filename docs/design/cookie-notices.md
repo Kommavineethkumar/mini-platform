@@ -31,7 +31,7 @@ A box that also speaks of age, terms to agree to, a newsletter, a discount or an
 ## How it works
 
 1. `noticesLab.ts` is the small part that is always there. `notices.ts` loads with the switch.
-2. The Browser puts one script into the page in front (`core/notices.page.js`), under a random name. It looks when the page changes, for ten seconds, and then stops for good. A page that finishes loading, or comes back to the front, gets ten seconds more, four times at most.
+2. The Browser puts one script into the page in front (`core/notices.page.js`), under a random name. It looks when the page changes, for ten seconds, and then stops for good. A page that finishes loading, or that the person comes back to before the time was up, gets ten seconds more, four times at most. Under a menu or dialog of Mini's own the watch waits.
 3. The Browser asks the script how it stands, up to 13 times in those seconds, and checks every answer (`core/notices.ts`).
 4. After a press the script checks that the box went. After two tries it leaves it, and that site is not tried again until Mini restarts. A site that loads again after every "no" is left alone after five in a minute.
 
@@ -61,8 +61,8 @@ A page could dress up a button as "Reject all". The press isn't a trusted one, s
 - **Notices in a closed shadow root**, or in an open one that is not right under the page's body and not a known tool's.
 - **A window opened later.** WebKit lets a page open a window for a few seconds after the Browser runs any script in it. The press itself is guarded, but a page that waits and opens one afterwards can. This was so before, for every feature that reads a page.
 - **Settings left open.** When the settings turn out not to be clear (a switch for "Do not sell my data"), they are already open. Nothing in them is saved.
-- **Show the notice again** needs a way back on the site, like "Cookie settings" at the foot of the page. Without one, Site information points to Forget this site.
+- **Show the notice again** needs a way back on the site, like "Cookie settings" at the foot of the page. Without one, a line says so and points to Forget this site.
 
 ## To try it
 
-`apps/browser/test-pages/notices/` has a page for each tool and each hard case; its README says what each one should do.
+`tools/e2e/fixtures/notices/` has a page for each tool and each hard case; its README says what each one should do.

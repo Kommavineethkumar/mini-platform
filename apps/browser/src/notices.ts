@@ -16,6 +16,7 @@ import { isWebUrl } from "./core/url";
 import { mini } from "./mini";
 import { noticeResults, noticesOn } from "./noticesLab";
 import { answersScripts, evalIn, pages, visible } from "./pages";
+import { occlusionHolders } from "./shell";
 import { siteKey } from "./siteLayout";
 import { activeTab, tabs } from "./state";
 
@@ -107,7 +108,7 @@ export async function setNoticesHere(tabId: string, on: boolean): Promise<boolea
     if (on) next.delete(site); else next.add(site);
     privateOff.value = next;
   } else if (!(await change((s) => withSiteOff(s, site, !on)))) return false;
-  if (on) gaveUp.delete(memo(t, site));
+  if (on) { gaveUp.delete(memo(t, site)); ended.delete(tabId); }
   else void ask(tabId, noticeCall(key, "stop"));
   return true;
 }
@@ -121,12 +122,26 @@ export async function showNotice(tabId: string): Promise<string | undefined> {
   // A page opened before the switch, or loaded since, has no script yet.
   if ((await ask(tabId, noticeCall(key, "say"))) === null && loadOf(tabId) === load) await ask(tabId, noticeInstall(key));
   if (loadOf(tabId) !== load) return undefined;
-  if ((await ask(tabId, noticeCall(key, "bringBack"))) !== true) return NO_WAY_BACK;
-  for (const ms of [250, 500, 900]) {
+  // The page was hidden under the panel this was pressed in, and takes a moment to be drawn again.
+  let pressed = false;
+  for (const ms of [200, 400, 800]) {
+    await sleep(ms);
+    if (loadOf(tabId) !== load) return undefined;
+    pressed = (await ask(tabId, noticeCall(key, "bringBack"))) === true;
+    if (pressed) break;
+  }
+  if (!pressed) return NO_WAY_BACK;
+  for (const ms of [250, 500, 900, 1500]) {
     await sleep(ms);
     if (loadOf(tabId) !== load || (await ask(tabId, noticeCall(key, "open"))) === true) return undefined;
   }
   return NO_WAY_BACK;
+}
+
+/** The press in Site information, which has closed by now: a line only when the site has no way back. */
+export async function bringNoticeBack(tab: Pick<Tab, "id" | "private">): Promise<void> {
+  const no = await showNotice(tab.id);
+  if (no) mini.ui.toast(`${no} ${tab.private ? "A new private tab starts over." : "Forget this site clears its answer."}`);
 }
 
 // ---------------------------------------------------------------- watching
@@ -150,7 +165,13 @@ function saidNo(t: Tab, site: string, doc: string): void {
   });
 }
 
-interface Front { id: string; site: string }
+/** Watches that ran to their end, by tab: the same load is not watched again when the person comes back to it. */
+const ended = new Map<string, string>();
+/** A dialog or menu of Mini's own hides the page. The watch waits for it, this long at most. */
+const COVER_STEP_MS = 400;
+const COVER_MAX_MS = 5 * 60_000;
+
+interface Front { id: string; site: string; load: string }
 /** The tab to watch, as one string that changes when it should be watched afresh. */
 const front = computed<string>(() => {
   const t = activeTab.value;
@@ -162,9 +183,15 @@ const front = computed<string>(() => {
 
 async function watch(at: Front, alive: () => boolean): Promise<void> {
   const k = (t: Tab) => memo(t, at.site);
-  let began = 0, fresh = true;
+  let began = 0, fresh = true, covered = 0;
+  if (ended.get(at.id) === at.load) return;
   for (const due of ASK_AT) {
     if (due > began) { await sleep(due - began); began = due; }
+    while (alive() && occlusionHolders().length) {
+      covered += COVER_STEP_MS; fresh = true;
+      if (covered > COVER_MAX_MS) return;
+      await sleep(COVER_STEP_MS);
+    }
     const t = tabOf(at.id);
     if (!alive() || !t || gaveUp.has(k(t)) || !answersScripts(at.id)) return;
     let raw = await ask(at.id, noticeCall(key, "say", fresh));
@@ -191,8 +218,9 @@ async function watch(at: Front, alive: () => boolean): Promise<void> {
       // One the person took over needs no word.
       if (a.why !== "yours") put(at.id, at.site, "left", a.why);
     }
-    if (a.over && a.state !== "none") return;
+    if (a.over && a.state !== "none") break;
   }
+  ended.set(at.id, at.load);
 }
 /** Documents that were about to go because of Mini's press, by tab: the next page of the same site says that it worked. */
 const leaving = new Map<string, { doc: string; site: string; at: number }>();
@@ -209,7 +237,7 @@ export function startNotices(): void {
       let on = true;
       const was = leaving.get(id);
       if (was && (Date.now() - was.at > AFTER_MS || was.site !== siteOfAddress(`https://${site}/`))) leaving.delete(id);
-      void watch({ id, site }, () => on);
+      void watch({ id, site, load: now }, () => on);
       return () => { on = false; };
     }),
     // The mark goes with the page it was made on; what Site information says goes when the tab leaves the site.
@@ -227,6 +255,7 @@ export function startNotices(): void {
         }
       }
       if (next) noticeResults.value = next;
+      for (const id of ended.keys()) if (!list.some((t) => t.id === id)) ended.delete(id);
     }),
     effect(() => {
       if (noticesOn.value) return;
@@ -242,6 +271,6 @@ export function resetNotices(): void {
   stop?.(); stop = undefined; reads++;
   for (const id of watched) if (pages.peek()[id]?.wvId) void ask(id, noticeCall(key, "stop"));
   key = newNoticeKey();
-  watched.clear(); gaveUp.clear(); times.clear(); counted.clear(); leaving.clear();
+  watched.clear(); gaveUp.clear(); times.clear(); counted.clear(); leaving.clear(); ended.clear();
   loaded.value = false; noticeResults.value = {}; privateOff.value = new Set(); shownAgain.value = {};
 }

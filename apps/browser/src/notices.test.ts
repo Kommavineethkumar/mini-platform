@@ -19,6 +19,7 @@ const P = await import("./pages");
 const { settings, tabs } = await import("./state");
 const { noticeMark, noticeResults } = await import("./noticesLab");
 const N = await import("./notices");
+const { occlude } = await import("./shell");
 
 const T = "t1", DOC = "0123456789abcdef", DOC2 = "fedcba9876543210";
 /** What the page answers: null until the script is in it. */
@@ -84,6 +85,20 @@ describe("which page is watched", () => {
     N.resetNotices(); await go(50); run.mockClear();
     fake.get = async () => { throw new Error("no store"); };
     N.startNotices(); load(4); await go(5000);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("a page under a dialog of Mini's", () => {
+  it("is not asked while covered, and is once the dialog closes", async () => {
+    const release = occlude("dialog"); await go(50); run.mockClear(); load(5); await go(20_000);
+    expect(run).not.toHaveBeenCalled();
+    release(); page = { state: "done" }; await go(1500);
+    expect(noticeMark(T)).toBe(true);
+  });
+  it("a load that was watched to the end is not watched again when the person comes back to it", async () => {
+    await go(20_000); run.mockClear();
+    front(tab(), false); await go(50); front(tab()); await go(15_000);
     expect(run).not.toHaveBeenCalled();
   });
 });
@@ -167,7 +182,13 @@ describe("the person's choices", () => {
     const shown = N.showNotice(T); await go(2000);
     expect(await shown).toBeUndefined();
     run.mockClear(); await go(15_000); expect(run).not.toHaveBeenCalled();
-    back = false; expect(await N.showNotice(T)).toBe(N.NO_WAY_BACK);
-    back = true; open = false; const none = N.showNotice(T); await go(3000); expect(await none).toBe(N.NO_WAY_BACK);
+    back = false; const no = N.showNotice(T); await go(3000); expect(await no).toBe(N.NO_WAY_BACK);
+    back = true; open = false; const none = N.showNotice(T); await go(5000); expect(await none).toBe(N.NO_WAY_BACK);
+  });
+  it("a line says so only when the site has no way back, and fits the tab", async () => {
+    await go(300); toast.mockReset();
+    const ok = N.bringNoticeBack(tab()); await go(3000); await ok; expect(toast).not.toHaveBeenCalled();
+    back = false;
+    for (const [p, words] of [[false, "Forget this site"], [true, "new private tab"]] as const) { const w = N.bringNoticeBack(tab({ private: p })); await go(3000); await w; expect(toast.mock.lastCall?.[0]).toContain(words); }
   });
 });
