@@ -10,12 +10,13 @@ import { AskDialog } from "../src/shelf/AskDialog";
 import { ChooseFile } from "../src/shelf/ChooseFile";
 import { ShareDialog } from "../src/shelf/ShareDialog";
 
+const toastError = vi.hoisted(() => vi.fn());
 const names = Array.from({ length: 14 }, (_, i) => `f${String(i).padStart(2, "0")}`);
 vi.mock("../src/api", () => ({
   explain: (e: unknown) => String((e as Error).message),
   api: { list: async () => ({ entries: names.map((name) => ({ name, path: name, kind: name < "f07" ? "dir" : "file", size: 1, hidden: false })) }), search: async () => ({ results: [] }) },
 }));
-vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "fixture" } } }));
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "fixture" }, ui: { toastError } } }));
 vi.mock("../src/shelf/disk", () => ({ lookAt: async () => ({ size: 1, mtime: 1 }), readOwn: async () => ({ bytes: new Uint8Array(1), mtime: 1 }) }));
 
 let root: HTMLElement;
@@ -107,4 +108,10 @@ it("goes back to the button that was pressed when sharing or asking fails", asyn
   await vi.waitFor(() => expect(focused()).toBe(document.body));
   await act(async () => { fail(); });
   await vi.waitFor(() => expect(focused()).toBe(button("Ask")));
+
+  // Closed meanwhile: that nobody was asked still has to be said.
+  await press("Ask");
+  await act(() => render(null, root));
+  await act(async () => { fail(); });
+  await vi.waitFor(() => expect(toastError.mock.calls).toEqual([["“A budget” was not asked: Not sent"]]));
 });

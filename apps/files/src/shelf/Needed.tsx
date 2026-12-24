@@ -1,4 +1,5 @@
 // "Needed": what people in the team asked for, above the shared files. Three show; the rest wait behind "Show all".
+import { mini } from "@mini/sdk";
 import { Banner, Button, Dialog, IconButton, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { relativeTime } from "../core";
@@ -48,7 +49,7 @@ export function Needed({ host, needs, now, onOpen }: { host: NeededHost; needs: 
     setBusy(true);
     setError("");
     try { await work(); if (alive.current) then?.(); }
-    catch (e) { if (alive.current) setError(host.words(e)); }
+    catch (e) { if (alive.current) setError(host.words(e)); else mini.ui.toastError(host.words(e)); }
     finally { if (alive.current) setBusy(false); }
   };
   const close = (ask: Ask, done: boolean) => run(() => host.takeBack(ask), () => setGone({ ask, done }));
