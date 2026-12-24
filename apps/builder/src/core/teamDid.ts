@@ -10,11 +10,13 @@ export function tellingTeam(team: TeamApps, tell: TellDid): TeamApps {
   const after = async (key: string, words: string | undefined, work: Promise<void>) => { await work; if (words) tell(key, words); };
   return {
     ...team,
-    show(app) {
-      const key = team.keyOf(app.projectId), had = team.list().find((a) => a.key === key);
+    async show(app) {
+      const key = team.keyOf(app.projectId), card = () => team.list().find((a) => a.key === key), had = card();
+      await team.show(app);
+      // Told apart by the page: a number can be given out again after Undo.
       const words = app.of ? "suggested a version" : app.other ? "asked which version people prefer" : !had ? "showed it to the team"
-        : had.number !== app.number ? `showed version ${app.number}` : app.question && app.question !== had.question ? "asked the team about it" : undefined;
-      return after(key, words, team.show(app));
+        : had.version !== card()?.version ? `showed version ${app.number}` : app.question && app.question !== had.question ? "asked the team about it" : undefined;
+      if (words) tell(key, words);
     },
     say: (app, text, part) => after(app.key, "commented", team.say(app, text, part)),
     reply: (app, to, text) => after(app.key, "answered a comment", team.reply(app, to, text)),
@@ -34,6 +36,7 @@ export function tellingTeam(team: TeamApps, tell: TellDid): TeamApps {
       return after(of?.app ?? "", of && "used a suggested version", team.setUsed(suggestion, number, both));
     },
     offerHand: (key, note, records) => after(key, "asked who can carry on with it", team.offerHand(key, note, records)),
+    keepHand: (key) => { const next = team.hand(key)?.next; return after(key, next && !next.app ? "carries on with it after all" : undefined, team.keepHand(key)); },
     takeHand: (key, projectId) => after(key, "carries on with it", team.takeHand(key, projectId)),
   };
 }

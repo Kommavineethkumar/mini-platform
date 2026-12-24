@@ -19,7 +19,7 @@ import { Figures, useSettled } from "./motion";
 import { SearchView } from "./SearchView";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
 import { starters } from "./money";
-import { moneyIn } from "./viewMoney";
+import { moneyIn, spokenMoney } from "./viewMoney";
 
 /** How long a message with a way back stays. */
 const TOAST_MS = 8000;
@@ -80,6 +80,7 @@ export function App() {
   const [asked, setAsked] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [told, setTold] = useState<Told | null>(null);
+  const [said, setSaid] = useState("");
   const messages = useRef(0);
   const line = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLSpanElement>(null);
@@ -140,6 +141,9 @@ export function App() {
   const total = data && money ? money.say(minorOf(data.total, money)) : null;
   useEffect(() => { mini.ui.setTitle("Spending", total && data?.count ? `${total} in ${monthName(data.month, today)}` : undefined); }, [total, data?.count, data?.month, today]);
 
+  // The same words can be said again after the next panel.
+  useEffect(() => { if (panel) setSaid(""); }, [panel]);
+
   const blank = setup?.months.length === 0;
   const only = filter !== null && data?.byCategory.some((c) => c.name === filter && c.count > 0) ? filter : null;
   const whole = useRef<HTMLDivElement>(null), monthBox = useRef<HTMLDivElement>(null), entriesBox = useRef<HTMLDivElement>(null);
@@ -159,7 +163,7 @@ export function App() {
   const showMonth = (m: string): void => { setChosen(m === thisMonth ? null : m); setFilter(null); setNewest(null); };
   const amountOf = (e: EntryOut): string => money.say(minorOf(e.amount, money));
   const desk: Desk = {
-    setup, money, today, tell, fail, refresh, edit: setEditing,
+    setup, money, today, tell, say: setSaid, fail, refresh, edit: setEditing,
     remove: (e) => {
       spending.call("spending.delete.v1", { id: e.id }).then((r) => { tell(`Deleted ${amountOf(e)}${e.what ? ` for ${e.what}` : ` in ${e.category}`}.`, r.undo); return refresh(); }, fail);
     },
@@ -191,7 +195,7 @@ export function App() {
 
   const oldest = setup.months[setup.months.length - 1] ?? thisMonth, latest = setup.months[0] && setup.months[0] > thisMonth ? setup.months[0] : thisMonth;
   const entries = only ? data.entries.filter((e) => e.category === only) : data.entries;
-  const onlySum = only ? money.say(entries.reduce((n, e) => n + signedOf(e, money), 0)) : "";
+  const onlyMinor = entries.reduce((n, e) => n + signedOf(e, money), 0), onlySum = only ? money.say(onlyMinor) : "", onlySaid = spokenMoney(money, onlyMinor);
 
   const more = <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 4 }); }} />;
   return (
@@ -199,6 +203,7 @@ export function App() {
       <h1 class="sr-only">Spending</h1>
       <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} showMonth={showMonth} onAdded={setNewest} />
       <ErrorNote error={error} />
+      <p class="sr-only" role="status">{only && !searching ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
       <Under box={whole}>
       {searching ? <SearchView desk={desk} version={version} onClose={closeSearch} /> : blank ? (
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."

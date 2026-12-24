@@ -195,7 +195,7 @@ export function isPolicyRefusal(e: unknown): boolean {
 /** Ask once: no tools, nothing saved, no second try. Never throws. */
 export async function askDiagnosis(
   complete: (req: CompleteRequest, signal?: AbortSignal) => AsyncIterable<ModelChunk>,
-  o: { model: BackgroundModel; system: string; user: string; signal: AbortSignal; timeoutMs?: number },
+  o: { model: BackgroundModel; system: string; user: string; signal: AbortSignal; timeoutMs?: number; maxTokens?: number },
 ): Promise<AskResult> {
   const turn = new TurnAssembler();
   const cost = (): { usd?: number } => {
@@ -214,7 +214,7 @@ export async function askDiagnosis(
     if (o.signal.aborted) stop();
     const req: CompleteRequest = {
       ...(o.model.provider ? { provider: o.model.provider } : {}), model: o.model.model, system: o.system,
-      messages: [{ role: "user", content: o.user }], maxTokens: THRESHOLDS.bgDiagnoseOutTokens, thinking: "off", stream: true,
+      messages: [{ role: "user", content: o.user }], maxTokens: o.maxTokens ?? THRESHOLDS.bgDiagnoseOutTokens, thinking: "off", stream: true,
     };
     const chunks = complete(req, abort.signal)[Symbol.asyncIterator]();
     for (;;) {
