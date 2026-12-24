@@ -324,7 +324,7 @@ describe("writing", () => {
     const link = `mini://open?app=${CANVAS}&item=budget&ws=ws`;
     await show(); await open();
     await type(box(), "Is #bud"); await press(box(), "Tab"); await type(box(), `${box().value}fine?`);
-    await click(button("Ask with answers"));
+    await askWithAnswers();
     const [a, b] = [...sheet().querySelectorAll<HTMLInputElement>(".idisc-answers input")];
     await type(a, "Yes"); await type(b, "No"); await click(button("Ask"));
     expect(String(portal.convs[0].messages[0].body).split("\n")[0]).toBe(`Is ${link} fine?`);
