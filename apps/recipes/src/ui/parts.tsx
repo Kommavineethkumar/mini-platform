@@ -146,8 +146,8 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS }: { value
   );
 }
 
-export function AppTiles({ recipe, installed, catalogue = "pending", size = 24 }: {
-  recipe: Recipe; installed?: Set<string>; catalogue?: CatalogueStatus; size?: number;
+export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, agent = true }: {
+  recipe: Recipe; installed?: Set<string>; catalogue?: CatalogueStatus; size?: number; /** False where words say that it uses the Agent. */ agent?: boolean;
 }) {
   const tileTitle = (name: string, app: string) => catalogue === "unavailable" ? `${name} — Couldn’t check the action list` :
     catalogue === "pending" ? `${name} — Checking the action list…` : !installed?.has(app) ? `${name} — No actions listed here` : name;
@@ -159,7 +159,7 @@ export function AppTiles({ recipe, installed, catalogue = "pending", size = 24 }
         const missing = installed && installed.size > 0 && !installed.has(a);
         return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={13} /></span>;
       })}
-      {recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={13} /></span>}
+      {agent && recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={13} /></span>}
     </span>
   );
 }
