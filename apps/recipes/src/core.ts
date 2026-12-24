@@ -1120,40 +1120,64 @@ export interface RunOutput extends RunRecord {
 }
 
 /** `WidgetData` (CONTRACT § 3.7) of the "Next routines" widget. Structural: no imports. */
+type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
+type WidgetButton = { id: string; label: string; icon?: string; input?: unknown; done?: string; undo?: { id: string; input?: unknown } };
 export interface RoutinesWidget {
-  kind: "list" | "empty"; title: string; updatedAt: number;
-  items?: { id: string; title: string; subtitle?: string; badge?: string; tint?: "accent" | "agent" | "ok" | "warn" | "danger"; time?: number; icon: string; open: { app: string; view: string; params: Record<string, unknown> } }[];
+  kind: "list" | "empty"; title: string; updatedAt: number; value?: number; subtitle?: string;
+  items?: { id: string; title: string; subtitle?: string; badge?: string; tint?: WidgetTint; time?: number; icon: string; action?: WidgetButton; open: { app: string; view: string; params: Record<string, unknown> } }[];
   footer?: { text: string; open: { app: string; view: string; params: Record<string, unknown> } };
-  empty?: { text: string; action?: { id: string; label: string; input?: unknown } };
+  empty?: { text: string };
+  actions?: WidgetButton[];
+  glance?: { text: string; icon: string; tint?: WidgetTint };
 }
 
-/** Enabled routines by their next run (soonest first; custom cron schedules last), flagged when the last run failed. */
+/** What went wrong in a run, in one line: the step that failed and why, else the run's own words. */
+export function whyFailed(rec: Pick<RunRecord, "steps" | "error" | "summary">): string {
+  const bad = rec.steps?.find((s) => s.status === "error" || s.status === "denied");
+  const why = (bad?.error || rec.error || rec.summary || "it did not say why").replace(/\s+/g, " ").trim();
+  const text = bad?.label ? `${bad.label}: ${why}` : why;
+  return text.length > 140 ? `${text.slice(0, 139).trimEnd()}…` : text;
+}
+
+/**
+ * What needs a look first (its last run failed, or Mini switched it off), then what runs next, soonest first, then the paused
+ * ones. A failed one can be run again and a paused one switched back on; when all is well the buttons are for the next to run.
+ */
 export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] })[], titleOf: (recipeId: string) => string | undefined, input: { limit?: number } | undefined, now = Date.now()): RoutinesWidget {
   const limit = typeof input?.limit === "number" && Number.isFinite(input.limit) ? Math.min(20, Math.max(1, Math.floor(input.limit))) : 5;
   const open = (params: Record<string, unknown>) => ({ app: "dev.mini.recipes", view: "main", params: { tab: "routines", ...params } });
-  const on = routines.filter((r) => r.enabled).map((r) => ({ r, next: nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] }));
-  if (!on.length) {
-    return routines.length
-      ? { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: "Every routine is paused." }, footer: { text: "Open routines", open: open({}) } }
-      : { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: "Nothing runs by itself yet." }, footer: { text: "Pick a recipe to schedule", open: open({ tab: "recipes" }) } };
-  }
-  on.sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
-  const paused = routines.length - on.length;
+  const footer = { text: "Open Recipes", open: open({}) };
+  if (!routines.length) return { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: "Nothing runs by itself yet." }, footer: { text: "Pick a recipe to schedule", open: open({ tab: "recipes" }) }, glance: { text: "No routines yet", icon: "clock" } };
+  const rows = routines.map((r) => {
+    const last = r.history?.[0], failed = last && (last.status === "error" || last.status === "partial") ? last : undefined;
+    return { r, last, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined, rank: !r.enabled ? (r.pausedReason ? 0 : 2) : failed ? 0 : 1 };
+  }).sort((a, b) => a.rank - b.rank || (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
+  const on = rows.filter((x) => x.r.enabled).length, look = rows.filter((x) => x.rank === 0).length;
+  const soonest = rows.find((x) => x.rank === 1 && x.next !== undefined), id = soonest?.r.id;
+  const run = (routine: string, label: string): WidgetButton => ({ id: "recipes.routine.run.v1", label, icon: label === "Run again" ? "refresh" : "play", input: { id: routine }, done: "Started. It says so when it is done" });
+  const resume = (routine: string): WidgetButton => ({ id: "recipes.routine.resume.v1", label: "Resume", icon: "play", input: { id: routine }, done: "Switched on", undo: { id: "recipes.routine.pause.v1", input: { id: routine } } });
+  const fix = (x: (typeof rows)[number]): WidgetButton | undefined => (!x.r.enabled ? resume(x.r.id) : x.failed ? run(x.r.id, "Run again") : undefined);
+  // One that needs a look: its button is the widget's own (the menu bar has it too) and its row has room to say why.
+  const one = look === 1 && rows[0] ? fix(rows[0]) : undefined;
+  const when = soonest?.next === undefined ? "" : `Next: ${formatWhen(soonest.next, soonest.r.tzOffsetMinutes, now, soonest.r.schedule.timeZone)}`;
   return {
-    kind: "list", title: "Next routines", updatedAt: now,
-    items: on.slice(0, limit).map(({ r, next }) => {
-      const last = r.history?.[0];
-      const failed = last && (last.status === "error" || last.status === "partial");
+    kind: "list", title: "Next routines", updatedAt: now, value: look || on, subtitle: look ? (look === 1 ? "needs a look" : "need a look") : on === 1 ? "routine on" : "routines on",
+    items: rows.slice(0, limit).map((x) => {
+      const { r, next, last, failed, rank } = x, button = one && rank === 0 ? undefined : fix(x);
       return {
-        id: r.id, title: r.label || titleOf(r.recipeId) || r.recipeId,
-        subtitle: [describeSchedule(r.schedule), failed ? "last run failed" : last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
-        ...(next !== undefined ? { badge: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone), time: next } : { badge: "Custom" }),
-        ...(failed ? { tint: "danger" as const } : {}),
-        icon: r.note ? "note" : "clock",
+        id: r.id, title: r.label || titleOf(r.recipeId) || r.recipeId || "Routine",
+        subtitle: !r.enabled ? (r.pausedReason ? r.pausedReason.slice(0, 140) : `Paused · ${describeSchedule(r.schedule)}`)
+          : failed ? `Failed. ${whyFailed(failed)}` : [describeSchedule(r.schedule), last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
+        ...(rank === 0 ? { tint: "danger" as const } : {}),
+        ...(rank === 1 && next !== undefined ? { time: next } : {}),
+        icon: rank === 0 ? "warn" : r.note ? "note" : "clock",
+        ...(button ? { action: button } : {}),
         open: r.note ? { app: "dev.mini.notes", view: "main", params: { noteId: r.note.noteId } } : open({ routineId: r.id }),
       };
     }),
-    footer: { text: paused ? `${on.length} on · ${paused} paused` : `${on.length} routine${on.length === 1 ? "" : "s"}`, open: open({}) },
+    ...(one ? { actions: [one] } : look ? {} : id ? { actions: [run(id, "Run next now"), { id: "recipes.routine.pause.v1", label: "Pause next", icon: "pause", input: { id }, done: "Paused", undo: { id: "recipes.routine.resume.v1", input: { id } } }] } : {}),
+    footer,
+    glance: look ? { text: `${look > 99 ? "99+" : look} ${look === 1 ? "needs" : "need"} a look`, icon: "warn", tint: "danger" } : { text: when && when.length <= 24 ? when : on ? `${on} on` : "All paused", icon: "clock" },
   };
 }
 

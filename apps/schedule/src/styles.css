@@ -402,6 +402,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-more { color: var(--muted); }
 @media (max-width: 420px) { .who-group { grid-template-columns: minmax(0, 1fr); } }
 
+/* ---------------------------------------------------------------- what to talk about (talk.ts) */
+.talk-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.talk-row { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.talk-point, .talk-edit { flex: 1; min-width: 0; padding: var(--sp-1) 0; overflow-wrap: anywhere; }
+.talk-point .who-more { font-size: var(--fs-sm); }
+.talk-row.done .talk-text { color: var(--muted); }
+.talk-read { display: flex; gap: var(--sp-2); margin: 0; font-size: var(--fs-body); }
+.talk-mark { flex: none; display: grid; place-items: center; width: 14px; height: 1lh; }
+.talk-mark:empty::before { content: ""; width: 4px; height: 4px; border-radius: var(--r-round); background: var(--muted); }
+.talk-edit, .talk-add { margin: 0; border: 0; }
+.talk-add { display: flex; min-width: 0; padding: 0; flex-direction: column; gap: var(--sp-2); }
+.talk-add textarea { display: block; width: 100%; box-sizing: border-box; max-height: 9lh; resize: none; field-sizing: content; }
+.talk-foot, .talk-quiet, .talk-said { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+
 /* On the calendar: a question to this person in words, or an envelope where there is no room for them. */
 .schedule-app .ev-ask { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
 .schedule-app .ev-ask svg, .schedule-app .ask-mark svg { flex: none; }

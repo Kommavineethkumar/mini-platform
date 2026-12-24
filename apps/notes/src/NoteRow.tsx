@@ -18,6 +18,8 @@ type NoteRowProps = {
   selected: boolean;
   inTrash: boolean;
   peer: CollabPeerLike | undefined;
+  /** A shared note a teammate changed since this person last read it. */
+  changed?: boolean;
   /** In a list with one Tab stop: whether this row holds it (the arrows go to the others). Left out, every row is a stop. */
   tabStop?: boolean;
   /** Stable for the life of the list, or every row re-renders with it. */
@@ -29,15 +31,16 @@ export class NoteRow extends Component<NoteRowProps> {
   /** Every prop must be compared here: a prop left out would leave its row stale. */
   shouldComponentUpdate(next: NoteRowProps) {
     const p = this.props;
-    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.tabStop !== p.tabStop || next.onPick !== p.onPick;
+    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.changed !== p.changed || next.tabStop !== p.tabStop || next.onPick !== p.onPick;
   }
-  render({ note: n, query, selected, inTrash, peer, tabStop, onPick }: NoteRowProps) {
+  render({ note: n, query, selected, inTrash, peer, changed, tabStop, onPick }: NoteRowProps) {
     const marked = inTrash ? "" : query;
     const kind = kindOf(n);
     const tasks = inTrash ? 0 : openTaskCount(n.text);
     const item = (
       <button type="button" class="item" data-row={n.id} data-flip-key={n.id} tabIndex={tabStop === undefined ? undefined : tabStop ? 0 : -1} aria-current={selected} onClick={() => onPick(n, inTrash)}>
         <div class="top">
+          {changed && <span class="since-dot" role="img" aria-label="Changed since you read it" title="Changed since you read it" />}
           <span class="title"><Highlight text={n.title} query={marked} /></span>
           {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}
           {agentsOnlyRead(n) && <span class="kind" role="img" aria-label="Agents can only read" title="Agents can only read"><Icon name="lock" size={11} /></span>}
