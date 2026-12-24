@@ -34,12 +34,13 @@ what Mini will do (`means`).
 | Rule | From | Checked by |
 | --- | --- | --- |
 | `change` | nothing, "when this page changes", "any updates" | Comparing the page's lines with the check before. Dates, times, counters and a paragraph that moved do not count (the filter of [Look again](../../apps/browser/src/core/lookAgain.ts)) |
+| `details` | "when a time, gate or status changes", "when the opening hours change" | Comparing each line that holds a time, or says where or how things stand (`core/pageDetails.ts`), with the same line before: with the same words around the value, or under the same label. It finds what `change` leaves out: "Departure 10:15" to "11:05", "Gate" with "B12" under it. A clock, a countdown and "updated 3 minutes ago" do not count. Times are found in any language, the words for a gate or a status in English |
 | `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
 | `price` | "when it costs ₹1,000 or less", "when the price drops", "when it drops by 10%", "when the price changes" | The shop reader, with no model ([shop-prices.md](shop-prices.md)) |
 | `stock` | "when it’s back in stock", "when size M is back in stock" | The same |
 | `meaning` | everything else: "when tickets go on sale", and every sentence without quotes in another language than English | The person's model, only when the page is different from the last time it was asked |
 
-A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`): then it goes on,
+A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change` and `details`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
 
 When the person hears of a match is decided apart from the watch, in [page-updates.md](page-updates.md): in one summary a day, or right
@@ -120,6 +121,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
 | `browser.watch.restore.v1` | `{watch, checks?}` | `{restored}`. Undo of a removal. The person's alone |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
+| `browser.watch.state.v1` | `{ref?}` | `{watches}`: id, ref, status, every, lastAt, lastOkAt, matchedAt and the problem's code, with nothing of the page. For an app that follows its own watches in the background: `list`, `results` and `events` hold the person's private content, so Mini asks them each time another app calls one (`reads: "sealed"`). What changed comes with `call` |
 | `browser.watch.choices.v1` | `{}` | `{watches}`: id, title, url, setBy, looksFor, once and changedAt of those that are on or paused, to choose one in Recipes. Only for the person and Recipes' own screen |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks, prices?}`, checks newest first; `prices` is how a watched price has moved, oldest first |
@@ -136,6 +138,8 @@ another app sees and changes **only the watches it made**. The owner is the host
   in front; `quiet` keeps only the event.
 * `shop`: for a price or stock, `{size}` or `{pick}` when the page has several ([shop-prices.md](shop-prices.md)); `null` takes it back.
 * `ref`: the maker's own name for what the watch is about, given back with each event.
+* `added` and `gone` of a `details` match stand beside each other: the first of one is what became of the first of the other, and an empty
+  text is one that was not there.
 * `call`: for an app, one of **its own** actions; the Browser runs it with `{event}` on a match.
 
 A **watch** is `Watch` in `core/types.ts`, plus `means`, `when` ("every day at 08:00"), `checkedSays`, `note`, `problemSays` and `trouble`. `status` is `on`, `paused`, `done`
@@ -219,7 +223,8 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.seen`, `.t
 | A log in Tables or Notes | [A log](#a-log): `log/`, and `<WatchLog watch={watch} />` (`ui/WatchLog.tsx`) as a row of a screen that shows one watch |
 | A recipe | Done: `startRecipes` in `recipes.ts` ([recipes-page-change.md](recipes-page-change.md)). A watch's own screen can open Recipes with the page chosen |
 | A snoozed tab that comes back when its page changes | [snooze-until-change.md](snooze-until-change.md): a watch with `tell: "off"`, which only the Browser itself can make. It tells nobody, keeps no events and is in no list unless it is asked for by `id` or `ref` |
-| Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
+| Trips | `apps/trips/src/browserWatch.ts`: a quiet `details` watch for the page of a booking, closer together as its day comes near |
+| Bills and other apps | `create` with `ref` and `call`, and `state` for how it stands |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
 
 ## The screens

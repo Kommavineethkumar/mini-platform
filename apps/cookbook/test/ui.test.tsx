@@ -442,6 +442,15 @@ describe("a week that plans itself", () => {
   });
 });
 
+it("copies one's own week as text, and offers it only once something is planned", async () => {
+  await open({ tab: "week" }); await press("More"); expect(has("Copy this week as text")).toBe(false);
+  await act(async () => { render(null, root); });
+  await run("cookbook.week.plan.v1", { text: "Leftovers" });
+  await open({ tab: "week" }); await press("More"); await press("Copy this week as text");
+  expect(h.copied).toBe("Dinners, 24 to 30 December\n\nThursday 24 December: Leftovers");
+  expect(text()).toContain("Copied these days.");
+});
+
 describe("into a note", () => {
   const WITH_NOTES = [{ id: "dev.mini.notes", enabled: true }];
   it("is offered only while Notes is there and on", async () => {

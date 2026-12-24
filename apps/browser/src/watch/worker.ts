@@ -12,7 +12,7 @@ import { lasting, readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
 import { samePart } from "./core/part";
-import { judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
+import { goesOn, judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
 import { isShopRule, judgeShop, readChoice, readPoints, readShopText, sells, shopNow } from "./core/shop";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
@@ -355,7 +355,7 @@ export const watchActions = {
     }
     const watch: Watch = {
       id: newId(), url, title: given.title ?? "", ask, rule, ...(part ? { part } : {}), every, ...(given.at && every >= 1440 ? { at: given.at } : {}),
-      once: given.once ?? rule.kind !== "change", tell: given.tell ?? "summary", allowModel: given.allowModel ?? false,
+      once: given.once ?? !goesOn(rule), tell: given.tell ?? "summary", allowModel: given.allowModel ?? false,
       owner: who, ...(given.ref ? { ref: given.ref } : {}), ...(call ? { call } : {}),
       status: "on", createdAt: now, updatedAt: now, until: now + (given.days ?? DEFAULT_DAYS) * DAY, nextAt: now, fails: 0, matches: 0,
       ...(isShopRule(rule) && choice ? { shop: choice } : {}),
@@ -375,7 +375,7 @@ export const watchActions = {
     const ran = first && "ran" in first ? first.ran : null;
     const latest = ran?.watch ?? made.watch;
     await follow(ctx);
-    return { watch: shown(latest), created: made.created, ...(ran ? { check: ran.check } : {}), alreadyTrue: latest.rule.kind !== "change" && latest.met === true };
+    return { watch: shown(latest), created: made.created, ...(ran ? { check: ran.check } : {}), alreadyTrue: !goesOn(latest.rule) && latest.met === true };
   },
 
   async "browser.watch.edit.v1"(input: (WatchInput & { id?: unknown }) | undefined, ctx: Ctx) {
@@ -402,7 +402,7 @@ export const watchActions = {
         const { shop: _sh, ...plain } = fresh, { size, pick } = choice ?? (other || parted ? {} : was.shop ?? {}), shop: ShopState = { ...(size ? { size } : {}), ...(pick ? { pick } : {}) };
         // How the page has to be read was found out for the part it had.
         next = { ...plain, ...(isShopRule(rule) && (size || pick) ? { shop } : {}), rule, fails: 0, ...(via && !parted ? { via } : {}), ...(other && rest.title === undefined ? { title: "" } : {}) };
-        if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = rule.kind !== "change";
+        if (rest.once === undefined && rule.kind !== was.rule.kind) next.once = !goesOn(rule);
       }
       needYes(next);
       if (was.status === "done" || was.status === "ended") next = { ...next, status: "on", until: Math.max(next.until, now + (days ?? DEFAULT_DAYS) * DAY) };
@@ -464,6 +464,18 @@ export const watchActions = {
     const { waits } = await troubleState(ctx);
     const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || w.id === input?.id || (!!w.ref && w.ref === input?.ref)) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
     return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map((w) => shown(w, waits)) };
+  },
+
+  /**
+   * How watches stand, with no word of a page, no name and no address. `browser.watch.list.v1` holds what the person looks at, so Mini asks
+   * them before another app gets it (`reads: "sealed"`): an app that follows its own watches in the background uses this and its `call`.
+   */
+  async "browser.watch.state.v1"(input: { ref?: unknown } | undefined, ctx: Ctx) {
+    const who = ownerOf(ctx);
+    return { watches: (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || (!!w.ref && w.ref === input?.ref)) && (input?.ref === undefined || w.ref === input.ref)).map((w) => ({
+      id: w.id, ...(w.ref ? { ref: w.ref } : {}), status: w.status, every: w.every, ...(w.lastAt ? { lastAt: w.lastAt } : {}), ...(w.lastOkAt ? { lastOkAt: w.lastOkAt } : {}),
+      ...(w.lastMatch ? { matchedAt: w.lastMatch.at } : {}), ...(w.problem ? { problem: w.problem.code } : {}),
+    })) };
   },
 
   /** Look now. It counts like any check: a match is told, and the next one is counted from here. */

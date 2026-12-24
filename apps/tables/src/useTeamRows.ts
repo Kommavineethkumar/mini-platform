@@ -105,6 +105,9 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
 
   // ---- taking back ----
   const steps = useRef<Step[]>([]);
+  /** Changes on their way. Each is a step only once it is there, so Undo waits for them: else it would take back the change before. */
+  const going = useRef(new Set<Promise<unknown>>());
+  const track = <T,>(p: Promise<T>): Promise<T> => { going.current.add(p); const off = () => { going.current.delete(p); }; p.then(off, off); return p; };
   const did = (s: Step) => { steps.current = [...steps.current, s].slice(-KEEP); paint(0); };
 
   const nowOf = (id: string): TeamRow | undefined => now.current.room?.get(rowKey(id))?.value;
@@ -125,7 +128,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
     return true;
   };
   const wordsIn = (row: TeamRow): string => now.current.table.columns.map((c) => row[c.id]).filter(Boolean).join(", ");
-  const asRow = (cells: TeamRow) => ({ label: "Add it as a row", act: () => { const row = { id: newKey(), row: { ...cells, o: betweenMany(last(), "", 1)[0] ?? "z" } }; add([row]).then((ok) => { if (ok) { did({ kind: "cells", cells: [], added: [row] }); say.did("added a row"); } }, (e) => lose({ title: roomWords(e), words: wordsIn(cells) })); } });
+  const asRow = (cells: TeamRow) => ({ label: "Add it as a row", act: () => { const row = { id: newKey(), row: { ...cells, o: betweenMany(last(), "", 1)[0] ?? "z" } }; track(add([row]).then((ok) => { if (ok) { did({ kind: "cells", cells: [], added: [row] }); say.did("added a row"); } }, (e) => lose({ title: roomWords(e), words: wordsIn(cells) }))); } });
 
   /** One cell. `was`: what it said when the person began, which is what theirs is held against. */
   const put = async (id: string, col: string, raw: string, was?: string): Promise<void> => {
@@ -134,7 +137,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
     if (!here) { if (words) lose({ title: `${nameOf(room.removedBy?.(rowKey(id))?.by)} removed this row while you were typing.`, words, again: asRow({ o: "z", [col]: words }) }); return; }
     const there = here[col] ?? "", before = was ?? there;
     if (words === before || words === there) return;
-    const clash = (by: string | undefined, theirs: string) => lose({ title: `${nameOf(by)} changed this cell while you were typing.`, words, again: { label: "Use mine", act: () => void put(id, col, words, theirs) } });
+    const clash = (by: string | undefined, theirs: string) => lose({ title: `${nameOf(by)} changed this cell while you were typing.`, words, again: { label: "Use mine", act: () => void track(put(id, col, words, theirs)) } });
     // Somebody's words came while this person was typing: the Portal takes what is written on the newest version, so it is asked here.
     if (there !== before) { clash(room.get(rowKey(id))?.by, there); return; }
     const row = withCell(here, col, words);
@@ -145,7 +148,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
       say.did("changed a cell");
     } catch (e) {
       const entry = room.get(rowKey(id));
-      if (codeOf(e) !== "collab_conflict" || !entry) { lose({ title: roomWords(e), words, again: { label: "Try again", act: () => void put(id, col, words) } }); return; }
+      if (codeOf(e) !== "collab_conflict" || !entry) { lose({ title: roomWords(e), words, again: { label: "Try again", act: () => void track(put(id, col, words)) } }); return; }
       const theirs = entry.value[col] ?? "";
       if (theirs === words) return;
       clash(entry.by, theirs);
@@ -153,8 +156,9 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
   };
 
   /** The last thing done, or `step`. */
-  const undo = async (step = steps.current.at(-1)): Promise<void> => {
-    const { room } = now.current;
+  const undo = async (which?: Step): Promise<void> => {
+    if (!which) while (going.current.size) await Promise.allSettled([...going.current]);
+    const { room } = now.current, step = which ?? steps.current.at(-1);
     if (!step || !room || !steps.current.includes(step)) return;
     steps.current = steps.current.filter((s) => s !== step);
     paint(0);
@@ -202,12 +206,12 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
     placed,
     type: (row: number, col: number, text: string, was?: string) => {
       const id = ids.current.get(row), c = table.columns[col]?.id;
-      if (id && c) void put(id, c, text, was); else void typeAll([{ row, col, text }]);
+      if (id && c) void track(put(id, c, text, was)); else void track(typeAll([{ row, col, text }]));
     },
-    typeAll: (cells: { row: number; col: number; text: string }[]) => typeAll(cells),
-    addRow: () => { const row = { id: newKey(), row: { o: betweenMany(last(), "", 1)[0] ?? "z" } }; add([row]).then((ok) => { if (ok) { did({ kind: "cells", cells: [], added: [row] }); say.did("added a row"); } }, (e) => say.toast(`${roomWords(e)} The row was not added.`)); },
+    typeAll: (cells: { row: number; col: number; text: string }[]) => track(typeAll(cells)),
+    addRow: () => { const row = { id: newKey(), row: { o: betweenMany(last(), "", 1)[0] ?? "z" } }; track(add([row]).then((ok) => { if (ok) { did({ kind: "cells", cells: [], added: [row] }); say.did("added a row"); } }, (e) => say.toast(`${roomWords(e)} The row was not added.`))); },
     /** The number of the new row, or null when there was no room for one. */
-    async insertRow(beside: number, below: boolean): Promise<number | null> {
+    insertRow: (beside: number, below: boolean): Promise<number | null> => track((async () => {
       const id = ids.current.get(beside), i = now.current.placed.findIndex((p) => p.id === id);
       if (i < 0) return null;
       const o = (k: number) => now.current.placed[k]?.row.o ?? "", row = { id: newKey(), row: { o: betweenMany(below ? o(i) : o(i - 1), below ? o(i + 1) : o(i), 1)[0] ?? "z" } };
@@ -215,7 +219,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
       did({ kind: "cells", cells: [], added: [row] });
       say.did("added a row");
       return numberOf(row.id);
-    },
+    })()),
     /** What was removed and can come back; undefined where nothing is kept. It is gone as long as one of its rows is. */
     removed,
     /** Puts removed rows where they were, those that are still gone. It rejects with words for the person. */
@@ -225,7 +229,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
       try { if (gone.length && !(await add(gone))) throw new Error("no room"); } catch (e) { throw new Error(`${roomWords(e)} Nothing was brought back.`); }
       if (gone.length) say.did(`brought back ${many(gone.length, "row")}`);
     },
-    async removeRows(numbers: number[]): Promise<void> {
+    removeRows: (numbers: number[]): Promise<void> => track((async () => {
       const { room, placed } = now.current, gone = new Set(numbers.map((n) => ids.current.get(n))), rows = placed.filter((p) => gone.has(p.id));
       if (!room || !rows.length) return;
       try { await room.batch(rows.map((r) => ({ op: "del" as const, id: rowKey(r.id) }))); } catch (e) { say.toast(`${roomWords(e)} Nothing was removed.`); return; }
@@ -234,7 +238,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
       did(step);
       say.did(`removed ${many(rows.length, "row")}`);
       say.undo(`Removed ${many(rows.length, "row")}`, () => void undo(step));
-    },
+    })()),
   };
 
   /** Pasted or cleared: one step to take back, and rows that are not there yet are put at the end. */
