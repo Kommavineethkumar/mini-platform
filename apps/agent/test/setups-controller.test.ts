@@ -7,6 +7,8 @@ import type { UiState } from "../src/ui/uiState";
 
 const DEEP: Setup = { id: "deep", name: "Deep work", model: "p::big", effort: "max", interactionMode: "plan", mode: "full", research: true, apps: ["notes.*"] };
 
+const DEFAULTS = { mode: "ask", interactionMode: "act" } as const;
+
 function setup(saved: Setup[] = [DEEP]) {
   const kv = new Map<string, unknown>([[SETUPS_KEY, saved]]);
   const chats = new Map<string, Conversation>();
@@ -18,12 +20,16 @@ function setup(saved: Setup[] = [DEEP]) {
   const set = (p: Partial<UiState>) => { state = { ...state, ...p }; };
   const a = new SetupActions({
     kv: { get: async <T,>(k: string) => kv.get(k) as T, set: async (k, v) => { kv.set(k, v); } },
-    getState: () => state, set, isDisposed: () => false, setModel: (model) => set({ model }), newId: () => `su_${++n}`,
+    getState: () => state, set, isDisposed: () => false, setModel: (model) => set({ model }), defaults: () => DEFAULTS, newId: () => `su_${++n}`,
     editConv: async (fn) => { const saved = chats.get(state.conv?.id ?? ""); if (!saved) throw new Error("No chat"); const c = structuredClone(saved); if (fn(c) !== false) { chats.set(c.id, c); set({ conv: c }); } },
   });
   const chat = (id: string, more: Partial<Conversation> = {}) => { const c = { id, title: id, createdAt: 1, updatedAt: 1, items: [], history: [], ...more } as Conversation; chats.set(id, c); return c; };
-  /** What `Controller.open` and `enterNewChat` do: show the chat, then settle its setup. */
-  const show = (c?: Conversation) => { set({ conv: c }); a.follow(c); };
+  /** What `Controller.open` and `enterNewChat` do: show the chat with the two settings it keeps, then settle its setup. */
+  const show = (c?: Conversation) => {
+    const fromChat = !!state.conv;
+    set({ conv: c, ...(c || fromChat ? { mode: c?.permission ?? DEFAULTS.mode, interactionMode: c?.interactionMode ?? DEFAULTS.interactionMode } : {}) });
+    a.follow(c, !!c || fromChat);
+  };
   return { a, kv, chats, chat, show, set, get s() { return state; } };
 }
 
@@ -55,12 +61,39 @@ describe("using a setup", () => {
     expect(choices(t.s)).toEqual(PLAIN);
   });
 
-  it("never makes an opened chat ask less than the person has it set to now", async () => {
+  it("keeps how much it asks on the chat, and gives it back when it is taken off", async () => {
     const t = setup();
     await t.a.load();
-    t.show(t.chat("one", { setup: DEEP }));
-    expect(t.s.mode).toBe("ask");
+    t.show(t.chat("one"));
+    await t.a.choose("deep");
+    expect(t.chats.get("one")?.permission).toBe("full");
+    t.show(t.chat("two"));
+    t.show(t.chats.get("one"));
+    expect(t.s.mode).toBe("full");
+    await t.a.choose(undefined);
+    expect([t.s.mode, t.s.interactionMode, t.chats.get("one")?.permission]).toEqual(["ask", "act", undefined]);
+  });
+
+  it("never changes how much an opened chat asks: what was picked there stands, looser or stricter than the setup", async () => {
+    const t = setup([{ ...DEEP, mode: "read" }]);
+    await t.a.load();
+    t.show(t.chat("one", { setup: { ...DEEP, mode: "read" }, permission: "full" }));
+    expect(t.s.mode).toBe("full");
     expect(t.s.model).toBe("p::big");
+    // Leaving it for a chat that only looks leaves that chat as strict as it was.
+    t.show(t.chat("look", { permission: "read" }));
+    expect([t.s.setup, t.s.mode]).toEqual([undefined, "read"]);
+  });
+
+  it("makes its chats ask more when the setup was changed to, and never less", async () => {
+    const t = setup([{ ...DEEP, mode: "read" }]);
+    await t.a.load();
+    t.show(t.chat("one", { setup: DEEP, permission: "full" }));
+    expect(t.s.mode).toBe("read");
+    const u = setup([DEEP]);
+    await u.a.load();
+    u.show(u.chat("one", { setup: { ...DEEP, mode: "ask" } }));
+    expect(u.s.mode).toBe("ask");
   });
 
   it("leaves a choice the person made since alone when it is taken off", async () => {
@@ -106,8 +139,8 @@ describe("using a setup", () => {
     await t.a.load();
     t.show(undefined);
     await t.a.choose("deep");
-    // Its first run saved it on the chat (loop.ts); the chat then opens.
-    t.show(t.chat("made", { setup: DEEP }));
+    // Its first run saved it on the chat, with how it works and asks (loop.ts); the chat then opens.
+    t.show(t.chat("made", { setup: DEEP, interactionMode: "plan", permission: "full" }));
     expect(choices(t.s)).toEqual(["p::big", "max", "hard", "full", true]);
   });
 

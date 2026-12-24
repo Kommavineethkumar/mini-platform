@@ -259,13 +259,15 @@ export function todoSummary(p: TodoProgress): string {
  * The checklist. `plan` (How the plan went, labs; ui/planActualModel.ts) adds what each item took, marks the items added
  * along the way and puts one line under the list; one row of `plan.rows` per item, in order.
  */
-export function TodoList({ items, expanded, plan }: { items: TodoItem[]; expanded?: boolean; plan?: PlanActual | null }) {
-  const [open, setOpen] = useState(true);
+/** `folded`: starts as its one line (Chat and Vibe, core/chat-mode.ts); the person's own click wins from then on. */
+export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[]; expanded?: boolean; folded?: boolean; plan?: PlanActual | null }) {
+  const [chosen, setChosen] = useState<boolean | undefined>(undefined);
+  const open = chosen ?? !folded;
   if (!items.length) return null;
   const p = todoProgress(items);
   return (
     <section class={`todo${expanded ? " expanded" : ""}`} aria-label="Task checklist">
-      <button type="button" class="todo-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" class="todo-head" aria-expanded={open} onClick={() => setChosen(!open)}>
         <Icon name="check" size={12} />
         <b>Checklist</b>
         <span class="muted">{p.done} of {p.total} done</span>

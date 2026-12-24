@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-23: Chat, Work and Vibe (see `docs/design/chat-modes-and-calls.md`)
+
+The owner asked for the existing chat features to be refined, made to work better and made simpler to use, with the design left to the builder. The calls below are the builder's, taken under that.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D94 | Chat, Work and Vibe are presets | The three modes set the two settings a chat already has, together: Chat is Act with Look only, Work is Act with Ask first (the default, as before), Vibe is Act with Make changes in Mini. The mode on screen is read back from those two (`apps/agent/src/core/chat-mode.ts`); there is no third setting. Plan, Review and the settings on their own stay in the same menu under "More ways to work". How much a chat asks is now kept with the chat (`Conversation.permission`), as Act, Plan or Review already was, and a new chat starts in the person's defaults. | Nobody's chat changes what it may do by itself, and nothing new is allowed: Vibe is a choice people already had, by name. Vibe picked in one chat no longer carries into the next one. A chat kept in Chat mode stays that strict when Voice, a schedule or the command line asks in it. Chat and Vibe start a turn's steps and the checklist folded to one live line; a step waiting on the person always shows. |
+
 ## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
 
 A code audit on 2026-12-16 found basics missing that people expect from the tools Mini replaces. The owner approved closing all of them ("all of them"), one lane per owner path.

@@ -1022,6 +1022,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
   if (!isSub && opts.interactionMode) conv.interactionMode = interaction;
+  // The person's Chat, Work or Vibe choice stays with the chat it was sent in; null: back to their default.
+  if (!isSub && opts.keepPermission) conv.permission = opts.keepPermission;
+  else if (!isSub && opts.keepPermission === null) delete conv.permission;
   const rawPlan = interaction === "act" && !isSub ? opts.activePlan ?? (conv.activePlan && (conv.activePlan.status === "approved" || conv.activePlan.status === "executing") ? conv.activePlan : undefined) : undefined;
   // A skill used as a runbook brings its own steps (core/skillSteps.ts). A plan the person approved is not pushed aside for them.
   const skillSteps = interaction === "act" && !isSub && !conv.bot && !input.resume && !input.contextReview && (!rawPlan || rawPlan.skill) ? skillPlan(input.attachments, startedAt, newId) : undefined;
