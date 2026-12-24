@@ -106,3 +106,29 @@ it("marks the column of finished work, whatever its place, so its dot is green",
   await mount([task("a", "todo")]);
   expect([...root.querySelectorAll(".col")].map((c) => c.classList.contains("completed"))).toEqual([false, true]);
 });
+
+it("puts the empty box for a new task away once the board turns view only, and keeps one with words in it", async () => {
+  let write = true;
+  const boxOf = () => root.querySelector<HTMLInputElement>('input[aria-label="New task in Doing"]');
+  const open = () => act(async () => root.querySelector<HTMLButtonElement>('.col-add[aria-label="Add a task to Doing"]')?.click());
+  const back = async (to: boolean) => {
+    write = to;
+    await act(async () => root.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click());
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Refresh board"))?.click());
+  };
+  await mount([task("a", "todo")]);
+  const first = request.getMockImplementation();
+  request.mockImplementation(async (...a: unknown[]) => ({ ...(await first?.(...a) as object), can: { write } }));
+  await open();
+  expect(boxOf()).not.toBeNull();
+  await back(false);
+  await vi.waitFor(() => expect(root.querySelector(".col-add")).toBeNull());
+  expect(boxOf()).toBeNull();
+  await back(true);
+  await vi.waitFor(() => expect(root.querySelector(".col-add")).not.toBeNull());
+  await open();
+  await act(async () => { const i = boxOf(); if (i) { i.value = "Call the printer"; i.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await back(false);
+  await vi.waitFor(() => expect(root.querySelector(".col-add")).toBeNull());
+  expect(boxOf()?.value).toBe("Call the printer");
+});

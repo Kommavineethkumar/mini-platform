@@ -117,7 +117,7 @@ import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "
 import { BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
 import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
-import { anonCard, anonPlaceholder, isAnonCard, NAMES_ID, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
+import { anonCard, anonPlaceholder, canTurnNamesOff, isAnonCard, NAMES_ID, NAMES_NEEDS_PORTAL, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
 import { AddMask, CardWriter, NamesPill, useMineAnon, useNamesLab } from "./NamesMask";
 import { GameStage, useGamesLab } from "./GameStage";
 import { gameOf } from "./games";
@@ -5544,7 +5544,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       decideOn && !rs.readOnly && board.cards >= 2 && { key: "decide", rank: 2, row: <MenuItem icon="columns" onClick={menuDo(() => setDecideAsk((n) => n + 1))}>Weigh up a choice</MenuItem> },
       canRun && warmLabOn && !warmLive && { key: "warm", rank: 2, row: <MenuItem icon="zap" onClick={showMenuView("warmup")}><span ref={menuOpeners.warmup}>Warm up</span></MenuItem> },
       canRun && gamesOn && { key: "game", rank: 2, row: <MenuItem icon="zap" onClick={menuDo(() => setGameSheet(true))}>Play a game</MenuItem> },
-      canRun && (namesLabOn || namesOff) && { key: "names", rank: namesOff ? 1 : 3, row: <MenuItem icon={namesOff ? "user" : "eyeoff"} onClick={menuDo(() => setNames(!namesOff))}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem> },
+      canRun && (namesLabOn || namesOff) && { key: "names", rank: namesOff ? 1 : 3, row: <MenuItem icon={namesOff ? "user" : "eyeoff"} disabled={!namesOff && !canTurnNamesOff(room)} sub={!namesOff && !canTurnNamesOff(room) ? NAMES_NEEDS_PORTAL : undefined} onClick={menuDo(() => setNames(!namesOff))}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem> },
       calm.canCalm && !!live && { key: "calm", rank: 2, row: <MenuItem icon="shield" onClick={menuDo(() => setCalmOpen(true))}>Keep the room calm</MenuItem> },
       canRun && overDaysOn && { key: "days", rank: 3, row: <MenuItem icon="sunmoon" onClick={menuDo(() => { setTimeout(openOverDays, 0); })}>Run over days</MenuItem> },
       canRun && alongLabOn && { key: "along", rank: 3, row: <MenuItem icon="flag" onClick={menuDo(() => setAlongSetup(true))}>{alongRunning ? "Edit the build-along" : "Run a build-along"}</MenuItem> },
@@ -5615,7 +5615,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <HeardChip live={live} session={opening.session} entries={rs.entries} peers={peers} me={me} wave={playOn}
             onRound={canRun && roundLabOn && !roundLive ? () => startRound(ROUND_MINUTES[0]) : undefined} />
         )}
-        {room && namesOff && <NamesPill canRun={canRun} people={hereIds.length} onTurnOn={() => setNames(false)} />}
+        {room && namesOff && <NamesPill canRun={canRun} full={canTurnNamesOff(room)} people={hereIds.length} onTurnOn={() => setNames(false)} />}
         {room && activityOn && <ActivityLine activity={activity} hues={hues} onShowCard={showCard} hasCard={hasCard} />}
         {room && kudosOn && <KudosLayer room={room} entries={rs.entries} me={me} peers={peers} session={opening.session} title={opening.title} readonly={rs.readOnly} opener={kudosOpen} />}
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} faces={faces} info={faces ? faceInfo : undefined} />)}
