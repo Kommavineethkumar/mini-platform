@@ -216,7 +216,7 @@ export function stepsRecipe(run: Run, actions: readonly Listed[], tz: number): K
 
   const order = [...keep].sort((a, b) => a - b), inputs: KeptInput[] = [], wrote: number[] = [];
   const steps = order.map((i, n) => {
-    const props = isObj(nth(i).info.input) && isObj(nth(i).info.input.properties) ? nth(i).info.input.properties : {};
+    const schema = nth(i).info.input, props = isObj(schema) && isObj(schema.properties) ? schema.properties : {};
     const ask = (value: string, key: string): string | undefined => {
       const same = inputs.find((x) => x.default === value);
       if (same) return `{{${same.name}}}`;
