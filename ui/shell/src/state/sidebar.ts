@@ -7,7 +7,7 @@ import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
 import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
-import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWindow, layout, peerWindows, readSetting, sessions } from "./store";
+import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWindow, layout, peerWindows, readSetting, sessions, sidebarFocused } from "./store";
 import { isLayout, keyOf, needsPerson, pinnedRow, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
@@ -402,9 +402,29 @@ function readLenses(): Record<string, Lens> {
 }
 /** The lens (Day, Stacks, Tabs) the person picked for each app. An app without a choice follows `defaultLens`. */
 export const lensByApp = signal<Record<string, Lens>>(readLenses());
+/** How long an app that comes to the front may still change the view its entries suggest: it has just opened and is filling its list. */
+export const LENS_SETTLE_MS = 2000;
+/** The app in front, since when, and the view Mini chose for it. */
+let stay: { front: string; since: number; lens?: Lens } | null = null;
+/** The stay of the app in front. An app that comes to the front, also for the second time, starts a new one. */
+function stayNow() {
+  const front = `${activeWorkspaceId.value}/${sidebarFocused.value?.appId ?? ""}`;
+  if (stay?.front !== front) stay = { front, since: Date.now() };
+  return stay;
+}
+/**
+ * What an app's entries suggest. For the app in front it is chosen once and then kept until another app comes to the front: a row
+ * that arrives by itself (a routine that ran) must not turn the whole list into another one under the person's eyes.
+ */
+function autoLens(appId: string | null | undefined): Lens {
+  const lens = defaultLens(appId, sidebarLayoutEntries.value), at = stayNow();
+  if (!appId || !sidebarLoaded.value || appId !== sidebarFocused.value?.appId) return lens;
+  if (!at.lens || Date.now() - at.since < LENS_SETTLE_MS) at.lens = lens;
+  return at.lens;
+}
 /** The lens for an app: the person's choice, else what its entries suggest. Reads signals, so a component using it follows both. */
 export function lensFor(appId: string | null | undefined): Lens {
-  return lensByApp.value[lensKey(appId)] ?? (appId && horizontalTabApps.value.has(appId) ? "day" : defaultLens(appId, sidebarLayoutEntries.value));
+  return lensByApp.value[lensKey(appId)] ?? (appId && horizontalTabApps.value.has(appId) ? "day" : autoLens(appId));
 }
 /** True while the lens is the app's own default ("auto"): the person has not picked one for it. */
 export const lensIsAuto = (appId: string | null | undefined) => lensByApp.value[lensKey(appId)] === undefined;
@@ -596,6 +616,8 @@ export function wireSidebar() {
     if (!takeSeed(workspace)) soon();
   });
   void readDefault();
+  // An app that came to the front while the sidebar was hidden ends the stay of the one before it all the same (`lensFor`).
+  effect(() => { stayNow(); });
   // The coarse clock may still predate a tab that just closed. Catch up when that
   // row arrives so Earlier can offer Reopen now. Never advance to an app's future time.
   effect(() => {

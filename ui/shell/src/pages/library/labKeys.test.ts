@@ -50,6 +50,16 @@ describe("lab switches in an app's Library settings form", () => {
       else expect(isAppLabKey(AGENT_APP, l.switch.key), l.id).toBe(false);
     }
   });
+  it("says a lab comes on only when its app's manifest does, so Settings › Labs never lists one as the person's own choice", () => {
+    const wrong = LABS.flatMap((l) => {
+      if (l.switch.kind !== "app") return [];
+      const { app, key } = l.switch, file = join(__dirname, "../../../../../apps", app.slice(app.lastIndexOf(".") + 1), "manifest.json");
+      if (!existsSync(file)) return [];
+      const m = JSON.parse(readFileSync(file, "utf8")) as { settings?: { key: string; default?: unknown }[] };
+      return (m.settings?.find((d) => d.key === key)?.default === true) === (l.defaultOn === true) ? [] : [l.id];
+    });
+    expect(wrong).toEqual([]);
+  });
   it("hides each lab key the bundled apps' manifests declare, so a lab is listed once (in Settings › Labs)", () => {
     const appsDir = join(__dirname, "../../../../../apps");
     if (!existsSync(appsDir)) return;

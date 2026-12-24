@@ -360,7 +360,7 @@ export function Labs(props: PageProps) {
   );
   // A set shows under the find field when its name is typed, over the switches that match.
   const setsFound = LAB_SETS.filter((s) => findsSet(s, q));
-  const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once.">{list.map(labSet)}</SettingGroup>;
+  const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once. Press a name to see them.">{list.map(labSet)}</SettingGroup>;
 
   const finding = !!q.trim() || !!onlyOn || onlyNew;
   const found = finding ? findLabs([...parts, ...appGroups], q, (l) => (!onlyOn || onlyOn.has(l.id) || isOn(l)) && (!onlyNew || fresh.has(l.id))) : [];

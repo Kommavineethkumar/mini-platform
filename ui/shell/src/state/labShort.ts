@@ -62,7 +62,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   ports: "Choose which side of a shape a line connects to.",
   loops: "Lines that go back to an earlier step are dashed, so the main path is clear.",
   tallies: "Each frame's name shows how many things are in it.",
-  gaps: "Shapes you move line up with equal spaces between them.",
   sprout: "Press + beside a shape to add the next one, already connected.",
   turn: "Drag near a corner to turn a shape.",
   borrow: "Copy another shape's colours and lines onto your selection.",

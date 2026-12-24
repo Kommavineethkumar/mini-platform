@@ -59,9 +59,14 @@
 .lab-group[open] > summary::after { content: ""; position: absolute; inset: 0; z-index: -1; /* style-ok: under the name, inside the summary only */ background: var(--c-group-c, var(--raised)); }
 :root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
 :root[data-material="liquid"] .lab-group[open] > summary::after { content: none; }
-.lab-set-t { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.lab-set-h { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); }
+/* A set's name opens its switches: the page's own small chevron, as on a fold. */
+.lab-set-t { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: inherit; font: inherit; text-align: start; cursor: default; }
+.lab-set-t::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.lab-set-t[aria-expanded="true"]::before { transform: rotate(45deg); }
+.lab-set-t:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .lab-set-t > svg { flex: none; color: var(--muted); }
-.lab-set-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); }
+.lab-set-off { padding: var(--sp-2) 0; border-top: 1px solid var(--hair); }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }

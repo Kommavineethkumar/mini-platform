@@ -1160,7 +1160,7 @@ While you move a shape, a quiet line on each side shows how far it is from the n
 - Only shapes level with the one you move count: those that overlap it across the row or column, and are near it on the screen.
 - A neighbour's edge or centre that is nearer still wins, and holding the keys that turn snapping off or to the grid turns this off too.
 - It works when the shapes you move are in one frame, or all on the board itself.
-- To turn it off, use `Distances while moving` in the Canvas's own settings, or `Even gaps` in Settings › Labs.
+- To turn it off, use `Distances while moving` in the Canvas's own settings.
 
 ## Sprout
 

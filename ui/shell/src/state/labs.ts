@@ -57,7 +57,6 @@ export type LabId =
   | "ports"
   | "loops"
   | "tallies"
-  | "gaps"
   | "sprout"
   | "turn"
   | "borrow"
@@ -988,13 +987,6 @@ export const LABS: readonly Lab[] = [
     sentence: "Each frame's name shows how many things it holds, with a thin bar of their colours, so a column of done and doing notes reads as progress at a glance.",
     where: "Canvas, frames",
     switch: { kind: "app", app: CANVAS_APP, key: "labsTallies" },
-  },
-  {
-    id: "gaps",
-    name: "Even gaps",
-    sentence: "While you move a shape, see how far it is from the nearest ones. In a row or a column it settles where the spaces are equal, and marks them. On unless you turn it off.",
-    where: "Canvas, moving shapes",
-    switch: { kind: "app", app: CANVAS_APP, key: "labsGaps" },
   },
   {
     id: "sprout",

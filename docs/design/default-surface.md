@@ -48,6 +48,8 @@ by default, so a person who had turned it off stays off.
 * Practice run (`labsPractice`) is **Preview** in Recipes: a second button beside Run, only for a recipe that changes something.
 * Tidy a folder (`labsTidy`) is **Tidy this folder…** in Files: one row behind the folder menu's "More…". The line that offered it under
   a full folder went, and a tidy can be put back for 30 days from the same sheet.
+* Even gaps (`labsGaps`) is **Distances while moving** in Canvas: the space to the nearest shapes, only while a shape is moved.
+  It was on from the start and never one of the ten, so Settings › Labs listed it as if the person had turned it on.
 
 ## Adding to the list
 
