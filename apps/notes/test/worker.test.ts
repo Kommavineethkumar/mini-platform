@@ -9,7 +9,7 @@ describe("manifest and worker agree", () => {
     expect(Object.keys(worker).sort()).toEqual(declared);
   });
   it("declares its capabilities and the right side effects", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["shell.views", "storage.kv", "storage.docs", "shell.sidebar", "actions.invoke"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["shell.views", "model", "storage.kv", "storage.docs", "shell.sidebar", "actions.invoke"]);
     // Other apps' actions: the three `kept.items` reads (developer/kept-items.md), and, by exact id, running a recipe or
     // notebook note in its engine app, which only the view's Run and Stop buttons call (runs.worker.test.ts), adding a note's to-dos to Board (boardSend.test.ts), publishing a note as a page (orgPage.test.ts),
     // and keeping and reading a note's pictures with Files (pictures.ui.test.tsx).
@@ -28,6 +28,8 @@ describe("notes worker actions", () => {
     const a = await worker["notes.create.v1"]({ text: "Groceries\nmilk and eggs" }, ctx);
     const b = await worker["notes.create.v1"]({ text: "Trip plan\nflights", pinned: true }, ctx);
     expect(a.id).toMatch(/^n_/);
+    // A note made by another app's send can be opened from the notice (manifest `intents[].result`, CONTRACT § 3.8): the id is where it says.
+    expect(manifest.intents.find((i) => i.intent === "create.note")).toMatchObject({ result: { view: "main", params: { noteId: "$.id" } } });
     expect(a.note).toMatchObject({ title: "Groceries", pinned: false });
     expect([...store.keys()].sort()).toEqual([`note:${a.id}`, `note:${b.id}`].sort());
 

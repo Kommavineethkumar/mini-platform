@@ -5,11 +5,17 @@ import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
 import { api, explain } from "../api";
 import { WORKSPACE } from "../policy";
-import { addedWords, addFiles, leaf, MAX_ADD_FILES, notAddedWords, type Added, type Incoming } from "./addFiles";
+import { addedWords, addFiles, leaf, MAX_ADD_FILES, notAddedWords, type Added, type AddSteps, type Incoming } from "./addFiles";
 import "./add.css";
 
 /** Without a new `dragover` for this long the files are no longer over Files (they are repeated a few times a second). */
 const DRAG_GONE_MS = 700;
+
+export const addSteps: AddSteps = {
+  names: async (to) => (await api.list(to, true)).entries.map((entry) => entry.name),
+  create: async (path, content) => { await mini.cap("host.fs", "create", { path: `${WORKSPACE}/${path}`, content, encoding: "base64" }); },
+  words: explain,
+};
 
 export interface AddHost {
   folder: string;
@@ -38,11 +44,7 @@ export function useAddFiles(host: AddHost): { choose: () => void; /** The hidden
     if (files.length > MAX_ADD_FILES) { host.failed(`That is ${files.length} files. Files can add ${MAX_ADD_FILES} at a time.`); return; }
     void host.run(async (current) => {
       try {
-        const result = await addFiles(files, folder, {
-          names: async (to) => (await api.list(to, true)).entries.map((entry) => entry.name),
-          create: async (path, content) => { await mini.cap("host.fs", "create", { path: `${WORKSPACE}/${path}`, content, encoding: "base64" }); },
-          words: explain,
-        }, current, (done) => { if (files.length > 1 && current()) setProgress(`Adding ${Math.min(done + 1, files.length)} of ${files.length}…`); });
+        const result = await addFiles(files, folder, addSteps, current, (done) => { if (files.length > 1 && current()) setProgress(`Adding ${Math.min(done + 1, files.length)} of ${files.length}…`); });
         if (!current()) return;
         if (result.added.length) host.added(result.added, addedWords(result.added));
         if (result.failed.length) host.failed(notAddedWords(result.failed));

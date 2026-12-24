@@ -1,6 +1,7 @@
 // The two halves of the glance relay that run in the main shell and need no signals: sending the model out without flooding the
 // desktop, and doing what a presenter (menu bar popover, notch island) said the person pressed. glanceBoot.ts connects them to state.
-import { glanceAllows, parseGlanceAct, type GlanceKeep, type GlanceModel, type GlanceSwitch, type GlanceTarget, type GlanceWidgetButton } from "./glanceModel";
+import type { MicSaid } from "./micElsewhere";
+import { glanceAllows, parseGlanceAct, type GlanceAct, type GlanceKeep, type GlanceModel, type GlanceSwitch, type GlanceTarget, type GlanceWidgetButton } from "./glanceModel";
 import type { GlanceAskTo } from "./glanceChat";
 import type { GlanceFile } from "./glanceFiles";
 import { refusalWords } from "./refusalWords";
@@ -11,7 +12,8 @@ export const GLANCE_PUBLISH_MS = 100;
 const GONE = "No longer available";
 
 export interface GlancePublisher {
-  offer(model: GlanceModel): void;
+  /** `now`: do not wait for more changes. A window in the background looks at its clock once a second, too late for a talk. */
+  offer(model: GlanceModel, now?: boolean): void;
   /** Send the latest model again (a presenter window was just created). */
   resend(): void;
   /** Send what was offered last without waiting, so the answer to a press never reaches the presenter before what the press changed. */
@@ -33,7 +35,10 @@ export function createGlancePublisher(post: (model: GlanceModel) => void, delayM
     post(m);
   };
   return {
-    offer(model) { next = model; timer ??= setTimeout(flush, delayMs); },
+    offer(model, now) {
+      next = model;
+      if (now) { if (timer) clearTimeout(timer); flush(); } else timer ??= setTimeout(flush, delayMs);
+    },
     resend() { if (last) post(last); },
     flush() { if (timer) { clearTimeout(timer); flush(); } },
     stop() { if (timer) clearTimeout(timer); timer = null; next = null; },
@@ -82,6 +87,9 @@ export interface GlanceEnv {
   /** Hands words to the run that is going. Rejects when it did not take them. */
   steer?(text: string): Promise<void>;
   clearMade?(): void;
+  /** Talking in the menu bar window (state/glanceTalk.ts). Rejects when Voice is not there to listen. */
+  talk?(act: Extract<GlanceAct, { kind: "talk" }>): Promise<void>;
+  mic?(id: string, said: MicSaid): void;
   /** Rejects with words the person can read when the chat has to stay in the Agent. */
   resume?(key: string): Promise<void>;
   /** Stop a run listed under Working now, with its own row's Stop. False when the run has gone. */
@@ -98,7 +106,7 @@ export interface GlanceResult { ok: boolean; message?: string }
 export async function performGlanceAct(model: GlanceModel, raw: unknown, env: GlanceEnv, from?: string): Promise<GlanceResult> {
   const act = parseGlanceAct(raw);
   if (!act || !glanceAllows(model, act)) return { ok: false, message: GONE };
-  if ((act.kind === "widget" || act.kind === "ask" || act.kind === "steer" || act.kind === "switch" || act.kind === "resume" || act.kind === "keep") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
+  if ((act.kind === "widget" || act.kind === "ask" || act.kind === "steer" || act.kind === "switch" || act.kind === "resume" || act.kind === "keep" || act.kind === "talk" || act.kind === "mic") && glanceSurface(from) !== "menubar") return { ok: false, message: GONE };
   try {
     switch (act.kind) {
       case "decide": await env.decide(act.id, act.decision, glanceSurface(from)); break;
@@ -110,6 +118,8 @@ export async function performGlanceAct(model: GlanceModel, raw: unknown, env: Gl
       case "chat": env.chat?.(act.op); break;
       case "steer": await env.steer?.(act.text); break;
       case "made": env.clearMade?.(); break;
+      case "talk": await env.talk?.(act); break;
+      case "mic": env.mic?.(act.id, act.said); break;
       case "resume": await env.resume?.(act.key); break;
       case "switch": env.setSwitch?.(act.name, act.on, act.until); break;
       case "keep": env.keep?.(act.keep); break;
