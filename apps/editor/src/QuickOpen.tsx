@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Kbd, formatShortcut } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, formatShortcut, useFocusScope } from "@mini/kit";
+import { useGiveBack } from "./keyboard";
 import { rankFiles } from "./fuzzy";
 import { basename, dirname } from "./paths";
 
@@ -34,6 +35,10 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
   const composing = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
+  // Tab stays in the panel (it used to walk on into the page behind it, where Escape no longer closed the panel).
+  const root = useRef<HTMLDivElement>(null);
+  useFocusScope(root, { trap: true, autofocus: false, restore: false });
+  useGiveBack(root);
   useEffect(() => { input.current?.focus(); }, []);
   const results = useMemo(() => {
     // While held, only the open tabs: the folder's index is stale and is not read again until the folder is put back.
@@ -66,7 +71,7 @@ export function QuickOpen({ files, open, truncated, loading, error, onRetry, hel
   return (
     <>
       <div class="qo-scrim" onClick={dismiss} />
-      <div class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
+      <div ref={root} class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
         <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="Go to file by name" value={q} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(e) => { composing.current = false; changeQuery(e.currentTarget.value); }} onInput={(e) => changeQuery(e.currentTarget.value)} /></div>
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "quick-open" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
         <div ref={list} class="qo-list" id={listId} role="listbox">

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { Button, EmptyPanel, Icon, Kbd, Spinner } from "@mini/kit";
+import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope } from "@mini/kit";
+import { useGiveBack } from "./keyboard";
 import { basename, dirname } from "./paths";
 import { MIN_QUERY, flatten, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
 
@@ -46,6 +47,10 @@ export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPic
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
+  // Tab goes round the field, Match case and Retry, never on into the page behind the panel.
+  const root = useRef<HTMLDivElement>(null);
+  useFocusScope(root, { trap: true, autofocus: false, restore: false });
+  useGiveBack(root);
   const retired = useRef(false);
   const seq = useRef(0);
   const renderedSeq = seq.current;
@@ -122,7 +127,7 @@ export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPic
   return (
     <>
       <div class="qo-scrim" onClick={dismiss} />
-      <div class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
+      <div ref={root} class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
         <div class="qo-in">
           {busy ? <Spinner /> : <Icon name="search" size={14} />}
           <input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Find in files" placeholder="Find text in the workspace folder" value={composition ?? q} spellcheck={false} autocomplete="off"

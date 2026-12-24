@@ -2,6 +2,7 @@ import { FsEntry } from "@mini/sdk";
 import { Button, Icon, Spinner } from "@mini/kit";
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
+import { useEffect, useState } from "preact/hooks";
 import { dirname, join } from "./paths";
 
 export interface DirState { entries?: FsEntry[]; loading?: boolean; error?: string }
@@ -18,7 +19,17 @@ interface Props {
   onSelectDir(path: string): void;
 }
 
-function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
+/** Whether the row of `path` is drawn: every folder above it is open and read. */
+function drawn(path: string, p: Props): boolean {
+  for (let at = path; ; at = dirname(at)) {
+    const dir = dirname(at);
+    if (!p.dirs[dir]?.entries?.some((e) => join(dir, e.name) === at)) return false;
+    if (!dir) return true;
+    if (!p.expanded.has(dir)) return false;
+  }
+}
+
+function Level({ dir, depth, p }: { dir: string; depth: number; p: Props & { stop?: string } }) {
   const st = p.dirs[dir];
   if (!st) return null;
   if (!st.entries && !st.error) return <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}><Spinner /></div>;
@@ -34,7 +45,7 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
         const open = isDir && p.expanded.has(path);
         return (
           <div key={path}>
-            <button type="button" class="trow" role="treeitem" data-path={path} aria-expanded={isDir ? open : undefined} aria-current={path === p.active || (isDir && path === p.selectedDir && !p.active) ? "true" : undefined}
+            <button type="button" class="trow" role="treeitem" data-path={path} tabIndex={path === p.stop ? 0 : -1} aria-expanded={isDir ? open : undefined} aria-current={path === p.active || (isDir && path === p.selectedDir && !p.active) ? "true" : undefined}
               style={{ paddingLeft: 8 + depth * 14 }} onClick={() => (isDir ? (p.onToggle(path), p.onSelectDir(path)) : p.onOpen(path))} title={path}>
               <span class="chev">{isDir && <Icon name={open ? "down" : "right"} size={10} />}</span>
               <Icon name={isDir ? "folder" : "file"} size={14} />
@@ -82,5 +93,12 @@ function moveTreeFocus(e: JSX.TargetedKeyboardEvent<HTMLDivElement>, toggle: Pro
 }
 
 export const Tree = memo(function Tree(p: Props) {
-  return <div class="tree" role="tree" aria-label="Files" onKeyDown={e => moveTreeFocus(e, p.onToggle)} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
+  // The tree is one Tab stop however many files it lists: the row last focused, else the open file's, else the first.
+  const [at, setAt] = useState<string | null>(null);
+  useEffect(() => { setAt(null); }, [p.active]);
+  const first = p.dirs[""]?.entries?.[0]?.name;
+  const stop = [at, p.active].find((path) => path !== null && drawn(path, p)) ?? first;
+  p = { ...p, stop } as Props;
+  return <div class="tree" role="tree" aria-label="Files" onKeyDown={e => moveTreeFocus(e, p.onToggle)}
+    onFocusIn={e => { const path = (e.target as HTMLElement).dataset.path; if (path) setAt(path); }} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
 });
