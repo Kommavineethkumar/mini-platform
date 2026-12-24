@@ -201,7 +201,7 @@ import { downloadStatus, inProgress } from "../core/downloads";
 import { followDownloads } from "../downloadActivity";
 import { DownloadLanding } from "./Landing";
 import { mayTranslate, translateOn, translateTab } from "../translateLab";
-import { watchDarkPages } from "../darkPagesLab";
+import { miniIsDark, watchDarkPages } from "../darkPagesLab";
 import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
@@ -461,7 +461,10 @@ export function Main() {
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [agentStorageOpen, setAgentStorageOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; composing?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
-  const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
+  // Until the person picks a look for the reader, it follows Mini: no white page in a dark window.
+  const [chosenPrefs, setPrefsState] = useState<ReaderPrefs | null>(null);
+  const readerTheme = miniIsDark.value ? "dark" : "light";
+  const prefs = useMemo<ReaderPrefs>(() => chosenPrefs ?? { ...DEFAULT_READER, theme: readerTheme }, [chosenPrefs, readerTheme]);
   const readerPrefsEdited = useRef(false);
   const setPrefs = (p: ReaderPrefs) => {
     readerPrefsEdited.current = true;

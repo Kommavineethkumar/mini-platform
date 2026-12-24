@@ -7,6 +7,7 @@ import { activeTab, boot, dispatch, settings } from "../state";
 import { fetchArticle, findIn, onFrameLoad, pages } from "../pages";
 import { KV } from "../core/types";
 import { readerLeave } from "../readerLeave";
+import { miniIsDark } from "../darkPagesLab";
 import type { ReaderPrefs } from "./Reader";
 
 // Draw the in-pane More menu's share item while keeping the fixture's storage-only Mini bridge.
@@ -567,4 +568,30 @@ it("steps aside when the page behind it is opened at a passage, and only for tha
   expect(root.textContent).toContain("Article to step aside");
   await act(async () => { readerLeave.value = { tabId }; });
   expect(root.textContent).not.toContain("Article to step aside");
+});
+
+it("the reader opens dark in a dark Mini until a look is picked, and then keeps that look", async () => {
+  // An earlier test's saved look would be the person's own choice here.
+  await act(async () => { render(null, root); });
+  await mini.kv.delete(KV.readerPrefs);
+  await act(async () => { render(h(Main, {}), root); });
+  miniIsDark.value = true;
+  try {
+    vi.mocked(fetchArticle).mockResolvedValueOnce(result("An article at night"));
+    await startReader();
+    await articleVisible("An article at night");
+    const has = (theme: string) => root.querySelector("article.reader")?.classList.contains(theme);
+    expect(has("dark")).toBe(true);
+    await act(async () => { miniIsDark.value = false; });
+    expect(has("light")).toBe(true);
+    await act(async () => { miniIsDark.value = true; });
+    await click("Reader appearance");
+    const light = () => document.querySelector<HTMLButtonElement>('button[aria-label="Light"]');
+    await vi.waitFor(() => expect(light()).not.toBeNull());
+    await act(async () => { light()?.click(); });
+    expect(has("light")).toBe(true);
+    await act(async () => { miniIsDark.value = false; });
+    await act(async () => { miniIsDark.value = true; });
+    expect(has("light")).toBe(true);
+  } finally { miniIsDark.value = false; await mini.kv.delete(KV.readerPrefs); }
 });
