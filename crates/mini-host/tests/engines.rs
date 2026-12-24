@@ -1170,6 +1170,15 @@ async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
     let hit=t.wv(&tok,"hitTest",json!({"id":id,"x":10,"y":10})).await;
     assert_eq!(hit.body["isEditable"],true,"{}",hit.body);
     assert_eq!(t.wv(&other,"hitTest",json!({"id":id,"x":10,"y":10})).await.status,403);
+    // A right-click: the answer says when the page took it for a menu of its own, and only for the click just made.
+    let right=|x:i32,y:i32| json!({"id":id,"events":[{"type":"mouse","action":"down","x":x,"y":y,"button":"right","clickCount":1},{"type":"mouse","action":"up","x":x,"y":y,"button":"right","clickCount":1}]});
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"document.querySelector('a').addEventListener('contextmenu',(e)=>e.preventDefault());true"})).await.status,200);
+    for (y,taken) in [(68,json!(true)),(150,Value::Null),(68,json!(true))] {
+        assert_eq!(t.wv(&tok,"input",right(8,y)).await.status,200);
+        let hit=t.wv(&tok,"hitTest",json!({"id":id,"x":8,"y":y,"menu":true})).await;
+        assert_eq!(hit.body["menuTaken"],taken,"{}",hit.body);
+        assert_eq!(hit.body["linkUrl"].is_string(),y==68,"{}",hit.body);
+    }
     let boundary=t.wv(&tok,"forward",json!({"id":id})).await;
     assert_eq!(boundary.body["navigated"],false);
     assert_eq!(boundary.body["canGoForward"],false);

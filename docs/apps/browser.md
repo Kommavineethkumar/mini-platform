@@ -116,13 +116,13 @@ Mini reads the page as a visitor, also with it closed. A price, a date or openin
 
 ## Put a page's dates, bookings and bills where they belong
 
-These rows are in the group `Save from this page`. Each opens the app's own form, filled in, and nothing is kept before you press its button.
+Choose `Save from this page`, `Add from this page…`. With one thing on the page, the form of its app opens at once, filled in. With several, pick from a short list. Nothing is kept before you press the button in that form.
 
-- **`Add dates from this page…`:** for a school calendar or a match list. Tick the ones you want in Schedule.
-- **`Add a booking to Trips…`:** for a flight, train or hotel confirmation. Trips suggests the trip on those days or a new one, and says when it has the booking already. With `Watch this page on` ticked, it also tells you when a time, gate or status changes.
-- **`Add from this page…`:** for a subscription or a bill, and for events, people and recipes. Turn it on in Settings, `Labs`, `Add from a page`. With several plans on the page, you pick yours.
+- **Dates**, on a school calendar or a match list. Tick the ones you want in Schedule.
+- **A booking**, on a flight, train or hotel confirmation. Trips suggests the trip on those days or a new one, and says when it has the booking already. With `Watch this page on` ticked, it also tells you when a time, gate or status changes.
+- **A subscription or a bill, and events, people and recipes.** Turn these on in Settings, `Labs`, `Add from a page`. With several plans on the page, you pick yours.
 
-A row shows only when you have the app it is for.
+Mini looks only for what you have the app for, and in a private tab it hands nothing on. This row was `Add dates from this page…` and `Add a booking to Trips…` before, and the search bar still finds it by those names.
 
 ## Keep a page's table up to date
 
