@@ -2,7 +2,7 @@
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Skeleton, Tabs, Toggle, ago, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, runFailure } from "../core";
+import { type Mode, type Recipe, type RunRecord, KEY, appInfo, isHeartbeat, deviceTzOffset, deviceZone, formatWhen, midLine, runFailure } from "../core";
 import { eventPast, fillFor, needsEvent } from "../events";
 import { type ActionInfo, type DeletedRoutine, NOTES_APP, type RoutineRow, api, explain, openLibrary } from "./api";
 import { Detail } from "./Detail";
@@ -11,6 +11,7 @@ import { newDraftKey, openAnother, useDrafts } from "./drafts";
 import { Editor, type RecipeForm } from "./Editor";
 import { type ForThing, inputsWith, readForThing, starterFor } from "../forThing";
 import { PickRecipe } from "./PickRecipe";
+import { ChooseRecipe } from "./ChooseRecipe";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Gallery } from "./Gallery";
@@ -50,6 +51,8 @@ type Panel =
   | { kind: "pick"; thing: ForThing }
   /** A recipe the team shares. */
   | { kind: "shared"; key: string }
+  /** "New routine": which recipe should run by itself. */
+  | { kind: "choose" }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
   | { kind: "edit"; id?: string; key: string; draft?: RecipeForm; idea?: IdeaNote; /** Made to run on this: it is filled in once the recipe is saved. */ thing?: ForThing }
   /** `start`: what a link filled in (../offer.ts); `at` tells one such link from the next. */
@@ -282,7 +285,9 @@ export function App() {
   const dryRoutine = dryRun?.target?.routine ?? null;
 
   const embedded = inShell();
-  const newButton = <Button kind="primary" icon="plus" onClick={newRecipe}>New</Button>;
+  // Under Routines, New makes a routine: first what runs, then when.
+  const newButton = tab === "routines" ? <Button kind="primary" icon="plus" onClick={() => setPanel({ kind: "choose" })}>New routine</Button>
+    : <Button kind="primary" icon="plus" onClick={newRecipe}>New</Button>;
   // The one overflow menu of the header: anything that is not the primary action lives here.
   const moreButton = <IconButton icon="more" label="More" haspopup="menu" expanded={headMenu !== null}
     onClick={(e) => {
@@ -381,6 +386,10 @@ export function App() {
           team={team} onShared={(key) => setPanel({ kind: "shared", key })}
           onEdit={() => editRecipe(panel.id)}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
+      )}
+      {panel.kind === "choose" && (
+        <ChooseRecipe recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
+          onPick={(r) => setPanel({ kind: "routine", recipeId: r.id })} onMessage={() => setPanel({ kind: "heartbeat" })} onMake={newRecipe} />
       )}
       {panel.kind === "pick" && (
         <PickRecipe thing={panel.thing} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} onClose={close}
@@ -554,7 +563,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                   <span class="t">{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
                     <span title={r.host?.describe ?? undefined}><Icon name="clock" size={11} />{startWords(r)}</span>
-                    {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone)}` : r.enabled ? (next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>}
+                    {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : r.enabled ? (next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>}
                     {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} /><span title={r.heartbeat?.chatTitle ? undefined : r.heartbeat?.conversationId}>{r.heartbeat?.chatTitle ?? "A chat"}</span>: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                       : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={11} />A recipe note in Notes</span>
                       : recipe ? recipe.title !== r.label && <span>{recipe.title}</span> : <span class="rc-err">Recipe deleted</span>}
@@ -602,7 +611,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                 <div class="rc-fail-acts">
                   {fix && fix.kind !== "edit" && <Button size="sm" icon={FIX_ICON[fix.kind]} onClick={doFix}>{fix.label}</Button>}
                   {!waits && <Button size="sm" icon="refresh" onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : "Run again"}</Button>}
-                  <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : fix?.kind === "edit" ? fix.label : "Edit inputs"}</Button>
+                  <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : fix?.kind === "edit" ? fix.label : recipe?.inputs.length ? "Edit inputs" : "Edit"}</Button>
                 </div>
               </section>
             )}
@@ -614,7 +623,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                   const line = <>
                     <span class="when">{formatWhen(h.at, tz, Date.now())}</span>
                     <StatusPill status={h.status} />
-                    <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.summary}{h.via === "schedule" ? "" : h.event ? ` · ${eventPast(h.event)}` : " · run by hand"}</span>
+                    <span class="sum">{h.note && h.note !== h.summary ? `${h.note}. ` : ""}{h.status === "error" ? h.summary.replace(/^Failed: /, "") : h.summary}{h.via === "schedule" ? "" : h.event ? ` · ${eventPast(h.event)}` : " · run by hand"}</span>
                   </>;
                   return runDetail && hasDetail(h) ? <RunRow key={h.id} run={h} history={r.history} tz={tz} start={h.id === shownRun} did={changedOf(h, actions) ? <RunDid run={h} actions={actions} onUndone={refresh} /> : undefined}>{line}</RunRow>
                     : <RunDidFold key={h.id} run={h} actions={actions} onUndone={refresh} start={h.id === shownRun}>{line}</RunDidFold>;
@@ -639,6 +648,7 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
   const routineLabel = (id?: string) => (id ? routines.find((r) => r.id === id)?.label : undefined);
   switch (panel.kind) {
     case "detail": return recipeTitle(panel.id) ?? "Recipe";
+    case "choose": return "New routine";
     case "pick": return `Run a recipe on ${panel.thing.title}`;
     case "edit": return panel.id ? recipeTitle(panel.id) ?? "Edit recipe" : "New recipe";
     case "routine": return routineLabel(panel.routineId) ?? recipeTitle(panel.recipeId) ?? "New routine";
