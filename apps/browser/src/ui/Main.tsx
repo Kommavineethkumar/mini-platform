@@ -164,6 +164,9 @@ const readerRewrite = (tab: Tab | null | undefined, reader: ReaderState | undefi
   settings.value.labsRewrite && tab && !tab.private && reader?.state === "ready" && !internalPage(tab.url)
     ? rewriteFor(tab.id, reader.article) : undefined;
 
+/** Said about one page, so it goes when that page does. */
+const NOT_ARTICLE = "This page doesn't look like an article, so there's nothing to simplify.";
+
 type FindView = "page" | "opening" | "reader" | "typeset" | "rewrite";
 function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, typeset?: boolean): FindView {
   if (!reader) return "page";
@@ -403,6 +406,7 @@ export function Main() {
   useLayoutEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
   const tab = activeTab.value;
+  useEffect(() => setNote((n) => (n === NOT_ARTICLE ? null : n)), [tab?.id, tab?.url]);
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
   const savedStart = startEntry && startEntry.profile === tab?.profile && startEntry.openedAt === tab?.openedAt ? startEntry : undefined;
   const startScopeAtRender = bookmarkReviewScope();
@@ -982,7 +986,7 @@ export function Main() {
       if (!isReadable(article)) {
         setReader(t.id, null);
         // A background result can settle its own Reader request, not the notice on the tab in front.
-        if (activeTab.peek()?.id === t.id) setNote("This page doesn't look like an article, so there's nothing to simplify.");
+        if (activeTab.peek()?.id === t.id) setNote(NOT_ARTICLE);
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
@@ -995,12 +999,12 @@ export function Main() {
 
   function openFind() {
     if (!web || !findIsCurrent()) return;
-    if (findView === "opening" || (findView === "typeset" && !readerFinder.peek())) {
+    if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
       return;
     }
-    if (findView === "reader" || findView === "rewrite") {
-      quietToast("Find in page isn’t available in this Reader view. Leave Reader mode to search the original page.");
+    if (findView === "rewrite") {
+      quietToast("Find doesn’t search a rewritten article. Go back to the original to use it.");
       return;
     }
     setFind((f) => ({ ...f, open: true }));
@@ -1011,6 +1015,7 @@ export function Main() {
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
   const findView = findViewOf(rd, rewriteFront, settings.value.labsTypeset);
+  const findInReader = findView === "reader" || findView === "typeset"; // both views bring their own finder
   const findTarget = useRef({ id: tab?.id, page: findPage, view: findView });
   const showFind = find.open && findTarget.current.page === findPage && findTarget.current.view === findView;
   function findIsCurrent() {
@@ -1027,14 +1032,14 @@ export function Main() {
   }
   async function runFind(text: string, backwards = false, fresh = false) {
     if (findComposing.current || !tab || !findIsCurrent()) return;
-    const local = findView === "typeset" ? readerFinder.peek() : null;
+    const local = findInReader ? readerFinder.peek() : null;
     if (findView !== "page" && !local) return;
     fresh = fresh || findTimer.current !== null;
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
     const seq = ++findSeq.current;
     try {
-      // Typeset Reader (Labs): with the typeset article in front, find searches the article and lands on its page.
+      // With the Reader in front, find searches the article shown, not the page behind it.
       const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
       if (seq !== findSeq.current || !findIsCurrent()) return;
       // A match can pull focus into the page. Restore Find there, not over another focused Browser control.
@@ -1082,8 +1087,8 @@ export function Main() {
     const from = document.activeElement;
     clearFind();
     if (!tab || !findIsCurrent()) return;
-    if (findView !== "page" && findView !== "typeset") return;
-    if (findView === "typeset") readerFinder.peek()?.("", false);
+    if (findView !== "page" && !findInReader) return;
+    if (findInReader) readerFinder.peek()?.("", false);
     void findIn(tab.id, "").catch(() => {});
     if (from && from !== document.body && !from.closest(".find-bar")) return;
     const closed = findSeq.current;
@@ -1801,8 +1806,8 @@ export function Main() {
       {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
       {menu?.kind === "reader" && openedReaderMenu && currentReaderMenu(openedReaderMenu) && (
         <Popup label="Reader settings" role="dialog" x={menu.x} y={menu.y} width={280} onClose={closeReaderSettings}>
-          <fieldset aria-label="Reader appearance" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <legend class="cap">Reader appearance</legend>
+          <fieldset class="rd-panel" aria-label="Reader appearance">
+            <legend>Reader appearance</legend>
             <ReaderControls prefs={prefs} typeset={settings.value.labsTypeset}
               onChange={(p) => { if (currentReaderMenu(openedReaderMenu)) setPrefs(p); }}
               onRewrite={settings.value.labsRewrite && tab && !tab.private ? () => {
