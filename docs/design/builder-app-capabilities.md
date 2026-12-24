@@ -120,3 +120,10 @@ The preview runs the app in a sandboxed frame with no network (`default-src 'non
   same attribute-by-attribute parser, so a script the browser runs is never taken for a data block.
 - **The person's words are cut at a quarter of the token budget** (`fitAsk`), so a pasted document cannot push a prompt
   past 16,000 tokens. A repair turn on a very large app can still exceed it: it resends the file and the failed reply.
+
+## An app an agent asks for
+
+`builder.draft.create.v1` keeps what the person asked their agent for (up to 2,000 characters) as `asked` in a new draft. It builds
+nothing and asks no model. When the person opens the draft, Start has the words in its box with the note "An agent wrote this for
+you", and Make it builds the app in that same draft. The press is theirs because a build uses their model, and because the words may
+come from something the agent read. A page laid out with blocks, and a copy of Builder with no model, keep the template draft.

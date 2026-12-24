@@ -1,9 +1,11 @@
 // Keyboard focus must not be left on the page itself because the control that had it went away: a tab or a pane was closed, the
 // sidebar folded to a rail or out of sight, a menu's opener was in the view its command closed. The next Tab would then start
 // from the top of the window. The keeper remembers what had focus; when that is gone and focus has fallen to the page, it puts
-// focus on the nearest thing that is still there: the sidebar when it came from the sidebar, otherwise the view in front.
+// focus on the nearest thing that is still there: in a sidebar list the same row where it is now, else the row that took its
+// place; elsewhere in the sidebar its first control; otherwise the view in front.
 import { focused } from "../state/store";
 import { noteFocus } from "./focusReturn";
+import { LISTS, stopAt, stopsOf } from "./sidebar/listStops";
 
 const STOPS = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]';
 /** A layer that looks after its own focus while it is open (and gives it back when it closes). */
@@ -48,17 +50,67 @@ function frontView(settle: boolean): HTMLElement | null {
 /** How long a view that is being opened may take to be drawn before focus goes to the shell's own controls instead. */
 export const FRONT_VIEW_WAIT_MS = 1000;
 
+/** A stop of a sidebar list: the element, and its row's name, since a row that moves is drawn again as another element. */
+interface Stop { el: HTMLElement; key: string | null }
+/** Where focus is in a sidebar list: its own stop, then the ones to go to when that is gone, nearest first (the next rows, then the ones before). */
+interface Place { at: Stop; near: Stop[] }
+/** How many rows on each side are remembered: closing a group or a selection can take several rows at once. */
+const NEAR = 40;
+
+const rowKey = (el: Element): string | null => el.closest("[data-entry]")?.getAttribute("data-entry") ?? null;
+const stopOf = (el: HTMLElement): Stop => ({ el, key: el.matches(".sb-r, .sb-inbox-open") ? rowKey(el) : null });
+
+/** The place `el` has in a sidebar list, or null when it is in none. A row's own small buttons (Close, Snooze, its triangle) stand at the row. */
+function placeOf(el: HTMLElement): Place | null {
+  const sidebar = el.closest(LISTS) && el.closest(".sidebar");
+  if (!sidebar) return null;
+  const at = stopAt(el);
+  if (!at) return null;
+  const all = stopsOf(sidebar);
+  const i = all.indexOf(at);
+  if (i < 0) return null;
+  return { at: stopOf(at), near: [...all.slice(i + 1, i + 1 + NEAR), ...all.slice(Math.max(0, i - NEAR), i).reverse()].map(stopOf) };
+}
+
+/** The element a stop is now: itself, or the row of the same name drawn again elsewhere in the list. */
+function live(s: Stop): HTMLElement | null {
+  if (s.el.isConnected && shown(s.el)) return s.el;
+  if (!s.key) return null;
+  for (const el of document.querySelectorAll<HTMLElement>(`.sidebar [data-entry="${CSS.escape(s.key)}"] > .sb-r`)) if (shown(el)) return el;
+  return null;
+}
+function placeNow(p: Place): HTMLElement | null {
+  const same = live(p.at);
+  if (same) return same;
+  for (const s of p.near) { const el = live(s); if (el) return el; }
+  return null;
+}
+
+/** Put focus in the view in front, waiting for one that is still being opened or for a dialog on its way out; with no view, on the shell's own controls. */
+export function focusFront(until = Date.now() + FRONT_VIEW_WAIT_MS): void {
+  const waiting = Date.now() < until;
+  if (waiting && document.querySelector('[aria-modal="true"]')) { requestAnimationFrame(() => focusFront(until)); return; }
+  const to = frontView(!waiting || !focused.peek());
+  if (to) giveFocus(to);
+  else if (waiting && focused.peek()) requestAnimationFrame(() => focusFront(until));
+  else giveFocus(firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar")));
+}
+
 /** Watch `root` (the shell). Returns the function that stops. */
 export function installFocusKeeper(root: HTMLElement = document.body): () => void {
   let last: HTMLElement | null = null;
   let fromSidebar = false;
+  let place: Place | null = null;
   let queued = false;
   const onFocusIn = (e: FocusEvent) => {
     const t = e.target;
     if (!(t instanceof HTMLElement) || t === document.body) return;
     last = t;
     noteFocus(t);
+    // A row's menu opened from the sidebar still belongs to that row: "Close" in it takes the row away, and the menu with it.
+    if (fromSidebar && t.closest(".mini-menu")) return;
     fromSidebar = !!t.closest(".sidebar");
+    place = fromSidebar ? placeOf(t) : null;
   };
   // After the frame that made the change: a part that moves focus itself as it re-renders (a reordered tile, a closing dialog) goes first.
   const later = (f: () => void) => { if (typeof requestAnimationFrame === "function") requestAnimationFrame(f); else setTimeout(f, 16); };
@@ -79,9 +131,10 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
     // Still there and showing: the person clicked on empty ground, which is theirs to do.
     if (last.isConnected && shown(last)) return;
     last = null;
-    // It was in the sidebar and the sidebar still shows (a row was closed, it folded to a rail): stay there.
-    const side = fromSidebar ? firstStop(document.querySelector(".sidebar")) : null;
-    if (side) side.focus({ preventScroll: true });
+    // It was in the sidebar and the sidebar still shows (a row was closed or moved, it folded to a rail): stay there.
+    const row = fromSidebar && place ? placeNow(place) : null;
+    const side = row ?? (fromSidebar ? firstStop(document.querySelector(".sidebar")) : null);
+    if (side) { side.focus({ preventScroll: true }); if (row) row.scrollIntoView?.({ block: "nearest" }); }
     else toFront(Date.now() + FRONT_VIEW_WAIT_MS);
   };
   const watch = new MutationObserver(() => {

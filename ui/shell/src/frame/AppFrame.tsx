@@ -13,7 +13,7 @@ import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
 import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
-import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
+import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
@@ -518,7 +518,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     releaseHold.current = dropHold;
 
     // The document the handoff controller last started (`hello.doc`), and the init it got (state/popHandoff.ts).
-    let handoffDoc: { doc?: string; start?: HandoffInit; settings?: ReturnType<typeof readSettings> } | undefined;
+    let handoffDoc: { doc?: string; start?: HandoffInit; given?: { params: unknown }; settings?: ReturnType<typeof readSettings> } | undefined;
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
     /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
@@ -568,7 +568,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (gone || thisDoc !== handoffDoc) break;
             const ho = live.current.handoff;
             // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.
-            const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : { params: live.current.item.params };
+            const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : (thisDoc.given ??= { params: live.current.item.params });
             const scopes = scopePayload();
             const collab = scopes?.scope;
             scopeSent = scopes && !scopes.teamScope ? JSON.stringify(scopes) : "";
@@ -601,6 +601,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             });
             reg.ctx.bundledInit = bundled;
             markReady(reg.ctx);
+            // The frame has its params: a question in them is asked once, not again each time this pane starts (state/agentHandoff.ts).
+            if (thisDoc.given) handoffTaken(it.id, thisDoc.given.params);
             if (scopes?.teamScope) pushScope();
             if (!bundled) post(reg.ctx, { type: "events.status", connected: connectedNow });
             ho?.ready(reg.ctx);

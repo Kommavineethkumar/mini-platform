@@ -17815,14 +17815,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.2.1",
+    "version": "1.3.0",
     "sha256": "0f6afbfc65cf6989360ab438833f370664beb44779af0164d6379cd36e38a2e6",
     "size": 862179,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18550,20 +18550,41 @@
           "title": "Labs: Study review",
           "description": "Review the excerpts you kept with Study on spaced days, on their own page: the passage is covered where you read it, your own words on it are the cue, and you say how well you recalled it, which sets when it comes back. Margin dots show which passages are held, fading or due. Needs Study. Kept on this device. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsCompare",
+          "type": "boolean",
+          "title": "Labs: What changed between two PDFs",
+          "description": "Compare the PDF you have open with another version of it and read what changed as a list: words added, removed and edited, with their pages. Press one to go to it. Line breaks, page numbers and other layout differences are not counted. The other file is read on this device and closed again. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsKeyFacts",
+          "type": "boolean",
+          "title": "Labs: Dates, amounts and duties",
+          "description": "List the dates and deadlines, amounts of money and percentages, duties and contact details in a PDF, each with its sentence and page. Press one to go to it, copy a list as a table, or save it to Notes. Found on this device by rules, without an assistant. Duties are found in English only. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTerms",
+          "type": "boolean",
+          "title": "Labs: Terms explained",
+          "description": "Rest on a term a PDF defines, or a short form such as SLA, to see the PDF's own words for it, with its page and a way there and back. The reading view marks the first use on each page, and More › Terms in this PDF lists them all. Found on this device; nothing is explained that the PDF does not define itself. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ]
     }
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "sha256": "c813b47f503d291e3c56b436cfffdca072057c6f6d8b16af00d35f5d9b68a69a",
     "size": 224276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19798,6 +19819,27 @@
             "none"
           ],
           "default": "toast"
+        },
+        {
+          "key": "labsPractice",
+          "type": "boolean",
+          "title": "Labs: Practice run",
+          "description": "A Practice button beside Run in a recipe goes through its steps without changing anything. Steps that only read are really read; every other step shows what it would send. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRoutineWeek",
+          "type": "boolean",
+          "title": "Labs: Your week of routines",
+          "description": "A List and Week switch in Routines. Week shows the next seven days with each routine at its time, what ran earlier today and how it ended, and says when several start together. It only shows; nothing is moved. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRunDetail",
+          "type": "boolean",
+          "title": "Labs: What this run found",
+          "description": "A run in a routine's history opens to show what each step returned, in readable form, and what is different from the last good run before it. Only what the history already keeps. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [

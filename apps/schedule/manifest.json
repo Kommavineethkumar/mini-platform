@@ -201,7 +201,19 @@
           "events": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "day": {"type": "string", "description": "YYYY-MM-DD"},
+                "people": {"type": "array", "items": {"type": "string"}},
+                "host": {"type": "string"},
+                "notes": {"type": "string"},
+                "link": {"type": "string"},
+                "busy": {"type": "boolean", "description": "true for a private event"}
+              }
             }
           },
           "from": {
