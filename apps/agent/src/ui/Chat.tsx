@@ -21,6 +21,7 @@ import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
+import { LookOffer, LookSheet, LookThread, useBotLooks } from "./bots/Looks";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell, openView, toast } from "./common";
 import { KeptAnswers } from "./KeptAnswers";
@@ -1223,6 +1224,8 @@ export function Chat({ c }: { c: Controller }) {
   };
   // A bot's turns are shown as its own: its avatar and name before them, its state on the working row.
   const actor = conv?.bot ? botActor(s, conv) : undefined;
+  const [looksFor, setLooksOf] = useState<string | null>(null);
+  useBotLooks(c, s);
   const imode = s.interactionMode ?? "act";
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
@@ -1358,10 +1361,10 @@ export function Chat({ c }: { c: Controller }) {
           {...(v2 ? { onCompare: (id: string) => { c.closeReplayPeek(); setCompare({ convId: conv.id, initial: `branch:${id}` }); } } : {})} />}
         {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
         {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: () => setCompare({ convId: conv.id }) } : {})} />}
-        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} studio={!v2} />}
+        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} onLooks={() => setLooksOf(conv.id)} studio={!v2} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <LazyRecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
-        {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} />}
+        {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} quiet />}
         {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
@@ -1418,6 +1421,8 @@ export function Chat({ c }: { c: Controller }) {
                   <div key={it.id} data-item={it.id} {...later(i)}><UnreadReply c={c} id={it.runId} /></div>
                 ),
               )}
+              {conv.bot && !scrubbing && replay === undefined && <LookThread c={c} s={s} conv={conv} locked={noModels || !!s.failedSend || !!s.sessions[conv.id]?.running} />}
+              {conv.bot && !scrubbing && replay === undefined && <LookOffer key={`offer-${conv.id}`} c={c} s={s} conv={conv} onChange={() => setLooksOf(conv.id)} />}
               {/* Where the run is working, live: only once it is in an app, and floating at the edge while scrolled away. */}
               {!scrubbing && <RunPreview c={c} s={s} scroller={scroller} />}
               {c.mini.git && currentRun && showsWorktreeDone(conv, currentRun, !!s.sessions[conv.id]?.running) && (
@@ -1460,6 +1465,7 @@ export function Chat({ c }: { c: Controller }) {
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
+      {conv?.bot && looksFor === conv.id && <LookSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setLooksOf(null)} onSettings={(tab) => { setLooksOf(null); c.openBotStudio(conv.id, tab); }} />}
       {s.profileBotId && <BotProfileModal c={c} s={s} onEdit={editBot} />}
       {/* Outside the thread, so the chat list open over a narrow window does not cover it. */}
       <UndoNote c={c} s={s} />

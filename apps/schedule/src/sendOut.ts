@@ -3,10 +3,12 @@
 import { addDays, dayFromKey, dayKey, expandEvents, isJoinLink, rangeLabel, repeatSaid, type ScheduleEvent, type Span } from "./model";
 import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import type { Back } from "./origin";
+import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
 
 /** "Monday, December 28, 2026, 10:00 – 11:00", and through which day when it does not end on the one it starts on. */
 export function whenWords(v: Span, hour12: boolean): string {
   const day = (ts: number) => new Date(ts).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  if (isWholeDays(v)) return daysOf(v) === 1 ? `${day(v.start)}, all day` : `${day(v.start)} to ${day(lastDayOf(v))}`;
   const last = v.end > v.start ? v.end - 1 : v.end;
   return `${day(v.start)}, ${rangeLabel(v.start, v.end, hour12)}${dayKey(last) === dayKey(v.start) ? "" : ` (ends ${day(last)})`}`;
 }
