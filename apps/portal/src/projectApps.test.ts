@@ -21,6 +21,11 @@ describe("the apps of a project", () => {
     expect(got.slice(0, 3).map((a) => [a.id, a.count])).toEqual([[FILES, 2], [CANVAS, 1], [NOTES, 0]]);
     expect(ids(got).slice(2)).toEqual(PROJECT_APPS.filter((id) => id !== FILES && id !== CANVAS));
   });
+  it("are the same for a workspace, but for Check-ins, which has the team's own only in a project", () => {
+    const apps = listed(...PROJECT_APPS.map((id) => on(id)));
+    expect(ids(projectApps(apps, [], "workspace"))).toEqual(PROJECT_APPS.filter((id) => id !== "dev.mini.checkin"));
+    expect(ids(projectApps(apps, []))).toEqual(PROJECT_APPS);
+  });
   it("shows five before More, and fewer when their names would not fit on one line", () => {
     const first = (...names: string[]) => firstApps(names.map((name) => ({ id: name, name, view: "main", count: 0 }))).length;
     expect(first("Notes", "Canvas", "Schedule", "Files", "Agent", "Creative")).toBe(5);

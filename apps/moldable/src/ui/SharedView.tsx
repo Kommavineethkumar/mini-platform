@@ -20,12 +20,17 @@ interface Props {
   onAdd(read: TeamView): void;
   onOpenCopy(): void;
   onUpdate(read: TeamView): void;
+  /** Opens it with the team. Absent while the person has no copy that is on. */
+  onTogether?(): void;
+  /** The view as people use it together, in the place of its script. */
+  children?: ComponentChildren;
+  onScript(): void;
   /** Absent for who may not: anyone but its owner and who looks after the team. */
   onStop?(): void;
 }
 
-/** A view the team shares, to read. Nothing of it runs here: it runs once the person has a copy and turned that on. */
-export function SharedView({ view: latest, team, copyOf, talk, onAdd, onOpenCopy, onUpdate, onStop }: Props) {
+/** A view the team shares, to read. Nothing of it runs here: what runs is the person's own copy, once they turned that on. */
+export function SharedView({ view: latest, team, copyOf, talk, onAdd, onOpenCopy, onUpdate, onTogether, onScript, onStop, children }: Props) {
   // The script stays as it is while it is being read, so a press never takes one that nobody has seen.
   const [read, setRead] = useState(latest.source);
   const view = latest.mine ? latest : { ...latest, source: read }, changed = view.source !== latest.source;
@@ -36,11 +41,17 @@ export function SharedView({ view: latest, team, copyOf, talk, onAdd, onOpenCopy
         <h2 class="sf-page-title sf-grow">{view.title}</h2>
         <DiscussButton talk={talk} />
         {onStop && <Button onClick={onStop}>Stop sharing…</Button>}
-        {copy ? <Button kind={newer ? undefined : "primary"} onClick={onOpenCopy}>{view.mine ? "Open my view" : "Open my copy"}</Button> : <Button kind="primary" icon="plus" onClick={() => onAdd(view)}>Add a copy</Button>}
+        {children && <Button onClick={onScript}>Show the script</Button>}
+        {copy ? <Button kind={newer || onTogether || children ? undefined : "primary"} onClick={onOpenCopy}>{view.mine ? "Open my view" : "Open my copy"}</Button> : <Button kind="primary" icon="plus" onClick={() => onAdd(view)}>Add a copy</Button>}
+        {onTogether && <Button kind={newer ? undefined : "primary"} icon="users" onClick={onTogether}>Open together</Button>}
         {newer && <Button kind="primary" onClick={() => onUpdate(view)}>{copy.edited ? "Replace my copy" : "Update my copy"}</Button>}
       </div>
       <div class="sf-shared-about">
-        <p class="sf-muted">{view.mine ? `Shared by you with ${team}.${latest.waiting ? " It is waiting for a connection." : ""}` : `Shared by ${view.by}. Read the script before you add it. It does not run here.`}</p>
+        <p class="sf-muted">{view.mine ? `Shared by you with ${team}.${latest.waiting ? " It is waiting for a connection." : ""}` : `Shared by ${view.by}.${children ? "" : " Read the script before you add it. It does not run here."}`}</p>
+        {view.together && (
+          <p class="sf-p">What people do in this view is seen by everyone in {team}, with their name.
+            {children || onTogether || latest.waiting ? "" : !copy ? " Add a copy and turn it on to use it with them." : copy.on ? " Your copy has no part to use together." : " Turn your copy on to use it with them."}</p>
+        )}
         {view.about && <p class="sf-p">{view.about}</p>}
         {changed && <p class="sf-p" role="status">{latest.by} changed this view while you were reading. <Button size="sm" onClick={() => setRead(latest.source)}>Show the new version</Button></p>}
         {newer && !changed && (
@@ -48,7 +59,7 @@ export function SharedView({ view: latest, team, copyOf, talk, onAdd, onOpenCopy
             {copy.edited ? " Taking it replaces what you changed in yours." : ""}{copy.on ? " Your copy is on, so the new script is used at once." : ""}</p>
         )}
       </div>
-      <div class="sf-script"><CodeView kind="code" source={view.source} /></div>
+      {children ?? <div class="sf-script"><CodeView kind="code" source={view.source} /></div>}
     </article>
   );
 }

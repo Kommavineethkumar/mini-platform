@@ -7,7 +7,7 @@ import { dictationOffered, recognitionCtor, shadesOn } from "./shadesModel";
 /** What a key press asks of the workspace, if anything (all need ⌘ or Ctrl, so typing is never taken). */
 export type WorkspaceShortcut =
   | "palette" | "shortcuts" | "inspector" | "studio" | "memory" | "stop" | "mode" | "export" | "branch-prev" | "branch-next"
-  | "chat-prev" | "chat-next" | "chat-new" | "worktree" | "changes" | "timeline" | "review" | "dictate";
+  | "chat-prev" | "chat-next" | "chat-new" | "changes" | "timeline" | "review" | "dictate";
 
 export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "isComposing">): WorkspaceShortcut | undefined {
   if (e.isComposing || !(e.metaKey || e.ctrlKey)) return undefined;
@@ -15,8 +15,9 @@ export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey"
   // ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt elsewhere) walk the chat list; no other chord uses Alt, so typing with AltGr is never taken.
   if (e.altKey) return !e.shiftKey && k === "arrowup" ? "chat-prev" : !e.shiftKey && k === "arrowdown" ? "chat-next" : undefined;
   if (e.shiftKey) {
+    // ⌘⇧W stays free: it closes the window, and on a Mac the menu takes it before the page hears it. ⌘⇧X goes to what the run waits on (waitingCard.ts).
     return k === "b" ? "studio" : k === "m" ? "memory" : k === "y" ? "mode" : k === "e" ? "export" : k === "[" || k === "{" ? "branch-prev" : k === "]" || k === "}" ? "branch-next"
-      : k === "o" ? "chat-new" : k === "w" ? "worktree" : k === "d" ? "changes" : k === "l" ? "timeline" : k === "enter" ? "review" : k === "j" ? "dictate" : undefined;
+      : k === "o" ? "chat-new" : k === "d" ? "changes" : k === "l" ? "timeline" : k === "enter" ? "review" : k === "j" ? "dictate" : undefined;
   }
   return k === "k" ? "palette" : k === "/" ? "shortcuts" : k === "i" ? "inspector" : k === "." ? "stop" : undefined;
 }
@@ -38,7 +39,6 @@ export function installShortcuts(c: Controller, target: Pick<Document, "addEvent
     if (what === "stop" && !c.state.session.running) return;
     if ((what === "export" || what === "branch-prev" || what === "branch-next") && !c.state.conv) return;
     if (what === "review" && !c.waitingRequest()) return;
-    if (what === "worktree" && !c.mini.git) return;
     if (what === "dictate" && !dictationWanted(c)) return;
     // Holding the key down must not start and stop the microphone over and over.
     if (what === "dictate" && e.repeat) { e.preventDefault(); return; }
@@ -53,7 +53,6 @@ export function installShortcuts(c: Controller, target: Pick<Document, "addEvent
     else if (what === "branch-prev" || what === "branch-next") void c.stepChatBranch(what === "branch-next" ? 1 : -1);
     else if (what === "chat-prev" || what === "chat-next") void c.stepChat(what === "chat-next" ? 1 : -1);
     else if (what === "chat-new") c.newChat();
-    else if (what === "worktree") c.set({ worktreeDialog: true });
     else if (what === "changes") c.toggleInspector(true, "files");
     else if (what === "timeline") c.toggleInspector(true, "timeline");
     else if (what === "review") c.reviewWaitingRequest();

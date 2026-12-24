@@ -94,6 +94,7 @@ export interface NavigationHost {
   removeSelection: () => void;
   duplicateSelection: () => void;
   reorderSelection: (side: "front" | "back") => void;
+  walk?: ((dir: 1 | -1) => void) | undefined;
   zoomBy: (factor: number) => void;
   fit: () => void;
   /** The overview in the stage's corner (Overview.tsx): whether it is wanted, and the switch. */
@@ -342,7 +343,7 @@ export function useNavigation(host: NavigationHost): Navigation {
       tools: h.tools, setTool: h.setTool, travel: h.travel, canUndo: h.canUndo, canRedo: h.canRedo,
       removeSelection: h.removeSelection, duplicateSelection: h.duplicateSelection, reorderSelection: h.reorderSelection,
       selectAll: () => h.setSelection(selectable(h.layout())),
-      zoomBy: h.zoomBy, fit: h.fit, panels: h.panels, ...(h.overview ? { overview: h.overview } : {}),
+      walk: (dir) => h.walk?.(dir), zoomBy: h.zoomBy, fit: h.fit, panels: h.panels, ...(h.overview ? { overview: h.overview } : {}),
       present, hasSlides: slideOrder(h.layout().doc, h.layout().tree).length > 0, copyLink, goTo,
       clipFrames: (ids, on) => { const ops = clipOps(h.layout().doc, ids, on); if (ops.length) h.commit(ops); },
     };

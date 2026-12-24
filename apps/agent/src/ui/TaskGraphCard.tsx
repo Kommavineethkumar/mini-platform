@@ -16,7 +16,7 @@ import { layoutGraph, stepLayout } from "./taskGraphLayout";
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
 const card: JSX.CSSProperties = { border: "1px solid var(--agent-line)", borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 };
-const titleStyle: JSX.CSSProperties = { flex: 1, minWidth: 0, fontWeight: 650, fontSize: "var(--fs-body)", overflowWrap: "anywhere" };
+const titleStyle: JSX.CSSProperties = { flex: 1, minWidth: 0, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflowWrap: "anywhere" };
 const meta: JSX.CSSProperties = { fontSize: "var(--fs-meta)", color: "var(--muted)", overflowWrap: "anywhere" };
 const row: JSX.CSSProperties = { display: "flex", flexDirection: "column", gap: "var(--sp-1)", padding: "var(--sp-2) 0", borderTop: "1px solid var(--hair)", minWidth: 0 };
 
@@ -43,6 +43,8 @@ export interface TaskGraphCardProps {
   handoffOffer?: ComponentChildren;
 }
 
+/** A status on its own, in a pill, starts with a capital like every other pill; inside a sentence it does not. */
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 const names = (nodes: GraphNode[]) => nodes.map((n) => n.title).join(", ");
 const quoted = (nodes: GraphNode[]) => nodes.map((n) => `“${n.title}”`).join(", ");
 
@@ -76,12 +78,12 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
   ];
   return (
     <section style={card} aria-label={`Task graph: ${graph.title}`} data-mini-region="task-graph">
-      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0, flexWrap: "wrap" }}>
-        <div style={titleStyle}>{graph.title}</div>
+      <div class="tg-head">
+        <div style={{ ...titleStyle, flex: "1 1 14rem" }}>{graph.title}</div>
         <Pill kind={running ? "progress" : "neutral"} dot={running}>{running ? "Running" : "Task graph"}</Pill>
         <Segmented label="Show the steps as" items={VIEWS} value={view} onChange={setView} />
       </div>
-      {parked && <div>
+      {parked && <div class="ag-doc" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <p role="status" style={meta}>Parked for handoff at “{graph.nodes.find((n) => n.id === parked.reviewId)?.title ?? "review"}”. {parked.offering ? "Check the recorded offer in Portal." : "Nothing has been sent."} No steps can run while this plan is parked.</p>
         {!parked.offering && onReturnToReview && <Button size="sm" disabled={busy} onClick={() => onReturnToReview(parked.id)}>Return to local review</Button>}
         {handoffOffer}
@@ -106,7 +108,7 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
                 <span style={{ flex: 1, minWidth: 0, fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{n.title}</span>
                 <Pill kind="neutral">{KIND_WORD[n.kind]}</Pill>
-                <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{statusWord(n.status)}</Pill>
+                <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{capital(statusWord(n.status))}</Pill>
               </div>
               <div style={meta}>{describeNode(graph, n)}</div>
               <NodeBody node={n} actions={actions} />
@@ -187,7 +189,7 @@ function NodeGraph({ graph, actions }: { graph: TaskGraph; actions: NodeActions 
                   aria-label={`${n.title}: ${statusWord(n.status)}`} onKeyDown={(e) => onKey(e, id)} onFocus={(e) => { if (e.target === e.currentTarget) setCurrent(id); }}>
                   <div class="tg-node-title">{n.title}</div>
                   <div class="tg-node-pills">
-                    <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{statusWord(n.status)}</Pill>
+                    <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{capital(statusWord(n.status))}</Pill>
                     <Pill kind="neutral">{KIND_WORD[n.kind]}</Pill>
                   </div>
                   {waits.length > 0 && <div class="tg-node-waits">Waits on {quoted(waits)}</div>}
@@ -251,7 +253,7 @@ function RecoveryCheck({ inspect, mini }: { inspect: () => Promise<GraphRecovery
     }
   };
   return (
-    <div>
+    <div class="ag-doc" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <Button size="sm" disabled={busy} onClick={() => void check()}>{report ? "Check again" : "Check what ran"}</Button>
       {busy && <p role="status">Checking the worker records…</p>}
       {error && <p role="alert">{error}</p>}

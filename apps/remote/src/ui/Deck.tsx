@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
-import { AppGlyph, FeedbackIcon, useHoldFocus } from "./bits";
+import { AppGlyph, FeedbackIcon, agoWithin, sentence, useHoldFocus } from "./bits";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
@@ -63,7 +63,7 @@ export function AppRail({ ctl, chips = true }: { ctl: RemoteCtl; chips?: boolean
         )}
         {apps.map((a) => (
           <button key={a.id} type="button" role="option" aria-selected={!ctl.target.following && a.id === current} class={`chip app-chip${a.id === current ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.focusOn(a.id); }}>
-            <AppGlyph app={a} size={14} via={ctl.via} />{a.name}
+            <AppGlyph app={a} size={14} via={ctl.via} /><span class="chip-name">{a.name}</span>
           </button>
         ))}
       </div>}
@@ -156,7 +156,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
             return (
               <li key={r.id} class="run-row">
                 <span class={`run-dot ${paused ? "paused" : r.status}`} aria-hidden="true" />
-                <span class="run-text"><strong>{r.title || "Agent run"}</strong><span class="muted">{r.steps ? `Step ${r.steps} · ` : ""}{paused ? "Paused" : r.status}{r.updatedAt ? ` · ${ago(r.updatedAt)}` : ""}</span></span>
+                <span class="run-text"><strong>{r.title || "Agent run"}</strong><span class="muted">{r.steps ? `Step ${r.steps} · ` : ""}{paused ? "Paused" : sentence(r.status)}{r.updatedAt ? ` · ${agoWithin(r.updatedAt)}` : ""}</span></span>
                 <button type="button" class="tb-btn sm" onClick={() => void pauseRun(ctl, r)}><FeedbackIcon state={fb(`run:${r.id}:pause`)} icon={paused ? "play" : "pause"} size={12} />{paused ? "Resume" : "Pause"}</button>
                 <button type="button" class="tb-btn sm danger" onClick={() => void stopRun(ctl, r)}><FeedbackIcon state={fb(`run:${r.id}:stop`)} icon="stop" size={12} />Stop</button>
               </li>
@@ -169,7 +169,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
           {sessions.map((x) => (
             <li key={x.id} class="sess-row">
               <Icon name={x.kind === "pty" || app.id === "dev.mini.terminal" ? "term" : "server"} size={14} />
-              <span class="sess-text"><strong>{x.title}</strong><span class="muted">{x.status}{x.startedAt ? ` · started ${ago(x.startedAt)}` : ""}</span></span>
+              <span class="sess-text"><strong>{x.title}</strong><span class="muted">{sentence(x.status)}{x.startedAt ? ` · started ${agoWithin(x.startedAt)}` : ""}</span></span>
             </li>
           ))}
         </ul>
@@ -180,7 +180,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
           {routines.map((r) => (
             <li key={`${r.kind}:${r.id}`} class="rout-row">
               <Icon name={r.kind === "schedule" ? "clock" : "server"} size={14} />
-              <span class="rout-text"><strong>{r.label}</strong><span class="muted">{r.describe ?? r.kind}{r.lastStatus ? ` · last ${r.lastStatus}` : ""}{r.nextAt ? ` · next ${new Date(r.nextAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span></span>
+              <span class="rout-text"><strong>{r.label}</strong><span class="muted">{r.describe ?? sentence(r.kind)}{r.lastStatus ? ` · last ${r.lastStatus}` : ""}{r.nextAt ? ` · next ${new Date(r.nextAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span></span>
               {!r.enabled && <Badge>Off</Badge>}
               <button type="button" class="tb-btn sm" onClick={() => { ctl.haptic(); void ctl.send({ op: "run_routine", appId: r.appId, kind: r.kind, id: r.id }, `rout:${r.id}`); }}>
                 <FeedbackIcon state={fb(`rout:${r.id}`)} icon="play" size={12} />Run now
@@ -256,7 +256,7 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
       return (
         <div class="w-metric">
           <span class="w-value num">{String(d.value)}{d.unit && <small>{d.unit}</small>}</span>
-          {isObj(d.delta) && typeof d.delta.value === "number" && <span class={`w-delta ${(d.delta.good ?? d.delta.value >= 0) ? "good" : "bad"}`}>{d.delta.value >= 0 ? "▲" : "▼"} {Math.abs(d.delta.value)}</span>}
+          {isObj(d.delta) && typeof d.delta.value === "number" && <span class={`w-delta ${(d.delta.good ?? d.delta.value >= 0) ? "good" : "bad"}`}><Icon name={d.delta.value >= 0 ? "up" : "down"} size={12} /><span class="sr-only">{d.delta.value >= 0 ? "Up " : "Down "}</span>{Math.abs(d.delta.value)}</span>}
           {d.caption && <span class="muted">{d.caption}</span>}
         </div>
       );
@@ -266,7 +266,7 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
         <ul class={`w-list${d.kind === "timeline" ? " timeline" : ""}`}>
           {(Array.isArray(d.items) ? d.items : []).slice(0, 8).map((it, i) => (
             <li key={it.id ?? i}>
-              {it.icon && <Icon name={it.icon} size={13} />}
+              {it.icon && <Icon name={it.icon} size={14} />}
               <span class="w-item"><span>{it.title}</span>{it.subtitle && <span class="muted">{it.subtitle}</span>}</span>
               {d.kind === "timeline" && typeof it.time === "number" && <span class="muted num">{ago(it.time)}</span>}
               {it.badge && <Badge>{it.badge}</Badge>}
@@ -335,7 +335,7 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
               <span class="act-text"><strong>{a.title}</strong>{a.description && <span class="muted">{a.description}</span>}</span>
               {a.sideEffect === "destructive" && <Badge kind="danger">Can't be undone</Badge>}
               <button type="button" class={`star${pinned ? " on" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${a.title}`} title={pinned ? "Unpin from the bar" : "Pin to the bar"} onClick={() => { ctl.haptic(); ctl.togglePin(app.id, a.id); }}>
-                <Icon name="star" size={13} />
+                <Icon name="pin" size={14} />
               </button>
               <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} title={a.sideEffect === "external" ? "Reaches outside Mini" : undefined} onClick={() => launch(ctl, app, a.id, { action: a })}>
                 <FeedbackIcon state={ctl.feedback[`act:${a.id}`]} icon={runsAtOnce(a) ? "play" : "edit"} size={12} />{runsAtOnce(a) ? "Run" : "Run…"}

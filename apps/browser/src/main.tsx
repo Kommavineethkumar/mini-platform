@@ -1,6 +1,7 @@
 import { render } from "preact";
 import "@mini/kit";
 import "./ui/styles.css";
+import "./ui/touch.css";
 import { registerAgentActions } from "./agent";
 import { MiniApiError } from "@mini/sdk";
 import { mini, onViewParams, ready, viewInstance } from "./mini";
@@ -32,6 +33,7 @@ import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startWindowMemory } from "./windowMemory";
+import { startRefreshOnSave } from "./refreshOnSave";
 import { startPdfLinks } from "./pdfLinks";
 import { startOpenPdf } from "./openPdf";
 import { startTellingRecipes } from "./tellRecipes";
@@ -153,6 +155,7 @@ async function start() {
     startHighlightsLive();
     startDuplicate();
     startWindowMemory();
+    startRefreshOnSave();
     startPdfLinks();
     startOpenPdf();
     startTellingRecipes();

@@ -24,6 +24,8 @@ vi.mock("./host", async original => ({
   },
 }));
 vi.mock("./portal", async original => ({ ...(await original<typeof import("./portal")>()), projectSearch: search }));
+// What the team is working from is drawn from the session's projects (kept-by-teams.ui.test.tsx); this person has none, so nothing of it is read here.
+vi.mock("./session", async (original) => ({ ...(await original<typeof import("./session")>()), useSession: () => ({ account: "acct", me: { user: { id: "me" } }, org: { id: "org", workspaces: [] } }) }));
 
 it("reports the first project search and limits an empty result to the records it can search", async () => {
   const root = document.body.appendChild(document.createElement("div"));
@@ -303,7 +305,7 @@ it.each(["network_error", "not_found", "query_changed"])("retains only verified 
   }
 });
 
-it("describes the exact kind and revision of a same-titled local pick before any Agent action", async () => {
+it("describes the exact kind and version of a same-titled local pick before any Agent action", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
   const same = { projectId: "p1", title: "Launch plan" };
@@ -324,7 +326,7 @@ it("describes the exact kind and revision of a same-titled local pick before any
     const references = picks.map(p => must(p.getAttribute("aria-describedby"), "exact result description id"));
     expect(new Set(references).size).toBe(3);
     expect(references.map(id => root.ownerDocument.getElementById(id)?.textContent)).toEqual([
-      "Task", "Research packet. Historical. Revision 1. Shared by Amy", "Research packet. Current. Revision 2. Shared by Bea",
+      "Task", "Research packet. Historical. Version 1. Shared by Amy", "Research packet. Current. Version 2. Shared by Bea",
     ]);
     await act(() => { must(picks[1], "historical result").click(); });
     expect(picks.map(p => p.checked)).toEqual([false, true, false]);

@@ -172,6 +172,8 @@ export interface Settings {
   labsFrameRefused: boolean;
   /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
   labsPageChecks: boolean;
+  /** Labs, Calls this page makes (pagecalls/): what a page asks its server for, which failed or were slow, and what one press caused. Off by default. */
+  labsPageCalls: boolean;
   /** Labs, Controls for what's playing (player.ts, core/player.ts): the shell's top bar shows what plays in a tab that is not in front, with its controls. Off by default. */
   labsPlayer: boolean;
   /** Labs, Translate a page (translateLab.ts, pageTranslate.ts): the page's own words change into another language in place, through the person's model, when they press Translate. Off by default. */
@@ -226,6 +228,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsCollect: false,
   labsFrameRefused: false,
   labsPageChecks: false,
+  labsPageCalls: false,
   labsPlayer: false,
   labsTranslate: false,
   translateTo: "",
