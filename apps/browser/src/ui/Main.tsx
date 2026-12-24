@@ -38,6 +38,8 @@ import { elementView } from "../elementView";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import type { SiteCard } from "../core/siteCards";
 import { cardEditAsked, cardShown, mayHaveCard, siteCardsOn, startSiteCards } from "../siteCards";
+import { findTabs } from "../findInTabs";
+import { FindInTabs, type TabHit } from "./FindInTabs";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
 import { closedGroupRows, closedToday } from "../core/closed";
 import { groupNameLine } from "../core/sidebar";
@@ -132,7 +134,7 @@ import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
 import { isAway } from "../core/place";
-import { agentStorageShortcut, backToPinShortcut, inspectShortcut, markdownLinkShortcut, newTabInGroupShortcut } from "../engines/input";
+import { agentStorageShortcut, backToPinShortcut, findInTabsShortcut, inspectShortcut, markdownLinkShortcut, newTabInGroupShortcut } from "../engines/input";
 import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
@@ -751,6 +753,7 @@ export function Main() {
       }
       case "browser.focusAddress": focusAddress(); break;
       case "browser.find": openFind(); break;
+      case "browser.findInTabs": openFindInTabs(); break;
       // Look again (Labs): on a page with a kept earlier reading, ⌘R looks again (reloads, then shows what changed); else it reloads.
       case "browser.reload": {
         // Keyboard commands follow the selection immediately; the previous tab may still be painted.
@@ -857,6 +860,7 @@ export function Main() {
       e.preventDefault(); runCommand(e.key === "PageUp" ? "browser.prevTab" : "browser.nextTab"); return;
     }
     if (agentStorageShortcut(e)) { e.preventDefault(); runCommand("browser.agentStorage"); return; }
+    if (findInTabsShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.findInTabs"); return; }
     if (markdownLinkShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.copyMarkdownLink"); return; }
     if (newTabInGroupShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.newTabInGroup"); return; }
     if (backToPinShortcut(e) && !document.querySelector('[role="dialog"]')) { e.preventDefault(); runCommand("browser.backToPin"); return; }
@@ -1017,6 +1021,22 @@ export function Main() {
     setFind((f) => ({ ...f, open: true }));
     if (find.open) { findInput.current?.focus(); findInput.current?.select(); }
   }
+  /** Find in all tabs (ui/FindInTabs.tsx), from the word in the find bar when that is open. */
+  function openFindInTabs() {
+    if (findTabs.peek()) return;
+    setMenu(null); setPageMenu(null);
+    findTabs.value = { text: find.open ? findInput.current?.value : "" };
+  }
+  /** A result was pressed: its tab comes to the front, and the find bar opens there once it is the one drawn. */
+  const findLanding = useRef<(TabHit & { there?: boolean }) | null>(null);
+  const [, landFind] = useState(0);
+  function goToHit(hit: TabHit) {
+    findTabs.value = null;
+    if (!tabs.peek().tabs.some((t) => t.id === hit.tabId)) { quietToast("That tab was closed."); return; }
+    findLanding.current = { ...hit };
+    landFind((n) => n + 1);
+    if (activeTab.peek()?.id !== hit.tabId) void activate(hit.tabId).catch((e) => { findLanding.current = null; toastErr(e); });
+  }
   const findSeq = useRef(0);
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1037,7 +1057,8 @@ export function Main() {
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = composing ? null : setTimeout(() => void runFind(text, false, true), 140);
   }
-  async function runFind(text: string, backwards = false, fresh = false) {
+  /** `nth`: start over from the top and go to that match, for a result of Find in all tabs. */
+  async function runFind(text: string, backwards = false, fresh = false, nth = 0) {
     if (findComposing.current || !tab || !findIsCurrent()) return;
     const local = findInReader ? readerFinder.peek() : null;
     if (findView !== "page" && !local) return;
@@ -1047,7 +1068,10 @@ export function Main() {
     const seq = ++findSeq.current;
     try {
       // With the Reader in front, find searches the article shown, not the page behind it.
-      const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
+      const look = (t: string) => (local ? local(t, backwards) : findIn(tab.id, t, backwards));
+      if (nth) await look("");
+      let r = await look(text);
+      for (let i = 1; i < Math.min(nth, r.count) && seq === findSeq.current && findIsCurrent(); i++) r = await look(text);
       if (seq !== findSeq.current || !findIsCurrent()) return;
       // A match can pull focus into the page. Restore Find there, not over another focused Browser control.
       const focused = document.activeElement;
@@ -1056,7 +1080,7 @@ export function Main() {
         findInput.current?.focus({ preventScroll: true });
       }
       setFind((f) => {
-        let idx = r.count === 0 ? 0 : typeof r.index === "number" ? r.index : fresh ? 1 : backwards ? (f.idx <= 1 ? r.count : f.idx - 1) : f.idx >= r.count ? 1 : f.idx + 1;
+        let idx = r.count === 0 ? 0 : typeof r.index === "number" ? r.index : fresh ? Math.max(1, Math.min(nth, r.count)) : backwards ? (f.idx <= 1 ? r.count : f.idx - 1) : f.idx >= r.count ? 1 : f.idx + 1;
         if (r.count === 0) idx = 0;
         return { ...f, count: r.count, idx, pending: false, msg: undefined };
       });
@@ -1090,6 +1114,24 @@ export function Main() {
       void findIn(previous.id, "").catch(() => {});
     }
   }, [findPage, findView]);
+  // Find in all tabs: the pressed tab is in front, so open its find bar on the words, at the match.
+  useEffect(() => {
+    const hit = findLanding.current;
+    if (!hit || !tab) return;
+    // Gone on to another tab before the page had loaded: the find bar does not open later, out of the blue.
+    if (tab.id !== hit.tabId) { if (hit.there) findLanding.current = null; return; }
+    hit.there = true;
+    // A tab that was not loaded is loading now: its find bar waits for the page.
+    if (!hit.nth && (!info?.wvId || info.loading) && !info?.failed) return;
+    findLanding.current = null;
+    if (!web || !findIsCurrent() || (findView !== "page" && !findInReader)) return;
+    findComposing.current = false;
+    if (findTimer.current) clearTimeout(findTimer.current);
+    setFind({ open: true, text: hit.text, idx: 0, count: 0, pending: true });
+    findInput.current?.focus();
+    void runFind(hit.text, false, true, Math.max(1, hit.nth));
+  });
+  useEffect(() => () => { findTabs.value = null; }, []);
   function closeFind() {
     const from = document.activeElement;
     clearFind();
@@ -1366,6 +1408,7 @@ export function Main() {
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case "menu:find": openFind(); break;
+        case "menu:findInTabs": openFindInTabs(); break;
         case "menu:print": runCommand("browser.savePdf"); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
@@ -1560,6 +1603,7 @@ export function Main() {
           <IconButton icon="down" label="Next match" onClick={() => stepFind()} disabled={!find.count} />
           <span class={`num muted find-count${find.text && !find.count && !find.pending && !find.composing && !find.msg ? " none" : ""}`} aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <span class={find.msg ? "muted find-msg" : "sr-only"} role="alert">{find.msg ?? ""}</span>
+          <Button size="sm" kind="ghost" class="find-all" title={`Find in all tabs (${formatShortcut("Mod+Alt+F")})`} onClick={openFindInTabs}>In all tabs</Button>
           <span style={{ flex: 1 }} />
           <IconButton icon="x" label="Close find" onClick={closeFind} />
         </div>
@@ -1743,6 +1787,7 @@ export function Main() {
           <MenuSep />
           {!moreAll ? <MenuItem icon="more" onClick={() => { focusMoreRevealed.current = true; setMoreAll(true); }}>More…</MenuItem> : <>
             <span ref={moreRevealed} hidden />
+            <MenuItem icon="search" shortcut={formatShortcut("Mod+Alt+F")} onClick={openFindInTabs}>Find in all tabs…</MenuItem>
             <MenuItem icon="x" shortcut={isApplePlatform() ? "⌘W" : "Ctrl+W"} disabled={!tab} onClick={() => { setMenu(null); runCommand("browser.closeTab"); }}>Close tab</MenuItem>
             <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>
@@ -1797,6 +1842,7 @@ export function Main() {
         </Popup>
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")} />}
+      {findTabs.value && <FindInTabs text={findTabs.value.text ?? (find.open ? find.text : "")} onGo={goToHit} onClose={() => { findTabs.value = null; }} />}
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (
         <Popup label="How Mini browses" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>

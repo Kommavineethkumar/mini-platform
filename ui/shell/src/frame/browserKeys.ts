@@ -20,6 +20,8 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   // Agent storage (⌥⌘K, Ctrl+Alt+K): by the physical key, as Option changes what K types on a Mac. Not where Ctrl+Alt is AltGr, which
   // types a letter on many keyboards. Checked before the Alt guard below, which keeps every other Alt chord for the page.
   if (code === "KeyK" && e.altKey && !e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.agentStorage";
+  // Find in all tabs (⌥⌘F, Ctrl+Alt+F), by the physical key for the same reasons. ⌘F stays Find in page, and ⇧⌘F is the shell's.
+  if (code === "KeyF" && e.altKey && !e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.findInTabs";
   // Reopen the closed window (⌥⇧⌘T, Ctrl+Alt+Shift+T): by the physical key too, for the same reasons. ⇧⌘T stays Reopen Closed Tab.
   if (code === "KeyT" && e.altKey && e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.reopenWindow";
   // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt, Linux as Alt): never a Browser chord.
@@ -57,4 +59,4 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
 }
 
 /** Commands that must be sent once while a key is held: the frame still consumes the repeats. */
-export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.newPrivateTab" || cmd === "browser.reopenClosedTab" || cmd === "browser.reopenWindow" || cmd === "browser.pinTab" || cmd === "browser.copyMarkdownLink" || cmd === "browser.newTabInGroup";
+export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.newPrivateTab" || cmd === "browser.reopenClosedTab" || cmd === "browser.reopenWindow" || cmd === "browser.pinTab" || cmd === "browser.copyMarkdownLink" || cmd === "browser.newTabInGroup" || cmd === "browser.findInTabs";

@@ -34,6 +34,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { separator: true },
   { id: "browser.focusAddress", label: "Open Location…", shortcut: "l" },
   { id: "browser.find", label: "Find in Page…", shortcut: "f" },
+  { id: "browser.findInTabs", label: "Find in All Tabs…", shortcut: "Alt+f" },
   { id: "browser.reload", label: "Reload Page", shortcut: "r" },
   { id: "browser.reader", label: "Toggle Reader", shortcut: "Shift+r" },
   { id: "browser.bookmark", label: "Bookmark Page", shortcut: "d" },
@@ -45,7 +46,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.forward", label: "Forward", shortcut: "]" },
   { id: "browser.prevTab", label: "Previous Tab", shortcut: "Shift+[" },
   { id: "browser.nextTab", label: "Next Tab", shortcut: "Shift+]" },
-  { separator: true },
+  // No line here: the desktop takes 32 items, lines included, and this menu is full.
   { id: "browser.zoomIn", label: "Zoom In", shortcut: "=" },
   { id: "browser.zoomOut", label: "Zoom Out", shortcut: "-" },
   { id: "browser.zoomReset", label: "Actual Size", shortcut: "0" },
@@ -55,7 +56,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.agentStorage", label: "Agent Storage", shortcut: "Alt+k" },
 ];
 
-const BROWSER_MENU_DUPLICATES = new Set(["browser.page.copyMarkdownLink.v1"]);
+const BROWSER_MENU_DUPLICATES = new Set(["browser.page.copyMarkdownLink.v1", "browser.tabs.find.v1"]);
 
 export function buildNativeAppMenu(
   f: ViewItem | null | undefined,
