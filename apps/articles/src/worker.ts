@@ -20,13 +20,14 @@ import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/
 import { change, chosenNow, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPage, type StoredPost } from "./core/store";
 import { ARTICLES_APP, BROWSER_APP, KEYS, LIMITS, type Actions, type Post, type PostBody, type SavedPage } from "./core/types";
 import { newWidget } from "./core/widgets";
-import { foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
+import { findScreen, foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
 import { undoFollow, undoHighlight, undoRemove, undoUnfollow, undoWord, undoWordGone } from "./undo";
 
 type All = { [K in keyof Actions]: Actions[K] } & {
   "articles.widget.new.v1": { input: { limit?: number }; output: WidgetData };
   "articles.launcher.new.v1": { input: Record<string, never>; output: LauncherAnswer };
   "articles.launcher.saved.v1": { input: { query?: string }; output: LauncherAnswer };
+  "articles.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 export const NO_AGENTS = "Only you can use Articles. Agents cannot read or change it yet.";
@@ -354,5 +355,12 @@ export default defineWorker<All>({
     allowed(ctx);
     const query = typeof input?.query === "string" ? input.query : "";
     return query.trim() ? foundPages(await searchSaved(ctx, query), query) : savedScreen((await listPages(ctx)).pages.filter((p) => !p.auto));
+  },
+
+  // For the launcher's search, asked as the person types: by name alone. The words inside a page are for "Search saved pages".
+  async "articles.launcher.find.v1"(input, ctx) {
+    allowed(ctx);
+    const [sites, { pages }] = await Promise.all([siteList(ctx), listPages(ctx)]);
+    return findScreen(sites, pages.filter((p) => !p.auto), typeof input?.query === "string" ? input.query : "");
   },
 });

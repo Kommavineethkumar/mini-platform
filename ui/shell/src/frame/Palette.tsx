@@ -1749,7 +1749,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const peopleDeps: PeopleDeps = {
     close, join: hits.join, notice: (text) => toast(text, { icon: "warn" }), said: (text) => { if (!standalone) toast(text, { icon: "copy", private: true }); },
     open: (appId, params) => { if (standalone) dispatchPalettePayload({ kind: "view", appId, params }); else { openView({ appId, params }); focusFrontView(); } },
-    fill: (text) => { setQ(text); input.current?.focus(); },
+    fill: (text) => { setQ(text); input.current?.focus(); }, link: host.link,
   };
   const reminderDeps: ReminderDeps = {
     standalone, close, push, join: hits.join, rows: hits.rows, run: (it) => run(it, { fromList: true }), notice: peopleDeps.notice, said: peopleDeps.said,

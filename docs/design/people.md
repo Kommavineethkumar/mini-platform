@@ -19,7 +19,8 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
    what is found goes to their AI model for that question. It is one action, `people.lookup.v1`: in the person's own chat, one
    contact, only the asked fields. Not by itself, not in the background, no writing, no list of everyone, and no other agent or
    app. Every other action refuses a caller that is an agent, or any app but People itself (and the person, and Mini drawing
-   People's launcher screen). See "Asked by the Agent".
+   People's launcher screen and its list of people, which gets names and which details exist, and one
+   detail on a press). See "Asked by the Agent".
 4. **Every change can be taken back.** An import, a merge, a removal, an edit or a tag on several people is one change with one Undo. The last ten are
    kept for 30 days under More, Recent changes; after that a removed card is gone for good.
 5. **A look before a write.** An import and a merge show what will be kept before anything is written.

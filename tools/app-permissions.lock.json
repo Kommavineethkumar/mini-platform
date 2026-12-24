@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.2.0",
+    "version": "0.2.1",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -106,7 +106,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.11.0",
+    "version": "1.11.1",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -125,7 +125,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.17.1",
+    "version": "0.17.2",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -207,7 +207,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.21.0",
+    "version": "1.21.1",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -370,7 +370,7 @@
     }
   },
   "dev.mini.people": {
-    "version": "0.6.0",
+    "version": "0.6.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -514,7 +514,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.9.1",
+    "version": "0.9.2",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -541,7 +541,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.5.0",
+    "version": "0.5.1",
     "permissions": {
       "host.fs": {
         "mode": "rw",

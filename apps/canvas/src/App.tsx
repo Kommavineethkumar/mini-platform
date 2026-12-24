@@ -333,6 +333,8 @@ export function App() {
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   /** "Start a brainstorm" (startWith.ts): set below, once the board helpers exist. */
   const startAsked = useRef<(params: unknown) => void>(() => {});
+  /** Found in Mini's launcher while the Canvas is open: a board of the person's own list (set below, with the boards). */
+  const boardFound = useRef<(params: unknown) => void>(() => {});
   /** Update from the session (sessionUpdate.ts): set below, once New cards from the session exists. */
   const inStepHint = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
@@ -347,6 +349,7 @@ export function App() {
     void seamActs.current(args);
     linkOpen.current(args);
     startAsked.current(args);
+    boardFound.current((args as { params?: unknown } | null | undefined)?.params);
     inStepHint.current(args);
     if (!sentActs.current(args, false)) void arrivalActs.current(args);
   }), []);
@@ -1728,6 +1731,7 @@ export function App() {
     room, roomRef, copyBoard, openBoard: setCopyBoard, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
     kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, explain,
   });
+  boardFound.current = (params) => { const p = params as { board?: unknown; listed?: unknown } | null | undefined; if (p?.listed === true && typeof p.board === "string") boards.open(p.board); };
   // A deleted chat's board that was still open, and written again, goes when Canvas shows another one (chatGone.ts).
   useEffect(() => {
     const k = kvApi(), ws = workspaceNow();

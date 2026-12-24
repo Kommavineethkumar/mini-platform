@@ -543,12 +543,16 @@ stay in the thing's own app or on the clipboard. Two hand it to another app:
 Type a teammate's name in the launcher (⌘K). The row and its preview only read: who is in the workspace, their tasks, the events you
 share and your own direct messages with them (`ui/shell/src/state/people.ts` says what is kept of each answer, `frame/palette/usePeople.ts`
 asks). From Keep in touch only the name, when you last talked and whether a number or an email is kept are used; notes, gift ideas,
-circles and past talks are dropped. Two presses hand something on:
+circles and past talks are dropped. From People, your own contacts, only the name and whether a number or an email is kept are used
+(`people.launcher.names.v1`); a contact that is a teammate (by email) or someone from Keep in touch (by name) is one row with them. To
+tell who is a teammate, People is asked about the addresses of the teammates the words name, and answers only which of those is on whose
+card. These presses hand something on:
 
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
 | `palette/people.ts` `personVerbs`, "Message Sam" | `openView` of the Portal with `{ section: "messages", conversation }`, or `{ section: "messages", to }`: the email or name the workspace lists | Portal, which opens the conversation or a new message to them; the person writes and sends it there | nothing is written or sent; never for someone from Keep in touch | `palette.people.ui.test.ts`, `messagesParam.test.ts` |
 | `palette/usePeople.ts` `contact`, "Copy their phone number" or "Copy their email" for someone from Keep in touch | that one detail | the clipboard | read on the press only (`keepintouch.person.get.v1` with `contact`); never on the row | `palette.people.ui.test.ts` |
+| `palette/usePeople.ts` `reach`, "Copy their phone number", "Copy their email" or "Email Sam" for someone in your contacts | that one detail | the clipboard, or a new email to them in your mail app (`mailto:` with the address alone) | read on the press only (`people.launcher.reach.v1`); never on the row; notes, tags, company and every other detail stay in People | `palette.people.ui.test.ts`, `apps/people/test/launcherNames.test.ts` |
 
 ## Several found things, from the launcher
 

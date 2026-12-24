@@ -179,6 +179,19 @@ export function balancesWidget(groups: readonly Group[], app: string): WidgetDat
   };
 }
 
+/** A launcher answer holds at most 200 rows. */
+const LAUNCHER_FOUND = 200;
+/** For the launcher's search: a group by its name or by who is in it. Return opens it, and nothing here changes anything. */
+export function findScreen(groups: readonly Group[]): LauncherAnswer {
+  return {
+    screen: "list", placeholder: "Find a group", empty: { title: "No groups yet", text: "Open Shared costs and make a group with the people you share costs with." },
+    items: inOrder(groups).slice(0, LAUNCHER_FOUND).map((g): LauncherItem => ({
+      id: g.id, title: g.name, subtitle: mineOr(g, groupRow(g)), icon: "users", keywords: g.people.filter((p) => !p.me).map((p) => p.name).slice(0, 12),
+      actions: [{ do: "open", title: "Open group", icon: "users", view: "main", params: { group: g.id } }],
+    })),
+  };
+}
+
 const LAUNCHER_PAYMENTS = 6;
 export function balancesScreen(groups: readonly { group: Group; entries: readonly Entry[] }[], today: string): LauncherAnswer {
   if (!groups.length) return { screen: "list", items: [], empty: { title: "No groups yet", text: "Open Shared costs and make a group with the people you share costs with." } };
