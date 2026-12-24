@@ -2208,6 +2208,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a day",
+                "hint": "Fri 25 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-1",
@@ -2218,6 +2219,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a week",
+                "hint": "Thu 31 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-1",
@@ -2251,6 +2253,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a day",
+                "hint": "Fri 25 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-2",
@@ -2261,6 +2264,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a week",
+                "hint": "Thu 31 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-2",

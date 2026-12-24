@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.46.0",
+    "version": "1.47.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.11.0",
+    "version": "0.12.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -125,7 +125,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.18.0",
+    "version": "0.18.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -186,7 +186,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.26.0",
+    "version": "0.26.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -333,7 +333,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.41.0",
+    "version": "1.42.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -392,7 +392,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.19.0",
+    "version": "1.20.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -420,7 +420,8 @@
           "tail",
           "date",
           "uname",
-          "which"
+          "which",
+          "mini"
         ],
         "roots": [
           "${workspace}"
@@ -506,7 +507,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.36.0",
+    "version": "0.37.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -516,7 +517,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.9.1",
+    "version": "0.10.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -560,7 +561,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.20.0",
+    "version": "1.20.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
