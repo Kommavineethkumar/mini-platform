@@ -5,7 +5,7 @@
 // commands are only simulated, and configured hook commands are never loaded. A dry run is never stamped, counted or alerted on.
 // This file decides which inputs are worth running and says why the others are not; it stores nothing.
 import { matchTriggerFilter, parseTriggerPayload, selectTrigger } from "./bot-engine";
-import { listBotRunLedger, readBotRunPayload } from "./bot-ledger";
+import { ledgerEntryFromRun, listBotRunLedger, readBotRunPayload } from "./bot-ledger";
 import { runBotSandboxTest } from "./bot-test";
 import { CHECK_LIMITS, type CheckSide, estimateRuns, runSide } from "./check-side";
 import type { PriceTable } from "./pricing";
@@ -15,6 +15,8 @@ import type { AgentPlatform, BotRunEntry, BotTestInput, BotTrigger, Conversation
 
 /** How far back the ledger is looked through for inputs that differ. */
 const LOOK_BACK = 60;
+/** How many of the latest messages in its chat are looked through as well. */
+const CHAT_BACK = 20;
 
 type Input = Omit<BotTestInput, "botId">;
 
@@ -99,6 +101,13 @@ async function pastInput(store: KvStore, saved: Conversation, e: BotRunEntry, ge
   return { ...base, input: { prompt }, given: prompt };
 }
 
+/** The bot's latest runs that a person started by writing in its chat, which the ledger does not hold: it is for runs that start on their own. */
+async function chatRuns(saved: Conversation, known: ReadonlySet<string>, getRun: (id: string) => Promise<Run | undefined>): Promise<BotRunEntry[]> {
+  const ids = [...new Set(saved.items.flatMap((i) => (i.kind === "run" && !known.has(i.runId) ? [i.runId] : [])))].slice(-CHAT_BACK);
+  const runs = await Promise.all(ids.map(getRun));
+  return runs.flatMap((r) => (r && !r.triggerSource && !r.dryRun && r.status !== "running" && r.status !== "waiting" ? [ledgerEntryFromRun(r, { source: "chat" })] : []));
+}
+
 /**
  * What a check would run: the bot's latest real inputs that differ, newest first, or its test cases when it has no recorded
  * input that can be used. No model is called.
@@ -117,7 +126,9 @@ export async function planBotCheck(store: KvStore, saved: Conversation, edited: 
     else if (fit !== "neither") inputs.push(fit);
   };
   const read = async (id: string) => getRun(id).catch(() => undefined);
-  for (const e of await listBotRunLedger(store, saved.id, { limit: LOOK_BACK })) {
+  const own = await listBotRunLedger(store, saved.id, { limit: LOOK_BACK });
+  const written = await chatRuns(saved, new Set(own.map((e) => e.runId)), read);
+  for (const e of [...own, ...written].sort((a, b) => b.at - a.at)) {
     if (inputs.length >= max) break;
     const past = await pastInput(store, saved, e, read);
     if (past) take(past);

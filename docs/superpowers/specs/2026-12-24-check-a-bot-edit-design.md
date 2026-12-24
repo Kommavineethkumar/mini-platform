@@ -16,7 +16,7 @@ Nothing is sent, saved or changed. Saving stays a separate press, on the tab.
 | Question | Choice | Why |
 | --- | --- | --- |
 | A new engine? | No. Each side is one Test Bench run (`runBotSandboxTest`). The verdict, time limit, estimate and rows are the ones "Move to another model" uses, moved to `core/check-side.ts` and `ui/CheckRows.tsx`. | One sandbox to trust, one meaning of better and worse. |
-| Which inputs? | The latest ones in the bot's ledger that differ: a trigger with the payload it had, or the words the bot was sent. One whose payload or attachments are no longer known is left out. | A replay without its payload is another input. |
+| Which inputs? | The latest ones that differ, from the bot's ledger and from its chat: a trigger with the payload it had, or the words the bot was sent. One whose payload or attachments are no longer known is left out. | A replay without its payload is another input. |
 | An input the change does not touch | Not run. If that is all of them, the sheet says there is nothing to compare. | Two equal runs cost money and only show that answers vary. |
 | An input the edited trigger no longer takes | Named, with why, and not run on either side. | It is the most important thing the change does to that input. |
 | A trigger that was deleted and added again | Its inputs go to the new one for the same event. | That is how a trigger is changed in the Studio. |

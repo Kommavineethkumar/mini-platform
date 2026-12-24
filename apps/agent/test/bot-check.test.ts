@@ -43,6 +43,16 @@ describe("which inputs are run again", () => {
     expect(got.map((i) => i.input)).toEqual([{ prompt: "What is new?" }, { triggerId: "t_day" }]);
   });
 
+  it("takes what a person wrote in the bot's chat, in turn with what it was woken for", async () => {
+    const p = await ledger([[row(2), failed(2)]]);
+    const chat = (id: string, startedAt: number, prompt: string, more: Partial<Run> = {}) => ({ id, conversationId: "bot", startedAt, prompt, status: "done", steps: [], segments: [], tokens: { inputTokens: 900, outputTokens: 30 }, ...more }) as unknown as Run;
+    const runs = { a: chat("a", 1, "What is new?"), b: chat("b", 3, "Sum up the week"), c: chat("c", 4, "Look at <trigger_event>…", { triggerSource: "trigger:t_old" }), d: chat("d", 5, "Only a test", { dryRun: true }), e: chat("e", 6, "Not done yet", { status: "running" }), r2: chat("r2", 2, "Look at it", { triggerSource: "trigger:t_dep" }) };
+    const items = Object.keys(runs).flatMap((id) => [{ kind: "user" as const, id: `u_${id}`, text: "x", at: 1 }, { kind: "run" as const, id: `i_${id}`, runId: id, at: 1 }]);
+    const got = inputsOf(await plan(p, bot({ items }), bot({ items, botInstructions: "x" }), runs));
+    expect(got.map((i) => [i.id, i.input.prompt])).toEqual([["b", "Sum up the week"], ["r2", undefined], ["a", "What is new?"]]);
+    expect(got[0]).toMatchObject({ given: "Sum up the week", tokens: { inputTokens: 900 } });
+  });
+
   it("uses the bot's test cases when it was never given anything, and says so when it has none", async () => {
     const p = new FakePlatform();
     const cases = [{ id: "c1", label: "Failed deploy", triggerId: "t_dep", payload: failed(1), expect: { contains: ["x"] } }];
