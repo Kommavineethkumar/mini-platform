@@ -46,7 +46,7 @@ describe("memory import (controller)", () => {
     expect(out?.added).toBe(3);
     expect(c.state.memory.importing).toBe(false);
     expect(c.state.memory.importBusy).toBe(false);
-    expect(c.state.memory.notice).toContain("Added 3 notes to Suggested");
+    expect(c.state.memory.notice).toContain("Added 3 notes under To check");
     expect(c.state.memory.items.filter((i) => i.status === "proposed" && i.author === "import")).toHaveLength(3);
   });
 

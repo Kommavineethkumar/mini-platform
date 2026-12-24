@@ -20,6 +20,8 @@ export interface Decision {
   /** Who marked it, and when. */
   by: Actor;
   at: number;
+  /** The agent that marked it for them. */
+  via?: string;
 }
 /** The most decisions one item keeps, so that its entry stays small. */
 export const DECISIONS_MAX = 5;
@@ -63,8 +65,8 @@ function parseDecided(raw: unknown): Decision[] {
   const out = new Map<string, Decision>();
   for (const d of Array.isArray(raw) ? raw.slice(0, DECISIONS_MAX * 4) : []) {
     if (!isObj(d) || typeof d.id !== "string" || !ID.test(d.id) || out.has(d.id)) continue;
-    const seq = count(d.seq), text = parseSharedItem({ key: "n", title: d.text })?.title, by = actor(d.by, d.byName), at = time(d.at);
-    if (seq && text && by && at !== null) out.set(d.id, { id: d.id, seq, text, by, at });
+    const seq = count(d.seq), text = parseSharedItem({ key: "n", title: d.text })?.title, by = actor(d.by, d.byName), at = time(d.at), via = viaName(d.via);
+    if (seq && text && by && at !== null) out.set(d.id, { id: d.id, seq, text, by, at, ...(via ? { via } : {}) });
   }
   return newestFirst([...out.values()]).slice(0, DECISIONS_MAX);
 }
@@ -99,7 +101,7 @@ export function entryValue(e: DiscussionEntry): Record<string, unknown> {
     count: e.count, lastSeq: e.lastSeq, lastAt: e.lastAt, lastBy: e.last.id, lastByName: e.last.name,
     ...(e.resolved ? { resolved: { by: e.resolved.by.id, byName: e.resolved.by.name, at: e.resolved.at, ...(e.resolved.via ? { via: e.resolved.via } : {}) } } : {}),
     ...(e.with ? { with: { to: e.with.to.id, toName: e.with.to.name, by: e.with.by.id, byName: e.with.by.name, at: e.with.at, ...(e.with.via ? { via: e.with.via } : {}) } } : {}),
-    ...(e.decided?.length ? { decided: e.decided.map((d) => ({ id: d.id, seq: d.seq, text: d.text, by: d.by.id, byName: d.by.name, at: d.at })) } : {}),
+    ...(e.decided?.length ? { decided: e.decided.map((d) => ({ id: d.id, seq: d.seq, text: d.text, by: d.by.id, byName: d.by.name, at: d.at, ...(d.via ? { via: d.via } : {}) })) } : {}),
   };
 }
 

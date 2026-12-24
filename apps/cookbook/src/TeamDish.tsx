@@ -6,13 +6,14 @@ import type { Desk } from "./api";
 import { type TeamActs, teamMenu, Wished, WishButton } from "./DishesTab";
 import { About, copying, textOfDish } from "./DishPage";
 import { More, Top, useEscape } from "./parts";
-import { DishBody, servingsAsked } from "./SharedDish";
+import { DishBody, NotFor, servingsAsked } from "./SharedDish";
 import type { TeamRow } from "./teamDishes";
 import { useOnShow } from "./told";
+import type { NotEaten } from "./useNotEaten";
 import type { TeamDishes } from "./useTeamDishes";
 
-export function TeamDishPage({ id, servings, shared, row, acts, desk, onCook, onBack }: {
-  id: string; servings?: number; shared?: TeamDishes; row?: TeamRow; acts: TeamActs; desk: Desk; onCook: (dish: DishOut) => void; onBack: () => void;
+export function TeamDishPage({ id, servings, shared, eaters, row, acts, desk, onCook, onBack }: {
+  id: string; servings?: number; shared?: TeamDishes; eaters?: NotEaten; row?: TeamRow; acts: TeamActs; desk: Desk; onCook: (dish: DishOut) => void; onBack: () => void;
 }) {
   /** For how many the person asked, or null for as many as the dish is saved for. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
@@ -44,6 +45,7 @@ export function TeamDishPage({ id, servings, shared, row, acts, desk, onCook, on
         <Wished row={row} />
         {mayWrite && <WishButton row={row} acts={acts} />}
       </div>
+      <NotFor lines={eaters?.dish(shared.value(id)) ?? []} />
       <DishBody dish={dish} saved={there.serves} asked={asked} onAsked={setAsked} short={!shared.value(id)?.short ? "" : row.mine ? "They are too long to share. Your own dish has them." : `They are too long to share. Ask ${row.from}.`} />
     </>
   );
