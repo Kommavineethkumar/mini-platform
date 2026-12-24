@@ -6,12 +6,13 @@ import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
 import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
-import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
+import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, ErrorClass, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
 import type { IssueView } from "../core/run-health-view";
 import type { DigestDropped } from "../core/background-digest";
 import type { NoModelReason } from "../core/background-model";
+import type { Diagnosis, DiagnoseSends, InstructionPatch } from "../core/diagnose";
 import type { BackgroundModelView } from "./backgroundWords";
 import type { Setup } from "../core/setups";
 import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
@@ -68,6 +69,43 @@ export interface BackgroundViewState {
   options: BackgroundModelView[];
   preview?: BackgroundPreview;
   failed?: "save";
+}
+
+/** A model "What went wrong?" would ask, with what one question costs at most (USD). */
+export interface DiagnoseModel { key: string; label: string; rates: string; usd: number }
+/** What is said beside the button after a try, or instead of one. */
+export type DiagnoseNote = "changed" | "price_changed" | "turned_off" | "cap_off" | "cap_twice" | "spend_unread" | "refused" | "failed" | "slow" | "stopped" | "unreadable" | "not_saved";
+/** The "What went wrong?" sheet (controllerDiagnose.ts). Kept in memory only. */
+export interface DiagnoseState {
+  runId: string;
+  title?: string;
+  convId?: string;
+  /** Set when the run is a bot's. */
+  bot?: { id: string; name: string };
+  phase: "loading" | "unavailable" | "ready" | "turning_on" | "asking" | "answered";
+  none?: "gone" | "unread" | "health_off" | "not_finished" | "not_shareable" | "not_eligible";
+  /** Exactly what a question sends. */
+  sends?: DiagnoseSends;
+  /** Background AI is on and the person has agreed to this model with its price. */
+  on: boolean;
+  model?: DiagnoseModel;
+  /** What to pick from while none is chosen, cheapest first. */
+  options: DiagnoseModel[];
+  problem?: NoModelReason;
+  capUsd: number;
+  /** Whether one question fits today: in the limit, only past it ("Run anyway"), not at all, the limit is $0, or the spend could not be read. */
+  room: "fits" | "over" | "none" | "off" | "unknown";
+  note?: DiagnoseNote;
+  /** With `failed`. */
+  error?: ErrorClass;
+  answer?: Diagnosis;
+  answeredBy?: string;
+  answeredUsd?: number;
+  /** A bot's suggested change, as the lines it changes. Absent when there is none that fits. */
+  change?: { before: string; after: string };
+  unfit?: "unfit" | "gone";
+  /** The steps the answer points at. */
+  looked?: { action?: string; failed: boolean }[];
 }
 
 /** One message run again on both settings (core/chat-test.ts). */
@@ -674,6 +712,10 @@ export interface UiState {
   background?: BackgroundViewState;
   /** The "Move to another model" sheet, while it is open. */
   modelCheck?: ModelCheckState;
+  /** The "What went wrong?" sheet, while it is open. */
+  diagnose?: DiagnoseState;
+  /** A suggested change to a bot's instructions on its way into Bot Studio's unsaved draft (bots/SuggestedFix.tsx takes it). */
+  studioFix?: InstructionPatch & { botId: string };
   /**
    * Dead letters an older version kept and not yet imported, over the whole workspace (every bot), counted on their own:
    * `deadLetters` is capped and may be one bot's, so it cannot say whether there is anything to import.

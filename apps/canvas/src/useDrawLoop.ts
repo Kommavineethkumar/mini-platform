@@ -12,6 +12,8 @@ import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { copyInHand } from "./leaveCopy";
 import { tellGlide } from "./glideSignal";
+import { isLocked } from "./layerFlags";
+import { groupNow, groupPatches } from "./groupResize";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { descendants, isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
@@ -32,7 +34,7 @@ import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
-import { CLICK_SLOP, angleTo, drawnTo, keepAspect, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
+import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { applyLinear, invert, turnOf } from "./transform";
 
 /** A change that takes more shapes than this off the board at once is not animated. */
@@ -186,7 +188,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     for (const p of peers()) { const d = liveDrag(p); if (d && (d.dx || d.dy)) shift(d.ids, d.dx, d.dy); }
     const m = mode.current;
     if (m.kind === "dragging" && m.moved && !m.copy) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
-    if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
+    if (m.kind === "resizing" && m.group) {
+      for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, { ...s, ...patch } as Shape); }
+    } else if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
     // Turning by a corner (Turn, Labs): the shape at the angle in hand, which is on the canvas; its own is under its frame's.
     if (m.kind === "turning") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, rot: wrap(m.rot - turnOf(layout.space(s.parent.id))) }); }
     // Borrow a look (Labs): the selection wearing the look of the shape under the pointer, before the click keeps it.
@@ -467,8 +471,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     if (m.kind === "resizing") {
       // Shift held while resizing: the box eases between as dragged and with the shape's proportions kept.
-      const { k, easing } = squareness(t, m.from, !!m.keep), free = m.free ?? m.rect;
-      const resized = easing ? betweenRects(free, keepAspect(m.start, m.rot, m.handle, free, m.middle), k) : null;
+      const { k, easing } = squareness(t, m.from, !!m.keep || !!m.group?.keep), free = m.free ?? m.rect;
+      const resized = easing ? betweenRects(free, keptBox({ ...m, free }), k) : null;
       const changed = m.rect.w !== m.start.w || m.rect.h !== m.start.h;
       return { draft: null, tip: null, easing, resized, readout: m.free && changed ? { text: sizeText(m.rect.w, m.rect.h), at: m.at ?? m.from } : null };
     }
@@ -764,7 +768,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
         // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
         : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha } : null,
       editing: m.kind === "editingText" ? m.id : null,
-      handles: !roomRef.current?.readOnly && m.kind !== "dragging",
+      handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && isLocked(doc.get(picked[0]))),
+      groupHandles: picked.length > 1 && (m.kind === "resizing" ? !!m.group : m.kind !== "editingText" && !!groupNow(layout, picked)),
       guides: guides.guides,
       grid: !host.plain?.(),
       crisp: true,

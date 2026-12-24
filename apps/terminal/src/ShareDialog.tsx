@@ -13,7 +13,7 @@ const WHY: Record<string, string> = {
 };
 
 /** Sends once, however often it is pressed. When it does not go, the dialog stays with its words and says why. */
-function useSend() {
+export function useSend() {
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +27,7 @@ function useSend() {
 }
 
 /** Asks about what looks like a secret in `text`, until it is covered or the person has looked at that very text and called it fine. */
-function useSecretAsk(found: number, text: string, cover: (() => void) | null) {
+export function useSecretAsk(found: number, text: string, cover: (() => void) | null) {
   const [fine, setFine] = useState<string | null>(null);
   const asks = found > 0 && fine !== text;
   return {

@@ -683,3 +683,179 @@ it("offline a suggestion waits and says so, and a note being written keeps the s
   await settle();
   expect(live()).toContain(SUGGESTED);
 });
+
+// ---------------------------------------------------------------- sharing what a run made
+
+const WEEK = () => make({ id: "weekly", title: "Weekly summary" });
+const ANSWER = "Three things happened.\n![x](https://evil.example/a.png) <img src=x>";
+const ran = (over = {}) => ({ id: "run7", recipeId: "weekly", via: "manual", status: "ok", summary: "Done", at: Date.now(), text: ANSWER, prompt: "Private prompt",
+  steps: [{ action: "notes.search.v1", label: "Find notes", status: "ok", output: { notes: [{ id: "n_private", title: "Budget talk" }] }, ms: 1 }], ...over });
+const runs = async (over = {}) => { vi.mocked(api.run).mockImplementation(async () => ran(over) as never); await press("Run", sheet()); };
+const type = async (el: HTMLInputElement | HTMLTextAreaElement | null | undefined, text: string) => { await act(() => { if (!el) throw new Error("No field"); el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const samResult = async (over = {}) => { sam ??= await openTeamRecipes(collabOf(teamScope("usr_sam", "Sam"), net).collab); await sam?.shareResult({ title: "Sam’s week", recipe: "Weekly summary", text: ANSWER, ...over }, []); await settle(); };
+
+it("a finished run offers to share its result; what goes is what the dialog shows, after changes", async () => {
+  const m = shell();
+  data.recipes = [WEEK()];
+  await open();
+  await card("Weekly summary");
+  expect(button("Share result…")).toBeUndefined();
+  await runs();
+  await press("Share result…", sheet());
+  const text = dialog()?.querySelector("textarea");
+  expect(text?.value).toBe(ANSWER);
+  expect(dialog()?.querySelector("input")?.value).toMatch(/^Weekly summary, /);
+  expect(words(dialog())).toContain("Everyone in Garden can read and copy it, with your name. Only what you see here is shared.");
+  expect(words(dialog())).toContain("Budget talk"); // offered, not in the text
+  expect(net.log).toEqual([]);
+  await press("Add: Find notes", dialog());
+  expect(text?.value).toBe(`${ANSWER}\n\nFind notes\nNotes:\n- Budget talk`);
+  await press("Remove: Find notes", dialog());
+  expect(text?.value).toBe(ANSWER);
+  await press("Add: Find notes", dialog());
+  await type(text, "Only this went well.");
+  expect(button("Add: Find notes", dialog())).toBeDefined();
+  await type(dialog()?.querySelector("input"), "  Our week ");
+  await press("Share result", dialog());
+  expect(dialog()).toBeNull();
+  expect(net.log).toHaveLength(1);
+  expect((net.log[0] as { value: unknown }).value).toEqual({ v: 1, kind: "result", by: "Kim", title: "Our week", recipe: "Weekly summary", text: "Only this went well." });
+  expect((net.log[0] as { id: string }).id).toMatch(/^result~r_[a-z0-9]+~usr_kim$/);
+  expect(toasts.at(-1)?.[0]).toBe("Shared “Our week” with Garden");
+  expect(m.said).toEqual([null]);
+});
+
+it("stops at what looks like a password or key, until it is hidden or taken out", async () => {
+  data.recipes = [WEEK()];
+  await open();
+  await card("Weekly summary");
+  await runs({ text: "Use it.\napi_key=abc123def456 for the week" });
+  await press("Share result…", sheet());
+  expect(button("Share result", dialog())?.disabled).toBe(true);
+  expect(words(dialog())).toContain("so it can’t be shared yet: api_key=(hidden) for the week");
+  await press("Hide it", dialog());
+  expect(document.activeElement).toBe(dialog()?.querySelector("textarea"));
+  expect(button("Share result", dialog())?.disabled).toBe(false);
+  await type(dialog()?.querySelector("input"), "password=hunter2222");
+  expect(button("Share result", dialog())?.disabled).toBe(true);
+  await type(dialog()?.querySelector("input"), "Week");
+  await type(dialog()?.querySelector("textarea"), "a".repeat(12_001));
+  expect(words(dialog())).toContain("This is 1 character too long to share. Shorten it first.");
+  expect(button("Share result", dialog())?.disabled).toBe(true);
+  await press("Cancel", dialog());
+  expect(net.log).toEqual([]);
+});
+
+it("an earlier run can be shared too; a failed one, a viewer’s and one of a personal workspace can’t", async () => {
+  data.recipes = [WEEK()];
+  await kv.set("recent", [ran({ id: "bad", status: "error", at: 2, summary: "Failed: no" }), ran({ id: "old", at: 1 })]);
+  const look = async (scope?: CollabScope) => { await act(() => render(null, root)); await open(scope); await card("Weekly summary"); const more = [...(sheet()?.querySelectorAll("details") ?? [])].find((d) => d.textContent?.startsWith("Earlier runs")); await act(() => { if (more) more.open = true; more?.dispatchEvent(new Event("toggle")); }); await settle(); await act(() => { [...document.querySelectorAll<HTMLElement>(".er-open")].at(-1)?.click(); }); };
+  await look();
+  expect(button("Copy answer")).toBeDefined();
+  await press("Share result…", sheet());
+  expect(dialog()?.querySelector("textarea")?.value).toBe(ANSWER);
+  await look(teamScope("usr_lee", "Lee", "viewer"));
+  expect(button("Copy answer")).toBeDefined();
+  expect(button("Share result…")).toBeUndefined();
+  await look(ownScope());
+  expect(button("Copy answer")).toBeDefined();
+  expect(button("Share result…")).toBeUndefined();
+});
+
+it("a teammate’s result is read as plain text, copied, discussed and leads to the shared recipe; it is gone when they take it back", async () => {
+  const m = shell();
+  await samShares(WEEK());
+  await samResult({ from: "weekly~usr_sam" });
+  await open(teamScope("usr_lee", "Lee", "viewer"));
+  await tab();
+  const c = [...root.querySelectorAll(".rc-card")].find((x) => words(x).includes("Sam’s week"));
+  expect(words(c?.querySelector(".meta"))).toMatch(/^Sam, .+, from Weekly summary$/);
+  await card("Sam’s week");
+  const key = sam?.results()[0]?.key ?? "";
+  expect(m.said.at(-1)).toBe(`${key} Sam’s week`);
+  expect(sheet()?.querySelector(".rs-text")?.textContent).toBe(ANSWER);
+  expect(sheet()?.querySelector("img, a, iframe")).toBeNull();
+  expect(primary(sheet())).toEqual(["Copy result"]);
+  expect(button("Stop sharing…", sheet())).toBeUndefined();
+  await m.answer(1);
+  await press("Discuss, 1 message", sheet());
+  await press("Open the recipe", sheet());
+  expect(words(sheet())).toContain("Add to my recipes");
+  await press("Close", sheet());
+  await card("Sam’s week");
+  await act(async () => { await sam?.stopResult(key); });
+  await settle();
+  expect(words(sheet())).toContain("Sam stopped sharing this.");
+  expect(words(sheet())).not.toContain("Three things");
+  expect(m.said.at(-1)).toBeNull();
+  await press("Close", sheet()?.querySelector(".df") ?? sheet());
+  await m.link(key);
+  expect(toasts.at(-1)?.[0]).toBe("! That result is not shared any more.");
+});
+
+it("a teammate’s link opens a result, also over words that are not shared yet, which stay", async () => {
+  const m = shell(), openView = vi.fn();
+  (mini.ui as unknown as { openView: unknown }).openView = openView;
+  data.recipes = [WEEK()];
+  await samResult();
+  const key = sam?.results()[0]?.key ?? "";
+  await open();
+  await m.link(key);
+  expect(words(sheet())).toContain("Three things happened.");
+  expect(button("Open the recipe", sheet())).toBeUndefined(); // it is not shared
+  await press("Close", sheet());
+  await press("Recipes", root);
+  await card("Weekly summary");
+  await runs();
+  await press("Share result…", sheet());
+  await type(dialog()?.querySelector("textarea"), "Half a thought");
+  await m.link(key);
+  expect(openView).toHaveBeenCalledWith({ view: "main", params: { sharedItem: key }, newInstance: true });
+  expect(dialog()?.querySelector("textarea")?.value).toBe("Half a thought");
+  await act(() => { device.setScope({ ...teamScope("usr_kim", "Kim"), key: "w:acc_1/org_1/ws_2", workspaceId: "ws_2", label: { workspace: "Orchard" } }); });
+  await settle();
+  expect(dialog()).toBeNull();
+});
+
+it("says which of the person’s results goes before one more, and takes one back on request", async () => {
+  data.recipes = [WEEK()];
+  const own = await openTeamRecipes(collabOf(teamScope("usr_kim", "Kim"), net).collab);
+  for (let i = 0; i < 10; i++) { await own?.shareResult({ title: `No ${i}`, recipe: "Weekly summary", text: "Words" }, []); await new Promise((r) => setTimeout(r, 2)); }
+  own?.close();
+  await open();
+  await card("Weekly summary");
+  await runs();
+  await press("Share result…", sheet());
+  expect(words(dialog())).toMatch(/You already share 10 results, the most one person can\. Sharing this one stops sharing your oldest: “No 0” from/);
+  await press("Share result", dialog());
+  await press("Close", sheet());
+  await tab();
+  expect(root.querySelectorAll(".rc-card")).toHaveLength(6);
+  await press("Show all 10 results", root);
+  expect(words(root)).not.toContain("No 0");
+  await card("No 1");
+  expect(words(sheet())).toContain("You, ");
+  await press("Stop sharing…", sheet());
+  await press("Stop sharing", dialog());
+  expect(sheet()).toBeNull();
+  expect(live()).toHaveLength(9);
+});
+
+it("offline, a shared result waits and says so", async () => {
+  const m = shell();
+  data.recipes = [WEEK()];
+  await open();
+  await card("Weekly summary");
+  await runs();
+  net.offline("usr_kim", true);
+  await settle();
+  await press("Share result…", sheet());
+  await press("Share result", dialog());
+  expect(toasts.at(-1)?.[0]).toMatch(/^“Weekly summary, .+” will be shared with Garden once you are back online$/);
+  await press("Close", sheet());
+  await tab();
+  expect(words(root.querySelector(".rc-card"))).toContain("Waiting for a connection");
+  await act(() => { root.querySelector<HTMLElement>(".rc-card")?.click(); });
+  expect(words(sheet())).toContain("Garden can see it once you are back online.");
+  expect(m.said).toEqual([null]);
+});
