@@ -96,5 +96,10 @@ describe("the card", () => {
     await show(run([group([change(1, "Trips", "Add a trip"), change(2, "Bills", "Add a bill", { state: "making", stepId: undefined })], "making"), made(1, "trips")], { status: "interrupted" as Run["status"] }));
     expect(root.textContent).toContain("Check it");
     expect(button()).not.toBeNull();
+    // One that had not been answered was not made.
+    const { steps, status } = c.state.runs.r1!;
+    await show(run([...steps, { ...made(2, "bills"), status: "waiting", request: "req_1", toolUseId: "g:2" }], { status }));
+    expect(root.textContent).toContain("Waits for your yes");
+    expect(root.textContent).not.toContain("Check it");
   });
 });

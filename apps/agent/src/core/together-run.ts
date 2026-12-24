@@ -55,6 +55,9 @@ function named(action: ActionInfo, input: Record<string, unknown>): string {
 }
 /** Why one was not made, as its row tells the person themselves. */
 const toPerson = (why: string) => why.replace(/^The person denied it(?=[.:])/, "You said no").replace(/^The request expired before anyone answered\.$/, "Nobody answered in time.");
+/** What a host's answer to `cancelRequest` must say to prove a pending request's action never ran and never will. */
+export const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "expired"]);
+const UNANSWERED = "It still waited for a yes when Mini was closed.";
 const MAX_WAIT_ROUNDS = 1000;
 const codeOf = (e: unknown) => (e as { code?: unknown } | undefined)?.code;
 const words = (e: unknown) => (e instanceof Error ? e.message : typeof (e as { message?: unknown } | undefined)?.message === "string" ? (e as { message: string }).message : String(e));
@@ -263,6 +266,11 @@ async function cutShort(g: GroupRun, step: Step): Promise<string> {
       c.state = "made";
       c.stepId = child.id;
       c.copies = g.recorder.list.filter((f) => f.action === c.action && f.at >= child.startedAt).flatMap(snapshotRefs);
+    } else if (c.state === "making" && child?.request && REQUEST_WITHDRAWN.has((await g.p.cancelRequest?.(child.request).catch(() => undefined))?.status)) {
+      // It had not been answered, and now never will be: it was not made.
+      c.state = "not-made";
+      c.reason = child.error = UNANSWERED;
+      child.status = "error";
     } else if (c.state === "making") c.state = child ? "unknown" : "not-made";
     else if (c.state === "waiting") c.state = "not-made";
   }

@@ -172,7 +172,7 @@ describe("or not at all", () => {
   it("puts the rest back when the person says no to the one that asks by itself, and names each by what it holds", async () => {
     const { p } = setup([TRIP, ["creative__board__add__v1", { deck: "Portugal", cards: [] }]], { "creative.board.add.v1": { status: "denied", invocation: "", error: { code: "request_denied", message: "The person denied it." } } as InvokeResponse });
     const r = await runTurn(p, { text: "plan", options: opts() });
-    expect(listOf(r.run).together).toMatchObject({ status: "undone", changes: [{ state: "back" }, { state: "failed", title: expect.stringContaining("Portugal"), reason: "You said no." }] });
+    expect(listOf(r.run).together).toMatchObject({ status: "none", changes: [{ state: "back" }, { state: "failed", title: expect.stringContaining("Portugal"), reason: "You said no." }] });
   });
 
   it("puts a new note back from the copy Mini kept, and leaves none of it on the run", async () => {
@@ -257,4 +257,22 @@ it("puts half a group back, once, when Mini was closed in the middle of it", asy
   expect(did(q)).toEqual(["trips.remove.v1"]);
   expect(kept.size).toBe(0);
   expect(states(listOf(r.run).together)).toEqual(["back", "unknown"]);
+});
+
+it("knows that one which still waited for a yes was not made, when Mini was closed there", async () => {
+  const { p, kept, invoke } = setup([TRIP, MAIL]);
+  p.invokeImpl = (a, i) => (a === "mail.send.v1" ? ({ status: "pending", invocation: "", request: "req_mail", expiresAt: 9e12 } as InvokeResponse) : invoke(a, i));
+  let waits = false;
+  p.waitImpl = (id) => (id === "req_mail" ? new Promise<never>(() => { waits = true; }) : { status: "allowed", execution: "not_run" });
+  void runTurn(p, { text: "plan Lisbon", options: opts({ durable: true } as never) }).catch(() => undefined);
+  await vi.waitFor(() => expect(waits).toBe(true));
+  const q = new FakePlatform({ actions: ACTIONS, script: [[text("Put back."), done()]], invoke }), cancelled: string[] = [];
+  q.store = p.store;
+  q.answerWith(() => { throw new Error("It asked what to do"); });
+  (q as { cancelRequest?: unknown }).cancelRequest = async (id: string) => { cancelled.push(id); return { status: "cancelled" }; };
+  const [found] = await findInterruptedRuns(new AgentStore(q.store), Date.now() + OWNER_TIMEOUT_MS + 1);
+  const r = await resumeRun(q, found!.id);
+  expect([cancelled, kept.size]).toEqual([["req_mail"], 0]);
+  expect(listOf(r.run).together).toMatchObject({ status: "none", changes: [{ state: "back" }, { state: "not-made", reason: "It still waited for a yes when Mini was closed." }] });
+  expect(said(q.requests[0]).content).toContain("Nothing of this list stays");
 });

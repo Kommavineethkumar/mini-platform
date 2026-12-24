@@ -66,7 +66,7 @@ import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotes
 import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, readFilesRooms, recordFileWrite, wallFilesOutput, type FilesHere } from "./customs-files";
 import { simulateDryRunTool } from "./permissions";
 import type { PlannedChange } from "./together";
-import { changeTogether } from "./together-run";
+import { changeTogether, REQUEST_WITHDRAWN } from "./together-run";
 import { activateActions, askedFor, findAll, foundWords } from "./find-tools";
 import { OUTPUT_REF, outputKey, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, sameResultNote, spillHeader, spillOutput, type SpilledOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -352,8 +352,6 @@ const PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "invalid_input"
  * other failure (including `not_found`: a request already used up) may follow an approval the host acted on.
  */
 const WAIT_PRE_EXEC_REJECTIONS = new Set(["denied", "request_denied", "request_expired", "expired"]);
-/** What a host's answer to `cancelRequest` must say to prove a pending request's action never ran and never will. */
-const REQUEST_WITHDRAWN = new Set<string | undefined>(["cancelled", "denied", "expired"]);
 /** Approval requests one bot claim may name at once (`BotClaim.unresolvedRequests`): past this, a run does not wait on another. */
 const MAX_CLAIM_REQUESTS = 50;
 /** How long a change of a group may still take once the person pressed Stop. */
