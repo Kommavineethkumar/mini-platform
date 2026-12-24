@@ -45,7 +45,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; /** The length it was set to: less was focused when it was finished early. */ plannedMin?: number; summary: string };
-type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest };
+type Status = { /** The break that is on; null for none. */ break?: { until: number; minutes: number } | null; status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest };
 
 /** What the shell's title band shows for the current timer state. While a block runs, pass the seconds left and the
  *  title leads with them ("12:04 · Write spec"), so the time stays in sight from any other window. */
@@ -192,7 +192,7 @@ export const BREAK_MIN = 5;
 /** The longer break, for after a few blocks. */
 export const LONG_BREAK_MIN = 15;
 
-/** A short break after a block: the dial counts down on this screen only, and the window title shows the time left. */
+/** A short break after a block: the dial counts down, and the window title shows the time left. */
 function BreakDial(props: { until: number; minutes: number; onEnd: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -232,6 +232,8 @@ export function App() {
   const [week, setWeek] = useState<FocusDay[]>([]);
   const [breakUntil, setBreakUntil] = useState<number>();
   const [breakLength, setBreakLength] = useState(BREAK_MIN);
+  /** A break's own request is on its way, or could not be kept: what the timer says about breaks does not count until it can. */
+  const breakHere = useRef(false);
   const workspace = useRef(mini.context?.workspace);
   const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
   const { title, presetTitle, presetMinutes, chosen, once } = drafts.get(draftWorkspace) ?? emptySetup;
@@ -297,6 +299,7 @@ export function App() {
       const received = Date.now();
       setDeadline(s.status === "active" && s.remainingSeconds > 0 ? received + s.remainingSeconds * 1000 : undefined);
       setSyncedAt(received);
+      if (s.break !== undefined && !breakHere.current) { setBreakUntil(s.break?.until); if (s.break) setBreakLength(s.break.minutes); }
       setState(previous => {
         if (previous?.status === "active" && s.session?.status === "completed") {
           const line = s.lastDigest?.summary ?? "Your focus block is complete.";
@@ -401,7 +404,7 @@ export function App() {
       // with the same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
       if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
       setError("");
-      if (name === "start") { setCelebration(""); setBreakUntil(undefined); }
+      if (name === "start") { setCelebration(""); breakHere.current = false; setBreakUntil(undefined); }
       setAnnouncement(said ?? (name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : name === "extend" ? `has ${MORE_MIN} more minutes` : name === "restore" ? "brought back" : "cancelled"}.`));
       invalidate.current();
     } catch (e) {
@@ -454,7 +457,7 @@ export function App() {
       if (event.appId !== "dev.mini.focus" || event.workspace !== workspace.current || typeof event.key !== "string") return;
       // The host sends events to a parked frame too. Nothing is read for one nobody sees: showing the app asks for everything again (the visibility handlers below).
       if (mini.visible === false) return;
-      if (event.key === "focus.session" || event.key.startsWith("focus.count.")) request({ status: true });
+      if (event.key === "focus.session" || event.key === "focus.break" || event.key.startsWith("focus.count.")) request({ status: true });
       else if (event.key === "focus.digests") request({ digests: true });
       else if (event.key === "focus.presets") request({ presets: true });
     });
@@ -465,7 +468,7 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
-        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setWeek([]); setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
+        setState(undefined); setDeadline(undefined); setRecent([]); setDayStats({ minutesToday: 0, minutesWeek: 0, streak: 0 }); setWeek([]); breakHere.current = false; setBreakUntil(undefined); setPresets([]); setPresetStatus("loading");
         setAnnouncement(""); setCelebration(""); setError(""); setPresetError(""); setStatusError(""); setDigestError(""); setCheckingDigest(false); request();
       }
     });
@@ -554,8 +557,13 @@ export function App() {
   });
   // While a block runs, the timer keeps the window title (with the time left); otherwise the heading does.
   useEffect(() => { if (!active && breakUntil === undefined) setTitle(heading); }, [heading, active, breakUntil]);
-  const startBreak = (min: number) => { setBreakLength(min); setBreakUntil(Date.now() + min * 60_000); setAnnouncement(`Break started: ${min} minutes.`); };
-  const endBreak = (announce: string) => { setBreakUntil(undefined); setAnnouncement(announce); };
+  // Mini keeps the break and says when it is over, also with Focus closed (takeBreak.ts). Where it cannot, this screen counts it down alone.
+  const tellBreak = (name: "start" | "end", input: object) => {
+    breakHere.current = true;
+    void mini.call(`focus.break.${name}.v1`, { ...input, expectedWorkspace: workspace.current }).then(() => { breakHere.current = false; }, () => { breakHere.current = name === "start"; });
+  };
+  const startBreak = (min: number) => { setBreakLength(min); setBreakUntil(Date.now() + min * 60_000); setAnnouncement(`Break started: ${min} minutes.`); tellBreak("start", { minutes: min }); };
+  const endBreak = (announce: string) => { setBreakUntil(undefined); setAnnouncement(announce); tellBreak("end", {}); };
   const preferred = presets.findIndex(p => p.minutes === 25);
   const indexFor = (choice?: Preset) => {
     const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
