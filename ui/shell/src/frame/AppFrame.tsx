@@ -57,6 +57,7 @@ import { openWord, wordsIn } from "../state/teamWordsStore";
 import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { linkableSaid } from "../state/linkedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
@@ -616,7 +617,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it
-          sharedSent = ""; sharedForgot(item.id); takesPages(item.id, null); // ...and the item it showed
+          sharedSent = ""; sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); // ...and the item it showed
           phonePadForgot(item.id); // ...and its pad on the phone
           wantsWords.value = false; wordsSent = "[]"; // ...and the words it marked
           dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
@@ -730,6 +731,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "shared.show":
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
+          break;
+        case "shared.linkable":
+          linkableSaid(it.id, msg.item && { ...msg.item, appId: a.id, context: reg.ctx.context });
           break;
         case "shared.did": // also from a view just put aside: its save can end after that
           sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
@@ -1147,7 +1151,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
       markUnsaved(item.id, false);
-      stop(); stopScope(); stopShared(); stopWords(); sharedForgot(item.id); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopShared(); stopWords(); sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);

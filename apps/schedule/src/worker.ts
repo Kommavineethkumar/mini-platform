@@ -11,6 +11,8 @@ import { eventWhen, type EventWhen } from "./eventWhen";
 import { ORIGINS_KEY, readOrigins } from "./origin";
 import { originEvents, type OriginEvents } from "./originEvents";
 import { riverLab } from "./river";
+import { whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
+import { linkedEvents } from "./linkedEvents";
 import { byRecipes, chatReadsPrivate, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
 import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
@@ -66,6 +68,7 @@ export type ScheduleActions = {
   "schedule.task.events.v1": { input: { ids: string[] }; output: TaskEvents };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
+  "schedule.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number; unattended?: boolean }; output: { items: LinkedItem[] } };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
 };
 
@@ -492,6 +495,12 @@ export default defineWorker<ScheduleActions>({
     if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
     const { events, capped, onlyMe } = await readEvents(ctx, { cap: ALL_CAP });
     return eventPageLinks(chatReadsPrivate(ctx.settings) ? events : events.filter((s) => !onlyMe.has(s)), Date.now(), capped);
+  },
+
+  // What an event is called, for links to it from other apps (linkedEvents.ts). An assistant hears of an Only me event as Chat does.
+  async "schedule.linked.items.v1"(input, ctx) {
+    const person = whoAsksLinked(ctx.actor, ctx.task) === "person" && input?.unattended !== true;
+    return linkedEvents((await readEvents(ctx, { cap: ALL_CAP })).events, input, Date.now(), person || mayReadPrivate(ctx, input));
   },
 
   // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.

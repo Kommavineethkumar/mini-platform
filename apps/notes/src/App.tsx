@@ -1298,7 +1298,7 @@ export function App() {
   reach.current = ownNotes.reach;
   // The team note open here, for Mini's own discussion, faces and hand-over; and the one a teammate sent (ui/useSharedNote.ts).
   useSharedNote(collabRefs, {
-    id: selId, room, own, blocked: team && briefOpen, ready: notes !== null || listError !== null, connecting, backToTeam, openNote, reach: ownNotes.reach,
+    id: selId, room, own, mine: !room && current && store.current === api ? current.text : null, blocked: team && briefOpen, ready: notes !== null || listError !== null, connecting, backToTeam, openNote, reach: ownNotes.reach,
     before: () => { shelf.leave(); setBriefShare(null); setBriefOwner(null); }, setError, setJump,
   });
   // Followed until it is on screen, or the person has gone to another note.

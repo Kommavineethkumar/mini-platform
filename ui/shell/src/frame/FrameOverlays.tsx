@@ -23,6 +23,7 @@ import { wireWords, wordsSheet } from "../state/teamWordsStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { activitySheet, wireActivity } from "../state/teamActivity";
+import { linkedSheet, wireLinkedItems } from "../state/linkedItems";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireAlone } from "../state/teamSize";
 import { wireStatus } from "../state/teamStatus";
@@ -107,6 +108,7 @@ const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m)
 /** Start a place with a set of first items. */
 const StarterDialog = lazyComponent(() => import("./StarterDialog").then((m) => m.StarterDialog));
 const TeamShelf = lazyComponent(() => import("./TeamShelf").then((m) => m.TeamShelf));
+const LinkedItems = lazyComponent(() => import("./LinkedItems").then((m) => m.LinkedItems));
 const TeamActivity = lazyComponent(() => import("./TeamActivity").then((m) => m.TeamActivity));
 // Widgets at a glance (labs.widgetglance)
 const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
@@ -124,6 +126,12 @@ function ShelfMount() {
   useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); }), []);
   useEffect(() => wireCover(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
+}
+
+/** What an item belongs with in other apps, in any window. */
+function LinkedMount() {
+  useEffect(() => wireLinkedItems(), []);
+  return linkedSheet.value ? <LinkedItems /> : null;
 }
 
 /** What changed in the team's items, in any window: read, and told, once the window is quiet. */
@@ -157,6 +165,7 @@ export function Overlays() {
       {widgetGlanceOpen.value && <WidgetGlance />}
       <DiscussionMount />
       <ShelfMount />
+      <LinkedMount />
       <ActivityMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}

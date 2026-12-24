@@ -213,3 +213,18 @@ describe("what is asked", () => {
     expect(checkLauncherScreen(await createTestHost({ manifest }).run(worker, "bills.launcher.upcoming.v1", {}))).toBeNull();
   });
 });
+
+describe("bills.linked.items.v1", () => {
+  const ask = (input: Actions["bills.linked.items.v1"]["input"], actor: { kind: string; appId?: string }) => worker["bills.linked.items.v1"](input, { ...host.ctx, actor, task: undefined } as never);
+  const PERSON = { kind: "app", appId: "dev.mini.platform" };
+  it("names bills by their key or by words, with when and never how much", async () => {
+    const { bill } = await add("Rent", 25000);
+    await add("Music", 119);
+    const row = { key: `mine:${bill.id}`, title: "Rent", kind: "Bill", detail: "Next payment in 3 days, 27 Dec" };
+    expect(await ask({ keys: [`mine:${bill.id}`, bill.id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
+    expect(await ask({ query: "rent" }, { kind: "agent" })).toEqual({ items: [row] });
+    await run("bills.delete.v1", { id: bill.id });
+    expect(await ask({ keys: [`mine:${bill.id}`] }, PERSON)).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "rent" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});

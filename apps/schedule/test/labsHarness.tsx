@@ -113,6 +113,8 @@ export const lab = {
   /** The item the view names for the team, each time it said another, and whoever opens a teammate's key. */
   sharedItems: [] as ({ key: string; title: string } | null)[],
   onShared: undefined as ((key: string) => void) | undefined,
+  /** The item the view says can be linked to other apps' items, each time it said another. */
+  linkable: [] as ({ key: string; title: string } | null)[],
   kv: new Map<string, unknown>(),
   kvFails: false,
   cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
@@ -190,6 +192,7 @@ export const sdkMock = (real: object) => ({
     get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },
     shared: {
       show: (item: { key: string; title: string } | null) => { lab.sharedItems.push(item); },
+      linkable: (item: { key: string; title: string } | null) => { lab.linkable.push(item); },
       onOpen: (fn: (key: string) => void) => { lab.onShared = fn; return () => { lab.onShared = undefined; }; },
     },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
@@ -245,7 +248,7 @@ export function setUp(now: number, width = 1200) {
   lab.opened = [];
   lab.openedWith = {};
   lab.privateError = undefined;
-  lab.sharedItems = [];
+  lab.sharedItems = []; lab.linkable = [];
   lab.onShared = undefined;
   lab.kv.clear();
   lab.kvFails = false;

@@ -185,6 +185,8 @@ An agent never calls a capability directly. It reaches one in two ways:
 
    It also reaches what Mini itself does for a team. An item your app names with `mini.shared.show` is one an agent can find: `platform.team.items.v1` lists what is on the team shelf, being discussed or handed over in the workspace or project the person is in, and with `show: "on_screen"` the items their window shows now, so that "hand this to Ben" works in your app as soon as it names its item, and `platform.team.discussion.read.v1` reads what was said about one item. `platform.team.discussion.reply.v1`, `platform.team.discussion.resolve.v1`, `platform.team.item.handover.v1`, `platform.team.item.done.v1`, `platform.team.shelf.keep.v1` and `platform.team.shelf.remove.v1` do what the person could do there; the person is asked each time, and teammates see the agent's name beside theirs. The agent sees what that person sees. Your app does nothing more for it.
 
+   It can go from one item to what belongs with it in other apps: `platform.items.linked.v1` reads that, and `platform.items.link.v1` links them. Let your items take part with [`linked.items`](linked-items.md).
+
 Both are ordinary actions, so the table above, the person's rules and approvals apply the same way.
 
 To make a feature of your app that uses a capability reachable by agents:

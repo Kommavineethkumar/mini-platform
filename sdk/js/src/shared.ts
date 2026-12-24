@@ -25,6 +25,12 @@ export interface MiniShared {
    */
   show(item: ShownItem | null): void;
   /**
+   * This view shows an item that can be linked to items of other apps, or none (`null`). Mini then offers "Linked items" for it, to this
+   * person alone. For their own bill, note or event the key is `mineKey(id)`; for one the team shares, the key `show` has. Naming it here
+   * tells nobody else of it. The app must answer `linked.items` (developer/linked-items.md).
+   */
+  linkable(item: SharedItem | null): void;
+  /**
    * Show the item `key` names: called when the view was opened for it and on every later hand-off. It may be gone, or not be the
    * person's to see; say so in the app then. Returns the stop function.
    */
@@ -74,6 +80,7 @@ export interface SharedRuntime {
 export function makeShared(host: SharedHost): SharedRuntime {
   let item: ShownItem | null = null;
   let sent = "null";
+  let links: SharedItem | null = null, linksSent = "null";
   let info: SharedInfo = NO_SHARED_INFO;
   let waiting: string | null = null;
   const subs = new Set<(info: SharedInfo) => void>();
@@ -82,6 +89,10 @@ export function makeShared(host: SharedHost): SharedRuntime {
   const say = () => {
     const next = JSON.stringify(item);
     if (next !== sent && host.post("shared.show", { item })) sent = next;
+  };
+  const sayLinks = () => {
+    const next = JSON.stringify(links);
+    if (next !== linksSent && host.post("shared.linkable", { item: links })) linksSent = next;
   };
   const tell = (cb: (info: SharedInfo) => void) => { try { cb(info); } catch (e) { console.error("[mini] shared.onInfo listener failed", e); } };
   const run = (fn: (key: string) => unknown, key: string) => { void (async () => fn(key))().catch((e) => console.error("[mini] shared.onOpen listener failed", e)); };
@@ -101,6 +112,12 @@ export function makeShared(host: SharedHost): SharedRuntime {
         if (clean?.key !== item?.key) setInfo(NO_SHARED_INFO);
         item = clean;
         say();
+      },
+      linkable(next) {
+        const clean = next === null ? null : parseSharedItem(next);
+        if (next !== null && !clean) console.warn("[mini] shared.linkable: left out (needs a key of 1 to 120 characters and a title)");
+        links = clean;
+        sayLinks();
       },
       onOpen(fn) {
         openers.add(fn);
@@ -126,7 +143,7 @@ export function makeShared(host: SharedHost): SharedRuntime {
       const key = (raw as { key?: unknown } | null)?.key;
       if (item && key === item.key) setInfo(parseSharedInfo(raw));
     },
-    connected() { sent = "null"; say(); },
+    connected() { sent = "null"; linksSent = "null"; say(); sayLinks(); },
     open(key) { if (openers.size) for (const fn of [...openers]) run(fn, key); else waiting = key; },
   };
 }

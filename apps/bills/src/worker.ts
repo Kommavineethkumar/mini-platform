@@ -2,6 +2,7 @@
 // are in core.ts, the words and sums in outlook.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, findByName, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, toPay,
@@ -14,7 +15,7 @@ import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
 import { billDates } from "./forSchedule";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
-import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
+import { add, averageText, type BillOut, billOut, type BillPage, billPage, capital, type CurrencyOut, currencyOut, type Decision, type MonthOut, nextText, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
 import { remind } from "./remind";
 import { questionsFor } from "./asking";
 import { readCopies, readHere } from "./teamCopy";
@@ -47,6 +48,7 @@ export type Actions = FileActions & {
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
   "bills.spending.write.v1": { input: Record<string, never>; output: { written: number; message: string; more: boolean } };
   "bills.dates.list.v1": { input: DatesInput; output: DatesList };
+  "bills.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "bills.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "bills.launcher.upcoming.v1": { input: Record<string, never>; output: LauncherAnswer };
   "bills.team.v1": { input: Record<string, never>; output: TeamSubs };
@@ -275,6 +277,13 @@ export default defineWorker<Actions>({
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
     const range = parseDatesInput(input), day = today();
     return { icon: "refresh", dates: datesInRange(billDates((await readAll(ctx)).bills, range, day), range) };
+  },
+
+  // By name and day, never an amount: the list it is shown in may be on a shared screen.
+  async "bills.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const { bills, cash, decided } = await readAll(ctx);
+    return linkedItems(input, overview(bills, cash, decided, today()).bills.map((b) => ({ key: mineKey(b.id), title: b.name, kind: "Bill", detail: b.group === "over" ? capital(b.when) : nextText(b) })));
   },
 
   async "bills.remind.v1"(_input, ctx) {

@@ -5,6 +5,7 @@
 // copy, or one the room has not taken yet is nobody else's to open, so then Notes says none.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type MiniShared, type SharedItem } from "@mini/sdk";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import type { NotesRoom } from "../collab";
 import { titleOf } from "../core";
 import { partOf } from "../notices/notice";
@@ -54,9 +55,11 @@ export function sharedNoteOf(room: NotesRoom | null, id: string | null, taken: R
 
 export function useSharedNote(
   { roomRef, teamRoom, scopeRef, copyRef }: Pick<CollabRefs, "roomRef" | "teamRoom" | "scopeRef" | "copyRef">,
-  { id, room, own, blocked, ready, connecting, backToTeam, openNote, reach, before, setError, setJump }: {
+  { id, mine, room, own, blocked, ready, connecting, backToTeam, openNote, reach, before, setError, setJump }: {
     /** The open note, if one is open. */
     id: string | null; room: NotesRoom | null; own: boolean;
+    /** The open note's text, when it is one kept on this device: nobody else has it, and it can still be linked to other apps' items. */
+    mine: string | null;
     /** Something else covers the notes (the project brief). */
     blocked: boolean;
     /** The notes of this scope have been read, or could not be; and their room is on its way (App.tsx `connect`). */
@@ -75,6 +78,10 @@ export function useSharedNote(
   const key = item?.key, title = item?.title;
   useEffect(() => { name(key && title ? { key, title } : null); }, [key, title]);
 
+  // What "Linked items" is offered for (developer/linked-items.md): the team's note, or this person's own, of which nobody else hears.
+  const linkKey = key ?? (!blocked && id && mine !== null ? mineKey(id) : undefined), linkTitle = title ?? (linkKey ? titleOf(mine ?? "") : undefined);
+  useEffect(() => { sharedApi()?.linkable?.(linkKey && linkTitle ? { key: linkKey, title: linkTitle } : null); }, [linkKey, linkTitle]);
+
   // A teammate's key, kept until this scope's notes are read.
   const wanted = useRef<string | null>(null);
   /** Asked Mini to show the team's notes again: the key waits until they are here. */
@@ -83,7 +90,9 @@ export function useSharedNote(
   useEffect(() => sharedApi()?.onOpen((k) => { wanted.current = k; again((n) => n + 1); }), []);
   const open = async (k: string) => {
     before();
-    const team = teamRoom.current;
+    const ownId = mineId(k), team = teamRoom.current;
+    // One of this person's own, from an item it is linked to. `openNote` says so when it is gone.
+    if (ownId) { if (team) await reach(ownId); await openNote(ownId); return; }
     if (!team || team.status === "closed") {
       const c = collabApi();
       // Notes was left on a personal copy of this very team's notes: the team's are one switch away.

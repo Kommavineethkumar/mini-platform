@@ -16,6 +16,7 @@ import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf, type SidebarEntry } from "
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { readsEchoes } from "./about/echoes";
+import { linkedItems, mineId, mineKey, parseLinkedAsk, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { notePageLinks, teamCopyOf } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
@@ -1153,6 +1154,27 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
         each(window.map((key) => got.get(key)));
       }
     }, readsEchoes(ctx.actor, ctx.task));
+  },
+
+  // What a note is called, for links between items of different apps (developer/linked-items.md): this device's notes, and in a team's
+  // place the copy it keeps of the team's. A title and no more: what a note says is read with notes.get.v1.
+  async "notes.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), found: (LinkedItem & { at: number })[] = [], team = teamCopyOf(ctx.context);
+    const teams = team && (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: team.removed }))?.value !== true ? team : null;
+    const add = (n: unknown, key: (id: string) => string, detail?: string) => {
+      if (isNote(n) && !isTrashed(n) && typeof n.text === "string") found.push({ key: key(n.id), title: titleOf(n.text), kind: "Note", at: n.updatedAt, ...(detail ? { detail } : {}) });
+    };
+    const entry = (row: unknown) => { const e = row as { value?: unknown; tomb?: unknown } | null | undefined; return e?.tomb === true ? null : e?.value; };
+    if ("keys" in ask) {
+      const at = new Map(ask.keys.flatMap((k): [string, string][] => { const id = mineId(k); return id ? [[KEY_PREFIX + id, k]] : teams ? [[teams.entries + k, k]] : []; }));
+      for (const [key, value] of await readMany(ctx, [...at.keys()])) if (key.startsWith(KEY_PREFIX)) add(value, mineKey); else add(entry(value), (id) => id, teams?.name);
+    } else {
+      await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { for (const r of rows) add(r.value, mineKey); });
+      if (teams) await eachWindow(manyReader(ctx), await opening(ctx, teams.entries), (rows) => { for (const r of rows) add(entry(r.value), (id) => id, teams.name); });
+      found.sort((a, b) => b.at - a.at);
+    }
+    return linkedItems(input, found);
   },
 
   // Which pages the notes name (about/pageLinks.ts), for the Browser alone: the whole library a window at a time, as above. In a

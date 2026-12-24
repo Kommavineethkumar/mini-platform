@@ -118,6 +118,10 @@ You need nothing for "Another project…" in the "Send to…" window (Labs): Min
 
 To let a person bring something from another place, call `mini.places.look(context, "<room>")` for the one place and thing they picked (CONTRACT § 5, "Looking into one room of another place"), show what may be brought, and add only what they tick. The shell refuses a team's room outside its organisation. Apply your own rules about what is hidden from this person before you show anything.
 
+## `linked.items`: an interface consumed by action
+
+Status: v1, 2026-12. For app authors: [developer/linked-items.md](../developer/linked-items.md); the design is [design/item-links.md](design/item-links.md) and the parsers are `@mini/sdk/linked`. It works as `kept.items` below does: an app declares it and answers one read-only worker action, `<ns>.linked.items.v1`, which says what the items of some keys are called. Platform tools is the one consumer, with `actions.invoke` narrowed to `*.linked.items.v1`. An app that is absent, off, slow or refuses costs the rows of its own items and nothing else.
+
 ## `kept.items`: an interface consumed by action
 
 Status: v1, 2026-12. The full page for app authors is [developer/kept-items.md](../developer/kept-items.md); the shapes and parsers are `@mini/sdk/kept`.

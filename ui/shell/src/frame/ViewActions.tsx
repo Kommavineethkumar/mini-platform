@@ -14,6 +14,8 @@ import { closeApp, closeViewGlided, contexts, dockSpan, itemTitle, layout, maxPa
 import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
+import { LINKED_ITEMS, LinkedButton } from "./LinkedButton";
+import { linkableOf, openLinkedSheet } from "../state/linkedItems";
 import { ItemPeople } from "./ItemPeople";
 import { discussable, shareable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
@@ -70,14 +72,17 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const kept = talk && keptEntry(talk);
   const shown = shareable(item.id);
   const copy = shown && linkOf(shown) ? <MenuItem key="link" icon="link" onClick={run(() => { void copyItemLink(shown); })}>Copy link</MenuItem> : null;
-  const talkRows = talk ? [
+  // What it belongs with in other apps, for this person alone: also for something nobody else can open.
+  const linkable = linkableOf(item.id);
+  const linkRow = linkable ? [<MenuItem key="linked" icon="link" onClick={run(() => openLinkedSheet(linkable))}>{LINKED_ITEMS}</MenuItem>] : [];
+  const talkRows = [...linkRow, ...(talk ? [
     <MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>,
     ...(talk.scope.capabilities.canWrite ? [
       <MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>,
       <MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>,
     ] : []),
     ...(copy ? [copy] : []),
-  ] : [];
+  ] : [])];
   // Someone who may only look has nothing to discuss yet, but can still pass the item on.
   const lone = talk ? null : copy;
   const talkShown = Math.min(talkRows.length, Math.max(0, MENU_BUDGET - 1 - fixed));
@@ -156,5 +161,5 @@ export function ViewActions({ item, popOutButton = true, glyph = "more" }: { ite
  *  menu, so the right side keeps one ⋯ (More actions). Simple first: only View options shows here; its menu has Open in
  *  new window. */
 export function PaneBandActions({ item }: { item: ViewItem }) {
-  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><DiscussionButton itemId={item.id} /><ViewActions item={item} popOutButton={false} glyph="down" /><ItemPeople key={item.id} itemId={item.id} /></div>;
+  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><LinkedButton itemId={item.id} /><DiscussionButton itemId={item.id} /><ViewActions item={item} popOutButton={false} glyph="down" /><ItemPeople key={item.id} itemId={item.id} /></div>;
 }

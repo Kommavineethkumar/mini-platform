@@ -7,6 +7,7 @@ import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscuss
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { nextMoment } from "@mini/types/reminderDays";
 import { remindersWidget } from "./remindersWidget";
+import { itemsFind, itemsLink, itemsLinked, itemsUnlink, type AskedItem, type Found, type Linked, type Made } from "./linkedItems";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
 import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
@@ -71,6 +72,10 @@ export type Actions = {
   "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean }; output: { cities: City[] } };
   "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[] } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
+  "platform.items.linked.v1": { input: AskedItem; output: Linked };
+  "platform.items.find.v1": { input: { query: string; app?: string; limit?: number }; output: Found };
+  "platform.items.link.v1": { input: { item: AskedItem; to: AskedItem[] }; output: Made };
+  "platform.items.unlink.v1": { input: { ids: string[] }; output: Awaited<ReturnType<typeof itemsUnlink>> };
   "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
   "platform.team.item.v1": { input: { link?: string; app?: string; key?: string; messages?: number }; output: TeamItemAnswer };
   "platform.team.people.v1": { input: { limit?: number }; output: TeamPeople };
@@ -369,6 +374,10 @@ export default defineWorker<Actions>({
 
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
   "platform.team.item.v1": (input, ctx) => teamItem(ctx, input),
+  "platform.items.linked.v1": (input, ctx) => itemsLinked(ctx, input),
+  "platform.items.find.v1": (input, ctx) => itemsFind(ctx, input),
+  "platform.items.link.v1": (input, ctx) => itemsLink(ctx, input),
+  "platform.items.unlink.v1": (input, ctx) => itemsUnlink(ctx, input),
   "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
   "platform.team.words.read.v1": (input, ctx) => teamKnows(ctx, input),
   "platform.team.words.explain.v1": (input, ctx) => explainWord(ctx, input),
