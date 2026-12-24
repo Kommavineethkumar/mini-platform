@@ -125,6 +125,7 @@
 .shelf-before-what > span { color: var(--ink2); }
 
 .shelf-inside { display: flex; min-width: 0; max-height: 46vh; overflow: auto; border-radius: var(--r-md); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: hairline ring */ }
+@media (forced-colors: active) { .shelf-inside { border: 1px solid CanvasText; } }
 .shelf-inside > * { flex: 1; min-width: 0; }
 .shelf-wait { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-8) var(--sp-4); color: var(--muted); }
 .shelf-wait p { margin: 0; }

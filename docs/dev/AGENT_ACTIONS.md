@@ -35,13 +35,13 @@ extend an action in the same change, and correct the row here.
 | Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk | "Waits on" | open |
 | Schedule | List, create for one day, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
-| Keep in touch | All of a person's page | Morning reminder on or off | being added |
-| Trips | A personal trip in full | Changes in a shared trip; morning reminder | reminder being added |
+| Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
+| Trips | A personal trip in full; the morning reminder on or off | Changes in a shared trip | open |
 | Cookbook | Dishes, week, shopping list | Shared week and shared shopping list; morning reminder | reminder being added |
 | Bills | All of a person's bills | Morning reminder; the team's list (keep, cancel, look after) | reminder being added |
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
 | Shared costs | Groups on this computer | Changes in a group shared with others | open |
-| Belongings | Things, loans, warranties | Morning reminder; photos from a file; the team's things | reminder being added |
+| Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
 | Chores | A person's own chores | Morning reminder; a shared chore done or put off | being added |
 | Habits | A person's own habits | Evening reminder; habits kept together | reminder being added |
 | Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace | Answer the team's questions | open |
