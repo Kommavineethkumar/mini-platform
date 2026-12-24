@@ -1,6 +1,7 @@
 # Start
 welcome.md
 quickstart.md
+outside.md
 # Learn
 concepts.md
 kinds.md

@@ -118,9 +118,9 @@ function pageResult(r: PageActionResult & Record<string, unknown>, what: string)
   }
 }
 
-async function clickAction(input: { selector?: string; text?: string; tabId?: string; runId?: string; ref?: string; doubleClick?: boolean; button?: string; modifiers?: string[] }) {
+async function clickAction(input: { selector?: string; text?: string; tabId?: string; runId?: string; ref?: string; label?: string; role?: string; doubleClick?: boolean; button?: string; modifiers?: string[] }) {
   // A ref from browser.snapshot.v1 is the precise way: trusted input where the engine has it.
-  if (input?.ref) return clickByRef(input);
+  if (input?.ref || input?.label) return clickByRef(input);
   await assertNotStopped();
   if (!input?.selector && !input?.text) throw new MiniApiError("invalid_input", "Give a ref from browser.snapshot.v1, a selector, or the text of the thing to click.");
   const t = await pickTab(input);

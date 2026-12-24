@@ -102,7 +102,7 @@ const USAGE: &str = "Usage:
                                                      add a backup's data to this computer (approve it in Mini)
   mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--sha256 HASH]
   mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status] [--script]
-                      [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
+                      [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]
                                                      scaffold a new app, add-on (plugin), service, pack or browser extension
   mini app check [<folder>|<file.minipkg>] [--json] check a package the way an install would (same errors); exit 1 on error
   mini app schema [--out FILE|-]                     write the manifest JSON Schema (default manifest.schema.json) for editors
@@ -1073,6 +1073,7 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
             Long("surfaces") => spec.surfaces.extend(p.value()?.string()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
             Long("pack-type") => spec.pack_type = Some(p.value()?.string()?),
             Long("script") => spec.script = true,
+            Long("sdk") => spec.sdk = Some(p.value()?.into()),
             Value(v) if !named => {
                 spec.name = v.string()?;
                 named = true;
@@ -1081,12 +1082,13 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
         }
     }
     if !named {
-        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]");
+        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]");
     }
     let kind = spec.kind.unwrap_or(mini_contract::AppKind::App);
     let (target, files) = appdev::scaffold(&spec, &dir)?;
     let next = match kind {
         _ if spec.script => "Next: edit worker.js, then `mini app check <folder>` and `mini app pack <folder>`. There is nothing to install or build.",
+        _ if spec.sdk.is_some() => "Next, in that folder: `npm install`, `npm run build`, `mini app check .`, then `mini app pack dist` and `mini app install <file>`.",
         mini_contract::AppKind::Pack | mini_contract::AppKind::Extension => "Next: `mini app check <folder>`, build it (`pnpm build` inside a Mini checkout) and `mini app pack <folder holding manifest.json>`.",
         _ => "Next: `mini app check <folder>`, build it, then `mini app pack <folder holding manifest.json>` and `mini app install <file>`.",
     };
