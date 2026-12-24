@@ -11,3 +11,8 @@
 .pm-moves { margin: 0; padding: 0; list-style: none; font-size: var(--fs-body); }
 .pm-moves > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-05) var(--sp-3); padding: var(--sp-15) 0; border-top: 1px solid var(--hair-0); }
 .pm-moves > li:first-child { border-top: 0; }
+/* What runs on this computer already, over the services that need a key. */
+.pm-found .pm-row { padding: var(--sp-15) 0; }
+.pm-found .pm-n { display: flex; flex-direction: column; }
+.pm-found .pm-n b { font-weight: var(--fw-medium); }
+.pm-found .pm-n > .muted { font-size: var(--fs-sm); }

@@ -49,17 +49,19 @@ describe("asking the service", () => {
 });
 
 describe("the dialog", () => {
+  const runtime = (kind: string, label: string, port: number, models: string[], reachable = true) => ({ kind, label, baseUrl: `http://127.0.0.1:${port}/v1`, reachable, models });
   let root: HTMLElement;
   const saved = vi.fn(), closed = vi.fn();
   const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === name);
   const press = (name: string) => act(async () => { must(button(name), name).click(); });
   const type = (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  const open = (have?: ModelProvider[]) => { root = document.createElement("div"); document.body.appendChild(root); act(() => render(h(ProviderDialog, { onClose: closed, onSaved: saved, have }), root)); };
   const key = () => must(document.querySelector<HTMLInputElement>('input[type="password"]'), "the key");
   const more = () => must(document.querySelector<HTMLDetailsElement>('details[data-more="provider-more"]'), "More details");
   beforeEach(() => {
     saved.mockClear(); closed.mockClear(); vi.mocked(openUrl).mockClear();
-    root = document.createElement("div"); document.body.appendChild(root);
-    act(() => render(h(ProviderDialog, { onClose: closed, onSaved: saved }), root));
+    vi.spyOn(api, "discoverProviders").mockResolvedValue({ runtimes: [] });
+    open();
   });
   afterEach(() => { act(() => render(null, root)); root.remove(); });
 
@@ -120,4 +122,27 @@ describe("the dialog", () => {
     expect(openUrl).toHaveBeenLastCalledWith("https://platform.openai.com/api-keys");
     for (const none of ["Ollama", "OpenAI-compatible"]) { pick(none); expect(document.body.textContent).not.toContain("Get a key"); }
   });
+
+  it("puts what already runs on this computer first, and connects it with one press", async () => {
+    act(() => render(null, root)); root.remove();
+    vi.mocked(api.discoverProviders).mockResolvedValue({ runtimes: [
+      runtime("ollama", "Ollama", 11434, ["llama3.3"]), runtime("lm_studio", "LM Studio", 1234, ["qwen3", "gemma3"]), runtime("other", "Other", 1, ["m"], false),
+    ] });
+    open([{ id: "o", kind: "ollama", models: ["llama3.3"] }]);
+    await vi.waitFor(() => expect(document.querySelector(".pm-found")).not.toBeNull());
+    // Ollama is connected already and the last one does not answer, so neither is offered.
+    expect([...document.querySelectorAll(".pm-found li b")].map((b) => b.textContent)).toEqual(["LM Studio"]);
+    const list = must(document.querySelector(".pm-found")), services = must(document.querySelector('[role="radiogroup"]'));
+    expect(list.compareDocumentPosition(services) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const join = vi.spyOn(api, "autoConnectProvider").mockRejectedValueOnce(no("Local runtime is not reachable")).mockResolvedValue({ id: "l", kind: "openai_compatible", models: ["qwen3", "gemma3"] });
+    const connect = () => act(async () => { must(document.querySelector<HTMLButtonElement>('button[aria-label="Connect LM Studio"]')).click(); });
+    await connect();
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("LM Studio stopped answering. Open it, then try again."));
+    expect(saved).not.toHaveBeenCalled();
+    await connect();
+    expect(join).toHaveBeenCalledWith({ kind: "lm_studio" });
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledWith("LM Studio works. You can use 2 models from it."));
+  });
+
+  it("shows no empty list when nothing runs on this computer", () => { expect(document.querySelector(".pm-found")).toBeNull(); });
 });

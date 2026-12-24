@@ -6,6 +6,7 @@ import { contexts, modelsTick, vaultTick } from "../../state";
 import { appById } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { watchSignIn } from "../../state/signInWatch";
+import { foundRows, type FoundRow } from "../../frame/connectModelLogic";
 import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
 import { keepFix, scopeOf } from "../common/fixKeep";
@@ -23,7 +24,7 @@ import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, Settin
 import { SettingsNone } from "./SettingsNone";
 import { GetKey, ProviderKeyDialog } from "./ProviderKeyDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
-import { checkService, connectedText, pickModels } from "./serviceCheck";
+import { checkService, connectedText, pickModels, worksText } from "./serviceCheck";
 import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, voiceUse } from "./providerUse";
 import { VOICE_APP_ID } from "./voiceModel";
 import { keyWhen, takesKey } from "./providerKey";
@@ -182,7 +183,7 @@ export function Models(props: PageProps) {
         <AcpRegistrations registrations={registrations} openApp={props.openApp} navigate={props.navigate} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
       </MoreOptions>
 
-      {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={(said) => { setAdding(false); props.toast(said); void providers.reload(); }} />}
+      {adding && <ProviderDialog have={providers.data} onClose={() => setAdding(false)} onSaved={(said) => { setAdding(false); props.toast(said); void providers.reload(); }} />}
       {keying && <ProviderKeyDialog provider={keying} onClose={() => setKeying(undefined)} onSaved={() => {
         props.toast(keying.apiKeyItem ? `The ${kindLabel(keying.kind)} key was changed.` : `${kindLabel(keying.kind)} has a key now.`);
         setKeying(undefined);
@@ -209,9 +210,11 @@ export function Models(props: PageProps) {
   );
 }
 
+const NONE: readonly ModelProvider[] = [];
+
 /** Connecting a service asks for what it needs and no more: a key, or an address. The service is asked before it is kept (serviceCheck.ts),
  *  and its own list fills in the models. Naming them, and the models for speech, wait under More details. */
-export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: { onClose: () => void; onSaved: (said: string) => void; initialKind?: ProviderKind }) {
+export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic", have = NONE }: { onClose: () => void; onSaved: (said: string) => void; initialKind?: ProviderKind; /** What is connected already. */ have?: readonly ModelProvider[] }) {
   const meta = (k: ProviderKind) => PROVIDER_KINDS.find((p) => p.value === k)!;
   const init = (k: ProviderKind): ProviderForm => ({ kind: k, baseUrl: meta(k).defaultUrl ?? "", apiKey: "", models: "" });
   const [f, setF] = useState<ProviderForm>(init(initialKind));
@@ -222,7 +225,21 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
   const act = useAction();
   const catalog = useAction();
   const form = useRef<HTMLDivElement>(null);
+  // Apps on this computer that answer with models of their own need no key and no address: one press connects them.
+  const local = useLoad(() => api.discoverProviders(), []);
+  const [joining, setJoining] = useState<string>();
+  const found = foundRows(undefined, local.data, [...have]).filter((r) => r.step === "connect");
   const m = meta(f.kind), busy = act.busy || checking;
+  const join = async (r: FoundRow) => {
+    if (busy || !r.runtime) return;
+    const kind = r.runtime;
+    setJoining(r.key);
+    const p = await act.run(() => api.autoConnectProvider({ kind }).catch((e) => {
+      throw e instanceof HostError && /not reachable/i.test(e.message) ? new HostError(e.status, { code: "upstream_error", message: `${r.name} stopped answering. Open it, then try again.` }) : e;
+    }));
+    setJoining(undefined);
+    if (p) onSaved(worksText(r.name, p.models.length));
+  };
   const set = (patch: Partial<ProviderForm>) => { setF((x) => ({ ...x, ...patch })); setErrs({}); setUnsure(undefined); };
   const fetchModels = async () => {
     const { kind, baseUrl, apiKey } = providerBody(f);
@@ -262,8 +279,15 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
     <Dialog title="Connect an AI service" sub="Mini checks that it works before it connects." width={520} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button>
         {unsure && <Button onClick={() => void save(true)} disabled={busy}>Connect anyway</Button>}
-        <Button kind="primary" onClick={() => void save()} disabled={busy}>{checking ? "Checking…" : act.busy ? "Connecting…" : unsure ? "Check again" : "Connect"}</Button></>}>
+        <Button kind="primary" onClick={() => void save()} disabled={busy}>{checking ? "Checking…" : act.busy && !joining ? "Connecting…" : unsure ? "Check again" : "Connect"}</Button></>}>
       <div ref={form} style={{ display: "contents" }}>
+        {found.length > 0 && <section class="pm-found" aria-labelledby="pm-found">
+          <h3 id="pm-found" class="lbl">On this computer</h3>
+          <ul class="pm-list">{found.map((r) => <li key={r.key} class="pm-row" data-found={r.key}>
+            <span class="pm-n"><b>{r.name}</b><span class="muted">{r.sub}</span></span>
+            <Button size="sm" label={`Connect ${r.name}`} disabled={busy} onClick={() => void join(r)}>{joining === r.key ? "Connecting…" : "Connect"}</Button>
+          </li>)}</ul>
+        </section>}
         <ChoiceGroup label="AI service" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
           {PROVIDER_KINDS.map((p) => <Choice key={p.value} selected={f.kind === p.value} title={p.label} sub={p.sub} onClick={() => { if (f.kind !== p.value) { set(init(p.value)); act.setError(undefined); } }} />)}
         </ChoiceGroup>

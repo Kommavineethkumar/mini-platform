@@ -42,9 +42,11 @@ export async function checkService(f: ProviderForm): Promise<ServiceCheck> {
   }
 }
 
+/** That it works, and how many models it brings. */
+export const worksText = (name: string, models: number): string => models ? `${name} works. You can use ${models} ${models === 1 ? "model" : "models"} from it.` : `${name} works.`;
+
 /** What is said once it is connected: that it works, or that nobody could tell yet. */
 export const connectedText = (kind: ProviderForm["kind"], models: readonly string[], checked: boolean): string => {
   const name = kind === "openai_compatible" ? "Your server" : kindLabel(kind);
-  if (!checked) return `${name} is connected, and not checked yet.`;
-  return models.length ? `${name} works. You can use ${models.length} ${models.length === 1 ? "model" : "models"} from it.` : `${name} works.`;
+  return checked ? worksText(name, models.length) : `${name} is connected, and not checked yet.`;
 };
