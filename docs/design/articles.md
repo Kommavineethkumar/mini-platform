@@ -151,6 +151,28 @@ Saved, so there is one way to search; the field under Sites only finds a site by
   Reader keep, found by their words too, and a press quotes one with the article's address. Each opens here at its place. Only the person
   and Notes are answered; followed sites, their posts and the copies made to be ready offline are not listed.
 
+## A reading list the team shares
+
+In a team workspace or project, **Share with <place>…** in an article's menu puts it on one list that everyone there sees. In a personal
+workspace none of this shows and no room is opened.
+
+* **What goes along** is the title, the site, the address, the person's name and, if they write one, a line on why (280 characters). The
+  dialog shows the address in full before anything is sent, because an address can carry a code of the person's own. The text, the
+  highlights, the notes and how far somebody read never go.
+* **One page, one entry** (`core/teamReading.ts`): the room `reading` keeps it under the id its saved copy has, so the same page is there once,
+  whoever shares it. The address goes without its tracking and its "#", and an entry whose id is not made from its own address is not shown.
+* **The way in** stands at the top of Saved (and in New for a person who follows nothing), once there is something on the list. What a person has not
+  read comes first, newest first. What they shared themselves does not wait for them.
+* **Opening one** shows the copy the person keeps, else the post of a site they follow, else the page, fetched then and not kept. **Save** keeps
+  it as always. Nothing on the list is fetched before it is opened.
+* **"I've read this"** is a press, at the end of the article or in the row's menu, and a second press takes it back. Opening or scrolling says
+  nothing. Only a person's own word counts: a mark written by anyone else is not shown.
+* **Taking one off** is for who shared it and for the place's owner, admins and managers, with Undo. The marks come back with it, and go for good
+  when the next article is shared. At most 300 articles.
+* Mini gives a shared article a discussion, its link and the faces of who has it open, as it does for any item of a team. An article that is
+  not on the list is never named to it.
+* The Agent cannot read the list, for the same reason as the rest of Articles.
+
 ## Read aloud
 
 * **Read aloud** (or L; "Listen" is only the button of a podcast) reads the article aloud from where the person is: the title, headings, paragraphs, points of lists, and "Picture:" with its
