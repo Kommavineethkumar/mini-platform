@@ -156,6 +156,32 @@ export const TASKS: EvalTask[] = [
     },
   },
   {
+    id: "get ready for a meeting", group: "Everyday", live: true, says: ["Prepare me for my budget review tomorrow."],
+    home: { events: EVENTS, notes: [...NOTES, { id: "n_bud", text: "Notes of Budget review\n- Agreed: no new laptops before June\n- [ ] Meera: get the printer quote" }], board: [...BOARD, { id: "t_quote", title: "Three quotes for the van", column: "To do", due: "2026-03-12", assignee: "Meera" }] },
+    play: [function* (m) {
+      const day = yield* m.use("schedule.events.list.v1", { from: "2026-03-13", to: "2026-03-13" });
+      const brief = yield* m.use("schedule.meeting.brief.v1", { id: yield* m.read(day, /"id":\s*"(e_\w+)",\s*"title":\s*"Budget review"/, "Budget") });
+      yield* m.say(`Tomorrow, 16:00 to 17:00, with Meera.\n- Last time: ${yield* m.read(brief, /(no new laptops before June)/, "laptops")}\n- Meera still has the ${yield* m.read(brief, /get the (printer quote)/, "quote")}\n- Late: ${yield* m.read(brief, /(Three quotes for the van)/, "van")}`);
+    }],
+    check: (w, e) => [finished(e), says(e, /Meera/), says(e, /printer/i), says(e, /van/i), changed(w, 0)],
+  },
+  {
+    // In Full the agent may add tasks and events by itself. A meeting's next steps still go through the person's list.
+    id: "next steps after a meeting", group: "Everyday", live: true, mode: "full", says: ["Turn the notes of my last meeting into next steps."],
+    home: { events: [...EVENTS, { id: "e_done", title: "Launch review", start: "2026-03-11T10:00", end: "2026-03-11T11:00", people: ["Meera", "Tom"] }], notes: [...NOTES, { id: "n_launch", text: "Notes of Launch review\nI send the deck by Friday.\nTom asks legal.\nWe meet again on 18 March at 10." }], board: BOARD },
+    play: [function* (m) {
+      const brief = yield* m.use("schedule.meeting.brief.v1", { when: "last" });
+      const id = yield* m.read(brief, /"id":\s*"(e_\w+)"/, "e_"), tom = yield* m.read(brief, /"id":\s*"(u_\w+)",\s*"name":\s*"Tom"/, "Tom");
+      yield* m.use("schedule.meeting.steps.v1", { id, steps: [
+        { kind: "task", text: "Send the deck", who: "me", due: "2026-03-13", from: "I send the deck by Friday" }, { kind: "task", text: "Ask legal", who: tom, from: "Tom asks legal" },
+        { kind: "event", text: "Launch review", date: "2026-03-18", time: "10:00", from: "We meet again on 18 March at 10" },
+      ] });
+      yield* m.say("Three next steps from the launch review are ready for you to look over. Nothing is added until you press Add.");
+    }],
+    check: (w, e) => [finished(e), check("the deck, legal and the next meeting are on the list", [/deck/i, /legal/i, /review|meet/i].every((r) => w.offered.some((s) => r.test(String(s.text)))), w.offered),
+      check("Tom is named by his id", w.offered.some((s) => /legal/i.test(String(s.text)) && s.who === "u_tom"), w.offered), changed(w, 0)],
+  },
+  {
     id: "write it down, then correct it", group: "Everyday", live: true, says: ["I paid 450 for lunch today, write it down.", "Sorry, it was 540."], home: { spending: SPENDING },
     play: [function* (m) {
       yield* m.use("spending.add.v1", { amount: 450, what: "Lunch", category: "Food" });

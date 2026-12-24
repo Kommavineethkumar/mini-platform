@@ -40,7 +40,7 @@ export function withOffset(ts: number): string {
   return `${localStamp(ts)}${off < 0 ? "-" : "+"}${pad(Math.floor(at / 60))}:${pad(at % 60)}`;
 }
 
-function whenWords(start: number, end: number): string {
+export function whenWords(start: number, end: number): string {
   const [a, b] = [localStamp(start), localStamp(end)];
   const whole = start === startOfDay(start) && end === startOfDay(end);
   if (whole) { const last = localStamp(addDays(end, -1)); return last.slice(0, 10) === a.slice(0, 10) ? `${dayWords(a)}, all day` : `${dayWords(a)} to ${dayWords(last)}`; }
@@ -49,26 +49,37 @@ function whenWords(start: number, end: number): string {
 
 const andList = (l: readonly string[]): string => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
 /** The notes as they were written, line by line, without what can't be seen. */
-const linesOf = (s: string | undefined): string => (s ?? "").split(/\r\n?|[\n\u2028\u2029]/).map((l) => l.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ").trimEnd()).join("\n").trim().slice(0, LIMITS.notes);
+export const linesOf = (s: string | undefined): string => (s ?? "").split(/\r\n?|[\n\u2028\u2029]/).map((l) => l.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ").trimEnd()).join("\n").trim().slice(0, LIMITS.notes);
 
-export function oneEvent(stored: readonly Stored[], input: EventAsk | undefined, now: number, o: { includePrivate: boolean; me: readonly string[]; /** The ones the dialog marks as Only me; a personal workspace's own schedule is private without that mark. */ onlyMe: ReadonlySet<Stored> }): OneEvent {
-  const m = ID.exec(typeof input?.id === "string" ? input.id.trim() : "");
+/** Whose word opens an Only me event, who the person is, and which events the dialog marks as Only me; a personal workspace's own schedule is private without that mark. */
+export interface MaySee { includePrivate: boolean; me: readonly string[]; onlyMe: ReadonlySet<Stored> }
+export interface FoundEvent { s: Stored; at: Occurrence; /** As the event's own dialog names it (meetingNotes.ts `meetingId`), so its notes are found. */ key: string }
+
+/** The key of one time of an event. */
+export const keyOf = (s: Stored, at: Occurrence, onlyMe: ReadonlySet<Stored>): string => `${onlyMe.has(s) ? "me:" : ""}${s.id}${at.repeating ? `@${at.day}` : ""}`;
+
+/** The event an id names, as far as the one who asks may see it. `last`: without a day, the time that ended latest and not the next one. */
+export function findEvent(stored: readonly Stored[], asked: unknown, now: number, o: MaySee, last = false): FoundEvent {
+  const m = ID.exec(typeof asked === "string" ? asked.trim() : "");
   if (!m) throw new Error('"id" must be an event\'s id from schedule.events.list.v1.');
-  const before = input?.before;
-  if (before !== undefined && !Object.hasOwn(BEFORE, before)) throw new Error(`"before" must be one of: ${Object.keys(BEFORE).join(", ")}.`);
   const [, mine, id, day] = m;
   const can = stored.filter((s) => s.id === id && (!mine || s.private) && (!s.private || o.includePrivate));
   const s = can.find((x) => o.onlyMe.has(x) === !!mine) ?? can[0];
-  const at = s && occurrenceOf(s, day, now);
+  const at = s && ((last && !day && (s.value.repeat ?? "none") !== "none" ? expandEvents([s], { start: addDays(startOfDay(now), -LOOK), end: now }).filter((x) => x.value.end <= now).at(-1) : undefined) ?? occurrenceOf(s, day, now));
   if (!s || !at) throw new Error(NO_EVENT);
+  return { s, at, key: keyOf(s, at, o.onlyMe) };
+}
+
+export function oneEvent(stored: readonly Stored[], input: EventAsk | undefined, now: number, o: MaySee): OneEvent {
+  const { s, at, key } = findEvent(stored, input?.id, now, o);
+  const before = input?.before;
+  if (before !== undefined && !Object.hasOwn(BEFORE, before)) throw new Error(`"before" must be one of: ${Object.keys(BEFORE).join(", ")}.`);
   const e = at.value;
   const people = [...new Set([e.host, ...e.attendees].filter((p) => !o.me.includes(p.id)).map((p) => clean(p.name, 64)).filter(Boolean))];
   // Alone on it, the host is the person: nobody else is named.
   const others = s.private && !e.attendees.length ? [] : people;
   const title = clean(e.title, 120) || "An event", when = whenWords(e.start, e.end), notes = linesOf(e.notes);
   const link = isJoinLink(e.link) ? e.link : undefined;
-  // As the event's own dialog names it (meetingNotes.ts `meetingId`), so its notes are found.
-  const key = `${o.onlyMe.has(s) ? "me:" : ""}${s.id}${at.repeating ? `@${at.day}` : ""}`;
   const remind = before ? e.start - BEFORE[before] * MINUTE : 0;
   return {
     id: key, title, day: at.day, date: dayWords(at.day), start: localStamp(e.start), end: localStamp(e.end), when,

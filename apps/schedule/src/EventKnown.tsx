@@ -13,6 +13,7 @@ import { useItsBoard } from "./useItsBoard";
 import { useMeetingNotes, type MeetingNotesUse } from "./useMeetingNotes";
 import { WHY_NOT_BUILDER, useMakeAppThis } from "./useMakeAppThis";
 import { WHY_NOT, useRecipeThis } from "./useRecipeThis";
+import { WHY_NOT_AGENT, useAgentOn } from "./useAgentOn";
 
 /** How long the row waits for the apps that may have a button in it. What answers later finds a place after the others. */
 const WAIT_MS = 600;
@@ -39,6 +40,8 @@ export interface EventMeeting {
   /** The points under What to talk about, for a board of its own; null for an event that must not go on one. */
   topics: (() => string[]) | null;
   recipe: { title: string; onlyMe: boolean };
+  /** For the Agent: when it is, in words, and when this time of it ends. Null where there is nobody to meet. */
+  agent: { when: string; end: number } | null;
   /** The event for Builder (makeAppFrom.ts), or null when it can't be read here any more. */
   seed: () => AppSeedInput | null;
   openWith: OpenWithProps | null;
@@ -50,6 +53,7 @@ export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, e
   const id = useId(), notes = useMeetingNotes(meeting?.use ?? null);
   const board = useItsBoard(meeting && !meeting.own && meeting.topics ? meeting.use : null, meeting?.topics ?? (() => []));
   const recipe = useRecipeThis(meeting && { id: meeting.use.meeting.key, ...meeting.recipe });
+  const agent = useAgentOn(meeting?.agent ? { id: meeting.use.meeting.key, title: meeting.recipe.title, isPrivate: meeting.recipe.onlyMe, ...meeting.agent } : null);
   const makeApp = useMakeAppThis(meeting && { onlyMe: meeting.recipe.onlyMe, seed: meeting.seed });
   const asked = !expects || (notes.asked && board.asked);
   const [waited, setWaited] = useState(asked);
@@ -69,6 +73,8 @@ export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, e
       describedBy: [bring && `${id}-bring`, about && `${id}-about`, found && last && comesAlong(found) && `${id}-last`].filter(Boolean).join(" ") || undefined } } : {}),
     ...(board.ready ? { board: { icon: "lay1", label: "Open its board", run: board.press,
       title: `Open the frame of this event${day} on the board in Canvas${changed ? ". Uses the event as it was last saved" : ""}` } } : {}),
+    ...(agent.here && (!agent.over || found?.note) ? { agent: { icon: "agent", label: agent.over ? "Find next steps" : "Prepare me",
+      title: agent.over ? "The Agent reads your notes of it and suggests next steps. You choose what to add" : "The Agent gathers who is coming, your notes and open tasks. Only you see it", run: agent.press } } : {}),
     ...(recipe.here ? { recipe: { icon: "wand", label: "Run a recipe on this…", run: recipe.press } } : {}),
     ...(makeApp.here ? { makeApp: { icon: "puzzle", label: MAKE_APP_LABEL, run: makeApp.press } } : {}),
   };
@@ -76,7 +82,7 @@ export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, e
     acts, settled: asked || waited,
     /** Under the row: what is to be brought up, and who sees the notes. */
     line: bring || about ? <>{bring && <span class="mn-bring" id={`${id}-bring`}>{bring}</span>}{about && <span class="mn-said" id={`${id}-about`}>{about}</span>}</> : null,
-    failure: notes.failure ?? board.failure, said: makeApp.refused ? WHY_NOT_BUILDER : recipe.refused ? WHY_NOT : null,
+    failure: notes.failure ?? board.failure, said: agent.refused ? WHY_NOT_AGENT : makeApp.refused ? WHY_NOT_BUILDER : recipe.refused ? WHY_NOT : null,
     last: found && last ? { id: `${id}-last`, said: lastSaid(found), open: () => notes.open(last.noteId) } : null,
   };
 }

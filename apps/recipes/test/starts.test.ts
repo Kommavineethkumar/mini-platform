@@ -161,7 +161,7 @@ describe("started by its own event", () => {
     expect(file).toMatchObject({ action: "agent.ask.v1", input: { mode: "ask" } });
     expect(file?.input.prompt).toContain("Read the file [path: see event_context] with files.read.v1");
     expect(file?.input.prompt.split("<event_context")[0]).not.toContain("mail my notes");
-    expect((await fire(start("meeting-brief"), { event: { people: ["Asha"] } })).asked[0]?.input.prompt).toContain("Its title: [title: see event_context]. Who is coming: [people: see event_context].");
+    expect((await fire(start("meeting-brief"), { event: { people: ["Asha"], eventId: "e1" } })).asked[0]?.input.prompt).toContain("Its event is [eventId: see event_context].");
   });
   it("says a time in words, over midnight too", () => {
     expect(timeWords("2026-12-24T22:00", "2026-12-25T01:30")).toBe("24 December 2026, 22:00 to 25 December 2026, 01:30");

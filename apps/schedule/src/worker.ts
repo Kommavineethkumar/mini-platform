@@ -13,7 +13,11 @@ import { originEvents, type OriginEvents } from "./originEvents";
 import { riverLab } from "./river";
 import { byRecipes, chatReadsPrivate, listEvents, mayReadPrivate, recipesReadPrivate } from "./agentEvents";
 import { withText } from "./eventsText";
-import { type EventAsk, type OneEvent, oneEvent } from "./oneEvent";
+import { type EventAsk, type OneEvent, oneEvent, whenWords } from "./oneEvent";
+import { gatherBrief, meetingAsked, notesTextOf, peopleOn, type BriefAsk, type BriefClient, type MeetingBrief } from "./meetingBrief";
+import { offerSteps, type StepsAnswer } from "./meetingSteps";
+import { readLeft } from "./cameOfIt";
+import { homesOf, readTalk, type TalkEntry } from "./talk";
 import { listBlocks, mayReadBlocks, mayReadTodos, type BlockList } from "./blocksList";
 import type { Occurrence, Person, Stored } from "./model";
 import { readReplies, type Said } from "./replies";
@@ -67,6 +71,8 @@ export type ScheduleActions = {
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
   "schedule.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "schedule.meetings.next.v1": { input: Record<string, never> | undefined; output: { meetings: NextMeeting[] } };
+  "schedule.meeting.brief.v1": { input: BriefAsk | undefined; output: MeetingBrief };
+  "schedule.meeting.steps.v1": { input: BriefAsk & { steps: unknown[] }; output: StepsAnswer };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -288,6 +294,32 @@ async function readLeads(ctx: WorkerCtx, keys: string[], events: Stored[], now: 
     r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id, value: r.value, by: r.by, seq: r.seq }] : []), shared, { now });
 }
 
+/** What the shared schedule's meetings are to talk about and what came of them, from this device's copy; nothing when there is none, or more than one refresh reads. */
+async function readMeetingTalk(ctx: WorkerCtx, keys: string[], events: Stored[], now: number) {
+  const room = talkRoom(keys, scheduleRooms(keys, ctx.context)), at = `${room}/e/`, ids = room ? keys.filter((k) => k.startsWith(at)) : [];
+  if (!room || ids.length > ALL_CAP) return undefined;
+  const kept = await readMany(ctx, ids);
+  const entries = ids.flatMap((k): TalkEntry[] => {
+    const r = kept.get(k) as { value?: unknown; by?: unknown; seq?: unknown; at?: unknown; tomb?: unknown } | null | undefined;
+    return r && r.tomb !== true && typeof r.by === "string" && typeof r.seq === "number" ? [{ id: k.slice(at.length), value: r.value, by: r.by, seq: r.seq, ...(typeof r.at === "number" ? { at: r.at } : {}) }] : [];
+  });
+  const shared = events.filter((s) => !s.private), byId = new Map(shared.map((s) => [s.id, s.value]));
+  const names = new Map(shared.flatMap((s) => [s.value.host, ...s.value.attendees]).map((p) => [p.id, p.name]));
+  return { talk: readTalk(entries, byId, names), left: readLeft(entries, homesOf(entries, byId), names, now) };
+}
+
+/** Notes and the Board, for a meeting's brief: asked as Schedule, with whoever is behind it, so they refuse what they would refuse them. */
+const briefClient = (ctx: WorkerCtx): BriefClient => ({
+  invoke: (action, input) => ctx.invoke(action, input),
+  here: async () => new Set(((await ctx.cap<{ actions?: { id?: string }[] }>("actions.invoke", "list", {}))?.actions ?? []).flatMap((a) => (typeof a.id === "string" ? [a.id] : []))),
+});
+/** The meeting that is asked about, as far as the one who asks may see it. */
+async function meetingFound(ctx: WorkerCtx, input: BriefAsk | undefined) {
+  const [read, told, here] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch((): string[] => []), personHere(ctx).catch(() => null)]);
+  const me = here && !told.includes(here.id) ? [...told, here.id] : told, now = Date.now();
+  return { ...read, me, now, found: meetingAsked(read.events, input, now, { includePrivate: mayReadPrivate(ctx, input), me, onlyMe: read.onlyMe }) };
+}
+
 /** Who the person is on the shared schedule of this workspace or project; null when Schedule has not been open there yet. */
 async function personHere(ctx: WorkerCtx): Promise<Person | null> {
   const { account, org, workspace, project } = ctx.context;
@@ -385,6 +417,24 @@ export default defineWorker<ScheduleActions>({
   async "schedule.event.get.v1"(input, ctx) {
     const [{ events, onlyMe }, me] = await Promise.all([readEvents(ctx, { cap: ALL_CAP }), readMe(ctx).catch(() => [])]);
     return oneEvent(events, input, Date.now(), { includePrivate: mayReadPrivate(ctx, input), me, onlyMe });
+  },
+
+  // Everything about one meeting for a short brief (meetingBrief.ts), and what the Agent makes of its notes as a list to look over
+  // (meetingSteps.ts). Both only read; whose word opens an Only me event is the same as in the list.
+  async "schedule.meeting.brief.v1"(input, ctx) {
+    const { events, keys, me, now, found } = await meetingFound(ctx, input);
+    const [replies, talk] = found.s.private ? [undefined, undefined] : await Promise.all([
+      readAnswers(ctx, keys, events, [found.s.id]).catch(() => undefined), readMeetingTalk(ctx, keys, events, now).catch(() => undefined),
+    ]);
+    return gatherBrief(briefClient(ctx), found, { stored: events, now, team: !isPersonalContext(ctx.context), me, said: replies ? replies.get(found.s.id) ?? [] : undefined, talk });
+  },
+  async "schedule.meeting.steps.v1"(input, ctx) {
+    const { onlyMe, me, found } = await meetingFound(ctx, input && { ...input, when: input.when ?? "last" });
+    const { value } = found.at, { workspace, project } = ctx.context;
+    return offerSteps(input, {
+      event: found.key, title: clean(value.title, 120) || "An event", when: whenWords(value.start, value.end), onlyMe: onlyMe.has(found.s), isPrivate: found.s.private, people: peopleOn(value, found.s.private, me),
+      notes: await notesTextOf(briefClient(ctx), found), workspace, project: project ?? undefined,
+    });
   },
 
   // The next open times of a length (openTime.ts), for Board's "Plan time". Times only: no title, no person, no reason.
