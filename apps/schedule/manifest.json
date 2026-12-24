@@ -1535,6 +1535,13 @@
       "default": false
     },
     {
+      "key": "labsCatchUp",
+      "type": "boolean",
+      "title": "Labs: Catch up on meetings",
+      "description": "Adds “Catch up on meetings…” to More: what came of your meetings in the last two weeks, the latest first, with what was decided and who does what next. It marks what others wrote since you last closed the list, and the meetings you said you could not come to. It shows only what you can read in the events already. When you last looked stays on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",
@@ -1576,6 +1583,11 @@
   ],
   "minHost": "0.1.0",
   "intents": [
+    {
+      "intent": "show.event",
+      "title": "Open the event",
+      "view": "main"
+    },
     {
       "intent": "create.event",
       "title": "Add to Schedule",

@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.55.0",
+    "version": "1.56.0",
     "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
     "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.55.0",
+      "version": "1.56.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -450,6 +450,11 @@
                       "glyph": {
                         "type": "string",
                         "description": "One character or emoji drawn in place of the artwork."
+                      },
+                      "icon": {
+                        "type": "string",
+                        "maxLength": 24,
+                        "description": "Which of Mini's bot icons it wears, by name (mail, calendar, research and so on). Left out, Mini picks the one that fits its job."
                       }
                     }
                   }
@@ -3646,9 +3651,17 @@
                         "glyph": {
                           "type": "string"
                         },
+                        "icon": {
+                          "type": "string",
+                          "description": "Which of the icons Mini draws for bots it wears."
+                        },
                         "picture": {
                           "type": "boolean",
                           "description": "True when the bot has a picture of its own; the bytes stay in the Agent."
+                        },
+                        "drawn": {
+                          "type": "boolean",
+                          "description": "True when that picture is an icon drawn for the bot, shown in its own outline."
                         }
                       },
                       "required": [
@@ -14963,14 +14976,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.44.0",
+    "version": "1.45.0",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.44.0",
+      "version": "1.45.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23509,14 +23522,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.17.0",
+    "version": "0.18.0",
     "sha256": "b64c10ad054680296408d30370215730f5a0553552d62ac198c3fb9d4e3a67fe",
     "size": 307057,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -42825,14 +42838,14 @@
   },
   {
     "packageId": "dev.mini.island",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "sha256": "3e7c15bef8e213a85e6370c9b162461fdcb3bcb699039fbfed26f3c364aaa1be",
     "size": 193859,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
       "name": "Island",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -46701,14 +46714,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.46.0",
+    "version": "1.47.0",
     "sha256": "1a48244c3e3f4584e0ea20fef09e15dff0f5dfa1173752f87efe35a005ac71d0",
     "size": 866737,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.46.0",
+      "version": "1.47.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49570,6 +49583,11 @@
         ]
       },
       "intents": [
+        {
+          "intent": "show.note",
+          "title": "Open the note",
+          "view": "main"
+        },
         {
           "intent": "share.url",
           "title": "Save to Notes",
@@ -58026,14 +58044,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.21.0",
+    "version": "1.23.0",
     "sha256": "ae94dff7ac074354a44f24a31a653a7b6a8833a1625238f2d40753605e64b15c",
     "size": 460348,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.21.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58335,7 +58353,7 @@
         {
           "id": "recipes.run.v1",
           "title": "Run a recipe",
-          "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background).",
+          "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background). A recipe with a question to the person comes back with status waiting: only the person can answer it, in Recipes, and the run goes on from there.",
           "input": {
             "type": "object",
             "properties": {
@@ -58396,6 +58414,67 @@
             "kind": "text",
             "template": "Runs the recipe {id} now: its steps in order, skipping any that ask first, then returns its prompt for the agent"
           },
+          "handler": "worker",
+          "timeoutMs": 600000
+        },
+        {
+          "id": "recipes.run.answer.v1",
+          "title": "Answer a run's question",
+          "description": "The person's answer to a run that stopped to ask them something (status waiting): the run goes on from the next step with the recipe and the inputs it began with, and no step runs twice. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A run waits for a day, and does not go on if its recipe changed meanwhile.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "description": "The run's id"
+              },
+              "step": {
+                "type": "integer",
+                "description": "The question's step, by index from 0 (waiting.step of the run)"
+              },
+              "text": {
+                "type": "string",
+                "description": "The answer in words"
+              },
+              "choice": {
+                "type": "integer",
+                "description": "The place of the chosen one, from 0, in waiting.choices"
+              },
+              "yes": {
+                "type": "boolean",
+                "description": "Yes or no"
+              },
+              "stop": {
+                "type": "boolean",
+                "description": "End the run at the question instead"
+              }
+            },
+            "required": [
+              "runId",
+              "step"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "steps": {
+                "type": "array"
+              },
+              "waiting": {
+                "type": "object"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "sideEffect": "local",
           "handler": "worker",
           "timeoutMs": 600000
         },
@@ -58573,7 +58652,7 @@
             "properties": {
               "recipe": {
                 "type": "object",
-                "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first)."
+                "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first). A step with action recipes.question.v1 stops the run and asks the person something, for up to a day: its input is { question, kind: 'words' | 'yesno' | 'choice' | 'list', options? (for choice), from?: '{{steps.0.output.files}}' (for list: what to choose from), start? (words to begin with) }, and later steps use {{steps.1.output.answer}}, {{steps.1.output.picked.id}} (a thing chosen from a list) and {{steps.1.output.yes}}. Only the person can answer."
               }
             },
             "required": [
@@ -60131,7 +60210,7 @@
                   {
                     "id": "recipes.routine.skip.v1",
                     "label": "Skip the next run",
-                    "icon": "right",
+                    "icon": "clock",
                     "input": {
                       "id": "r2"
                     },
@@ -60686,14 +60765,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.49.0",
-    "sha256": "9497f04eec80baf282e44eeabba1970e947f70e54a72683efbcdec83c8bb422b",
-    "size": 446467,
+    "version": "0.51.0",
+    "sha256": "329d4eea44413e071f27731a6e93ba282dbd4cb371e98f361a5cd3a727dcf869",
+    "size": 455537,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.49.0",
+      "version": "0.51.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61707,6 +61786,69 @@
           "handler": "worker"
         },
         {
+          "id": "schedule.dates.day.v1",
+          "title": "Dates from your apps, for the launcher",
+          "description": "The days that the apps picked under Dates from your apps know, such as a trip, a bill or a chore, for the launcher's answer about a day or a week. Answered only to the person; every other app and every assistant is refused. Empty while that Labs switch is off or no app is picked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included."
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "app": {
+                      "type": "string"
+                    },
+                    "appName": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    }
+                  }
+                }
+              },
+              "silent": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Picked apps that did not answer in time."
+              }
+            },
+            "required": [
+              "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "schedule.event.when.v1",
           "title": "When one event is",
           "description": "When one event pinned to the Dashboard is now, by its id: its start and end, also after it was moved, and its title unless only the person can see it. A repeating event answers with its time on the day given while that is still to come, else its next one. found is false when it is no longer on the Schedule. Answered only to the Dashboard and to the person.",
@@ -62311,7 +62453,7 @@
           "key": "labsAppDates",
           "type": "boolean",
           "title": "Labs: Dates from your apps",
-          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -62357,6 +62499,13 @@
           "default": false
         },
         {
+          "key": "labsCatchUp",
+          "type": "boolean",
+          "title": "Labs: Catch up on meetings",
+          "description": "Adds “Catch up on meetings…” to More: what came of your meetings in the last two weeks, the latest first, with what was decided and who does what next. It marks what others wrote since you last closed the list, and the meetings you said you could not come to. It shows only what you can read in the events already. When you last looked stays on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
@@ -62398,6 +62547,11 @@
       ],
       "minHost": "0.1.0",
       "intents": [
+        {
+          "intent": "show.event",
+          "title": "Open the event",
+          "view": "main"
+        },
         {
           "intent": "create.event",
           "title": "Add to Schedule",
@@ -71247,14 +71401,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.27.0",
-    "sha256": "fbdb21f5e0d8879d45ac1239fc49a6b6512002833c1a2a4d57fbd5a805e7ea7b",
-    "size": 674129,
+    "version": "1.30.0",
+    "sha256": "0df23da437fb46d67d2f88e9a93246dc9e36f6c29bd6225b473f1f90559d855c",
+    "size": 693125,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.27.0",
+      "version": "1.30.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -73134,6 +73288,11 @@
       ],
       "intents": [
         {
+          "intent": "show.task",
+          "title": "Open the task",
+          "view": "main"
+        },
+        {
           "intent": "create.task",
           "title": "Add to the team board",
           "action": "teamboard.task.create.v1",
@@ -73380,7 +73539,7 @@
         },
         {
           "id": "storage.person",
-          "reason": "With its Labs switch on, list your workspaces and keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
+          "reason": "List your workspaces, so you can copy a task from your personal board to a team's. With its Labs switch on, also keep a short list of each personal board's open tasks on this device, so My tasks can show them all"
         },
         {
           "id": "shell.views",
