@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MiniApiError } from "@mini/sdk";
-import { giveBackBody, handoverBody, takeBody } from "@mini/briefs/handover";
+import { askBackBody, giveBackBody, handoverBody, takeBody } from "@mini/briefs/handover";
 
 const sdk = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn() }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: {
@@ -262,6 +262,28 @@ describe("the person who gets it", () => {
     expect(root.querySelector(".ho-line")?.textContent).toBe("Came back from Ben: Away until Monday");
     expect(root.querySelector(".ho-card")).toBeNull();
   });
+  it("is asked for it back, and either gives it back or says that they still have it", async () => {
+    const asked = () => { const w = portal(heldBy(ben, asha)); w.p.say(asha, handoverBody("b", { know: "Away until 5 January" })); w.p.say(ben, takeBody("a")); w.p.say(asha, askBackBody("b")); return w; };
+    const w = asked();
+    await open(w);
+    expect(text()).toContain("You asked Ben for it back");
+    act(() => render(null, root));
+    await open(w, ben);
+    expect(text()).toContain("Asha asked for this back");
+    await press("I still have this");
+    expect(w.p.comments.at(-1)?.body).toBe(takeBody("a"));
+    expect(text()).toContain("You have this");
+    act(() => render(null, root));
+    const back = asked();
+    await open(back, ben);
+    await press("Give back"); await press("Give back");
+    expect(back.p.task.assignee).toBe("user:a");
+    expect(back.p.comments.at(-1)?.body).toBe(giveBackBody("a"));
+    act(() => render(null, root));
+    await open(asked(), ben, { write: false });
+    expect(find("Give back")).toBeUndefined();
+  });
+
   it("does not give back a task that is no longer theirs", async () => {
     const w = given();
     await open(w, ben);

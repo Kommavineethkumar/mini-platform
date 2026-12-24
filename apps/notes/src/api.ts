@@ -1,14 +1,16 @@
 // The UI talks to the same actions an agent would: one code path (src/worker.ts) for both.
 import { mini } from "@mini/sdk";
 import type { AgentAccess, NoteKind, NotesActions } from "./core";
-import type { ImportFile } from "./portable";
+import type { AddInput } from "./bring/model";
 
 // region client
 const notes = mini.typed<NotesActions>();
 
 export const api = {
-  /** `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. `limit`: more than the usual 200 (at most 500). */
+  /** `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. `limit`: more than the usual 200 (at most 2,000). */
   list: (kind?: NoteKind, limit?: number) => notes.call("notes.list.v1", { ...(kind ? { kind } : {}), ...(limit ? { limit } : {}) }).then((r) => r.notes),
+  /** How many notes there are; `undefined` where Mini cannot say. */
+  count: () => notes.call("notes.list.v1", { limit: 1, total: true }).then((r) => r.total),
   /** One note as it is stored now. Rejects when it is gone or in Trash. */
   get: (id: string, expectedWorkspace?: string) => notes.call("notes.get.v1", { id, expectedWorkspace }).then((r) => r.note),
   // endregion
@@ -27,8 +29,12 @@ export const api = {
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
   trash: (kind?: NoteKind) => notes.call("notes.trash.list.v1", kind ? { kind } : {}).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
-  /** Adds `.md` files as notes; answers what became a note and what was skipped, each with why (portable.ts). */
-  importFiles: (files: ImportFile[], duplicates?: "keep", expectedWorkspace?: string) => notes.call("notes.import.v1", { files, ...(duplicates ? { duplicates } : {}), expectedWorkspace }),
+  /** Notes from other tools (bring/): which are here already and what the last import was, add some, take the last import back. */
+  importCheck: (marks: string[], expectedWorkspace?: string) => notes.call("notes.import.check.v1", { marks, expectedWorkspace }),
+  importAdd: (input: AddInput) => notes.call("notes.import.add.v1", input),
+  importUndo: (id: string, expectedWorkspace?: string) => notes.call("notes.import.undo.v1", { import: id, expectedWorkspace }),
+  /** Every note as files that import brings back exactly, a piece at a time. */
+  exportAll: (cursor?: string) => notes.call("notes.export.all.v1", cursor ? { cursor } : {}),
   restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
 };
 

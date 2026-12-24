@@ -3,7 +3,7 @@
 // (core/screens.ts); what is shown is that markup with everything that could run taken out (core/pictures.ts), in a frame that
 // allows nothing. So a big app costs one running copy for a moment, not one for every picture.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon } from "@mini/kit";
+import { Button, Icon, useRovingGrid } from "@mini/kit";
 import { SMOKE_FRAME_STYLE } from "../core/app/smoke";
 import { pictureDoc } from "../core/pictures";
 import { buildAppDoc } from "../core/preview";
@@ -104,13 +104,14 @@ const RAIL_WIDTH = 124;
 export function ScreenRail({ names, at, pictures, onOpen, onAdd }: {
   names: readonly string[]; at: number; pictures: readonly ScreenPicture[]; onOpen: (name: string) => void; onAdd: () => void;
 }) {
+  const list = useRovingGrid<HTMLUListElement>(names.length, { columns: 1 });
   return (
     <nav class="bd-rail" aria-labelledby="bd-rail-h">
       <h2 id="bd-rail-h" class="bd-rail-h">Screens</h2>
-      <ul class="bd-rail-list">
+      <ul {...list.props} class="bd-rail-list">
         {names.map((n, i) => (
-          <li key={n}>
-            <button type="button" class="bd-rail-item" aria-current={i === at ? "page" : undefined} onClick={() => onOpen(n)}>
+          <li key={n} data-grid-cell>
+            <button type="button" data-grid-focus tabIndex={list.tabIndex(i)} class="bd-rail-item" aria-current={i === at ? "page" : undefined} onClick={() => onOpen(n)}>
               <ScreenPictureFrame doc={docOf(pictures, n)} width={RAIL_WIDTH} />
               <span class="bd-rail-name ell">{n}</span>
             </button>
@@ -156,6 +157,7 @@ export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChang
   const board = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [lines, setLines] = useState<readonly Line[]>([]);
+  const grid = useRovingGrid<HTMLUListElement>(screens.length + 1);
   const columns = width ? Math.max(1, Math.min(MAP_COLUMNS, Math.floor((width + MAP_GAP) / (MAP_CARD + MAP_GAP)))) : 0;
   const card = columns ? Math.min(340, Math.floor((width - MAP_GAP * (columns - 1)) / columns)) : 0;
   useLayoutEffect(() => {
@@ -190,20 +192,20 @@ export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChang
           <svg class="bd-map-lines" aria-hidden="true">{lines.map((l) => <path key={l.key} d={l.d} />)}</svg>
         )}
         {card > 0 && (
-          <ul class="bd-map-list">
+          <ul {...grid.props} class="bd-map-list">
             {screens.map((s, i) => (
-              <li key={s.name} class="bd-map-card" data-screen={i}>
-                <button type="button" class="bd-map-open" aria-current={i === at ? "page" : undefined} onClick={() => onOpen(s.name)} aria-label={`Open ${s.name}`}>
+              <li key={s.name} class="bd-map-card" data-screen={i} data-grid-cell>
+                <button type="button" data-grid-focus tabIndex={grid.tabIndex(i)} class="bd-map-open" aria-current={i === at ? "page" : undefined} onClick={() => onOpen(s.name)} aria-label={`Open ${s.name}`}>
                   <ScreenPictureFrame doc={docOf(pictures, s.name)} width={card} />
                 </button>
                 <span class="bd-map-foot">
                   <span class="bd-map-text"><b class="ell">{s.name}</b>{s.about && <span class="bd-map-about muted">{s.about}</span>}</span>
-                  <Button size="sm" onClick={() => onChange(s.name)} label={`Change ${s.name}`} title="Writes the start of it in the box. You finish and send it.">Change</Button>
+                  <Button size="sm" tabIndex={grid.tabIndex(i)} onClick={() => onChange(s.name)} label={`Change ${s.name}`} title="Writes the start of it in the box. You finish and send it.">Change</Button>
                 </span>
               </li>
             ))}
-            <li class="bd-map-card">
-              <button type="button" class="bd-map-add" style={{ height: `${Math.round((card * SHOT_HEIGHT) / SHOT_WIDTH)}px` }} onClick={onAdd}>
+            <li class="bd-map-card" data-grid-cell>
+              <button type="button" data-grid-focus tabIndex={grid.tabIndex(screens.length)} class="bd-map-add" style={{ height: `${Math.round((card * SHOT_HEIGHT) / SHOT_WIDTH)}px` }} onClick={onAdd}>
                 <Icon name="plus" size={16} />Add a screen
               </button>
             </li>

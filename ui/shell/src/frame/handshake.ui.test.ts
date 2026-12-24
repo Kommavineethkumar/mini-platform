@@ -42,7 +42,9 @@ beforeAll(async () => {
     PopWindow: (await import("./PopWindow")).PopWindow, FrameLayer: (await import("./layer/FrameLayer")).FrameLayer,
     AppFrame: (await import("./AppFrame")).AppFrame,
   };
-});
+  // This loads the whole shell. Other tests do it with plain imports, which nothing times; here it counts against the hook, and a
+  // slower computer needs more than the 10 seconds a hook has.
+}, 120_000);
 
 // happy-dom gives an iframe no window until its page has loaded; a browser gives it one at once, and that is the case
 // that matters here. Each iframe gets a stand-in WindowProxy the moment it is asked for.
@@ -168,7 +170,7 @@ describe("delayed frame work", () => {
     act(() => { replacement.dispatchEvent(new Event("load")); });
     const beforeUnmount = vi.getTimerCount();
     act(() => render(null, el));
-    expect(vi.getTimerCount()).toBe(beforeUnmount - 2); // load fallback and token renewal
+    expect(vi.getTimerCount()).toBe(beforeUnmount - 3); // load fallback, token renewal and the boot note's "taking longer than usual"
   });
 });
 

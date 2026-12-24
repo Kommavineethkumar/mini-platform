@@ -2233,3 +2233,42 @@ export default { async "calc.clone.v1"() {
         })
     );
 }
+
+/// The expected answers are Node's own for the same lines, so that what an app's unit tests see is what its worker does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_web_address_reads_and_changes_in_a_worker_as_it_does_on_a_page() {
+    let a = app(
+        r##"
+export default { async "calc.url.v1"() {
+  const all = (u) => [u.href, u.origin, u.protocol, u.username, u.password, u.host, u.hostname, u.port, u.pathname, u.search, u.hash];
+  const refused = (f) => { try { f(); return "read"; } catch (e) { return `${e.name}: ${e.message}`; } };
+  const u = new URL("https://Ann:p%40ss@WWW.Example.com:443/a/../b c?q=1&q=2&t=a+b%20c&e=%zz&bad=%ff#Top");
+  const start = all(u);
+  const q = [u.searchParams === u.searchParams, u.searchParams.get("q"), u.searchParams.getAll("q"), u.searchParams.get("t"), u.searchParams.get("e"), u.searchParams.get("bad"), u.searchParams.get("none")];
+  u.searchParams.delete("bad"); u.searchParams.delete("e"); u.searchParams.set("q", "new & é ~'"); u.searchParams.append("x", "😀");
+  const mutated = u.href;
+  const p = u.searchParams; u.search = "?z=9"; const seen = [...p]; u.search = ""; const none = [u.href, p.size];
+  u.username = ""; u.password = ""; u.port = "8080"; u.port = "x"; u.protocol = "http"; u.hash = "a b"; u.pathname = "/ü"; u.hostname = "bücher.example";
+  const changed = all(u);
+  const s = new URLSearchParams([["b", "2"], ["a", "1"], ["b", "3"]]);
+  const before = `${s}`; s.sort(); const each = []; s.forEach((v, k) => each.push(k + v));
+  return { start, q, mutated, seen, none, changed, before, sorted: s.toString(), each, has: [s.has("b", "3"), s.has("b", "4"), s.has("c")], keys: [...s.keys()], values: [...s.values()],
+    from: [new URLSearchParams({ a: 1, b: "x y" }).toString(), new URLSearchParams("?a=1&&b").toString(), new URLSearchParams().toString(), new URLSearchParams(new URLSearchParams("k=v")).get("k"), new URLSearchParams(new Map([["m", "n"]])).get("m")],
+    base: [new URL("../x?y#z", "https://a.example/b/c/d").href, new URL("//o.example", "http://a.example").href], file: [new URL("file:///C:/a b.txt").pathname, new URL("mini://open?app=a").searchParams.get("app"), new URL("data:text/plain,hi").origin],
+    refused: [refused(() => new URL("not an address")), refused(() => new URL("/x")), refused(() => { u.href = "no"; }), refused(() => { new URLSearchParams([["a"]]); })],
+    can: [URL.canParse("https://a"), URL.canParse("a"), URL.parse("a")], json: JSON.stringify({ u }), text: `${u}`, kind: Object.prototype.toString.call(u), is: u instanceof URL,
+    ip: [new URL("http://0x7f.1/").hostname, new URL("http://[::1]:80/").host],
+    digest: [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("abc")))].map((b) => b.toString(16).padStart(2, "0")).join(""),
+  };
+} };
+"##,
+        json!([action("calc.url.v1")]),
+    );
+    let out = run(&QuickJsExecutor::new(Limits::default()), &a, "calc.url.v1", json!({}), Arc::new(FakeEnv::default()))
+        .await
+        .unwrap();
+    let expected: Value = serde_json::from_str(r##"{"start": ["https://Ann:p%40ss@www.example.com/b%20c?q=1&q=2&t=a+b%20c&e=%zz&bad=%ff#Top", "https://www.example.com", "https:", "Ann", "p%40ss", "www.example.com", "www.example.com", "", "/b%20c", "?q=1&q=2&t=a+b%20c&e=%zz&bad=%ff", "#Top"], "q": [true, "1", ["1", "2"], "a b c", "%zz", "�", null], "mutated": "https://Ann:p%40ss@www.example.com/b%20c?q=new+%26+%C3%A9+%7E%27&t=a+b+c&x=%F0%9F%98%80#Top", "seen": [["z", "9"]], "none": ["https://Ann:p%40ss@www.example.com/b%20c#Top", 0], "changed": ["http://xn--bcher-kva.example:8080/%C3%BC#a%20b", "http://xn--bcher-kva.example:8080", "http:", "", "", "xn--bcher-kva.example:8080", "xn--bcher-kva.example", "8080", "/%C3%BC", "", "#a%20b"], "before": "b=2&a=1&b=3", "sorted": "a=1&b=2&b=3", "each": ["a1", "b2", "b3"], "has": [true, false, false], "keys": ["a", "b", "b"], "values": ["1", "2", "3"], "from": ["a=1&b=x+y", "a=1&b=", "", "v", "n"], "base": ["https://a.example/b/x?y#z", "http://o.example/"], "file": ["/C:/a%20b.txt", "a", "null"], "refused": ["TypeError: Invalid URL", "TypeError: Invalid URL", "TypeError: Invalid URL", "TypeError: Each query pair must be a name and a value"], "can": [true, false, null], "json": "{\"u\":\"http://xn--bcher-kva.example:8080/%C3%BC#a%20b\"}", "text": "http://xn--bcher-kva.example:8080/%C3%BC#a%20b", "kind": "[object URL]", "is": true, "ip": ["127.0.0.1", "[::1]"], "digest": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}"##).unwrap();
+    for (k, v) in expected.as_object().unwrap() {
+        assert_eq!(&out[k], v, "{k}");
+    }
+}

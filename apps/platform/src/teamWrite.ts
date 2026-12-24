@@ -5,14 +5,14 @@
 // goes to and the words as the agent gave them, so what is done has to be exactly that: a title that is not the item's is refused.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { HANDOVER_SUBJECT, encodeMentions, handoverBody, viaWords, type Person } from "@mini/sdk/conversations";
-import { parseConversation, parseMessage, userAddress, type Address, type MailItem, type Message } from "@mini/types";
+import { parseConversation, parseMessage, type Address, type MailItem, type Message } from "@mini/types";
 import type { CoreOp } from "@mini/types/coreRoom";
 import { ID, applyChange, entryValue, parseEntry, viaName, type Actor, type DiscussionChange, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { SHELF_MAX, SHELF_NOTE_MAX, cleanNote, firstPos, parseShelfEntry, shelfOrder, shelfValue, type ShelfEntry } from "@mini/types/teamShelf";
 import { coded } from "./core";
-import { askedItem, joinChannel, orgPath, placeOf, portal, readRoom, refusedFor, roomPath, type Asked, type Place } from "./team";
+import { askedItem, joinChannel, orgPath, personNamed, placeOf, portal, readRoom, refusedFor, roomPath, type Asked, type Place } from "./team";
 
 export type ItemInput = { app?: unknown; key?: unknown; title?: unknown; view?: unknown };
 interface Item extends Asked { id: string; title: string; view?: string }
@@ -68,24 +68,7 @@ async function changeEntry(ctx: WorkerCtx, at: Place, item: Item, conversation: 
   throw busy("this");
 }
 
-// ---------------------------------------------------------------- people
-
-interface Found { id: string; name: string; email?: string }
-/** The one teammate a name or an email address means. Two with one name are told apart by address, never guessed. */
-export async function personNamed(ctx: WorkerCtx, at: Place, who: unknown): Promise<Actor> {
-  const asked = typeof who === "string" ? who.trim() : "";
-  if (!asked || asked.length > 200) throw coded("invalid_input", "Say who: a teammate's name or email address.");
-  const r = await portal<{ people?: unknown[] }>(ctx, "GET", orgPath(at, `people?limit=50&q=${enc(asked)}`));
-  const people = (Array.isArray(r?.people) ? r.people : []).flatMap((p): Found[] => {
-    const v = p as { userId?: unknown; name?: unknown; email?: unknown } | null;
-    return typeof v?.userId === "string" && userAddress(v.userId) ? [{ id: v.userId, name: typeof v.name === "string" && v.name ? v.name : String(v.email ?? v.userId), ...(typeof v.email === "string" ? { email: v.email } : {}) }] : [];
-  });
-  const same = (a: string | undefined) => a?.toLowerCase() === asked.toLowerCase();
-  const found = people.filter((p) => same(p.email)).length ? people.filter((p) => same(p.email)) : people.filter((p) => same(p.name));
-  if (found.length > 1) throw coded("invalid_input", `${found.length} people here are called ${asked}: ${found.map((p) => p.email ?? p.id).join(", ")}. Ask again with an email address.`);
-  if (!found.length) throw coded("not_found", `Nobody here is called ${asked}.${people.length ? ` Did you mean ${people.slice(0, 5).map((p) => p.name).join(", ")}?` : ""}`);
-  return { id: found[0].id, name: found[0].name };
-}
+// ---------------------------------------------------------------- words
 
 /** Words an agent gives, for teammates to read. A mention it types by address would not show on the card as a name. */
 function saidBy(v: unknown, what: string, max: number, need: boolean): string {

@@ -8,6 +8,7 @@ import {
   MAX_LABEL, MAX_NAME, MAX_PARTS, SITE_CARD_SCHEMA, cardHost, cardOf, exactPath, guessKind, line, ownCardFor, similarPath, MARK_ATTRS,
   type CardMatch, type CardPart, type PartMark, type SiteCard,
 } from "./core/siteCards";
+import { offerName } from "./core/cardOffer";
 import { findWordsScript, pickedPartScript } from "./core/siteCardScript";
 import { pickElement } from "./elementPop";
 import { validSelector } from "./elementView";
@@ -28,6 +29,8 @@ export interface CardDraft {
   match?: CardMatch;
   /** Set on a card the agent suggested (agentCardAction.ts), or Mini by itself (cardOffer.ts): the dialog says so. Nothing is kept until the person saves it. */
   suggested?: "agent" | "mini";
+  /** Set on a card made of parts picked on the page (cardParts.ts): who chose what is on it ("fallback": the agent was asked and didn't say), and how many parts found no room. */
+  picked?: { by: "person" | "agent" | "fallback"; left: number };
   /** What the person said they want on it before the dialog opened (core/cardWish.ts), for its box. */
   want?: string;
   /** Whether the person changed anything. */
@@ -71,6 +74,23 @@ export async function openOfferDraft(tabId: string, card: SiteCard): Promise<boo
   patch({ name: card.name, parts: card.parts, look: card.look ?? "facts", suggested: "mini", where: whereOf(card.match, tabOf(tabId)?.url ?? "") });
   return true;
 }
+export interface PickedCard { parts: { path: string; label?: string }[]; by: "person" | "agent" | "fallback"; want?: string; name?: string; look?: Look }
+/** Open the dialog with a card made of parts picked on the page; they join the page's own card when it has one. Nothing is kept until the person saves it. */
+export async function openPickedDraft(tabId: string, url: string, c: PickedCard, deps: Partial<EditDeps> = {}): Promise<boolean> {
+  const d = { ...defaults, ...deps }, title = tabOf(tabId)?.title;
+  const free = () => !cardPicking.peek() && !cardDraft.peek()?.changed && editable(tabId)?.url === url;
+  if (!free()) return false;
+  const look = c.look ?? "page";
+  const got = (await Promise.all(c.parts.slice(0, MAX_PARTS).map((p) => partAt(tabId, p.path, d, p.label || undefined, look)))).filter((p): p is CardPart => typeof p !== "string");
+  if (!got.length || !free() || !(await openCardDraft(tabId))) return false;
+  const now = cardDraft.peek();
+  if (!now || now.url !== url) return false;
+  const fresh = got.filter((p) => !now.parts.some((q) => q.find.path === p.find.path)), parts = [...now.parts, ...fresh].slice(0, MAX_PARTS);
+  const left = now.parts.length + fresh.length - parts.length;
+  // A card the person has keeps its name, its pages and its look.
+  patch({ parts, picked: { by: c.by, left }, ...(now.id ? {} : { look, name: line(c.name, MAX_NAME) || offerName(title ?? "", now.host) }), ...(c.want ? { want: c.want } : {}) });
+  return true;
+}
 export const closeCardDraft = (): void => { cardDraft.value = null; };
 
 const patch = (p: Partial<CardDraft>): void => { const d = cardDraft.peek(); if (d) cardDraft.value = { ...d, ...p, changed: true }; };
@@ -94,13 +114,13 @@ function markOf(v: unknown): PartMark | undefined {
 
 type PartAt = CardPart | "unavailable" | "typed" | "empty";
 /** What is at a place on the page, as a part of a card. */
-async function partAt(tabId: string, selector: string, d: EditDeps, name?: string): Promise<PartAt> {
+async function partAt(tabId: string, selector: string, d: EditDeps, name?: string, look = cardDraft.peek()?.look): Promise<PartAt> {
   const raw = (await d.evalIn(tabId, pickedPartScript(selector)).catch(() => null)) as { typed?: unknown; text?: unknown; rows?: unknown; label?: unknown; mark?: unknown; pictured?: unknown } | null;
   if (!raw || typeof raw !== "object") return "unavailable";
   if (raw.typed === true) return "typed";
   const text = line(raw.text, 400), pictured = raw.pictured === true, rows = Array.isArray(raw.rows) ? raw.rows.filter((r) => typeof r === "string" && r).length : 0;
   // A picture has no words: it is fine on a card with the page's own look.
-  if (!text && !rows && !(pictured && cardDraft.peek()?.look === "page")) return "empty";
+  if (!text && !rows && !(pictured && look === "page")) return "empty";
   const mark = markOf(raw.mark);
   return { id: d.newId(), label: line(name ?? raw.label, MAX_LABEL), as: guessKind(text, rows), find: { path: selector, ...(mark ? { mark } : {}) } };
 }

@@ -1,3 +1,5 @@
+import { sendBack, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
+import { shareData } from "./core/share";
 import { mini } from "./mini";
 import { evalIn, pages } from "./pages";
 import { tabs } from "./state";
@@ -8,7 +10,7 @@ import { recipesFor } from "./recipeThis";
 export const readPageSelection = (tabId: string) => evalIn<string>(tabId, 'String(window.getSelection?.() ?? "").trim().slice(0, 4000)');
 /** How much of a page's text "Save page to Notes" reads for the sheet's "Whole page" choice. */
 export const NOTE_PAGE_TEXT = 20_000;
-export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "editor" | "recipe" | "speak";
+export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "sendSelection" | "editor" | "recipe" | "speak";
 export function capturePageActionSource(tabId: string) {
   const tab = tabs.value.tabs.find(t => t.id === tabId);
   if (!tab) return undefined;
@@ -69,13 +71,19 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       text = read;
     }
     if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
-    if (["askSelection", "noteSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
+    if (["askSelection", "noteSelection", "sendSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
     if (action === "speak") {
       if (text.length > 2000) { quietToast("Select up to 2,000 characters to read aloud."); return; }
       try { await mini.call("voice.speak.v1", { text }); } catch { quietToast("Voice is unavailable right now."); }
       return;
     }
     if (action === "editor") { mini.ui.openView({ app: "dev.mini.editor", view: "main", slot: "pane", params: { draft: { text, title, sourceUrl: tab.url } } }); return; }
+    if (action === "sendSelection") {
+      // "Send to…": the selected words and the page they are from, as a highlight's own Send to… has them, to an app the person picks.
+      const page = shareData(tab), req = sendTextRequest({ text, title });
+      if (req && page) await sendTo(mini, { ...req, data: { ...req.data, url: page.url, sourceTitle: page.title, app: "Browser", ...sendBack({ view: "main", params: { url: page.url } }) } });
+      return;
+    }
     // Kin: a page or selection saved to Notes names its tab (the id), so the note cites it and the tab shows "Cited in" the
     // note, and the page the tab shows now (origin and path), so the rail says so only while the tab still shows it; an
     // agent-driven tab is saved with no link (core/kinCited.ts).

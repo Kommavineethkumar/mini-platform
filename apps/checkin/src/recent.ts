@@ -1,4 +1,4 @@
-import type { Health, Update } from "./core";
+import { WITH_ANSWERS, type Health, type Update } from "./core";
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
@@ -42,6 +42,7 @@ export function healthCounts(feed: readonly Pick<Update, "health">[]): { health:
 export function matches(u: Update, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [u.body, u.author?.name, u.title].filter(Boolean).join(" ").toLowerCase();
+  // The line a check-in with answers begins with is in every one of them.
+  const hay = [u.body.startsWith(WITH_ANSWERS) ? u.body.slice(WITH_ANSWERS.length) : u.body, u.author?.name, u.title].filter(Boolean).join(" ").toLowerCase();
   return words.every(w => hay.includes(w));
 }
