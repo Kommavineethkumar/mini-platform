@@ -189,7 +189,7 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
             <IconButton icon="more" size={14} label={`More for: ${it.text}`} title="More" haspopup="menu" expanded={!!menuAt} disabled={edit !== undefined}
               onClick={(e) => {
                 const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                setMenuAt(menuAt ? null : { x: Math.max(0, r.right - MORE_VIEWS_WIDTH), y: r.bottom + 4 });
+                setMenuAt(menuAt ? null : { x: r.left, y: r.bottom + 4 });
               }} />
             {menuAt && (
               <Popover x={menuAt.x} y={menuAt.y} width={MORE_VIEWS_WIDTH} label="More for this note" onClose={() => setMenuAt(null)}>
@@ -642,11 +642,11 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       {available && <HereSwitch c={c} s={s} />}
       {m.error && <ErrorNote error={m.error} />}
       {exportError && <ErrorNote error={exportError} />}
-      {available && m.notice && (
-        <Banner tone="ok" role="status" action={m.undo ? <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button> : undefined}>{m.notice}</Banner>
-      )}
-      {available && !m.notice && m.undo && (
-        <Banner tone="ok" role="status" action={<Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button>}>Saved.</Banner>
+      {/* Undo stays in sight wherever the list is scrolled to. */}
+      {available && (m.notice || m.undo) && (
+        <div class="mem-notice">
+          <Banner tone="ok" role="status" action={m.undo ? <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button> : undefined}>{m.notice ?? "Saved."}</Banner>
+        </div>
       )}
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
