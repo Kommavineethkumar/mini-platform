@@ -35,7 +35,7 @@ export function App() {
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
-  const page = useRef<HTMLElement>(null), toastId = useRef(0), came = useRef<string | null>(null);
+  const page = useRef<HTMLElement>(null), quiet = useRef(false), toastId = useRef(0), came = useRef<string | null>(null);
 
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const say = (t: Omit<StackToast, "id" | "duration">) => { const id = ++toastId.current; setToasts((all) => [...all, { ...t, id, duration: TOAST_MS }]); return id; };
@@ -43,7 +43,7 @@ export function App() {
   const again = useRef<() => void>(() => {});
   const team = useTeam(() => again.current(), (text) => { say({ text, kind: "warn" }); });
   // A trip that a team no longer shares says so itself.
-  const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared) fail("That trip is not there any more."); });
+  const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared && !quiet.current) fail("That trip is not there any more."); });
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     again.current = () => { clearTimeout(timer); timer = setTimeout(() => void reload(), GATHER_MS); };
@@ -58,15 +58,23 @@ export function App() {
   } : null;
 
   const desk: Desk = {
-    fail, reload, fixed: !!named && !sharing?.canWrite, left: (trip) => { if (trip !== undefined && trip === place?.trip) setPlace(null); },
+    fail, reload, fixed: !!named && !sharing?.canWrite, 
+    takingBack: async (work) => {
+      quiet.current = true;
+      try {
+        const r = await work();
+        if (r?.deletedTrip !== undefined && r.deletedTrip === place?.trip) setPlace(null);
+        return r;
+      } finally { quiet.current = false; }
+    },
     tell: (text, undo, sub) => {
       const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
         drop(id);
         // The undone thing may be the trip on screen: a copy that goes away again.
         const leaving = undo.action === "trips.delete.v1" && undo.input.trip === place?.trip;
         try {
-          const r = (await trips.call(undo.action as "trips.remove.v1", undo.input as { items: string[] }, { undo: true })) as { message?: unknown; deletedTrip?: unknown } | null;
-          if (leaving || (r?.deletedTrip !== undefined && r.deletedTrip === place?.trip)) setPlace(null);
+          const r = await desk.takingBack(async (): Promise<{ message?: string; deletedTrip?: string } | null> => (await trips.call(undo.action as "trips.import.undo.v1", undo.input as { id: string }, { undo: true })) ?? null);
+          if (leaving) setPlace(null);
           await reload();
           // An import says what it left, because the person had changed it.
           if (undo.action === "trips.import.undo.v1" && typeof r?.message === "string") say({ text: r.message });

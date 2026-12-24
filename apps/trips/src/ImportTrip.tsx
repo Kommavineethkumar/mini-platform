@@ -20,8 +20,7 @@ export function ImportTrip({ trip, desk, onOpen, onClose }: { /** The trip it wa
   async function takeBack(id: string): Promise<void> {
     onClose();
     try {
-      const r = await trips.call("trips.import.undo.v1", { id });
-      desk.left(r.deletedTrip);
+      const r = await desk.takingBack(() => trips.call("trips.import.undo.v1", { id }));
       await desk.reload();
       desk.tell(r.message);
     } catch (e) { desk.fail(e); }
