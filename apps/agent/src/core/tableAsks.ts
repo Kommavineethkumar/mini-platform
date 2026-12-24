@@ -56,13 +56,13 @@ export function namesTable(words: string, path: string): boolean {
   };
   return !!stem && (said(file) || ([...stem].length > 2 && said(stem)));
 }
-/** Whether an earlier answer of this chat came from the same file: the person named it then, or said yes. */
-export function tableSeen(history: readonly ModelMessage[], path: string): boolean {
+/** Whether an earlier answer of this chat came from the same file: the person named it then, or said yes. Without a path: from any table. */
+export function tableSeen(history: readonly ModelMessage[], path?: string): boolean {
   const names = new Set([...READS].map((id) => id.replaceAll(".", "__"))), calls = new Set<string>();
   for (const m of history) {
     if (typeof m.content === "string") continue;
     for (const b of m.content) {
-      if (b.type === "tool_use" && names.has(b.name) && tablePath(b.input) === path) calls.add(b.id);
+      if (b.type === "tool_use" && names.has(b.name) && (path === undefined || tablePath(b.input) === path)) calls.add(b.id);
       else if (b.type === "tool_result" && !b.isError && calls.has(b.toolUseId)) return true;
     }
   }

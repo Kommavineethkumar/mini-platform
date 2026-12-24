@@ -167,7 +167,7 @@
       "key": "agentAnswers",
       "type": "boolean",
       "title": "Let the Agent answer from my tables when I ask",
-      "description": "When you ask the Agent about a CSV or Excel file, Tables counts the answer. The model in that chat gets the column names, some of their values, the figures and up to 10 of the rows behind them, and the chat keeps them. Bots, scheduled runs and other apps get nothing.",
+      "description": "When you ask the Agent about a CSV or Excel file, Tables counts the answer. The model in that chat gets the column names, some of their values, the figures and up to 10 of the rows behind them, and the chat keeps them. Tables does not answer bots, scheduled runs or other apps.",
       "default": true
     }
   ],

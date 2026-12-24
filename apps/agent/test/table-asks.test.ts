@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runChatSandboxTest } from "../src/core/chat-test";
 import { runTurn } from "../src/core/loop";
 import { addCard, emptyBoard, runNight } from "../src/core/nightcrew";
+import { MemoryEngine } from "../src/core/memory";
 import { DEFAULT_PRICES } from "../src/core/pricing";
 import { ExecutionCheckpoint } from "../src/core/resume";
 import { AgentSession } from "../src/core/session";
@@ -74,6 +75,21 @@ describe("the person's own message", () => {
     p.script.push([tool("t9", ANSWER, ASK), done("tool_use")], [text("Again."), done()]);
     await runTurn(p, { text: "And by month?", conversationId: first.conversation.id, options: asked() });
     expect([p.invocations.length, p.asked.length]).toEqual([2, 0]);
+  });
+});
+
+describe("what stays of it", () => {
+  it("keeps a figure from a table out of the memory that other chats, bots and schedules read", async () => {
+    const kept = async (script: Script[]) => {
+      const p = make(script);
+      const { conversation } = await runTurn(p, { text: Q, options: asked() });
+      const now = (await new MemoryEngine({ kv: p.store, now: () => 1000 }).items({}, { all: true })).length;
+      p.script.push([tool("t8", "files__list__v1", {}), done("tool_use")], [text("As I said, $4,856.19."), done()]);
+      await runTurn(p, { text: "And which files are there?", conversationId: conversation.id, options: asked() });
+      return [now, (await new MemoryEngine({ kv: p.store, now: () => 1000 }).items({}, { all: true })).length];
+    };
+    expect(await kept([[tool("t1", "files__list__v1", {}), done("tool_use")], [text("Two files."), done()]])).toEqual([1, 2]);
+    expect(await kept([[tool("t1", ANSWER, ASK), done("tool_use")], [text("It was $4,856.19."), done()]])).toEqual([0, 0]);
   });
 });
 

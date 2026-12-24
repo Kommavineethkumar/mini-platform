@@ -1972,9 +1972,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     await saveConv();
     await editRunGoal((goal) => forgetGoalRun(goal, runId)).catch(() => undefined);
     // A finished task (one that used tools) is kept in memory for 30 days so the agent can recall it later. A dry run
-    // or a sandbox changed nothing, so it leaves memory as it was too.
+    // or a sandbox changed nothing, so it leaves memory as it was too. A chat that answered from a table keeps that to itself:
+    // memory is read in other chats, by bots and by scheduled runs, and the person's yes was to this one.
     if (memoryActive && !dryRun && !ephemeral) {
-      if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0) {
+      if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0 && !tableSeen(conv!.history)) {
         const web = webHostsSeen(run.sources.flatMap((s) => (s.url ? [hostOf(s.url)] : [])));
         // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
         if (carry && !parent) carry.noteEpisode(text);
