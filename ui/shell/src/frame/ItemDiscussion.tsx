@@ -14,7 +14,7 @@ import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
 import { doneWords, listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, resolvedWords } from "../state/itemDiscussionsLogic";
 import { parseQuestion } from "../state/itemQuestionLogic";
-import { askDraft, followPicks, keepAsk } from "../state/itemQuestions";
+import { askDraft, followPicks, keepAsk, questionsIn } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
 import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withLinks, withMention } from "../state/itemThreadLogic";
 import { openUrl } from "../state/openUrl";
@@ -445,6 +445,7 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
   const [all, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useScrollEdges(box);
+  useEffect(() => followPicks(s.scope), [s.scope.key]);
   const index = indexOf(s.scope), me = s.scope.self?.id;
   const yours = yoursIn(s.scope);
   const rows = !index || filter === "decided" ? [] : filter === "yours" ? yours.rows : listRows(index.entries.values(), filter, me);
@@ -453,7 +454,7 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
   const list = useRef<HTMLUListElement>(null);
   useSettle(list, filter, SETTLE_SM);
   useMakesRoom(list, all ? "all" : "", `:scope > li:nth-child(n + ${ROWS_SHOWN + 1})`);
-  const now = Date.now();
+  const now = Date.now(), questions = questionsIn(s.scope, now);
   const place = (s.scope.kind === "project" ? s.scope.label.project : undefined) ?? s.scope.label.workspace;
   const openRow = (e: DiscussionEntry) => {
     openItemOf({ appId: e.app, key: e.key, viewId: e.view }, s.scope);
@@ -476,7 +477,7 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
               : (filter === "open"
               ? <Empty icon="chat" title="No open discussions" sub={`Open something in ${place} and choose Discuss from its View options menu.`} />
               : <Empty icon="check" title="Nothing resolved yet" sub="Discussions you or a teammate resolve are kept here." />)
-              : <ul ref={list} class="team-list">{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <Row key={e.id} e={e} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
+              : <ul ref={list} class="team-list">{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <Row key={e.id} e={e} question={questions.get(e.conversation)} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
         {!all && rows.length > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button>}
       </div>
     </>
@@ -488,12 +489,13 @@ function Yours({ fresh }: { fresh: number }) {
   return <>Yours{fresh > 0 && <><span class="idisc-fresh" aria-hidden="true">{fresh}</span><span class="sr-only">{`, ${fresh} with new comments`}</span></>}</>;
 }
 
-function Row({ e, unread, me, now, onOpen }: { e: DiscussionEntry; unread: number; me: string | undefined; now: number; onOpen: () => void }) {
+function Row({ e, question, unread, me, now, onOpen }: { e: DiscussionEntry; /** What it says of its open questions. */ question: string | undefined; unread: number; me: string | undefined; now: number; onOpen: () => void }) {
   return (
     <li>
       <ListRow size="lg" lead={<AppIcon src={appById.value.has(e.app) ? api.iconUrl(e.app) : ""} size={18} fallback="chat" />} title={e.title} onClick={onOpen}
         sub={<>
           {e.with && <span class="sheet-line" data-me={e.with.to.id === me ? "" : undefined}>{withWords(e.with, me)}</span>}
+          {question && <span class="sheet-line idisc-decw">{question}</span>}
           <span class="sheet-line">{`${appName(e.app)}, ${e.last.id === me ? "you" : e.last.name}, ${agoWords(ago(e.lastAt, now))}`}</span>
         </>}
         trail={<>

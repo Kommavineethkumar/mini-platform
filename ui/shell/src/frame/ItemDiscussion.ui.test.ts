@@ -1190,6 +1190,25 @@ describe("the list", () => {
     expect(said()).toEqual(["Blue it is"]);
   });
 
+  it("says where a question is open, and follows its answers", async () => {
+    const a = talk("a", ["x"], "Alpha"), slot = (value: unknown, by: string) => ({ value, by, seq: ++portal.picksHead, at: Date.now() });
+    talk("b", ["y"], "Beta");
+    const q = a.messages[0] as never, qid = String(a.messages[0].id);
+    portal.picks.set(askId(qid), slot(askValue(q), "u_priya"));
+    await show();
+    await act(async () => { openDiscussionList(); }); await flush(); await flush();
+    const row = (title: string) => must([...sheet().querySelectorAll(".idisc-list .mini-lr")].find((r) => r.querySelector(".mini-lr-title")?.textContent === title)).textContent;
+    expect([row("Alpha"), row("Beta")]).toEqual([expect.stringContaining("1 open question, no answer yet"), expect.not.stringContaining("question")]);
+    const id = pickId(qid, "u_priya"), e = slot(pickValue(q, [0]), "u_priya");
+    portal.picks.set(id, e);
+    await act(async () => { emit("portal.collab.ops", { target: { kind: "room", id: "core/picks" }, data: { head: e.seq, ops: [{ op: "set", id, ...e }] } }); }); await flush();
+    expect(row("Alpha")).toContain("1 open question, 1 answer");
+    // Going to the item and back keeps following: the item's own view of the answers does not end the list's.
+    await click([...sheet().querySelectorAll<HTMLButtonElement>(".idisc-list .mini-lr")].find((r) => r.textContent?.includes("Alpha")));
+    await click(button("All discussions", sheet())); await flush(); await flush();
+    expect(row("Alpha")).toContain("1 open question, 1 answer");
+  });
+
   it("shows the newest thirty decisions, and all of them on a press", async () => {
     for (let i = 0; i < 32; i++) { const c = talk(`k${i}`, ["Yes"], `Item ${i}`); note(`k${i}`, { conversation: c.id, decided: [decision(`mcnv_d${i}`, 1, "Yes", 1000 + i)] }, `Item ${i}`); }
     await show();
