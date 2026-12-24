@@ -12,7 +12,7 @@ import { shoppingWidget } from "./shoppingWidget";
 import { type Copy, readCopies, readHere } from "./teamCopy";
 import { clockNow, remind } from "./remind";
 import { TEAM_DISHES, teamDishProblem, type TeamValue } from "./teamDishes";
-import { type TeamAnswer, teamAnswer, teamSection, teamToBuy, teamTonight } from "./teamGlance";
+import { type TeamAnswer, teamAnswer, teamDates, teamSection, teamToBuy, teamTonight } from "./teamGlance";
 import { tripProblem, TRIPS, type TripValue } from "./trips";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 
@@ -457,8 +457,8 @@ export default defineWorker<Actions>({
   async "cookbook.dates.list.v1"(input, ctx) {
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
     const range = parseDatesInput(input);
-    const s = await read(ctx, { days: everyDay(range) });
-    return { icon: "bookmark", dates: datesInRange(dinnerDates(inOrder(Object.values(s.meals)).map((m) => mealOut(m, s.rows, {}))), range) };
+    const [s, team] = await Promise.all([read(ctx, { days: everyDay(range) }), besides(teamDinners(ctx, today()))]);
+    return { icon: "bookmark", dates: datesInRange([...dinnerDates(inOrder(Object.values(s.meals)).map((m) => mealOut(m, s.rows, {}))), ...(team ? teamDates(team) : [])], range) };
   },
 
   async "cookbook.team.v1"(_input, ctx) {

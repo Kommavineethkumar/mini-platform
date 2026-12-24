@@ -738,7 +738,7 @@ const out = await ctx.invoke("bills.paid.v1", {});
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
 | `message` | string | What was done, in a sentence. |
-| `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+| `undo` | object or null | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `dates` | list of strings | The payments that were marked. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
 

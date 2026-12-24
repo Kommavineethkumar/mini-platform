@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -54,7 +54,7 @@
   "actions": [
     {
       "id": "focus.session.start.v1",
-      "title": "Session start",
+      "title": "Start a focus block",
       "description": "Starts a focus block with a name and a length in minutes, 25 when none is given. Refused while another block runs or is paused.",
       "input": {
         "type": "object",
@@ -187,7 +187,7 @@
     },
     {
       "id": "focus.session.status.v1",
-      "title": "Session status",
+      "title": "Check on your focus block",
       "description": "Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today.",
       "input": {
         "type": "object",
@@ -294,7 +294,7 @@
     },
     {
       "id": "focus.session.pause.v1",
-      "title": "Session pause",
+      "title": "Pause your focus block",
       "description": "Pauses the running focus block. The time that is left is kept.",
       "input": {
         "type": "object",
@@ -400,7 +400,7 @@
     },
     {
       "id": "focus.session.resume.v1",
-      "title": "Session resume",
+      "title": "Resume your focus block",
       "description": "Goes on with the paused focus block, with the time that was left.",
       "input": {
         "type": "object",
@@ -506,7 +506,7 @@
     },
     {
       "id": "focus.session.complete.v1",
-      "title": "Session complete",
+      "title": "Finish your focus block",
       "description": "Ends the running or paused focus block as done, and counts it.",
       "input": {
         "type": "object",
@@ -597,7 +597,7 @@
     },
     {
       "id": "focus.session.cancel.v1",
-      "title": "Session cancel",
+      "title": "Cancel your focus block",
       "description": "Stops the running or paused focus block without counting it. focus.session.restore.v1 brings it back for 10 minutes.",
       "input": {
         "type": "object",
@@ -1040,7 +1040,7 @@
     },
     {
       "id": "focus.session.alarm.v1",
-      "title": "Session alarm",
+      "title": "End a focus block whose time is up",
       "description": "Scheduled wake-up that completes a focus block whose time has run out, or says that a break is over. Safe to run more than once.",
       "input": {
         "type": "object",
@@ -1120,7 +1120,7 @@
     },
     {
       "id": "focus.together.due.v1",
-      "title": "A time to focus together begins",
+      "title": "Say that a time to focus together begins",
       "description": "Scheduled wake-up that says in the island that a planned time begins, with Start on it. Safe to run more than once.",
       "input": {
         "type": "object",
@@ -1169,7 +1169,7 @@
     },
     {
       "id": "focus.session.digest.v1",
-      "title": "Session digest",
+      "title": "Sum up your focus blocks",
       "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
       "input": {
         "type": "object",
@@ -1215,7 +1215,7 @@
     },
     {
       "id": "focus.digest.list.v1",
-      "title": "Digest list",
+      "title": "List finished focus blocks",
       "description": "Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. Cancelled sessions are not included.",
       "input": {
         "type": "object",
@@ -1253,7 +1253,7 @@
     },
     {
       "id": "focus.task.time.v1",
-      "title": "Time focused on a task",
+      "title": "Read the time focused on a task",
       "description": "How many minutes of finished focus blocks were for one Board task, and when the last of them ended, from the blocks kept on this device. With since when older blocks are no longer kept. Answered only to Board and to the person.",
       "input": {
         "type": "object",
@@ -1294,7 +1294,7 @@
     },
     {
       "id": "focus.presets.list.v1",
-      "title": "Presets list",
+      "title": "List focus presets",
       "description": "The lengths offered when a focus block begins, each with a name.",
       "input": {
         "type": "object",
@@ -1335,7 +1335,7 @@
     },
     {
       "id": "focus.presets.save.v1",
-      "title": "Presets save",
+      "title": "Save focus presets",
       "description": "Replaces the lengths offered when a focus block begins.",
       "input": {
         "type": "object",
@@ -1370,7 +1370,7 @@
     },
     {
       "id": "focus.widget.active.v1",
-      "title": "Widget active",
+      "title": "Show your focus block in a widget",
       "description": "Manage your private focus blocks.",
       "input": {
         "type": "object",
@@ -1411,7 +1411,7 @@
     },
     {
       "id": "focus.sites.now.v1",
-      "title": "Which sites wait now",
+      "title": "Read which sites wait now",
       "description": "Tells Mini's Browser which of the sites you chose wait while your focus block runs, until when, and what the block is about. It answers only the Browser and you, never an agent or another app.",
       "input": {
         "type": "object",
@@ -1474,7 +1474,7 @@
     },
     {
       "id": "focus.widget.lengths.v1",
-      "title": "Lengths a widget can start",
+      "title": "List the lengths a widget can start",
       "description": "The person's own block lengths, to choose one from for the Focus widget. For other uses, use focus.presets.list.v1.",
       "input": {
         "type": "object",
@@ -1496,7 +1496,7 @@
     },
     {
       "id": "focus.widget.abouts.v1",
-      "title": "What a widget can start a block for",
+      "title": "List what a widget can start a block for",
       "description": "What the person's last blocks were for, to choose one from for the Focus widget.",
       "input": {
         "type": "object",
