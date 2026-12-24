@@ -159,7 +159,6 @@ body { background: var(--ground); overflow: hidden; }
 /* "Can't be undone" is a band with room around its words; its words keep the other lines' edges. */
 .req.mini-approval[data-variant="compact"] .mini-approval-cell[data-undo="no"] { margin-inline: calc(var(--sp-2) * -1); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); }
 /* Review, when it leads the row, is pulled back by its side padding: its icon stands on the labels' edge. */
-.req.mini-approval .mini-approval-verbs > .btn.ghost[data-action="review"]:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
 /* A request in the thread (TRUST-SPEC 5.11): the compact card, then what it would change (diff, stained values, preview). */
 .req-thread { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 /* Agent IDs (Labs): who an MCP call signs in as, on its own line above the card's note. Information only. */
@@ -475,7 +474,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .meter.near .meter-bar > span { background: var(--agent); }
 
 .composer { position: relative; }
-.slash { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-05); z-index: 35; max-height: 260px; overflow: auto; }
+.slash { box-sizing: border-box; position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-05); z-index: 35; max-height: 260px; overflow: auto; }
 /* A row's second line starts under its name, not under its icon, and is not letter-spaced as the group's heading is. */
 .slash .mrow { letter-spacing: normal; text-transform: none; }
 .slash .mrow > .s { padding-inline-start: calc(var(--sp-3) + var(--sp-15)); }
@@ -2483,7 +2482,7 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .env-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); }
 .env-note { color: var(--ink2); font-size: var(--fs-meta); }
 /* No model yet (NoModel.tsx): the ways to one, and the message that waits for it. */
-.ag-nomodel { container-type: inline-size; box-sizing: border-box; width: 100%; max-width: 560px; margin: 0 auto; padding: max(var(--sp-5), 9vh) var(--sp-4) var(--sp-5); }
+.ag-nomodel { container-type: inline-size; box-sizing: border-box; width: 100%; max-width: 560px; margin: 0 auto; padding: max(var(--sp-5), 9vh) var(--sp-4) var(--sp-5); } /* style-ok: the space above grows with the window */
 .ag-nomodel h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); text-align: center; }
 .ag-nomodel > p { margin: var(--sp-15) 0 0; text-align: center; text-wrap: balance; line-height: 1.5; }
 .ag-nomodel ul { list-style: none; margin: var(--sp-4) 0; padding: 0 var(--sp-35); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
