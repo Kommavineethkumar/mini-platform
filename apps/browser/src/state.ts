@@ -88,7 +88,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 
 let customSearchWarned = false;
 /** Take saved settings. A custom search address that is refused is said once a session (never echoed), so a typo is never silent. */
-function applySettings(raw: Record<string, unknown> | undefined): void {
+export function applySettings(raw: Record<string, unknown> | undefined): void {
   const s = readSettings(raw);
   const typed = typeof raw?.customSearchUrl === "string" && raw.customSearchUrl.trim() !== "";
   if (typed && !s.customSearch && !customSearchWarned) {

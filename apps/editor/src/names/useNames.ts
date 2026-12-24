@@ -10,12 +10,19 @@ import { mini } from "@mini/sdk";
 import { isApplePlatform } from "@mini/kit";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { explain, fsx } from "../files";
+import { loadLang } from "../lang";
 import { useLabSwitch } from "../labSwitch";
-import { IGNORE_DIRS } from "../paths";
+import { basename, IGNORE_DIRS, langOf } from "../paths";
+import type { Exact } from "../code/engine";
+import type { PlanFile } from "../replace/model";
+import type { SheetGroup } from "../replace/Sheet";
+import type { ReplaceHost } from "../replace/useReplaceFiles";
+import type { PlacesAsk } from "./askPlaces";
 import type { Answer, Spot } from "./find";
 import type { Engine, Uses } from "./engine";
 import { LateFind } from "./lists";
 import { type Place, familyOf } from "./model";
+import type { Report } from "./trial";
 
 /** The place Back goes to, as the status bar says it. */
 export interface Stop { path: string; name: string; line: number }
@@ -29,22 +36,38 @@ export interface NamesParts {
   docOf(path: string): Text | undefined;
   openFile(path: string, at?: { line?: number; column?: number }): Promise<string>;
   openLink(url: string): void;
-  /** Find in files for `text`; with `next`, its Replace part with those words. */
-  find(text: string, next?: string): void;
-  replaceOn: boolean;
+  /** Find in files for `text`. */
+  find(text: string): void;
+  /** Code help's program, when it can answer for the file in front; why it can't yet; or null when none has a say here. */
+  exact(): Exact | { why: string } | null;
+  /** Changes files for a new name, and takes it back (../replace). */
+  host: ReplaceHost;
+  /** Hand a list of places to the Agent, prefilled and not sent. */
+  ask(what: PlacesAsk): void;
   /** Counts up when the workspace changes, and when access to the folder does. */
   seq: RefObject<number>;
   turns: RefObject<number>;
   folderTaken(): boolean;
   /** The text itself is showing, not its preview or a table. */
   editing(): boolean;
+  /** Code help says what a name is wherever the pointer rests, so no second card comes for it. */
+  explained(): boolean;
   /** Back and forward are the Editor's own (../trail): a jump from here is one of its jumps. */
   back(): void;
   before(): Stop | null;
   /** Another list is about to give way to one of these. */
   clearWay(): void;
 }
-export type Panel = { kind: "find"; q: string } | { kind: "uses" | "places"; name: string; /** What is shown, followed as it is found. */ live: Live<Uses> };
+/** A new name across files, before it is given: what will change, and what else says the old one. */
+export interface NewName {
+  name: string; next: string; by: Uses["by"];
+  groups: SheetGroup[];
+  /** Files that would have to change too and can't be. */
+  left: string[];
+  /** The rest of the folder is still being looked through; and whether more says the old name than is listed. */
+  looking: boolean; cut: boolean;
+}
+export type Panel = { kind: "find"; q: string } | { kind: "rename"; live: Live<NewName> } | { kind: "uses" | "places"; name: string; /** What is shown, followed as it is found. */ live: Live<Uses> };
 export interface Live<T> { now(): T; subscribe(fn: (v: T) => void): () => void }
 function live<T>(first: T): Live<T> & { set(v: T): void } { let v = first; const fns = new Set<(v: T) => void>(); return { now: () => v, set: (n) => { v = n; for (const fn of [...fns]) fn(n); }, subscribe: (fn) => { fns.add(fn); return () => { fns.delete(fn); }; } }; }
 
@@ -58,7 +81,8 @@ let typedAt = -TYPING_MS;
 
 export type Names = ReturnType<typeof useNames>;
 export function useNames(parts: NamesParts) {
-  const on = useLabSwitch("labsNames");
+  // Code help brings it along: going to a definition, the uses and a new name are the other half of what its programs know.
+  const own = useLabSwitch("labsNames"), code = useLabSwitch("labsCode"), on = own || code;
   const now = useRef(parts); now.current = parts;
   const [panel, setPanel] = useState<Panel | null>(null);
   const panelRef = useRef(panel); panelRef.current = panel;
@@ -89,6 +113,11 @@ export function useNames(parts: NamesParts) {
       held = { key: k, engine: made };
       return made;
     };
+
+    /** Code help's program for what is asked at `q`, or why it does not say. */
+    const program = (q: { path: string; view: EditorView }): Exact | { why: string } | null => { const x = p().exact(); return x && "client" in x && (x.path !== q.path || x.view !== q.view) ? null : x; };
+    const posIn = (view: EditorView, at: number) => { const l = view.state.doc.lineAt(at); return { line: l.number - 1, col: at - l.from }; };
+    const silent = (x: Exact, late: boolean): { why: string } => ({ why: late ? `${x.program} is taking longer.` : `${x.program} had no answer here.` });
 
     /** The name at a position of the text in front, with what is needed to ask about it. */
     const spotAt = async (at?: number): Promise<{ spot: Spot; name: string; from: number; to: number; path: string; view: EditorView } | null> => {
@@ -122,8 +151,21 @@ export function useNames(parts: NamesParts) {
       const { view, spot, path } = q, fits = () => mine === asked && p().view.current === view && p().active.current === path;
       let slow: ReturnType<typeof setTimeout> | undefined;
       try {
-        const e = await engine(), { busyCard, noneWords } = await load();
+        const e = await engine(), { busyCard, noneWords, wordsCard, outsideCard, byWords, definitionBy, within } = await load();
         if (!fits()) return;
+        const x = program(q), core = loadedEditorCore();
+        let by: Uses["by"] = x && "why" in x ? x : undefined;
+        if (x && "client" in x && x.client.can("definition")) {
+          slow = setTimeout(() => { if (fits()) card(view, q, () => wordsCard(`Asking ${x.program}…`)); }, SAY_MS);
+          const d = await within(definitionBy(x, posIn(view, spot.pos), e.folder.read));
+          clearTimeout(slow);
+          if (!fits()) return;
+          if (d?.kind === "at") { card(view, q, null); await jump(d.place); return; }
+          if (d?.kind === "here") { card(view, q, null); await uses(at); return; }
+          if (d?.kind === "many") { card(view, q, null); p().clearWay(); setPanel({ kind: "places", name: q.name, live: live<Uses>({ name: q.name, defs: d.places, files: [], progress: null, scope: "folder", note: null, by: { program: x.program } }) }); return; }
+          if (d?.kind === "outside" && core) { card(view, q, () => outsideCard(core, view.state, q.name, d.at, byWords({ program: x.program }))); return; }
+          by = silent(x, !d);
+        }
         slow = setTimeout(() => { if (fits()) card(view, q, () => busyCard(q.name, () => e.index.now(), (fn) => e.index.subscribe(fn))); }, SAY_MS);
         const a: Answer = await e.define(spot);
         if (!fits()) return;
@@ -134,7 +176,7 @@ export function useNames(parts: NamesParts) {
         else if (a.kind === "at") await uses(at);
         else if (a.kind === "file") await jump({ path: a.path }, same);
         else if (a.kind === "link") p().openLink(a.url);
-        else if (a.kind === "many") { p().clearWay(); setPanel({ kind: "places", name: a.name, live: live<Uses>({ name: a.name, defs: a.places, files: [], progress: null, scope: "folder", note: [a.total > a.places.length ? `The first ${a.places.length} of ${a.total.toLocaleString()}.` : null, e.index.now().note].filter(Boolean).join(" ") || null }) }); }
+        else if (a.kind === "many") { p().clearWay(); setPanel({ kind: "places", name: a.name, live: live<Uses>({ name: a.name, defs: a.places, files: [], progress: null, scope: "folder", ...(by ? { by } : {}), note: [a.total > a.places.length ? `The first ${a.places.length} of ${a.total.toLocaleString()}.` : null, e.index.now().note].filter(Boolean).join(" ") || null }) }); }
         else if (a.kind === "none" && p().folderTaken()) none(view, q, "The folder can’t be read now, so only this file was looked in.");
         else if (a.kind === "none") none(view, q, noneWords(a, e.index.now().note), a.why === "file" ? undefined : a.name.replace(/^[.#]/, ""));
         else if (at === undefined) none(view, q, "There is no name to look up here.");
@@ -142,7 +184,8 @@ export function useNames(parts: NamesParts) {
     };
 
     const uses = async (at?: number): Promise<void> => {
-      const mine = ++asked, q = await spotAt(at);
+      let mine = ++asked;
+      const q = await spotAt(at);
       if (mine !== asked) return;
       if (!q) { const v = p().view.current; if (v && p().editing()) { const pos = v.state.selection.main.head; none(v, { from: pos, to: pos }, "Put the cursor on a name first."); } return; }
       const text = q.spot.text, css = /\.(css|scss|less)$/i.test(q.spot.path) && !q.name.startsWith("--") && /[.#]/.test(text[q.from - 1] ?? "") ? text[q.from - 1] ?? "" : "", name = css + q.name;
@@ -150,17 +193,53 @@ export function useNames(parts: NamesParts) {
       p().clearWay();
       card(q.view, q, null);
       setPanel({ kind: "uses", name, live: shown });
-      try { const e = await engine(); await e.uses(q.spot, name, q.from, (u) => { if (mine === asked) shown.set(u); }, () => mine === asked); }
+      try {
+        const e = await engine(), x = program(q);
+        let by: Uses["by"] = x && "why" in x ? x : undefined, late: Uses["late"];
+        if (x && "client" in x && x.client.can("references")) {
+          const { usesBy, within } = await load();
+          if (mine !== asked) return;
+          shown.set({ ...shown.now(), asking: x.program });
+          let besides: Uses["beside"];
+          type All = Awaited<ReturnType<typeof usesBy>>;
+          const show = async (all: NonNullable<All>, page: () => Promise<Uses>): Promise<void> => { const u = await page(); if (mine === asked) shown.set({ ...u, ...(besides ? { beside: besides } : {}), ...(u.left ? { more: () => void show(all, all.more) } : {}) }); };
+          const all = await within<All>(usesBy(x, posIn(q.view, q.spot.pos), q.name, e.folder.read), undefined, (got) => {
+            // It came after all: what is on screen stays until the person asks for the exact list.
+            if (!got || mine !== asked) return;
+            late = { program: x.program, places: got.total, show: () => { mine = ++asked; void show(got, got.first); } };
+            shown.set({ ...shown.now(), late });
+          });
+          if (mine !== asked) return;
+          if (all) {
+            await show(all, all.first);
+            // A test or a script that no project includes is not read by the program: those that bring the name in are listed after it.
+            const { def } = all, own = () => mine === asked, found = def ? await e.mentions(q.name, q.path, new Set(), own) : null, { linesOf } = await load();
+            const beside = def && found ? await e.broughtIn(found.files.filter((f) => !all.paths.has(f.path)), q.name, def, treeIn, own) : [];
+            if (own() && beside.length) { besides = beside.map((f) => ({ path: f.path, lines: linesOf(f.text, f.changes, q.name.length).lines })); shown.set({ ...shown.now(), beside: besides }); }
+            return;
+          }
+          by = silent(x, true);
+          shown.set({ ...shown.now(), asking: undefined });
+        }
+        await e.uses(q.spot, name, q.from, (u) => { if (mine === asked) shown.set({ ...u, ...(by ? { by } : {}), ...(late ? { late } : {}) }); }, () => mine === asked);
+      }
       catch (e) { if (mine === asked) shown.set({ ...shown.now(), progress: null, note: `The folder could not be read. ${explain(e)}` }); }
     };
 
     /** The definition's first lines in a card, without leaving. */
     const peek = async (at?: number): Promise<void> => {
+      if (at !== undefined && p().explained()) return;
       const hover = at !== undefined, mine = hover ? asked : ++asked, q = await spotAt(at);
       if (!q || mine !== asked) return;
       const { view, spot, path } = q, fits = () => mine === asked && p().view.current === view && p().active.current === path;
       try {
-        const e = await engine(), { peekCard, noneWords, busyCard } = await load(), core = loadedEditorCore();
+        const e = await engine(), { peekCard, noneWords, busyCard, outsideCard, byWords, definitionBy, within } = await load(), core = loadedEditorCore(), x = hover ? null : program(q);
+        if (x && "client" in x && x.client.can("definition") && core) {
+          const d = await within(definitionBy(x, posIn(view, spot.pos), e.folder.read)), place = d?.kind === "at" || d?.kind === "here" ? d.place : d?.kind === "many" ? d.places[0] : undefined, code = place && await e.lookAt(place);
+          if (!fits()) return;
+          if (d?.kind === "outside") { card(view, q, () => outsideCard(core, view.state, q.name, d.at, byWords({ program: x.program }))); return; }
+          if (place && code) { card(view, q, () => peekCard(core, view.state, place, code.text, familyOf(place.path) === familyOf(spot.path), () => { card(view, q, null); void define(at); }, byWords({ program: x.program }))); return; }
+        }
         const slow = hover ? undefined : setTimeout(() => { if (fits()) card(view, q, () => busyCard(q.name, () => e.index.now(), (fn) => e.index.subscribe(fn))); }, SAY_MS);
         const a = await (hover ? e.glance(spot) : e.define(spot)).finally(() => clearTimeout(slow));
         if (!fits() || !core) return;
@@ -168,32 +247,101 @@ export function useNames(parts: NamesParts) {
           const place = a.kind === "at" ? a.place : a.places[0], code = place && await e.lookAt(place);
           if (!fits() || !place || !code) return;
           if (hover && (a.kind === "many" || a.here)) return;
-          card(view, q, () => peekCard(core, view.state, place, code.text, familyOf(place.path) === familyOf(spot.path), hover ? null : () => { card(view, q, null); void define(at); }), hover);
+          card(view, q, () => peekCard(core, view.state, place, code.text, familyOf(place.path) === familyOf(spot.path), hover ? null : () => { card(view, q, null); void define(at); }, hover ? undefined : byWords(x && "why" in x ? x : undefined)), hover);
         } else if (!hover) none(view, q, a.kind === "none" ? noneWords(a, e.index.now().note) : a.kind === "file" ? `This is the file ${a.path}.` : "There is no name to look up here.");
       } catch (e) { if (!hover && fits()) none(view, q, `The folder could not be read. ${explain(e)}`); }
     };
 
-    const rename = async (): Promise<void> => {
+    /** The sheet with every place, and then what else in the folder has the old name. */
+    const sheet = (q: { path: string }, e: Engine, first: Omit<NewName, "looking" | "cut">, def: Promise<Pick<Place, "path" | "line"> | null> | null): void => {
+      const mine = ++asked, [sure] = first.groups, shown = live<NewName>({ ...first, looking: true, cut: false });
+      p().clearWay();
+      setPanel({ kind: "rename", live: shown });
+      void (async () => {
+        const { elsewhere, lineStarts, rowsOf } = await load(), exact = !!def, known = new Set([q.path, ...(sure?.files.map((f) => f.path) ?? [])]);
+        const skip = new Set(sure?.files.flatMap((f) => { const starts = lineStarts(f.text); return f.matches.map((m) => `${f.path}:${(starts[m.line - 1] ?? 0) + m.from}`); }));
+        const got = await e.mentions(first.name, q.path, skip, () => mine === asked).catch(() => ({ files: [], more: false }));
+        const at = await def, beside = at ? await e.broughtIn(got.files.filter((f) => !known.has(f.path) && f.places.some((s) => !s.said)), first.name, at, treeIn, () => mine === asked, first.next).catch(() => []) : [];
+        const more = beside.flatMap((f) => rowsOf(f.path, f.text, f.changes) ?? []), by = first.by && "program" in first.by ? first.by.program : "";
+        if (mine === asked) shown.set({ ...shown.now(), looking: false, cut: got.more, groups: [...(sure ? [sure] : []), ...elsewhere(got.files, first.name, first.next, known, exact, more, by)] });
+      })();
+    };
+    /** Change the open text at once, as one step to undo. */
+    const here = (view: EditorView, core: NonNullable<ReturnType<typeof loadedEditorCore>>, changes: { from: number; to: number; insert: string }[], name: string, next: string): void => {
+      view.dispatch({ changes, annotations: core.isolateHistory.of("full"), userEvent: "input.rename", scrollIntoView: true });
+      mini.ui.toast(`Renamed ${name} to ${next} in ${changes.length === 1 ? "1 place" : `${changes.length.toLocaleString()} places`}`);
+    };
+
+    /** F2. `value`: what is typed in the field at first, when a name is thought over again. */
+    const rename = async (value?: string): Promise<void> => {
       const mine = ++asked, q = await spotAt(), core = loadedEditorCore();
       if (mine !== asked || !core) return;
       const v = p().view.current;
       if (!q) { if (v) { const pos = v.state.selection.main.head; none(v, { from: pos, to: pos }, "Put the cursor on a name first."); } return; }
-      const e = await engine(), { renameCard } = await load();
-      if (mine !== asked || p().view.current !== q.view || p().active.current !== q.path) return;
-      const plan = e.plan(q.spot, q.name, q.from), { view } = q;
+      const e = await engine(), names = await load(), { view } = q, fits = () => mine === asked && p().view.current === view && p().active.current === q.path;
+      if (!fits()) return;
+      const x = program(q), family = names.familyOf(q.spot.path), doc = view.state.doc, close = () => { card(view, q, null); view.focus(); }, plan = e.plan(q.spot, q.name, q.from);
+      let by: Uses["by"] = x && "why" in x ? x : undefined;
+      if (x && "client" in x && x.client.can("rename")) {
+        const at = posIn(view, q.spot.pos), can = await names.within(x.client.prepareRename(q.path, at));
+        if (!fits()) return;
+        if (can && !names.notAName(can.name, null)) {
+          const made = names.renameCard({ name: can.name, ...(value ? { value } : {}), wrong: (next) => names.notAName(next, family), words: "You see every place before anything changes.", label: "See the changes", by: names.byWords({ program: x.program }) }, {
+            close, every: null,
+            rename: async (next) => {
+              const text = doc.toString();
+              try {
+                const got = await names.acrossBy(x, at, can.name, next, e.folder.read, async (path, t) => { const tree = await treeIn(path, t); return tree && names.scopesOf(t, tree); });
+                if (!fits() || view.state.doc !== doc) return null;
+                const [only] = got.files;
+                if (!only) return got.left.length ? "Every place is outside this folder, so nothing can be changed here." : `${x.program} found nothing to change here.`;
+                // Nothing to look over: this file alone, no other `next` in it, and nothing beside the code that says the old name.
+                if (got.files.length === 1 && only.path === q.path && !got.left.length && !names.placesOf(q.path, text, next).length && !names.placesOf(q.path, text, can.name).some((s) => s.said)) {
+                  here(view, core, only.matches.map((m) => { const l = doc.line(m.line).from; return { from: l + m.from, to: l + m.to, insert: m.next ?? next }; }), can.name, next);
+                  close();
+                } else { card(view, q, null); sheet(q, e, { name: can.name, next, by: { program: x.program }, groups: [{ id: "sure", files: got.files }], left: got.left }, names.definitionBy(x, at, e.folder.read).then((d) => (d.kind === "at" || d.kind === "here" ? d.place : null), () => null)); }
+                return null;
+              } catch (err) { return `${x.program} can’t do this here. ${explain(err)}`; }
+            },
+          });
+          card(view, q, () => made.dom);
+          void x.client.references(q.path, at).then((all) => {
+            const files = new Set(all.filter((r) => r.path !== null).map((r) => r.path)), n = all.filter((r) => r.path !== null).length;
+            if (n && fits()) made.tell(files.size === 1 && files.has(q.path) ? { words: `${n === 1 ? "The one place is" : `All ${n.toLocaleString()} places are`} in this file.`, label: "Rename" } : { words: `${n.toLocaleString()} places in ${files.size.toLocaleString()} files. You see each one before it changes.` });
+          }, () => {});
+          return;
+        }
+        // What a library made has its name there. A name for it in this file alone is still this file's to give.
+        const where = plan?.certain ? null : await names.within(names.definitionBy(x, at, e.folder.read));
+        if (!fits()) return;
+        if (where?.kind === "outside") { none(view, q, `“${q.name}” comes from outside this folder, so it can’t be given a new name here.`); return; }
+        by = silent(x, false);
+      }
       if (!plan) { none(view, q, `“${q.name}” is not a name that can be changed here.`); return; }
-      const doc = view.state.doc, close = () => { card(view, q, null); view.focus(); };
-      card(view, q, () => renameCard(plan, {
+      card(view, q, () => names.renameCard({ name: plan.name, ...(value ? { value } : {}), wrong: plan.wrong, words: names.hereWords(plan), label: names.hereLabel(plan.places.length), by: names.byWords(by) }, {
         close,
         rename: (next) => {
-          if (p().view.current !== view || view.state.doc !== doc) { close(); return; }
-          const changes = plan.changes(next);
-          view.dispatch({ changes, annotations: core.isolateHistory.of("full"), userEvent: "input.rename", scrollIntoView: true });
+          if (p().view.current === view && view.state.doc === doc) here(view, core, plan.changes(next), plan.name, next);
           close();
-          mini.ui.toast(`Renamed ${plan.name} to ${next} in ${changes.length === 1 ? "1 place" : `${changes.length.toLocaleString()} places`}`);
+          return null;
         },
-        every: plan.certain && !plan.shared ? null : { label: p().replaceOn ? "Change in every file" : "Find in files", run: (next) => { close(); if (p().replaceOn) p().find(plan.name, next === plan.name ? "" : next); else p().find(plan.name); } },
-      }));
+        every: plan.certain && !plan.shared ? null : { label: "Look in other files", run: (next) => {
+          const file: PlanFile | null = names.rowsOf(q.path, q.spot.text, plan.changes(next));
+          card(view, q, null);
+          if (file) sheet(q, e, { name: plan.name, next, by, groups: [{ id: "sure", title: "In this file", files: [file] }], left: [] }, null);
+        } },
+      }).dom);
+    };
+    /** The syntax tree of a JavaScript or TypeScript file that may not be open. */
+    const treeIn = async (path: string, text: string) => {
+      const core = loadedEditorCore(), lang = core ? await loadLang(langOf(basename(path))) : null;
+      return core && lang ? core.treeOf(core.EditorState.create({ doc: text, extensions: lang })) : null;
+    };
+    /** Try the ticked changes out in the program's own copies. Null when it can't say. */
+    const tryNew = async (now: NewName, files: readonly PlanFile[], whole: boolean, signal: AbortSignal): Promise<Report | null> => {
+      const x = p().exact(), { tryOut } = await load();
+      if (!x || !("client" in x) || signal.aborted) return null;
+      return tryOut(x, files, { old: now.name, next: now.next }, whole, (path) => p().docOf(path)?.toString(), signal);
     };
 
     /** Typed on in Quick open while the list loads: the newest words are what it opens with. */
@@ -206,13 +354,14 @@ export function useNames(parts: NamesParts) {
         // Drawn at once: a key pressed before the change was seen would go to the field that is leaving.
         flushSync(() => { p().clearWay(); setPanel({ kind: "find", q: now }); }); });
     };
-    const close = (): void => { asked++; setPanel(null); p().view.current?.focus(); };
+    const close = (): void => { if (p().host.state().busy) return; asked++; setPanel(null); p().view.current?.focus(); };
     return {
-      define, uses, peek, rename, find, close, engine, step: () => p().back(), moved: () => again(undefined),
+      define, uses, peek, rename, tryNew, find, close, engine, step: () => p().back(), moved: () => again(undefined),
       goTo: (to: Pick<Place, "path"> & Partial<Place>) => { asked++; const tab = p().tabs.current?.find((t) => t.path === p().active.current); void jump(to, tab?.draft ? { named: tab.name, path: tab.path } : undefined); },
       /** Files of a watched folder changed on disk. */
       changed: (dir: string, changes: readonly { name?: string; kind: string }[]) => held?.engine.changed(dir, changes),
       putAway: () => { asked++; },
+      host: () => p().host, ask: (what: PlacesAsk) => { close(); p().ask(what); },
       /** The workspace was left, or the switch turned off. */
       clear: () => { drop(); setJumped(false); setPanel(null); },
     };
@@ -229,6 +378,9 @@ export function useNames(parts: NamesParts) {
     } : null);
   }, [on, front, me]);
   useEffect(() => (on ? () => me.clear() : undefined), [on, me]);
+  // The old name stands selected in the field for the new one, to be typed over, and what is selected in the text is behind the
+  // lists: Mini's own card for selected text stays away from both.
+  useEffect(() => (on ? mini.ui.selectionFrom?.(() => (document.activeElement?.closest(".ed-name-card, .qo") ? { private: true } : null)) : undefined), [on]);
 
   // The keys, heard before the text's own and wherever the keyboard is in the Editor.
   useEffect(() => {

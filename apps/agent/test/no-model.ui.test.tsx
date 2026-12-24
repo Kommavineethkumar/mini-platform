@@ -73,3 +73,16 @@ it("holds a question another app handed over to be sent", async () => {
   await show(state({ models: [{ id: "m1", name: "M1" }], model: "m1" }));
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it("holds a question that arrives before the Agent knows whether there is a model", async () => {
+  const ctl = c();
+  const show = (s: unknown) => act(async () => { render(<Composer c={ctl as never} s={s as never} />, root); });
+  await show(state({ modelsLoaded: false, prefill: { text: "Plan my week", n: 1, send: true } }));
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(root.textContent).not.toContain("Waiting for a model");
+  await show(state());
+  expect(root.textContent).toContain("Waiting for a model");
+  expect(send).not.toHaveBeenCalled();
+  await show(state({ models: [{ id: "m1", name: "M1" }], model: "m1" }));
+  expect(send).toHaveBeenCalledTimes(1);
+});

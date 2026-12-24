@@ -81,6 +81,36 @@ const file = async (name: string, content: string | Uint8Array) => {
 const primary = async () => { await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle(); };
 
 describe("first run", () => {
+  const NAMES = "Their names, one on each line";
+  const box = () => root.querySelector<HTMLTextAreaElement>(".kt-names textarea");
+  const said = async (name: string, when: string) => { const row = [...root.querySelectorAll(".kt-asks li")].find((li) => li.textContent?.startsWith(name)); await act(async () => { [...(row?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === when)?.click(); }); };
+  it("shows whose turn it is from names alone, and when each last talked", async () => {
+    await mount(); await settle(20);
+    expect(document.activeElement).toBe(box());
+    await type(NAMES, "Maya\nTheo, every 2 weeks\nAda, friend");
+    expect(text()).toContain("every 2 weeks"); expect(text()).toContain("every month · Friends");
+    await said("Maya", "3 months ago"); await said("Theo", "A week ago"); await said("Ada", "A month ago");
+    await press("Add 3 people");
+    expect(group("Say hello")).toMatch(/Maya.*Ada/);
+    expect(group("Say hello")).not.toContain("Theo");
+    expect(text()).toContain("Added 3 people");
+    await press("Undo");
+    expect(box()?.value).toBe("");
+  });
+  it("has one rhythm for everyone, which can be another, and takes a name without a last talk", async () => {
+    await mount();
+    await type(NAMES, "Maya"); await pick("How often you want to talk", "week"); await press("Add Maya");
+    expect((await host.run<{ person: { every: string; talks: unknown[] } }>(worker, "keepintouch.person.get.v1", { name: "Maya" })).person).toMatchObject({ every: "week", talks: [] });
+    expect(box()).toBeNull();
+  });
+  it("is ready to type in when it is asked to start, and leaves a list with people as it is", async () => {
+    shell.view.params = { startWith: "first" };
+    await mount(); await settle(20);
+    expect(document.activeElement).toBe(box());
+    await add("Leena"); await act(async () => { render(null, root); }); await mount();
+    await act(async () => { send("params", { startWith: "first" }); }); await settle(20);
+    expect(box()).toBeNull(); expect(document.activeElement).toBe(document.body);
+  });
   it("offers one thing to do, and adds someone with Enter", async () => {
     await mount();
     expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
@@ -97,8 +127,7 @@ describe("first run", () => {
   });
   it("keeps what was typed when something is wrong, and says it beside it", async () => {
     await mount();
-    await press("A friend");
-    expect(button("Friends").getAttribute("aria-pressed")).toBe("true");
+    await press("Add person");
     await primary();
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Give the person's name.");
     await type("Name", "Bo"); await type("Birthday: day", "29"); await pick("Birthday: month", "2");

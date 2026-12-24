@@ -134,6 +134,11 @@ body { background: var(--ground); color: var(--ink); }
 .faces { display: inline-flex; gap: var(--sp-05); }
 
 /* ---------------------------------------------------------------- planning */
+/* What is left over, above the shared week. */
+.lines-up { display: grid; gap: var(--sp-2); }
+.lines-up li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.lines-up .line-text { min-width: 0; overflow-wrap: anywhere; }
+.lines-up .do { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
 .ticks.options { padding: var(--sp-05) var(--sp-2); }
 .options { max-height: min(280px, calc(38 * var(--dvh))); overflow-y: auto; margin-inline: calc(-1 * var(--sp-2)); }
 .picked { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-title); font-weight: var(--fw-semibold); }

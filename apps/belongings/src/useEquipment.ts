@@ -12,6 +12,7 @@ import { type Offer, offerKey } from "./keeper";
 import { askKey, askOf, type AskRow, backBy, book, bookProblem, type Booking, broken, clean, entryProblem, handTo, inOrder, itemKey, leftOver, lookedAfterBy, type Me, type Person, pictureKey, ROOM, type Row, rowsOf, sameItem, sameWords, setDown, tell, type Told, type Item, type Value, newId, unbook, works } from "./equipment";
 import { type Recall, recallKey } from "./recall";
 import { problem } from "./thing";
+import { bookAllProblem, type Group, groupKey, groupsOf } from "./together";
 import { useNews } from "./useNews";
 import { placeName, useTeam, useTeamRoom } from "./useTeamRoom";
 
@@ -73,6 +74,12 @@ export interface Equipment {
   /** Whoever has these is asked to bring them back by that day. */
   recall: (rows: readonly Row[], by: string) => Promise<Back>;
   endRecall: (row: Row) => Promise<Back>;
+  /** What goes with it, by key; none: it goes on its own. */
+  goWith: (row: Row, others: readonly string[]) => Promise<Back>;
+  /** The same for each of these. What a teammate was quicker with is left out; `done` says which were changed. */
+  takeAll: (rows: readonly Row[]) => Promise<{ done: Row[]; back: Back }>;
+  returnedAll: (rows: readonly Row[]) => Promise<{ done: Row[]; back: Back }>;
+  bookAll: (rows: readonly Row[], from: string, to: string) => Promise<{ done: Row[]; back: Back }>;
   /** What it needs every so often; null: nothing more. */
   setCare: (row: Row, told: CareTold | null) => Promise<Back>;
   /** It was done today, by me. */
@@ -89,10 +96,11 @@ function showing(r: Room, item: string, url: string): Op[] {
   if ((had?.kind === "picture" ? had.url : "") === url) return [];
   return [url ? { op: "set", id, value: { kind: "picture", url } } : { op: "del", id }];
 }
-/** Sends the thing and its picture together. Answers with the thing's new number. */
+/** Sends the thing, and then its picture: when somebody was quicker, neither is changed. Answers with the thing's new number. */
 async function both(r: Room, item: Op, picture: Op[]): Promise<number> {
   let seq = 0;
-  await r.batch([item, ...picture], { onApplied: (i, n) => { if (i === 0) seq = n; } });
+  await r.batch([item], { onApplied: (_, n) => { seq = n; } });
+  if (picture.length) await r.batch(picture);
   return seq;
 }
 /** The thing first: when somebody changed it meanwhile it stays, with its picture. */
@@ -185,6 +193,27 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     did(row.key, row.item, words);
     return () => run(async (q) => { if (was) await q.update(id, was, { ifSeq: seq }); else await q.remove(id, { ifSeq: seq }); did(row.key, row.item, UNDID); });
   });
+  const take = async (row: Row): Promise<Back> => found(await put(row, (item) => handTo(item, me, today), "took it"), row);
+  const returned = async (row: Row): Promise<Back> => {
+    const holder = row.item.holder?.id, back = await put(row, (item) => setDown(item, today), holder === me.id ? "brought it back" : "said it is back");
+    // An ask its writer had no chance to clear would come up again now that they no longer have it.
+    const old = holder ? room?.get(askKey(row.key, holder)) : undefined;
+    if (old) await room?.remove(old.id).catch(() => {});
+    return answered(await found(back, row), row);
+  };
+  const bookIt = async (row: Row, from: string, to: string): Promise<Back> => {
+    const n = now(row), wrong = bookProblem(n.item, from, to, me, today);
+    if (wrong) throw problem(wrong, "conflict");
+    return put(n, (item) => book(item, me, from, to, today), "booked it");
+  };
+  /** One after the other. Only when none of them could be changed is it a problem; Undo takes back each that was. */
+  const each = async (all: readonly Row[], work: (row: Row) => Promise<Back>): Promise<{ done: Row[]; back: Back }> => {
+    const done: Row[] = [], backs: Back[] = [];
+    let wrong: unknown;
+    for (const row of all) try { backs.unshift(await work(row)); done.push(row); } catch (e) { wrong ??= e; }
+    if (!done.length) throw wrong;
+    return { done, back: async () => { let failed: unknown; for (const b of backs) try { await b(); } catch (e) { failed ??= e; } if (failed) throw failed; } };
+  };
   const mine = (row: Row) => row.mine ?? row.asks.find((a) => a.id === me.id);
 
   return {
@@ -209,21 +238,15 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
         return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: from.item, ifSeq: seq }, showing(q, row.key, row.picture ?? "")); did(row.key, from.item, UNDID); });
       });
     },
-    take: async (row) => found(await put(row, (item) => handTo(item, me, today), "took it"), row),
-    hand: async (row, to) => answered(await found(await put(row, (item) => handTo(item, to, today), "handed it on"), row), row),
-    returned: async (row) => {
-      const holder = row.item.holder?.id, back = await put(row, (item) => setDown(item, today), holder === me.id ? "brought it back" : "said it is back");
-      // An ask its writer had no chance to clear would come up again now that they no longer have it.
-      const old = holder ? room?.get(askKey(row.key, holder)) : undefined;
-      if (old) await room?.remove(old.id).catch(() => {});
-      return answered(await found(back, row), row);
-    },
-    dueBack: (row, day) => { const n = now(row); return put(n.item.holder?.id === row.item.holder?.id ? n : row, (item) => backBy(item, day), "changed when it is due back"); },
-    book: async (row, from, to) => {
-      const n = now(row), wrong = bookProblem(n.item, from, to, me, today);
+    take, returned, book: bookIt,
+    takeAll: (all) => each(all, take), returnedAll: (all) => each(all, returned),
+    bookAll: async (all, from, to) => {
+      const wrong = bookAllProblem(all.map(now), from, to, me, today);
       if (wrong) throw problem(wrong, "conflict");
-      return put(n, (item) => book(item, me, from, to, today), "booked it");
+      return each(all, (row) => bookIt(row, from, to));
     },
+    hand: async (row, to) => answered(await found(await put(row, (item) => handTo(item, to, today), "handed it on"), row), row),
+    dueBack: (row, day) => { const n = now(row); return put(n.item.holder?.id === row.item.holder?.id ? n : row, (item) => backBy(item, day), "changed when it is due back"); },
     unbook: (row, b) => put(now(row), (item) => unbook(item, b, today), "took back a booking"),
     // Whoever has it by now, it is the same thing that is broken.
     broken: (row, note) => put(now(row), (item) => broken(item, me, note, today), "said it does not work"),
@@ -271,12 +294,14 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       await r.batch(ops);
       const [one] = all, words = "asked for someone else to look after";
       if (all.length === 1 && one) did(one.key, one.item, `${words} it`); else mini.shared?.did?.(`${words} ${all.length} things`);
-      return () => run(async (q) => { for (const op of ops) if (q.get(op.id)) await q.remove(op.id); if (all.length === 1 && one) did(one.key, one.item, UNDID); });
+      const put = new Map(ops.map((op) => [op.id, r.get(op.id)?.seq]));
+      // Whoever asked for one of them since asks for themselves.
+      return () => run(async (q) => { for (const [at, seq] of put) if (seq && q.get(at)?.seq === seq) await q.remove(at, { ifSeq: seq }); if (all.length === 1 && one) did(one.key, one.item, UNDID); });
     }),
     endOffer: (row) => run(async (r) => {
       const id = offerKey(row.key), was = r.get(id)?.value;
       if (was) await r.remove(id);
-      return async () => { if (was) await run((q) => q.update(id, was, { ifSeq: q.get(id)?.seq ?? 0 })); };
+      return async () => { if (was) await run((q) => q.update(id, was, { ifSeq: 0 })); };
     }),
     // The thing first: when a teammate was quicker, the ask that they answered is theirs to have cleared away.
     lookAfter: async (row) => {
@@ -298,6 +323,15 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       const id = recallKey(row.key), was = r.get(id)?.value;
       if (was) { await r.remove(id); did(row.key, row.item, "no longer asks for it back"); }
       return async () => { if (was) await run(async (q) => { await q.update(id, was, { ifSeq: 0 }); did(row.key, row.item, UNDID); }); };
+    }),
+    // A teammate may have chosen meanwhile: theirs stays, and the person is told.
+    goWith: (row, others) => run(async (r) => {
+      const id = row.goes?.key ?? groupKey(newId()), e = r.get(id), was = e?.value.kind === "group" ? e.value : undefined, all = [row.key, ...others], by = groupsOf(r.entries());
+      if (JSON.stringify(by.get(row.key)?.of) !== JSON.stringify(row.goes?.of) || all.some((k) => (by.get(k)?.key ?? id) !== id)) throw Object.assign(new Error(), { collabCode: "collab_conflict" });
+      let seq = 0;
+      if (others.length) seq = (await r.update(id, { kind: "group", id: me.id, name: me.name, of: all.map((k) => k.slice(2)) } satisfies Group, { ifSeq: e?.seq ?? 0 })).seq; else if (e) await r.remove(id, { ifSeq: e.seq });
+      did(row.key, row.item, others.length ? "chose what goes with it" : "said it goes on its own");
+      return () => run(async (q) => { if (was) await q.update(id, was, { ifSeq: seq }); else if (seq) await q.remove(id, { ifSeq: seq }); did(row.key, row.item, UNDID); });
     }),
     // Somebody may have changed it while it was typed over: theirs stays, and the person is told.
     setCare: (row, told) => care(row, (was) => (told ? careOf({ ...told, what: clean(told.what, CARE_MAX) }, me, was) : null), told ? (row.care ? "changed its regular care" : "wrote down its regular care") : "ended its regular care"),
