@@ -1992,6 +1992,13 @@
               "input",
               "title"
             ]
+          },
+          "outside": {
+            "type": "array",
+            "description": "Bookings that are not on the days of the trip any more, each with its day: what is booked keeps its dates. Tell the person, since only they or the company can move those",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

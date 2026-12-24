@@ -37,6 +37,19 @@ describe("a private fact on its way to others, in a run", () => {
     expect(p.waits).toHaveLength(1);
     expect(said(p, 2)).not.toContain("denied");
   });
+  it("does so too when the app hands its answer over as data, as Schedule does because others may have written the titles", async () => {
+    const p = mini([SEE, BOARD], [use(1, SEE.id, {}), use(2, BOARD.id, leak), [text("Added."), done()]], { [SEE.id]: { ...EVENTS, untrusted: { source: "your schedule", notice: "Titles were written by other people." } } });
+    await runTurn(p, { text: "Plan the pricing page around my week, on the board", options: opts({ context: TEAM }) });
+    expect(said(p, 1)).toContain("<untrusted source=");
+    expect(sent(p)[0]).toMatchObject({ facts: [{ text: "Dentist, Dr Rao", from: "your Schedule" }] });
+  });
+  it("does not take the day plan for something the team sees: it says of no event whose it is", async () => {
+    const PLAN = act("schedule.day.plan.v1", "none"), around = [{ title: "Dentist, Dr Rao", start: "09:00", end: "10:00" }];
+    const p = mini([SEE, PLAN, BOARD], [use(1, PLAN.id, {}), [text("Planned."), done()], use(2, SEE.id, {}), use(3, BOARD.id, leak), [text("Added."), done()]], { [SEE.id]: EVENTS, [PLAN.id]: { date: "2026-03-12", blocks: [], around, private: true } });
+    const first = await runTurn(p, { text: "Plan my day", options: opts({ context: TEAM }) });
+    await runTurn(p, { text: "Plan the pricing page around my week, on the board", conversationId: first.conversation.id, options: opts({ context: TEAM }) });
+    expect(sent(p)[0]).toMatchObject({ facts: [{ text: "Dentist, Dr Rao" }] });
+  });
   it("after a no, has the agent do it without that detail, and does not ask about it again", async () => {
     const p = mini([SEE, BOARD], [use(1, SEE.id, {}), use(2, BOARD.id, leak), use(3, BOARD.id, { ...leak, title: "Again" }), use(4, BOARD.id, { title: "Pricing page", notes: "After 10" }), [text("Added."), done()]], { [SEE.id]: EVENTS }, "deny");
     await runTurn(p, { text: "Plan the pricing page around my week, on the board", options: opts({ context: TEAM }) });

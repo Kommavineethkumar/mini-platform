@@ -2,7 +2,6 @@
  * Mini as one person has it for a whole day: the apps' own workers (tasks/whole.ts) under the Agent's own view controller, so a
  * chat, its undo, its rules, its memory and a restart are the ones a person gets by pressing. The model is the scripted player.
  */
-import { afterAll, beforeAll } from "vitest";
 import { forgetTroubles } from "../../../src/core/backup-model";
 import type { ActionInfo, CompleteRequest, Conversation, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, RunContext, Step } from "../../../src/core/types";
 import { Controller } from "../../../src/ui/controller";
@@ -21,6 +20,9 @@ export const MODELS = [
   { id: "claude-haiku", name: "Claude Haiku", provider: "anthropic", kind: "anthropic", contextWindow: 200_000 },
   { id: "gpt-6", name: "GPT-6", provider: "openai", kind: "openai", contextWindow: 200_000 },
 ];
+
+/** The workspace is one the person shares with a team, so a board or a comment there is read by others. */
+const TEAM = { workspace: "home", org: "org_1" };
 
 export class Day extends WholeMini {
   readonly player = new Player();
@@ -54,7 +56,8 @@ export class Day extends WholeMini {
     this.closeWorld = await this.open();
     await this.openView();
   }
-  stop(): void { void this.c?.dispose(); this.closeWorld?.(); }
+  stop(): void { this.stopView(); this.closeWorld?.(); }
+  stopView(): void { void this.c?.dispose(); }
 
   /** The person's clock moves on to an hour of a day. */
   goTo(at: string): void { this.clock = Date.parse(`${at}:00Z`); }
@@ -63,7 +66,7 @@ export class Day extends WholeMini {
   async openView(): Promise<Controller> {
     this.views++;
     this.listeners = new Map();
-    this.c = new Controller(this.mini(this.views) as never, { settings: this.settings, token: "t", hostUrl: "http://host", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: `v${this.views}`, slot: "pane" }, context: { workspace: "home" }, theme: "light" } as never);
+    this.c = new Controller(this.mini(this.views) as never, { settings: this.settings, token: "t", hostUrl: "http://host", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: `v${this.views}`, slot: "pane" }, context: TEAM, theme: "light" } as never);
     await this.c.load({ openLast: true });
     return this.c;
   }
@@ -174,7 +177,7 @@ export class Day extends WholeMini {
     const live = () => view === this.views;
     const day = this;
     return {
-      context: { workspace: "home", account: "local", timeZone: "UTC" },
+      context: { ...TEAM, account: "local", timeZone: "UTC" },
       get settings() { return day.settings; },
       on,
       kv: { get: async (k: string) => copy(this.store.data.get(k)), set: async (k: string, v: unknown) => { if (live()) this.kv("set", { key: k, value: v }); }, delete: async (k: string) => { if (live()) this.store.data.delete(k); } },
@@ -209,4 +212,3 @@ const sorted = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof
 
 export const steps = (run: Run): Step[] => run.steps.filter((s) => s.kind === "tool");
 export type { ActionInfo, Asked };
-void afterAll; void beforeAll;
