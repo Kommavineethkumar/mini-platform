@@ -76,7 +76,7 @@ struct Standing {
     lead: bool,
 }
 
-fn standing(tx: &mut dyn Tx, user: &User, rec: &RecordRow) -> MiniResult<Option<Standing>> {
+fn standing(tx: &mut Tx<'_>, user: &User, rec: &RecordRow) -> MiniResult<Option<Standing>> {
     if !tx.org_member(&rec.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active) {
         return Ok(None);
     }
@@ -98,7 +98,7 @@ fn not_found() -> MiniError {
     MiniError::not_found("Readiness record not found.")
 }
 
-fn load(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<(RecordRow, Standing)> {
+fn load(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<(RecordRow, Standing)> {
     let org = find_org(tx, org_key)?;
     let rec = tx.release_record(id)?.filter(|r| r.org_id == org.id).ok_or_else(not_found)?;
     let st = standing(tx, user, &rec)?.ok_or_else(not_found)?;
@@ -118,7 +118,7 @@ fn parse_items(v: &VersionRow) -> MiniResult<Vec<Item>> {
 }
 
 /// The items as they stand now: evidence that links to a snapshot shows revoked once the snapshot is revoked, expired or gone.
-fn effective(tx: &mut dyn Tx, items: &[Item], now: i64) -> MiniResult<Vec<Item>> {
+fn effective(tx: &mut Tx<'_>, items: &[Item], now: i64) -> MiniResult<Vec<Item>> {
     let mut out = items.to_vec();
     for i in out.iter_mut().filter(|i| i.kind == "evidence" && i.status == "live") {
         if let Some(sid) = i.snapshot_id.clone() {
@@ -131,7 +131,7 @@ fn effective(tx: &mut dyn Tx, items: &[Item], now: i64) -> MiniResult<Vec<Item>>
     Ok(out)
 }
 
-fn insert_version(tx: &mut dyn Tx, rec_id: &str, version: i64, items: &[Item], reason: String, user: &User, now: i64) -> MiniResult<VersionRow> {
+fn insert_version(tx: &mut Tx<'_>, rec_id: &str, version: i64, items: &[Item], reason: String, user: &User, now: i64) -> MiniResult<VersionRow> {
     let row = VersionRow {
         record_id: rec_id.into(),
         version,
@@ -145,14 +145,14 @@ fn insert_version(tx: &mut dyn Tx, rec_id: &str, version: i64, items: &[Item], r
     Ok(row)
 }
 
-fn name_of(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+fn name_of(tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
     Ok(match tx.user_by_id(id)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
         None => json!({"id": id, "name": "Unknown"}),
     })
 }
 
-fn team(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+fn team(tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
     Ok(match tx.workspace_by_id(id)? {
         Some(w) => {
             let lead = match &w.lead_user_id {
@@ -165,7 +165,7 @@ fn team(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
     })
 }
 
-fn action_json(tx: &mut dyn Tx, a: &ActionRow) -> MiniResult<Value> {
+fn action_json(tx: &mut Tx<'_>, a: &ActionRow) -> MiniResult<Value> {
     let seen: Value = serde_json::from_str(&a.seen_items_json).unwrap_or(Value::Null);
     Ok(json!({
         "id": a.id, "kind": a.kind, "version": a.version, "workspaceId": a.workspace_id, "choice": a.choice,
@@ -175,7 +175,7 @@ fn action_json(tx: &mut dyn Tx, a: &ActionRow) -> MiniResult<Value> {
 
 /// The whole record for a viewer in one of the teams: read-only. `select` picks a version; the default is the frozen
 /// one, else the latest.
-fn view(tx: &mut dyn Tx, rec: &RecordRow, st: &Standing, select: Option<i64>, now: i64) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, rec: &RecordRow, st: &Standing, select: Option<i64>, now: i64) -> MiniResult<Value> {
     let versions = tx.release_versions(&rec.id)?;
     let latest = versions.last().map(|v| v.version).unwrap_or(0);
     let picked = select.or(rec.frozen_version).unwrap_or(latest);
@@ -246,7 +246,7 @@ fn view(tx: &mut dyn Tx, rec: &RecordRow, st: &Standing, select: Option<i64>, no
     }))
 }
 
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
@@ -262,12 +262,12 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     Ok(json!({"records": out}))
 }
 
-pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, version: Option<i64>) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, version: Option<i64>) -> MiniResult<Value> {
     let (rec, st) = load(tx, user, org_key, id)?;
     view(tx, &rec, &st, version, now_ms())
 }
 
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: CreateIn) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: CreateIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let title = input.title.trim().to_string();
     if title.is_empty() || title.chars().count() > 200 || title.chars().any(|c| c.is_control()) {
@@ -305,7 +305,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: CreateIn) -> M
 }
 
 /// A team's lead adds or replaces items of their own team. Every change is a new version; the earlier one stays as it was.
-pub fn put_items(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: ItemsIn) -> MiniResult<Value> {
+pub fn put_items(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: ItemsIn) -> MiniResult<Value> {
     let (rec, st) = load(tx, user, org_key, id)?;
     lead_of(&st)?;
     if rec.frozen_version.is_some() {
@@ -352,7 +352,7 @@ pub fn put_items(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: I
 
 /// Writes down evidence links that were revoked or expired since the latest version as a new version, so that changed
 /// evidence is visible in the record's history and needs fresh sign-off.
-pub fn sync(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn sync(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let (rec, st) = load(tx, user, org_key, id)?;
     lead_of(&st)?;
     if rec.frozen_version.is_some() {
@@ -375,7 +375,7 @@ pub fn sync(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult
 
 /// What a sign-off or decision must satisfy: the record is open, the version is the latest, the hash is the one shown, and
 /// no linked evidence has changed underneath it. Returns the stored items of that version.
-fn check_seen(tx: &mut dyn Tx, rec: &RecordRow, version: i64, hash: &str, now: i64) -> MiniResult<(VersionRow, Vec<Item>)> {
+fn check_seen(tx: &mut Tx<'_>, rec: &RecordRow, version: i64, hash: &str, now: i64) -> MiniResult<(VersionRow, Vec<Item>)> {
     if rec.frozen_version.is_some() {
         return Err(frozen_error(rec));
     }
@@ -439,7 +439,7 @@ fn action(
     })
 }
 
-pub fn signoff(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: SignoffIn) -> MiniResult<Value> {
+pub fn signoff(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: SignoffIn) -> MiniResult<Value> {
     let (rec, st) = load(tx, user, org_key, id)?;
     lead_of(&st)?;
     let note = clean_note("note", &input.note, false)?;
@@ -456,7 +456,7 @@ pub fn signoff(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Sig
 
 /// A lead's Proceed or Hold on the latest version, after their team signed it off. When both teams have decided on the same
 /// version the record freezes there.
-pub fn decide(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: DecisionIn) -> MiniResult<Value> {
+pub fn decide(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: DecisionIn) -> MiniResult<Value> {
     let (rec, st) = load(tx, user, org_key, id)?;
     lead_of(&st)?;
     if !CHOICES.contains(&input.choice.as_str()) {

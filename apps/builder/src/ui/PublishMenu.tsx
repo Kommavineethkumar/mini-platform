@@ -1,5 +1,6 @@
 import { surfaceNotes } from "../core/app/surfaces";
-import { Button, MenuItem, Popover, ToastStack, type StackToast } from "@mini/kit";
+import { Button, Icon, Popover, ToastStack, type StackToast } from "@mini/kit";
+import { ICONS } from "@mini/kit/src/icons";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
 import { asksSentence } from "../core/capabilities";
@@ -9,11 +10,12 @@ import { isReservedId, suggestId } from "../core/validate";
 import type { FixtureRun } from "../core/workshop";
 import type { OrgShare } from "../core/workshopStore";
 
-// Publish (build plan §2, phases U6 and U7): the header's Publish button and its menu. "Add to my Mini" runs the smoke run when
+// Publish (build plan §2, phases U6 and U7): the header's Publish button and its panel, which says what the app will do in Mini
+// and whether this Mini has it already. "Add to my Mini" runs the smoke run when
 // the app changed since the last one, bumps the patch version, keeps one app id for the draft and sends the package to Mini's
-// own install review. The review answers the person, not Builder, so the "Added" toast waits until the app is in Mini's list.
-// In an organisation project a second row shares the same package with the project: a maintainer publishes it, anyone else
-// sends it for review. Both rows freeze the draft as it is now with the smoke run that passed for it.
+// own install review. The review answers the person, not Builder, so Publish calls the app added once it is in Mini's list.
+// In an organisation project a second button shares the same package with the project: a maintainer publishes it, anyone else
+// sends it for review. Both freeze the draft as it is now with the smoke run that passed for it.
 
 /** An installed app as `GET /api/v1/apps` lists it. */
 export interface InstalledApp { id: string; version: string }
@@ -22,7 +24,7 @@ export interface InstalledApp { id: string; version: string }
 export const POLL_MS = 2000;
 export const WAIT_MS = 60_000;
 
-const MENU_WIDTH = 280;
+const PANEL_WIDTH = 320;
 const SHOWN_PROBLEMS = 3;
 const ADDED_TOAST_MS = 8000;
 
@@ -92,15 +94,30 @@ export function shareLabel(s: Pick<OrgShare, "project" | "role">): string {
 
 type Phase = { kind: "idle" } | { kind: "checking" } | { kind: "sending" } | { kind: "failed"; problems: string[]; shown: boolean };
 
+/** The view "Open" opens: an app's first one. */
+const viewOf = (d: Draft) => ((draftToManifest(d).views as { id: string }[] | undefined) ?? [])[0]?.id;
+
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The Publish button and its menu: "Add to my Mini", and in an organisation project the share row. */
+/** The Publish button and its panel: "Add to my Mini" (or "Update in my Mini"), and in an organisation project the share button. */
 export function PublishMenu(p: PublishMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [toasts, setToasts] = useState<StackToast[]>([]);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
+  // This app as Mini has it now, looked up each time the panel opens: the person may have removed it meanwhile.
+  const [found, setHave] = useState<InstalledApp | null>(null);
+  const have = found?.id === p.draft.id ? found : null;
+  const looked = useRef(0);
+  const look = () => {
+    const seq = ++looked.current;
+    const id = p.draft.id;
+    p.installed?.().then(
+      (rows) => { if (looked.current === seq) setHave(rows.find((r) => r.id === id) ?? null); },
+      () => { if (looked.current === seq) setHave(null); },
+    );
+  };
 
   const say = (t: StackToast) => setToasts((all) => [...all.filter((x) => x.id !== t.id), t]);
   const close = () => { setAt(null); setPhase({ kind: "idle" }); };
@@ -182,22 +199,19 @@ export function PublishMenu(p: PublishMenuProps) {
     }
   };
 
-  /** Looks at Mini's app list until this version is there, then says so with Open; after WAIT_MS it stops looking. */
+  /** Looks at Mini's app list until this version is there, then lets the panel say so; after WAIT_MS it stops looking. */
   const waitForInstall = async (d: Draft, signal: AbortSignal) => {
     const list = p.installed;
     if (!list) return;
-    const view = ((draftToManifest(d).views as { id: string }[] | undefined) ?? [])[0]?.id;
     const until = Date.now() + WAIT_MS;
     while (!signal.aborted) {
       let rows: InstalledApp[];
       try { rows = await list(); } catch { return; }
       if (signal.aborted) return;
       if (rows.some((r) => r.id === d.id && r.version === d.version)) {
-        const open = p.open;
-        say({
-          id: "publish", kind: "ok", text: "Added to your Mini.", duration: ADDED_TOAST_MS,
-          ...(open && view ? { actions: [{ label: "Open", kind: "primary" as const, run: () => open(d.id, view) }] } : {}),
-        });
+        // Mini's own install window has said so and offers Open; the panel says it from now on.
+        setHave({ id: d.id, version: d.version });
+        setToasts((all) => all.filter((t) => t.id !== "publish"));
         return;
       }
       if (Date.now() >= until) { say({ id: "publish", text: "Still waiting for your OK in Mini." }); return; }
@@ -205,73 +219,90 @@ export function PublishMenu(p: PublishMenuProps) {
     }
   };
 
-  // What the app reaches outside itself, said before the person adds it (Mini's install review says it again).
-  const reach = p.draft.app ? asksSentence(appCapabilities(p.draft.app)) : "";
   const failed = phase.kind === "failed" ? phase : null;
   const working = phase.kind === "checking" || phase.kind === "sending";
+  const app = p.draft.app;
+  // What the app reaches outside itself, said before the person adds it (Mini's install review says it again), then what it
+  // does in Mini.
+  const reach = app ? asksSentence(appCapabilities(app)) : "";
+  const facts = app ? [...(reach ? [`It will be able to ${reach}. Mini asks you before it is added.`] : []), ...surfaceNotes(app)] : [];
+  // Why the main button is off, or what it is doing. Nothing when it can simply be pressed.
   const note = !p.install
-    ? "Builder is running outside Mini. Use Export a copy instead."
+    ? `Builder is running outside Mini. Use ${app ? "Download a copy in About this app" : "Export a copy"} instead.`
     : !installable
       ? "Only an app made here can be added. Use Export a copy instead."
       : phase.kind === "checking"
         ? "Checking the app first…"
         : p.busy
           ? "Wait for the change to finish."
-          : [reach ? `It will be able to ${reach}. Mini asks you before it is added.` : "Install it here so it opens like any other app.", ...(p.draft.app ? surfaceNotes(p.draft.app) : [])].join(" ");
-  const shareNote = !p.draft.app
+          : "";
+  const shareNote = !app
     ? "Only an app you described can be shared for now."
-    : phase.kind === "checking"
-      ? "Checking the app first…"
-      : phase.kind === "sending"
-        ? "Sending…"
-        : p.busy
-          ? "Wait for the change to finish."
-          : p.share?.role === "maintainer"
-            ? "Everyone in the project can add it."
-            : "Someone who approves apps looks at it first.";
+    : phase.kind === "sending"
+      ? "Sending…"
+      : p.share?.role === "maintainer"
+        ? "Everyone in the project can add it."
+        : "Someone who approves apps looks at it first.";
+  const canOpen = Boolean(have && p.open && viewOf(p.draft));
   return (
     <>
-      <Button kind="primary" size="sm" haspopup="menu" expanded={Boolean(at)}
+      <Button kind="primary" size="sm" haspopup="dialog" expanded={Boolean(at)}
         onClick={(e) => {
           if (at) { close(); return; }
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setAt({ x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
+          setAt({ x: Math.max(8, r.right - PANEL_WIDTH), y: r.bottom + 4 });
+          look();
         }}>
         Publish
       </Button>
       {at && (
-        <Popover x={at.x} y={at.y} width={MENU_WIDTH} label="Publish" role={failed ? "dialog" : "menu"} onClose={close}>
-          {failed ? (
-            // The same warm block the code editor lists its issues in.
-            <div class="ed-issues" role="status">
-              <b>Fix the problems first</b>
-              {failed.shown ? (
-                <>
-                  <ul>{failed.problems.slice(0, SHOWN_PROBLEMS).map((m) => <li key={m}>{m}</li>)}</ul>
-                  <div class="row-gap">
-                    <Button size="sm" onClick={() => { const first = failed.problems[0]; close(); p.onFix(`Fix this: ${first}`); }}>Try to fix it</Button>
-                  </div>
-                </>
-              ) : (
-                <div class="row-gap">
-                  <Button size="sm" onClick={() => setPhase({ ...failed, shown: true })}>Show problems</Button>
-                </div>
-              )}
+        <Popover x={at.x} y={at.y} width={PANEL_WIDTH} label="Publish" role="dialog" modal onClose={close}>
+          <div class="bd-pub">
+            <div class="bd-pub-head">
+              <span class="bd-pub-icon" aria-hidden="true"><Icon name={app && Object.hasOwn(ICONS, app.header.icon) ? app.header.icon : "grid"} size={18} /></span>
+              <div>
+                <b class="ell">{p.draft.name || "Your app"}</b>
+                <span class="muted">{have ? `Version ${have.version} is in your Mini` : "Not in your Mini yet"}</span>
+              </div>
             </div>
-          ) : (
-            <>
-              <MenuItem icon="download" sub={note} disabled={!p.install || !installable || p.busy || working}
-                onClick={() => { void add(); }}>
-                Add to my Mini
-              </MenuItem>
-              {p.share && (
-                <MenuItem icon="users" sub={shareNote} disabled={!p.draft.app || p.busy || working}
-                  onClick={() => { const s = p.share; if (s) void share(s); }}>
-                  {shareLabel(p.share)}
-                </MenuItem>
-              )}
-            </>
-          )}
+            {failed ? (
+              // The same warm block the code editor lists its issues in.
+              <div class="ed-issues" role="status">
+                <b>Fix the problems first</b>
+                {failed.shown ? (
+                  <>
+                    <ul>{failed.problems.slice(0, SHOWN_PROBLEMS).map((m) => <li key={m}>{m}</li>)}</ul>
+                    <div class="row-gap">
+                      <Button size="sm" onClick={() => { const first = failed.problems[0]; close(); p.onFix(`Fix this: ${first}`); }}>Try to fix it</Button>
+                    </div>
+                  </>
+                ) : (
+                  <div class="row-gap">
+                    <Button size="sm" onClick={() => setPhase({ ...failed, shown: true })}>Show problems</Button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {facts.length > 0
+                  ? <ul class="bd-about-rows">{facts.map((f, i) => <li key={f}><Icon name={reach && i === 0 ? "shield" : "check"} size={14} /><span>{f}</span></li>)}</ul>
+                  : installable && <p class="bd-pub-say">{have ? "Send this version to replace the one you have. What you keep in it stays." : "Install it here so it opens like any other app."}</p>}
+                <div class="bd-pub-act">
+                  <Button kind="primary" disabled={!p.install || !installable || p.busy || working} busy={phase.kind === "checking"} onClick={() => { void add(); }}>
+                    {have ? "Update in my Mini" : "Add to my Mini"}
+                  </Button>
+                  {canOpen && have && <Button onClick={() => { const v = viewOf(p.draft); close(); if (v) p.open?.(have.id, v); }}>Open</Button>}
+                </div>
+                {note && <p class="bd-pub-note muted" role="status">{note}</p>}
+                {p.share && (
+                  <div class="bd-pub-share">
+                    <Button disabled={!app || p.busy || working} onClick={() => { const s = p.share; if (s) void share(s); }}><Icon name="users" size={14} />{shareLabel(p.share)}</Button>
+                    <p class="bd-pub-note muted">{shareNote}</p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </Popover>
       )}
       {toasts.length > 0 && (

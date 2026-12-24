@@ -266,3 +266,35 @@ describe("the start page", () => {
     expect(notifyView).not.toHaveBeenCalled();
   });
 });
+
+describe("the window's size at start", () => {
+  const saved = { ...win };
+  afterEach(() => { Object.assign(win, saved); });
+
+  // The desktop window is built small and hidden, and takes its saved size while the shell loads.
+  it("takes a size that changed before the shell listened, so a wide window keeps its sidebar", async () => {
+    Object.assign(win, { innerWidth: 200, innerHeight: 200 });
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    const s = await import("./store");
+    expect(s.sidebarMode.value).toBe("hidden");
+    Object.assign(win, { innerWidth: 1400, innerHeight: 900 });
+    await s.init();
+    expect([s.winW.value, s.winH.value, s.sidebarMode.value]).toEqual([1400, 900, "full"]);
+  });
+
+  it("hears a resize that comes while the first load is still waiting for the host", async () => {
+    Object.assign(win, { innerWidth: 200, innerHeight: 200 });
+    let resized: (() => void) | undefined;
+    win.addEventListener = (type: string, f: () => void) => { if (type === "resize") resized ??= f; };
+    vi.stubGlobal("document", { ...document, querySelector: () => null });
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    const s = await import("./store");
+    const loading = s.init();
+    Object.assign(win, { innerWidth: 1400, innerHeight: 900 });
+    resized?.();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(s.winW.value).toBe(1400);
+    await loading;
+    expect(s.sidebarMode.value).toBe("full");
+  });
+});

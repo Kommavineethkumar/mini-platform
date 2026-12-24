@@ -26,6 +26,7 @@ vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e
 const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", slot: "full-page", contextChanged: undefined as (() => void) | undefined, uiActions: new Map<string, () => Promise<{ focused: boolean }>>(), command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn(), toastError: vi.fn() }));
 vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMocks.currentWorkspace }; }, view: { params: {}, get slot() { return sdkMocks.slot; } }, on: (event: string, fn: typeof sdkMocks.command) => {
   if (event === "context") { sdkMocks.contextChanged = fn ? () => fn({ name: "context" }) : undefined; return () => { sdkMocks.contextChanged = undefined; }; }
+  if (event !== "command") return () => {}; // the app's own Labs switches listen for "settings"
   sdkMocks.command = fn; return () => { sdkMocks.command = undefined; };
 }, handle: (action: string, handler: () => Promise<{ focused: boolean }>) => {
   sdkMocks.uiActions.set(action, handler);

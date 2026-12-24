@@ -23,6 +23,7 @@ import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
 import { Session } from "./Session";
+import { useSideSessions } from "./sideSessions";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
 
@@ -311,6 +312,15 @@ export function App() {
   const listedNow = useMemo(() => aheadOn ? new Set(listSessions(list.entries, now).now.map((r) => r.session)) : new Set<string>(), [aheadOn, list.entries, now]);
   const aheadSessions = useMemo(() => new Set(ahead.aheads.map((a) => a.opening.session)), [ahead.aheads]);
   const startingNow = <StartingNow st={ahead} inSession={open && !offer ? open.opening.session : undefined} onGo={goLive} />;
+
+  // The sessions as rows in Mini's sidebar (sideSessions.ts): a press opens one, the plus goes to the list with its title field ready.
+  const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
+  const sideList = useMemo(() => (listReady ? listSessions(list.entries, now) : null), [listReady, list.entries, now]);
+  useSideSessions({
+    list: sideList, open: open && !offer ? open.opening.session : null,
+    onOpen: (opening) => { const scope = index.room?.scope.key; if (scope && scope === mini.collab.scope().key) { setOffer(null); setOpen({ opening, scope, from: "home", listVisit }); } },
+    onHome: () => { setOffer(null); setOpen(null); setBack({ session: "", to: "title" }); },
+  });
 
   // The title the list holds now, so a rename shows on the session screen as soon as it is written.
   const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;

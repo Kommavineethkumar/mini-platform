@@ -23,6 +23,9 @@ import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
 export * from "./topbar";
+// Commands and screens in the launcher: ./launcher.
+import type { LauncherBlock } from "./launcher";
+export * from "./launcher";
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
@@ -172,6 +175,8 @@ export interface Manifest {
   surfaces?: SurfaceDef[];
   /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
   topbar?: TopbarBlock;
+  /** Commands this package adds to the launcher (CONTRACT § 2 "Launcher commands"; `./launcher`). */
+  launcher?: LauncherBlock;
   /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
   intro?: IntroBlock;
   /** Public Ed25519 keys allowed to patch this install, or ["*"] for everyone. */
@@ -891,6 +896,8 @@ export type BridgeMessage =
   // Whether this document now has a handoff completion consumer (`mini.onViewParams`), when that changed after `hello`.
   | { mini: 1; type: "handoff.mode"; complete: boolean }
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
+  /** The sidebar row this view shows now, or null (CONTRACT § 5): two views of one app publish one list, so its `active` cannot say which. */
+  | { mini: 1; type: "sidebar.shows"; id: string | null }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
   // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes

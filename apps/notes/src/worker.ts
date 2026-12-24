@@ -5,6 +5,7 @@ import type { DocumentFacet, DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
+import { LAUNCHER_NOTES, searchScreen } from "./launcherScreen";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
 import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
@@ -547,6 +548,12 @@ export default defineWorker<NotesActions>({
     const limit = clampLimit(input?.limit, 5, 20);
     const { notes, total } = (await indexedLive(ctx, "updated", limit, false)) ?? (await newestLive(ctx, limit, false));
     return recentWidget(notes, limit, undefined, total);
+  },
+
+  async "notes.launcher.search.v1"(input, ctx) {
+    const query = typeof input?.query === "string" ? input.query.trim() : "";
+    const notes = query ? await search(ctx, query, LAUNCHER_NOTES) : ((await indexedLive(ctx, "pinnedFirst", LAUNCHER_NOTES, true))?.notes ?? (await listNotes(ctx, "recent", LAUNCHER_NOTES, false))).map(view);
+    return searchScreen(notes, query);
   },
 
   async "notes.revisions.list.v1"(input, ctx) {

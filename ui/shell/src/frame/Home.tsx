@@ -1,0 +1,296 @@
+// The home page: what the first empty pane shows. A greeting, a line to ask the Agent, what is going on now, where to pick
+// up, and the apps. Every row is something Mini already has (state/home.ts says which); a section with nothing in it is not
+// drawn, so a new person sees the greeting, the question and the apps and nothing that looks broken. The other empty panes
+// of a split keep to "Open something here" and the apps (`EmptyPaneApps`).
+//
+// With "The desk at this hour" on (labs.deskhour), the page also carries the light of the hour, the sun or moon on its arc
+// and the day's list (frame/DeskHour.tsx). The proposals other labs make on the start page (Seasons, Mise en place, The next
+// thing) sit under the question, one card at most.
+import { AppIcon, Button, Icon, ago } from "@mini/kit";
+import type { ApprovalRequest } from "@mini/types";
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { api } from "../api/client";
+import { audienceContext, lockedNow } from "../state/audience";
+import { deskHourOn } from "../state/deskHourStore";
+import { glanceRequest } from "../state/glanceSafe";
+import { glanceAudience } from "../state/glanceSafeStore";
+import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
+import { showHomeRequests } from "../state/homeShown";
+import { columns, CORE } from "../state/layout";
+import { pageIcon, resolvePage } from "../state/pages";
+import { waitText } from "../state/requestSnooze";
+import type { SbEntry } from "../state/sidebarModel";
+import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/resumeModel";
+import { appName, entries, now, wireSidebar } from "../state/sidebar";
+import { agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
+import { framesOf, post } from "./bridge";
+import { DeskToday, HourArc, HourLight } from "./DeskHour";
+import { HomeSection } from "./HomeSection";
+import { MiseCard } from "./MiseCard";
+import { NextThingCard } from "./NextThingCard";
+import { SeasonCard } from "./SeasonCard";
+import { sidebarCommand } from "./sidebar/commands";
+import { EntryIcon, EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
+import { SnoozePicker } from "./sidebar/SnoozePicker";
+import { askerName } from "./tideAsks";
+import { frameUserName } from "./frames/model";
+import "./home.css";
+
+/** Opens a view in the empty pane's own column, never over another one; an app already on screen gets a second pane here. */
+function openHere(column: number, appId: string, viewId?: string, params?: unknown) {
+  const shown = columns(layout.peek()).some((c) => c.appId === appId && (!viewId || c.viewId === viewId));
+  return openView({ appId, ...(viewId ? { viewId } : {}), ...(params !== undefined ? { params } : {}), slot: "pane", placement: "replace", column, newInstance: shown });
+}
+
+// ------------------------------------------------------------------ the question
+
+/** Asks the Agent what was typed, in this pane; an Agent already on screen takes it where it is. */
+function askHere(column: number, text: string): boolean {
+  const agent = agentApp.peek();
+  if (!agent) return false;
+  const params = { prompt: text, source: "palette" }; // the command bar's own hand-off: sent, not left as a draft
+  const live = framesOf(agent.id).filter((f) => f.ready);
+  const shown = columns(layout.peek()).some((c) => c.appId === agent.id);
+  const id = openView({ appId: agent.id, params, ...(shown ? { placement: "beside" as const } : { slot: "pane" as const, placement: "replace" as const, column }) });
+  if (id === null) return false;
+  // A view that was already running reads its params only at the start, so it is handed the text too.
+  for (const f of live) post(f, { type: "command", name: "palette.ask", args: { text } });
+  return true;
+}
+
+function AskLine({ column }: { column: number }) {
+  const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  // As tall as what is typed, up to the most home.css allows; from there it scrolls.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (text) el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+  const agent = agentApp.value;
+  if (!agent) return null;
+  const name = agent.manifest.name;
+  const ready = text.trim() !== "";
+  const ask = () => { if (ready && askHere(column, text.trim())) setText(""); };
+  return (
+    <form class="home-ask" onSubmit={(e) => { e.preventDefault(); ask(); }}>
+      <span class="home-ask-icon"><AppIcon src={api.iconUrl(agent.id)} size={18} fallback="agent" /></span>
+      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask the ${name}`} placeholder={`Ask the ${name} to do something`} autocomplete="off" enterkeyhint="send"
+        onInput={(e) => setText(e.currentTarget.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) { e.preventDefault(); ask(); } }} />
+      <Button type="submit" kind={ready ? "primary" : ""} size="sm" class="home-ask-go" disabled={!ready}>Ask</Button>
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ sections
+
+const review = (r: ApprovalRequest) => { reviewRequestId.value = r.id; };
+
+/** A right-click, or the menu key, on a row opens the same menu the row has in the sidebar. */
+type OnMenu = (m: MenuAt) => void;
+function menuProps(e: SbEntry, onMenu: OnMenu) {
+  return {
+    onContextMenu: (ev: MouseEvent) => {
+      ev.preventDefault();
+      const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+      const byKey = ev.clientX === 0 && ev.clientY === 0; // the menu key reports no place of its own
+      onMenu({ e, x: byKey ? r.left : ev.clientX, y: byKey ? r.bottom : ev.clientY });
+    },
+  };
+}
+
+const STATE_WORDS: Record<EntryRowKind, string> = { needs: "Waiting on you", stopped: "Stopped early", done: "Finished", working: "Working" };
+
+function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
+  if (row.kind === "request") {
+    const r = row.request;
+    const from = r.actor.kind === "agent" || r.actor.kind === "app" ? r.actor.appId : null;
+    const who = from ? appName(from) : askerName(r.actor);
+    const seen = glanceRequest({ summary: r.summary, actor: who, kindLabel: "Request" }, glanceAudience.value);
+    return (
+      <li>
+        <button type="button" class="home-row" data-state="needs" onClick={() => review(r)}>
+          <span class="home-row-icon">{from ? <AppIcon src={api.iconUrl(from)} size={18} fallback="shield" /> : <Icon name="shield" size={18} />}</span>
+          <span class="home-row-text">
+            <span class="home-row-title">{seen.text}</span>
+            <span class="home-row-sub">{seen.reduced ? waitText(now.value - row.at) : `${who} · ${waitText(now.value - row.at)}`}</span>
+          </span>
+          <span class="home-state">Review</span>
+        </button>
+      </li>
+    );
+  }
+  const e = row.entry;
+  return (
+    <li>
+      <button type="button" class="home-row" data-state={row.kind} onClick={() => void sidebarCommand(e, "activate")} {...menuProps(e, onMenu)}>
+        <span class="home-row-icon"><EntryIcon e={e} size={18} agentMark={false} /></span>
+        <span class="home-row-text">
+          <span class="home-row-title">{entryTitle(e)}</span>
+          <span class="home-row-sub">{[appName(e.appId), row.kind === "done" ? row.at && ago(row.at, now.value) : entryDoing(e)].filter(Boolean).join(" · ")}</span>
+        </span>
+        <span class="home-state">{STATE_WORDS[row.kind]}</span>
+      </button>
+    </li>
+  );
+}
+
+function RightNow({ rows, onMenu }: { rows: readonly NowRow[]; onMenu: OnMenu }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, NOW_SHOWN);
+  useEffect(() => { showHomeRequests(shown.flatMap((r) => (r.kind === "request" ? [r.request.id] : []))); });
+  useEffect(() => () => showHomeRequests([]), []);
+  if (!rows.length) return null;
+  const more = rows.length - NOW_SHOWN;
+  return (
+    <HomeSection title="Right now" name="now" more={more > 0 && (
+      <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${more} more`}</Button>
+    )}>
+      <ul class="home-list">{shown.map((r) => <NowItem key={r.key} row={r} onMenu={onMenu} />)}</ul>
+    </HomeSection>
+  );
+}
+
+function RecentItem({ row, column, onMenu }: { row: RecentRow; column: number; onMenu: OnMenu }) {
+  return (
+    <li>
+      <button type="button" class="home-row" onClick={() => { if (row.kind === "entry") void sidebarCommand(row.entry, "activate"); else openHere(column, row.view.appId, row.view.viewId, row.view.params); }}
+        {...(row.kind === "entry" ? menuProps(row.entry, onMenu) : {})}>
+        <span class="home-row-icon">
+          {row.kind === "entry" ? <EntryIcon e={row.entry} size={18} agentMark={false} />
+            : row.view.appId === CORE ? <Icon name={pageIcon(row.view.viewId)} size={18} /> : <AppIcon src={api.iconUrl(row.view.appId)} size={18} fallback="box" />}
+        </span>
+        <span class="home-row-text">
+          <span class="home-row-title">{row.title}</span>
+          <span class="home-row-sub">{row.kind === "entry" ? [row.where, row.at ? ago(row.at, now.value) : ""].filter(Boolean).join(" · ") : "Closed lately"}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Recent({ rows, column, onMenu }: { rows: readonly RecentRow[]; column: number; onMenu: OnMenu }) {
+  if (!rows.length) return null;
+  return (
+    <HomeSection title="Pick up where you left off" name="recent">
+      <ul class="home-list home-pairs">{rows.map((r) => <RecentItem key={r.key} row={r} column={column} onMenu={onMenu} />)}</ul>
+    </HomeSection>
+  );
+}
+
+/** Tiles on the page before Library. */
+const APPS_MAX = 8;
+
+function Apps({ column }: { column: number }) {
+  return (
+    <ul class="home-apps">
+      {launchable.value.slice(0, APPS_MAX).map((a) => (
+        <li key={a.id}>
+          <button type="button" class="home-app" onClick={() => openHere(column, a.id)}>
+            <span class="home-app-icon"><AppIcon src={api.iconUrl(a.id)} size={28} fallback="box" /></span>
+            <span class="home-app-name">{a.manifest.name}</span>
+          </button>
+        </li>
+      ))}
+      <li>
+        <button type="button" class="home-app" onClick={() => openCore("library")}>
+          <span class="home-app-icon home-app-plain"><Icon name="grid" size={20} /></span>
+          <span class="home-app-name">Library</span>
+        </button>
+      </li>
+    </ul>
+  );
+}
+
+// ------------------------------------------------------------------ the page
+
+/** The arrow keys go between the question, the rows and the tiles by where they are; a key something else used is left alone. */
+function onPageKey(ev: KeyboardEvent): void {
+  if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.isComposing || !ev.key.startsWith("Arrow")) return;
+  const page = ev.currentTarget as HTMLElement;
+  const stops = [...page.querySelectorAll<HTMLElement>(".home-ask-input, .home-row, .home-app")];
+  const at = stops.indexOf(ev.target as HTMLElement);
+  if (at < 0) return;
+  // In the question the arrows are the caret's, until it is at the end it is going to.
+  const box = stops[at];
+  if (box instanceof HTMLTextAreaElement && box.selectionStart !== (ev.key === "ArrowDown" ? box.value.length : ev.key === "ArrowUp" ? 0 : -1)) return;
+  const to = nextStop(stops.map((el) => el.getBoundingClientRect()), at, ev.key);
+  if (to === null) return;
+  ev.preventDefault();
+  stops[to]?.focus();
+}
+
+/** Views closed lately that can still be named and are not open. */
+function closedViews(): EmptyRecent[] {
+  return emptyPaneRecents(recents.value, layout.value.items, (appId, viewId) => (appId === CORE ? (resolvePage(viewId).def?.title ?? null) : recentViewName(appById.value.get(appId)?.manifest, viewId)));
+}
+
+const dateOf = (t: number) => new Date(t).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+
+/** An empty pane beside others: the apps, and nothing else to read. */
+export function EmptyPaneApps({ column, note }: { column: number; note?: ComponentChildren }) {
+  return (
+    <div class="home" data-home-size="small">
+      <div class="home-col">
+        {note}
+        <p class="home-open">Open something here</p>
+        <Apps column={column} />
+      </div>
+    </div>
+  );
+}
+
+export function Home({ column, note }: { column: number; /** A line about this pane itself, above everything (ForkBranch.tsx). */ note?: ComponentChildren }) {
+  // The rows are the sidebar's, which a narrow or popped-out window does not mount.
+  useEffect(() => { wireSidebar(); }, []);
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = page.current;
+    el?.addEventListener("keydown", onPageKey);
+    return () => el?.removeEventListener("keydown", onPageKey);
+  }, []);
+  const t = now.value;
+  // Titles stay off the page while Mini is locked or the person is presenting; the page itself stays.
+  const quiet = lockedNow.value || audienceContext.value.presenting;
+  const live = quiet ? null : nowRows(entries.value, pendingRequests.value, t);
+  const recent = live ? recentRows(entries.value, closedViews(), live.covers, t, appName) : [];
+  const waits = live?.rows.filter((r) => r.kind === "request" || r.kind === "needs").length ?? 0;
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const user = frameUserName.value;
+  const desk = deskHourOn.value;
+  return (
+    <div ref={page} class="home" data-home-size="full">
+      {desk && <HourLight />}
+      <div class="home-col">
+        <header class="home-head">
+          <div class="home-hello">
+            <h2 class="home-hi">{greetingLine(t, user === "You" ? null : user)}</h2>
+            <p class="home-date"><time>{dateOf(t)}</time></p>
+          </div>
+          {desk && <HourArc />}
+        </header>
+        {note}
+        <AskLine column={column} />
+        <SeasonCard />
+        <MiseCard />
+        <NextThingCard />
+        {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}
+        <div class="home-main">
+          <div class="home-side">
+            {live && <RightNow rows={live.rows} onMenu={setMenu} />}
+            {desk && <DeskToday column={column} />}
+          </div>
+          <Recent rows={recent} column={column} onMenu={setMenu} />
+        </div>
+        <HomeSection title="Apps" name="apps"><Apps column={column} /></HomeSection>
+        <div class="sr-only" role="status">{waits ? `${waits} waiting on you` : ""}</div>
+      </div>
+      {menu && !menu.snooze && <EntryMenu m={menu} onClose={() => setMenu(null)} onSnooze={setMenu} />}
+      {menu?.snooze && !menu.pick && <SnoozeMenu e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onPick={() => setMenu({ ...menu, pick: true })} />}
+      {menu?.snooze && menu.pick && <SnoozePicker e={menu.e} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onBack={() => setMenu({ ...menu, pick: false })} />}
+    </div>
+  );
+}

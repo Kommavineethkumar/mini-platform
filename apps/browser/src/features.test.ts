@@ -317,7 +317,8 @@ describe("Reopen closed tab keeps the tab's id (Kin)", () => {
 
     const e = await T.reopenClosedTab();
     expect(e?.url).toBe("https://doc.example/");
-    expect(ids()).toEqual(["t_parent", "t_kid", "t_copy", "t_doc"]);
+    // Back in its place, beside the tab it was opened from.
+    expect(ids()).toEqual(["t_parent", "t_doc", "t_kid", "t_copy"]);
     expect(S.tabs.value.activeId).toBe("t_doc");
     expect(S.tabs.value.tabs.find((t) => t.id === "t_doc")).toMatchObject({ title: "Doc", parentId: "t_parent", openedBy: { appId: "dev.mini.terminal", id: "s1" } });
     // Its own links, and the links of the tabs opened or copied from it, are published again.
