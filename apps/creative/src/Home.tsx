@@ -178,6 +178,12 @@ export function whenText(row: Listed, now: number): string {
 const exactText = (row: Listed): string | undefined =>
   row.starts === undefined || row.ends === undefined ? undefined : `${dateText(row.starts, SHORT)} – ${dateText(row.ends, TIME)}`;
 
+/** When a session of another project is, and its exact time. */
+export const whenThere = (row: Listed, live: boolean, now: number): { text: string; title?: string } => ({
+  text: (live && row.ends !== undefined && timeLeft(row.ends, now)) || (row.starts === undefined ? startedText(row.at, now, "Started") : whenText(row, now)),
+  title: exactText(row),
+});
+
 /** How many sessions of each kind the list holds. */
 export function countKinds(list: SessionList): Record<Kind, number> {
   const out = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Kind, number>;
@@ -817,10 +823,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   const noMatch = count > 0 && searching && foundAll === 0;
   const lookInEmpty = noMatch && !left && other.offer && other.look === null;
-  const whenThere: WhenWords = (row, live) => ({
-    text: (live && row.ends !== undefined && timeLeft(row.ends, now)) || (row.starts === undefined ? startedText(row.at, now, "Started") : whenText(row, now)),
-    title: exactText(row),
-  });
+  const whenOther: WhenWords = (row, live) => whenThere(row, live, now);
 
   // Welcome home (Labs): the sessions on now leave the list for tiles, unless a search is narrowing the list or there are
   // more than a screenful of them; who else has Creative open shows in the greeting.
@@ -974,7 +977,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
           </section>
         )
       )}
-      <Elsewhere st={other} now={now} narrow={narrowOther} narrowed={shownBy} all={searching && foundAll <= SEARCH_ALL} offered={lookInEmpty} when={whenThere} />
+      <Elsewhere st={other} now={now} narrow={narrowOther} narrowed={shownBy} all={searching && foundAll <= SEARCH_ALL} offered={lookInEmpty} when={whenOther} />
     </main>
     {teamOpen && teamable && room && (
       <TeamSpace room={room} state={rs} now={now} busy={busy} onClose={closeTeam} onOpen={(o) => onOpen(o)}
