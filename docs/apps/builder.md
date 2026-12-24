@@ -69,6 +69,10 @@ since. When a version would hide something people have put in, Publish and Share
 for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
 
+**When something cannot be saved**, an app made here says so in a line at the bottom, keeps what was typed, and saves it by itself as soon as
+it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.8.0 needs `Add again` in Publish, or Share, to get this
+([how it works](../design/builder-saves.md)).
+
 While a change is made, the box says the step and for how long. When your AI model has said nothing for a few seconds, a line says
 that Mini asks a busy model again by itself, up to 4 times in all, and that `Stop` gives your words back. If it still does not
 answer, Builder ends there, for a new app too: it says how many times the model was asked, what the model said, and to wait or
