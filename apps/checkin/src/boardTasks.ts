@@ -45,7 +45,7 @@ export const lateWords = (task: Task, today: string): string =>
 // ------------------------------------------------------------------ which task a line means
 
 /** Whether a line says this task's name. A title that starts with a number or a dash can read like a list mark, so both ways count. */
-export const isCalled = (task: Pick<Task, "title">, line: string): boolean => [task.title, `- ${task.title}`].some(name => sameWords(name) === sameWords(line));
+const isCalled = (task: Pick<Task, "title">, line: string): boolean => [task.title, `- ${task.title}`].some(name => sameWords(name) === sameWords(line));
 
 /**
  * The task a written line means, or null when that is not certain. The same words first (list marks, case and punctuation

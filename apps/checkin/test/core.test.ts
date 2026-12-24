@@ -25,11 +25,12 @@ describe("check-in and release calculations", () => {
   });
 });
 
-import { composeDraft, focusCandidates, noteCandidates, runCandidates } from "../src/core";
+import { composeDraft, noteCandidates, runCandidates } from "../src/core";
+import { focusCandidates } from "../src/yourDay";
 describe("smart draft", () => {
   it("parses defensively and composes buckets", () => {
     expect(runCandidates({ nope: 1 }, 0)).toBeNull();
-    expect(focusCandidates(null, 0)).toBeNull();
+    expect(focusCandidates(null, 0, 1)).toBeNull();
     expect(noteCandidates({ notes: [{ id: "n", text: "Plan\nmore" }, 3] }, 0)?.[0]?.title).toBe("Plan");
     const runs = runCandidates({ runs: [{ id: "r", title: "Ship", status: "done", endedAt: 1000 }, { id: "x", title: "Err", status: "error" }, { id: "o", title: "Old", status: "done", endedAt: 400 }] }, 500)!;
     expect(runs.map(r => r.title)).toEqual(["Ship"]);
@@ -41,12 +42,12 @@ import { mergeDraft, selectedByDefault } from "../src/core";
 describe("malformed payloads and merging", () => {
   it("returns null for malformed shapes of every source", () => {
     for (const bad of [undefined, null, 5, "x", [], { runs: "x" }, { digests: {} }, { notes: 1 }]) {
-      if (!(bad && typeof bad === "object" && !Array.isArray(bad))) { expect(runCandidates(bad, 0)).toBeNull(); expect(focusCandidates(bad, 0)).toBeNull(); expect(noteCandidates(bad, 0)).toBeNull(); }
+      if (!(bad && typeof bad === "object" && !Array.isArray(bad))) { expect(runCandidates(bad, 0)).toBeNull(); expect(focusCandidates(bad, 0, 1)).toBeNull(); expect(noteCandidates(bad, 0)).toBeNull(); }
     }
     expect(runCandidates({ runs: "x" }, 0)).toBeNull();
-    expect(focusCandidates({ digests: {} }, 0)).toBeNull();
+    expect(focusCandidates({ digests: {} }, 0, 1)).toBeNull();
     expect(noteCandidates({ notes: 1 }, 0)).toBeNull();
-    expect(focusCandidates({ digests: [null, { id: "f" }] }, 0)).toEqual([]);
+    expect(focusCandidates({ digests: [null, { id: "f" }] }, 0, 1)).toEqual([]);
   });
   it("only board items are selected by default", () => {
     const board = { key: "board:a", source: "board", bucket: "today", title: "A" } as const;

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { applyMotion, clearGhosts, keptOrder, LIST_FEW, markActed, personActed, useListMotion, type ListMotionOptions } from "./index";
+import { applyMotion, clearGhosts, keptOrder, LIST_FEW, markActed, personActed, Table, useListMotion, type ListMotionOptions } from "./index";
 
 const ROW = 40;
 interface Played { el: HTMLElement; frames: Keyframe[]; opts: KeyframeAnimationOptions; onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void }
@@ -66,6 +66,53 @@ describe("useListMotion", () => {
     expect(copy.getAttribute("aria-hidden")).toBe("true");
     expect(copy.id).toBe("");
     expect(copy.style.position).toBe("absolute");
+  });
+
+  it("a table's removed row fades as a table of its own, its cells as wide as they were", () => {
+    const box = vi.mocked(HTMLElement.prototype.getBoundingClientRect), place = box.getMockImplementation() as (this: HTMLElement) => DOMRect;
+    const widths = [70, 20, 10];
+    box.mockImplementation(function (this: HTMLElement) {
+      const r = place.call(this);
+      return this.tagName === "TD" ? { ...r, width: widths[[...(this.parentElement as HTMLElement).children].indexOf(this)] as number } : r;
+    });
+    function Grid({ rows }: { rows: string[] }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useListMotion(ref, rows, { selector: "tbody tr" });
+      return <div ref={ref}>{rows.length ? <div class="fit"><table class="tbl" aria-label="Things" id="t"><tbody>{rows.map((k) => <tr key={k} data-flip-key={k} id={k}><td>{k}</td><td>on</td><td><button type="button">Remove</button></td></tr>)}</tbody></table></div> : <p>Nothing here</p>}</div>;
+    }
+    const grid = (rows: string[]) => act(() => { render(<Grid rows={rows} />, root); });
+    grid(["a", "b", "c"]); press(); grid(["a", "c"]);
+    expect(of("c")[0]?.frames[0]).toEqual({ transform: "translate(0px, 40px)" });
+    const [copy, ...more] = copies() as HTMLTableElement[];
+    expect(more).toEqual([]);
+    expect(copy?.tagName).toBe("TABLE");
+    expect(copy?.className).toBe("tbl");
+    expect(copy?.id).toBe("");
+    expect(copy?.parentElement?.className).toBe("fit");
+    expect(copy?.style.tableLayout).toBe("fixed");
+    expect(copy?.style.width).toBe("100px");
+    expect(copy?.getAttribute("aria-hidden")).toBe("true");
+    expect(copy?.hasAttribute("inert")).toBe(true);
+    expect(copy?.querySelectorAll("tr").length).toBe(1);
+    expect([...(copy?.querySelectorAll("td") ?? [])].map((n) => n.style.width)).toEqual(["70px", "20px", "10px"]);
+    // Rows of the table itself: the copy is beside it, not in it, and the next change does not take it for one of them.
+    expect([...root.querySelectorAll("table:not([data-exit]) tr")].map((n) => n.id)).toEqual(["a", "c"]);
+    press(); grid([]);
+    // The table went with its last rows: their copies stand in the list, still in the table's own look.
+    expect(copies().filter((n) => n.className === "tbl").map((n) => n.textContent)).toEqual(["aonRemove", "conRemove"]);
+    vi.advanceTimersByTime(2000);
+    expect(copies()).toEqual([]);
+  });
+
+  it("a table that numbers its rows shows the one that left, not the one that took its element", () => {
+    function Numbered({ rows }: { rows: string[] }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useListMotion(ref, rows, { selector: "tbody tr" });
+      return <div ref={ref}><Table rows={rows} columns={[{ key: "n", title: "Name", render: (r) => r }]} /></div>;
+    }
+    const numbered = (rows: string[]) => act(() => { render(<Numbered rows={rows} />, root); });
+    numbered(["Ann", "Ben", "Cy"]); press(); numbered(["Ann", "Cy"]);
+    expect(copies().map((n) => n.textContent)).toEqual(["Ben"]);
   });
 
   it("a new row settles in and the ones under it make room", () => {

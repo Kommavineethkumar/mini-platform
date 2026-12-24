@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from "vitest";
+import { afterUndo, holdChange, lastChange, takeBack, undoneWords, UNDO_FOR_MS, UNDO_STEPS, type Change, type HeldChange, type UndoSteps } from "../src/undoLast";
+
+const renamed = (from: string, to: string): Change => ({ kind: "rename", from, to });
+const held = (...changes: Change[]): HeldChange[] => changes.map((change) => ({ change, workspace: "w", at: 0 }));
+const steps = (over: Partial<UndoSteps> = {}): UndoSteps => ({
+  restore: async () => ({ path: "a.md", from: "a.md" }),
+  move: async (path, to) => ({ from: path, path: [to, path.split("/").at(-1)].filter(Boolean).join("/") }),
+  rename: async (path, name) => ({ from: path, path: [...path.split("/").slice(0, -1), name].join("/") }),
+  ...over,
+});
+
+describe("what can be taken back", () => {
+  it("is the newest change of this workspace, for ten minutes", () => {
+    const list = holdChange(holdChange([], renamed("a", "b"), "w", 0), renamed("b", "c"), "w", 10);
+    expect(lastChange(list, "w", 20)?.change).toEqual(renamed("b", "c"));
+    expect(lastChange(list, "other", 20)).toBeUndefined();
+    expect(lastChange(list, "w", 10 + UNDO_FOR_MS)).toBeUndefined();
+    expect(lastChange([], "w", 0)).toBeUndefined();
+  });
+  it("leaves out a change that changed nothing, and forgets the oldest past the limit", () => {
+    expect(holdChange([], renamed("a", "a"), "w", 0)).toEqual([]);
+    let list: HeldChange[] = [];
+    for (let i = 0; i <= UNDO_STEPS; i++) list = holdChange(list, renamed(`${i}`, `${i + 1}`), "w", i);
+    expect(list).toHaveLength(UNDO_STEPS);
+    expect(list[0]?.change.from).toBe("1");
+  });
+  it("follows an item that came back under another name, so the next undo never acts on the one in its place", () => {
+    const list = held(renamed("a.md", "b.md"), renamed("x", "docs/b.md"), { kind: "trash", id: "t_1", from: "b.md", wasOpen: false });
+    expect(afterUndo(list, "b.md", "b 2.md").map((h) => h.change)).toEqual([renamed("a.md", "b 2.md"), renamed("x", "docs/b.md")]);
+    expect(afterUndo(held(renamed("a", "docs/a"), renamed("docs", "d")), "docs", "docs 2").map((h) => h.change)).toEqual([renamed("a", "docs 2/a")]);
+    expect(afterUndo(list, "b.md", "b.md")).toEqual(list.slice(0, 2));
+  });
+});
+
+describe("taking one back", () => {
+  it("moves it to its folder and gives it its own name again", async () => {
+    const reached = vi.fn();
+    await expect(takeBack({ kind: "move", from: "docs/a.md", to: "old/a 2.md" }, steps(), reached)).resolves.toBe("docs/a.md");
+    expect(reached.mock.calls.flat()).toEqual(["docs/a 2.md", "docs/a.md"]);
+  });
+  it("keeps the numbered name when its own is in use now, and says so", async () => {
+    const change: Change = { kind: "move", from: "docs/a.md", to: "old/a 2.md" };
+    const at = await takeBack(change, steps({ rename: async () => { throw new Error("taken"); } }), () => {});
+    expect(at).toBe("docs/a 2.md");
+    expect(undoneWords(change, at)).toBe("Put back as docs/a 2.md, because docs/a.md is in use now");
+  });
+  it("fails, rather than guesses, when Files does not confirm the step or refuses it", async () => {
+    const odd = { path: "z", from: "z" };
+    await expect(takeBack({ kind: "trash", id: "t_1", from: "a.md", wasOpen: false }, steps({ restore: async () => odd }), () => {})).rejects.toThrow("could not confirm the undo");
+    await expect(takeBack({ kind: "move", from: "a.md", to: "x/a.md" }, steps({ move: async () => odd }), () => {})).rejects.toThrow("could not confirm the undo");
+    await expect(takeBack(renamed("a.md", "b.md"), steps({ rename: async () => { throw new Error("taken"); } }), () => {})).rejects.toThrow("taken");
+  });
+});

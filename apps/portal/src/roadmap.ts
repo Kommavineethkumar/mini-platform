@@ -1,6 +1,6 @@
 // Roadmap: projects laid on a calendar by target date, with their milestones by due date. Pure (roadmap.test.ts);
 // sections/Roadmap.tsx draws it as a timeline in wide panes and as a dated agenda in narrow ones.
-import { milestoneOverdue, milestonePct } from "./projects";
+import { isClosed, milestoneOverdue, milestonePct } from "./projects";
 import type { ProjectRow } from "./projects";
 import type { Milestone } from "./types";
 
@@ -75,17 +75,19 @@ export function buildRoadmap(rows: ProjectRow[], milestones: Map<string, Milesto
   let lo = dayNum(today), hi = dayNum(today);
   for (const row of rows) {
     if (row.kind !== "project") continue;
-    const tone = row.status === "completed" ? "ok" : HEALTH_TONE[row.health];
+    // A closed project's dates are history: nothing on its lane is late, whatever its last health was.
+    const over = isClosed(row);
+    const tone = row.status === "completed" ? "ok" : over ? "neutral" : HEALTH_TONE[row.health];
     const marks: RoadmapMark[] = [];
     const undated: Milestone[] = [];
     for (const m of milestones.get(row.key) ?? []) {
       if (!m.dueDate) { if (m.status !== "closed") undated.push(m); continue; }
-      const overdue = milestoneOverdue(m, today);
+      const overdue = !over && milestoneOverdue(m, today);
       const closed = m.status === "closed";
-      marks.push({ id: m.id, kind: "milestone", day: m.dueDate, title: m.title, key: row.key, project: row.name, overdue, closed, tone: closed ? "ok" : overdue ? "danger" : "progress", pct: milestonePct(m), done: m.doneTasks, total: m.totalTasks });
+      marks.push({ id: m.id, kind: "milestone", day: m.dueDate, title: m.title, key: row.key, project: row.name, overdue, closed, tone: closed ? "ok" : overdue ? "danger" : over ? "neutral" : "progress", pct: milestonePct(m), done: m.doneTasks, total: m.totalTasks });
     }
     if (row.targetDate) {
-      const overdue = row.targetDate < today && row.open > 0 && row.status !== "completed";
+      const overdue = row.targetDate < today && row.open > 0 && !over;
       marks.push({ id: `target:${row.key}`, kind: "target", day: row.targetDate, title: "Target date", key: row.key, project: row.name, overdue, closed: row.status === "completed", tone: overdue ? "danger" : tone, pct: null, done: row.done, total: row.total });
     }
     if (!marks.length) { unplaced.push(row); continue; }
@@ -105,6 +107,15 @@ export function buildRoadmap(rows: ProjectRow[], milestones: Map<string, Milesto
     months.push({ day: d, at: dayNum(d), year, label: at.toLocaleDateString(locale, { month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" }) });
   }
   return { start, end, today: dayNum(today), lanes, unplaced, months };
+}
+
+/** How far to scroll the timeline so today stands a quarter into the part beside the project names. `at` is today from the content's left edge. */
+export const scrollToToday = (at: number, names: number, view: number) => Math.max(0, Math.round(at - names - Math.max(0, view - names) / 4));
+/** Which way today lies when it is not on screen: behind the names (or further back), ahead, or null when it shows. */
+export function todayOutside(at: number, names: number, view: number, scrolled: number): "earlier" | "later" | null {
+  if (view <= 0) return null;
+  const x = at - scrolled;
+  return x < names ? "earlier" : x > view ? "later" : null;
 }
 
 export interface AgendaMonth { month: string; label: string; marks: RoadmapMark[] }

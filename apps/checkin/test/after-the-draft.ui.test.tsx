@@ -19,10 +19,13 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   saveLocal([post("last", MONDAY, body("- Old", "- Plan the launch\n- Write the guide\n- Ring Theo", "- Keys"))]);
   state.tasks = [task("1", "Plan the launch", "done", { updatedAt: MONDAY + 5 }), task("2", "Write the guide", "doing"), task("3", "Someday"), task("4", "Old", "done", { updatedAt: MONDAY + 5 })];
-  sent = []; provides = ["teamboard.tasks.list.v1", "teamboard.task.create.v1"]; answer = () => undefined;
+  sent = []; provides = ["teamboard.tasks.list.v1", "teamboard.task.create.v1", "teamboard.task.delete.v1"]; answer = () => undefined;
   openView.mockReset();
   Object.assign(fake.ui, { openView });
-  vi.spyOn(fake, "call").mockImplementation(async () => ({ board: { columns }, tasks: state.tasks }) as never);
+  vi.spyOn(fake, "call").mockImplementation((async (action: string, input: { id: string }) => {
+    if (action === "teamboard.task.delete.v1") { state.tasks = state.tasks.filter(t => (t as { id: string }).id !== input.id); return { deleted: true }; }
+    return { board: { columns }, tasks: state.tasks };
+  }) as never);
   cap.mockImplementation(async (name, op, a) => {
     if (name === "actions.invoke" && op === "list") return { actions: provides.map(id => ({ id })) };
     if (name === "actions.invoke" && op === "invoke") {
@@ -38,6 +41,7 @@ beforeEach(() => {
   });
 });
 afterEach(async () => { await reset(); cap.mockImplementation(usual); request.mockImplementation(asked); vi.restoreAllMocks(); vi.useRealTimers(); });
+const titles = () => state.tasks.map(t => (t as { title: string }).title);
 const focused = () => document.activeElement;
 
 it("the draft adds to typed text, says what it went by, and offers the other open tasks", async () => {
@@ -62,6 +66,7 @@ it("the draft adds to typed text, says what it went by, and offers the other ope
 });
 
 it("both new switches off: no trace and nothing asked", async () => {
+  saveLocal([post("last", MONDAY, body("- Old", "- Plan the launch", ""))]); // a blocker would ask for the Board by itself
   await mount(App);
   expect(said()).toBeNull();
   await type("Up next", "Something new");
@@ -109,24 +114,27 @@ it("offers what the board lacks, adds only the chosen lines, one after another, 
   await mount(App, { labsNextToTasks: true });
   await type("Up next", "- Write the guide\n- Call the venue\n- Order the cake\n- Think about spring");
   await click("Post check-in");
-  expect(must(root.querySelector(".next-offer"), "offer").textContent).toContain("3 lines in your Up next are not on the board.");
-  await click("Add 3 of these to the board");
+  expect(must(root.querySelector(".next-offer"), "offer").textContent).toContain("Check-in posted. 3 lines in your Up next are not on the board.");
+  // One notice at a time: the offer says it, so the line at the top is empty again.
+  expect(root.textContent?.match(/Check-in posted/g)).toHaveLength(1);
+  await click("Make them tasks");
   expect(focused()).toBe(root.querySelector(".next-row input"));
   const boxes = () => [...root.querySelectorAll<HTMLInputElement>(".next-row input[type=checkbox]")];
   await act(async () => { boxes()[2]?.click(); });
   const day = must(root.querySelector<HTMLInputElement>('.next-row input[type=date]'), "date");
   await act(async () => { day.value = "2026-12-20"; day.dispatchEvent(new Event("input", { bubbles: true })); });
-  await click("Add 2 to the board");
+  await click("Make 2 tasks");
   expect(sent.map(s => s.input)).toEqual([{ title: "Call the venue", due: "2026-12-20", assignee: "me" }, { title: "Order the cake", assignee: "me" }]);
   expect(new Set(sent.map(s => s.idempotencyKey)).size).toBe(2);
   expect(boxes()).toHaveLength(1);
   await act(async () => { must([...root.querySelectorAll<HTMLButtonElement>(".next-added button")].find(b => b.textContent?.startsWith("Order the cake")), "added").click(); });
   expect(openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "new2" } });
+  expect(focused()?.textContent).toContain("Call the venue"); // nothing is left to make, so focus is on what was made
   boxes()[0]?.focus();
   await act(async () => { boxes()[0]?.click(); });
-  must(button("Add 1 to the board"), "add").focus();
-  await click("Add 1 to the board");
-  expect(root.textContent).toContain("1 task added to the board.");
+  must(button("Make 1 task"), "add").focus();
+  await click("Make 1 task");
+  expect(root.textContent).toContain("“Think about spring” is on the board.");
   expect(focused()?.textContent).toContain("Call the venue");
   await click("Close");
   expect(root.querySelector(".lab-card")).toBeNull();
@@ -137,14 +145,55 @@ it("a refusal is said beside its line, and a second try adds it once", async () 
   await mount(App, { labsNextToTasks: true });
   await type("Up next", "Call the venue");
   await click("Post check-in");
-  await click("Add it to the board");
+  await click("Make it a task");
   answer = () => ({ status: "denied", error: { code: "forbidden", message: "You can only read this board." } });
-  await click("Add 1 to the board");
-  expect(root.querySelector('.next-row [role="alert"]')?.textContent).toBe("This was not added. You can only read this board.");
+  await click("Make 1 task");
+  expect(root.querySelector('.next-card [role="alert"]')?.textContent).toBe("“Call the venue” was not added to the board. You can only read this board.");
   answer = () => undefined;
-  await click("Add 1 to the board");
+  await click("Make 1 task");
   expect(state.tasks.filter(t => (t as { title: string }).title === "Call the venue")).toHaveLength(1);
   expect(root.querySelector('.next-row')).toBeNull();
+});
+
+it("a press can be taken back whole, and the lines are offered again", async () => {
+  await mount(App, { labsNextToTasks: true });
+  await type("Up next", "Call the venue\nOrder the cake");
+  await click("Post check-in");
+  await click("Make them tasks");
+  await click("Make 2 tasks");
+  expect(root.textContent).toContain("2 tasks are on the board.");
+  await click("Undo");
+  expect(root.textContent).toContain("2 tasks are off the board again.");
+  expect(titles().filter(t => ["Call the venue", "Order the cake"].includes(t))).toEqual([]);
+  await click("Make 2 tasks");
+  expect(titles().filter(t => ["Call the venue", "Order the cake"].includes(t))).toHaveLength(2);
+  expect(new Set(sent.map(s => s.idempotencyKey)).size).toBe(4);
+});
+
+it("a line that is a blocker too is one task: either way of making it finds the other's", async () => {
+  await mount(App, { labsNextToTasks: true });
+  await type("Up next", "Call the venue");
+  await type("Blockers", "Call the venue");
+  await click("Post check-in");
+  await click("Make it a task");
+  await click("Make a task"); // under the check-in, as a blocker
+  await click("Make 1 task");
+  expect(titles().filter(t => t === "Call the venue")).toHaveLength(1);
+  expect(sent).toHaveLength(1);
+  expect(button("Undo")).toBeDefined(); // only where the task was made
+  expect(root.querySelector(".next-card")?.textContent).not.toContain("Undo");
+});
+
+it("the same plan again, once its task is finished, is a new task", async () => {
+  await mount(App, { labsNextToTasks: true });
+  for (const n of [1, 2]) {
+    await type("Up next", "Weekly report");
+    await click("Post check-in");
+    await click("Make it a task");
+    await click("Make 1 task");
+    expect(titles().filter(t => t === "Weekly report")).toHaveLength(n);
+    state.tasks = state.tasks.map(t => ((t as { title: string }).title === "Weekly report" ? { ...(t as object), column: "done", columnId: "done" } : t)) as typeof state.tasks;
+  }
 });
 
 it("is not shown when everything is on the board, or when the Board is not here", async () => {
@@ -173,8 +222,8 @@ it("in a shared project: goes by my own check-in, by id, and my tasks", async ()
   await type("Up next", "Call the venue");
   await click("Post check-in");
   await settle();
-  await click("Add it to the board");
-  await click("Add 1 to the board");
+  await click("Make it a task");
+  await click("Make 1 task");
   expect(sent.map(s => s.input)).toEqual([{ title: "Call the venue", assignee: "me" }]);
   await send("context", { ...SHARED, project: "p2" });
   expect(root.querySelector(".next-row, .next-added")).toBeNull();

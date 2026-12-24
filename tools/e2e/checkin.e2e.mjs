@@ -119,7 +119,8 @@ try {
     assert.equal(await frame.getByPlaceholder("QA smoke pass").inputValue(), "");
     await frame.getByRole("checkbox", { name: /QA smoke pass/ }).click();
     await frame.getByText(/Reviewed by/).first().waitFor({ timeout: 10000 });
-    await frame.getByText("Not ready").waitFor({ timeout: 10000 });
+    // Without the Board nobody can say whether its tasks are done, so the signed-off milestone is not called ready or not ready.
+    await frame.getByText("Readiness not confirmed").waitFor({ timeout: 10000 });
   });
 
   await check("milestone and sign-off survive a reload", async () => {

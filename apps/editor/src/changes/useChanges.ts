@@ -20,6 +20,8 @@ export interface Changes {
   /** `path` starts here: just opened, read again from disk, or saved to a file for the first time. */
   begin(path: string, start: Text): void;
   end(path: string): void;
+  /** `from` is called `to` now: its starting text goes with it. */
+  renamed(from: string, to: string): void;
   clear(): void;
   /** "Start again from here", for the file in front. */
   beginHere(): void;
@@ -88,6 +90,10 @@ export function useChanges(view: RefObject<EditorView>, active: RefObject<string
     if (active.current === path) { setCard(null); apply(); }
   }, [active, apply, setCard]);
   const end = useCallback((path: string) => { starts.current.delete(path); }, []);
+  const renamed = useCallback((from: string, to: string) => {
+    const start = starts.current.get(from);
+    if (start) { starts.current.delete(from); starts.current.set(to, start); }
+  }, []);
   const clear = useCallback(() => { starts.current.clear(); setCard(null); count.tell(0); }, [count, setCard]);
   const beginHere = useCallback(() => {
     const v = view.current, path = active.current;
@@ -141,5 +147,5 @@ export function useChanges(view: RefObject<EditorView>, active: RefObject<string
     setCard(null);
   }, [setCard]);
 
-  return { on, begin, end, clear, beginHere, step, card, closeCard, putBack, copy, count };
+  return { on, begin, end, renamed, clear, beginHere, step, card, closeCard, putBack, copy, count };
 }

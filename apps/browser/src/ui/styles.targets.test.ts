@@ -27,6 +27,11 @@ describe("toolbar hit targets and narrow bar", () => {
     expect(narrow).toMatch(/\.br-bar \.id-chip \.id-name \{ display: none; \}/);
     expect(narrow).toMatch(/\.br-bar \.eng-chip \{[^}]*min-width: 28px/);
   });
+  it("on a narrow bar Not secure is its warning mark alone, and the file has no selector left without its rule", () => {
+    const narrow = css.slice(css.indexOf("@media (max-width: 520px)"));
+    expect(narrow).toMatch(/^ {2}\.omni-warn \{ display: none; \}/m);
+    expect(css).not.toMatch(/,[ \t]*\/\*/);
+  });
 });
 
 describe("list row controls rest hidden", () => {

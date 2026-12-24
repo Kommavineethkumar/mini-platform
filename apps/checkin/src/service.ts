@@ -1,4 +1,6 @@
-import { runCandidates, focusCandidates, noteCandidates, type Candidate, type SourceId, bare, markdown, personal, scopeKey, type Context, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { runCandidates, noteCandidates, type Candidate, type SourceId, bare, markdown, personal, scopeKey, type Context, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { dayString, plusDays } from "./days";
+import { dueCandidates, focusCandidates, meetingCandidates, meetingDays, tickedCandidates, lookFrom } from "./yourDay";
 import { readPeople, type Member } from "./whosin";
 import { readTasks, type BoardTasks, type Column } from "./boardTasks";
 import { lastOwn } from "./leftOff";
@@ -50,14 +52,16 @@ export function guardedInvoke(
 }
 export const key = (c: Context, name: string) => `checkin:${scopeKey(c)}:${name}`;
 const base = (c: Context) => c.project ? `projects/${enc(bare(c.project))}` : `workspaces/${enc(bare(c.workspace))}`;
-type BoardAnswer = { board: { columns: Column[]; doneColumn?: unknown; reviewWorkflow?: { doneColumn?: unknown } | null }; tasks: Task[] };
+type BoardAnswer = { board: { columns: Column[]; doneColumn?: unknown; reviewWorkflow?: { doneColumn?: unknown } | null; project?: { name?: unknown } | null; workspace?: { name?: unknown } | null }; tasks: Task[] };
 /** The column that means finished: the one the board says, else its last. */
 function doneOf({ columns, doneColumn, reviewWorkflow }: BoardAnswer["board"]): string {
   const said = [doneColumn, reviewWorkflow?.doneColumn].find((id): id is string => columns.some(c => c.id === id));
   return said ?? columns.at(-1)?.id ?? "done";
 }
+/** A board as it was read. `name`: what the project, else the workspace, is called. */
+export type NamedBoard = BoardTasks & { name?: string };
 /** The board in front, or only my tasks on it. A person's own board has nobody else on it, and its tasks mostly do not say whose they are, so there only a bot's are left out. */
-export async function board(client: Client, c: Context, mine = false): Promise<BoardTasks> {
+export async function board(client: Client, c: Context, mine = false): Promise<NamedBoard> {
   if (personal(c)) {
     const r = await client.invoke<BoardAnswer>("teamboard.tasks.list.v1", { limit: 500 });
     return { tasks: mine ? r.tasks.filter(t => !/^(?:bot|agent):/.test(String(t?.assignee ?? ""))) : r.tasks, columns: r.board.columns, doneColumn: doneOf(r.board) };
@@ -68,10 +72,11 @@ export async function board(client: Client, c: Context, mine = false): Promise<B
         && typeof task.title === "string" && typeof (task.columnId ?? task.column) === "string")) {
     throw new Error("Portal returned an incomplete task board.");
   }
-  return { tasks: r.tasks, columns: r.board.columns, doneColumn: doneOf(r.board) };
+  const name = c.project ? r.board.project?.name : r.board.workspace?.name;
+  return { tasks: r.tasks, columns: r.board.columns, doneColumn: doneOf(r.board), ...(typeof name === "string" && name.trim() ? { name: name.trim() } : {}) };
 }
 /** The same board with every task checked, for the parts that go by dates and names. */
-export async function readBoard(client: Client, c: Context, mine = false): Promise<BoardTasks> {
+export async function readBoard(client: Client, c: Context, mine = false): Promise<NamedBoard> {
   const read = await board(client, c, mine), tasks = readTasks(read.tasks);
   if (!tasks) throw new Error("The Board answered without its tasks.");
   return { ...read, tasks };
@@ -139,6 +144,18 @@ export async function post(client: Client, c: Context, d: { done: string; next: 
   }
   throw new Error("Check-ins changed while posting. Please try again.");
 }
+/** Changes one value this app keeps for the project or workspace, starting again when another window changed it meanwhile. */
+export async function keep(client: Client, c: Context, name: string, change: (value: unknown) => unknown): Promise<void> {
+  const expectedWorkspace = c.workspace, k = key(c, name);
+  for (let attempt = 0; attempt < 5 && client.history; attempt++) {
+    const values = (await client.history("getMany", { keys: [k], expectedWorkspace }))?.values;
+    if (!values || typeof values !== "object" || Array.isArray(values)) break;
+    const present = Object.hasOwn(values, k), value = values[k];
+    const result = await client.history("compareExchange", { key: k, expectedWorkspace, expected: present ? { present, value } : { present }, replacement: { present: true, value: change(value) } });
+    if (result?.swapped === true) return;
+  }
+  throw new Error("Mini could not keep this.");
+}
 export async function addLocalMilestone(client: Client, c: Context, milestone: Milestone, current: () => boolean): Promise<Milestone[] | null> {
   const expectedWorkspace = c.workspace, k = key(c, "milestones");
   if (!personal(c) || !client.history || !expectedWorkspace) throw new Error("Mini cannot safely save milestones in this workspace.");
@@ -182,21 +199,44 @@ export async function snapshot(client: Client, c: Context, kind: "note" | "repor
   });
 }
 
-export type SourceState = "ok" | "unavailable";
+/** `off`: no installed app offers it here, so it is not listed at all. */
+export type SourceState = "ok" | "unavailable" | "off";
 /** `since` says in words from when the items are. */
 export interface Gathered { items: Candidate[]; state: Record<SourceId, SourceState>; since: string }
 const DAY = 86_400_000;
+/** The furthest back an open to-do of Notes is still offered, in days. */
+const OVERDUE_DAYS = 366;
 /** What is new since the person's last check-in, each source fetched independently; a failing source is reported as unavailable, never thrown. */
 export async function gather(client: Client, c: Context, now = Date.now()): Promise<Gathered> {
-  const attempt = async (fn: () => Promise<Candidate[] | null>): Promise<Candidate[] | null> => { try { return await fn(); } catch { return null; } };
-  const since = await readSince(client, c, now), sinceDays = Math.min(90, Math.max(1, Math.ceil((now - since.at) / DAY)));
-  const [b, a, f, n] = await Promise.all([
+  const attempt = async (fn: () => Promise<Candidate[] | null>): Promise<Candidate[] | Exclude<SourceState, "ok">> => {
+    try { return (await fn()) ?? "unavailable"; } catch (e) { return isUnlistedAction(e) ? "off" : "unavailable"; }
+  };
+  const since = await readSince(client, c, now), from = since.at, today = dayString(now);
+  const meetings = async () => {
+    const shared = !personal(c);
+    // A team schedule holds everyone's events: only the ones this person hosts or is asked to are theirs to report.
+    const person = shared ? await signedIn(client) : "";
+    if (shared && !person) return null;
+    return meetingCandidates(await client.invoke("schedule.events.list.v1", { ...meetingDays(from, now), limit: 100, ...(person ? { person } : {}) }), { now, since: from, shared });
+  };
+  // To-dos first, then the notes themselves; Notes counts as here when any of the three answers.
+  const notes = async () => {
+    const parts = await Promise.all([
+      attempt(async () => tickedCandidates(await client.invoke("notes.todos.ticked.v1", { since: lookFrom(from, now) }))),
+      attempt(async () => dueCandidates(await client.invoke("notes.todos.dated.v1", { today, from: plusDays(today, -OVERDUE_DAYS), to: today }), now)),
+      attempt(async () => noteCandidates(await client.invoke("notes.list.v1", { limit: 50 }), from)),
+    ]);
+    const read = parts.filter(p => Array.isArray(p));
+    return read.length ? read.flat() : parts.every(p => p === "off") ? "off" : "unavailable";
+  };
+  const [board_, schedule, agent, focus, notes_] = await Promise.all([
     attempt(async () => { const mine = await readBoard(client, c, true); return boardCandidates(mine, await picks(client), since, now); }),
-    attempt(async () => runCandidates(await client.invoke("agent.runs.list.v1", { limit: 100 }), since.at)),
-    attempt(async () => focusCandidates(await client.invoke("focus.digest.list.v1", { sinceDays, limit: 50 }), since.at)),
-    attempt(async () => noteCandidates(await client.invoke("notes.list.v1", { limit: 50 }), since.at)),
+    attempt(meetings),
+    attempt(async () => runCandidates(await client.invoke("agent.runs.list.v1", { limit: 100 }), from)),
+    attempt(async () => focusCandidates(await client.invoke("focus.digest.list.v1", { sinceDays: Math.min(90, Math.max(1, Math.ceil((now - from) / DAY))), limit: 100 }), from, now)),
+    notes(),
   ]);
-  const parts = { board: b, agent: a, focus: f, notes: n } as const;
-  const state = Object.fromEntries((Object.keys(parts) as SourceId[]).map(k => [k, parts[k] ? "ok" : "unavailable"])) as Record<SourceId, SourceState>;
-  return { items: [b, a, f, n].flatMap(x => x ?? []), state, since: sinceWords(since, now) };
+  const parts = { board: board_, schedule, agent, focus, notes: notes_ };
+  const state = Object.fromEntries((Object.keys(parts) as SourceId[]).map(k => { const p = parts[k]; return [k, typeof p === "string" ? p : "ok"]; })) as Record<SourceId, SourceState>;
+  return { items: Object.values(parts).flatMap(p => (typeof p === "string" ? [] : p)), state, since: sinceWords(since, now) };
 }

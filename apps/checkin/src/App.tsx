@@ -7,7 +7,7 @@ import { useKeepFocus } from "./keepFocus";
 import { blank, useKeptDraft } from "./keptDraft";
 import { healthCounts, matches, streak, timeAgo } from "./recent";
 import { useLabs } from "./labs";
-import { hasLine, signedBy } from "./checkinBody";
+import { hasLine, parseCheckin, signedBy } from "./checkinBody";
 import { LeftOffCard, useLeftOff } from "./LeftOffCard";
 import { useLastOwn } from "./useLastOwn";
 import { SaidDoneCard, useSaidDone } from "./SaidDoneCard";
@@ -19,7 +19,11 @@ import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
 import { WhoLine } from "./WhoLine";
-import { GlanceBody, WrittenBody } from "./GlanceBody";
+import { GlanceBody, WrittenBody, type DrawBlockers } from "./GlanceBody";
+import { BlockerLines } from "./BlockerLines";
+import { lastOwn as ownIn } from "./leftOff";
+import { EntryTalk } from "./Talk";
+import { useTalk } from "./useTalk";
 import { HoldingList } from "./HoldingList";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
@@ -36,6 +40,7 @@ function clientFor(account?: string): Client {
 }
 const empty: Draft = { done: "", next: "", blockers: "", suggestedHealth: "on_track" };
 export const APP_NAME = "Check-ins";
+const POSTED = "Check-in posted.";
 const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "gates", label: "Release gates" }, { value: "check", label: "Weekly check" }] as const;
 /** Name the active view for the shell's title band; the app name rides along unless it would just repeat the title. */
 function setTitle(title: string): void {
@@ -103,7 +108,7 @@ export function App() {
   /** The lines "Draft from my tasks" wrote, and what it said it went by. */
   const drafted = useRef<AddedLine[]>([]);
   const [since, setSince] = useState<SinceDraft | null>(null);
-  const [restAdded, setRestAdded] = useState<AddedLine[]>([]), [allTasks, setAllTasks] = useState(false);
+  const [restAdded, setRestAdded] = useState<AddedLine[]>([]);
   /** The check-in just posted, while its Up next lines can still go on the board (Labs). */
   const [posted, setPosted] = useState<Update | null>(null);
   const setMoved = (next: Record<string, Bucket>) => { currentMoved.current = next; paintMoved(next); };
@@ -123,6 +128,8 @@ export function App() {
     sourceChoices.current.set(item.key, { title: item.title, picked: true, bucket });
     setMoved({ ...currentMoved.current, [item.key]: bucket });
   };
+  /** The sources whose less likely items are shown too. */
+  const [unfolded, setUnfolded] = useState<ReadonlySet<SourceId>>(new Set());
   const [, paintMilestoneDrafts] = useState(0);
   const milestoneDrafts = useRef(new Map<string, { text: string; pending?: Milestone }>());
   const composingMilestone = useRef(false);
@@ -430,6 +437,13 @@ export function App() {
     return true;
   } });
   const sharedFeed = !personal(ctx) && !!ctx.project;
+  // The blockers of the person's own latest check-in can be made into tasks; in a shared project anyone can, under each check-in.
+  const latest = useMemo(() => (sharedFeed ? null : ownIn(feed ?? [], "only-me")), [feed, sharedFeed]);
+  const drawBlockers = (u: Update): DrawBlockers | undefined => u.id !== latest?.id || !parseCheckin(u.body)?.blockers.length ? undefined
+    : (plain, glance) => <BlockerLines key={`${key(ctx, "blockers")}:${u.id}`} body={u.body} ctx={ctx} client={client} fresh={feed} glance={glance} plain={plain} />;
+  const talk = useTalk({ on: sharedFeed, ctx, client, feed });
+  const [onScreen, setOnScreen] = useState(true);
+  useEffect(() => mini.on("visibility", setOnScreen), []);
   const marked = useMarkedEntry(labs.blockersStay, ctx, view);
   const weeks = useWeekFilter(labs.healthWeeks, ctx, feed, sharedFeed), inWeek = weeks.within(feed);
   // The health chips count what the week holds; a kind that is no longer there is not kept as a filter.
@@ -539,13 +553,21 @@ export function App() {
       </Popover>}
       {gathered ? <section class="stack" aria-label="Draft sources">
         <div class="entry-head"><p class="muted">{gathered.since}. Nothing is shared unless you pick it.</p><IconButton icon="x" label="Close" onClick={() => setGathered(null)} /></div>
-        {(Object.keys(sourceLabel) as SourceId[]).map(id => { const items = gathered.items.filter((i: Candidate) => i.source === id), n = items.filter(i => picked.has(i.key)).length; if (!items.length && gathered.state[id] !== "unavailable") return null; return <div role="group" aria-label={`${sourceLabel[id]}, ${items.length} ${items.length === 1 ? "item" : "items"}, ${n} selected`} class="stack" key={id}>
-          <h3>{sourceLabel[id]} <span class="muted">({items.length})</span></h3>
-          {gathered.state[id] === "unavailable" ? <p role="status" class="muted">{sourceLabel[id]} is unavailable right now.</p> : items.filter(i => allTasks || !i.rest || sourceChoices.current.has(i.key)).map((i: Candidate) => <div class="entry-head" key={i.key}>
+        {gathered.items.length === 0 && !Object.values(gathered.state).includes("unavailable") && <p role="status" class="muted">Nothing to pick from right now.</p>}
+        {(Object.keys(sourceLabel) as SourceId[]).map(id => {
+          const items = gathered.items.filter((i: Candidate) => i.source === id), n = items.filter(i => picked.has(i.key)).length;
+          if (!items.length && gathered.state[id] !== "unavailable") return null;
+          // To-dos say more than the notes they are in, and likely tasks more than every other open one, so those wait behind a press.
+          const later = items.filter(i => (i.rest || (i.whole && !items.every(x => x.whole))) && !sourceChoices.current.has(i.key));
+          const open = unfolded.has(id), shown = open ? items : items.filter(i => !later.includes(i)), k = later.length;
+          return <div role="group" aria-label={`${sourceLabel[id]}, ${shown.length} ${shown.length === 1 ? "item" : "items"}, ${n} selected`} class="stack" key={id}>
+          <h3>{sourceLabel[id]} <span class="muted">({shown.length})</span></h3>
+          {gathered.state[id] === "unavailable" ? <p role="status" class="muted">{sourceLabel[id]} is unavailable right now.</p> : shown.map((i: Candidate) => <div class="entry-head" key={i.key}>
             <Checkbox checked={picked.has(i.key)} label={i.title} sub={i.detail} onChange={v => chooseSource(i, v)} />
             {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => moveSource(i, v)} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
           </div>)}
-          {items.some(i => i.rest) && <Button size="sm" kind="ghost" class="lab-fold" expanded={allTasks} onClick={() => setAllTasks(v => !v)}>{allTasks ? "Show fewer" : `Show ${items.filter(i => i.rest).length} more open tasks`}</Button>}
+          {k > 0 && <Button size="sm" kind="ghost" class="lab-fold" expanded={open} onClick={() => setUnfolded(all => { const next = new Set(all); if (!next.delete(id)) next.add(id); return next; })}>{id === "notes" ? open ? "Hide whole notes" : `Show ${k} whole ${k === 1 ? "note" : "notes"}`
+            : open ? "Show fewer" : `Show ${k} more open ${k === 1 ? "task" : "tasks"}`}</Button>}
         </div>; })}
         <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => addDraft(f, d).form); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
       </section> : null}
@@ -647,14 +669,14 @@ export function App() {
               try { await snapshot(client, ctx, "note", "Project check-in", `Health: ${healthLabel(u.health)}\n\n${u.body}`); }
               catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
             }
-            if (isCurrent()) setNotice("Check-in posted.");
+            if (isCurrent()) setNotice(POSTED);
           } catch (e) {
             if (isCurrent()) throw e;
           } finally { posting.current = false; }
         });
       }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
-      {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} onClose={() => {
+      {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} fresh={feed} onShown={() => setNotice(text => (text === POSTED ? "" : text))} onClose={() => {
         setPosted(null);
         (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
       }} />}
@@ -667,6 +689,7 @@ export function App() {
           {retryingFeed === ctx ? "Checking recent check-ins…" : "Retry recent check-ins"}
         </Button>
       </div>}
+      {talk.problem && !!feed?.length && <div class="actions"><p class="muted">{talk.problem}</p><Button size="sm" kind="ghost" onClick={talk.retry}>Retry replies</Button></div>}
       {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet." sub="Your check-ins show up here once you post one." action={<Button onClick={() => (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus()}>Write your first check-in</Button>} />}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {weeks.weeks && <HealthWeeks key={milestoneScope} filter={weeks} />}
@@ -676,9 +699,9 @@ export function App() {
         {healthChips.map(c => <Chip key={c.health} pressed={health1 === c.health} count={c.count} onClick={() => setOnlyHealth(health1 === c.health ? null : c.health)}>{healthLabel(c.health)}</Chip>)}
       </ChipGroup>}
       {shown && search.trim() && !shown.some(u => matches(u, search)) && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={() => setSearch("")}>Clear search</Button>} />}
-      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy"><IconButton icon="copy" label="Copy as text" onClick={() => {
+      {shown?.filter(u => matches(u, search)).map(u => <article class="entry" key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong>{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy"><IconButton icon="copy" label="Copy as text" onClick={() => {
         void navigator.clipboard?.writeText(u.body).then(() => setNotice("Check-in copied."), () => setNotice("Could not copy this check-in."));
-      }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} /> : <WrittenBody body={u.body} />}</article>)}
+      }} /></span></div><time class="muted" dateTime={new Date(u.createdAt).toISOString()} title={new Date(u.createdAt).toLocaleString()}>{timeAgo(u.createdAt)}</time>{labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id)} blockers={drawBlockers(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} />}{sharedFeed && <EntryTalk u={u} talk={talk} visible={onScreen} onNotice={setNotice} />}</article>)}
     </section> : <section class="stack">
       {gatesReadError && <div class="actions">
         <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}${gatesReadError}`} />

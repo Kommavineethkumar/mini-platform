@@ -30,11 +30,14 @@ export function explain(e: unknown): string {
 }
 export const healthLabel = (h: Health) => h === "on_track" ? "On track" : h === "at_risk" ? "At risk" : "Off track";
 
-export type SourceId = "board" | "agent" | "focus" | "notes";
+export type SourceId = "board" | "schedule" | "agent" | "focus" | "notes";
 export type Bucket = "done" | "today" | "blockers";
-/** `line`: what is written for it, when that is more than its title. `rest`: an open task that is not likely to be next. */
-export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string; line?: string; rest?: boolean }
-export const sourceLabel: Record<SourceId, string> = { board: "Board", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
+/**
+ * `line`: what is written for it, when that is more than its title. `rest`: an open task that is not likely to be next, and
+ * `whole`: a whole note. Both wait behind a press.
+ */
+export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string; line?: string; rest?: true; whole?: true }
+export const sourceLabel: Record<SourceId, string> = { board: "Board", schedule: "Schedule", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
@@ -52,14 +55,6 @@ export function runCandidates(out: unknown, since: number): Candidate[] | null {
     return [{ key: `agent:${str(r.id)}`, source: "agent", bucket: "done", title: oneLine(str(r.title)), detail: "Agent run" }];
   }).slice(0, 10);
 }
-export function focusCandidates(out: unknown, since: number): Candidate[] | null {
-  const digests = rec(out)?.digests; if (!Array.isArray(digests)) return null;
-  return digests.flatMap((x): Candidate[] => {
-    const d = rec(x); if (!d || !str(d.id) || !str(d.title) || Date.parse(str(d.completedAt)) <= since) return [];
-    const m = num(d.focusedMin);
-    return [{ key: `focus:${str(d.id)}`, source: "focus", bucket: "done", title: oneLine(str(d.title)), detail: m !== undefined ? `${Math.round(m)} min focused` : "Focus session" }];
-  }).slice(0, 10);
-}
 export function noteCandidates(out: unknown, since: number): Candidate[] | null {
   const notes = rec(out)?.notes; if (!Array.isArray(notes)) return null;
   return notes.flatMap((x): Candidate[] => {
@@ -67,7 +62,7 @@ export function noteCandidates(out: unknown, since: number): Candidate[] | null 
     const at = num(n.updatedAt) ?? num(n.createdAt);
     if (at !== undefined && at <= since) return [];
     const title = str(n.title) || str(n.text).split("\n")[0]; if (!title) return [];
-    return [{ key: `notes:${str(n.id)}`, source: "notes", bucket: "today", title: oneLine(title), detail: "Note" }];
+    return [{ key: `notes:${str(n.id)}`, source: "notes", bucket: "today", title: oneLine(title), detail: "Note", whole: true }];
   }).slice(0, 8);
 }
 /** Structured Done · Today · Blockers draft from the chosen candidates. */
