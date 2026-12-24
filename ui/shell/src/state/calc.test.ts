@@ -225,3 +225,43 @@ describe("calculate: questions about days", () => {
     ]) expect(at(q), q).toBeNull();
   });
 });
+
+describe("calculate: tips, splits, discounts and percentages", () => {
+  it("works out a tip, and what it comes to", () => {
+    expect(calculate("18% tip on 64")).toMatchObject({ kind: "share", value: 11.52, display: "11.52", copy: "11.52", detail: "18% tip on 64, 75.52 in all" });
+    expect(calculate("what's a 20 percent tip on $1,240?")).toMatchObject({ display: "$248.00", copy: "248.00", detail: "20% tip on $1,240.00, $1,488.00 in all" });
+    expect(calculate("tip 15% on 40")?.display).toBe("6");
+    expect(calculate("64 with 18% tip")).toMatchObject({ display: "75.52", detail: "64 and a tip of 11.52" });
+    expect(calculate("18% tip on 64 split 4 ways")).toMatchObject({ display: "18.88 each", copy: "18.88", detail: "75.52 with the tip, split 4 ways" });
+  });
+  it("splits an amount, and says so when the parts do not add up", () => {
+    expect(calculate("64 split 3 ways")).toMatchObject({ kind: "share", display: "21.33 each", copy: "21.33", detail: "64 split 3 ways, 3 times 21.33 is 63.99" });
+    expect(calculate("£90 split between 4 people")).toMatchObject({ display: "£22.50 each", copy: "22.50", detail: "£90.00 split 4 ways" });
+    expect(calculate("split 64 between two")?.display).toBe("32 each");
+    expect(calculate("split 1,200 5 ways")?.display).toBe("240 each");
+    expect(calculate("¥1000 split 4 ways")?.display).toBe("¥250 each");
+  });
+  it("takes a discount off", () => {
+    expect(calculate("20% off 80")).toMatchObject({ kind: "share", display: "64", copy: "64", detail: "20% off 80 saves 16" });
+    expect(calculate("15 percent off €49.99")).toMatchObject({ display: "€42.49", detail: "15% off €49.99 saves €7.50" });
+    expect(calculate("80 with 25% off")?.display).toBe("60");
+  });
+  it("says what percent one number is of another", () => {
+    expect(calculate("what percent is 12 of 80")).toMatchObject({ kind: "share", display: "15%", copy: "15%", detail: "12 of 80" });
+    for (const q of ["what percent of 80 is 12?", "12 is what percent of 80", "12 as a percentage of 80", "what % of 80 is 12", "what percentage is 12 out of 80"]) expect(calculate(q)?.display, q).toBe("15%");
+    expect(calculate("what percent is 2 of 3")?.display).toBe("66.67%");
+    expect(calculate("what percent is 1200 of 100")).toMatchObject({ display: "1,200%", copy: "1200%" });
+  });
+  it("reads percent in words, and keeps sums with percentages as they were", () => {
+    expect(calculate("15 percent of 80")).toMatchObject({ kind: "math", display: "12" });
+    expect(calculate("20% of 150")).toMatchObject({ kind: "math", display: "30" });
+    expect(calculate("1420 + 18%")?.display).toBe("1,675.6");
+  });
+  it("leaves words that only look like a share to the search", () => {
+    for (const q of [
+      "tip", "18% tip", "tip on 64", "tip jar", "split", "split pane", "split 3 ways", "64 split", "split pane 2 ways", "64 split 1 way", "64 split 0 ways", "64 split screen",
+      "20% off", "20% off sale", "20% off 80 shoes", "120% off 80", "80 off 20", "day off 12 may", "50 percent", "percent", "what percent", "what percent is 12 of 0", "what percent is 12 of launch",
+      "what percent of people is 12", "split 64 3", "64 split 3", "share 3 files", "share 64 with 3 people", "version 2 split 3 ways", "0 split 3 ways",
+    ]) expect(calculate(q), q).toBeNull();
+  });
+});

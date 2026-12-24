@@ -4,11 +4,12 @@
 // to the usual counterpart. Number bases: "0xff", "0b101010", "255 in hex", "0xff to dec". Time zones (Intl only):
 // "3pm pst in ist", "14:30 utc to tokyo", "now in london". Dates: "today + 45d", "days until dec 25",
 // "days between 1 June and 15 August", "3 weeks from today", "what day is 25 December".
+// Shares: "18% tip on 64", "64 split 3 ways", "20% off 80", "what percent is 12 of 80".
 import { canonicalZone, resolveZone, type Zone } from "@mini/types/zones";
 import { dateOrder } from "./quickAdd";
 
 export interface CalcResult {
-  kind: "math" | "unit" | "base" | "tz" | "date";
+  kind: "math" | "unit" | "base" | "tz" | "date" | "share";
   value: number;
   /** What the palette shows ("= 558.53", "3.107 mi"). */
   display: string;
@@ -447,6 +448,71 @@ function parseDate(s: string, today: Date, locale?: string): CalcResult | null {
   return null;
 }
 
+// ---------------------------------------------------------------- tips, splits, discounts and percentages
+
+const COIN = "[$€£¥₹]?";
+/** An amount, with or without a currency sign in front: "64", "$1,240.50". */
+const AMOUNT = `(${COIN})\\s*(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,12}(?:\\.\\d+)?)`;
+const PERCENT = "(\\d{1,3}(?:\\.\\d+)?)\\s*%";
+/** "3 ways" or "by 3": how many share it, never just a second number. */
+const WAYS = "(?:(?=\\S+\\s+\\S)|(?:by|between|among|amongst|into)\\s+)(\\d{1,3}|two|three|four|five|six|seven|eight|nine|ten)(?:\\s+(?:ways?|people|persons|friends|of\\s+us))?";
+const SPLIT = `(?:,?\\s+(?:and\\s+)?(?:split|divided|shared)\\s+${WAYS})`;
+const share = (body: string) => new RegExp(`^${body}$`, "i");
+const TIP_RE = share(`(?:a\\s+)?${PERCENT}\\s+tip\\s+(?:on|of|for)\\s+${AMOUNT}${SPLIT}?`);
+const TIP_ON_RE = share(`tip\\s+(?:of\\s+)?${PERCENT}\\s+(?:on|for)\\s+${AMOUNT}${SPLIT}?`);
+const WITH_TIP_RE = share(`${AMOUNT}\\s+(?:with|plus)\\s+(?:an?\\s+)?${PERCENT}\\s+tip${SPLIT}?`);
+const SPLIT_RE = share(`${AMOUNT}${SPLIT}`);
+const SPLIT_FIRST_RE = share(`(?:split|divide|share)\\s+${AMOUNT}\\s+${WAYS}`);
+const OFF_RE = share(`${PERCENT}\\s+off\\s+(?:of\\s+)?${AMOUNT}`);
+const WITH_OFF_RE = share(`${AMOUNT}\\s+(?:with|at|less)\\s+${PERCENT}\\s+(?:off|discount)`);
+const PCT = "(?:%|percent(?:age)?)";
+const PART_RES = [share(`what\\s*${PCT}\\s+is\\s+${AMOUNT}\\s+(?:out\\s+)?of\\s+${AMOUNT}`), share(`${AMOUNT}\\s+is\\s+what\\s*${PCT}\\s+of\\s+${AMOUNT}`), share(`${AMOUNT}\\s+as\\s+an?\\s*${PCT}\\s+of\\s+${AMOUNT}`)];
+const PART_OF_RE = share(`what\\s*${PCT}\\s+of\\s+${AMOUNT}\\s+is\\s+${AMOUNT}`);
+/** One word every share has. Without it nothing below is tried. */
+const SHARE_WORD = /\b(?:tip|split|divided?|shared?|off|discount|percent|percentage)\b|%\s+(?:is|of)\b/i;
+
+const toNumber = (t: string) => Number(t.replace(/,/g, ""));
+const cents = (v: number) => Math.round((v + Number.EPSILON * v) * 100) / 100;
+/** An amount as money is written: two decimals beside a currency sign or when it has any, else none. */
+function amount(v: number, coin: string, group = true): string {
+  const whole = Number.isInteger(cents(v)), two = !whole || (coin !== "" && coin !== "¥");
+  const out = new Intl.NumberFormat("en-US", { useGrouping: group, minimumFractionDigits: two ? 2 : 0, maximumFractionDigits: 2 }).format(cents(v));
+  return `${group ? coin : ""}${out}`;
+}
+
+function parseShare(s: string): CalcResult | null {
+  if (!SHARE_WORD.test(s)) return null;
+  const row = (v: number, coin: string, detail: string, after = ""): CalcResult | null =>
+    (Number.isFinite(v) ? { kind: "share", value: cents(v), display: `${amount(v, coin)}${after}`, copy: amount(v, coin, false), detail } : null);
+  /** Each one's part. Parts that do not add up to the whole say so. */
+  const each = (total: number, coin: string, ways: string, of: string): CalcResult | null => {
+    const n = FEW[ways.toLowerCase()] ?? Number(ways), one = cents(total / n);
+    if (n < 2 || one <= 0) return null;
+    const sum = cents(one * n);
+    return row(one, coin, `${of} split ${n} ways${sum === cents(total) ? "" : `, ${n} times ${amount(one, coin)} is ${amount(sum, coin)}`}`, " each");
+  };
+  const tip = TIP_RE.exec(s) ?? TIP_ON_RE.exec(s), withTip = tip ? null : WITH_TIP_RE.exec(s);
+  if (tip || withTip) {
+    const [p, coin, raw, ways] = tip ? [tip[1]!, tip[2]!, tip[3]!, tip[4]] : [withTip![3]!, withTip![1]!, withTip![2]!, withTip![4]];
+    const bill = toNumber(raw), extra = cents(bill * Number(p) / 100), total = bill + extra;
+    if (ways) return each(total, coin, ways, `${amount(total, coin)} with the tip,`);
+    return tip ? row(extra, coin, `${p}% tip on ${amount(bill, coin)}, ${amount(total, coin)} in all`) : row(total, coin, `${amount(bill, coin)} and a tip of ${amount(extra, coin)}`);
+  }
+  const split = SPLIT_RE.exec(s) ?? SPLIT_FIRST_RE.exec(s);
+  if (split) return each(toNumber(split[2]!), split[1]!, split[3]!, amount(toNumber(split[2]!), split[1]!));
+  const off = OFF_RE.exec(s), withOff = off ? null : WITH_OFF_RE.exec(s);
+  if (off || withOff) {
+    const [p, coin, raw] = off ? [off[1]!, off[2]!, off[3]!] : [withOff![3]!, withOff![1]!, withOff![2]!];
+    const full = toNumber(raw), saved = full * Number(p) / 100;
+    return Number(p) > 100 ? null : row(full - saved, coin, `${p}% off ${amount(full, coin)} saves ${amount(saved, coin)}`);
+  }
+  const ofWhole = PART_OF_RE.exec(s), part = ofWhole ? [ofWhole[0], ofWhole[3]!, ofWhole[4]!, ofWhole[1]!, ofWhole[2]!] : PART_RES.map((re) => re.exec(s)).find(Boolean);
+  if (!part) return null;
+  const a = toNumber(part[2]!), b = toNumber(part[4]!), pct = cents((a / b) * 100);
+  if (!Number.isFinite(pct)) return null;
+  return { kind: "share", value: pct, display: `${formatNumber(pct)}%`, copy: `${formatNumber(pct, false)}%`, detail: `${part[1]}${formatNumber(a)} of ${part[3]}${formatNumber(b)}` };
+}
+
 // ---------------------------------------------------------------- the row
 
 export interface CalcOptions {
@@ -466,7 +532,8 @@ function plainAsk(s: string): string {
   const t = s.replace(/\s*[?=]+$/, "");
   const clock = /^(?:what(?:['’]?s|\s+is)\s+the\s+(?:current\s+)?time|what\s+time\s+is\s+it|(?:the\s+|current\s+)?time)(?:\s+(?:right\s+)?now)?\s+(?:in|at)\s+(.+)$/i.exec(t) ?? /^(.+?)\s+time(?:\s+(?:right\s+)?now)?$/i.exec(t);
   if (clock && resolveZone(clock[1]!)) return `now in ${clock[1]}`;
-  return t.replace(/^(?:what(?:['’]?s|\s+is)|how\s+much\s+is|calculate|convert)\s+/i, "");
+  // "15 percent of 80" is "15% of 80".
+  return t.replace(/(\d)\s*per\s?cent(?=\s+\S)/gi, "$1%").replace(/^(?:what(?:['’]?s|\s+is)|how\s+much\s+is|calculate|convert)\s+/i, "");
 }
 
 /** The palette's calculator row for `q`, or null when `q` is not a calculation, a conversion, a time or a date. */
@@ -482,6 +549,8 @@ export function calculate(q: string, opts: CalcOptions = {}): CalcResult | null 
     const when = parseDate(s, new Date(Date.UTC(w.y, w.mo - 1, w.d)), opts.locale) ?? parseTz(s, now, zone);
     if (when) return when;
   }
+  const shared = parseShare(s);
+  if (shared) return shared;
   const unit = parseConversion(s);
   if (unit) return unit;
   if (!looksLikeMath(s)) return null;
