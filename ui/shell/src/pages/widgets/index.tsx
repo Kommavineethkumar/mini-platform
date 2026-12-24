@@ -1,20 +1,19 @@
 // Widget Gallery (AK8): every widget of the installed apps, plus the widgets of Library apps that are not installed yet, each with a
 // preview. A person adds one to the sidebar, to the Dashboard or (an administrator) to the organisation's team layout.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, EmptyPanel, Field, PageHead, Segmented } from "@mini/kit";
-import { normalizeWidgetStyle, type WidgetStyleMode } from "@mini/types";
+import { Button, Chip, EmptyPanel, Field, IconButton, MenuItem, MenuSep, PageHead, Popover, Segmented } from "@mini/kit";
 import type { WidgetPlacement } from "@mini/types";
 import { appById } from "../../state/store";
-import { Body, ErrorState, Loading, Page } from "../common/ui";
+import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { useRowMotion, useSettleSm } from "../common/hooks";
-import { filterGallery, SIDEBAR_WIDGETS_MAX, TRAY, type GalleryWidget } from "../../state/widgetsModel";
-import { removeFromSidebar, sidebarWidgets, styleInSidebar } from "../../state/widgets";
+import { filterGallery, MINIS_OWN, SIDEBAR_WIDGETS_MAX, TRAY, type GalleryWidget, type SidebarWidget } from "../../state/widgetsModel";
+import { removeFromSidebar, sidebarWidgets } from "../../state/widgets";
 import { wireMenubarPrefs } from "../../state/menubarPrefs";
 import { isKept, keepOffered, keepToggle } from "../../state/keptWidgets";
 import { canChoose, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { SaidWhenSettled } from "../common/said";
-import { PreviewCard } from "./Gallery";
+import { WidgetLookRows } from "../../frame/sidebar/WidgetLookRows";
 import { GalleryGrid, useGallery } from "./Gallery";
 import { SuggestedShelf } from "./Suggested";
 import { WidgetSets } from "./Sets";
@@ -26,8 +25,6 @@ const PLACES: { value: Where; label: string }[] = [
   { value: "all", label: "All" }, { value: "sidebar", label: "Sidebar" }, { value: "dashboard", label: "Dashboard" }, { value: "topbar", label: "Top bar" },
   { value: "menubar", label: TRAY.charAt(0).toUpperCase() + TRAY.slice(1) },
 ];
-/** System use, which Mini puts in a sidebar nobody has changed (state/widgets.ts): it is not a choice the person made. */
-const MINIS_OWN = "sysmon-summary";
 
 export function WidgetsPage(props: PageProps) {
   const g = useGallery();
@@ -83,7 +80,8 @@ export function WidgetsPage(props: PageProps) {
   );
 }
 
-/** The widgets in the sidebar, with the per-widget theme (Auto follows Mini, Light and Dark pin that one widget) and Remove. */
+/** The widgets in the sidebar by name, each with one menu: what it shows, its size and theme, and Remove. The live cards are in the
+ *  sidebar beside this page, so none is drawn again here with made-up content. */
 function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
   const list = sidebarWidgets.value;
   // A widget added below settles into the shelf, and one removed leaves it.
@@ -94,34 +92,36 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
       <div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">{list.length} of {SIDEBAR_WIDGETS_MAX}</span><KeepButton /></div>
       {!list.length ? <EmptyPanel size="compact" icon={null} title="Nothing yet." body="Add a widget below, or drag a card onto the sidebar." /> : (
         <div class="wg-side-list" ref={shelf}>
-          {list.map((w) => {
-            const g = widgets.find((x) => x.appId === w.app && x.widget === w.widget);
-            const style = normalizeWidgetStyle(w.style);
-            // Until the gallery has loaded, the app itself says what the widget and it are called; an id is never a label.
-            const app = appById.value.get(w.app)?.manifest;
-            const title = titleWithChoice(w, g?.title ?? app?.widgets?.find((x) => x.id === w.widget)?.title ?? w.widget);
-            return (
-              // The theme and Remove rest until the row is hovered or focused (frame/quiet.css); they stay in the tab order.
-              <div class="wg-side-i" key={w.id} data-flip-key={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="">
-                {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
-                <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? app?.name ?? w.app}</span>
-                  {/* Under the names, beside the picture, so the row is no higher for it. */}
-                  {keepOffered.value && <span data-rest="hover" class="wg-side-ch"><Button size="sm" kind="ghost" onClick={() => keepToggle(w)} label={isKept(w) ? `Take ${title} off the screen` : `Keep ${title} on screen`}>{isKept(w) ? "Take off the screen" : "Keep on screen"}</Button></span>}
-                  {canChoose(w) && <span data-rest="hover" class="wg-side-ch"><Button size="sm" kind="ghost" onClick={() => openChoices("sidebar", w.id)} label={`Choose what ${title} shows`}>Choose what it shows…</Button></span>}
-                </div>
-                <span data-rest="hover">
-                  <Segmented<WidgetStyleMode> label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
-                    items={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
-                </span>
-                <span data-rest="hover">
-                  <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(w.id)} label={`Remove ${title} from the sidebar`}>Remove</Button>
-                </span>
-              </div>
-            );
-          })}
+          {list.map((w) => <ShelfRow key={w.id} w={w} g={widgets.find((x) => x.appId === w.app && x.widget === w.widget)} />)}
         </div>
       )}
       <MySetsList widgets={widgets} />
     </section>
+  );
+}
+
+function ShelfRow({ w, g }: { w: SidebarWidget; g?: GalleryWidget }) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // Until the gallery has loaded, the app itself says what the widget and it are called; an id is never a label.
+  const app = appById.value.get(w.app)?.manifest;
+  const title = titleWithChoice(w, g?.title ?? app?.widgets?.find((x) => x.id === w.widget)?.title ?? w.widget);
+  const close = () => setMenu(null);
+  return (
+    <div class="wg-side-i" data-flip-key={w.id} data-widget={`${w.app}/${w.widget}`}>
+      <AppIcon appId={w.app} packId={w.app} icon={g?.icon} name={g?.appName ?? app?.name ?? w.app} size={24} />
+      <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? app?.name ?? w.app}</span></div>
+      <IconButton icon="more" size={14} label={`${title} options`} haspopup="menu" expanded={!!menu}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 220), y: r.bottom + 4 }); }} />
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={220} onClose={close} label={`${title} options`}>
+          {canChoose(w) && <MenuItem icon="sliders" onClick={() => { close(); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem>}
+          {keepOffered.value && <MenuItem icon="pin" check={isKept(w)} onClick={() => { close(); keepToggle(w); }}>Keep on screen</MenuItem>}
+          {(canChoose(w) || keepOffered.value) && <MenuSep />}
+          <WidgetLookRows w={w} onDone={close} />
+          <MenuSep />
+          <MenuItem icon="trash" onClick={() => { close(); removeFromSidebar(w.id); }}>Remove from sidebar</MenuItem>
+        </Popover>
+      )}
+    </div>
   );
 }

@@ -2,8 +2,8 @@
 // A card shows the widget's `preview` (static sample data, never fetched) and the places it can go. Adding a widget of an app that
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
 import type { ComponentChildren } from "preact";
-import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, MenuItem, Pill, Popover, Segmented, WG_SIZE_LABEL, WidgetCard, rovingNext, sampleNow, type WgData } from "@mini/kit";
+import { useMemo, useState } from "preact/hooks";
+import { Button, Empty, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, WG_SIZE_LABEL, WidgetCard, sampleNow, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -49,11 +49,10 @@ const CELL = 160, ROW = 150, GAP = 14;
 
 /**
  * The two looks the add-widget preview can show (LIB-20). Both are the one shipped preset: Glass as it draws where the Mac can
- * blur, Flat as the same preset draws opaque (Reduce transparency, Increase contrast, or no glass). The picker changes the
+ * blur, Flat as the same preset draws opaque (Reduce transparency, Increase contrast, or no glass). The menu row changes the
  * preview only: a placed widget takes Mini's look, which picks between the two.
  */
 export type PreviewLook = "glass" | "flat";
-export const PREVIEW_LOOKS: { value: PreviewLook; label: string }[] = [{ value: "glass", label: "Glass" }, { value: "flat", label: "Flat" }];
 
 /** A widget's static preview in the shared card, drawn at its real size and scaled to `width` (the Dashboard catalog's look).
  *  244px fits the picture behind it in the gallery's narrowest card (300px, less its own room and the picture's). */
@@ -87,19 +86,9 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
   const inSidebar = sidebarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const does = inPlaceLine(w.preview);
   const pre = prerequisite(w);
-  // "Already there" is said by the "In your sidebar" mark and by each place's own Remove button, not as one more place.
+  // "Already there" is said by the "In your sidebar" mark and by each place's own Remove in its menu, not as one more place.
   const offered = targets.filter((t) => !(t.target === "sidebar" && inSidebar) && !(t.target === "topbar" && inTopbar));
-  // The size picker is one radio group: one tab stop (the checked size), arrow keys and Home / End move the choice.
   const sizes = ORDER.filter((s) => w.sizes.includes(s));
-  const sizesRef = useRef<HTMLSpanElement>(null);
-  const moveSize = (e: KeyboardEvent) => {
-    const key = e.key === "ArrowDown" ? "ArrowRight" : e.key === "ArrowUp" ? "ArrowLeft" : e.key;
-    const n = rovingNext(sizes.map((value) => ({ value })), size, key);
-    if (!n) return;
-    e.preventDefault();
-    setSize(n.value);
-    (sizesRef.current?.children[sizes.indexOf(n.value)] as HTMLElement | undefined)?.focus();
-  };
   return (
     <article class="wg-card" aria-label={`${w.title}, ${w.appName}`} data-widget={w.key} data-rest-scope="" draggable={w.placements.includes("sidebar")}
       onDragStart={(e) => { draggingWidget.current = w; e.dataTransfer?.setData(WIDGET_DRAG_TYPE, w.key); e.dataTransfer?.setData("text/plain", w.title); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
@@ -114,31 +103,43 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
       <div class="wg-stage" role="img" aria-label={`Preview of ${w.title} with sample content, ${WG_SIZE_LABEL[size]}, ${look === "glass" ? "glass" : "flat"}`}><PreviewCard w={w} size={size} look={look} /></div>
       {does && <p class="wg-does" title="What you can do in it without opening the app"><span class="sr-only">You can: </span>{does}</p>}
       {w.description && <p class="wg-desc">{w.description}</p>}
-      <div class="wg-pick">
-        {w.sizes.length > 1 && (
-          <span ref={sizesRef} class="wg-sizes" role="radiogroup" aria-label={`Size of ${w.title}`} onKeyDown={moveSize}>
-            {sizes.map((s, i) => (
-              <button key={s} type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]}
-                tabIndex={size === s || (!sizes.includes(size) && i === 0) ? 0 : -1} onClick={() => setSize(s)}>{s.toUpperCase()}</button>
-            ))}
-          </span>
-        )}
-        {/* A viewing choice, not an action: it rests until the card is hovered or focused (frame/quiet.css). */}
-        <span data-rest="hover" title="Glass shows where your computer supports it. Flat is the same widget with Reduce transparency.">
-          <Segmented<PreviewLook> label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
-        </span>
-      </div>
       <div class="wg-foot">
         {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}</div>}
         <div class="wg-actions">
           <AddTo title={w.title} places={offered} busy={busy} quiet={quiet} onPick={(t) => onAdd(w, t, size)} />
-          {inSidebar && !sidebarFull.value && canChoose({ app: w.appId, widget: w.widget }) && (
-            <Button size="sm" kind="ghost" onClick={() => { choiceAsk.value = { kind: "another", app: w.appId, widget: w.widget, size: size === "s" ? "s" : "m" }; }}>Add another…</Button>)}
-          {inSidebar && <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(inSidebar.id)}>Remove from sidebar</Button>}
-          {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
+          <span style={{ flex: 1 }} />
+          <MoreOf title={w.title}>
+            {(close) => (
+              <>
+                {inSidebar && !sidebarFull.value && canChoose({ app: w.appId, widget: w.widget }) && (
+                  <MenuItem icon="plus" onClick={() => { close(); choiceAsk.value = { kind: "another", app: w.appId, widget: w.widget, size: size === "s" ? "s" : "m" }; }}>Add another…</MenuItem>)}
+                {inSidebar && <MenuItem icon="trash" onClick={() => { close(); removeFromSidebar(inSidebar.id); }}>Remove from sidebar</MenuItem>}
+                {inTopbar && <MenuItem icon="trash" onClick={() => { close(); removeFromTopbar(inTopbar.id); }}>Remove from top bar</MenuItem>}
+                {(inSidebar || inTopbar) && <MenuSep />}
+                {sizes.length > 1 && sizes.map((s) => <MenuItem key={s} icon={SIZE_ICON[s]} check={size === s} onClick={() => { close(); setSize(s); }}>{WG_SIZE_LABEL[s]}</MenuItem>)}
+                {sizes.length > 1 && <MenuSep />}
+                <MenuItem icon="eye" check={look === "flat"} onClick={() => { close(); setLook(look === "flat" ? "glass" : "flat"); }}>Preview without glass</MenuItem>
+              </>
+            )}
+          </MoreOf>
         </div>
       </div>
     </article>
+  );
+}
+
+const SIZE_ICON: Record<WidgetSize, string> = { s: "lay1", m: "lay2", l: "grid", xl: "lay3" };
+
+/** What else a card can do: its size, how it looks, and taking it out of a place it is in. The card itself keeps one button, Add. */
+function MoreOf({ title, children }: { title: string; children: (close: () => void) => ComponentChildren }) {
+  const [at, setAt] = useState<{ x: number; y: number }>();
+  const close = () => setAt(undefined);
+  return (
+    <>
+      <IconButton icon="more" size={14} label={`More for ${title}`} haspopup="menu" expanded={!!at}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, r.right - 220), y: r.bottom + 4 }); }} />
+      {at && <Popover x={at.x} y={at.y} width={220} label={`${title}, more`} onClose={close}>{children(close)}</Popover>}
+    </>
   );
 }
 
