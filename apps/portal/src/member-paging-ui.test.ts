@@ -570,8 +570,8 @@ it("keeps every Members control and fact reachable after the simpler layout", as
   await vi.waitFor(() => expect(views()).toEqual(["Members", "Invited"]));
   await findText("alpha-first@example.test");
   // The table has four columns; the date that had its own column now rides on the person's second line.
-  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Person", "Role", "Status", ""]);
+  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Person", "Role", "Status", "Actions"]);
   await act(() => need([...root.querySelectorAll("button")].find((b) => (b.textContent ?? "").startsWith("Invited")), "Invited tab").click());
   await findText("guest@example.test");
-  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Email", "Role", "Status", "Dates", ""]);
+  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Email", "Role", "Status", "Dates", "Actions"]);
 });

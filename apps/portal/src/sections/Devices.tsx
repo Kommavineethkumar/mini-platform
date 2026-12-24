@@ -84,15 +84,15 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
           {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: visible.data ? `Waiting · ${waiting.length}` : "Waiting" }, { value: "revoked", label: "Revoked" }]} />}
           <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."} />}>
             {() => (
-              <Table rows={rows} columns={[
+              <Table label="Devices" rows={rows} columns={[
                 { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },
                 { key: "o", title: "Owner", render: owner },
                 { key: "os", title: "OS", render: (d) => d.os },
                 { key: "v", title: "Mini", width: 80, render: (d) => <span class="mono">{d.miniVersion}</span> },
                 { key: "s", title: "Status", width: 120, render: (d) => <StatusPill status={d.status} /> },
                 { key: "seen", title: "Seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
-                ...(seesAudit ? [{ key: "audit", title: "", width: 100, align: "right" as const, render: auditLink }] : []),
-                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : d.status === "revoked" ? <span class="muted">Ask them to sign in again in Mini.</span> : null }] : []),
+                ...(seesAudit ? [{ key: "audit", title: <span class="sr-only">Audit log</span>, width: 100, align: "right" as const, render: auditLink }] : []),
+                ...(manage ? [{ key: "a", title: <span class="sr-only">Actions</span>, width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : d.status === "revoked" ? <span class="muted">Ask them to sign in again in Mini.</span> : null }] : []),
               ]} />
             )}
           </Async>

@@ -30,21 +30,21 @@ export function Offboarding() {
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Scheduled</div>
               {scheduled.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Nobody is being offboarded.</div> : (
-                <Table rows={scheduled} columns={[
+                <Table label="Scheduled offboarding" rows={scheduled} columns={[
                   { key: "who", title: "Person", render: (m) => <Who name={m.name} sub={m.email} /> },
                   { key: "at", title: "Access ends", width: 160, render: (m) => m.offboardAt ? fmtTime(m.offboardAt) : <span class="muted">Not set</span> },
                   { key: "to", title: "Work moves to", render: (m) => m.transferTo ? s.nameOf(m.transferTo) : <span class="muted">Not set</span> },
-                  { key: "st", title: "", width: 110, render: () => <Pill kind="warn" dot>Scheduled</Pill> },
+                  { key: "st", title: <span class="sr-only">Status</span>, width: 110, render: () => <Pill kind="warn" dot>Scheduled</Pill> },
                 ]} />
               )}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Members</div>
               {eligible.length === 0 ? <EmptyState icon="users" title="No one else to offboard" sub="You are the only active member." /> : (
-                <Table rows={eligible} columns={[
+                <Table label="Members who can be offboarded" rows={eligible} columns={[
                   { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
                   { key: "role", title: "Role", width: 130, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
-                  { key: "act", title: "", width: 120, align: "right", render: (m) => manage ? <Button size="sm" onClick={() => setTarget(m)}>Offboard…</Button> : null },
+                  { key: "act", title: <span class="sr-only">Actions</span>, width: 120, align: "right", render: (m) => manage ? <Button size="sm" onClick={() => setTarget(m)}>Offboard…</Button> : null },
                 ]} />
               )}
             </div>

@@ -434,7 +434,7 @@ function Skills() {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div class="portal-toolbar">
         <Segmented<ScopeKind> label="Skills for" value={kind} onChange={changeKind} items={SCOPE_ITEMS} />
-        {kind !== "org" && targets.length > 0 && <Select label="" width={220} value={scopeId} options={targets} onChange={setScopeId} />}
+        {kind !== "org" && targets.length > 0 && <Select ariaLabel={kind === "workspace" ? "Workspace" : "Project"} width={220} value={scopeId} options={targets} onChange={setScopeId} />}
         {(list.length > 6 || q !== "") && <SearchBox value={q} onInput={setQ} placeholder="Search skills" />}
         <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>{list.length ? <span class="num">{list.length} of {SKILL_MAX_PER_ORG} skills</span> : null}</span>
         {publisher && !missing && <Button kind="primary" icon="plus" disabled={list.length >= SKILL_MAX_PER_ORG} onClick={() => setEditing({})}>New skill</Button>}

@@ -95,10 +95,10 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
     <Page>
       <PageHead title="Activity" sub="Every admin, member, agent and system action in this organisation. No secret values are ever logged." />
       <div class="portal-toolbar" role="search" aria-label="Filter activity">
-        <Select label="" width={190} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
+        <Select ariaLabel="Who acted" width={190} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
         <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action, for example member or policy" />
         <SearchBox value={target} onInput={changeFilter(setTarget)} placeholder="Target, for example an email or app id" />
-        <Select label="" width={160} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
+        <Select ariaLabel="Period" width={160} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
         <Button icon="refresh" onClick={() => res.reload()}>Refresh</Button>
         <Button icon="download" disabled={!current || !rows.length || exporting} onClick={exportCsv} title={`Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button>
       </div>
@@ -112,7 +112,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
         {() => rows.length === 0 ? <EmptyState icon="filter" title="No events about that target" sub={`None of the ${res.data?.length ?? 0} events loaded mention “${dTarget}”.`} action={<Button onClick={() => changeFilter(setTarget)("")}>Clear target filter</Button>} /> : (
           <div class="portal-table portal-audit">
           <div class="muted" aria-live="polite" style={{ fontSize: textPx(11.5), marginBottom: "var(--sp-15)" }}><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
-          <Table rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
+          <Table label="Audit events" rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
             { key: "t", title: "Time", width: 130, render: (r) => <span class="num muted">{fmtTime(r.at)}</span> },
             { key: "a", title: "Actor", width: 200, render: (r) => r.actorKind === "user" && r.actorUserId ? <Who name={r.actor?.name ?? s.nameOf(r.actorUserId)} size={22} /> : <Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{r.actorKind === "agent" ? "Agent" : "System"}</Pill> },
             { key: "d", title: "Did", render: (r) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{r.action}</span> },

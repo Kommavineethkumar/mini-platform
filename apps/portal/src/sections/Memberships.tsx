@@ -76,7 +76,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
                 { key: "role", title: "Role", width: 150, render: (m) => editable
                   ? <Select label="" ariaLabel={`${m.name}'s role`} value={m.role} options={ROLE_OPTIONS(roles)} disabled={busy} onChange={(r) => void setRole(m, r)} />
                   : <span style={{ textTransform: "capitalize" }}>{m.role}</span> },
-                ...(editable ? [{ key: "rm", title: "", width: 40, align: "right" as const, render: (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} /> }] : []),
+                ...(editable ? [{ key: "rm", title: <span class="sr-only">Remove</span>, width: 40, align: "right" as const, render: (m: ScopeMember) => <IconButton icon="trash" label={`Remove ${m.name}`} disabled={busy} onClick={() => void remove(m)} /> }] : []),
               ]} />
             )}
             {members.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No members yet.</div>}

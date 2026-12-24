@@ -84,14 +84,14 @@ function ScopedMyRequests() {
             {chips && <ChipGroup label="Status">
               {SUBMISSION_FILTERS.map((f) => <Chip key={f.value} pressed={filter === f.value} onClick={() => setFilter(f.value)}>{f.label} {counts[f.value]}</Chip>)}
             </ChipGroup>}
-            <Table rows={rows} empty={<EmptyState icon="upload" title="Nothing here" sub="No submission has this status." />} columns={[
+            <Table label="My submissions" rows={rows} empty={<EmptyState icon="upload" title="Nothing here" sub="No submission has this status." />} columns={[
               { key: "app", title: "App", render: (l) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b> },
               { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
               { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
               { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
               { key: "note", title: "Note from reviewer", render: (l) => <span class="muted">{l.note ?? ""}</span> },
               { key: "at", title: "Sent", width: 100, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
-              { key: "act", title: "", width: 90, align: "right", render: (l) => l.status === "pending" ? <SubmissionWithdraw
+              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: (l) => l.status === "pending" ? <SubmissionWithdraw
                 key={JSON.stringify([l.id, l.version, l.scopeKind, l.scopeId, l.name])} account={s.account} id={l.id}
                 name={l.name ?? nameOf(l.packageId)} onChanged={subs.reload} /> : null },
             ]} />
@@ -102,7 +102,7 @@ function ScopedMyRequests() {
       ) : (
         <Async res={agent} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="agent" title="No agent requests" sub="When your agent needs an admin's approval, the request is routed there and shows up here." />}>
           {(rows) => (
-            <Table rows={rows} columns={[
+            <Table label="Agent requests" rows={rows} columns={[
               { key: "what", title: "Request", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.summary}</b> },
               { key: "risk", title: "Risk", width: 90, render: (r) => <RiskPill risk={r.risk} /> },
               { key: "status", title: "Status", width: 120, render: (r) => r.status === "pending" ? <Pill kind="warn" dot>Waiting</Pill> : <StatusPill status={r.status} /> },

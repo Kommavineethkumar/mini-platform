@@ -281,7 +281,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
         {rows.list.length === 0 && !rows.none && u.byWorkspace.length === 0 ? (
           <EmptyState icon="chart" title="No usage yet" sub="Spend appears here as members' agents use AI models." />
         ) : (
-          <Table rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
+          <Table label="Usage by workspace" rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
             { key: "n", title: "Workspace", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
             { key: "s", title: "AI spend", width: 128, align: "right", render: (r) => <span class="num">{formatUsd(r.w?.spentMicros ?? 0)}</span> },
             { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (r) => <span class="num muted">{formatTokens(r.w?.inputTokens ?? 0)} / {formatTokens(r.w?.outputTokens ?? 0)}</span> },

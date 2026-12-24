@@ -64,7 +64,7 @@ function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: L
   const s = useSession();
   const nameOf = usePackageNames(rows.filter((r) => !r.name).map((r) => r.packageId));
   return (
-    <Table rows={rows} onRowClick={onOpen} columns={[
+    <Table label="Catalog listings" rows={rows} onRowClick={onOpen} columns={[
       { key: "app", title: "Package", render: (l) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Tile icon="box" size={26} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b></span> },
       { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
       ...(bundle && Object.keys(bundle.origins).length > 0 ? [{ key: "origin", title: "Origin", render: (l: Listing) => <span class="muted">{originLine(bundle, l.packageId, l.version) ?? "Published here"}</span> }] : []),
@@ -72,7 +72,7 @@ function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: L
       { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
       { key: "av", title: "Members", width: 110, render: (l) => <StatusPill status={l.availability} /> },
       { key: "by", title: "Requested by", width: 150, render: (l) => l.requestedByName ?? s.nameOf(l.requestedBy) },
-      { key: "at", title: "", width: 90, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
+      { key: "at", title: <span class="sr-only">Requested</span>, width: 90, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
     ]} />
   );
 }
@@ -709,7 +709,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           : <Note>This is not the same reviewed template. Reopen this target to edit the current template.</Note>}
       </Section>}
       {items.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
-        <Table rows={items} columns={[
+        <Table label="Apps in this template" rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <Tile icon="box" size={24} />
             <span>
@@ -718,7 +718,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
             </span>
           </span> },
           { key: "req", title: "Template setting", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
-          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
+          { key: "rm", title: <span class="sr-only">Remove</span>, width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} />
       )}
       {target !== "org" && existing?.scopeKind === "workspace" && bare(existing.scopeId) === target &&

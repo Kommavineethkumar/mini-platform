@@ -124,8 +124,8 @@ function ScopedProjects({ session: s }: { session: Session }) {
       <Fold id="projects-filters" title="Filters" sub="Show, workspace and order" autoOpen={scope !== "all" || !!ws || sort !== "attention"}>
         <div class="portal-toolbar">
           <Segmented<RowScope> label="Show" items={SCOPES} value={scope} onChange={setScope} />
-          {s.org.workspaces.length > 1 && <Select label="" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
-          {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={setSort} />}
+          {s.org.workspaces.length > 1 && <Select ariaLabel="Workspace" width={180} value={ws} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />}
+          {view === "cards" && <Select<RowSort> ariaLabel="Sort projects" width={190} value={sort} options={SORTS} onChange={setSort} />}
         </div>
       </Fold>
       {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
