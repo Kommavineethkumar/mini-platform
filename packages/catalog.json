@@ -71138,14 +71138,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.26.0",
-    "sha256": "15e1b23d3ffe2b965d677077b8956b711020fe2a832da0162aa7896d65cd7b0f",
-    "size": 672448,
+    "version": "1.27.0",
+    "sha256": "fbdb21f5e0d8879d45ac1239fc49a6b6512002833c1a2a4d57fbd5a805e7ea7b",
+    "size": 674129,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.26.0",
+      "version": "1.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -73131,7 +73131,7 @@
           "key": "labsEverywhere",
           "type": "boolean",
           "title": "Labs: My tasks everywhere",
-          "description": "My tasks in the sidebar can show your open tasks from every workspace you have in one list: what is assigned to you in each organisation, on every account, and what is open on your personal boards. Here shows this workspace and Everywhere shows them all, by day, each with a dot and the name of its workspace. Press a workspace's name to see only its tasks, once three or more have some. A task in another workspace opens there, and this window moves to that workspace. An organisation that cannot be read says so and holds up nothing else. An organisation's tasks are never stored. For personal boards, Board keeps a short list of the open tasks (title, column, date) on this device where only Board can read it, up to 200 for each board; a board joins once you have opened it with this on, and with this off the lists are removed when a personal board next opens. While Mini is locked or you are presenting, only the workspace you are in shows. Off by default; also in Settings › Labs.",
+          "description": "My tasks in the sidebar can show your open tasks from every workspace you have in one list: what is assigned to you in each organisation, on every account, and what is open on your personal boards. Here shows this workspace and Everywhere shows them all, by day, each with a dot and the name of its workspace. Press a workspace's name to see only its tasks, once three or more have some. A task in another workspace opens beside this one, and this window stays where it is. An organisation that cannot be read says so and holds up nothing else. An organisation's tasks are never stored. For personal boards, Board keeps a short list of the open tasks (title, column, date) on this device where only Board can read it, up to 200 for each board; a board joins once you have opened it with this on, and with this off the lists are removed when a personal board next opens. While Mini is locked or you are presenting, only the workspace you are in shows. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
