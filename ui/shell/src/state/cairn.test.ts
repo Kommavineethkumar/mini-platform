@@ -45,7 +45,7 @@ describe("drafting", () => {
     expect(b.why).toBe("kept-already");
   });
 
-  it("keeps at once with Keep my stones on", () => {
+  it("keeps at once with Keep my pane notes on", () => {
     const r = draftStone(emptyCairn(), web(), "closed", NOW, { keepAll: true, rand });
     expect(r.stone).toMatchObject({ state: "kept", keptAt: NOW, how: "closed" });
   });

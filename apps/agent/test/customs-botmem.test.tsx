@@ -216,7 +216,7 @@ describe("the chip for a bot's memory", () => {
     document.body.appendChild(root);
     await act(async () => { render(<StepRow step={stop} c={c} />, root); });
     expect(root.textContent).toContain("1 key of the bot's memory written in Client Atlas stays there. The agent did not see it.");
-    expect(root.querySelector(`[aria-label="Customs: the bot's memory kept in another room"]`)).not.toBeNull();
+    expect(root.querySelector(`[aria-label="The bot's memory kept in another room"]`)).not.toBeNull();
     const labels = [...root.querySelectorAll("button")].map((b) => b.textContent);
     expect(labels).toContain("Ask in Client Atlas instead");
     expect(labels.some((l) => l?.startsWith("Bring"))).toBe(false);

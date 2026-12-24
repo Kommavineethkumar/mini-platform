@@ -7,6 +7,7 @@ import { watchGravity } from "./placeLight";
 import "./styles.css";
 import "./labs/labs.css";
 import "./shelf/shelf.css";
+import "./aloud/aloud.css";
 
 // Gravity (labs): the shell's word on the switch, for lighting what a pinned PDF's place pointed at on going back (placeLight.ts).
 watchGravity(mini);

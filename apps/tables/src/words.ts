@@ -52,7 +52,7 @@ export function saveFailure(name: string, r: Extract<Written, { ok: false }>, ch
 }
 
 /** Why a copy could not be written, under its name box. */
-export function copyFailure(name: string, r: Extract<Written, { ok: false }>): string {
+export function copyFailure(name: string, r: Extract<Written, { ok: false }>, what = "copy"): string {
   switch (r.why) {
     case "exists": return `There is already a file called ${name} there. Choose another name.`;
     case "notAllowed": case "taken": return "Tables may not add files to this workspace. You can allow it on Tables' page in the Library.";
@@ -60,7 +60,7 @@ export function copyFailure(name: string, r: Extract<Written, { ok: false }>): s
     case "readOnly": return "This computer did not let Mini write in that folder.";
     case "full": return "The disk is full. Make some room, then try again.";
     case "host": return "Tables could not reach Mini. Try again in a moment.";
-    default: return isNoFolder(r.error) ? "This workspace has no folder yet. Set one in Settings › Workspaces." : `The copy could not be saved. ${r.error instanceof Error ? r.error.message : ""}`.trim();
+    default: return isNoFolder(r.error) ? "This workspace has no folder yet. Set one in Settings › Workspaces." : `The ${what} could not be saved. ${r.error instanceof Error ? r.error.message : ""}`.trim();
   }
 }
 
