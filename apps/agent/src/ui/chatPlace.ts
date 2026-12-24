@@ -251,6 +251,8 @@ export interface ThreadPlaceInput {
   itemIds: readonly string[] | undefined;
   /** The first item the thread mounts (a long chat mounts only its latest turns). */
   start: number;
+  /** Whether item `index` is mounted, when some after `start` may not be. */
+  mounted?: (index: number) => boolean;
   /** The thread is the page shown. */
   active: boolean;
   scroller: () => HTMLElement | null;
@@ -309,7 +311,7 @@ export function useThreadPlace(o: ThreadPlaceInput): string | null {
       return undefined;
     }
     const at = l.itemIds.indexOf(p.spot.item);
-    if (at < l.start) { l.mountFrom(at); return retry(); }
+    if (l.mounted ? !l.mounted(at) : at < l.start) { l.mountFrom(at); return retry(); }
     const row = rowsOf(el).find((r) => r.dataset.item === p.spot.item);
     if (!row) return retry();
     scrollTo(el, scrollTopFor(p.spot, rowBox(el, row)));

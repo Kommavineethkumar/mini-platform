@@ -59,6 +59,13 @@ function item(r: ChoreRow): LauncherItem {
   };
 }
 
+/** For the launcher's search: Return opens the chore, since a name typed in passing should mark nothing done. */
+export function findScreen(rows: readonly ChoreRow[], today: string, team?: TeamCopy | null): LauncherAnswer {
+  const shared = team ? teamSection(team, today) : null;
+  const items = [...rows].sort(compareRows).slice(0, SCREEN_ROWS - (shared?.items.length ?? 0)).map(item).map((i) => ({ ...i, actions: [...(i.actions ?? [])].sort((a, b) => Number(b.do === "open") - Number(a.do === "open")) }));
+  return { screen: "list", placeholder: "Find a chore", sections: [...(items.length ? [{ title: "Your chores", items }] : []), ...(shared?.items.length ? [shared] : [])], empty: { title: "No chores yet", text: "Add one with “Add a chore”, or open Chores and pick from its ideas." } };
+}
+
 export function doneScreen(rows: readonly ChoreRow[], today: string, team?: TeamCopy | null): LauncherAnswer {
   const shared = team ? teamSection(team, today) : null;
   const shown = rows.filter((r) => r.status !== "paused").sort(compareRows).slice(0, SCREEN_ROWS - (shared?.items.length ?? 0));
