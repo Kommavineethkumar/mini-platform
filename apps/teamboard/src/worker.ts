@@ -24,7 +24,7 @@ import { changePrivate, privateKey, readPrivate } from "./privateWork";
 import type { LauncherAnswer } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
-import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, validState } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, savedBoard } from "./personal";
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
@@ -37,7 +37,7 @@ import { dayStamp, fileTitle } from "@mini/bring/text";
 export type Actions = {
   "teamboard.tasks.list.v1": {
     input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
-    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true }; tasks: SlimTask[] };
+    output: { board: { workspace: string | null; project: string | null; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true; finishOnBoard?: true }; tasks: SlimTask[] };
   };
   "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
@@ -166,6 +166,8 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
       if (typeof r?.swapped !== "boolean") throw Object.assign(new Error("This host cannot swap storage atomically."), { code: "unsupported" });
       return r.swapped;
     },
+    swapMany: async (key, expected, entries, deleteKeys) =>
+      (await ctx.cap<{ swapped?: unknown }>("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(expected) }, entries, deleteKeys }))?.swapped === true,
   };
 }
 
@@ -396,8 +398,10 @@ export default defineWorker<Actions>({
       .slice(0, limit)
       .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...blockedFacts(t, done) }));
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
+    // The Portal lets only a person finish a task (`via_cannot_finish`): an app or agent that asks is told, so it offers no "done".
+    const finishOnBoard = data.can.write && !!data.board.workspace && !!viaOf(ctx.actor);
     return { board: { workspace: data.board.workspace?.name ?? null, project: data.board.project?.name ?? null, columns: data.board.columns,
-      ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }) }, tasks };
+      ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }), ...(finishOnBoard ? { finishOnBoard } : {}) }, tasks };
   },
 
   /** One task in full, for a recipe run on it. Only a task of the board that is open here, as the list shows it. */
@@ -552,8 +556,8 @@ export default defineWorker<Actions>({
 
   /** What importing a file would do. Only reads: it never makes the first personal board. */
   async "teamboard.import.preview.v1"(input, ctx) {
-    const { store, ws } = importBoard(ctx), saved = await store.get<unknown>(personalKey(ws));
-    return previewImport(validState(saved) ? saved : { v: 1, seq: 0, createdAt: 0, tasks: [], comments: [] }, ws, input);
+    const { store, ws } = importBoard(ctx);
+    return previewImport((await savedBoard(store, ws)) ?? { v: 1, seq: 0, createdAt: 0, tasks: [], comments: [] }, ws, input);
   },
 
   async "teamboard.import.v1"(input, ctx) {

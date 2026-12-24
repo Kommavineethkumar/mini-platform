@@ -4,7 +4,7 @@ import { findSpans, MAX_FOUND } from "./match";
 
 /** Words run on across these. Anything else (a table cell, a paragraph, a name in a tree) ends what can match. */
 const INLINE = new Set(["A", "ABBR", "B", "CODE", "DEL", "EM", "I", "INS", "KBD", "MARK", "S", "STRONG", "SUB", "SUP", "U"]);
-const SKIP = '[aria-hidden="true"], .sr-only, .outline, textarea, input, button, script, style';
+const SKIP = '[aria-hidden="true"], .preview-meta, .kd-note, .kd-foot, .sr-only, .outline, textarea, input, button, script, style';
 
 const holder = (node: Node): Element | null => {
   let el = node.parentElement;

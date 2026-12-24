@@ -5,7 +5,7 @@
 
    The properties a look may set:
      --look-bg, --look-bg-size   the stage behind the board (layers, then their sizes)
-     --c-card-c, --c-card-r, --c-card-sh, --c-chip-r   the lanes (Creative's own hooks, styles.css)
+     --look-lane-c, --look-lane-r, --look-lane-sh   the lanes and the other panels beside them
      --look-lane-edge, --look-lane-width   the lanes' edge
      --look-card, --look-card-edge, --look-card-width, --look-card-r, --look-card-sh, --look-card-hover   the cards
      --look-head, --look-head-weight, --look-text   the faces of headings and of card text
@@ -23,9 +23,9 @@
       radial-gradient(circle, color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1.6px),
       var(--ground);
     --look-bg-size: auto, auto, 22px 22px, auto;
-    --c-card-c: color-mix(in srgb, var(--raised) 86%, transparent);
-    --c-card-r: var(--r-2xl);
-    --c-card-sh: 0 0 0 1px color-mix(in srgb, var(--k, var(--peer-6)) 22%, transparent), 0 18px 48px -22px color-mix(in srgb, var(--k, var(--peer-6)) 70%, transparent);
+    --look-lane-c: color-mix(in srgb, var(--raised) 86%, transparent);
+    --look-lane-r: var(--r-2xl);
+    --look-lane-sh: 0 0 0 1px color-mix(in srgb, var(--k, var(--peer-6)) 22%, transparent), 0 18px 48px -22px color-mix(in srgb, var(--k, var(--peer-6)) 70%, transparent);
     --look-lane-edge: color-mix(in srgb, var(--k, var(--peer-6)) 26%, var(--hair));
     --look-card: color-mix(in srgb, var(--ground) 55%, var(--raised));
     --look-card-r: var(--r-lg);
@@ -39,10 +39,9 @@
       repeating-linear-gradient(to bottom, transparent 0 27px, color-mix(in srgb, var(--hair) 80%, transparent) 27px 28px),
       color-mix(in srgb, var(--warn-wash) 35%, var(--ground));
     --look-bg-size: auto, auto;
-    --c-card-c: var(--ground);
-    --c-card-r: 0;
-    --c-chip-r: 0;
-    --c-card-sh: none;
+    --look-lane-c: var(--ground);
+    --look-lane-r: 0;
+    --look-lane-sh: none;
     --look-lane-edge: color-mix(in srgb, var(--ink) 22%, var(--hair));
     --look-card: var(--ground);
     --look-card-edge: color-mix(in srgb, var(--ink) 28%, var(--hair));
@@ -62,10 +61,9 @@
       radial-gradient(circle, color-mix(in srgb, var(--ink) 14%, transparent) 1.5px, transparent 2px),
       color-mix(in srgb, var(--warn-wash) 75%, var(--ground));
     --look-bg-size: auto, auto, 18px 18px, auto;
-    --c-card-c: var(--ground);
-    --c-card-r: var(--r-3xl);
-    --c-chip-r: var(--r-pill);
-    --c-card-sh: 4px 4px 0 var(--ink);
+    --look-lane-c: var(--ground);
+    --look-lane-r: var(--r-3xl);
+    --look-lane-sh: 4px 4px 0 var(--ink);
     --look-lane-edge: var(--ink);
     --look-lane-width: 2px;
     --look-card-edge: var(--ink);
@@ -87,10 +85,9 @@
       radial-gradient(55% 60% at 50% 104%, color-mix(in srgb, var(--peer-5) 22%, transparent), transparent 72%),
       var(--ground);
     --look-bg-size: auto, auto, auto, auto;
-    --c-card-c: color-mix(in srgb, var(--raised) 68%, transparent);
-    --c-card-r: 24px;
-    --c-chip-r: var(--r-pill);
-    --c-card-sh: 0 1px 0 var(--highlight) inset, 0 16px 40px -18px color-mix(in srgb, var(--peer-1) 45%, transparent);
+    --look-lane-c: color-mix(in srgb, var(--raised) 68%, transparent);
+    --look-lane-r: 24px;
+    --look-lane-sh: 0 1px 0 var(--highlight) inset, 0 16px 40px -18px color-mix(in srgb, var(--peer-1) 45%, transparent);
     --look-lane-edge: color-mix(in srgb, var(--ink) 8%, transparent);
     --look-card: color-mix(in srgb, var(--ground) 82%, transparent);
     --look-card-edge: color-mix(in srgb, var(--ink) 7%, transparent);
@@ -109,9 +106,9 @@
       radial-gradient(60% 40% at 20% 100%, color-mix(in srgb, var(--peer-2) 18%, transparent), transparent 70%),
       var(--ground);
     --look-bg-size: auto, auto, auto;
-    --c-card-c: linear-gradient(var(--raised), var(--raised)) padding-box, var(--look-glow) border-box;
-    --c-card-r: var(--r-2xl);
-    --c-card-sh: 0 18px 50px -26px color-mix(in srgb, var(--peer-5) 70%, transparent);
+    --look-lane-c: linear-gradient(var(--raised), var(--raised)) padding-box, var(--look-glow) border-box;
+    --look-lane-r: var(--r-2xl);
+    --look-lane-sh: 0 18px 50px -26px color-mix(in srgb, var(--peer-5) 70%, transparent);
     --look-lane-edge: transparent;
     --look-lane-width: 1.5px;
     --look-card: var(--ground);
@@ -129,12 +126,15 @@
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .bar { border-bottom-color: var(--look-lane-edge, var(--hair)); }
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look] h1,
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .lane h2 { font-family: var(--look-head, var(--font-display)); font-weight: var(--look-head-weight, var(--fw-semibold)); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look]:where(:not([data-session-look="plain"])) :is(.lane, .lane-skel, .people, .recap) { border-radius: var(--look-lane-r); box-shadow: var(--look-lane-sh); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look]:where(:not([data-session-look="plain"])) :is(.lane:where(:not(.can-drop, .drop-over)), .lane-skel, .people, .recap) { background: var(--look-lane-c); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look]:where(:not([data-session-look="plain"])) :is(.stage, .lane-well, .lane-starters, .lane-starters-fold) { border-radius: var(--look-lane-r); }
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .lane { border-color: var(--look-lane-edge, var(--hair)); border-width: var(--look-lane-width, 1px); }
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card-text { font-family: var(--look-text, inherit); }
   /* A card at rest takes the look; a card that is lit, landed, held or picked keeps what those states say. */
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card:where(:not([data-heat]), [data-heat="0"]):where(:not(.dragging)) { background: var(--look-card, var(--ground)); }
-  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card:where(:not(.on, .arrived, .landed, .dragging, [data-heat]:not([data-heat="0"]))) { border-color: var(--look-card-edge, var(--hair)); box-shadow: var(--look-card-sh, var(--c-card-sh, none)); }
-  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card { border-width: var(--look-card-width, 1px); border-radius: var(--look-card-r, var(--c-card-r, var(--r-sm))); rotate: var(--look-tilt, none); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card:where(:not(.on, .arrived, .landed, .dragging, [data-heat]:not([data-heat="0"]))) { border-color: var(--look-card-edge, var(--hair)); box-shadow: var(--look-card-sh, var(--look-lane-sh, none)); }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card { border-width: var(--look-card-width, 1px); border-radius: var(--look-card-r, var(--r-sm)); rotate: var(--look-tilt, none); }
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card.dragging { rotate: none; }
   @media (hover: hover) {
     :root:not([data-contrast="more"]) .creative-app.session[data-session-look] .card:where(:not(.on, .dragging, [data-heat]:not([data-heat="0"]))):hover { box-shadow: var(--look-card-hover, var(--hover-shadow)); }
@@ -148,6 +148,7 @@
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look="paper"] .lane:where(:not(.can-drop, .drop-over)) { background: transparent; }
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look="paper"] .lane > h2 { font-variant-caps: all-small-caps; letter-spacing: .06em; border-bottom: 1px solid var(--look-lane-edge); padding-bottom: var(--sp-1); }
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look="paper"] .lane > h2::before { border-radius: 0; }
+  :root:not([data-contrast="more"]) .creative-app.session[data-session-look="paper"] :is(.count, .kind-chip, .join, .starter, .top-mark, .landed-mark, .new-mark, .vote, .label-chip) { border-radius: 0; }
 
   /* Sticker board: four tints and four small turns, so neighbouring cards never look alike. */
   :root:not([data-contrast="more"]) .creative-app.session[data-session-look="stickers"] .lane > ul > li.card:nth-child(4n + 1) { --look-tint: var(--peer-4); --look-tilt: -0.9deg; }
@@ -278,8 +279,8 @@
 }
 .look-mini-lane {
   display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-1);
-  border: var(--look-lane-width, 1px) solid var(--look-lane-edge, var(--hair)); border-radius: calc(var(--c-card-r, var(--r-md)) / 2);
-  background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none);
+  border: var(--look-lane-width, 1px) solid var(--look-lane-edge, var(--hair)); border-radius: calc(var(--look-lane-r, var(--r-md)) / 2);
+  background: var(--look-lane-c, var(--raised)); box-shadow: var(--look-lane-sh, none);
 }
 .look-mini-head { width: 60%; height: 4px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink) 55%, transparent); }
 .look-mini-card {
