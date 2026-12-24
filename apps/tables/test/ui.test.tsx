@@ -235,19 +235,19 @@ describe("rows in the sidebar", () => {
 });
 
 describe("Save a copy, with the keyboard", () => {
-  const dialogs = () => all('[role="dialog"]').length, escape = () => key("Escape", { ctrlKey: false }), name = () => document.querySelector<HTMLInputElement>('[role="dialog"] input');
+  const dialogs = () => all('[role="dialog"]').length, leaveByKey = () => key("Escape", { ctrlKey: false }), name = () => document.querySelector<HTMLInputElement>('[role="dialog"] input');
   it("closes at once on Escape while the name was left alone, and asks before a typed one is lost", async () => {
     await mount();
     await open("money/a.csv");
     const start = async () => { await press("More"); await press("Save a copy…"); };
     await start();
     name()?.focus();
-    await escape();
+    await leaveByKey();
     expect(dialogs()).toBe(0);
     await start();
     await fill(name(), "for the bank");
     name()?.focus();
-    await escape();
+    await leaveByKey();
     expect([dialogs(), document.body.textContent?.includes("Leave without saving?")]).toEqual([2, true]);
     await press("Keep editing");
     expect([dialogs(), name()?.value]).toEqual([1, "for the bank"]);

@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 // Escape in the picker of "Connected" closes it at once, as it does any small popover. What was typed there comes back with it.
-import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../src/ui/TogetherSection", () => ({ TogetherSection: () => null }));
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./uiHarness")).mini }));

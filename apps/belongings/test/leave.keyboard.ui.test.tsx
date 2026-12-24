@@ -24,7 +24,7 @@ const set = async (label: string, value: string | true) => {
   await act(async () => { el.focus(); if (value === true) { el.click(); return; } el.value = value; for (const name of ["input", "change"]) el.dispatchEvent(new Event(name, { bubbles: true })); });
   await settle();
 };
-const escape = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+const leaveByKey = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
 const asks = () => (document.body.textContent ?? "").includes("Leave without saving?");
 const press = async (name: string) => { await act(async () => { [...document.querySelectorAll("button")].find((b) => b.textContent === name)?.click(); }); await settle(); };
 
@@ -49,7 +49,7 @@ const FORMS: Form[] = [
 describe.each(FORMS)("%s", (_name, form, label, value) => {
   it("closes at once on Escape while nothing was changed", async () => {
     await show(form());
-    await escape();
+    await leaveByKey();
     expect([closed.mock.calls.length, asks()]).toEqual([1, false]);
   });
 
@@ -58,7 +58,7 @@ describe.each(FORMS)("%s", (_name, form, label, value) => {
     await set(label, value);
     const now = held(boxOf(label));
     boxOf(label).focus();
-    await escape();
+    await leaveByKey();
     expect([closed.mock.calls.length, asks()]).toEqual([0, true]);
     await press("Keep editing");
     expect([closed.mock.calls.length, asks(), held(boxOf(label))]).toEqual([0, false, now]);
