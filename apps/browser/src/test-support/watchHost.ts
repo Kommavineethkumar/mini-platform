@@ -22,6 +22,7 @@ export function watchHost() {
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
       case "storage.kv/set": kv.set(args.key, structuredClone(args.value)); return {};
+      case "storage.kv/delete": kv.delete(args.key); return {};
       case "storage.kv/compareExchangeMany": {
         if (!Object.entries(args.checks).every(([k, c]) => same(k, c as never))) return { swapped: false };
         for (const [k, v] of Object.entries(args.entries)) kv.set(k, structuredClone(v));
@@ -41,7 +42,8 @@ export function watchHost() {
   };
   const ctx: Ctx = { cap, actor: { kind: "app", appId: "dev.mini.browser" } };
   const mini = {
-    app: { id: "dev.mini.browser" }, context: { workspace: "w" },
+    app: { id: "dev.mini.browser" }, context: { workspace: "w" }, cap,
+    kv: { get: async (key: string) => structuredClone(kv.get(key)), set: async (key: string, value: unknown) => { kv.set(key, structuredClone(value)); }, compareExchange: async (key: string, _was: unknown, next: unknown) => { if (state.fail.has("kv")) return false; kv.set(key, structuredClone(next)); return true; } },
     call: async (action: string, input: Record<string, unknown> = {}) => {
       calls.push({ action, input });
       if (state.fail.has(action)) throw Object.assign(new Error("The host did not answer."), { code: "internal" });

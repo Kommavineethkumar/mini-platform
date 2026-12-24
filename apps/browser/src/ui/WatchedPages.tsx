@@ -2,16 +2,19 @@
 // would do about it are in the row; the rest is in its menu. What needs the person stands first, what is over last. The words are
 // watch/core/list.ts, the presses ../watchPages.ts. docs/design/page-watch.md, "The screens", says where neighbouring parts add to it.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Empty, IconButton, MenuItem, MenuSep, PageHead, useDelayed, type IconName } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, IconButton, MenuItem, MenuSep, PageHead, useDelayed, type IconName } from "@mini/kit";
+import { mini } from "../mini";
 import { hostName } from "../watch/core/page";
 import { GROUPS, endsSoon, groupOf, inOrder, lineOf, sentence, wants, type WatchGroup } from "../watch/core/list";
 import { MINUTE } from "../watch/core/types";
 import type { ShownWatch } from "../watch/worker";
-import { askWatch, checkNow, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openNoticeSettings, pauseAll, pauseWatch, removeWatch, removeWatches, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
+import { askWatch, checkNow, hasLog, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openNoticeSettings, pauseAll, pauseWatch, removeWatch, removeWatches, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
+import { loadWatchOffers, setWatchOffersOn, watchOffersOn } from "../watchOffer";
 import { Found, Popup, SiteTile, anchorBelow } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress } from "./Pages";
+import { WatchLog } from "./WatchLog";
 import "./ReadLater.css";
 import "./Watch.css";
 
@@ -41,7 +44,7 @@ function actOf(w: ShownWatch, now: number): Act {
 export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatch): void; onOpenBackground?(w: ShownWatch): void }) {
   const all = watched.value, status = watchedStatus.value, slow = useDelayed(status === "loading");
   const heading = useRef<HTMLSpanElement>(null), page = useRef<HTMLDivElement>(null);
-  useEffect(() => { void loadWatched(); void loadNoticesOutside(); }, []);
+  useEffect(() => { void loadWatched(); void loadNoticesOutside(); void loadWatchOffers(); }, []);
   // "12 min ago" goes on being true while the page stands open.
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), MINUTE); return () => clearInterval(t); }, []);
@@ -57,6 +60,10 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   const [menu, setMenu] = useState<{ id: string | null; x: number; y: number; opener: HTMLElement } | null>(null);
   const menuRow = menu?.id ? all.find((w) => w.id === menu.id) : undefined;
   const closeMenu = () => { const opener = menu?.opener; setMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+  // Its log, if it keeps one: asked for when its menu opens, and shown over the list with the opener's focus to go back to.
+  const [kept, setKept] = useState(false), [log, setLog] = useState<string | null>(null);
+  const menuId = menu?.id ?? null, logRow = log ? all.find((w) => w.id === log) : undefined;
+  useEffect(() => { setKept(false); if (!menuId) return; let live = true; void hasLog(menuId).then((yes) => { if (live) setKept(yes); }); return () => { live = false; }; }, [menuId]);
   const pick = (run: () => unknown) => () => { closeMenu(); run(); };
 
   // A press can move a row to another group, or take it off: the keyboard goes along with it, else to the row now in its place.
@@ -84,12 +91,13 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   };
 
   const add = <Button kind="primary" size="sm" icon="plus" onClick={() => askWatch({ url: "" })}>Watch a page</Button>;
-  const pageActs = on.length > 1 || paused.length > 1 || over.length > 0;
+  const pageActs = on.length > 1 || paused.length > 1 || over.length > 0, offers = watchOffersOn.value;
+  const offer = async () => { if (!(await setWatchOffersOn(!offers))) mini.ui.toastError("That couldn’t be saved. Try again."); };
   return (
     <div class="int"><div ref={page} class="int-in rl-page wp-page" data-testid="watched-pages">
       <PageHead icon="eye" title={<span ref={heading} tabIndex={-1}>{WATCHED_LABEL}</span>} count={on.length || undefined}
-        right={all.length > 0 ? <span class="wp-head">{add}{pageActs && <IconButton icon="more" label="More for all pages" haspopup="menu" expanded={!!menu && menu.id === null}
-          onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu({ id: null, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />}</span> : undefined} />
+        right={<span class="wp-head">{all.length > 0 && add}<IconButton icon="more" label="More for all pages" haspopup="menu" expanded={!!menu && menu.id === null}
+          onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu({ id: null, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} /></span>} />
       {noticesOutside.value === false && on.length > 0 && <Banner tone="info" action={<Button size="sm" onClick={openNoticeSettings}>Turn on notifications</Button>}>Notifications are off, so Mini tells you only inside its own window.</Banner>}
       {slow && <p role="status">Loading your watched pages…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t load your watched pages.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadWatched(); }}>Try again</Button></div>}
@@ -102,11 +110,14 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
           {on.length > 1 && <MenuItem icon="pause" onClick={pick(() => void pauseAll(on, true))}>{`Pause all ${on.length}`}</MenuItem>}
           {paused.length > 1 && <MenuItem icon="play" onClick={pick(() => void pauseAll(paused, false))}>{`Resume all ${paused.length}`}</MenuItem>}
           {over.length > 0 && <MenuItem icon="trash" onClick={pick(() => void removeWatches(over))}>{over.length === 1 ? "Remove the finished one" : `Remove ${over.length} finished`}</MenuItem>}
+          {pageActs && <MenuSep />}
+          <MenuItem check={offers} sub="When you keep coming back to one" onClick={pick(() => void offer())}>Offer to watch pages</MenuItem>
         </Popup>
       )}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
           <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>Edit…</MenuItem>
+          <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>
           {groupOf(menuRow) !== "over" && <MenuItem icon="refresh" onClick={pick(() => void act(menuRow, () => checkNow(menuRow)))}>Check now</MenuItem>}
           {menuRow.status === "on" && actOf(menuRow, now).label !== "Pause" && <MenuItem icon="pause" onClick={pick(() => void act(menuRow, () => pauseWatch(menuRow, true)))}>Pause</MenuItem>}
           <MenuSep />
@@ -116,6 +127,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
           <MenuItem icon="trash" onClick={pick(() => void act(menuRow, () => removeWatch(menuRow)))}>Remove</MenuItem>
         </Popup>
       )}
+      {logRow && <Dialog title={logRow.title || hostName(logRow.url)} width={440} onClose={() => setLog(null)} footer={<Button onClick={() => setLog(null)}>Done</Button>}><WatchLog first watch={logRow} /></Dialog>}
       <div class="wp-groups">
         {groups.map((g) => {
           const shown = g.id === "over" && !allOver && !words.length ? g.rows.slice(0, OVER_SHOWN) : g.rows;

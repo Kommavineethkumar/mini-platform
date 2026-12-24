@@ -13,6 +13,7 @@ import type { PageNow } from "./watch/core/ask";
 import { everyWords } from "./watch/core/cadence";
 import { hostName, cut, watchUrl } from "./watch/core/page";
 import type { Check, ProblemCode } from "./watch/core/types";
+import { forgetLog, logOf, putLogBack, type LogCtx, type LogView } from "./watch/log/log";
 import type { ShownWatch } from "./watch/worker";
 import { WATCH_KV } from "./watch/store";
 
@@ -135,6 +136,10 @@ export const openNoticeSettings = (): void => { mini.ui.openView({ app: "core", 
 
 // ---------------------------------------------------------------- the list's presses
 
+const store: LogCtx = { cap: (capability, op, args) => mini.cap(capability, op, args) };
+/** Whether what this page says is kept in Tables or Notes (ui/WatchLog.tsx): the words of the row's menu. */
+export const hasLog = async (id: string): Promise<boolean> => !!(await logOf(store, id).catch(() => null));
+
 const sorry = (text: string) => { mini.ui.toastError(text); };
 
 export async function pauseWatch(w: ShownWatch, paused: boolean): Promise<boolean> {
@@ -161,9 +166,9 @@ export async function checkNow(w: ShownWatch): Promise<void> {
   } catch (e) { sorry((e as { code?: string }).code === "conflict" ? (e as Error).message : "Couldn’t check that page. Try again."); }
 }
 
-/** Take watches off the list, with an Undo that puts them back as they were, last checks and all. */
+/** Take watches off the list, with an Undo that puts them back as they were, last checks and log and all. */
 export async function removeWatches(list: readonly ShownWatch[], quiet = false): Promise<boolean> {
-  const kept = await Promise.all(list.map(async (w) => ({ watch: w, checks: await lastChecks(w.id).catch(() => [] as Check[]) })));
+  const kept = await Promise.all(list.map(async (w) => ({ watch: w, checks: await lastChecks(w.id).catch(() => [] as Check[]), log: await logOf(store, w.id).catch(() => null) })));
   const gone: typeof kept = [];
   for (const k of kept) { try { if ((await call<{ removed: boolean }>("remove", { id: k.watch.id })).removed) gone.push(k); } catch { /* said below */ } }
   await loadWatched();
@@ -174,9 +179,12 @@ export async function removeWatches(list: readonly ShownWatch[], quiet = false):
   return gone.length === list.length;
 }
 export const removeWatch = (w: ShownWatch, quiet = false): Promise<boolean> => removeWatches([w], quiet);
-async function putBack(gone: readonly { watch: ShownWatch; checks: Check[] }[]): Promise<void> {
+async function putBack(gone: readonly { watch: ShownWatch; checks: Check[]; log: LogView | null }[]): Promise<void> {
   let failed = 0;
-  for (const g of gone) { try { await call("restore", g); } catch { failed++; } }
+  for (const { log, ...g } of gone) {
+    try { if (log) await putLogBack(store, g.watch.id, log); await call("restore", g); }
+    catch { failed++; if (log) await forgetLog(store, g.watch.id); }
+  }
   await loadWatched();
   if (failed) sorry("Couldn’t put that back. Watch the page again from its menu.");
 }

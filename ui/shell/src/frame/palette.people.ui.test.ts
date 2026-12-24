@@ -96,6 +96,16 @@ describe("a name", () => {
     const menu = [...root.querySelectorAll(".lp-act .t")].map((e) => e.textContent);
     expect(menu).toEqual(["Message Sam", "See their tasks", "Give Sam a task", "Plan a call with them", "Go to Sprint plan", "Follow Sam", "Copy their email"]);
   });
+  it("is one row for a teammate who is in Keep in touch under the same name and address", async () => {
+    answers["keepintouch.people.search.v1"] = (i) => ({ people: [{ id: "k9", name: "Sam Lee", lastText: "last talked today", ...((i.emails as string[] | undefined)?.includes("sam@acme.test") ? { is: "sam@acme.test" } : {}) }] });
+    await open("sam lee"); await flush(200);
+    expect(people()).toEqual(["Sam Lee"]);
+    await key("k", { ctrlKey: true });
+    const menu = [...root.querySelectorAll(".lp-act .t")].map((e) => e.textContent);
+    expect(menu).toEqual(expect.arrayContaining(["Message Sam", "Open in Keep in touch", "Copy their phone number", "Copy their email"]));
+    expect(menu.filter((m) => m === "Copy their email")).toHaveLength(1);
+    expect(calls.filter((c) => c.input.contact)).toEqual([]);
+  });
   it("shows nothing of Keep in touch but the name and a number to copy, read again on the press", async () => {
     const write = vi.fn(async () => {}); vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: write }, userAgent: navigator.userAgent, platform: navigator.platform });
     await open("call sam ortiz");

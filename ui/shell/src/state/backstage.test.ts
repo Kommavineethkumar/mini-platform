@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backstageOf } from "./backstage";
+import { backstageOf, isWayBack } from "./backstage";
 import { rankItems, type PaletteItem } from "./rank";
 
 const act = (id: string, sideEffect = "none", required: string[] = []) => ({ id, sideEffect, input: { type: "object", required } }) as never;
@@ -28,5 +28,13 @@ describe("an agent's action in the list", () => {
   it("gives way to a person's for a word they share", () => { expect(ids("bot")).toEqual(["Create an agent bot"]); });
   it("is there for whoever types its name, a word only it has, or its id", () => {
     for (const q of ["bot fleet", "Bot fleet widget", "fleet", "agent.widget.bots.v1", "agent.widget"]) expect(ids(q)).toEqual(["Bot fleet widget"]);
+  });
+});
+
+describe("isWayBack", () => {
+  it("is an app's undo that asks which change, and not one that knows", () => {
+    expect(isWayBack({ id: "recipes.run.undo.v1", input: { type: "object", required: ["runId"] } })).toBe(true);
+    expect(isWayBack({ id: "files.undo.v1", input: { type: "object" } })).toBe(false);
+    expect(isWayBack({ id: "recipes.run.v1", input: { type: "object", required: ["recipeId"] } })).toBe(false);
   });
 });

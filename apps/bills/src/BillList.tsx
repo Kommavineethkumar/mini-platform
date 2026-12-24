@@ -4,20 +4,21 @@ import { type ComponentChildren, Fragment, type RefObject } from "preact";
 import { useRef } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { spokenDates } from "./days";
-import { add, type BillOut, byWhen, capital, type Decision, groups, type Overview, rowAmount } from "./outlook";
+import { add, type BillOut, byWhen, capital, type Decision, groups, type Overview, type PriceChange, rowAmount } from "./outlook";
+import { newPriceText } from "./PricePagePart";
 import { useRowStops } from "./rowStops";
 
 /** Rows marked paid a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, BillOut>;
-interface Acts { onOpen: (id: string) => void; onPaid: (b: BillOut) => void; onKeep: (d: Decision) => void; onCancel: (id: string) => void }
+interface Acts { onOpen: (id: string) => void; onPaid: (b: BillOut) => void; onKeep: (d: Decision) => void; onCancel: (id: string) => void; onUse: (c: PriceChange) => void }
 
 function Row({ bill, held, open, amounts, onOpen, onPaid }: Pick<Acts, "onOpen" | "onPaid"> & { bill: BillOut; held?: BillOut; open: boolean; amounts: readonly number[] }) {
   const m = useMoney(), b = held ?? bill, over = b.group === "over", lasts = over && b.howOften !== "once";
-  const facts = [<span key="when" class="bi-when" data-now={b.group === "to-pay" ? "" : undefined}>{capital(b.when)}</span>, lasts ? `it was ${sayAmount(m, b.amount, b.changesEachTime)} ${b.howOften}` : b.howOften, b.freeTrial && "free until then"].filter(Boolean);
+  const facts = [<span key="when" class="bi-when" data-now={b.group === "to-pay" ? "" : undefined}>{capital(b.when)}</span>, lasts ? `it was ${sayAmount(m, b.amount, b.changesEachTime)} ${b.howOften}` : b.howOften, b.freeTrial && "free until then", !over && b.pricePage?.state === "choose" && "choose your price"].filter(Boolean);
   const cost = lasts ? `${sayAmount(m, b.perYear, b.changesEachTime)} a year` : sayAmount(m, rowAmount(b), b.estimated);
   return (
     <li data-id={b.id} data-flip-key={over ? `over ${b.id}` : b.id}>
-      <ListRow size="lg" wrap selected={open} title={b.name} data-col="open" aria-label={spokenDates(`${b.name}, ${cost}, ${b.when}, ${b.howOften}${b.freeTrial ? ", free until then" : ""}`)} onClick={() => onOpen(b.id)}
+      <ListRow size="lg" wrap selected={open} title={b.name} data-col="open" aria-label={spokenDates(`${b.name}, ${cost}, ${b.when}, ${b.howOften}${b.freeTrial ? ", free until then" : ""}${!over && b.pricePage?.state === "choose" ? ", choose your price" : ""}`)} onClick={() => onOpen(b.id)}
         sub={facts.map((f, i) => <Fragment key={i}><span class="bi-fact">{f}{i < facts.length - 1 && " ·"}</span> </Fragment>)}
         actions={<>
           {/* A later one is marked from the bill itself: here its “Paid” would read as if it were. Just pressed: it stays a button, so the keyboard stays on it and the second press of a double click does nothing. */}
@@ -37,6 +38,20 @@ function DecisionRow({ d, onOpen, onKeep, onCancel }: Pick<Acts, "onOpen" | "onK
       <span class="bi-decide-acts" data-col="act">
         <Button size="sm" label={`Keep ${d.name}`} onClick={() => onKeep(d)}>Keep it</Button>
         <Button size="sm" label={`I cancelled ${d.name}`} onClick={() => onCancel(d.id)}>I cancelled it</Button>
+      </span>
+    </li>
+  );
+}
+
+/** A new price on the bill's page. One that is not the bill's own to take over is answered on the bill itself. */
+function PriceRow({ c, onOpen, onUse, onCancel }: Pick<Acts, "onOpen" | "onUse" | "onCancel"> & { c: PriceChange }) {
+  const what = newPriceText(c);
+  return (
+    <li class="bi-decide" data-price={c.id} data-flip-key={`price ${c.id}`}>
+      <ListRow size="lg" wrap title={what} aria-label={spokenDates(`${what}. ${c.why}`)} sub={c.why} data-col="open" onClick={() => onOpen(c.id)} />
+      <span class="bi-decide-acts" data-col="act">
+        {c.yours && <Button size="sm" label={`Use the new price of ${c.name}`} onClick={() => onUse(c)}>Use new price</Button>}
+        <Button size="sm" label={`I cancelled ${c.name}`} onClick={() => onCancel(c.id)}>I cancelled it</Button>
       </span>
     </li>
   );
@@ -73,17 +88,19 @@ export function BillList({ data, held, openId, ...on }: Acts & { data: Overview;
   const list = useRef<HTMLDivElement>(null), m = useMoney();
   const shown = data.bills.map((b) => held.get(b.id) ?? b).sort(byWhen), now = new Map(data.bills.map((b) => [b.id, b]));
   const over = shown.filter((b) => b.group === "over"), gone = over.filter((b) => b.cancelled), amounts = shown.map(rowAmount);
+  // One bill is asked about once: its row about the new price says the last day to cancel too.
+  const changes = data.priceChanges, decide = data.decisions.filter((d) => !changes.some((c) => c.id === d.id));
   // A bill goes to its next date, or leaves for the ones that are over: those may be folded away, so there it is another row.
   const coming = groups(shown);
-  useListMotion(list, [...(data.decisions.length ? ["decide"] : []), ...data.decisions.map((d) => `decide ${d.id}`), ...coming.flatMap((g) => [g.when, ...g.bills.map((b) => b.id)]), ...over.map((b) => `over ${b.id}`)]);
+  useListMotion(list, [...(decide.length + changes.length ? ["decide"] : []), ...changes.map((c) => `price ${c.id}`), ...decide.map((d) => `decide ${d.id}`), ...coming.flatMap((g) => [g.when, ...g.bills.map((b) => b.id)]), ...over.map((b) => `over ${b.id}`)]);
   const row = (b: BillOut, of: readonly number[]) => <Row key={b.id} bill={now.get(b.id) ?? b} held={held.get(b.id)} open={b.id === openId} amounts={of} onOpen={on.onOpen} onPaid={on.onPaid} />;
   return (
     <Rows box={list}>
-      {data.decisions.length > 0 && (
+      {decide.length + changes.length > 0 && (
         <section aria-labelledby="bi-decide">
           <h2 id="bi-decide" class="bi-group" data-now="" data-flip-key="decide">Decide soon</h2>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="bi-card" role="list">{data.decisions.map((d) => <DecisionRow key={d.id} d={d} {...on} />)}</ul>
+          <ul class="bi-card" role="list">{changes.map((c) => <PriceRow key={c.id} c={c} {...on} />)}{decide.map((d) => <DecisionRow key={d.id} d={d} {...on} />)}</ul>
         </section>
       )}
       {coming.map((g) => (

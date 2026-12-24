@@ -9,8 +9,10 @@ import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
 import { judge, ruleOf, ruleWords, type Verdict } from "./core/rule";
 import { ended, failed, look, settle, type Settled } from "./core/step";
-import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type WatchOwner } from "./core/types";
+import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Reading, type Watch, type WatchEvent, type WatchOwner } from "./core/types";
+import { plansOn } from "../shop/core/plans";
 import { loadPage } from "./load";
+import { forgetLog, logCheck } from "./log/log";
 import { changeWatches, get, readChecks, readEvents, readMemory, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notify, tellSinks, type TellCtx } from "./tell";
 
@@ -140,6 +142,8 @@ async function askModel(ctx: Ctx, text: string): Promise<unknown> {
     ]);
   } finally { clearTimeout(timer); }
 }
+
+const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, title, lines, data, ...shop });
 
 type Ran = { watch: Watch; check: Check; events: WatchEvent[]; notice: boolean };
 
@@ -307,7 +311,7 @@ export const watchActions = {
       const w = typeof input?.id === "string" ? watches.find((x) => x.id === input.id && visible(x, who)) : undefined;
       return w ? { watches: watches.filter((x) => x.id !== w.id), result: true, drop: [w.id] } : null;
     });
-    if (removed) await syncSchedule(ctx, await readWatches(ctx));
+    if (removed) { await forgetLog(ctx, String(input?.id)); await syncSchedule(ctx, await readWatches(ctx)); }
     return { removed: removed === true };
   },
 
@@ -342,6 +346,7 @@ export const watchActions = {
     if (!r.ran) throw fail("conflict", "This watch was changed while Mini looked. Try again.", { reason: "changed" });
     await notify(ctx, matchOf(r.ran)).catch(() => {});
     await tellSinks(ctx, r.ran.events, r.ran.watch);
+    await logCheck(ctx, r.ran.watch, r.ran.check);
     if (r.ran.watch.status !== w.status) await syncSchedule(ctx, await readWatches(ctx));
     return { watch: shown(r.ran.watch), check: r.ran.check };
   },
@@ -359,6 +364,16 @@ export const watchActions = {
     // Without a place to go on from, the newest are the ones that matter.
     const events = after ? all.slice(0, limit) : all.slice(-limit);
     return { events, next: events[events.length - 1]?.seq ?? after, more: all.length > events.length };
+  },
+
+  /** Every price on a public page and how often it is paid (../shop/core/plans.ts), for an app that follows a price page. Nothing is kept. */
+  async "browser.prices.read.v1"(input: { url?: unknown } | undefined, ctx: Ctx) {
+    const url = await pageToWatch(ctx, { url: input?.url });
+    const r = await withinLimits(ctx, "prices", { byPerson: ownerOf(ctx).kind === "person" }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, enough: (p) => plansOf(p).length > 0 }); return { out: page, bytes: page.bytes }; });
+    if ("held" in r) throw heldNow(r.held);
+    const problem = r.out.ok ? readingProblem(r.out.reading, url) : r.out.problem;
+    if (!r.out.ok || problem) throw fail("unavailable", problemWords(problem ?? "offline"), { reason: problem });
+    return { title: r.out.reading.title, prices: plansOf(r.out.reading) };
   },
 
   /** The host calls it on the schedule: every watch that is due, one page at a time, within what background pages may cost. */
@@ -387,6 +402,7 @@ export const watchActions = {
         if (!r.ran) continue;
         matched.push(...matchOf(r.ran));
         await tellSinks(ctx, r.ran.events, r.ran.watch);
+        await logCheck(ctx, r.ran.watch, r.ran.check);
       }
     } finally {
       await notify(ctx, matched).catch(() => {});

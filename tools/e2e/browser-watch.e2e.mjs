@@ -96,6 +96,26 @@ try {
     await frame.getByRole("dialog", { name: "Edit watch" }).waitFor();
     await win.keyboard.press("Escape");
   });
+  await check("a log is kept from the row's own menu, and Mini's offers are switched beside the list", async () => {
+    const job = () => rows(frame).filter({ hasText: "Senior designer" }).getByRole("button", { name: /^More for/ });
+    await job().click();
+    await snap(win, "watched-row-menu-light");
+    await frame.getByRole("menuitem", { name: "Keep a log…" }).click();
+    const dialog = frame.getByRole("dialog", { name: "Senior designer" });
+    await dialog.getByRole("button", { name: "Start a log" }).click();
+    await frame.getByRole("menuitem", { name: /New table/ }).waitFor();
+    await snap(win, "watched-log-light");
+    await win.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    for (const on of [true, false]) {
+      await frame.getByRole("button", { name: "More for all pages" }).click();
+      const offers = frame.getByRole("menuitem", { name: /^Offer to watch pages/ });
+      assert.equal(await offers.getAttribute("aria-current"), on ? "true" : null);
+      if (on) await snap(win, "watched-all-menu-light");
+      await offers.click();
+      await frame.waitForTimeout(300);
+    }
+  });
   // Months of use at once: one of each way it can go, put in through the Undo of the list, which takes a watch as it was.
   const now = Date.now(), DAY = 86_400_000, HOUR = 3_600_000;
   const past = (n, o) => ({ id: `w_seeded0${n}`, url: `https://site${n}.example/page`, title: `Page ${n}`, ask: "", rule: { kind: "change" }, every: 60, once: false, tell: "notice", allowModel: false, owner: { kind: "person" }, status: "on", createdAt: now - 60 * DAY - n, updatedAt: now - DAY, until: now + 40 * DAY, lastAt: now - 12 * 60_000, lastOkAt: now - 12 * 60_000, fails: 0, matches: 0, nextAt: null, ...o });

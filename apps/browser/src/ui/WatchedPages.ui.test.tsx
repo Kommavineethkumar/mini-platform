@@ -11,6 +11,7 @@ vi.mock("../live", async (real) => ({ ...(await real<object>()), quietToast: (te
 
 import { pageHtml, watchHost } from "../test-support/watchHost";
 import { startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { LOG_KV } from "../watch/log/log";
 import { WatchedPages } from "./WatchedPages";
 
 let root: HTMLElement, stop: () => void;
@@ -101,6 +102,24 @@ describe("one row", () => {
     expect(back).toMatchObject({ id: was?.id, createdAt: was?.createdAt, until: was?.until, status: "on" });
     expect(((await host.now.mini.call("browser.watch.results.v1", { id: was?.id })) as { checks: { result: string }[] }).checks.map((c) => c.result)).toEqual(["first"]);
   });
+  it("keeps a log from its own menu, which an Undo brings back with the rows that wait", async () => {
+    const id = watched.value.find((w) => w.title === "B")?.id as string;
+    await press("More for B");
+    await press("Keep a log…");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Each change becomes a row in a table or a line in a note.");
+    button("Start a log");
+    await press("Done");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    const log = { v: 1, to: { kind: "table", path: "B.csv" }, when: "every", since: 5, zone: "UTC" }, state = { v: 1, waiting: [{ at: 7, value: "Sold out" }], written: 3 };
+    host.now.kv.set(LOG_KV.log(id), log); host.now.kv.set(LOG_KV.state(id), state);
+    await press("More for B");
+    button("Log…");
+    await press("Remove");
+    expect([host.now.kv.has(LOG_KV.log(id)), host.now.kv.has(LOG_KV.state(id))]).toEqual([false, false]);
+    await act(async () => { toasts.at(-1)?.action?.run(); });
+    await settle(20);
+    expect([host.now.kv.get(LOG_KV.log(id)), host.now.kv.get(LOG_KV.state(id))]).toEqual([log, state]);
+  });
   it("opens the form with E and walks with the arrows", async () => {
     const links = rows().map((r) => r.querySelector<HTMLElement>(".lnk") as HTMLElement);
     const key = (el: HTMLElement | undefined, k: string) => act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
@@ -115,6 +134,29 @@ describe("one row", () => {
     await press("Pause: B");
     expect(host.now.errors).toEqual(["Couldn’t pause that. Try again."]);
     expect(watched.value.every((w) => w.status === "on")).toBe(true);
+  });
+});
+
+describe("Mini’s own offers", () => {
+  const menu = async () => { await press("More for all pages"); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.startsWith("Offer to watch pages")); };
+  it("are turned off and on again here, also while nothing is watched", async () => {
+    host.now.kv.set("browser.watchOffers", { v: 1, off: true, last: 9, noes: 2, skip: [] });
+    await show();
+    const row = await menu();
+    expect(row?.getAttribute("aria-current")).toBeNull();
+    await act(async () => { row?.click(); });
+    await settle();
+    expect(host.now.kv.get("browser.watchOffers")).toMatchObject({ v: 1, last: 9 });
+    expect(host.now.kv.get("browser.watchOffers")).not.toHaveProperty("off");
+    expect((await menu())?.getAttribute("aria-current")).toBe("true");
+  });
+  it("say so when that could not be kept", async () => {
+    await show();
+    host.now.state.fail.add("kv");
+    const row = await menu();
+    await act(async () => { row?.click(); });
+    await settle();
+    expect(host.now.errors).toEqual(["That couldn’t be saved. Try again."]);
   });
 });
 
