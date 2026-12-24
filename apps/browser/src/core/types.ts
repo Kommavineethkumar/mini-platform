@@ -178,6 +178,12 @@ export interface Settings {
   labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
   labsDesignPick: boolean;
+  /** Labs, Open the code for this part (partcode/): on a page served from this computer, press a part and the Editor opens the lines that draw it. Off by default. */
+  labsPartCode: boolean;
+  /** Labs, Change the words on your page (pagewords/): on a page served from this computer, press words, type others, and the file that has them changes. Off by default. */
+  labsEditWords: boolean;
+  /** Labs, Change how it looks (pagelook/): on a page served from this computer, press a part and change its colors, sizes and corners; its style sheet changes. Off by default. */
+  labsPageLook: boolean;
   /** Labs, Practice copy (core/practice.ts): build an action for a site on a copy of the page's fields and buttons, and save it as a recipe. Off by default. */
   labsPractice: boolean;
   /** Labs, Mark up a page (markup/): picture a page, number what to look at, cover what is private, and hand it on. Off by default. */
@@ -250,6 +256,9 @@ export const DEFAULT_SETTINGS: Settings = {
 
   labsExtHole: false,
   labsDesignPick: false,
+  labsPartCode: false,
+  labsEditWords: false,
+  labsPageLook: false,
   labsPractice: false,
   labsMarkup: false,
   labsGuide: false,
